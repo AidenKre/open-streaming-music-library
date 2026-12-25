@@ -113,6 +113,28 @@ class SuggestionPools {
 
   /// Recently listened artists, any order.
   final List<ArtistPool> artists;
+
+  /// These pools without the tracks [uuids].
+  SuggestionPools without(Set<String> uuids) => SuggestionPools(
+    boundaryLocalId: boundaryLocalId,
+    capturedNowUtcMs: capturedNowUtcMs,
+    rediscover: [
+      for (final candidate in rediscover)
+        if (!uuids.contains(candidate.track.uuid)) candidate,
+    ],
+    artists: [
+      for (final artist in artists)
+        ArtistPool(
+          artistId: artist.artistId,
+          recentMicros: artist.recentMicros,
+          recentQualifiedPlays: artist.recentQualifiedPlays,
+          candidates: [
+            for (final candidate in artist.candidates)
+              if (!uuids.contains(candidate.uuid)) candidate,
+          ],
+        ),
+    ],
+  );
 }
 
 /// The two rails' contents. An empty list means that rail collapses.

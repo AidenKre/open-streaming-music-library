@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/suggestions/suggestions_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
@@ -160,14 +162,19 @@ class SuggestionsHarness extends SteeredLibraryHarness {
       writeMetadata(uuid, TrackmetadataCompanion(title: Value(title)));
 
   /// The track [uuid] becomes the current one of the player.
-  Future<void> startElsewhere(String uuid) async => player.report(
-    AudioState(
-      playback: PlaybackSlice(
-        currentTrack: (await track(uuid)).track,
-        status: PlayerStatus.playing,
+  Future<void> startElsewhere(String uuid) async {
+    final TrackScope(track: current) = await track(uuid);
+    // Nothing may have built the player yet.
+    container.read(queuePlayerProvider);
+    player.report(
+      AudioState(
+        playback: PlaybackSlice(
+          currentTrack: current,
+          status: PlayerStatus.playing,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   /// Changes the setting that shows [rail].
   void setShown(SuggestionRail rail, {required bool isShown}) {

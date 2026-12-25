@@ -47,15 +47,26 @@ class SuggestionView {
 
 /// A frozen history snapshot and its pools, with the tracks hydrated so far.
 class SuggestionSnapshot {
-  SuggestionSnapshot({required this.token, required this.pools});
+  SuggestionSnapshot({required this.token, required this.pools})
+    : _hydrated = {},
+      _missing = {};
+
+  SuggestionSnapshot._reduced(SuggestionSnapshot whole, this.pools)
+    : token = whole.token,
+      _hydrated = whole._hydrated,
+      _missing = whole._missing;
 
   final HistorySnapshotToken token;
   final SuggestionPools pools;
 
-  final Map<String, TrackUI> _hydrated = {};
+  final Map<String, TrackUI> _hydrated;
 
   /// Uuids `getTracksByUuids` dropped: gone from the catalog.
-  final Set<String> _missing = {};
+  final Set<String> _missing;
+
+  /// This snapshot, but it never suggests the tracks [uuids].
+  SuggestionSnapshot without(Set<String> uuids) =>
+      SuggestionSnapshot._reduced(this, pools.without(uuids));
 }
 
 class HomeSuggestionsService {

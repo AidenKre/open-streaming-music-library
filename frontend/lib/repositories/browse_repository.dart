@@ -13,6 +13,7 @@ import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
+import 'package:frontend/repositories/table_watch.dart';
 
 /// What a search answers: at most the requested number of rows per kind, and
 /// per kind whether MORE matches exist than the rows returned (the
@@ -524,14 +525,21 @@ class BrowseRepository {
   }
 
   /// Tracks for [uuids], order preserved, missing dropped.
-  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
+  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) =>
+      _tracksByUuids(uuids);
+
+  Future<List<TrackUI>> _tracksByUuids(List<String> uuids) async {
     final rows = await _db.getTracksByUuids(uuids);
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
-  /// Live form of [getTracksByUuids], in one statement however many there are.
-  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) =>
-      throw UnimplementedError();
+  /// Live form of [getTracksByUuids].
+  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) => watchTables(
+    _db,
+    [_db.tracks, _db.trackmetadata],
+    () => _tracksByUuids(uuids),
+    quietTime: burstQuietTime,
+  );
 
   // ── Search ──────────────────────────────────────────────────────────────
 
