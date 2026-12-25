@@ -9,13 +9,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/tracks_page.dart';
-import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart' show seedTestBinding;
@@ -62,6 +62,9 @@ class _DrivenBrowseRepo extends BrowseRepository {
 }
 
 const _notSynced = 'Your library has not synced to this device yet.';
+const _serverRestored =
+    "The server's library looks restored from an older backup. This device "
+    "can't sync with it until it is reset.";
 
 const _twinA = 'aaaa1111-0000-4000-8000-000000000001';
 const _twinB = 'bbbb2222-0000-4000-8000-000000000002';
@@ -112,7 +115,7 @@ void main() {
         sync,
       );
     }
-    if (sync?.librarySyncing ?? false) {
+    if (sync?.library is SyncingLine) {
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 10));
       }
@@ -138,7 +141,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db, reconciled: true));
       await pump(
         tester,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text("Couldn't sync your library."), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
@@ -153,7 +156,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db, reconciled: true));
       await pump(
         tester,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
@@ -170,14 +173,10 @@ void main() {
         tester,
         sync: const TrackSyncState(
           error: 'regressed',
-          libraryError: 'regressed',
-          libraryServerRestored: true,
+          library: ServerRestoredLine(),
         ),
       );
-      expect(
-        find.text(LibrarySyncStatusView.serverRestoredMessage),
-        findsOneWidget,
-      );
+      expect(find.text(_serverRestored), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
       await teardownTree(tester);
     });
@@ -220,7 +219,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db));
       await pump(
         tester,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text("Couldn't sync your library."), findsOneWidget);
       expect(find.text(_notSynced), findsNothing);
@@ -235,7 +234,7 @@ void main() {
       await pump(
         tester,
         offline: true,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text('No downloaded tracks yet.'), findsOneWidget);
       expect(find.text(_notSynced), findsNothing);
@@ -259,7 +258,7 @@ void main() {
       await pump(
         tester,
         offline: true,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       await tester.tap(find.text('Downloaded'));
       await tester.pumpAndSettle();
@@ -277,7 +276,7 @@ void main() {
       await pump(
         tester,
         offline: true,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       await tester.tap(find.text('Downloaded'));
       for (var i = 0; i < 5; i++) {
@@ -311,7 +310,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db));
       await pump(
         tester,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
@@ -346,8 +345,7 @@ void main() {
         selectionMode: false,
         sync: const TrackSyncState(
           error: 'refused',
-          libraryError: 'refused',
-          libraryRefusal: libraryPermissionText,
+          library: SyncRefusedLine(libraryPermissionText),
         ),
       );
       expect(find.text('Song'), findsOneWidget);
@@ -365,7 +363,7 @@ void main() {
       await pump(
         tester,
         selectionMode: false,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text('Song'), findsOneWidget);
       expect(find.text("Couldn't sync your library."), findsOneWidget);
@@ -382,7 +380,7 @@ void main() {
       await pump(
         tester,
         selectionMode: false,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(find.text('Song'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
@@ -505,7 +503,7 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('a recovered load and look-alike rows', () {
     testWidgets('a later successful window clears the failure', (tester) async {
       await seedLibrary(db, const [
         SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),

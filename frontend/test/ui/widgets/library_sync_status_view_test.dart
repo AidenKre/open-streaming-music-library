@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
@@ -32,17 +33,12 @@ void main() {
     ('Home', const HomePage() as Widget),
     ('Search', const SearchPage()),
   ]) {
-    Future<void> pump(
-      WidgetTester t,
-      LibrarySyncStatus status, {
-      String? refusal,
-    }) async {
+    Future<void> pump(WidgetTester t, SyncLine line) async {
       await t.pumpWidget(
         h.wrap(
           page,
           overrides: [
-            librarySyncStatusProvider.overrideWithValue(status),
-            librarySyncRefusalProvider.overrideWithValue(refusal),
+            syncLineProvider.overrideWithValue(line),
             sessionControlsProvider.overrideWithValue(session),
           ],
         ),
@@ -51,7 +47,7 @@ void main() {
     }
 
     testWidgets('$name: syncing shows bounded progress', (t) async {
-      await pump(t, LibrarySyncStatus.syncing);
+      await pump(t, const SyncingLine());
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsWidgets);
       await teardownTree(t);
@@ -60,7 +56,7 @@ void main() {
     testWidgets('$name: failure shows Retry, which goes to the controller', (
       t,
     ) async {
-      await pump(t, LibrarySyncStatus.failed);
+      await pump(t, const SyncFailedLine());
       expect(find.text("Couldn't sync your library."), findsOneWidget);
       await t.tap(find.widgetWithText(TextButton, 'Retry'));
       expect(session.calls, ['retrySync']);
@@ -76,7 +72,7 @@ void main() {
       const sentence =
           "This account's music folder on the server is not usable. The "
           "server's admin needs to fix it.";
-      await pump(t, LibrarySyncStatus.failed, refusal: sentence);
+      await pump(t, const SyncRefusedLine(sentence));
       expect(find.text(sentence), findsOneWidget);
       expect(find.text("Couldn't sync your library."), findsNothing);
       await t.tap(find.widgetWithText(TextButton, 'Retry'));
@@ -90,7 +86,7 @@ void main() {
     testWidgets('$name: a restored server shows its text and Reset…, which '
         'opens the reset sheet; Cancel changes nothing', (t) async {
       session.lossSummaries = const ['2 unsent history events'];
-      await pump(t, LibrarySyncStatus.serverRestored);
+      await pump(t, const ServerRestoredLine());
       expect(
         find.text(
           "The server's library looks restored from an older "
@@ -116,7 +112,7 @@ void main() {
     testWidgets('$name: a restored server: confirming the sheet disconnects', (
       t,
     ) async {
-      await pump(t, LibrarySyncStatus.serverRestored);
+      await pump(t, const ServerRestoredLine());
       await t.tap(find.widgetWithText(TextButton, 'Reset…'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
@@ -129,7 +125,7 @@ void main() {
 
     testWidgets('$name: a double tap on Reset… opens one sheet', (t) async {
       session.lossSummariesGate = Completer<List<String>>();
-      await pump(t, LibrarySyncStatus.serverRestored);
+      await pump(t, const ServerRestoredLine());
       await t.tap(find.widgetWithText(TextButton, 'Reset…'));
       await t.pump();
       await t.tap(find.widgetWithText(TextButton, 'Reset…'));
@@ -155,7 +151,7 @@ void main() {
     });
 
     testWidgets('$name: idle shows nothing', (t) async {
-      await pump(t, LibrarySyncStatus.idle);
+      await pump(t, const NoSyncLine());
       expect(find.textContaining('sync your library'), findsNothing);
       expect(find.textContaining('Syncing'), findsNothing);
       await teardownTree(t);
@@ -167,10 +163,7 @@ void main() {
       h.wrap(
         const Scaffold(body: LibrarySyncStatusView(showProgress: false)),
         overrides: [
-          librarySyncStatusProvider.overrideWithValue(
-            LibrarySyncStatus.syncing,
-          ),
-          librarySyncRefusalProvider.overrideWithValue(null),
+          syncLineProvider.overrideWithValue(const SyncingLine()),
           sessionControlsProvider.overrideWithValue(session),
         ],
       ),
@@ -186,10 +179,7 @@ void main() {
       h.wrap(
         const Scaffold(body: LibrarySyncStatusView()),
         overrides: [
-          librarySyncStatusProvider.overrideWithValue(
-            LibrarySyncStatus.syncing,
-          ),
-          librarySyncRefusalProvider.overrideWithValue(null),
+          syncLineProvider.overrideWithValue(const SyncingLine()),
           sessionControlsProvider.overrideWithValue(session),
         ],
       ),

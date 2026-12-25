@@ -224,6 +224,16 @@ class FixedPermit implements TokenPermit {
   Future<void> verdictSettled() => Future.value();
 }
 
+/// A token permit with no verdict pending, whose answer the test changes.
+class SettablePermit implements TokenPermit {
+  SettablePermit({required this.allow});
+  bool allow;
+  @override
+  bool allowsTokenTo(Uri url) => allow;
+  @override
+  Future<void> verdictSettled() => Future.value();
+}
+
 /// A binding gate that stands at [state] for good and answers every token
 /// question with [allowsToken]; a token is allowed only by a verified state,
 /// which carries it. Every other member throws.

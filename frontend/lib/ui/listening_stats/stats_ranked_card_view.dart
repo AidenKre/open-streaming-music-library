@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
