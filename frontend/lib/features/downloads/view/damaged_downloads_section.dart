@@ -2,12 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
 import 'package:frontend/features/downloads/view/redownload_row.dart';
-import 'package:frontend/features/downloads/view/rows_with_kept_focus.dart';
 import 'package:frontend/features/downloads/view/text_beside_button.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
+import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/section.dart';
 
 /// The downloads whose file does not play, each with Re-download and Delete

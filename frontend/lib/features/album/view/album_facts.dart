@@ -3,6 +3,7 @@ import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/sample_rate_text.dart';
 
 /// What an album page says of the album, each fact by itself. What is not known
@@ -11,7 +12,7 @@ extension AlbumFacts on AlbumHeader {
   /// '2019', '11 tracks', '41 min'.
   List<String> get collectionFacts => [
     if (year case final year?) '$year',
-    countText(trackCount, '1 track', 'tracks'),
+    MediaKind.tracks.countLine(trackCount),
     if (length case final length?) _lengthText(length),
   ];
 

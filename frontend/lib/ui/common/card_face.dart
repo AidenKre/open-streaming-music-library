@@ -66,6 +66,10 @@ class CardFace extends StatelessWidget {
   /// Between the actions on the cover and what is below them.
   static const _belowActions = 4.0;
 
+  /// From the edges of a [Card] with a square cover to that cover.
+  static double besideSquareCover({required bool isWide}) =>
+      _Places.of(.square, isWide: isWide).cover;
+
   static const _more = RowMoreLook.framed;
 
   /// From '...' to the right edge of the card, and from the words to '...'.

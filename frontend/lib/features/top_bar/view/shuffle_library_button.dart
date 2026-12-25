@@ -38,7 +38,7 @@ class ShuffleLibraryButton extends ConsumerWidget {
     final LibraryShuffle(:label, :offReason, :isBusy) = shuffle;
     return Button(
       label: label,
-      spokenLabel: [label, ?offReason].join('\n'),
+      spokenLabel: shuffle.spokenText,
       sign: .shuffle,
       enabled: offReason == null,
       isBusy: isBusy,

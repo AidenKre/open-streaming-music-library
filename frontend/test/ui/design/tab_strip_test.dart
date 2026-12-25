@@ -47,6 +47,7 @@ void main() {
   _movedTabsTests();
   _firstWordTests();
   _fewTabsTests();
+  _widthTests();
   _countTests();
   _edgeTests();
 }
@@ -297,6 +298,98 @@ void _fewTabsTests() {
       };
       expect(_sidesOf(tester, 'All time').right, closeTo(end, 0.5));
     });
+  }
+}
+
+/// Shows [strip] in [width] pixels, on a page of [page].
+Future<void> _showStripIn(
+  WidgetTester tester,
+  TabStrip<String> strip, {
+  required double width,
+  required double page,
+  required double textScale,
+}) => pumpPiece(
+  tester,
+  OsmlLayoutBuilder(
+    builder: (_, _) => SizedBox(
+      width: page,
+      height: 48,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        maxWidth: double.infinity,
+        child: SizedBox(width: width, child: strip),
+      ),
+    ),
+  ),
+  width: page,
+  textScale: textScale,
+);
+
+/// Checks that a [look] strip of [labels] as wide as it says it has to be does
+/// not scroll, and has its tabs where they stand in a strip with room to spare.
+Future<void> _expectNoScroll(
+  WidgetTester tester,
+  TabStripLook look,
+  List<String> labels, {
+  required double page,
+  required double textScale,
+}) async {
+  final reason = '$labels at $page and $textScale';
+  final strip = _timeFrames(look, labels: labels, chosen: labels.first);
+  Future<List<({double left, double right})>> sidesIn(double width) async {
+    await _showStripIn(
+      tester,
+      strip,
+      width: width,
+      page: page,
+      textScale: textScale,
+    );
+    return [for (final label in labels) _sidesOf(tester, label)];
+  }
+
+  final roomy = await sidesIn(2000);
+  final width = strip.widthAt(
+    tester.element(targetNamed(labels.first)),
+    OsmlLayout.forWidth(page),
+  );
+  expect(await sidesIn(width), roomy, reason: reason);
+  expect(
+    width - roomy.last.right,
+    closeTo(roomy.first.left, 0.1),
+    reason: reason,
+  );
+  final scroll = tester.state<ScrollableState>(
+    find.descendant(of: _strip, matching: find.byType(Scrollable)),
+  );
+  expect(scroll.position.maxScrollExtent, 0, reason: reason);
+}
+
+void _widthTests() {
+  const four = ['Artists', 'Albums', 'Singles', 'Tracks'];
+  for (final look in TabStripLook.values) {
+    for (final labels in [
+      four,
+      [...four, 'Playlists'],
+    ]) {
+      testWidgets('a ${look.name} strip of ${labels.length} tabs as wide as it '
+          'says it has to be does not scroll', (tester) async {
+        for (final (page, textScale) in const [
+          (390.0, 1.0),
+          (390.0, 1.3),
+          (1280.0, 1.0),
+          (1280.0, 1.3),
+          (1280.0, 2.0),
+        ]) {
+          await _expectNoScroll(
+            tester,
+            look,
+            labels,
+            page: page,
+            textScale: textScale,
+          );
+        }
+      });
+    }
   }
 }
 

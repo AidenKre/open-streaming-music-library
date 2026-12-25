@@ -7,6 +7,7 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -440,9 +441,7 @@ ToastMessage _queueAdditionToast(
   void Function(PlayNextReceipt receipt) undo,
 ) {
   final QueueAddition(:count, :title) = addition;
-  final added = title == null
-      ? countText(count, '1 track', 'tracks')
-      : '“$title”';
+  final added = title == null ? MediaKind.tracks.countLine(count) : '“$title”';
   return switch (addition) {
     PlaysNext(:final receipt, :final playingTitle) => ToastMessage(
       '$added ${count == 1 ? 'plays' : 'play'} next.',
