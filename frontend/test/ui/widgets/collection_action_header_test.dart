@@ -28,7 +28,7 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
-    LibraryScope scope = album,
+    CollectionScope scope = album,
     PlaybackAvailability availability = online,
     bool empty = false,
   }) async {

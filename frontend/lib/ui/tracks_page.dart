@@ -6,6 +6,9 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -73,6 +76,19 @@ class _TracksPageState extends ConsumerState<TracksPage>
   bool get _downloadedOnly => filters.downloaded;
 
   AlbumScope? get _album => widget.album;
+
+  /// The list as it is filtered now: what a tap queues.
+  ListQuery get _shownList {
+    final filter = LibraryFilter.ofDownloadedOnly(_downloadedOnly);
+    return switch (_album) {
+      final album? => ListQuery.album(album, filter: filter),
+      null => ListQuery(
+        kind: MediaKind.tracks,
+        sort: LibrarySort.album,
+        filter: filter,
+      ),
+    };
+  }
 
   @override
   void initState() {
@@ -199,14 +215,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
           rows,
           onTap: () => showPlaybackOutcome(
             context,
-            ref
-                .read(libraryActionsProvider)
-                .playQuery(
-                  track,
-                  album: _album,
-                  // Queue exactly what the filtered list shows.
-                  downloadedOnly: _downloadedOnly,
-                ),
+            ref.read(libraryActionsProvider).playFrom(_shownList, track),
           ),
         );
       },

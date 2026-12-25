@@ -614,6 +614,14 @@ class QueuePlayer extends Notifier<AudioState>
       // Decided before the edit: the edit and engine events may change the
       // processing state.
       final end = _queueHasEnded ? _queueEnd : null;
+      // After the end, the first added track becomes current at
+      // 0:00; it plays only when added (tapped) at most the grace after
+      // the end, else it rests paused.
+      Future<void> moveOn(Duration sinceEnd) async {
+        final play = sinceEnd <= queueEndResumeGrace;
+        if (await _advanceFromCurrent(sessionId, play: play)) _queueEnd = null;
+      }
+
       final add = switch (position) {
         EnqueuePosition.next => _queueRepo.prependManualItems,
         EnqueuePosition.end => _queueRepo.appendManualItems,
@@ -629,19 +637,11 @@ class QueuePlayer extends Notifier<AudioState>
           position,
           playingItemId: playingItemId,
         ),
+        moveOn: end == null
+            ? null
+            : () => moveOn(end.since.elapsed - submitted.elapsed),
       );
       result = EnqueueApplied(addition: end == null ? addition : null);
-      if (end == null) return;
-      // After the end, the first added track becomes current at
-      // 0:00; it plays only when added (tapped) at most the grace after
-      // the end, else it rests paused.
-      final withinGrace =
-          end.since.elapsed - submitted.elapsed <= queueEndResumeGrace;
-      await _followStoredEdit(() async {
-        if (await _advanceFromCurrent(sessionId, play: withinGrace)) {
-          _queueEnd = null;
-        }
-      });
     });
     return result;
   }
@@ -651,11 +651,13 @@ class QueuePlayer extends Notifier<AudioState>
   int? get _currentItemId => _player.currentItemId ?? state.queue.currentItemId;
 
   /// Adds entries with [add] ([QueueOrderManager.addEntries]) and returns what
-  /// it gives. The engine and state follow only after the commit.
+  /// it gives. The engine and state follow only after the commit, then
+  /// [moveOn] leaves the end of the queue.
   Future<T?> _applyQueueEdit<T extends Object>(
     int sessionId,
-    Future<T?> Function(int playingItemId) add,
-  ) async {
+    Future<T?> Function(int playingItemId) add, {
+    Future<void> Function()? moveOn,
+  }) async {
     final added = await _orderManager.addEntries(
       sessionId,
       add,
@@ -663,24 +665,56 @@ class QueuePlayer extends Notifier<AudioState>
       isShuffleOn: state.shuffle.shuffleOn,
     );
     if (added == null) return null;
-    await _followStoredEdit(() async {
-      await _refreshLoadedEntriesMetadata(sessionId);
-      await _replaceLoadedFutureSuffixForCurrent(sessionId);
-      await _publishQueueEdit(sessionId);
-    });
+    await _followStoredEdit(
+      sessionId,
+      () async {
+        await _loadStoredFuture(sessionId);
+        await moveOn?.call();
+      },
+      again: () async {
+        await _loadStoredFuture(sessionId);
+        // Null once a seek or a move has left the end.
+        if (_queueEnd != null) await moveOn?.call();
+      },
+    );
     return added;
   }
 
+  /// The steps to run after a stored queue edit whose own steps failed.
+  ({int sessionId, Future<void> Function() run})? _unfinishedEdit;
+
   /// Runs [follow], the steps after a queue edit was stored. Their failure is
   /// a [PlaybackTaskFailed] and not the edit's, which a second try would store
-  /// twice; the lists then read the stored queue again.
-  Future<void> _followStoredEdit(Future<void> Function() follow) async {
+  /// twice. The lists then read the stored queue again, and [again] runs until
+  /// the engine holds it: at once, then as each entry begins to play.
+  Future<void> _followStoredEdit(
+    int sessionId,
+    Future<void> Function() follow, {
+    required Future<void> Function() again,
+  }) async {
     try {
       await follow();
     } catch (error, stack) {
       _reportTaskFailure('queue edit', error, stack);
       _invalidateQueueTracks();
+      _unfinishedEdit = (sessionId: sessionId, run: again);
+      _runTask('queue edit', _finishStoredEdit);
     }
+  }
+
+  Future<void> _finishStoredEdit() async {
+    final unfinished = _unfinishedEdit;
+    if (unfinished == null) return;
+    if (unfinished.sessionId == state.queue.sessionId) await unfinished.run();
+    _unfinishedEdit = null;
+  }
+
+  /// Makes what the engine holds ahead of the playing entry that of the store,
+  /// and publishes it.
+  Future<void> _loadStoredFuture(int sessionId) async {
+    await _refreshLoadedEntriesMetadata(sessionId);
+    await _replaceLoadedFutureSuffixForCurrent(sessionId);
+    await _publishQueueEdit(sessionId);
   }
 
   /// Publishes a queue edit that the store and the engine hold already.
@@ -756,7 +790,7 @@ class QueuePlayer extends Notifier<AudioState>
       playingItemId: () => _currentItemId!,
     );
     if (removed.isNotEmpty) {
-      await _followStoredEdit(() => _followRemoval(sessionId, removed));
+      await _followRemoval(sessionId, removed);
     }
     return removed;
   }
@@ -772,7 +806,7 @@ class QueuePlayer extends Notifier<AudioState>
         playingItemId: () => _currentItemId!,
       );
       if (removed == null) return;
-      await _followStoredEdit(() => _followRemoval(sessionId, [removed]));
+      await _followRemoval(sessionId, [removed]);
     });
   }
 
@@ -781,7 +815,7 @@ class QueuePlayer extends Notifier<AudioState>
   Future<void> _followRemoval(
     int sessionId,
     List<QueuePlaybackEntry> removed,
-  ) async {
+  ) => _followStoredEdit(sessionId, () async {
     // Last first: the engine then never prepares an entry about to go.
     for (final entry in removed.reversed) {
       await _player.removeItem(entry.itemId);
@@ -790,7 +824,7 @@ class QueuePlayer extends Notifier<AudioState>
     _window.followRemoval([for (final entry in removed) entry.playPosition]);
     await _refreshLoadedEntriesMetadata(sessionId);
     await _publishQueueEdit(sessionId);
-  }
+  }, again: () => _loadStoredFuture(sessionId));
 
   /// Play/pause toggle, decided here when the command executes (inside the
   /// serial lane), never by a view or the OS: two quick taps alternate, and
@@ -1538,87 +1572,50 @@ class QueuePlayer extends Notifier<AudioState>
   /// [QueueOrderManager.restoreCanonicalOrder]). On: what is ahead of the
   /// current item is shuffled and the rest stays as played.
   Future<void> _toggleShuffleInternal() async {
-    final sessionId = state.queue.sessionId;
-    final currentItemId = state.queue.currentItemId;
-    if (sessionId == null || currentItemId == null) {
-      final nextValue = !state.shuffle.shuffleOn;
-      state = state.copyWith(shuffle: ShuffleSlice(shuffleOn: nextValue));
-      return;
-    }
-
+    final QueueSlice(:sessionId, :currentItemId) = state.queue;
     final enable = !state.shuffle.shuffleOn;
-    if (enable == state.shuffle.shuffleOn) {
+    if (sessionId == null || currentItemId == null) {
+      state = state.copyWith(shuffle: ShuffleSlice(shuffleOn: enable));
       return;
     }
 
-    // The flag and the order are written in one transaction, like a manual
-    // queue edit ([_applyQueueEdit]): a crash or a failed order write never
-    // leaves a shuffled order stored with the flag off, or the reverse.
-    await _queueRepo.writeAtomically(() async {
-      await _queueRepo.updateShuffleEnabled(sessionId, enable);
-      if (enable) {
-        await _orderManager.rebuildEffectiveOrder(
-          sessionId,
-          currentItemId: currentItemId,
-          preserveShuffledMainFuture: false,
-          shuffleMainFuture: true,
-          isShuffleOn: state.shuffle.shuffleOn,
-        );
-      } else {
-        await _orderManager.restoreCanonicalOrder(sessionId);
-      }
-    });
-    await _reseatEngineAroundCurrent(
-      sessionId,
-      currentItemId,
-      shuffleOn: enable,
-    );
-  }
-
-  /// Reseats the engine and queue state around [currentItemId] after the play
-  /// order was rewritten by the shuffle toggle. Returns false when the item is
-  /// gone from the order. A non-null [shuffleOn] is published before the
-  /// track caches are invalidated.
-  Future<bool> _reseatEngineAroundCurrent(
-    int sessionId,
-    int currentItemId, {
-    bool? shuffleOn,
-  }) async {
-    final rebuiltCurrentEntry = await _queueRepo.getPlaybackEntryForItem(
-      sessionId,
-      currentItemId,
-    );
-    if (rebuiltCurrentEntry == null) return false;
-
-    final windowEntries = await _window.seedEntriesForPlayPosition(
-      sessionId,
-      rebuiltCurrentEntry.playPosition,
-    );
+    final orderBefore = [
+      for (final entry in await _queueRepo.getPlaybackEntries(sessionId))
+        entry.itemId,
+    ];
+    int playingId;
+    QueuePlaybackEntry? playing;
+    List<QueuePlaybackEntry> entries;
+    // The engine can move on until it is rebuilt. Then all of this is done
+    // again, or the rebuild would take the new entry out from under it.
+    do {
+      playingId = await _orderManager.storeShuffle(
+        sessionId,
+        enable: enable,
+        orderBefore: orderBefore,
+        playingItemId: () => _currentItemId!,
+      );
+      playing = await _queueRepo.getPlaybackEntryForItem(sessionId, playingId);
+      if (playing == null) return;
+      entries = await _window.seedEntriesForPlayPosition(
+        sessionId,
+        playing.playPosition,
+      );
+    } while (_currentItemId != playingId);
     await _player.rebuildAroundCurrent(
-      currentItemId: currentItemId,
-      entries: windowEntries,
+      currentItemId: playingId,
+      entries: entries,
     );
     _window.replaceWindow(
-      start: windowEntries.isEmpty
-          ? rebuiltCurrentEntry.playPosition
-          : windowEntries.first.playPosition,
-      end: windowEntries.isEmpty
-          ? rebuiltCurrentEntry.playPosition + 1
-          : windowEntries.last.playPosition + 1,
+      start: entries.first.playPosition,
+      end: entries.last.playPosition + 1,
     );
-    await _syncLoopMode(
-      state.queue.repeatMode,
-      state.queue.totalCount,
-      sessionId: sessionId,
-    );
+    await _syncLoopModeForCurrent();
     await _refreshCurrentQueueState(sessionId, preservePlaybackPosition: true);
-    if (shuffleOn != null) {
-      state = state.copyWith(shuffle: ShuffleSlice(shuffleOn: shuffleOn));
-    }
-
+    // Published before the track caches are invalidated.
+    state = state.copyWith(shuffle: ShuffleSlice(shuffleOn: enable));
     _invalidateQueueTracks();
     _scheduleForwardHydration();
-    return true;
   }
 
   Future<void> _refreshCurrentQueueState(
@@ -2038,6 +2035,7 @@ class QueuePlayer extends Notifier<AudioState>
     );
     await _persistPlaybackCursor(resetPosition: true);
     _scheduleForwardHydration();
+    if (_unfinishedEdit != null) _runTask('queue edit', _finishStoredEdit);
   }
 
   /// Every async task started from a listener runs in the lane with an

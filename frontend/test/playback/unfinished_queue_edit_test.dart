@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
+import '../helpers/run_async_until.dart';
 import '../helpers/running_queue.dart';
 
 void main() {
@@ -31,9 +32,12 @@ void _addedTests() {
         await queue.submit(Enqueue(const ['x'], position));
         final stored = await queue.itemIds();
         expect(await queue.uuids(), ['a', 'x', 'b', 'c']);
+        await turnsUntil(
+          () => queue.state.queue.totalCount == 4,
+          reason: 'the second try',
+        );
         expect(queue.engine.loadedItemIds, stored);
         expect(issues, [isA<PlaybackTaskFailed>()]);
-        expect(queue.state.queue.totalCount, 4);
       });
     }
   }
@@ -50,8 +54,8 @@ void _failsAgainTests() {
     queue.failMetadataReadAfterAdd(times: 2);
 
     await queue.addToQueue(['x']);
+    await turnsUntil(() => issues.length == 2, reason: 'the second try');
     expect(queue.engine.loadedItemIds, loaded);
-    expect(issues, hasLength(2));
 
     final [_, y, _, _] = await queue.itemIds();
     await queue.moved(() async => queue.engine.playOnTo(y));

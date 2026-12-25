@@ -15,7 +15,6 @@ import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -42,14 +41,14 @@ abstract interface class LibraryActionControls {
   /// session has ended.
   Future<void> undoPlayNext(PlayNextReceipt receipt);
 
-  /// Replace the queue with an album or artist [collection] in its canonical
+  /// Replace the queue with an album or artist [scope] in its canonical
   /// order, or with a picked [TracksScope] in the order given; a [TrackScope]
   /// is a picked list of one (shuffle off for the new session).
-  Future<PlaybackOutcome> play(LibraryScope collection);
+  Future<PlaybackOutcome> play(LibraryScope scope);
 
   /// Replace the queue with [collection] from a random member, followed by a
   /// random permutation of the rest.
-  Future<PlaybackOutcome> shuffle(LibraryScope collection);
+  Future<PlaybackOutcome> shuffle(CollectionScope collection);
 
   /// Play an explicit ordered list (e.g. search results) from
   /// [startIndex].
@@ -57,15 +56,6 @@ abstract interface class LibraryActionControls {
     List<TrackUI> tracks,
     int startIndex, {
     required String source,
-  });
-
-  /// A browse row tap: play [album]'s list (or, null, the library's) from
-  /// [track], in the list's [CollectionOrdering], keeping the list's
-  /// [downloadedOnly] filter so the queue is what the list shows.
-  Future<PlaybackOutcome> playQuery(
-    TrackUI track, {
-    AlbumScope? album,
-    required bool downloadedOnly,
   });
 
   /// Replace the queue with every track of [list], in its order, whatever the
@@ -80,10 +70,6 @@ abstract interface class LibraryActionControls {
   /// shuffled behind it when the player's shuffle is on. A track that has left
   /// the list starts nothing.
   Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track);
-
-  /// Whether anything in [list] can play now, live: it has a track and, while
-  /// streams are unavailable, a downloaded one.
-  Stream<bool> watchCanPlay(PlayableList list);
 
   /// Download the scope's missing tracks at the default download quality.
   Future<void> download(LibraryScope scope);
@@ -137,12 +123,12 @@ class LibraryActions implements LibraryActionControls {
   }
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
-    collection,
+  Future<PlaybackOutcome> play(LibraryScope scope) => _submitMembers(
+    scope,
     PlayOnceRead.new,
-    (uuids, intent) => switch (collection) {
+    (uuids, intent) => switch (scope) {
       TracksScope() || TrackScope() => PlaySelection(uuids, intent: intent),
-      AlbumScope() || ArtistScope() => PlayCollection(
+      final CollectionScope collection => PlayCollection(
         collection,
         uuids,
         shuffle: ShuffleStart.canonical,
@@ -152,7 +138,7 @@ class LibraryActions implements LibraryActionControls {
   );
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) => _submitMembers(
+  Future<PlaybackOutcome> shuffle(CollectionScope collection) => _submitMembers(
     collection,
     PlayOnceRead.new,
     (uuids, intent) => PlayCollection(
@@ -220,29 +206,6 @@ class LibraryActions implements LibraryActionControls {
             startIndex,
             ListSource(source),
             intent: HistoryIntent.track(tracks[startIndex].uuidId),
-          ),
-        );
-  }
-
-  @override
-  Future<PlaybackOutcome> playQuery(
-    TrackUI track, {
-    AlbumScope? album,
-    required bool downloadedOnly,
-  }) {
-    return _ref
-        .read(playbackRequestsProvider)
-        .submit(
-          PlayQuery(
-            source: BrowseSource(
-              browseQueueSource(album),
-              artistId: album?.artistId,
-              albumId: album?.albumId,
-            ),
-            currentUuid: track.uuidId,
-            order: CollectionOrdering.tracksFor(album),
-            downloadedOnly: downloadedOnly,
-            intent: HistoryIntent.track(track.uuidId),
           ),
         );
   }
@@ -317,50 +280,15 @@ class LibraryActions implements LibraryActionControls {
   }
 
   static QueueSource _sourceOf(PlayableList list) => switch (list) {
+    QueryList(query: ListQuery(:final artistId?, :final albumId?)) =>
+      CollectionSource.of(AlbumScope(artistId: artistId, albumId: albumId)),
     QueryList(query: ListQuery(:final artistId?)) => CollectionSource.of(
       ArtistScope(artistId: artistId),
     ),
-    QueryList() => BrowseSource(browseQueueSource(null)),
+    QueryList() => const ListSource(libraryQueueSource),
     RecentlyPlayedList() => const ListSource(recentsQueueSource),
     RankingList() => const ListSource(listeningStatsQueueSource),
   };
-
-  @override
-  Stream<bool> watchCanPlay(PlayableList list) {
-    final tracks = _ref.read(playableListRepositoryProvider);
-    // What a provider listens to is paused once its last listener has gone;
-    // what the container listens to never is.
-    final container = _ref.container;
-    late final StreamController<bool> answers;
-    late final ProviderSubscription<bool> unavailable;
-    late final StreamSubscription<TracksInList> held;
-    TracksInList? latest;
-    void answer() {
-      if (!_ref.mounted) return;
-      if (latest case final tracks?) {
-        answers.add(unavailable.read() ? tracks.downloaded : tracks.any);
-      }
-    }
-
-    answers = StreamController(
-      onListen: () {
-        unavailable = container.listen(
-          streamsUnavailableNowProvider,
-          (_, _) => answer(),
-        );
-        held = tracks.watchTracksIn(list).listen((now) {
-          latest = now;
-          answer();
-        }, onError: answers.addError);
-      },
-      onCancel: () async {
-        unavailable.close();
-        await held.cancel();
-        unawaited(answers.close());
-      },
-    );
-    return answers.stream.distinct();
-  }
 
   @override
   Future<void> download(LibraryScope scope) async {
@@ -389,6 +317,9 @@ class LibraryActions implements LibraryActionControls {
         .deleteDownloadsForUuids(tracks.map((t) => t.uuidId));
   }
 }
+
+/// The queue source of a list of the whole library.
+const libraryQueueSource = 'library';
 
 /// The queue source of a track tapped in the recents surfaces.
 const recentsQueueSource = 'recents';

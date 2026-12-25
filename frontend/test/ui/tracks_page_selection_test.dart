@@ -154,7 +154,7 @@ void main() {
       expect(find.byType(Checkbox), findsNothing);
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
-      expect(actions.calls.single, startsWith('playQuery d1'));
+      expect(actions.calls.single, 'playFrom d1');
       expect(selection.calls, isEmpty);
       await teardownTree(tester);
     });
@@ -169,7 +169,7 @@ void main() {
       expect(find.text("Couldn't start playback."), findsNothing);
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
-      expect(actions.calls.single, startsWith('playQuery d1'));
+      expect(actions.calls.single, 'playFrom d1');
       expect(find.text("Couldn't start playback."), findsOneWidget);
       await teardownTree(tester);
     });

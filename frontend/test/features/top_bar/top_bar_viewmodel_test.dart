@@ -48,7 +48,7 @@ void _countTests() {
     h.commands.pressShuffle();
     h.goOnline();
 
-    h.actions.canPlay = true;
+    h.canPlay = true;
     await h.addTrack('a');
     await h.showsAll(
       const TopBarState(
@@ -97,7 +97,7 @@ void _offTests() {
     final h = await TopBarHarness.create(offline: true, canPlay: null);
     await h.showsAll(_offline);
 
-    h.actions.canPlay = false;
+    h.canPlay = false;
     await h.showsAll(
       const TopBarState(
         isOffline: true,
@@ -111,7 +111,7 @@ void _offTests() {
     await h.container.pump();
     expect(h.actions.calls, isEmpty);
 
-    h.actions.canPlay = true;
+    h.canPlay = true;
     await h.showsAll(_offline);
     await h.shuffle();
   });

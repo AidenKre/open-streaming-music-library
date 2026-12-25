@@ -53,7 +53,7 @@ void main() {
   tearDown(() => container.dispose());
 
   /// The controller for [scope], kept alive as a mounted page keeps it.
-  CollectionDetailControls controls([LibraryScope scope = album]) {
+  CollectionDetailControls controls([CollectionScope scope = album]) {
     container.listen(collectionDetailControllerProvider(scope), (_, _) {});
     return container.read(collectionDetailControllerProvider(scope));
   }

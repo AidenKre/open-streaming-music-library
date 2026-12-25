@@ -27,7 +27,7 @@ typedef _Action =
 
 final _actions = <String, _Action>{
   'Play': (actions, scope) => actions.play(scope),
-  'Shuffle': (actions, scope) => actions.shuffle(scope),
+  'Shuffle': (actions, scope) => actions.shuffle(scope as CollectionScope),
   'Play next': (actions, scope) => actions.playNext(scope),
   'Add to queue': (actions, scope) => actions.addToQueue(scope),
 };

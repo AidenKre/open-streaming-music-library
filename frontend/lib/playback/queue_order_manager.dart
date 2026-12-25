@@ -161,6 +161,30 @@ class QueueOrderManager {
     return added;
   });
 
+  /// Stores that shuffle is on or off and the play order that gives, in one
+  /// transaction, and returns the playing entry. On, what follows that entry in
+  /// [orderBefore] is shuffled; off, see [restoreCanonicalOrder].
+  Future<int> storeShuffle(
+    int sessionId, {
+    required bool enable,
+    required List<int> orderBefore,
+    required int Function() playingItemId,
+  }) => _aroundPlaying(playingItemId, (playingId) async {
+    await _queueRepo.updateShuffleEnabled(sessionId, enable);
+    if (enable) {
+      await rebuildEffectiveOrder(
+        sessionId,
+        currentItemId: playingId,
+        preserveShuffledMainFuture: false,
+        isShuffleOn: true,
+        orderBefore: orderBefore,
+      );
+    } else {
+      await restoreCanonicalOrder(sessionId);
+    }
+    return playingId;
+  });
+
   /// Runs [edit], which writes the queue around the playing entry it is
   /// handed, as one transaction: when it fails, the queue is as it was, and no
   /// outside reader sees it half written. The engine can move on while the
@@ -191,16 +215,23 @@ class QueueOrderManager {
   /// main items. Those are kept in their current order when preserving a
   /// shuffled future, else put in canonical order, or reshuffled with the
   /// injected generator when shuffle is on. Item ids are the identity, so a
-  /// duplicated track is two items.
+  /// duplicated track is two items. [orderBefore] is the play order to start
+  /// from, null: the stored one.
   Future<void> rebuildEffectiveOrder(
     int sessionId, {
     required int currentItemId,
     required bool preserveShuffledMainFuture,
-    bool? shuffleMainFuture,
     required bool isShuffleOn,
+    List<int>? orderBefore,
   }) async {
-    final entries = await _queueRepo.getPlaybackEntries(sessionId);
+    var entries = await _queueRepo.getPlaybackEntries(sessionId);
     if (entries.isEmpty) return;
+    if (orderBefore != null) {
+      final places = {for (final (i, id) in orderBefore.indexed) id: i};
+      entries = entries.sortedBy(
+        (entry) => places[entry.itemId] ?? places.length,
+      );
+    }
 
     final currentIndex = entries.indexWhere(
       (entry) => entry.itemId == currentItemId,
@@ -236,7 +267,7 @@ class QueueOrderManager {
       final unplayed = canonicalMainIds
           .where((itemId) => !playedIds.contains(itemId))
           .toList(growable: false);
-      futureMainItemIds = (shuffleMainFuture ?? isShuffleOn)
+      futureMainItemIds = isShuffleOn
           ? shuffleItems(unplayed, _random)
           : unplayed;
     }

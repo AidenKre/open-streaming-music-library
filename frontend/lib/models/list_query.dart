@@ -34,7 +34,8 @@ final class ListQuery extends ValueEqual {
     this.sort = LibrarySort.title,
     this.searchText = '',
     this.filter = LibraryFilter.all,
-  }) : _downloadedOnly = false {
+  }) : albumId = null,
+       _downloadedOnly = false {
     if (sort == LibrarySort.album && kind != MediaKind.tracks) {
       throw ArgumentError.value(sort, 'sort', 'orders tracks only');
     }
@@ -44,14 +45,18 @@ final class ListQuery extends ValueEqual {
   }
 
   /// The tracks of [album], in the order of its page.
-  factory ListQuery.album(
-    AlbumScope album, {
-    LibraryFilter filter = LibraryFilter.all,
-  }) => throw UnimplementedError();
+  ListQuery.album(AlbumScope album, {this.filter = LibraryFilter.all})
+    : kind = MediaKind.tracks,
+      artistId = album.artistId,
+      albumId = album.albumId,
+      sort = LibrarySort.album,
+      searchText = '',
+      _downloadedOnly = false;
 
   ListQuery._downloadsOf(ListQuery list)
     : kind = list.kind,
       artistId = list.artistId,
+      albumId = list.albumId,
       sort = list.sort,
       searchText = list.searchText,
       filter = list.filter,
@@ -61,6 +66,9 @@ final class ListQuery extends ValueEqual {
 
   /// Null: of every artist.
   final int? artistId;
+
+  /// Null: of every album. Only a list of tracks has one, with its [artistId].
+  final int? albumId;
   final LibrarySort sort;
 
   /// As typed; blank keeps every row.
@@ -82,6 +90,7 @@ final class ListQuery extends ValueEqual {
   List<Object?> get fields => [
     kind,
     artistId,
+    albumId,
     sort,
     searchText,
     filter,

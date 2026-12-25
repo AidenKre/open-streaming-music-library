@@ -63,6 +63,7 @@ class FakePreviewEngine implements PreviewEngine {
   @override
   Future<Duration?> load(Uri uri) {
     loads.add(uri);
+    _last = null;
     final load = Completer<Duration?>();
     _pending.add(load);
     onLoad?.call();

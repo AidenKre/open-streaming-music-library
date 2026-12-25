@@ -2,15 +2,13 @@
 // window of the Tracks list nor a tap sorts the whole library,
 // and no album or artist reads the tracks of all the others.
 
-import 'package:drift/drift.dart' show QueryExecutor, Variable;
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/repositories/collection_ordering.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
@@ -18,11 +16,11 @@ import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 late AppDatabase _db;
-late _StatementRecorder _recorder;
+late SelectRecorder _recorder;
 
 void main() {
   setUp(() async {
-    _recorder = _StatementRecorder();
+    _recorder = SelectRecorder(capture: true);
     _db = testDatabase(interceptor: _recorder);
     await seedTestBinding(_db);
     await CatalogSeed(_db).track('a');
@@ -84,12 +82,10 @@ void main() {
 
   test('the queue of a tap in the whole library is filled in the order of '
       'the index', () async {
-    await QueueRepository(_db).createSessionFromQuery(
-      sourceType: 'library',
-      currentUuid: 'a',
-      orderBy: CollectionOrdering.tracksFor(null),
-    );
-    await _expectServedByIndex('INSERT INTO queue_session_items');
+    await BrowseRepository(
+      _db,
+    ).getListTrackUuids(ListQuery(kind: MediaKind.tracks, sort: .album));
+    await _expectServedByIndex('FROM trackmetadata');
   });
 
   _orderedPageTests();
@@ -146,20 +142,5 @@ void _orderedPageTests() {
         await _expectServedByIndex('FROM trackmetadata', index: index);
       }
     });
-  }
-}
-
-/// Keeps the statements run without a result too, such as the queue insert.
-class _StatementRecorder extends SelectRecorder {
-  _StatementRecorder() : super(capture: true);
-
-  @override
-  Future<void> runCustom(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    statements.add((sql: statement, args: List<Object?>.of(args)));
-    return super.runCustom(executor, statement, args);
   }
 }
