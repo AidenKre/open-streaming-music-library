@@ -2487,7 +2487,7 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  /// The end of the queue is saved as the start of its track, as Play goes on.
+  /// Once the queue has ended, the start of its last track is saved.
   Future<void> _persistPlaybackCursor({bool resetPosition = false}) =>
       _saved.savePlace(
         state.queue,

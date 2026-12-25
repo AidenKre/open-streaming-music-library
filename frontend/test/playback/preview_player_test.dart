@@ -1170,6 +1170,13 @@ void _failsWhilePlayingTests() {
       await preview.startPlaying(() => unawaited(preview.player.resume()));
       expect(preview.engine.loads, hasLength(2));
       expect(preview.engine.seeks, isEmpty);
+
+      // Paused before it is loaded: idle is no failure then either.
+      await preview.startLoading(() => unawaited(preview.player.play(track)));
+      await preview.player.pause();
+      preview.engine.emit(broken);
+      await pumpEventQueue();
+      expect(preview.playerState.status, PreviewStatus.paused);
     });
   }
 }

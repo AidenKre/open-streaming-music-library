@@ -107,6 +107,7 @@ Future<RunningQueue> _playedOnInto(
   List<String> uuids, {
   required List<String> deleted,
   bool paused = false,
+  bool interrupted = false,
 }) async {
   final queue = await RunningQueue.create(uuids);
   await queue.start(uuids, at: 'a');
@@ -116,6 +117,8 @@ Future<RunningQueue> _playedOnInto(
   await pumpEventQueue();
   await queue.playTo(_place);
   if (paused) await queue.player.pause();
+  if (interrupted) queue.player.onInterruptionBegan();
+  await queue.settled();
   await queue.player.reconcileAfterSyncQueueMutation(changed);
   await queue.settled();
   return queue;
@@ -147,6 +150,19 @@ void _playedOnTests() {
     expect(queue.engine.wantsPlaying, isFalse);
     expect(queue.shown, ('a', Duration.zero, false));
     expect(await queue.storedPlace(), ('a', 0));
+  });
+
+  test('the end of an interruption that began in the deleted last track starts '
+      'nothing', () async {
+    final queue = await _playedOnInto(
+      ['a', 'b'],
+      deleted: ['b'],
+      interrupted: true,
+    );
+    queue.player.onInterruptionEnded(shouldResume: true);
+    await queue.settled();
+    expect(queue.engine.wantsPlaying, isFalse);
+    expect(queue.shown, ('a', Duration.zero, false));
   });
 }
 

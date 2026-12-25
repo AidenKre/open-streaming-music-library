@@ -130,6 +130,17 @@ void _deletedStretchTests() {
     });
   }
 
+  for (final (next, landing) in const [(true, 't79'), (false, 't4')]) {
+    test('with repeat of all, ${next ? 'Next' : 'Previous'} goes to $landing '
+        'when one track is left behind a long removed stretch', () async {
+      final queue = await _playing(80, at: 't20');
+      await queue.player.cycleQueueRepeatMode();
+      await queue.syncDeletes(_tracks(79).sublist(5));
+      await _press(queue, next: next);
+      await _expectPlays(queue, landing);
+    });
+  }
+
   test('at the end of the queue Next does nothing after a long stretch was '
       'removed, and Previous goes to the track before it', () async {
     final queue = await _playing(20, at: 't19');
