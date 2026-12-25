@@ -49,8 +49,12 @@ abstract interface class ArtistCommands {
   /// Opens the page of the album [id].
   void pressAlbum(String id);
 
-  /// Plays the album [id] in its own order.
+  /// Plays the album [id] in its own order. While the current track is of this
+  /// album, playback goes on where it was paused.
   void pressPlayAlbum(String id);
+
+  /// Pauses the album [id] while it is heard.
+  void pressPauseAlbum(String id);
 
   /// Plays the whole list of [section] from the track [id], in the order that
   /// is shown. A single stands in two sections of the overview.

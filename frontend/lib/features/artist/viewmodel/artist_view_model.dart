@@ -17,6 +17,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
@@ -184,8 +185,21 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
   void pressPlayAlbum(String id) {
     final item = _find(id);
     if (item is! AlbumItem || !_canPlay(item)) return;
-    unawaited(_runner.run((actions) => actions.play(item.scope)));
+    if (_isPlaying(id)) {
+      unawaited(ref.read(queuePlayerProvider.notifier).resume());
+    } else {
+      unawaited(_runner.run((actions) => actions.play(item.scope)));
+    }
   }
+
+  @override
+  void pressPauseAlbum(String id) {
+    if (!_isPlaying(id) || !_reading.isPlaybackOn) return;
+    unawaited(ref.read(queuePlayerProvider.notifier).pause());
+  }
+
+  /// Whether the current track is of the album [id], also while it is paused.
+  bool _isPlaying(String id) => _reading.albums[id]?.isPlaying ?? false;
 
   @override
   void tapTrack(ArtistSection section, String id) {

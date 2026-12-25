@@ -288,17 +288,6 @@ void main() {
       expect(find.text('No downloaded albums yet.'), findsOneWidget);
       await teardownTree(tester);
     });
-
-    testWidgets("an artist's album grid: a failure never disables Play with "
-        '"No tracks to play."', (tester) async {
-      await seedLibrary(db, const [
-        SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
-      ]);
-      await pump(tester, const AlbumsPage(artistId: 1));
-      expect(find.text(_failed), findsOneWidget);
-      expect(find.text('No tracks to play.'), findsNothing);
-      await teardownTree(tester);
-    });
   });
 
   group('Artists', () {

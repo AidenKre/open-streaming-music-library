@@ -1,12 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
-import 'package:frontend/features/library/view/library_grid.dart';
 import 'package:frontend/features/library/view/library_row_parts.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/library_grid.dart';
 
 /// The albums of the shown list as a sliver: a grid of covers, each with its
 /// title and its artist where that is known. A cover has no play button.
