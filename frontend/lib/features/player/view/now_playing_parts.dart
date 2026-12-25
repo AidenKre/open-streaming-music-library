@@ -2,16 +2,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/player/view/motion_steps.dart';
-import 'package:frontend/features/player/view/painted_apart.dart';
-import 'package:frontend/models/seekable_length.dart';
+import 'package:frontend/features/player/view/player_track_line.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/percent_text.dart';
-import 'package:frontend/ui/design/printed_line.dart';
 
 /// The cover of the current track, as wide as its room, on plates that move
 /// under it.
@@ -19,20 +16,17 @@ class NowPlayingCover extends StatelessWidget {
   const NowPlayingCover(
     this.coverArtId, {
     super.key,
-    required this.plates,
-    required this.reach,
+    required this.platesSeed,
+    required this.platesReach,
   });
 
   final int? coverArtId;
 
   /// Picks the characters of the plates.
-  final int plates;
+  final int platesSeed;
 
   /// How far the plates stand out from the cover.
-  final double reach;
-
-  /// The time in which the plates come round.
-  static const _loop = Duration(seconds: 10);
+  final double platesReach;
 
   @override
   Widget build(BuildContext context) {
@@ -45,11 +39,11 @@ class NowPlayingCover extends StatelessWidget {
         child: MotionSteps(
           step: const Duration(milliseconds: 100),
           builder: (_, time) => CoverPlates(
-            seed: plates,
-            reach: reach,
+            seed: platesSeed,
+            reach: platesReach,
             phase: time == null
                 ? null
-                : time.inMicroseconds / _loop.inMicroseconds % 1,
+                : time.inMicroseconds / CoverPlates.loop.inMicroseconds % 1,
             child: cover,
           ),
         ),
@@ -67,35 +61,12 @@ class NowPlayingLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 12,
-    child: PaintedApart(
-      child: _Progress(length: state.loading ? null : state.track?.length),
+    child: PlayerTrackLine(
+      length: state.loading ? null : state.track?.length,
+      look: .thin,
+      handleInk: context.osml.color(.text),
     ),
   );
-}
-
-class _Progress extends ConsumerWidget {
-  const _Progress({required this.length});
-
-  /// Null while there is nothing to measure the position by.
-  final Duration? length;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final value = partOfTrack(
-      ref.watch(playerPositionProvider),
-      length,
-    )?.clamp(0.0, 1.0);
-    return Semantics(
-      container: true,
-      label: 'Position',
-      value: value == null ? null : percentText(value),
-      child: PrintedLine(
-        value: value,
-        look: .thin,
-        handleInk: context.osml.color(.text),
-      ),
-    );
-  }
 }
 
 /// Pause or Play, and Open player.

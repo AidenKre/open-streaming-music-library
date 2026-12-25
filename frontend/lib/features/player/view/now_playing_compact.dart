@@ -59,7 +59,11 @@ class NowPlayingCompact extends StatelessWidget {
     children: [
       NowPlayingCaption(length: track.length),
       _CompactHead(
-        cover: NowPlayingCover(track.coverArtId, plates: 4, reach: 0.42),
+        cover: NowPlayingCover(
+          track.coverArtId,
+          platesSeed: 4,
+          platesReach: 0.42,
+        ),
         names: Column(
           crossAxisAlignment: .start,
           children: [

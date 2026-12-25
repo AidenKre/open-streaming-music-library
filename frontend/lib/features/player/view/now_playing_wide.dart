@@ -61,7 +61,7 @@ class NowPlayingWide extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _WideBody(
-    cover: NowPlayingCover(track.coverArtId, plates: 23, reach: 0.8),
+    cover: NowPlayingCover(track.coverArtId, platesSeed: 23, platesReach: 0.8),
     album: track.album,
     beside: [
       Padding(

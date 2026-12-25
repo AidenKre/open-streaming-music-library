@@ -55,6 +55,13 @@ void _motionTests() {
       expect(phase, closeTo(0.25, 0.01));
       expect(slip, TitleSlip.right);
 
+      // Within a step of both, neither is built again.
+      final plates = tester.widget(find.byType(CoverPlates));
+      final title = tester.widget(find.byType(Display));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.widget(find.byType(CoverPlates)), same(plates));
+      expect(tester.widget(find.byType(Display)), same(title));
+
       // The loop comes round after 10 seconds.
       await tester.pump(const Duration(seconds: 10));
       expect(_moments(tester).$1, closeTo(0.25, 0.01));

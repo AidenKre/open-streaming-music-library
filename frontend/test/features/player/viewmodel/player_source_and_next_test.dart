@@ -3,6 +3,7 @@ import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
@@ -83,6 +84,13 @@ void _nextTests() {
     await queue.settled();
     await queue.container.pump();
     expect(queue.container.read(playerStateProvider).next, isNull);
+  });
+
+  test('a next track without a title has the stand-in of one, and no artist '
+      'where none is known', () async {
+    final harness = PlayerHarness()..next = playerTrack('untitled');
+    await harness.report(playingAt(Duration.zero, track: playerTrack('a')));
+    expect(harness.state.next, (title: unknownTrackName, artist: null));
   });
 }
 

@@ -24,7 +24,7 @@ class NowPlayingTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: MotionSteps(
-      step: const Duration(milliseconds: 500),
+      step: TitleSlip.hold,
       builder: (_, time) => Display(
         title,
         step: step,
@@ -82,7 +82,7 @@ class NowPlayingDetail extends StatelessWidget {
   );
 }
 
-/// 'From album: Salt and Signal  ·  shuffled'. Null while it is not known.
+/// Null while it is not known.
 String? _sourceWords(PlayerState state) {
   final name = switch (state.source) {
     null => null,
@@ -158,17 +158,13 @@ class _CaptionWords extends ConsumerWidget {
 
   final Duration? length;
 
-  static String _words(Duration time) =>
-      formatTrackDuration(time.inSeconds.toDouble());
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // By the second: the position changes more often than its words.
-    final position = ref.watch(playerPositionProvider.select(_words));
+    final position = formatTrackTime(ref.watch(playerPositionProvider));
     final length = this.length;
     final end = length == null || !isSeekableLength(length)
         ? ''
-        : ' of ${_words(length)}';
+        : ' of ${formatTrackTime(length)}';
     return SpacedCapitals('Now playing · $position$end', ink: .secondInk);
   }
 }

@@ -21,9 +21,9 @@ import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 /// The player's view models over a player that plays what the test reports and
-/// an empty library. Where the queue comes from and what is next in it is not
-/// known. Whether the library was ever synced, and how many tracks are
-/// downloaded, is not known until the test says so.
+/// an empty library. Where the queue comes from is not known. What is next in
+/// it, whether the library was ever synced, and how many tracks are downloaded,
+/// is not known until the test says so.
 class PlayerHarness {
   PlayerHarness({
     AudioState playing = const AudioState(),
@@ -43,7 +43,7 @@ class PlayerHarness {
         allowedMotionProvider.overrideWithValue(motion),
         codecSupportProvider.overrideWithValue(codecs),
         queueOriginProvider.overrideWithValue(null),
-        nextTrackProvider.overrideWithValue(null),
+        nextTrackProvider.overrideWith((ref) => ref.watch(_next)),
         trackSyncProvider.overrideWith(() => librarySync),
         libraryCatalogSyncedProvider.overrideWith(
           (ref) => switch (ref.watch(_synced)) {
@@ -68,6 +68,7 @@ class PlayerHarness {
   final conditions = ConditionFakes();
   final librarySync = RecordingTrackSync();
   final _synced = testValue<bool?>(null);
+  final _next = testValue<TrackUI?>(null);
   late final ProviderContainer container;
 
   /// The view that shows the position, until a test closes it.
@@ -85,6 +86,9 @@ class PlayerHarness {
 
   /// Whether a complete library sync was ever done.
   set synced(bool value) => container.read(_synced.notifier).set(value);
+
+  /// The track that a press on Next plays.
+  set next(TrackUI track) => container.read(_next.notifier).set(track);
 
   /// Has the player play [playing], and waits until every provider knows.
   Future<void> report(AudioState playing) {
