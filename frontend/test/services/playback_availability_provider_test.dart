@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -15,12 +14,13 @@ import 'package:frontend/services/download_providers.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/run_async_until.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 /// Real in-memory DB whose batched count queries can be held open and are
 /// counted, to prove "unknown while loading" and "one grouped query".
 class _GatedDb extends AppDatabase {
-  _GatedDb() : super(NativeDatabase.memory());
+  _GatedDb() : super(memoryExecutor());
 
   Completer<void>? gate;
   int albumCountQueries = 0;

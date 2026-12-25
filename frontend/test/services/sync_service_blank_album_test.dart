@@ -1,5 +1,6 @@
-// A library sync of tracks whose album tag is there but blank: the server
-// counts them among the singles of their artist and year.
+// A library sync of tracks whose album tag is blank, or has white space around
+// the name: the server counts the first among the singles of their artist and
+// year, and takes the others by the name alone.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/list_query.dart';
@@ -13,6 +14,7 @@ import '../helpers/test_sync_service.dart';
 
 void main() {
   _orderTests();
+  _spacedNameTests();
 }
 
 /// The tracks of the Singles list, and the names of the listed albums.
@@ -78,7 +80,30 @@ void _orderTests() {
       ]);
       final (singles, albums) = await _lists(db);
       expect(singles, ['u1', 'u2'], reason: what);
-      expect(albums, [' Ring '], reason: what);
+      expect(albums, ['Ring'], reason: what);
+    }
+  });
+}
+
+void _spacedNameTests() {
+  test('an album is named without the white space around its tags, whichever '
+      'track is synced last', () async {
+    const ann = (5, 'Ann');
+    final plain = placedTrack('u1', ann, (41, 'Album'), 2020);
+    final spaced = placedTrack('u2', ann, (41, 'Album '), 2020);
+    for (final page in [
+      [plain, spaced],
+      [spaced, plain],
+    ]) {
+      final db = testDatabase();
+      await syncPages(db, await seedTestBinding(db), [
+        [
+          for (final (i, track) in page.indexed)
+            seedTrackEntry(track, revision: i + 1),
+        ],
+      ]);
+      final (_, albums) = await _lists(db);
+      expect(albums, ['Album'], reason: '${page.last.uuid} last');
     }
   });
 }

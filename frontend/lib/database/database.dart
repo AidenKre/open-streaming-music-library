@@ -14,6 +14,7 @@ import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/history_event.dart';
+import 'package:frontend/models/indexed_text.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -360,6 +361,17 @@ Future<File> appDatabaseFile() async {
   final dir = await getApplicationSupportDirectory();
   return File(p.join(dir.path, 'database.db'));
 }
+
+/// Gives SQL the app's own function `indexed_text`, which is [indexedText].
+/// Every connection of an [AppDatabase] needs it, as its `setup`.
+final DatabaseSetup registerSearchFunction = (raw) => raw.createFunction(
+  functionName: 'indexed_text',
+  deterministic: true,
+  function: (arguments) {
+    final text = arguments.single as String?;
+    return text == null ? null : indexedText(text);
+  },
+);
 
 /// The app's database connection: a background isolate on
 /// [appDatabaseFile], opened when first used.

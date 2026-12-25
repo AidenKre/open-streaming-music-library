@@ -10,6 +10,7 @@ const _asSynced = {3: ('Morning', 1970), 2: ('Evening', 1980)};
 
 void main() {
   _renameTests();
+  _spacedNameTests();
   _rowStaysTests();
   _sharedNameTests();
   _syncTests();
@@ -68,6 +69,19 @@ void _renameTests() {
       {'album': 'Sunrise', 'album_artist': 'The Band'},
     );
     expect(await h.albumRows(), {..._asSynced, 3: ('Sunrise', 1970)});
+  });
+}
+
+void _spacedNameTests() {
+  test('an album gets its new name without the white space around it, unless '
+      'another album of the artist has that name', () async {
+    final h = await EditOutboxHarness.seeded(testDatabase());
+    await h.editAll(firstAlbum, ['a', 'b'], {'album': 'New '});
+    expect(await h.albumRows(), {..._asSynced, 3: ('New', 1970)});
+    expect(await h.foundAlbums('New'), {3});
+
+    await h.editAll(otherAlbum, ['c'], {'album': ' new'});
+    expect(await h.albumRows(), {..._asSynced, 3: ('New', 1970)});
   });
 }
 

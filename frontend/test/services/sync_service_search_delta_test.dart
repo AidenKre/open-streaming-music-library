@@ -21,6 +21,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
 
 const _ftsTables = ['fts_tracks', 'fts_artists', 'fts_albums'];
@@ -207,9 +208,7 @@ class _Harness {
   factory _Harness.recorded({QueryExecutor? executor}) {
     final recorder = _FtsRecorder();
     return _Harness._recorded(
-      AppDatabase(
-        (executor ?? NativeDatabase.memory()).interceptWith(recorder),
-      ),
+      AppDatabase((executor ?? memoryExecutor()).interceptWith(recorder)),
       recorder,
     );
   }
@@ -506,6 +505,7 @@ const _probes = [
 void main() {
   late _Harness h;
   _refetchTests();
+  _unspacedScriptTests();
   group('hand-written syncs', () {
     setUp(() async {
       h = _Harness.recorded();
@@ -863,7 +863,7 @@ void main() {
       () async {
         final dir = Directory.systemTemp.createTempSync('pm_app_search_');
         final file = File('${dir.path}/app.db');
-        h = _Harness(AppDatabase(NativeDatabase(file)));
+        h = _Harness(AppDatabase(fileExecutor(file)));
         await h.init();
         h.serve([
           [
@@ -890,7 +890,7 @@ void main() {
         // A second connection to the same file, as a restarted app opens it.
         final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
         driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-        final fresh = AppDatabase(NativeDatabase(file));
+        final fresh = AppDatabase(fileExecutor(file));
         try {
           expect(await _trackHits(fresh, 'survivor'), ['k1']);
           expect(await _artistHits(fresh, 'kept'), [7]);
@@ -1037,7 +1037,7 @@ void main() {
           addTearDown(() => dir.deleteSync(recursive: true));
           h = _Harness.recorded(
             executor: background
-                ? NativeDatabase.createInBackground(File('${dir.path}/app.db'))
+                ? backgroundExecutor(File('${dir.path}/app.db'))
                 : null,
           );
           await h.init();
@@ -1185,7 +1185,7 @@ void main() {
               "artist_name, album_name) "
               "VALUES('delete', ?, ?, ?, ?)",
         ),
-        NativeDatabase.memory().interceptWith(recorder),
+        memoryExecutor().interceptWith(recorder),
       );
       h = _Harness._recorded(db, recorder);
       await h.init();
@@ -1268,6 +1268,50 @@ void _refetchTests() {
   });
 }
 
+void _unspacedScriptTests() {
+  test('an artist whose name is written without spaces is renamed, and a track '
+      'with such a title deleted, without a rebuild for a mismatch', () async {
+    final h = _Harness.recorded();
+    await h.init();
+    addTearDown(h.db.close);
+    _T track(String uuid, String title, String artist) => _T(
+      uuid,
+      title: title,
+      artist: artist,
+      album: '無罪',
+      artistId: 1,
+      albumId: 10,
+    );
+    await h.sync([
+      [
+        for (final (uuid, title) in [('u1', '丸の内'), ('u2', '幸福論')])
+          _Up(track(uuid, title, '椎名林檎')),
+      ],
+    ]);
+    expect(await _artistHits(h.db, '林檎'), [1]);
+    expect(await _trackHits(h.db, '福論'), ['u2']);
+
+    await h.sync([
+      [
+        for (final (uuid, title) in [('u1', '丸の内'), ('u2', '幸福論')])
+          _Up(track(uuid, title, 'Ringo')),
+      ],
+    ]);
+    expect(await _artistHits(h.db, '椎名'), isEmpty);
+    expect(await _albumHits(h.db, '椎名'), isEmpty);
+    expect(await _trackHits(h.db, '椎名'), isEmpty);
+    expect(await _artistHits(h.db, 'ringo'), [1]);
+    expect(await _trackHits(h.db, 'ringo 福論'), ['u2']);
+
+    await h.sync([
+      [const _Del('u2')],
+    ]);
+    expect(await _trackHits(h.db, '福論'), isEmpty);
+    expect(await _trackHits(h.db, 'の内'), ['u1']);
+    await _expectMatchesRebuild(h.db, when: 'after the delete');
+  });
+}
+
 /// Writes catalog rows without their search entries, the way a test seed
 /// that inserts into the tables directly does (and the state an older build
 /// left when killed between a saved page and its end-of-sync rebuild).
@@ -1313,7 +1357,7 @@ Future<void> _writeUnindexed(AppDatabase db, List<_T> tracks) async {
 /// (once) before doing anything.
 class _ThrowingSearchDb extends AppDatabase {
   _ThrowingSearchDb(this.error, [QueryExecutor? executor])
-    : super(executor ?? NativeDatabase.memory());
+    : super(executor ?? memoryExecutor());
 
   Object? error;
 
