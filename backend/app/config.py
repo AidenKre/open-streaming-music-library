@@ -174,6 +174,10 @@ class Settings(BaseSettings):
         env_file=ENV_FILE, env_file_encoding="utf-8", validate_default=True
     )
 
+    @property
+    def pre_encode_free_space_floor_bytes(self) -> int:
+        return self.storage_free_space_floor_bytes + self.pre_encode_free_space_reserve_bytes
+
     @model_validator(mode="after")
     def _fingerprint_thresholds_consistent(self) -> Self:
         if self.fp_possible > self.fp_strong:
