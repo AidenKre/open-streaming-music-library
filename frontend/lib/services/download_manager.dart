@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart' show TableUpdate, UpdateKind, Variable;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -54,19 +55,9 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   final void Function()? _onOwnedCleanupPending;
 
   /// How many tracks one transaction of [deleteDownloadsForUuids] clears.
-  /// Test seam: 200 in the app; at least 1 and at most [maxDeleteChunkSize].
+  /// Test seam: [idsPerStatement] in the app, and never more or none.
   final int _deleteChunkSize;
 
-  /// The most host parameters one SQL statement binds in this app: 999,
-  /// SQLite's classic `SQLITE_MAX_VARIABLE_NUMBER`, the bound the app's
-  /// other `IN (...)` reads keep under (`BrowseRepository.search`).
-  static const int _sqlVariableLimit = 999;
-
-  /// The largest `deleteChunkSize`: one chunk's `UPDATE` in [_dropDownloads]
-  /// binds every column of `clearedDownloadColumns` and then every uuid of
-  /// the chunk (the two reads before it bind the uuids alone).
-  static final int maxDeleteChunkSize =
-      _sqlVariableLimit - clearedDownloadColumns.toColumns(false).length;
   // Optional: if supplied, the server is asked to pre-transcode queued tracks
   // at the current stream quality in parallel with downloading them.
   final QueueWarmService? _warmService;
@@ -154,7 +145,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     /// the manager's (passed here too), or the manager's cleared files and
     /// the downloader's go to two cleanup queues.
     TrackDownloader? downloader,
-    int deleteChunkSize = 200,
+    int deleteChunkSize = idsPerStatement,
   }) : _db = db,
        _coverArtStore = coverArtStore,
        _ownedCleanup =
@@ -165,11 +156,11 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
        _warmService = warmService,
        _streamQualityFn = streamQualityFn,
        _codecSupportFn = codecSupportFn {
-    if (deleteChunkSize < 1 || deleteChunkSize > maxDeleteChunkSize) {
+    if (deleteChunkSize < 1 || deleteChunkSize > idsPerStatement) {
       throw ArgumentError.value(
         deleteChunkSize,
         'deleteChunkSize',
-        'must be from 1 to $maxDeleteChunkSize',
+        'must be from 1 to $idsPerStatement',
       );
     }
     _status = DownloadStatusReader();
@@ -506,13 +497,8 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       _db,
     ).current())?.localBindingId;
     var pending = false;
-    final chunkSize = _deleteChunkSize;
     try {
-      for (var i = 0; i < uuidList.length; i += chunkSize) {
-        final chunk = uuidList.sublist(
-          i,
-          i + chunkSize > uuidList.length ? uuidList.length : i + chunkSize,
-        );
+      for (final chunk in uuidList.slices(_deleteChunkSize)) {
         if (await _dropDownloads(chunk, token)) pending = true;
       }
     } finally {

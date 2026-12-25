@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -222,7 +222,7 @@ void _nothingStartsTests() {
       final queue = await _library();
       final lists = [
         await captureRecents(queue.container),
-        await captureRanking(queue.container, RankingKind.tracks),
+        await captureRanking(queue.container, ItemKind.track),
       ];
       await expireSnapshots(queue.db);
 
@@ -244,7 +244,7 @@ void _nothingStartsTests() {
     test('for a list that cannot be read', () async {
       final queue = await _library();
       final recents = await captureRecents(queue.container);
-      final list = RankingList(RankingKind.tracks, recents.snapshots.first);
+      final list = RankingList(ItemKind.track, recents.snapshots.first);
       await queue.expectUntouched(() => queue.play(list), isA<Failed>());
     });
 
@@ -262,10 +262,7 @@ void _offlineTests() {
   group('offline', () {
     test('Play, Shuffle and a tap take what is downloaded', () async {
       final queue = await _library(downloaded: {'a', 'b', 'd', 'g'});
-      final ranking = await captureRanking(
-        queue.container,
-        RankingKind.artists,
-      );
+      final ranking = await captureRanking(queue.container, ItemKind.artist);
       queue.goOffline();
 
       await queue.tap(_byTitle, 'b');
@@ -340,7 +337,7 @@ void _recordTests() {
       QueryList(_byTitle): ('library', null),
       QueryList(ofCleo): ('artist', 1),
       await captureRecents(queue.container): ('recents', null),
-      await captureRanking(queue.container, RankingKind.albums): (
+      await captureRanking(queue.container, ItemKind.album): (
         'listening_stats',
         null,
       ),
@@ -378,8 +375,7 @@ void _canPlayTests() {
         queue.container,
         kinds: [MediaKind.albums, MediaKind.tracks],
       ),
-      'a ranking': (queue) =>
-          captureRanking(queue.container, RankingKind.tracks),
+      'a ranking': (queue) => captureRanking(queue.container, ItemKind.track),
     };
     for (final MapEntry(key: name, value: capture) in lists.entries) {
       test('$name: follows the connection and a download in it', () async {
@@ -525,7 +521,7 @@ void _placeTests() {
     final gate = GatedSelects();
     final queue = await _library(gate: gate);
     final recents = await captureRecents(queue.container);
-    final unreadable = RankingList(RankingKind.tracks, recents.snapshots.first);
+    final unreadable = RankingList(ItemKind.track, recents.snapshots.first);
     final (older, _) = await _whileRead(
       queue,
       gate,

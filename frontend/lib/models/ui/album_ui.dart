@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/track_names.dart';
 
 class AlbumUI extends ValueEqual {
   final int id;
@@ -49,5 +50,5 @@ class AlbumUI extends ValueEqual {
 /// The name an album is shown with; a Singles grouping is named after
 /// its artist.
 String albumDetailTitle(AlbumUI album) => album.isSingleGrouping
-    ? '${album.artist ?? "Unknown Artist"} - Singles'
-    : (album.name ?? 'Unknown Album');
+    ? '${album.artist ?? unknownArtistName} - Singles'
+    : (album.name ?? unknownAlbumName);

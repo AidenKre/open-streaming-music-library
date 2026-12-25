@@ -496,7 +496,10 @@ class Cup extends Value {
 }
 class Box extends Value {
   final List<Cup> cups;
-  List<Object?> get fields { return [for (final cup in this.cups) cup.size]; }
+  final Till source;
+  List<Object?> get fields {
+    return [source, for (final cup in this.cups) cup.size];
+  }
 }
 class Till { final int coins; }
 ''',

@@ -19,7 +19,6 @@ import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_offline.dart';
-import '../browse_harness.dart' show teardownTree;
 import '../fake_session_controls.dart';
 
 void main() {

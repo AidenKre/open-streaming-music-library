@@ -1,9 +1,10 @@
 import 'dart:developer' as developer;
 import 'dart:math' show Random;
+
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
-
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
@@ -157,10 +158,6 @@ class QueueTrackRemovalResult {
 /// (row deleted) or a re-bind (new row), this instance's writes throw
 /// [BindingFencedException] and change nothing.
 class QueueRepository {
-  /// SQLite limits the variables of one statement, so a longer list of ids is
-  /// spread over several.
-  static const _idsPerStatement = 500;
-
   final AppDatabase _db;
   final ServerBindingRepository _binding;
 
@@ -570,7 +567,7 @@ class QueueRepository {
     Iterable<int> itemIds,
   ) async {
     final entries = <QueuePlaybackEntry>[];
-    for (final ids in itemIds.toSet().slices(_idsPerStatement)) {
+    for (final ids in itemIds.toSet().slices(idsPerStatement)) {
       final placeholders = List.filled(ids.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -594,7 +591,7 @@ class QueueRepository {
   getLocalSourcesForUuids(Iterable<String> uuids) async {
     final unique = uuids.toSet().toList(growable: false);
     final result = <String, ({String? filePath, String? downloadedCodec})>{};
-    for (final chunk in unique.slices(_idsPerStatement)) {
+    for (final chunk in unique.slices(idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -931,7 +928,7 @@ class QueueRepository {
   Future<void> removeItems(int sessionId, List<int> itemIds) =>
       _fenced(() async {
         var removed = 0;
-        for (final ids in itemIds.slices(_idsPerStatement)) {
+        for (final ids in itemIds.slices(idsPerStatement)) {
           await (_db.delete(_db.queueSessionPlayOrder)..where(
                 (row) => row.sessionId.equals(sessionId) & row.itemId.isIn(ids),
               ))

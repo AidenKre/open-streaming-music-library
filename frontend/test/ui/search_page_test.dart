@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -242,7 +243,7 @@ void main() {
         for (final t in (await tester.runAsync(
           () => BrowseRepository(
             libDb,
-          ).search('Blue', types: {SearchType.tracks}, limitPerType: 100),
+          ).search('Blue', types: {ItemKind.track}, limitPerType: 100),
         ))!.tracks)
           t.uuidId,
       ];
@@ -787,7 +788,7 @@ void main() {
 
     testWidgets('asks for all three types at 100 each', (tester) async {
       await pump(tester);
-      expect(fake.types, SearchType.values.toSet());
+      expect(fake.types, ItemKind.values.toSet());
       expect(fake.limitPerType, 100);
       await teardownTree(tester);
     });
@@ -801,9 +802,9 @@ void main() {
     });
 
     for (final (type, noun) in [
-      (SearchType.artists, 'artists'),
-      (SearchType.albums, 'albums'),
-      (SearchType.tracks, 'songs'),
+      (ItemKind.artist, 'artists'),
+      (ItemKind.album, 'albums'),
+      (ItemKind.track, 'songs'),
     ]) {
       for (final n in [99, 100, 101]) {
         // The controller returns at most 100 rows; the hint follows its
@@ -816,12 +817,12 @@ void main() {
           fake.show(
             query: 'q',
             results: (
-              artists: type == SearchType.artists ? artists(shown) : const [],
-              albums: type == SearchType.albums ? albums(shown) : const [],
-              tracks: type == SearchType.tracks ? tracks(shown) : const [],
-              moreArtists: type == SearchType.artists && n > 100,
-              moreAlbums: type == SearchType.albums && n > 100,
-              moreTracks: type == SearchType.tracks && n > 100,
+              artists: type == ItemKind.artist ? artists(shown) : const [],
+              albums: type == ItemKind.album ? albums(shown) : const [],
+              tracks: type == ItemKind.track ? tracks(shown) : const [],
+              moreArtists: type == ItemKind.artist && n > 100,
+              moreAlbums: type == ItemKind.album && n > 100,
+              moreTracks: type == ItemKind.track && n > 100,
             ),
           );
           await tester.pump();
@@ -989,10 +990,10 @@ class _FlakySearchRepo extends BrowseRepository {
   @override
   Future<LibrarySearchResults> search(
     String query, {
-    Set<SearchType> types = const {
-      SearchType.artists,
-      SearchType.albums,
-      SearchType.tracks,
+    Set<ItemKind> types = const {
+      ItemKind.artist,
+      ItemKind.album,
+      ItemKind.track,
     },
     int limitPerType = 5,
     bool downloadedOnly = false,

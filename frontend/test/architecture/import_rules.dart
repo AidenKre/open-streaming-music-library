@@ -211,7 +211,36 @@ class ListedFieldsRule extends Rule {
 
   /// A class `leaves colour out of the fields of Cup`.
   @override
-  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final value in _holdersOf(tree, base)) {
+      final code = [
+        for (final (file, declared) in _codeOf(tree, value))
+          ..._declarationsOf(tree, (name: declared.name, file: file)),
+      ];
+      final listed = _listedIn(code);
+      for (final field in {for (final type in code) ...type.fields}) {
+        if (listed.contains(field)) continue;
+        yield Offence(
+          value.file,
+          'leaves $field out of the fields of ${value.name}',
+          because,
+        );
+      }
+    }
+  }
+
+  /// What the getter of the first of [code] that has one names, and with a
+  /// `super` in it also what the getters of those behind it do.
+  Set<String> _listedIn(List<SourceType> code) {
+    final listed = <String>{};
+    for (final type in code) {
+      if (type.listed case final own?) {
+        listed.addAll(own);
+        if (!own.contains('super')) break;
+      }
+    }
+    return listed;
+  }
 }
 
 /// No file in [layer] writes a number other than 0 (see [SourceNumber]) in one

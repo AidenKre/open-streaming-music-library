@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
 /// The queue `source_type` of a browse list's session: one album's list, or
@@ -13,8 +13,7 @@ String browseQueueSource(AlbumScope? album) =>
 ///
 /// Scopes are value-equal so they can key auto-dispose provider families
 /// without leaking an element per rebuild.
-@immutable
-sealed class LibraryScope {
+sealed class LibraryScope extends ValueEqual {
   const LibraryScope();
 
   /// The album this is a track of; null for anything else and while unknown.
@@ -26,14 +25,12 @@ sealed class LibraryScope {
 }
 
 /// A whole album or a whole artist.
-@immutable
 sealed class CollectionScope extends LibraryScope {
   const CollectionScope();
 
   int get artistId;
 }
 
-@immutable
 final class AlbumScope extends CollectionScope {
   @override
   final int artistId;
@@ -47,19 +44,12 @@ final class AlbumScope extends CollectionScope {
   ArtistScope get artist => ArtistScope(artistId: artistId);
 
   @override
-  bool operator ==(Object other) =>
-      other is AlbumScope &&
-      other.artistId == artistId &&
-      other.albumId == albumId;
-
-  @override
-  int get hashCode => Object.hash(AlbumScope, artistId, albumId);
+  List<Object?> get fields => [artistId, albumId];
 
   @override
   String toString() => 'AlbumScope(artist: $artistId, album: $albumId)';
 }
 
-@immutable
 final class ArtistScope extends CollectionScope {
   @override
   final int artistId;
@@ -72,11 +62,7 @@ final class ArtistScope extends CollectionScope {
   ArtistScope? get artist => null;
 
   @override
-  bool operator ==(Object other) =>
-      other is ArtistScope && other.artistId == artistId;
-
-  @override
-  int get hashCode => Object.hash(ArtistScope, artistId);
+  List<Object?> get fields => [artistId];
 
   @override
   String toString() => 'ArtistScope(artist: $artistId)';
@@ -84,7 +70,6 @@ final class ArtistScope extends CollectionScope {
 
 /// One track. Equal by uuid and download state: a download changes what the
 /// scope can do offline, so it must be a new key for availability.
-@immutable
 final class TrackScope extends LibraryScope {
   final TrackUI track;
   const TrackScope(this.track);
@@ -105,19 +90,11 @@ final class TrackScope extends LibraryScope {
   };
 
   @override
-  bool operator ==(Object other) =>
-      other is TrackScope &&
-      other.track.uuidId == track.uuidId &&
-      other.track.isDownloaded == track.isDownloaded &&
-      other.track.isDownloadDamaged == track.isDownloadDamaged;
-
-  @override
-  int get hashCode => Object.hash(
-    TrackScope,
+  List<Object?> get fields => [
     track.uuidId,
     track.isDownloaded,
     track.isDownloadDamaged,
-  );
+  ];
 
   @override
   String toString() => 'TrackScope(${track.uuidId})';
@@ -128,7 +105,6 @@ final class TrackScope extends LibraryScope {
 /// damaged clears `isDownloaded`, which already makes a new key. Only the
 /// one-track key ([TrackScope]) keeps a damage term, for the track menu's
 /// damaged-copy actions.
-@immutable
 final class TracksScope extends LibraryScope {
   final List<TrackUI> tracks;
   const TracksScope(this.tracks);
@@ -140,26 +116,9 @@ final class TracksScope extends LibraryScope {
   ArtistScope? get artist => null;
 
   @override
-  bool operator ==(Object other) {
-    if (other is! TracksScope || other.tracks.length != tracks.length) {
-      return false;
-    }
-    for (var i = 0; i < tracks.length; i++) {
-      if (other.tracks[i].uuidId != tracks[i].uuidId ||
-          other.tracks[i].isDownloaded != tracks[i].isDownloaded) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    TracksScope,
-    Object.hashAll([
-      for (final t in tracks) Object.hash(t.uuidId, t.isDownloaded),
-    ]),
-  );
+  List<Object?> get fields => [
+    for (final track in tracks) (track.uuidId, track.isDownloaded),
+  ];
 
   @override
   String toString() => 'TracksScope(${tracks.length} tracks)';

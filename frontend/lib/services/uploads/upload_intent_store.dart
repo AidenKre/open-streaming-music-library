@@ -3,8 +3,6 @@
 // local_binding_id. Every write asserts the binding inside its transaction
 // (a late write after a reset is a no-op), and every read is for one
 // binding, so rows left by an earlier sign-in are never sent.
-import 'dart:math' show min;
-
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart'
     show
@@ -25,6 +23,7 @@ import 'package:drift/drift.dart'
 import 'package:flutter/foundation.dart'
     show listEquals, mapEquals, visibleForTesting;
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/upload_filter.dart';
@@ -169,17 +168,6 @@ class UploadIntentRecord {
   );
 }
 
-/// The most item ids one statement binds: the SQLite the app ships allows
-/// 32,766 variables in one statement, and a run may hold more files.
-const _idsPerStatement = 500;
-
-/// [ids] in consecutive parts of at most [_idsPerStatement].
-Iterable<List<String>> _chunked(List<String> ids) sync* {
-  for (var start = 0; start < ids.length; start += _idsPerStatement) {
-    yield ids.sublist(start, min(start + _idsPerStatement, ids.length));
-  }
-}
-
 class UploadIntentStore {
   UploadIntentStore({
     required AppDatabase db,
@@ -245,7 +233,7 @@ class UploadIntentStore {
   ) async {
     final ids = itemUuids.toList();
     final known = <String>{};
-    for (final chunk in _chunked(ids)) {
+    for (final chunk in ids.slices(idsPerStatement)) {
       final rows =
           await (_db.select(_db.uploadIntents)..where(
                 (t) =>
@@ -479,7 +467,7 @@ class UploadIntentStore {
     Set<UploadItemState>? onlyIfStateIn,
   }) => _binding.runFenced(bindingToken, () async {
     final now = _clock.nowUtcMs();
-    for (final chunk in _chunked(itemUuids)) {
+    for (final chunk in itemUuids.slices(idsPerStatement)) {
       await (_db.update(_db.uploadIntents)..where(
             (t) =>
                 t.itemUuid.isIn(chunk) &
@@ -1082,10 +1070,10 @@ class UploadIntentStore {
 
   /// The intents of [batchUuids] of this binding, in the display order,
   /// live, from one watched statement: what a review across several batches
-  /// shows. Up to [_idsPerStatement] batches it reads `batch_uuid IN (…)`
+  /// shows. Up to [idsPerStatement] batches it reads `batch_uuid IN (…)`
   /// through `idx_upload_intents_batch`; above that, one statement over this
   /// binding's rows, kept to [batchUuids] here (one statement binds at most
-  /// [_idsPerStatement] ids). Emitted again after every write to the table,
+  /// [idsPerStatement] ids). Emitted again after every write to the table,
   /// as [watchBatch] is. An empty list emits one empty list and reads
   /// nothing.
   Stream<List<UploadIntentRecord>> watchBatches(
@@ -1093,7 +1081,7 @@ class UploadIntentStore {
     List<String> batchUuids,
   ) {
     if (batchUuids.isEmpty) return Stream.value(const []);
-    if (batchUuids.length <= _idsPerStatement) {
+    if (batchUuids.length <= idsPerStatement) {
       return (_query(
         bindingToken,
       )..where((t) => t.batchUuid.isIn(batchUuids))).watch().map(
@@ -1160,7 +1148,7 @@ class UploadIntentStore {
           r.itemUuid,
     ];
     if (dropping.isEmpty && ending.isEmpty) return 0;
-    for (final chunk in _chunked(dropping)) {
+    for (final chunk in dropping.slices(idsPerStatement)) {
       await (_db.delete(_db.uploadIntents)..where(
             (t) =>
                 t.localBindingId.equals(bindingToken) & t.itemUuid.isIn(chunk),
@@ -1214,7 +1202,9 @@ class UploadIntentStore {
                 ))
                 .get();
         if (refused.isEmpty) return 0;
-        for (final chunk in _chunked([for (final r in refused) r.itemUuid])) {
+        for (final chunk in [
+          for (final r in refused) r.itemUuid,
+        ].slices(idsPerStatement)) {
           await (_db.delete(_db.uploadIntents)..where(
                 (t) =>
                     t.localBindingId.equals(bindingToken) &

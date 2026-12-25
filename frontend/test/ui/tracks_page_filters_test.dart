@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -727,10 +728,10 @@ class _GatedSearchRepo extends BrowseRepository {
   @override
   Future<LibrarySearchResults> search(
     String query, {
-    Set<SearchType> types = const {
-      SearchType.artists,
-      SearchType.albums,
-      SearchType.tracks,
+    Set<ItemKind> types = const {
+      ItemKind.artist,
+      ItemKind.album,
+      ItemKind.track,
     },
     int limitPerType = 5,
     bool downloadedOnly = false,

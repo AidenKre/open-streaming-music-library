@@ -2,10 +2,10 @@
 // restored from an older backup.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/app_info.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/models/app_info.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
 
 import '../../helpers/test_container.dart';

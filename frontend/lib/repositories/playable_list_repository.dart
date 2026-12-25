@@ -1,7 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/collection_ref.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -205,22 +205,31 @@ class PlayableListRepository {
   }
 
   static _Row? _rowOf(RecentRef ref, String instanceId) {
-    if (ref.type == RecentEntityType.track) return _TrackRow(ref.ref);
-    final id = CollectionRef.tryParse(ref.ref, boundInstanceId: instanceId)?.id;
-    if (id == null) return null;
-    return ref.type == RecentEntityType.artist ? _ArtistRow(id) : _AlbumRow(id);
+    int? id() =>
+        CollectionRef.tryParse(ref.ref, boundInstanceId: instanceId)?.id;
+    return switch (ref.type) {
+      ItemKind.track => _TrackRow(ref.ref),
+      ItemKind.album => switch (id()) {
+        final id? => _AlbumRow(id),
+        null => null,
+      },
+      ItemKind.artist => switch (id()) {
+        final id? => _ArtistRow(id),
+        null => null,
+      },
+    };
   }
 
   Future<List<_SnapshotRows>> _rankedRows(RankingList list) async {
     final RankingList(:kind, :snapshot) = list;
     final rows = switch (kind) {
-      RankingKind.tracks => [
+      ItemKind.track => [
         for (final uuid in await _topTracks.allKeys(snapshot)) _TrackRow(uuid),
       ],
-      RankingKind.artists => [
+      ItemKind.artist => [
         for (final id in await _topArtists.allKeys(snapshot)) _ArtistRow(id),
       ],
-      RankingKind.albums => [
+      ItemKind.album => [
         for (final id in await _topAlbums.allKeys(snapshot)) _AlbumRow(id),
       ],
     };

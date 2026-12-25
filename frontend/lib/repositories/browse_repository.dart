@@ -1,4 +1,6 @@
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -10,9 +12,6 @@ import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
-
-/// Entity kinds a [BrowseRepository.search] can be asked for.
-enum SearchType { artists, albums, tracks }
 
 /// One row of a recently added list.
 sealed class RecentlyAddedItem {
@@ -556,29 +555,29 @@ class BrowseRepository {
   /// asks for all [types], an in-page browse search for just its own, and
   /// Home reuses the same call. [downloadedOnly] is applied inside
   /// the FTS query (before the per-type LIMIT), so a low-ranked downloaded
-  /// match is never cut off. Keep [limitPerType] well under 999: hydration
-  /// binds one SQL variable per hit.
+  /// match is never cut off. [limitPerType] is at most
+  /// [idsPerStatement]: one statement reads the rows of the hits.
   Future<LibrarySearchResults> search(
     String query, {
-    Set<SearchType> types = const {
-      SearchType.artists,
-      SearchType.albums,
-      SearchType.tracks,
+    Set<ItemKind> types = const {
+      ItemKind.artist,
+      ItemKind.album,
+      ItemKind.track,
     },
     int limitPerType = 5,
     bool downloadedOnly = false,
   }) async {
     // SQLite reads a negative LIMIT as "no limit".
     assert(
-      limitPerType > 0 && limitPerType < 999,
+      limitPerType > 0 && limitPerType <= idsPerStatement,
       'limitPerType must be in 1..998, got $limitPerType',
     );
     if (types.isEmpty) return emptySearchResults;
     final results = await _db.getSearchResults(
       query,
-      searchArtists: types.contains(SearchType.artists),
-      searchAlbums: types.contains(SearchType.albums),
-      searchTracks: types.contains(SearchType.tracks),
+      searchArtists: types.contains(ItemKind.artist),
+      searchAlbums: types.contains(ItemKind.album),
+      searchTracks: types.contains(ItemKind.track),
       limitPerType: limitPerType,
       downloadedOnly: downloadedOnly,
     );

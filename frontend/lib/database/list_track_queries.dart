@@ -61,7 +61,7 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
       for (final predicate in _filterPredicates(filters)) ' AND $predicate',
     ].join();
     final uuids = <int, List<String>>{};
-    for (final chunk in ids.slices(_BrowseQueries._idsPerRead)) {
+    for (final chunk in ids.slices(idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await customSelect(
         'SELECT tm.$ownerColumn AS owner, tm.uuid_id '
@@ -115,7 +115,7 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
   /// Those of [uuids] whose tracks have a usable file.
   Future<Set<String>> getDownloadedUuids(List<String> uuids) async {
     final downloaded = <String>{};
-    for (final chunk in uuids.slices(_BrowseQueries._idsPerRead)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await customSelect(
         'SELECT t.uuid_id FROM tracks AS t '

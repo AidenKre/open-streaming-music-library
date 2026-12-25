@@ -2,6 +2,7 @@
 /// I/O, nothing from `ui/`.
 library;
 
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -11,7 +12,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 enum StatsBucketUnit { hour, day, month, year }
 
 /// A statistics range. Value-equal, so it can key a snapshot token.
-sealed class StatsRange {
+sealed class StatsRange extends ValueEqual {
   const StatsRange();
 
   static const last7Days = RollingDaysRange(7);
@@ -52,9 +53,9 @@ int _localMidnightUtc(DateTime date, ZoneOffsetAt offsetAt) {
 /// [next]'s. Its chart has every bucket of the period, ahead of now too: hours
 /// elapsed for a day, days for a week or month, months for a year.
 sealed class LocalPeriodRange extends StatsRange {
-  const LocalPeriodRange();
+  const LocalPeriodRange(this.firstDate);
 
-  DateTime get firstDate;
+  final DateTime firstDate;
   LocalPeriodRange get previous;
   LocalPeriodRange get next;
   StatsBucketUnit get _unit;
@@ -72,32 +73,23 @@ sealed class LocalPeriodRange extends StatsRange {
   );
 
   @override
-  bool operator ==(Object other) =>
-      other is LocalPeriodRange &&
-      other.runtimeType == runtimeType &&
-      other.firstDate == firstDate;
-
-  @override
-  int get hashCode => Object.hash(runtimeType, firstDate);
+  List<Object?> get fields => [firstDate];
 }
 
 /// The day holding [date]'s year, month and day.
 final class LocalDayRange extends LocalPeriodRange {
   LocalDayRange(DateTime date)
-    : _first = DateTime.utc(date.year, date.month, date.day);
-
-  final DateTime _first;
+    : super(DateTime.utc(date.year, date.month, date.day));
 
   @override
-  DateTime get firstDate => _first;
+  LocalDayRange get previous => LocalDayRange(
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day - 1),
+  );
 
   @override
-  LocalDayRange get previous =>
-      LocalDayRange(DateTime.utc(_first.year, _first.month, _first.day - 1));
-
-  @override
-  LocalDayRange get next =>
-      LocalDayRange(DateTime.utc(_first.year, _first.month, _first.day + 1));
+  LocalDayRange get next => LocalDayRange(
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day + 1),
+  );
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.hour;
@@ -107,10 +99,12 @@ final class LocalDayRange extends LocalPeriodRange {
 final class LocalWeekRange extends LocalPeriodRange {
   LocalWeekRange(DateTime date, {required int firstWeekday})
     : _firstWeekday = firstWeekday,
-      _first = _weekStart(date, firstWeekday);
+      super(_weekStart(date, firstWeekday));
 
   final int _firstWeekday;
-  final DateTime _first;
+
+  @override
+  List<Object?> get fields => [...super.fields, _firstWeekday];
 
   static DateTime _weekStart(DateTime date, int firstWeekday) {
     final back = (date.weekday - firstWeekday + 7) % 7;
@@ -118,17 +112,14 @@ final class LocalWeekRange extends LocalPeriodRange {
   }
 
   @override
-  DateTime get firstDate => _first;
-
-  @override
   LocalWeekRange get previous => LocalWeekRange(
-    DateTime.utc(_first.year, _first.month, _first.day - 7),
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day - 7),
     firstWeekday: _firstWeekday,
   );
 
   @override
   LocalWeekRange get next => LocalWeekRange(
-    DateTime.utc(_first.year, _first.month, _first.day + 7),
+    DateTime.utc(firstDate.year, firstDate.month, firstDate.day + 7),
     firstWeekday: _firstWeekday,
   );
 
@@ -138,19 +129,15 @@ final class LocalWeekRange extends LocalPeriodRange {
 
 /// A calendar month.
 final class LocalMonthRange extends LocalPeriodRange {
-  LocalMonthRange(int year, int month) : _first = DateTime.utc(year, month);
-
-  final DateTime _first;
-
-  @override
-  DateTime get firstDate => _first;
+  LocalMonthRange(int year, int month) : super(DateTime.utc(year, month));
 
   @override
   LocalMonthRange get previous =>
-      LocalMonthRange(_first.year, _first.month - 1);
+      LocalMonthRange(firstDate.year, firstDate.month - 1);
 
   @override
-  LocalMonthRange get next => LocalMonthRange(_first.year, _first.month + 1);
+  LocalMonthRange get next =>
+      LocalMonthRange(firstDate.year, firstDate.month + 1);
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.day;
@@ -158,18 +145,13 @@ final class LocalMonthRange extends LocalPeriodRange {
 
 /// A calendar year.
 final class LocalYearRange extends LocalPeriodRange {
-  LocalYearRange(int year) : _first = DateTime.utc(year);
-
-  final DateTime _first;
+  LocalYearRange(int year) : super(DateTime.utc(year));
 
   @override
-  DateTime get firstDate => _first;
+  LocalYearRange get previous => LocalYearRange(firstDate.year - 1);
 
   @override
-  LocalYearRange get previous => LocalYearRange(_first.year - 1);
-
-  @override
-  LocalYearRange get next => LocalYearRange(_first.year + 1);
+  LocalYearRange get next => LocalYearRange(firstDate.year + 1);
 
   @override
   StatsBucketUnit get _unit => StatsBucketUnit.month;
@@ -193,10 +175,7 @@ final class LocalAllTimeRange extends StatsRange {
   );
 
   @override
-  bool operator ==(Object other) => other is LocalAllTimeRange;
-
-  @override
-  int get hashCode => (LocalAllTimeRange).hashCode;
+  List<Object?> get fields => const [];
 }
 
 /// The first date of the calendar bucket holding [d]. Hours have no date of
@@ -235,7 +214,7 @@ final class RollingDaysRange extends StatsRange {
   }) {
     if (days <= 0) throw ArgumentError.value(days, 'days', 'must be positive');
     return StatsWindow(
-      startUtcMs: capturedNowUtcMs - days * 86400000,
+      startUtcMs: capturedNowUtcMs - days * Duration.millisecondsPerDay,
       endUtcMs: capturedNowUtcMs,
       capturedNowUtcMs: capturedNowUtcMs,
       unit: StatsBucketUnit.day,
@@ -243,11 +222,7 @@ final class RollingDaysRange extends StatsRange {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is RollingDaysRange && other.days == days;
-
-  @override
-  int get hashCode => Object.hash(RollingDaysRange, days);
+  List<Object?> get fields => [days];
 }
 
 /// The UTC calendar year containing the captured now.
@@ -264,10 +239,7 @@ final class ThisUtcYearRange extends StatsRange {
   );
 
   @override
-  bool operator ==(Object other) => other is ThisUtcYearRange;
-
-  @override
-  int get hashCode => (ThisUtcYearRange).hashCode;
+  List<Object?> get fields => const [];
 }
 
 /// A chosen UTC calendar year.
@@ -282,10 +254,7 @@ final class UtcYearRange extends StatsRange {
   }) => _yearWindow(year, capturedNowUtcMs);
 
   @override
-  bool operator ==(Object other) => other is UtcYearRange && other.year == year;
-
-  @override
-  int get hashCode => Object.hash(UtcYearRange, year);
+  List<Object?> get fields => [year];
 }
 
 /// Everything before the captured now.
@@ -304,10 +273,7 @@ final class AllTimeRange extends StatsRange {
   );
 
   @override
-  bool operator ==(Object other) => other is AllTimeRange;
-
-  @override
-  int get hashCode => (AllTimeRange).hashCode;
+  List<Object?> get fields => const [];
 }
 
 /// One resolved range: listens starting in `[startUtcMs, countedEndUtcMs)`
@@ -357,8 +323,8 @@ final class StatsWindow {
     }
     final spans = <StatsBucketSpan>[];
     if (unit == StatsBucketUnit.hour) {
-      for (var t = start; t < endUtcMs; t += 3600000) {
-        spans.add(StatsBucketSpan(t, t + 3600000));
+      for (var t = start; t < endUtcMs; t += Duration.millisecondsPerHour) {
+        spans.add(StatsBucketSpan(t, t + Duration.millisecondsPerHour));
       }
     } else {
       var date = _bucketStart(localDateOf(start, offsetAt: zone), unit);
@@ -525,7 +491,7 @@ final class ListeningStats {
 /// Keyset position after one ranked entity (a cursor): its exact
 /// listening time in integer microseconds, its qualified plays and its key
 /// (track uuid, artist or album id): the rank order's whole sort tuple.
-final class RankCursor<K> {
+final class RankCursor<K> extends ValueEqual {
   const RankCursor({
     required this.listeningMicros,
     required this.qualifiedPlays,
@@ -536,14 +502,7 @@ final class RankCursor<K> {
   final K key;
 
   @override
-  bool operator ==(Object other) =>
-      other is RankCursor<K> &&
-      other.listeningMicros == listeningMicros &&
-      other.qualifiedPlays == qualifiedPlays &&
-      other.key == key;
-
-  @override
-  int get hashCode => Object.hash(listeningMicros, qualifiedPlays, key);
+  List<Object?> get fields => [listeningMicros, qualifiedPlays, key];
 
   @override
   String toString() => 'RankCursor($listeningMicros µs, $qualifiedPlays, $key)';

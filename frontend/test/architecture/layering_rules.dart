@@ -114,13 +114,19 @@ List<Rule> layeringRules(SourceTree lib) {
           'process',
     ),
     NamesRule(
-      Layer(
-        'features/ and models/app/',
-        (target) => _features.holds(target) || _appModels.holds(target),
-      ),
+      Layer.anything(),
       barred: const {'operator =='},
-      allowed: const {'ValueEqual.operator =='},
+      allowed: const {
+        'ValueEqual.operator ==',
+        // A picture extends ImageProvider, so it cannot extend ValueEqual.
+        'CoverArtImageProvider.operator ==',
+        'PrintedCover.operator ==',
+      },
       because: 'a value class extends ValueEqual and lists its fields',
+    ),
+    const ListedFieldsRule(
+      'ValueEqual',
+      because: 'two values that differ in a field are not equal',
     ),
     LayerRule(
       _appModels,

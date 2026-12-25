@@ -88,8 +88,9 @@ class ConversionService {
   /// when the library is up to date.
   static ConversionRefused? _refusalBySync(SyncLine? end) => switch (end) {
     NoSyncLine() => null,
-    // The server's own words: another try cannot help.
-    SyncRefusedLine(message: final sentence?) => ConversionRefused(sentence),
+    // Another try cannot help.
+    SyncRefusedLine(message: final sentence?) ||
+    ServerRestoredLine(message: final sentence?) => ConversionRefused(sentence),
     null ||
     SyncingLine() ||
     SyncFailedLine() ||

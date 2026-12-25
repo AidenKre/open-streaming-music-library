@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -21,7 +22,7 @@ import 'package:frontend/services/search_text.dart';
 /// [dispose] is dropped, so results can never go backwards or touch a dead
 /// page.
 abstract interface class LibrarySearchControls implements Listenable {
-  Set<SearchType> get types;
+  Set<ItemKind> get types;
   int get limitPerType;
 
   /// The committed (debounced, trimmed) query.
@@ -43,7 +44,7 @@ abstract interface class LibrarySearchControls implements Listenable {
 
   /// [type] was requested and more of it exist than are shown (one hint per
   /// capped type).
-  bool cappedFor(SearchType type);
+  bool cappedFor(ItemKind type);
 
   /// Raw text-field input (debounced).
   void onQueryChanged(String raw);
@@ -69,7 +70,7 @@ abstract interface class LibrarySearchControls implements Listenable {
 
 typedef LibrarySearchFactory =
     LibrarySearchControls Function({
-      required Set<SearchType> types,
+      required Set<ItemKind> types,
       required int limitPerType,
       required bool Function() downloadedOnly,
     });
@@ -104,7 +105,7 @@ class LibrarySearchController extends ChangeNotifier
   final bool Function() _downloadedOnly;
 
   @override
-  final Set<SearchType> types;
+  final Set<ItemKind> types;
 
   /// Rows fetched per type. Search mode is capped by design (no infinite
   /// scroll); [isCapped] tells the UI when to suggest refining.
@@ -157,12 +158,12 @@ class LibrarySearchController extends ChangeNotifier
   /// Answered from the flag the repository sent with the rows, never from
   /// how many rows there are: exactly [limitPerType] matches are all shown.
   @override
-  bool cappedFor(SearchType type) {
+  bool cappedFor(ItemKind type) {
     if (!types.contains(type)) return false;
     return switch (type) {
-      SearchType.artists => _results.moreArtists,
-      SearchType.albums => _results.moreAlbums,
-      SearchType.tracks => _results.moreTracks,
+      ItemKind.artist => _results.moreArtists,
+      ItemKind.album => _results.moreAlbums,
+      ItemKind.track => _results.moreTracks,
     };
   }
 

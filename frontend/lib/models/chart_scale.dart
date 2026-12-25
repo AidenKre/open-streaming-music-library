@@ -35,15 +35,14 @@ final class ChartScale extends ValueEqual {
 
   static double _roundedTop(double largest, ChartUnit unit) {
     if (unit.decimals == 0 && largest <= 10) {
-      // Even tops only: without decimals, half of 3 would read 2. Half of a
-      // larger top, as 13 for 25, is off by too little to matter.
+      // Even tops only: without decimals, half of 3 would read 2.
       return const [2.0, 4.0, 6.0, 8.0, 10.0].firstWhere((t) => t >= largest);
     }
     var magnitude = 1.0;
     while (largest > 10 * magnitude) {
       magnitude *= 10;
     }
-    const steps = [1.0, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];
+    const steps = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];
     return magnitude * steps.firstWhere((s) => s * magnitude >= largest);
   }
 

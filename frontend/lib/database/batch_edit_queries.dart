@@ -153,7 +153,7 @@ mixin _BatchEditQueries
       } else {
         await _giveOwnEdits(entry, moved);
       }
-      for (final chunk in _chunked(left.keys.toSet())) {
+      for (final chunk in left.keys.slices(idsPerStatement)) {
         await (delete(
           pendingBatchTracks,
         )..where((t) => t.editId.equals(id) & t.uuidId.isIn(chunk))).go();
@@ -292,7 +292,7 @@ mixin _BatchEditQueries
   /// The codecs of those of [uuids] this device has.
   Future<Set<String?>> codecsOf(Set<String> uuids) async {
     final codecs = <String?>{};
-    for (final chunk in _chunked(uuids)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       final query = selectOnly(trackmetadata, distinct: true)
         ..addColumns([trackmetadata.codec])
         ..where(trackmetadata.uuidId.isIn(chunk));
@@ -365,7 +365,7 @@ mixin _BatchEditQueries
   /// Before the answer is recorded, only the server's version can bring that.
   Future<Set<String>> _syncedSince(Map<String, int> revisions) async {
     final synced = <String>{};
-    for (final chunk in _chunked(revisions.keys.toSet())) {
+    for (final chunk in revisions.keys.slices(idsPerStatement)) {
       final rows = await (select(
         tracks,
       )..where((t) => t.uuidId.isIn(chunk))).get();
@@ -509,13 +509,13 @@ mixin _BatchEditQueries
     final uuids = {
       for (final track in await _tracksOfBatch(entryId)) track.uuidId,
     };
-    final before = await readSearchBeforePage(
+    final before = await readSearchBeforeWrite(
       trackIds: uuids,
       artistIds: const {},
       albumIds: const {},
     );
     await _showWaitingEdits(uuids, onServerValues: false);
-    await applySearchDeltaOfPage(before, parentsPruned: false);
+    await applySearchDelta(before, parentsPruned: false);
     return true;
   });
 
@@ -688,7 +688,7 @@ mixin _BatchEditQueries
     Set<String> uuids,
   ) async {
     final edits = <String, List<_TrackEdit>>{};
-    for (final chunk in _chunked(uuids)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       final rows = await customSelect(
         'SELECT edit.* FROM ($_editedTracks) edit '
         'WHERE edit.uuid_id IN (${_placeholders(chunk.length)}) '

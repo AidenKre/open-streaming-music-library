@@ -503,9 +503,8 @@ const _probes = [
   'zzz',
 ];
 
-late _Harness h;
-
 void main() {
+  late _Harness h;
   _refetchTests();
   group('hand-written syncs', () {
     setUp(() async {
@@ -1210,7 +1209,7 @@ void main() {
 void _refetchTests() {
   test('the refetch of one track updates the search as a page of a sync does: '
       'the artists and albums only when one of them changed', () async {
-    h = _Harness.recorded();
+    final h = _Harness.recorded();
     await h.init();
     addTearDown(h.db.close);
     await h.sync([
@@ -1319,8 +1318,8 @@ class _ThrowingSearchDb extends AppDatabase {
   Object? error;
 
   @override
-  Future<void> applySearchDeltaOfPage(
-    PageSearchBefore before, {
+  Future<void> applySearchDelta(
+    SearchBeforeWrite before, {
     required bool parentsPruned,
   }) async {
     final e = error;
@@ -1328,6 +1327,6 @@ class _ThrowingSearchDb extends AppDatabase {
       error = null;
       Error.throwWithStackTrace(e, StackTrace.current);
     }
-    return super.applySearchDeltaOfPage(before, parentsPruned: parentsPruned);
+    return super.applySearchDelta(before, parentsPruned: parentsPruned);
   }
 }
