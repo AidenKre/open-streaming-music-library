@@ -44,16 +44,23 @@ bool sendsMasterFile({
   return preset != null && kbps != null && kbps > 0 && kbps <= preset;
 }
 
+/// Whether the downloaded file of [track] has the codec and bitrate of one that
+/// the server converted, which tells nothing of the audio of the original.
+bool mayBeConverted(TrackUI track) {
+  final preset = '${track.downloadedBitrateKbps}';
+  return track.downloadedCodec == transcodedCodec &&
+      qualityPresets.contains(preset) &&
+      (track.downloadedQuality ?? preset) == preset;
+}
+
 /// Whether the downloaded file of [track] is, as far as this device can tell,
-/// what the server would send for its quality now. A file the server converted
-/// tells nothing of a change of the original's own audio.
+/// what the server would send for its quality now. One that the server
+/// converted ([mayBeConverted]) counts as that while the server would convert
+/// it again.
 bool isKeptAudioCurrent(TrackUI track) {
   final quality = track.downloadedQuality;
-  final kbps = track.downloadedBitrateKbps;
   if (quality != null &&
-      track.downloadedCodec == transcodedCodec &&
-      kbps != null &&
-      kbps == int.tryParse(quality) &&
+      mayBeConverted(track) &&
       !sendsMasterFile(
         quality: quality,
         masterBitrateKbps: track.bitrateKbps,

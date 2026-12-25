@@ -14,7 +14,6 @@ JobRow redownloadRow(
   required VoidCallback onRedownload,
   required Button other,
 }) => JobRow(
-  key: ValueKey(row.id),
   cover: Cover(row.coverArtId),
   title: row.title,
   details: [if (isRedownloading) 'Re-downloading…', ...details],

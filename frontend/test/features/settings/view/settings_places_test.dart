@@ -102,7 +102,9 @@ void _glideTests() {
       expect(markedSections(tester), ['Playback']);
 
       await _pressBriefly(tester, .about, kind);
-      await tester.tap(sectionName(.home), kind: kind, warnIfMissed: false);
+      await _pressBriefly(tester, .home, kind);
+      expect(scroll.pixels, isNot(closeTo(scroll.maxScrollExtent, 1)));
+      expect(markedSections(tester), ['Home']);
       await tester.pumpAndSettle();
       expect(markedSections(tester), ['Home']);
       await _scrollToTop(tester);

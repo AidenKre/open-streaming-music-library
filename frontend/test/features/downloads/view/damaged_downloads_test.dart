@@ -1,9 +1,4 @@
-import 'package:flutter/widgets.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/downloads/downloads.dart';
-import 'package:frontend/features/downloads/downloads_viewmodel.dart';
-import 'package:frontend/ui/design/touch_target.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
@@ -176,31 +171,13 @@ void _focusTests() {
       downloadsState(damaged: threeDamaged),
       width: 390,
     );
-    final focus = Focus.of(
-      tester.element(
-        find.descendant(
-          of: _buttonOf('Lantern Gate', 'Delete file'),
-          matching: find.byType(TouchTarget),
-        ),
-      ),
-    )..requestFocus();
-    await tester.pump();
-    expect(focus.hasPrimaryFocus, isTrue);
+    await focusButton(tester, _buttonOf('Lantern Gate', 'Delete file'));
 
-    ProviderScope.containerOf(
-      tester.element(find.byType(DownloadsPage)),
-    ).read(downloadsStateProvider.notifier).state = downloadsState(
-      damaged: threeDamaged.skip(1).toList(),
+    await changeDownloads(
+      tester,
+      downloadsState(damaged: threeDamaged.skip(1).toList()),
     );
-    await tester.pump();
     expect(downloadRow('Slow Light'), findsNothing);
-    expect(focus.hasPrimaryFocus, isTrue);
-    expect(
-      find.ancestor(
-        of: find.byElementPredicate((element) => element == focus.context),
-        matching: downloadRow('Lantern Gate'),
-      ),
-      findsOneWidget,
-    );
+    expect(focusedIn(downloadRow('Lantern Gate')), findsOneWidget);
   });
 }

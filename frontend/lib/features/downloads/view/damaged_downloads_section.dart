@@ -38,7 +38,11 @@ class DamagedDownloadsSection extends StatelessWidget {
           ),
         ),
         SliverToBoxAdapter(child: _aboutAll(context)),
-        rowsWithKeptFocus(state.damaged, _rowOf),
+        rowsWithKeptFocus(
+          state.damaged,
+          keyOf: (row) => ValueKey(row.id),
+          rowOf: _rowOf,
+        ),
       ],
     ),
   );

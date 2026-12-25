@@ -168,7 +168,7 @@ TrackChange _changeOf(TrackUI track) {
     track.codec,
     track.bitrateKbps,
   ].every((value) => value != null);
-  if (!isAudioKnown || _mayBeConverted(track)) return const UnknownChange();
+  if (!isAudioKnown || mayBeConverted(track)) return const UnknownChange();
   return isKeptAudioCurrent(track)
       ? const TagsOrArtworkChange()
       : AudioChange(
@@ -178,15 +178,6 @@ TrackChange _changeOf(TrackUI track) {
           serverCodec: AudioCodecFamily.labelOf(track.codec),
           serverKbps: track.bitrateKbps?.round(),
         );
-}
-
-/// Whether the downloaded file of [track] has the codec and bitrate of one that
-/// the server converted, which tells nothing of the audio of the original.
-bool _mayBeConverted(TrackUI track) {
-  final preset = '${track.downloadedBitrateKbps}';
-  return track.downloadedCodec == transcodedCodec &&
-      qualityPresets.contains(preset) &&
-      (track.downloadedQuality ?? preset) == preset;
 }
 
 DamagedDownloadRow _damagedRow(

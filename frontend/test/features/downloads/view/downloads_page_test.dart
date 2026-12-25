@@ -23,6 +23,7 @@ void main() {
   _sentenceTests();
   _rowTests();
   _ownQualityTests();
+  _focusTests();
   _emptyTests();
   _offlineTests();
 }
@@ -303,6 +304,48 @@ void _ownQualityTests() {
         'Stones, Album, 2 tracks, 9 MB',
       ]),
     );
+  });
+}
+
+void _focusTests() {
+  testWidgets('a button of a download keeps the keyboard focus when a row or a '
+      'list above it goes', (tester) async {
+    final album = approvedQueued.whereType<QueuedAlbumRow>().first;
+    final tracks = [
+      queuedRow('q1', 'Open Signal'),
+      queuedRow('q2', 'Late Moon'),
+    ];
+    for (final (before, after, title, label) in [
+      (
+        downloadsState(active: approvedActive),
+        downloadsState(active: [approvedActive.last]),
+        approvedActive.last.title,
+        'Cancel',
+      ),
+      (
+        downloadsState(queued: [...tracks, album]),
+        downloadsState(queued: [tracks.last, album]),
+        album.title,
+        'Cancel',
+      ),
+      (
+        downloadsState(active: approvedActive, queued: tracks),
+        downloadsState(queued: tracks),
+        'Late Moon',
+        'Cancel',
+      ),
+      (
+        downloadsState(finished: [...approvedSaved, failedRow()]),
+        downloadsState(finished: [...approvedSaved.skip(1), failedRow()]),
+        failedRow().title,
+        'Try again',
+      ),
+    ]) {
+      await showDownloads(tester, before, width: 390);
+      await focusButton(tester, _buttonOf(title, label));
+      await changeDownloads(tester, after);
+      expect(focusedIn(downloadRow(title)), findsOneWidget, reason: title);
+    }
   });
 }
 

@@ -7,7 +7,6 @@ import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/sheet.dart';
-import 'package:frontend/ui/design/touch_target.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
@@ -310,21 +309,13 @@ void _dismissTests() {
     await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
     await tester.pump();
     await _review(tester);
-    final focus = Focus.of(
-      tester.element(
-        find.descendant(
-          of: _buttonOf('Amber Garden', 'Dismiss'),
-          matching: find.byType(TouchTarget),
-        ),
-      ),
-    )..requestFocus();
-    await tester.pump();
-    expect(focus.hasPrimaryFocus, isTrue);
+    final button = _buttonOf('Amber Garden', 'Dismiss');
+    await focusButton(tester, button);
 
     await tester.tap(_buttonOf('Second Sky', 'Dismiss'));
     await tester.pump();
     await tester.pump();
     expect(_titlesInSheet(tester), ['Amber Garden']);
-    expect(focus.hasPrimaryFocus, isTrue);
+    expect(focusedIn(button), findsOneWidget);
   });
 }

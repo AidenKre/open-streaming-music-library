@@ -14,7 +14,6 @@ JobRow activeDownloadRow(
   required String usualQuality,
   required bool isCompact,
 }) => JobRow(
-  key: ValueKey(row.id),
   cover: Cover(row.coverArtId),
   title: row.title,
   details: _details(row, [
@@ -33,7 +32,6 @@ JobRow queuedDownloadRow(
   required bool isCompact,
 }) => switch (row) {
   QueuedTrackRow() => JobRow(
-    key: ValueKey(row.id),
     cover: Cover(row.coverArtId),
     title: row.title,
     details: _details(row, [
@@ -44,7 +42,6 @@ JobRow queuedDownloadRow(
   ),
   QueuedAlbumRow(:final albumId, :final queuedCount, :final trackCount) =>
     JobRow(
-      key: ValueKey(albumId),
       cover: Cover(row.coverArtId),
       title: row.title,
       details: [
@@ -67,7 +64,6 @@ JobRow finishedDownloadRow(
   required bool isCompact,
 }) => switch (row) {
   SavedDownloadRow(:final bytes) => JobRow(
-    key: ValueKey(row.id),
     cover: Cover(row.coverArtId),
     title: row.title,
     details: _details(row, [
@@ -77,7 +73,6 @@ JobRow finishedDownloadRow(
     status: .done,
   ),
   FailedDownloadRow(:final message, :final offersTryAgain) => JobRow(
-    key: ValueKey(row.id),
     cover: Cover(row.coverArtId),
     title: row.title,
     details: [message],

@@ -69,9 +69,10 @@ class ChangedDownloadsSheet extends ConsumerWidget {
       ),
       sliver: rowsWithKeptFocus(
         rows,
+        keyOf: (row) => ValueKey(row.id),
         // On a phone the covers begin at the edge of the heading, and a row has
         // 2 pixels beside its cover.
-        (row) => Transform.translate(
+        rowOf: (row) => Transform.translate(
           offset: layout.responsive(
             compact: const Offset(-2, 0),
             medium: Offset.zero,
