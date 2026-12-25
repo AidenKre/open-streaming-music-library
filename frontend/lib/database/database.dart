@@ -19,6 +19,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/order_text.dart';
 import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/server_file.dart';
 import 'package:frontend/models/tag_match_key.dart';
@@ -406,17 +407,32 @@ Future<File> appDatabaseFile() async {
   return File(p.join(dir.path, 'database.db'));
 }
 
-/// Gives SQL the app's own function `indexed_text`, which is [indexedText].
-/// Every connection of an [AppDatabase] needs it, as its `setup`.
-DatabaseSetup get registerSearchFunction =>
-    (raw) => raw.createFunction(
-      functionName: 'indexed_text',
-      deterministic: true,
-      function: (arguments) {
-        final text = arguments.single as String?;
-        return text == null ? null : indexedText(text);
-      },
-    );
+/// Gives SQL the app's own functions: `indexed_text(text)`, which is
+/// [indexedText], and `order_text(text, without_the)`, which is [orderText]
+/// with `without_the` 1 or 0. Both are NULL for NULL. Every connection of an
+/// [AppDatabase] needs them, as its `setup`.
+DatabaseSetup get registerSqlFunctions =>
+    (raw) => raw
+      ..createFunction(
+        functionName: 'indexed_text',
+        deterministic: true,
+        function: (arguments) {
+          final text = arguments.single as String?;
+          return text == null ? null : indexedText(text);
+        },
+      )
+      ..createFunction(
+        functionName: 'order_text',
+        deterministic: true,
+        // SQLite refuses a direct-only function in an index.
+        directOnly: false,
+        function: (arguments) {
+          final text = arguments.first as String?;
+          return text == null
+              ? null
+              : orderText(text, withoutThe: arguments.last == 1);
+        },
+      );
 
 /// The app's database connection: a background isolate on
 /// [appDatabaseFile], opened when first used.
@@ -433,7 +449,7 @@ class AppDatabaseConnection extends QueryExecutor {
     : _open = open ?? _openInBackground;
 
   static QueryExecutor _openInBackground(File file) =>
-      NativeDatabase.createInBackground(file, setup: registerSearchFunction);
+      NativeDatabase.createInBackground(file, setup: registerSqlFunctions);
 
   final Future<File> Function() _locate;
   final QueryExecutor Function(File) _open;
