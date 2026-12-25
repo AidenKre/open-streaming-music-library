@@ -56,6 +56,7 @@ RecentlyAddedRow<LibraryAlbumRow> albumRow(
   String? artist = 'Ann',
   int? year = 2020,
   int? tracks = 9,
+  int saved = 0,
   String when = 'yesterday',
   bool canPlay = true,
   bool isPlaying = false,
@@ -71,7 +72,7 @@ RecentlyAddedRow<LibraryAlbumRow> albumRow(
         : const CollectionNotDownloaded(),
     savedCounts: tracks == null
         ? null
-        : (saved: isSaved ? tracks : 0, total: tracks),
+        : (saved: isSaved ? tracks : saved, total: tracks),
     title: title,
     artist: artist,
     year: year,

@@ -63,6 +63,11 @@ final class RecentlyAddedState extends ValueEqual {
   final SyncLine syncLine;
   final bool canRefresh;
 
+  /// How many of the tracks of [album] the page lists, plays and queues. Null
+  /// while that is not known.
+  int? trackCountOf(LibraryAlbumRow album) =>
+      isDownloadedOnly ? album.savedCounts?.saved : album.savedCounts?.total;
+
   @override
   List<Object?> get fields => [
     status,

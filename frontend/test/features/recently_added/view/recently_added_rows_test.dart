@@ -16,6 +16,7 @@ void main() {
   _tapTests();
   _wordTests();
   _unknownTests();
+  _countTests();
   _menuButtonTests();
   _hoverTests();
   _busyTests();
@@ -179,6 +180,30 @@ void _unknownTests() {
       window: _high(wideWindow),
     );
     expect(wordsIn(tester, addedRowOf(.singles, 's1')), ['Ivy', 'today']);
+  });
+}
+
+void _countTests() {
+  testWidgets('a wide row of an album counts its tracks, with the Downloaded '
+      'filter those on the device', (tester) async {
+    final album = albumRow('d', 'Air', year: 1999, tracks: 11, saved: 3);
+    for (final (isDownloadedOnly, count) in [
+      (false, '11 tracks'),
+      (true, '3 tracks'),
+    ]) {
+      await showAdded(
+        tester,
+        addedState(
+          content: listOf(.albums, rows: [album]),
+          isDownloadedOnly: isDownloadedOnly,
+        ),
+        window: wideWindow,
+      );
+      expect(
+        spokenLabels(tester),
+        contains('Album, Air, Ann, 1999, $count, Added yesterday'),
+      );
+    }
   });
 }
 

@@ -117,7 +117,7 @@ class RecentlyAddedItems {
         ?album.artist,
         if (isWide) ...[
           if (album.year case final year?) '$year',
-          if (album.savedCounts?.total case final count?)
+          if (state.trackCountOf(album) case final count?)
             MediaKind.tracks.countLine(count),
         ],
       ],
