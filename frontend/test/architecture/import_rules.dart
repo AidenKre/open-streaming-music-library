@@ -440,7 +440,7 @@ class StateTypesRule extends Rule {
 typedef _LookedInto = ({Set<_Declared> types, Set<_Declared> families});
 
 /// No class of [layer] is, directly or through other types, a stand-in for
-/// - a class that extends [base],
+/// - [base] or a class that extends it,
 /// - an interface such a class `implements`, or one that a class on one of
 ///   [otherHolders] does and a `Provider` offers,
 /// - or a type of the old [pages].
@@ -504,7 +504,12 @@ class StandInRule extends Rule {
         }
       }
     }
-    return originals..addAll(holders);
+    return originals..addAll([
+      ...holders,
+      for (final file in tree.files.values)
+        for (final type in file.classes)
+          if (type.name == base) (name: base, file: file.path),
+    ]);
   }
 
   /// The types behind [type] that [isOriginal] accepts, without those that lie

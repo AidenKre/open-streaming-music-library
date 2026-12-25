@@ -25,6 +25,9 @@ const _bob = Credentials(
   username: 'bob',
 );
 
+Map<String, String> aliceHeader() =>
+    bearerAuthHeader(testCredentials.sessionToken);
+
 void main() {
   late List<http.BaseRequest> wire;
   late http.Client transport;
@@ -39,8 +42,6 @@ void main() {
 
   String? auth(http.BaseRequest r) => r.headers['Authorization'];
   final art = Uri.parse('http://s/cover_art/1');
-  Map<String, String> aliceHeader() =>
-      bearerAuthHeader(testCredentials.sessionToken);
 
   group('the route', () {
     test('no live scope: withheld, nothing reaches the transport', () async {

@@ -277,6 +277,44 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
+void _scanTests() {
+  test('the session token is seen whatever holds it and however it is '
+      'taken', () {
+    for (final (code, uses) in [
+      ('final a = signIn.sessionToken;', 1),
+      ('final a = held()?.sessionToken;', 1),
+      ('final a = switch (b) { Credentials(:final sessionToken) => 1 };', 1),
+      ('final a = b..sessionToken..sessionToken;', 2),
+      ("final a = listen.token; // signIn.sessionToken", 0),
+    ]) {
+      final tree = SourceTree({'a.dart': code}, package: 'frontend');
+      expect(_sessionTokens(tree.files['a.dart']!), uses, reason: code);
+    }
+    const signedIn = Credentials(
+      token: 'the-session-token',
+      mediaToken: 'the-media-token',
+      userId: 1,
+      username: 'tester',
+    );
+    expect(signedIn.sessionToken, 'the-session-token');
+    expect(signedIn.toJson()['token'], 'the-session-token');
+    expect(
+      [
+        for (final file in appSources.files.values)
+          for (final type in file.types)
+            if (type.fields.contains('sessionToken')) type.name,
+      ],
+      ['Credentials'],
+    );
+  });
+
+  test('the scan sees the one place (it is not vacuous)', () {
+    final found = _scan();
+    expect(found['lib/api/authenticated_client.dart']?['bearerAuthHeader('], 3);
+    expect(found.keys, contains('lib/api/api_client_provider.dart'));
+  });
+}
+
 void main() {
   group('static: every token attachment is in a reviewed place', () {
     test('no token use outside the allow-list, and no new one inside it', () {
@@ -311,36 +349,6 @@ void main() {
             'A request that carries the session or media token must '
             'go through AuthenticatedClient. If this '
             'place is reviewed and safe, add it to _allowed with a reason.',
-      );
-    });
-
-    test('the session token is seen whatever holds it and however it is '
-        'taken', () {
-      for (final (code, uses) in [
-        ('final a = signIn.sessionToken;', 1),
-        ('final a = held()?.sessionToken;', 1),
-        ('final a = switch (b) { Credentials(:final sessionToken) => 1 };', 1),
-        ('final a = b..sessionToken..sessionToken;', 2),
-        ("final a = listen.token; // signIn.sessionToken", 0),
-      ]) {
-        final tree = SourceTree({'a.dart': code}, package: 'frontend');
-        expect(_sessionTokens(tree.files['a.dart']!), uses, reason: code);
-      }
-      const signedIn = Credentials(
-        token: 'the-session-token',
-        mediaToken: 'the-media-token',
-        userId: 1,
-        username: 'tester',
-      );
-      expect(signedIn.sessionToken, 'the-session-token');
-      expect(signedIn.toJson()['token'], 'the-session-token');
-      expect(
-        [
-          for (final file in appSources.files.values)
-            for (final type in file.types)
-              if (type.fields.contains('sessionToken')) type.name,
-        ],
-        ['Credentials'],
       );
     });
 
@@ -380,14 +388,7 @@ void main() {
       expect(core, contains('mediaTokenActionFor('));
     });
 
-    test('the scan sees the one place (it is not vacuous)', () {
-      final found = _scan();
-      expect(
-        found['lib/api/authenticated_client.dart']?['bearerAuthHeader('],
-        3,
-      );
-      expect(found.keys, contains('lib/api/api_client_provider.dart'));
-    });
+    _scanTests();
   });
 
   group('behavioural: nothing carries the token to an unverified server', () {

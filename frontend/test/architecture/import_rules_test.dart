@@ -658,7 +658,7 @@ List<String> _standIns(String source) => _offences(
         '$source',
     'shop/shop.dart': "export 'till.dart';",
     'shop/till.dart':
-        'abstract interface class Pours {}'
+        'abstract class Holder<S> {} abstract interface class Pours {}'
         'abstract interface class Orders implements Pours {}'
         'abstract class Drawer extends Holder<int> {}'
         'class Till extends Drawer implements Orders {}',
@@ -686,6 +686,7 @@ void _standInTests() {
       ('class A implements Other, shop.Orders {}', orders),
       ('class A implements Pours {}', 'Pours of shop/till.dart'),
       ('class A implements Till {}', 'Till of shop/till.dart'),
+      ('class A implements Holder<int> {}', 'Holder of shop/till.dart'),
       ('class A implements Drawer {}', 'Drawer of shop/till.dart'),
       ('enum A implements Orders { a }', orders),
       ('typedef Any = Orders; class A implements Any {}', orders),
