@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/features/deletion_review/viewmodel/deletion_review_commands.dart';
 import 'package:frontend/features/deletion_review/viewmodel/deletion_review_state.dart';
+import 'package:frontend/features/deletion_review/viewmodel/remaining_copy.dart';
 import 'package:frontend/features/deletion_review/viewmodel/reviewed_library.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -22,7 +23,6 @@ import 'package:frontend/services/deletion/deletion_preview.dart';
 import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/deletion/server_delete_availability.dart';
 import 'package:frontend/services/deletion/sync_touch.dart';
-import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:riverpod/riverpod.dart';
 
 class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
@@ -39,9 +39,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   DeletionPreview? _preview;
   ErrorStatus? _whyNoPreview;
 
-  /// What the server last said of the copy that must remain. It knows of
-  /// deletions that this device does not. Null where there is no such copy.
-  PreviewedTarget? _otherCopy;
+  late RemainingCopy _otherCopy;
 
   /// Why the last press handed nothing over, with the preview still there.
   String? _refusal;
@@ -63,6 +61,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   @override
   DeletionReviewState build() {
     final manager = _manager = ref.watch(deleteJobsManagerProvider);
+    _otherCopy = RemainingCopy(request.mustRemain, manager);
     _library = ReviewedLibrary(ref.watch(browseRepositoryProvider));
     manager.jobs.addListener(_show);
     ref
@@ -169,12 +168,12 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
           DeletionCandidate(uuid, baseRevision),
       ]);
       if (!isAwaited()) return;
-      final otherCopy = await _askAboutOtherCopy();
+      final otherCopy = await _otherCopy.ask();
       if (!isAwaited()) return;
       await _readLibrary();
       if (!isAwaited()) return;
       _preview = preview;
-      _otherCopy = otherCopy;
+      _otherCopy.answer = otherCopy;
       _lastKnown.addAll({for (final it in preview.targets) it.uuid: it});
       _dropIfOutdated();
     } catch (error) {
@@ -182,15 +181,6 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
       _dropPreview(why: _messageOf(error));
     }
     _show();
-  }
-
-  Future<PreviewedTarget?> _askAboutOtherCopy() async {
-    final copy = request.mustRemain;
-    if (copy == null) return null;
-    final answer = await _manager.preview([
-      DeletionCandidate(copy.uuid, copy.baseRevision),
-    ]);
-    return answer.targets.single;
   }
 
   static String _messageOf(Object error) => switch (error) {
@@ -246,7 +236,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     _refusal = null;
     _show();
     try {
-      _otherCopy = await _askAboutOtherCopy();
+      _otherCopy.answer = await _otherCopy.ask();
     } catch (error) {
       if (ref.mounted) _dropPreview(why: _messageOf(error));
     }
@@ -310,8 +300,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   String? get _whyBlocked {
     final preview = _preview;
     if (preview == null) return null;
-    if (_isPairChanged(preview)) return pairChangedText;
-    if (!(_otherCopy?.verdict.hasItsFile ?? true)) return otherCopyNoFileText;
+    if (_otherCopy.whyBlocks(preview, _library) case final why?) return why;
     if (!preview.confirmable) {
       return notConfirmableText(
         needsRefresh: preview.targets.any(
@@ -323,24 +312,6 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     final uuids = preview.targets.map((it) => it.uuid);
     return _manager.awaitingAnswer(uuids) ? awaitingAnswerText() : null;
   }
-
-  /// Whether one of the two copies is no longer as they were compared.
-  bool _isPairChanged(DeletionPreview preview) {
-    final copy = request.mustRemain;
-    if (copy == null) return false;
-    return _library[copy.uuid] == null ||
-        _library.isAheadOf(copy.uuid, copy.baseRevision) ||
-        _mayBeDeleted(copy.uuid) ||
-        !(_otherCopy?.verdict.isUntouched ?? false) ||
-        preview.targets.any((it) => it.verdict.isOtherThanSelected);
-  }
-
-  bool _mayBeDeleted(String uuid) => _manager.jobs.value.values.any(
-    (job) =>
-        (job.targets.any((it) => it.uuidId == uuid) ||
-            job.items.any((it) => it.uuid == uuid)) &&
-        !jobFreesCopy(job, uuid),
-  );
 
   bool _offersRefresh(PreviewedTarget target) =>
       request.mustRemain == null && target.refreshed != null;
@@ -402,44 +373,6 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
       offersRefresh: offersRefresh,
     );
   }
-}
-
-extension on PreviewVerdict {
-  /// Whether the track is no longer the one that was selected.
-  bool get isOtherThanSelected => switch (this) {
-    .conflict || .alreadyDeleted || .unknownTrack => true,
-    .revisionUnknown ||
-    .busy ||
-    .missingMaster ||
-    .fileStatusUnknown ||
-    .filePermissionDenied ||
-    .ready => false,
-  };
-
-  /// Whether the track is as it was selected, with nothing under way on the
-  /// server that may change or delete it.
-  bool get isUntouched => switch (this) {
-    .conflict ||
-    .alreadyDeleted ||
-    .unknownTrack ||
-    .revisionUnknown ||
-    .busy => false,
-    .missingMaster ||
-    .fileStatusUnknown ||
-    .filePermissionDenied ||
-    .ready => true,
-  };
-
-  /// False for a track whose file is missing or cannot be read.
-  bool get hasItsFile => switch (this) {
-    .missingMaster || .fileStatusUnknown || .filePermissionDenied => false,
-    .conflict ||
-    .alreadyDeleted ||
-    .unknownTrack ||
-    .revisionUnknown ||
-    .busy ||
-    .ready => true,
-  };
 }
 
 final deletionReviewStateProvider = NotifierProvider.autoDispose
