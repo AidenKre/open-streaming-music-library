@@ -97,7 +97,7 @@ class _Controls extends StatelessWidget {
       // The volume has as much room at the right.
       padding: EdgeInsets.only(left: isWide ? 44 : 5),
       child: SizedBox(
-        height: 62,
+        height: isWide ? 62 : 64,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.topCenter,
@@ -133,7 +133,7 @@ class _Controls extends StatelessWidget {
         word,
         style: context.osml
             .type(.body)
-            .copyWith(fontSize: 11, color: context.osml.color(.firstInk)),
+            .copyWith(fontSize: 10.5, color: context.osml.color(.firstInk)),
       ),
     ),
   );

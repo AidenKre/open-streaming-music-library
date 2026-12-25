@@ -106,6 +106,7 @@ class RoundButton extends StatelessWidget {
       builder: (context, states) => Semantics(
         button: true,
         toggled: isOn,
+        expanded: isOpen,
         child: PressedGround(
           isPressed: states.contains(WidgetState.pressed),
           shape: BoxShape.circle,
@@ -121,7 +122,9 @@ class RoundButton extends StatelessWidget {
     final scale = math.min(textScaleOf(context), largestRingScale);
     final radius = (size._ringRadius + (isMain ? 1 : 0)) * scale;
 
-    final (OsmlColor signInk, Color ringInk) = switch (isOn ?? false) {
+    final (OsmlColor signInk, Color ringInk) = switch (isOn ??
+        isOpen ??
+        false) {
       _ when !enabled => (.textMuted, osml.color(.border)),
       true => (.firstInk, osml.color(.firstInk)),
       false when isMain => (.text, osml.color(.text).withValues(alpha: 0.8)),

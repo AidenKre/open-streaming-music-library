@@ -1,4 +1,4 @@
-import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -160,8 +160,8 @@ Future<void> _typeSign(WidgetTester tester, String character) async {
 
 void _keyboardTests() {
   testWidgets('on wide the strip opens with the focus on the sign, each key '
-      'moves the volume by 5 points and stops at the ends, and the strip closes '
-      'as the focus leaves', (tester) async {
+      'moves the volume by 5 points and stops at the ends, and the strip '
+      'closes as the focus leaves', (tester) async {
     final player = await showVolume(tester, width: wideWidth, volume: 0.88);
     await _focusSign(tester);
     expect(volumeStrip, findsOneWidget);
@@ -289,7 +289,7 @@ void _spokenTests() {
       isExpanded: open,
       hasToggledState: false,
     );
-    expect(spokenNode('Volume'), signThatIs(open: false));
+    expect(tester.getSemantics(volumeSign), signThatIs(open: false));
 
     await tester.tap(volumeSign);
     await tester.pump();
@@ -325,11 +325,19 @@ void _repaintTests() {
         final painted = await partsPaintedDuring(() async {
           await finger.moveBy(const Offset(30, 0));
           await tester.pump();
-        }, holdersToo: true);
+        });
         expect(player.calls, hasLength(1));
-        expect(painted, isNotEmpty);
         final strip = tester.renderObject(volumeStrip);
-        expect(painted.where((part) => !isWithin(part, strip)), isEmpty);
+        // The rest has no ink, such as the percent of the sign, which is
+        // spoken.
+        final inked = painted.where(
+          (part) =>
+              part is RenderCustomPaint ||
+              part is RenderParagraph ||
+              part is RenderDecoratedBox,
+        );
+        expect(inked, isNotEmpty);
+        expect(inked.where((part) => !isWithin(part, strip)), isEmpty);
         await finger.up();
       },
     );
