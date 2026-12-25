@@ -115,8 +115,7 @@ void _viewTests() {
     'main.dart',
   ];
 
-  test('a view imports nothing of the model, the shell or the old pages, and '
-      'no package for files, the network or databases', () {
+  test('a view imports nothing of the model, the shell or the old pages', () {
     for (final view in [_page, _routes, 'features/album/view/parts/row.dart']) {
       _expectNoIoPackages(view);
       expect(_offences({view: _importing(forbidden)}), [
@@ -555,8 +554,7 @@ void _featureBoundaryTests() {
 }
 
 void _designLayerTests() {
-  test('the design layer imports only itself and packages without a look, '
-      'files, network or database', () {
+  test('the design layer imports only itself and packages without a look', () {
     const rain = 'ui/design/effects/rain.dart';
     const forbidden = [
       'models/ui/track_ui.dart',
@@ -850,26 +848,24 @@ void _apiClientTests() {
 }
 
 void _sharedWidgetTests() {
-  test(
-    'a shared widget imports no feature, shell, old page or package for '
-    'files, the network or databases, but the model and the design layer',
-    () {
-      const forbidden = [
-        _routes,
-        _publicViewModel,
-        'ui/shell/shell_chrome.dart',
-        'ui/widgets/track_tile.dart',
-        'ui/session_controller.dart',
-        'main.dart',
-      ];
+  test('a shared widget imports no feature, shell or old page, but the model '
+      'and the design layer', () {
+    const forbidden = [
+      _routes,
+      _publicViewModel,
+      'ui/shell/shell_chrome.dart',
+      'ui/widgets/track_tile.dart',
+      'ui/session_controller.dart',
+      'main.dart',
+    ];
 
-      expect(_offences({_sharedRow: _importing(forbidden)}), [
-        for (final target in forbidden) '$_sharedRow imports $target',
-      ]);
-      _expectNoIoPackages(_sharedRow);
-      expect(
-        _offences({
-          _sharedRow: '''
+    expect(_offences({_sharedRow: _importing(forbidden)}), [
+      for (final target in forbidden) '$_sharedRow imports $target',
+    ]);
+    _expectNoIoPackages(_sharedRow);
+    expect(
+      _offences({
+        _sharedRow: '''
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -880,13 +876,12 @@ import 'package:frontend/services/b.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'parts/cover.dart';
 ''',
-          'models/app/navigation.dart':
-              "import 'package:riverpod/riverpod.dart';",
-        }),
-        isEmpty,
-      );
-    },
-  );
+        'models/app/navigation.dart':
+            "import 'package:riverpod/riverpod.dart';",
+      }),
+      isEmpty,
+    );
+  });
 
   test('a shared widget hands no view the model', () {
     expect(
