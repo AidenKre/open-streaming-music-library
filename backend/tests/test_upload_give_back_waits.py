@@ -10,6 +10,7 @@ import pytest
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import BUSY_RETRY_S
 from tests.database_fixtures import OwnedTestDatabase
+from tests.pool_rig import no_room_question
 from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     BOOT,
@@ -30,10 +31,6 @@ def pool(db: OwnedTestDatabase) -> Iterator[CommitPool]:
     setup.close()
 
 
-def _no_room_question(path: Path) -> NoReturn:
-    raise AssertionError("this wait asks no room question")
-
-
 def _leases(db: OwnedTestDatabase, commit: dict) -> tuple[object, object]:
     return item_row(db, commit)["lease_boot_id"], journal(db, commit)["lease_boot_id"]
 
@@ -43,7 +40,7 @@ def test_an_import_the_full_disk_kept_from_being_given_back_is_imported_once_the
 ) -> None:
     meta = detected("mp3", mime="audio/mpeg", container="mp3")
     commit = accept(db, ready_item(db, music / ".uploads", meta=meta))
-    waiting = WaitingWork(clock=lambda: 0.0, reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: 0.0, reader=no_room_question)
     worker = pool.worker(db, music, after_prepared=make_publisher(db, music), waiting_work=waiting)
     waited: list[float | None] = []
     monkeypatch.setattr(worker, "_wait", waited.append)

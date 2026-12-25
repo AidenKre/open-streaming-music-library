@@ -76,8 +76,10 @@ def test_a_confirmed_file_that_met_a_copy_goes_back_to_review_with_its_file(
     assert make_worker(db, music / ".uploads").process_one() == "review_ready"
 
     _waits_for_the_person(db, staged, reason=None)
-    found = [m["id"] for m in must(report_of(db, staged))["matches"]]
-    assert found == ([] if copy_deleted else [copy])
+    report = must(report_of(db, staged))
+    assert [m["id"] for m in report["matches"]] == ([] if copy_deleted else [copy])
+    # As at the first check, the fingerprint is left to the identity worker.
+    assert report["fingerprint"]["subject_state"] == "not_run"
 
 
 def test_a_file_without_a_title_goes_back_to_review_as_missing_its_tags(

@@ -82,7 +82,8 @@ def _probe(
 
 def _at_ready_limit(conn: sqlite3.Connection, owner_id: int) -> bool:
     """Whether the user has ``INTERACTIVE_READY_LIMIT`` or more of their reviewed items
-    (``auto_import = 0``) in ``review_ready``; files held from a fast upload are not counted.
+    (``auto_import = 0``) in ``review_ready``; a file held from a fast upload counts
+    only once it was sent back to review.
     Read through ``idx_upload_items_owner_state``, never more rows than the limit."""
     count = conn.execute(_READY_LIMIT_COUNT_SQL, (owner_id, INTERACTIVE_READY_LIMIT)).fetchone()[0]
     return count >= INTERACTIVE_READY_LIMIT
@@ -222,8 +223,8 @@ def _claim_upload_validation_in(
 
 
 class UploadQueuePart(DatabaseCore):
-    # Grouped by auto_import; a ZIP's child carries its parent batch's value. INDEXED BY: a plan
-    # that leaves the queue's index is an error, not a slow scan.
+    # Grouped by the item's own auto_import, 0 once it was sent back to review. INDEXED BY: a
+    # plan that leaves the queue's index is an error, not a slow scan.
     _UPLOAD_CHECK_BACKLOG_SQL = (
         # Reason: Built at import from the queue predicate only.
         "SELECT i.owner_id, i.auto_import, COUNT(*), MIN(i.progress_at) FROM upload_items i"  # noqa: S608
