@@ -130,6 +130,25 @@ class RowCounter extends QueryInterceptor {
   }
 }
 
+/// Counts the statements without a result set that pass [where].
+class CustomStatementCounter extends QueryInterceptor {
+  CustomStatementCounter({required this.where});
+
+  final bool Function(String sql) where;
+
+  int count = 0;
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (where(statement)) count++;
+    return super.runCustom(executor, statement, args);
+  }
+}
+
 /// Refuses a statement with more variables than the SQLite the app ships
 /// takes; the library of a test host takes far more.
 class VariableLimit extends QueryInterceptor {
