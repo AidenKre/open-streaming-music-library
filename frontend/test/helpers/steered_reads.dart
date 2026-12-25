@@ -1,6 +1,8 @@
 import 'package:drift/native.dart' show SqliteException;
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
@@ -56,6 +58,9 @@ class SteeredReads extends BrowseRepository {
 
   /// How many reads of the rows of a library list were started.
   int listReads = 0;
+
+  /// How many lists of rows are watched now.
+  int openLists = 0;
 
   /// What every read of the number of rows of a library list waits for.
   Future<void>? countsGate;
@@ -123,11 +128,30 @@ class SteeredReads extends BrowseRepository {
     int offset = 0,
   }) => _listRows(super.watchTrackRows(query, limit: limit, offset: offset));
 
+  @override
+  Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) {
+    final rows = super.watchRecentlyAdded(query, limit: limit, offset: offset);
+    return switch (query.kind) {
+      MediaKind.artists || MediaKind.albums => _listRows(rows),
+      // These come through [watchTrackRows].
+      MediaKind.singles || MediaKind.tracks => rows,
+    };
+  }
+
   Stream<List<T>> _listRows<T>(Stream<List<T>> rows) async* {
     listReads++;
-    await listGate;
-    if (areListsFailing) throw _diskError();
-    yield* rows.map((rows) => areListsFailing ? throw _diskError() : rows);
+    openLists++;
+    try {
+      await listGate;
+      if (areListsFailing) throw _diskError();
+      yield* rows.map((rows) => areListsFailing ? throw _diskError() : rows);
+    } finally {
+      openLists--;
+    }
   }
 
   @override

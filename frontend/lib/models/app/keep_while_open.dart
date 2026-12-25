@@ -34,3 +34,17 @@ void keepWhileOpen(Ref ref, Destination destination) {
       });
     });
 }
+
+/// Keeps the auto-disposed provider of [ref] alive for the whole session, also
+/// while nothing listens to it. Called in every `build`; what [keepWhileOpen]
+/// says of what the provider watches holds here too.
+void keepForSession(Ref ref) {
+  ref
+    ..keepAlive()
+    ..onDispose(() {
+      // As in [keepWhileOpen], a change drops the link.
+      scheduleMicrotask(() {
+        if (ref.mounted) keepForSession(ref);
+      });
+    });
+}

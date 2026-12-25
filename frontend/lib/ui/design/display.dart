@@ -16,9 +16,11 @@ enum TitleSlip {
 
   const TitleSlip(this._offset);
 
-  /// The one at [time], each being held for half a second.
+  /// The one at [time], each being held for [hold].
   factory TitleSlip.at(Duration time) =>
-      values[time.inMilliseconds ~/ 500 % values.length];
+      values[time.inMicroseconds ~/ hold.inMicroseconds % values.length];
+
+  static const hold = Duration(milliseconds: 500);
 
   final Offset _offset;
 }

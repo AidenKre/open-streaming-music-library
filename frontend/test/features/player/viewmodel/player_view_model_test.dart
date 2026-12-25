@@ -73,7 +73,12 @@ void _stateTests() {
           coverArtId: 7,
           length: Duration(seconds: 331),
           unsupportedCodec: null,
+          canGoToAlbum: false,
+          canGoToArtist: false,
         ),
+        source: null,
+        addedByHand: false,
+        next: null,
         nothingPlayingHint: null,
         playing: true,
         loading: false,
@@ -111,6 +116,8 @@ void _stateTests() {
         coverArtId: null,
         length: null,
         unsupportedCodec: null,
+        canGoToAlbum: false,
+        canGoToArtist: false,
       ),
     );
     expect(harness.state.visualizerRuns, isFalse);

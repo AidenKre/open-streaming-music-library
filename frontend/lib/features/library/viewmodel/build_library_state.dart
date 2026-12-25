@@ -8,7 +8,6 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
-import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/library_actions.dart';
 
 /// The state of the Library page from what the model says ([reading]).
@@ -56,25 +55,14 @@ LoadStatus _status(PagedRows<LibraryItem> rows, {required String searchText}) {
 }
 
 LibraryRow _row(LibraryItem item, LibraryReading reading) => switch (item) {
-  ArtistItem() => _artistRow(item, reading),
+  ArtistItem(:final id, :final artist) => libraryArtistRowOf(
+    artist,
+    reading.collections[id]!,
+    facts: reading.artistFacts[artist.id],
+  ),
   AlbumItem() => libraryAlbumRowOf(item.album, reading.collections[item.id]!),
   TrackItem(:final id, :final track) => libraryTrackRowOf(
     track,
     reading.tracks[id]!,
   ),
 };
-
-LibraryArtistRow _artistRow(ArtistItem item, LibraryReading reading) {
-  final artist = item.artist;
-  final marks = reading.collections[item.id]!;
-  return LibraryArtistRow(
-    id: item.id,
-    coverArtId: artist.coverArtId,
-    canPlay: marks.canPlay,
-    isPlaying: marks.isPlaying,
-    download: marks.download,
-    savedCounts: marks.savedCounts,
-    name: artist.name,
-    facts: reading.artistFacts[artist.id],
-  );
-}

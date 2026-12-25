@@ -28,13 +28,10 @@ class TrackRowOnTwoLines extends StatelessWidget {
   /// Whether a pointer or the focus is on the row.
   final bool isActive;
 
-  /// As in a queue. There is little room beside the lines, so the states of the
-  /// track stand in the second one. On a wide layout the names give way to
-  /// them.
-  bool get _hasNumberAndCover => row.number != null && row.cover != null;
-
-  /// Whether the states of the track stand beside the lines.
-  bool get _hasStatesBeside => isWide && !_hasNumberAndCover;
+  /// Whether the states of the track stand beside the lines. In a queue there
+  /// is little room, so they stand in the second one. On a wide layout the
+  /// names give way to them.
+  bool get _hasStatesBeside => isWide && !row.isInQueue;
 
   static const _numberWidth = 32.0;
 
@@ -48,7 +45,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
       if (row.album case final album?) RowWord(album),
     ] else if (row.artist ?? row.album case final name?)
       RowWord(name),
-    if (_hasNumberAndCover && !isWide)
+    if (row.isInQueue && !isWide)
       ...row.states(isBrief: true)
     else if (!isWide) ...[
       if (row.detail case final detail?) RowWord(detail),
@@ -61,14 +58,13 @@ class TrackRowOnTwoLines extends StatelessWidget {
   /// The words that the names in the second line give way to, wherever
   /// [_besideLines] stand.
   List<RowWord> get _statesBelow =>
-      isWide && _hasNumberAndCover ? row.states() : const [];
+      isWide && row.isInQueue ? row.states() : const [];
 
   List<RowWord> get _besideLines => [
-    if (isWide || _hasNumberAndCover) ...[
+    if (isWide || row.isInQueue) ...[
       if (row.detail case final detail?) RowWord(detail),
-      if (!_hasNumberAndCover)
-        ...row.states(isBrief: true, savedWord: 'Downloaded'),
-      if (row.isPlaying && !_hasNumberAndCover)
+      if (!row.isInQueue) ...row.states(isBrief: true, savedWord: 'Downloaded'),
+      if (row.isPlaying && !row.isInQueue)
         RowWord.playing
       else if (row.lengthText case final length?)
         RowWord(length),
@@ -78,7 +74,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
   /// The part of the room that the title of a compact row may take at the plain
   /// text size. The rest stays empty.
   double get _titleShare {
-    if (isWide || _hasNumberAndCover) return 1;
+    if (isWide || row.isInQueue) return 1;
     if (row.cover != null) return 0.77;
     return row.number == null || row.tickBox != null ? 0.585 : 0.515;
   }
@@ -209,7 +205,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: row.cover != null && row.number == null ? 2.5 : 0.5,
+      spacing: row.cover != null && !row.isInQueue ? 2.5 : 0.5,
       children: [
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: math.max(0, titleWidth)),

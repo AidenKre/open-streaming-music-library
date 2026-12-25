@@ -22,11 +22,13 @@ void main() {
 
 void _sheets() {
   group('old sheets', () {
-    testWidgets('the player and the queue open the full player above the '
-        'shell', (tester) async {
+    testWidgets('the player opens the full player above the shell, and the '
+        'queue closes it', (tester) async {
       final h = await SwitchHarness.pump(tester);
       expect(await h.onSession(const OpenPlayer()), isA<FullPlayer>());
-      expect(await h.onSession(const OpenQueue()), isA<FullPlayer>());
+      await h.open(const OpenQueue());
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayer), findsNothing);
       await teardownTree(tester);
     });
 
