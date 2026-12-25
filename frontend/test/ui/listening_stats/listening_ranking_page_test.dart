@@ -12,7 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
-import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -21,7 +20,7 @@ import 'package:frontend/ui/listening_stats/listening_ranking_controller.dart';
 import 'package:frontend/ui/listening_stats/listening_ranking_page.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
-import '../browse_harness.dart' show teardownTree;
+import '../browse_harness.dart' show shownArtistId, teardownTree;
 import 'fake_listening_ranking_controls.dart';
 import 'stats_model_fakes.dart' show tokenFor;
 import 'top_lists_fixtures.dart';
@@ -270,8 +269,7 @@ void main() {
     expect(find.text('Top artists'), findsOneWidget);
     await tester.tap(inCard('artist:1', 'Ann'));
     await tester.pumpAndSettle();
-    final page = tester.widget<ArtistPage>(find.byType(ArtistPage));
-    expect(page.artist.artistId, 1);
+    expect(shownArtistId(tester), 1);
     await teardownTree(tester);
   });
 
