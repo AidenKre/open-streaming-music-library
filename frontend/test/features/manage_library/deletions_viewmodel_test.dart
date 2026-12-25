@@ -137,6 +137,45 @@ void _elsewhereTests() => group('deletions of another device', () {
     expect((await h.showsRead()).moreStatus, const ReadyStatus());
   });
 
+  for (final (name, pageSize) in [
+    ('the first page', 25),
+    ('a later page', 1),
+  ]) {
+    test('a deletion on $name that ends before the unfinished ones are read is '
+        'a receipt, and nothing is said to have failed', () async {
+      final h = await DeletionsHarness.create();
+      h
+        ..pageSize = pageSize
+        ..serverHas('new', 'succeeded', createdAt: 200)
+        ..serverHas('old', 'succeeded', createdAt: 50);
+      await h.showsPage();
+      h.serverHas('elsewhere', 'running', createdAt: 100);
+      final list = h.api.onListUnfinished;
+      h.api.onListUnfinished = (after, limit) {
+        h.serverEnds('elsewhere', 'succeeded', itemStatus: 'deleted');
+        return list(after, limit);
+      };
+      if (pageSize == 1) {
+        h.commands.loadMore();
+      } else {
+        await h.closePage();
+        h.openPage();
+      }
+
+      final state = await h.shows(
+        (state) => state.second.contains('elsewhere'),
+      );
+
+      expect(state.second, containsAllInOrder(['new', 'elsewhere']));
+      expect(state.first, isEmpty);
+      expect((await h.showsRead()).moreStatus, const ReadyStatus());
+      expect(
+        h.states.map((state) => state.moreStatus),
+        everyElement(isNot(isA<ErrorStatus>())),
+      );
+    });
+  }
+
   test('deletions under way that the network dropped are asked for again once '
       'the app is online again', () async {
     final h = await DeletionsHarness.create();

@@ -22,8 +22,8 @@ typedef _NamedTrack = ({
 });
 
 /// All that the state of the Deletions page is made of. [opened] are the ids of
-/// the open rows, and [failures] says why the tracks of a receipt could not be
-/// read.
+/// the open rows, [read] has the receipts among them that were read for their
+/// names, and [failures] says why the tracks of a receipt could not be read.
 final class DeletionsParts {
   const DeletionsParts({
     required this.reading,
@@ -31,6 +31,7 @@ final class DeletionsParts {
     required this.pages,
     required this.tracks,
     required this.opened,
+    required this.read,
     required this.failures,
   });
 
@@ -41,6 +42,7 @@ final class DeletionsParts {
   final ReceiptPages pages;
   final DeletedTracks tracks;
   final Set<String> opened;
+  final Map<String, DeleteJob> read;
   final Map<String, FollowFailure> failures;
 
   bool get _retryHelps => libraryToolsRetryHelps(reading.blocked);
@@ -162,9 +164,10 @@ final class DeletionsParts {
       offersDismiss: job != null && _offersDismiss(job),
       details: !opened.contains(id)
           ? null
-          : job != null
-          ? _detailsOf(_namedTracksOf(job))
-          : DeletionDetails(status: _unreadStatusOf(id)),
+          : switch (job ?? read[id]) {
+              final job? => _detailsOf(_namedTracksOf(job)),
+              null => DeletionDetails(status: _unreadStatusOf(id)),
+            },
     );
   }
 

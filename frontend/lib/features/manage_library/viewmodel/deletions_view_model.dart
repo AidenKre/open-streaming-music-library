@@ -72,17 +72,29 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
       for (final job in _reading.jobs.values)
         if (!_receiptIds.contains(job.operationUuid)) job,
     ];
+    final read = _readReceipts();
     _awaitReceiptsOf(unfinished);
-    _lookUpTracksOf(unfinished);
+    _lookUpTracksOf([
+      ...unfinished,
+      ..._opened.map((id) => _reading.jobs[id] ?? read[id]).nonNulls,
+    ]);
     return DeletionsParts(
       reading: _reading,
       unfinished: unfinished,
       pages: _pages,
       tracks: _tracks,
       opened: _opened,
+      read: read,
       failures: _failures,
     ).build();
   }
+
+  /// The open receipts that were read for the names in their rows.
+  Map<String, DeleteJob> _readReceipts() => {
+    for (final id in _opened)
+      if (ref.exists(receiptJobProvider(id)))
+        id: ?ref.read(receiptJobProvider(id)).value,
+  };
 
   void _awaitReceiptsOf(List<DeleteJob> unfinished) {
     final ended = [
@@ -93,11 +105,7 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
   }
 
   /// Looks up the tracks that the server gave no name for.
-  void _lookUpTracksOf(List<DeleteJob> unfinished) {
-    final shown = [
-      ...unfinished,
-      ..._opened.map((id) => _reading.jobs[id]).nonNulls,
-    ];
+  void _lookUpTracksOf(List<DeleteJob> shown) {
     unawaited(
       _tracks.lookUp([
         for (final job in shown)

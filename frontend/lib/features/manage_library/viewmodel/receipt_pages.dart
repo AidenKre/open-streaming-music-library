@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
-import 'package:frontend/api/api_exception.dart';
-import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/features/manage_library/viewmodel/deletions_reading.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
@@ -63,11 +62,10 @@ class ReceiptPages {
 
   /// Whether the server lists an unfinished deletion that the job manager does
   /// not have.
-  bool get lacksUnfinished => _listed.any(
-    (job) =>
-        !_isFinished(job) &&
-        !_manager.jobs.value.containsKey(job.operationUuid),
-  );
+  bool get lacksUnfinished => _listed.any(_isLacking);
+
+  bool _isLacking(DeletionJobSummaryDto job) =>
+      !_isFinished(job) && !_manager.jobs.value.containsKey(job.operationUuid);
 
   static bool _isFinished(DeletionJobSummaryDto job) =>
       DeleteJobPhase.fromStatus(job.status).isTerminal;
@@ -152,10 +150,7 @@ class ReceiptPages {
     developer.log('${error.runtimeType}', name: 'DeletionReceipts');
     return (
       after: after,
-      needsConnection:
-          error is NetworkException ||
-          error is TokenWithheldException ||
-          error is TimeoutException,
+      needsConnection: isForWantOfConnection(error),
       refusal: null,
     );
   }
@@ -176,10 +171,37 @@ class ReceiptPages {
     if (_isLoadingUnfinished) return;
     _isLoadingUnfinished = true;
     final isLoaded = await _manager.loadUnfinished();
+    if (isLoaded) await _readEnded();
     if (_closed.isCompleted) return;
     _isLoadingUnfinished = false;
     _isUnfinishedLoaded = isLoaded;
     _onChange();
+  }
+
+  /// Reads each deletion that a page has as unfinished and the server's list of
+  /// those no longer has: it has ended since.
+  Future<void> _readEnded() async {
+    for (final id in [
+      for (final job in _listed.where(_isLacking)) job.operationUuid,
+    ]) {
+      if (_closed.isCompleted) return;
+      try {
+        final job = await _api.getJob(id, abortTrigger: _closed.future);
+        final ended = DeletionJobSummaryDto(
+          operationUuid: id,
+          createdAt: job.createdAt,
+          status: job.status,
+          itemCount: job.itemCount,
+          stateCounts: const {},
+        );
+        _listed = [
+          for (final listed in _listed)
+            listed.operationUuid == id ? ended : listed,
+        ];
+      } on Object catch (error) {
+        developer.log('${error.runtimeType}', name: 'DeletionReceipts');
+      }
+    }
   }
 }
 

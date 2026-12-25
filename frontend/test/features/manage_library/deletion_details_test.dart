@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/deletion_history_text.dart';
 import 'package:frontend/services/session_service.dart';
@@ -230,6 +231,46 @@ void _namesTests() => group('the names on a receipt', () {
     expect(h.state, before);
     expect(h.api.callsOf('getJob'), ['getJob old']);
   });
+
+  test('names that the network dropped are asked for again once the app is '
+      'online again', () async {
+    final h = await _oneReceipt();
+    final give = h.api.onGetJob;
+    h.api.onGetJob = (_) async =>
+        throw NetworkException('down', attemptsMade: 1);
+    final row = h.container.listen(receiptNamesProvider('old'), (_, _) {});
+    await turnsUntil(
+      () => h.api.callsOf('getJob').isNotEmpty,
+      reason: 'the names are asked for',
+    );
+    await h.container.pump();
+    h.goOffline();
+    await h.container.pump();
+    expect(h.api.callsOf('getJob'), hasLength(1));
+    h.api.onGetJob = give;
+
+    h.goOnline();
+
+    await turnsUntil(() => row.read() != null, reason: 'the names are read');
+    expect(row.read(), 'Ember, Fern');
+    expect(h.api.callsOf('getJob'), hasLength(2));
+  });
+
+  test(
+    'a receipt whose names were read lists its tracks offline too',
+    () async {
+      final h = await _oneReceipt();
+      final row = h.container.listen(receiptNamesProvider('old'), (_, _) {});
+      await turnsUntil(() => row.read() != null, reason: 'the names are read');
+      h
+        ..goOffline()
+        ..commands.openReceipt('old');
+
+      final opened = h.state.row('old');
+      expect(opened.details!.status, const ReadyStatus());
+      expect(outcomesOf(opened), hasLength(2));
+    },
+  );
 
   test('closing the page ends a read of names that still waits', () async {
     final h = await _oneReceipt();
