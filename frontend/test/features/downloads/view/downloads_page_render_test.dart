@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/ui/design/slab.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/osml_app.dart';
@@ -12,9 +15,8 @@ import '../../../helpers/typed_parts.dart';
 import '../../../ui/common/approved_job_rows.dart';
 import '../../../ui/common/cover_stage.dart'
     show CoverScope, approvedCovers, untilEveryPicture;
+import '../../../ui/design/approved_page_places.dart';
 import '../../../ui/shell/sample_frame.dart';
-import '../../album/view/album_render_stage.dart'
-    show expectButtonsAt, expectTextsAt;
 import '../../player/view/player_stage.dart' show playerOverrides, playerWith;
 import '../../top_bar/fake_top_bar.dart';
 import 'downloads_page_stage.dart';
@@ -68,6 +70,7 @@ Future<void> _draw(
       ),
       beforeCapture: (tester) async {
         await untilEveryPicture(tester);
+        _openFromSettings(tester);
         await tester.pump();
 
         expect(tester.takeException(), isNull);
@@ -75,6 +78,17 @@ Future<void> _draw(
       },
     );
   }
+}
+
+/// Has the navigation say that the page is open above Settings, on the tab that
+/// the frame shows. A wide frame marks Settings then. The tabs of a compact one
+/// have no unmarked state, so Library stays marked there.
+void _openFromSettings(WidgetTester tester) {
+  ProviderScope.containerOf(
+      tester.element(find.byType(DownloadsPage)),
+    ).read(navigationCommandsProvider)
+    ..open(const OpenSettings(), tab: .library)
+    ..open(const OpenDownloads());
 }
 
 /// What the app words another way than the approved pages.
@@ -127,12 +141,17 @@ void _expectCompactHead(WidgetTester tester) {
 }
 
 void _expectWideHead(WidgetTester tester) {
+  Finder slabUnder(String link) =>
+      find.ancestor(of: find.text(link), matching: find.byType(Slab));
+  expect(slabUnder('Settings'), findsOneWidget);
+  expect(slabUnder('Library'), findsNothing);
   expectButtonsAt(tester, const {
     'Back': Rect.fromLTWH(40, 72, 103.6, 44),
     'Download music': Rect.fromLTWH(1026, 130, 190, 44),
     'Clear': Rect.fromLTWH(1106, 184, 110, 44),
   });
   expectTextsAt(tester, const {
+    'Settings': Offset(439.5, 21),
     '3 active  ·  8 queued  ·  192 kbps': Offset(48, 143),
     'ACTIVE': Offset(50, 190),
     'QUEUED': Offset(50, 478),
