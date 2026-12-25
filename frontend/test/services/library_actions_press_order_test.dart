@@ -165,8 +165,8 @@ void _pickedTests() {
       'nothing starts nothing', () async {
     for (final (start, queued) in [
       (PickedStart.play, ('ha', 'h')),
-      (PickedStart.playNext, ('chae', 'c')),
-      (PickedStart.addToQueue, ('ceha', 'c')),
+      (PickedStart.playNext, ('chade', 'c')),
+      (PickedStart.addToQueue, ('cdhae', 'c')),
     ]) {
       final queue = await _playingQueue();
       await queue.start(['c', 'e'], at: 'c');
@@ -174,7 +174,9 @@ void _pickedTests() {
         await queue.actions.startPicked(start, () async => const []),
         isA<RejectedEmpty>(),
       );
-      expect(await queue.now(), ('ce', 'c'));
+      // Behind a track queued before, 'next' and 'end' are two places.
+      await queue.actions.addToQueue(await queue.pick(['d']));
+      expect(await queue.now(), ('cde', 'c'));
       final outcome = await queue.actions.startPicked(
         start,
         () async => (await queue.pick(['h', 'a'])).tracks,

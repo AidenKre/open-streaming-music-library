@@ -330,6 +330,19 @@ class ScenarioLibraryActions extends LibraryActions {
   }) async => _started;
 
   @override
+  Future<PlaybackOutcome> startPicked(
+    PickedStart start,
+    Future<List<TrackUI>> Function() readPicked,
+  ) async {
+    final tracks = TracksScope(await readPicked());
+    return switch (start) {
+      PickedStart.play => play(tracks),
+      PickedStart.playNext => playNext(tracks),
+      PickedStart.addToQueue => addToQueue(tracks),
+    };
+  }
+
+  @override
   Future<PlaybackOutcome> playNext(
     LibraryScope scope, {
     bool downloadedOnly = false,
