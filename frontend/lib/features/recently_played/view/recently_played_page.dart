@@ -99,35 +99,36 @@ class RecentlyPlayedPage extends ConsumerWidget {
           // No state of the page has an action.
           onAction: (_) {},
           onTryAgain: commands.retry,
-          slivers: switch (place) {
-            RecentlyPlayedOverview() => [
-              SliverToBoxAdapter(
-                child: PlayedOverview(
-                  state,
-                  commands,
-                  isWide: isWide,
-                  keyOf: rowKey,
-                ),
-              ),
-            ],
-            RecentlyPlayedFullList() => [
-              PlayedFullList(
-                state.lists.single,
-                state,
-                commands,
-                isWide: isWide,
-                keyOf: rowKey,
-              ),
-              ListEnd(
-                status: state.lists.single.moreStatus,
-                onTryAgain: commands.retry,
-              ),
-            ],
-          },
+          slivers: _listsOf(state, commands, isWide: isWide),
         ),
       ],
     );
   }
+
+  List<Widget> _listsOf(
+    RecentlyPlayedState state,
+    RecentlyPlayedCommands commands, {
+    required bool isWide,
+  }) => switch (place) {
+    RecentlyPlayedOverview() => [
+      SliverToBoxAdapter(
+        child: PlayedOverview(state, commands, isWide: isWide, keyOf: rowKey),
+      ),
+    ],
+    RecentlyPlayedFullList() => [
+      PlayedFullList(
+        state.lists.single,
+        state,
+        commands,
+        isWide: isWide,
+        keyOf: rowKey,
+      ),
+      ListEnd(
+        status: state.lists.single.moreStatus,
+        onTryAgain: commands.retry,
+      ),
+    ],
+  };
 
   PageTitle _titleOn({required bool isWide}) => switch (place) {
     RecentlyPlayedOverview() => PageTitle(

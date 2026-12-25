@@ -93,17 +93,7 @@ class LibraryPage extends ConsumerWidget {
         EmptyStatus() || ReadyStatus() => false,
       },
       body: [
-        ListHead(
-          playRow: switch (state.status) {
-            LoadingStatus() || ReadyStatus() => _playRowOf(state, commands),
-            EmptyStatus() || ErrorStatus() => null,
-          },
-          syncLine: SyncLineView(
-            line: state.syncLine,
-            onTryAgain: commands.pressRefresh,
-            onOpenSettings: commands.pressSettings,
-          ),
-        ),
+        _headOf(state, commands),
         PageState(
           status: state.status,
           loading: LoadingLook(shape: state.tab == .albums ? .covers : .rows),
@@ -115,6 +105,18 @@ class LibraryPage extends ConsumerWidget {
       ],
     );
   }
+
+  ListHead _headOf(LibraryState state, LibraryCommands commands) => ListHead(
+    playRow: switch (state.status) {
+      LoadingStatus() || ReadyStatus() => _playRowOf(state, commands),
+      EmptyStatus() || ErrorStatus() => null,
+    },
+    syncLine: SyncLineView(
+      line: state.syncLine,
+      onTryAgain: commands.pressRefresh,
+      onOpenSettings: commands.pressSettings,
+    ),
+  );
 
   PlayShuffleRow _playRowOf(LibraryState state, LibraryCommands commands) {
     final items = state.tab.tabLabel.toLowerCase();
