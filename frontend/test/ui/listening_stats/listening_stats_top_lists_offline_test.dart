@@ -59,8 +59,7 @@ void main() {
     await h.open(tester, lists(), offline: true);
     await tester.tap(inCard('album:10', 'One'));
     await tester.pumpAndSettle();
-    final page = tester.widget<AlbumPage>(find.byType(AlbumPage));
-    expect(page.album.albumId, 10);
+    expect(tester.widget<AlbumPage>(find.byType(AlbumPage)).album.albumId, 10);
     expect(h.browse.audio.calls, isEmpty);
     await teardownTree(tester);
   });

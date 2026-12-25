@@ -258,8 +258,7 @@ void main() {
     expect(find.text('Top albums'), findsOneWidget);
     await tester.tap(inCard('album:20', 'Two'));
     await tester.pumpAndSettle();
-    final page = tester.widget<AlbumPage>(find.byType(AlbumPage));
-    expect(page.album.albumId, 20);
+    expect(tester.widget<AlbumPage>(find.byType(AlbumPage)).album.albumId, 20);
     await teardownTree(tester);
   });
 
