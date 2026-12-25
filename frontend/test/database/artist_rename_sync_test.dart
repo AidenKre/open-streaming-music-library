@@ -54,6 +54,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _albumNameTests();
   _partlySyncedBatchTests();
+  _partlySyncedRenameTests();
   _singlesTests();
   _orderTests();
 }
@@ -201,6 +202,53 @@ void _partlySyncedBatchTests() {
     expect(await h.shown('b', 'genre'), 'Folk');
   });
 }
+
+void _partlySyncedRenameTests() {
+  /// A rename of [theBand] to a name no one has, which the server saved, after
+  /// a sync that brought only [synced].
+  Future<EditOutboxHarness> renamedAfter(SeedTrack synced) async {
+    final h = await EditOutboxHarness.seeded(testDatabase());
+    await seedLibrary(h.db, [_onCompilation('The Band')]);
+    final entry = await h.batchEntry(await h.rename(theBand, 'Combo'));
+    await h.db.keepBatchSent(entry.id);
+    final saved = {
+      for (final (i, uuid) in ['a', 'b', 'c', 's', 'v'].indexed) uuid: 30 + i,
+    };
+    await syncEntries(h.db, await seedTestBinding(h.db), [
+      _MergingDevice._entry(synced, saved[synced.uuid]!),
+    ]);
+    await h.db.settleSavedBatch(entry.id, saved);
+    expect(await h.entries(), isEmpty);
+    return h;
+  }
+
+  test('an artist keeps the new name when the answer is recorded after a sync '
+      'of one track on a compilation, and has the name of the server after a '
+      'sync of one of their own', () async {
+    final h = await renamedAfter(_onCompilation('Combo'));
+    expect(await h.artists(), containsPair(7, 'Combo'));
+    expect(await h.foundArtists('Combo'), {7});
+    expect(await h.foundArtists('Band'), isEmpty);
+    expect(await h.shown('v', 'artist'), 'Combo');
+    expect(await h.shown('a', 'artist'), 'Combo');
+
+    final own = placedTrack('a', (7, 'Trio'), (3, 'Morning'), 1970);
+    final other = await renamedAfter(own);
+    expect(await other.artists(), containsPair(7, 'Trio'));
+    expect(await other.shown('a', 'artist'), 'Trio');
+  });
+}
+
+/// A track with [artist] as its Artist that is listed under another one.
+SeedTrack _onCompilation(String artist) => SeedTrack(
+  uuid: 'v',
+  title: 'Various one',
+  artistId: 5,
+  artist: 'Various',
+  artistTags: (artist: artist, albumArtist: 'Various'),
+  albumId: 12,
+  album: 'Hits',
+);
 
 void _singlesTests() {
   test('the singles of a year keep their album row when a sync has brought '

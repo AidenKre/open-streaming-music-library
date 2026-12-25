@@ -1,11 +1,9 @@
 /// Every index of the app database, written by hand and not read from the
 /// table classes.
 const schemaIndexes = {
-  'idx_artists_name_lower',
   'idx_albums_name_lower',
   'idx_albums_artist_id',
   'idx_albums_regular',
-  'idx_albums_singles',
   'idx_title',
   'idx_artist',
   'idx_album',

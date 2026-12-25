@@ -13,7 +13,7 @@ class TracksApi {
 
   /// 200 tracks whose files are rewritten took 29 to 37 seconds on a fast
   /// server. A server that is still at work is not an app that is offline, and
-  /// the edit outbox sends a batch again itself.
+  /// the edit outbox sends a batch, and asks about one, again itself.
   static const _batchPolicy = RetryPolicy(
     maxAttempts: 1,
     perAttemptTimeout: Duration(minutes: 5),
@@ -90,10 +90,15 @@ class TracksApi {
 
   /// Where the batch [batchId] stands. One the server refused in the background
   /// throws what [batchEdit] would have thrown, and an id it does not know a
-  /// 404 `batch_edit_not_found`.
+  /// 404 `batch_edit_not_found`. The answer for a saved batch lists each of its
+  /// tracks, so on a slow connection it can take minutes.
   Future<BatchEditAnswer> batchEditStatus(String batchId) async {
     return batchEditStatusFromJson(
-      await _apiClient.getJson(['tracks', 'batch-edit', batchId]),
+      await _apiClient.getJson([
+        'tracks',
+        'batch-edit',
+        batchId,
+      ], policy: _batchPolicy),
     );
   }
 }
