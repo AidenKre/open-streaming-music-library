@@ -112,24 +112,42 @@ void _lateAnswerTests() {
   });
 
   test('a frame chosen while another loads is the only one filled, also when '
-      'the first answer comes last and is a failure', () async {
+      'the first answer comes last', () async {
     final h = await StatsHarness.create(_listens);
     await h.open();
-    h.stats
-      ..holdsUp = true
-      ..fails = true;
-    h.commands.pressPrevious();
-    h.stats.fails = false;
-    h.commands.setFrame(StatsFrame.allTime);
+    h.stats.holdsUp = true;
+    h.commands
+      ..pressPrevious()
+      ..setFrame(StatsFrame.allTime);
 
     h.stats.gates[1].complete();
     await h.answered(2);
     h.stats.gates[0].complete();
     await h.answered(1);
-    expect(h.state.status, const ReadyStatus());
     expect(h.state.title, 'All time');
     expect(h.state.listeningTime, '0 h 33 m');
   });
+
+  test(
+    'a failure for a period that is no longer on screen is not told',
+    () async {
+      final h = await StatsHarness.create(_listens);
+      await h.open();
+      h.stats
+        ..holdsUp = true
+        ..fails = true;
+      h.commands.pressPrevious();
+      h.stats.fails = false;
+      h.commands.setFrame(StatsFrame.allTime);
+
+      h.stats.gates[0].complete();
+      await h.answered(1);
+      expect(h.state.status, const LoadingStatus());
+      h.stats.gates[1].complete();
+      await h.answered(2);
+      expect(h.state.status, const ReadyStatus());
+    },
+  );
 
   test('an answer that comes after the sign-out is dropped', () async {
     final h = await StatsHarness.create(_listens);
@@ -192,7 +210,7 @@ void _anyOrderTests() {
     expect(h.state.numbers, isNotNull);
     expect({
       for (final state in h.states)
-        if (state.numbers != null) state.title: state.listeningTime,
+        if (state.numbers != null) (state.title, state.listeningTime),
     }, times);
   });
 }
