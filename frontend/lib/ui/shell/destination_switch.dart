@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -23,7 +24,6 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
-import 'package:frontend/ui/manage_library/open_deletion_review.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
@@ -75,8 +75,9 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
   OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
-  OpenDeletionReview(:final request) => _above(
-    (above, ref) => openDeletionReview(above, ref, request),
+  OpenDeletionReview(:final request) => RunsAction(
+    openDeletionReview(request),
+    takesPlaceOfScreen: false,
   ),
   OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
   OpenDownloads() => const OpensPage(DownloadsPage()),
@@ -104,8 +105,8 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 /// is closed.
 ///
 /// [context] is below the session host and below the frame's `PageFrameScope`,
-/// whose panel area the item menu opens in. [ref] outlives the actions started
-/// here.
+/// whose panel area the item menu and the deletion review open in. [ref]
+/// outlives the actions started here.
 void openDestination(
   BuildContext context,
   WidgetRef ref,

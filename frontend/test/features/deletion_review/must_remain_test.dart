@@ -1,0 +1,201 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/track_selection.dart';
+
+import '../../helpers/delete_jobs_harness.dart';
+import 'deletion_review_harness.dart';
+
+void main() {
+  _libraryTests();
+  _deletionTests();
+  _pressTests();
+  _refreshTests();
+}
+
+const _pairChanged =
+    'This pair changed while you were reviewing it. Nothing was deleted.';
+
+/// The deletion of the copy a, while the copy k has to remain as it was at the
+/// revision 4.
+final _oneCopy = requestOf([
+  'a',
+], mustRemain: const SelectedTrack(uuid: 'k', baseRevision: 4));
+
+/// How the copy that must remain can stand in the library, and whether nothing
+/// can be deleted then.
+final _copies = <(String, Future<void> Function(DeletionReviewHarness), bool)>[
+  ('gone', (h) => h.takeOut(['k']), true),
+  ('there at a newer revision', (h) => h.setRevision('k', 5), true),
+  ('there at an older revision', (h) => h.setRevision('k', 3), false),
+  ('there as it was', (h) => h.setRevision('k', 4), false),
+];
+
+void _libraryTests() {
+  group('the copy that must remain,', () {
+    for (final (name, change, blocks) in _copies) {
+      final then = blocks ? 'blocks the deletion' : 'does not block it';
+
+      test('$name when the preview arrives, $then', () async {
+        final h = await DeletionReviewHarness.create();
+        await change(h);
+        final review = await h.openReady(_oneCopy);
+        expect(review.state.problem, blocks ? _pairChanged : isNull);
+        expect(review.state.canDelete, !blocks);
+      });
+
+      test('$name after a sync that named no track, $then', () async {
+        final h = await DeletionReviewHarness.create();
+        final review = await h.openReady(_oneCopy);
+        expect(review.state.canDelete, isTrue);
+        await change(h);
+        h.endSync();
+        if (blocks) {
+          await review.shows((it) => it.problem == _pairChanged);
+          review.commands.pressDelete();
+        }
+        await h.deletions.pump();
+        expect(review.state.canDelete, !blocks);
+        expect(await h.sent(), isEmpty);
+      });
+
+      test('$name at the press, $then', () async {
+        final h = await DeletionReviewHarness.create();
+        final review = await h.openReady(_oneCopy);
+        await change(h);
+        expect(review.state.canDelete, isTrue);
+        review.commands.pressDelete();
+        final after = await review.sent();
+        expect(after.isOpen, blocks);
+        expect(after.problem, blocks ? _pairChanged : isNull);
+        expect(await h.sent(), hasLength(blocks ? 0 : 1));
+      });
+    }
+
+    test('that cannot be looked up blocks the deletion', () async {
+      final h = await DeletionReviewHarness.create();
+      final review = await h.openReady(_oneCopy);
+      h.reads.areTracksByIdFailing = true;
+      review.commands.pressDelete();
+      final after = await review.sent();
+      expect(
+        after.problem,
+        "Couldn't check the other copy in the library on this device. "
+        'Nothing was deleted.',
+      );
+      expect((after.isOpen, after.canDelete), (true, false));
+      expect(await h.sent(), isEmpty);
+    });
+  });
+}
+
+typedef _Answer = Future<DeletionJobDto> Function(String op);
+
+DeletionJobDto _job(String op, String status, String item, {String? error}) =>
+    DeletionJobDto.fromJson(
+      deletionJobJson(op, [
+        deletionItemJson('k', baseRevision: 4, status: item, error: error),
+      ], status: status),
+    );
+
+/// How a deletion of the copy that must remain can stand, and whether that
+/// blocks the deletion of the other one.
+final _deletions = <(String, _Answer, bool)>[
+  ('has no answer', (_) => Completer<DeletionJobDto>().future, true),
+  ('runs', (op) async => _job(op, 'running', 'running'), true),
+  ('deleted it', (op) async => _job(op, 'succeeded', 'deleted'), true),
+  (
+    'found it deleted',
+    (op) async => _job(op, 'succeeded', 'already_deleted'),
+    true,
+  ),
+  (
+    'was refused',
+    (_) => Future.error(apiError(409, 'refused', retryable: false)),
+    false,
+  ),
+  (
+    'left it, as it had changed',
+    (op) async => _job(op, 'failed', 'conflict'),
+    false,
+  ),
+  (
+    'could not delete it',
+    (op) async => _job(op, 'failed', 'failed', error: 'rename'),
+    false,
+  ),
+];
+
+void _deletionTests() {
+  group('a deletion of the copy that must remain that', () {
+    for (final (name, answer, blocks) in _deletions) {
+      test('$name ${blocks ? 'blocks' : 'does not block'} that of the '
+          'other', () async {
+        final h = await DeletionReviewHarness.create();
+        final review = await h.openReady(_oneCopy);
+        h.deletions.api.onCreateJob = (_) => answer('op-1');
+        await h.deletions.submitAll([('k', 4)]);
+        expect(
+          (review.state.problem, review.state.canDelete),
+          (_pairChanged, false),
+          reason: 'it is on its way',
+        );
+        await h.deletions.pump();
+
+        expect(review.state.problem, blocks ? _pairChanged : isNull);
+        expect(review.state.canDelete, !blocks);
+        review.commands.pressDelete();
+        expect(review.state.isSending, !blocks);
+      });
+    }
+  });
+}
+
+void _pressTests() {
+  test('a deletion of the copy that must remain that starts during the press '
+      'stops that of the other', () async {
+    final h = await DeletionReviewHarness.create();
+    final review = await h.openReady(_oneCopy);
+    final gate = Completer<void>();
+    h.reads.tracksByIdGate = gate.future;
+    review.commands.pressDelete();
+    await h.deletions.submitAll([('k', 4)]);
+    gate.complete();
+
+    final after = await review.sent();
+    expect((after.isOpen, after.problem), (true, _pairChanged));
+    expect(await h.sent(), [
+      bodyOf([('k', 4)]),
+    ]);
+  });
+}
+
+void _refreshTests() {
+  test('a review of one copy offers no refresh, and one that changed is a '
+      'pair that changed', () async {
+    final h = await DeletionReviewHarness.create();
+    h.serverSays({'a': (sent) => previewTargetJson('a', sent, revision: 9)});
+    final review = await h.openReady(_oneCopy);
+    final track = review.state.tracks.single;
+    expect((track.isBlocking, track.offersRefresh), (true, false));
+    expect(track.verdict, 'This track changed since you selected it.');
+    expect(review.state.problem, _pairChanged);
+
+    review.commands
+      ..pressRefresh('a')
+      ..pressDelete();
+    await h.deletions.pump();
+    expect(h.previews, ['preview a']);
+    expect(await h.sent(), isEmpty);
+  });
+
+  test('a copy that the server works on is no pair that changed, and no '
+      'refresh is named', () async {
+    final h = await DeletionReviewHarness.create();
+    h.serverSays({'a': (sent) => previewTargetJson('a', sent, busy: true)});
+    final review = await h.openReady(_oneCopy);
+    expect(review.state.problem, "This track can't be deleted as it is.");
+    expect(review.state.canDelete, isFalse);
+  });
+}
