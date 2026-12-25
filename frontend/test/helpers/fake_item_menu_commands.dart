@@ -9,10 +9,4 @@ class FakeItemMenuCommands implements ItemMenuCommands {
 
   @override
   void pressDismiss() => calls.add('dismiss');
-
-  @override
-  void confirmDeleteDownload() => calls.add('confirm delete');
-
-  @override
-  void cancelDeleteDownload() => calls.add('cancel delete');
 }

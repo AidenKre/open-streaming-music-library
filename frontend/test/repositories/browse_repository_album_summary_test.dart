@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_summary.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 import '../helpers/follow_stream.dart';
@@ -29,6 +30,7 @@ void main() {
   _trackFactTests();
   _downloadFactTests();
   _watchTracksTests();
+  _otherArtistTests();
   _liveTests();
 }
 
@@ -267,6 +269,40 @@ void _watchTracksTests() {
     });
   });
 }
+
+void _otherArtistTests() {
+  test('an album that got another artist is found by the artist it had, with '
+      'the tracks of the new one only', () async {
+    await _seed.artist(1, 'Bea');
+    await _seed.artist(2, 'Guest');
+    for (final (uuid, number) in [('b', 1), ('a', 2)]) {
+      await _track(uuid, number: number);
+    }
+    await _seed.track('c', artistId: 2, albumId: 8, trackNumber: 3);
+    Future<void> giveAlbumTo(int artistId) => _db
+        .update(_db.albums)
+        .write(AlbumsCompanion(artistId: Value(artistId)));
+    await giveAlbumTo(1);
+    await (_db.update(_db.trackmetadata)..where((t) => t.artistId.equals(3)))
+        .write(const TrackmetadataCompanion(artistId: Value(1)));
+
+    final whole = await _repo.getTracksForScope(_air, offline: false);
+    expect(_uuidsOf(whole), ['b', 'a']);
+    final next = followStream(_repo.watchTracks(album: _air));
+    expect(_uuidsOf(await next()), ['b', 'a']);
+    final summary = await _summary();
+    expect(summary.trackCount, 2);
+    expect(summary.album.artist, 'Bea');
+    expect(summary.scope, const AlbumScope(artistId: 1, albumId: 8));
+
+    await giveAlbumTo(2);
+    expect(_uuidsOf(await next()), ['c'], reason: 'the row alone changed');
+  });
+}
+
+List<String> _uuidsOf(List<TrackUI> tracks) => [
+  for (final track in tracks) track.uuidId,
+];
 
 Future<void> _writeTrack(String uuid, TracksCompanion values) => (_db.update(
   _db.tracks,

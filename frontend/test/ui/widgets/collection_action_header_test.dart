@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
 import 'package:frontend/ui/widgets/collection_action_header.dart';
 
+import '../../helpers/test_offline.dart';
 import '../browse_harness.dart' show teardownTree;
 import '../fake_collection_detail_controls.dart';
 
@@ -40,6 +42,9 @@ void main() {
             return controls;
           }),
           playbackAvailabilityProvider.overrideWith((ref, s) => availability),
+          offlineModeProvider.overrideWith(
+            () => TestOffline(availability.offline),
+          ),
         ],
         child: MaterialApp(
           home: Scaffold(

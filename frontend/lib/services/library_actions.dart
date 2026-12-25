@@ -365,19 +365,25 @@ extension StatsTrackPlay on LibraryActionControls {
 const nothingPlaysOfflineMessage = 'Nothing here plays offline.';
 
 /// Why playing and queueing are off; null when they are on, or when that is
-/// not known yet.
-String? playOffReasonOf(PlaybackAvailability availability) =>
-    availability.canPlay || availability.isUnknown
+/// not known yet. [isOffline] is whether the device has no connection: the
+/// `offline` of [availability] is true too while the server could not be
+/// checked.
+String? playOffReasonOf(
+  PlaybackAvailability availability, {
+  required bool isOffline,
+}) => availability.canPlay || availability.isUnknown
     ? null
     : nothingPlaysOfflineMessage;
 
 /// Why playing a whole list is off, where [canPlay] is that of
-/// `canPlayListProvider`; null when it is on, when the list has no tracks
-/// online, or when that is not known yet.
+/// `canPlayListProvider`; null when it is on, when the list has no tracks, or
+/// when that is not known yet. [onlyDownloadsPlay] is true offline and while
+/// the server could not be checked, [isOffline] only offline.
 String? playOffReasonOfList({
   required bool isOffline,
+  required bool onlyDownloadsPlay,
   required bool? canPlay,
-}) => isOffline && canPlay == false ? nothingPlaysOfflineMessage : null;
+}) => onlyDownloadsPlay && canPlay == false ? nothingPlaysOfflineMessage : null;
 
 /// Why a playback request did not play; null when it was accepted or
 /// superseded. What an accepted request added to the queue is told by
@@ -478,9 +484,11 @@ String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";
 
-/// The question before [count] downloads are deleted from this device.
+/// The question before [count] downloads are deleted from this device, and
+/// [unfinished] ones, that wait or run, are cancelled with them.
 ConfirmPrompt deleteDownloadsPrompt(
   int count, {
+  required int unfinished,
   required void Function() onConfirm,
   required void Function() onCancel,
 }) => ConfirmPrompt(

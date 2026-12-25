@@ -34,7 +34,8 @@ LibraryState buildLibraryState(
     moreStatus: reading.rows.moreStatus(failure: libraryRowsFailedMessage),
     canPlay: reading.canPlay ?? false,
     playOffReason: playOffReasonOfList(
-      isOffline: reading.onlyDownloadsPlay,
+      isOffline: reading.isOffline,
+      onlyDownloadsPlay: reading.onlyDownloadsPlay,
       canPlay: reading.canPlay,
     ),
     isBusy: isBusy,

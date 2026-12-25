@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 
 /// An album with the facts of all its tracks together. A fact that is not
@@ -17,6 +18,10 @@ final class AlbumSummary extends ValueEqual {
   });
 
   final AlbumUI album;
+
+  /// The album under the artist it has now.
+  AlbumScope get scope => throw UnimplementedError();
+
   final int trackCount;
 
   /// The length of all tracks together, in seconds.

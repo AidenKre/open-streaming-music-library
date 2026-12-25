@@ -7,9 +7,4 @@ abstract interface class ItemMenuCommands {
   void pressAction(ItemActionKind kind);
 
   void pressDismiss();
-
-  /// The two answers to the question of Delete download. Each does nothing
-  /// when no question is open.
-  void confirmDeleteDownload();
-  void cancelDeleteDownload();
 }

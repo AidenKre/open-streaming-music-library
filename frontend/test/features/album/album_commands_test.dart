@@ -13,8 +13,10 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
+import '../../repositories/catalog_seed.dart';
 import 'album_harness.dart';
 
 typedef _Press = void Function(AlbumCommands commands);
@@ -47,13 +49,17 @@ final _albumList = QueryList(
 void main() {
   _startTests();
   _offlineTests();
+  _silentServerTests();
   _busyTests();
   _rowTests();
   _downloadTests();
   _questionTests();
+  _unfinishedTests();
   _destinationTests();
   _selectionTests();
   _selectModeEndTests();
+  _changedSelectionTests();
+  _movedAlbumTests();
   _selectedTrackTests();
   _longAlbumSelectionTests();
 }
@@ -124,6 +130,21 @@ void _offlineTests() {
     await turnsUntil(() => h.actions.calls.isNotEmpty, reason: 'the start');
     expect(h.actions.calls, ['playFrom g']);
     expect(h.actions.lists, [_albumList]);
+  });
+}
+
+void _silentServerTests() {
+  test('while the server does not answer, what is off says so, and says '
+      'offline only once the device is', () async {
+    final h = await AlbumHarness.create(onDevice: 0);
+    await h.open();
+    h.isServerBlocked = true;
+    final online = await h.shows((state) => !state.canPlay);
+    expect(online.playOffReason, 'Unavailable until the server answers');
+
+    h.goOffline();
+    final offline = await h.shows((state) => !state.canRefresh);
+    expect(offline.playOffReason, 'Nothing here plays offline.');
   });
 }
 
@@ -276,6 +297,25 @@ void _questionTests() {
   });
 }
 
+void _unfinishedTests() {
+  test('the question also says how many downloads of the album it '
+      'cancels', () async {
+    final h = await AlbumHarness.create(onDevice: 2);
+    await h.open();
+    h.downloads.put([
+      for (var n = 0; n < 10; n++) trackJob('w$n', albumId: 9, artistId: 4),
+      trackJob('m1', albumId: 7, artistId: 4),
+    ]);
+    h.commands().pressDeleteDownloads();
+    final question = h.container.read(activePromptProvider)!;
+    expect(question.title, 'Delete 2 downloads?');
+    expect(
+      question.body,
+      endsWith(' 10 downloads that have not finished are cancelled too.'),
+    );
+  });
+}
+
 void _destinationTests() {
   test('a long press, a right click and More open the menu of that row or of '
       'the album where it was pressed', () async {
@@ -390,6 +430,83 @@ void _selectModeEndTests() {
       for (var i = 0; i < 4; i++) 'playNext tracks(h,e,a)',
     ]);
   });
+}
+
+void _changedSelectionTests() {
+  test(
+    'a selection that the user changes while its Play is out stays, also when '
+    'the same rows are selected anew; one that only a sync changes is over',
+    withoutShortWaits(() async {
+      final h = await AlbumHarness.create();
+      await h.open();
+      await _select(h, ['a', 'h', 'e']);
+      Future<AlbumState> playWhile(FutureOr<void> Function() change) async {
+        final gate = Completer<void>();
+        h.actions
+          ..calls.clear()
+          ..startGate = gate.future;
+        h.commands().pressPlay();
+        await change();
+        await turnsUntil(() => h.actions.calls.isNotEmpty, reason: 'the start');
+        gate.complete();
+        return h.shows((state) => !state.isBusy);
+      }
+
+      final added = await playWhile(() => h.commands().tapRow('c'));
+      expect(h.actions.calls, ['play tracks(h,e,a)']);
+      expect(added.isSelecting, isTrue);
+      expect(added.selected, ['h', 'e', 'c', 'a']);
+
+      final anew = await playWhile(() {
+        h.commands()
+          ..pressSelect()
+          ..pressSelect();
+        ['a', 'c', 'e', 'h'].forEach(h.commands().tapRow);
+      });
+      expect(anew.isSelecting, isTrue);
+      expect(anew.selected, ['h', 'e', 'c', 'a']);
+
+      final synced = await playWhile(() async {
+        await h.moveTo(moth, 'e');
+        await h.shows((state) => state.rowOrNull('e') == null);
+      });
+      expect(synced.isSelecting, isFalse);
+    }),
+  );
+}
+
+void _movedAlbumTests() {
+  test(
+    'an album that a sync gives another artist stays open with its tracks and '
+    'its selection, and what is pressed takes it from there',
+    withoutShortWaits(() async {
+      final h = await AlbumHarness.create();
+      await CatalogSeed(h.db).artist(5, 'Bea');
+      await h.open();
+      await _select(h, ['h']);
+
+      await h.giveAlbumTo(const ArtistScope(artistId: 5), air);
+      final moved = await h.shows(
+        (state) => state.header == null || state.header!.artist == 'Bea',
+      );
+      expect(moved.status, const ReadyStatus());
+      expect(moved.header!.trackCount, 9);
+      // The rows are read on their own: a title that changes later is there.
+      await h.retitle('i', 'Night Drive');
+      final read = await h.shows(
+        (state) =>
+            state.rows.isEmpty || state.rows.first.title == 'Night Drive',
+      );
+      expect(read.ids, airTracks);
+      expect(read.selected, ['h']);
+
+      h.commands().pressArtist();
+      expect(h.destinations, const [OpenArtist(ArtistScope(artistId: 5))]);
+      await h.run(_pressPlay);
+      await h.run(_pressPlay);
+      expect(h.actions.calls, ['play tracks(h)', 'play album(5,9)']);
+    }),
+  );
 }
 
 void _selectedTrackTests() {

@@ -65,20 +65,6 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   @override
   void pressDismiss() => _close();
 
-  @override
-  void confirmDeleteDownload() {
-    if (_question case final question?) {
-      ref.read(promptCommandsProvider).confirm(question);
-    }
-  }
-
-  @override
-  void cancelDeleteDownload() {
-    if (_question case final question?) {
-      ref.read(promptCommandsProvider).cancel(question);
-    }
-  }
-
   void _close() {
     _isOpen = false;
     state = _currentState();
@@ -166,6 +152,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     if (count == null) return;
     final question = deleteDownloadsPrompt(
       count,
+      unfinished: 0,
       onConfirm: () {
         unawaited(_runner.deleteDownloads(scope));
         _endQuestion();

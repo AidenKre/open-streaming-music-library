@@ -228,6 +228,7 @@ final menuSamples = <String, MenuSample>{
       ),
       downloadedCount: 0,
       offersConvert: false,
+      isOffline: true,
       conversion: conversionOf(_softMoon.uuidId, jobId: 5),
       isDamaged: true,
       isCurrentEntry: true,

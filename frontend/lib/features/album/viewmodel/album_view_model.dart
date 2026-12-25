@@ -129,6 +129,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
         .publish(
           deleteDownloadsPrompt(
             header.downloadedCount,
+            unfinished: 0,
             onConfirm: () => unawaited(_runner.deleteDownloads(album)),
             onCancel: () {},
           ),

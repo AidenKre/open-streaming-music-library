@@ -191,6 +191,12 @@ final artistIsDownloadingProvider = Provider.family<bool, int>(
       ref.watch(_downloadingCollectionsProvider).artistIds.contains(artistId),
 );
 
+/// How many downloads of a collection wait or run.
+final unfinishedDownloadsProvider = Provider.autoDispose
+    .family<int, CollectionScope>((ref, collection) {
+      throw UnimplementedError();
+    });
+
 /// Recomputes the calling count map when a sync or a single-track refresh
 /// finishes: the catalog it counts may have gained or lost tracks.
 /// Once per finished run, never per synced page.

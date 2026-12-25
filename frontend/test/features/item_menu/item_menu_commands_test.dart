@@ -7,8 +7,10 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
-import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/playback/playback_requests.dart' hide Failed;
+import 'package:frontend/services/download/download_queue.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/library_harness.dart' show conversionOf;
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
@@ -148,6 +150,21 @@ void _destinationTests() {
       OpenConvert(track),
     ]);
     expect(h.calls, isEmpty);
+  });
+
+  test('Go to artist of an open album follows the artist a sync gives '
+      'it', () async {
+    final h = await ItemMenuHarness.create();
+    h.container.listen(itemMenuStateProvider(_air), (_, _) {});
+    await h.shows(_air, (state) => state.head != null);
+
+    await h.giveAlbumTo(bo, air);
+    await h.shows(
+      _air,
+      (state) => !state.isOpen || state.head!.subtitle!.startsWith('Bo'),
+    );
+    h.commands(_air).pressAction(ItemActionKind.goToArtist);
+    expect(h.destinations, const [OpenArtist(bo)]);
   });
 }
 
@@ -309,30 +326,58 @@ void _questionTests() {
     expect(h.calls, isEmpty);
   });
 
-  test('confirmed twice after the menu has gone it deletes once, and a failure '
-      'is told', () async {
+  test('it also says how many downloads of the album or the artist it cancels, '
+      'those that wait or run', () async {
+    final h = await ItemMenuHarness.create();
+    await h.removeDownload('a3');
+    h.downloads.put([
+      for (var n = 3; n <= 12; n++)
+        trackJob(
+          'a$n',
+          albumId: 9,
+          artistId: 4,
+          status: n == 3 ? const Active(progress: 0.5) : const Queued(),
+        ),
+      trackJob('m1', albumId: 7, artistId: 4),
+      trackJob('z1', albumId: 4, artistId: 9),
+      trackJob(
+        'a1',
+        albumId: 9,
+        artistId: 4,
+        status: const Completed(sizeBytes: 9),
+      ),
+    ]);
+    const kept =
+        'They are removed from this device only. The tracks stay in your '
+        'library.';
+    for (final (subject, title, unfinished) in [
+      (_air, 'Delete 2 downloads?', 10),
+      (_ann, 'Delete 3 downloads?', 11),
+    ]) {
+      final question = await h.question(subject);
+      expect(question.title, title);
+      expect(
+        question.body,
+        '$kept $unfinished downloads that have not finished are cancelled too.',
+      );
+    }
+  });
+
+  test('the menu is gone while its question is open, and Delete then deletes '
+      'once and tells of a failure', () async {
     final h = await ItemMenuHarness.create();
     h.actions.downloadError = StateError('disk');
     final question = await h.question(_air);
-    final commands = h.commands(_air);
+    expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
 
-    final toasts = await _toasts(h, () {
-      h.container.read(promptCommandsProvider).confirm(question);
-      commands.confirmDeleteDownload();
-    });
+    final prompts = h.container.read(promptCommandsProvider);
+    final toasts = await _toasts(
+      h,
+      () => prompts
+        ..confirm(question)
+        ..confirm(question),
+    );
     expect(toasts, const [ToastMessage("Couldn't delete the downloads.")]);
-    expect(h.calls, ['deleteDownloads album(4,9)']);
-    expect(h.container.read(activePromptProvider), isNull);
-  });
-
-  test('confirmed twice in the menu it deletes once', () async {
-    final h = await ItemMenuHarness.create();
-    await h.question(_air);
-
-    h.commands(_air)
-      ..confirmDeleteDownload()
-      ..confirmDeleteDownload();
-    await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
     expect(h.calls, ['deleteDownloads album(4,9)']);
     expect(h.container.read(activePromptProvider), isNull);
   });
@@ -341,7 +386,7 @@ void _questionTests() {
       'menu', () async {
     final h = await ItemMenuHarness.create();
     final menu = h.container.listen(itemMenuStateProvider(_air), (_, _) {});
-    await h.question(_air);
+    final question = await h.question(_air);
 
     h.goOffline();
     await h.shows(
@@ -350,9 +395,9 @@ void _questionTests() {
     );
     menu.close();
     await h.container.pump();
-    expect(h.container.exists(itemMenuStateProvider(_air)), isTrue);
+    expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
 
-    h.commands(_air).confirmDeleteDownload();
+    h.container.read(promptCommandsProvider).confirm(question);
     await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
     expect(h.calls, ['deleteDownloads album(4,9)']);
   });
@@ -364,7 +409,6 @@ void _questionTests() {
           .read(promptCommandsProvider)
           .cancel(h.container.read(activePromptProvider)!),
     ),
-    ('Cancel of the menu', (h) => h.commands(_air).cancelDeleteDownload()),
     (
       'another question in its place',
       (h) => h.container
@@ -383,11 +427,9 @@ void _questionTests() {
     test('$name deletes nothing and lets the menu go', () async {
       final h = await ItemMenuHarness.create();
       final question = await h.question(_air);
-      final commands = h.commands(_air);
-      expect(h.container.exists(itemMenuStateProvider(_air)), isTrue);
 
       answer(h);
-      commands.confirmDeleteDownload();
+      h.container.read(promptCommandsProvider).confirm(question);
       await h.container.pump();
       expect(h.calls, isEmpty);
       expect(h.container.read(activePromptProvider), isNot(same(question)));
