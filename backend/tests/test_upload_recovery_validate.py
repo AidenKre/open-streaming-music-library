@@ -8,7 +8,6 @@ operation's own file and keeps the staged source and its quota row."""
 import builtins
 import errno
 import os
-import sqlite3
 from collections.abc import Callable
 from os import stat_result
 from pathlib import Path
@@ -20,6 +19,7 @@ from app.services import audio_identity, upload_recovery
 from app.services.audio_identity import ExactUnavailable
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import FakeExact, journal, reservations
 from tests.upload_publish_fixtures import track_row
 from tests.upload_recovery_fixtures import World
@@ -388,7 +388,7 @@ def test_a_database_error_while_checking_is_left_for_the_next_start(
     before = _snapshot(world, commit)
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(world.db, "get_upload_item", busy)
     with caplog.at_level("WARNING", logger="uvicorn.error"):
@@ -609,7 +609,7 @@ def test_the_identity_code_classifies_stored_data_failures() -> None:
         OSError(errno.EIO, "x"),
         PermissionError(errno.EACCES, "x"),
         FileNotFoundError(),
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
         RuntimeError("x"),
         MemoryError(),
     ):

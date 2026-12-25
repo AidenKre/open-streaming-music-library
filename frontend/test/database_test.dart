@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 
+import 'helpers/query_probes.dart';
 import 'helpers/test_database.dart';
 
 Map<String, dynamic> _trackJson({
@@ -450,7 +451,7 @@ void main() {
     });
 
     test('getTracksByUuids reads a very long list in chunks', () async {
-      final limited = testDatabase(interceptor: _VariableLimit());
+      final limited = testDatabase(interceptor: VariableLimit());
       await insertTrack(
         limited,
         uuid: 'a',
@@ -685,7 +686,7 @@ void main() {
       await insertTrack(db, uuid: '2', artist: 'Alice');
       await insertTrack(db, uuid: '3', artist: 'Bob');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists, ['Alice', 'Bob', 'Charlie']);
     });
@@ -695,7 +696,7 @@ void main() {
       await insertTrack(db, uuid: '2', artist: 'Alice');
       await insertTrack(db, uuid: '3', artist: 'ALICE');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows.length, 1);
       // Should return one of the casing variants
       expect(rows.first.read<String>('name').toLowerCase(), 'alice');
@@ -709,7 +710,7 @@ void main() {
         albumArtist: 'Album Artist',
       );
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists, ['Album Artist']);
     });
@@ -717,7 +718,7 @@ void main() {
     test('falls back to artist when albumArtist is null', () async {
       await insertTrack(db, uuid: '1', artist: 'Solo Artist');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists, ['Solo Artist']);
     });
@@ -725,7 +726,7 @@ void main() {
     test('excludes tracks with no artist and no albumArtist', () async {
       await insertTrack(db, uuid: '1');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows, isEmpty);
     });
 
@@ -734,7 +735,7 @@ void main() {
       await insertTrack(db, uuid: '2', artist: 'B');
       await insertTrack(db, uuid: '3', artist: 'C');
 
-      final rows = await db.watchArtists(limit: 2).first;
+      final rows = await db.watchArtistsByName(limit: 2).first;
       final artists = rows.map((r) => r.read<String>('name')).toList();
       expect(artists.length, 2);
       expect(artists, ['A', 'B']);
@@ -749,9 +750,9 @@ void main() {
         updates: {db.tracks},
       );
 
-      final all = await db.watchArtists().first;
+      final all = await db.watchArtistsByName().first;
       expect(all.map((r) => r.read<String>('name')), ['Kept', 'Remote']);
-      final rows = await db.watchArtists(downloadedOnly: true).first;
+      final rows = await db.watchArtistsByName(downloadedOnly: true).first;
       expect(rows.map((r) => r.read<String>('name')), ['Kept']);
     });
   });
@@ -1340,7 +1341,7 @@ void main() {
     test('returns null cover_art_id when no tracks have art', () async {
       await insertTrack(db, uuid: '1', artist: 'Artist');
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows.length, 1);
       expect(rows.first.readNullable<int>('cover_art_id'), equals(null));
     });
@@ -1355,7 +1356,7 @@ void main() {
         updates: {db.trackmetadata},
       );
 
-      final rows = await db.watchArtists().first;
+      final rows = await db.watchArtistsByName().first;
       expect(rows.length, 1);
       expect(rows.first.readNullable<int>('cover_art_id'), 7);
     });
@@ -1616,9 +1617,10 @@ void main() {
       "INSERT INTO queue_session_play_order (session_id, "
           "play_position, item_id) "
           "VALUES (1, 0, 1)",
-      "INSERT INTO pending_edits (uuid_id, values_json, "
-          "write_mode, updated_at) "
-          "VALUES ('t1', '{}', 'db_only', 1)",
+      "INSERT INTO pending_edits (uuid_id, values_json, write_mode, "
+          "updated_at) VALUES ('t1', '{}', 'db_only', 1)",
+      "INSERT INTO pending_batch_tracks (edit_id, uuid_id, "
+          "original_values_json) VALUES (1, 't1', '{}')",
       "INSERT INTO server_binding (local_binding_id, last_base_url, bound_at) "
           "VALUES ('b1', 'http://test:8080', 1)",
       "INSERT INTO sync_cursors (stream, value) VALUES ('catalog', 5)",
@@ -1635,8 +1637,7 @@ void main() {
           "last_checkpoint_at, state) "
           "VALUES ('l1', 1, 1, 't1', 1, 0, 1, 'accumulating')",
       "INSERT INTO durable_submissions (operation_uuid, kind, "
-          "local_binding_id, "
-          "state, created_at, updated_at) "
+          "local_binding_id, state, created_at, updated_at) "
           "VALUES ('o1', 'k', 'b1', 'prepared', 1, 1)",
       "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
           "display_name, last_state, local_binding_id, created_at, updated_at) "
@@ -1671,7 +1672,7 @@ void main() {
             .length;
 
     final tables = [for (final t in db.allTables) t.actualTableName];
-    expect(tables, hasLength(20));
+    expect(tables, hasLength(21));
     // The search tables are not Drift tables; a new one must be added here.
     final searchTables = await db
         .customSelect(
@@ -1709,8 +1710,8 @@ void main() {
   });
 
   // A column that marks a track as downloaded must be in
-  // clearedDownloadColumns, or a delete leaves the row half-cleared. Every
-  // tracks column is either server-owned or one of these.
+  // clearedDownloadColumns, or a delete leaves the row half-cleared. The sync
+  // writes every other column but the range of the person's own edits.
   test('clearedDownloadColumns nulls every download column of tracks', () {
     const downloadColumns = {
       'file_path',
@@ -1722,17 +1723,17 @@ void main() {
       'downloaded_codec',
       'stale_dismissed_at_revision',
     };
-    const serverOwned = {'uuid_id', 'created_at', 'last_updated', 'revision'};
+    final dto = ClientTrackDto.fromJson(_trackJson());
+    final synced = tracksCompanionFromDto(dto).toColumns(false).keys.toSet();
     final cleared = clearedDownloadColumns.toColumns(false);
     expect(cleared.keys.toSet(), downloadColumns);
     for (final entry in cleared.entries) {
       expect((entry.value as Variable).value, isNull, reason: entry.key);
     }
-    final columns = {for (final c in db.tracks.$columns) c.name};
     expect(
-      columns.difference(serverOwned),
-      downloadColumns,
-      reason: 'a new tracks column is server-owned or a download column',
+      {for (final c in db.tracks.$columns) c.name}.difference(synced),
+      {...downloadColumns, 'own_edits_from', 'own_edits_to'},
+      reason: 'a new tracks column is synced, or cleared with the download',
     );
   });
 
@@ -2032,7 +2033,7 @@ void main() {
         "INSERT INTO artists (id, name) VALUES (1,'A'),(2,'B')",
       );
       final counts = StreamIterator(
-        db.watchArtists(limit: 50).map((rows) => rows.length),
+        db.watchArtistsByName(limit: 50).map((rows) => rows.length),
       );
       addTearDown(counts.cancel);
       expect(await counts.moveNext(), isTrue);
@@ -2115,19 +2116,4 @@ void main() {
       expect(await db.artistSuggestions('200'), isEmpty);
     });
   });
-}
-
-/// Refuses a statement with more variables than SQLite's own limit.
-class _VariableLimit extends QueryInterceptor {
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    if (args.length > 32000) {
-      throw StateError('too many SQL variables: ${args.length}');
-    }
-    return super.runSelect(executor, statement, args);
-  }
 }

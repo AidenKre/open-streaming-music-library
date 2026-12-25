@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
@@ -49,7 +49,7 @@ class _HostState extends ConsumerState<_Host>
   @override
   void initState() {
     super.initState();
-    if (widget.controls) initRootBrowse(type: SearchType.tracks);
+    if (widget.controls) initRootBrowse(type: ItemKind.track);
     initPagination();
   }
 
