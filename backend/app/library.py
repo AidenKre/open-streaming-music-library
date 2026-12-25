@@ -73,6 +73,7 @@ OWNED_METHODS = frozenset(
         "settle_swapped_conversion_job",
         "refresh_track_audio_properties",
         "list_journal_entries",
+        "get_journal_entry",
         "has_journal_entry_for_uuid",
         "staged_master_copy",
         "track_path_in_use",

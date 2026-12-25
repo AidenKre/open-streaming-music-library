@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from app.database import OrderParameter, SearchParameter, TrackNotFound
+from app.database import ANY_OWNER, OrderParameter, SearchParameter, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
@@ -484,6 +484,14 @@ def test_journal_reads_are_per_owner(users: Users) -> None:
     assert [e["id"] for e in users.sam.list_journal_entries()] == [sam_entry]
     assert users.sam.has_journal_entry_for_uuid(users.tracks["alex"][0]) is False
     assert users.alex.has_journal_entry_for_uuid(users.tracks["alex"][0]) is True
+
+
+def test_one_journal_entry_is_read_by_its_owner_only(users: Users) -> None:
+    sam_entry, alex_entry = _journal(users)
+
+    assert users.sam.get_journal_entry(sam_entry) == users.sam.list_journal_entries()[0]
+    assert users.sam.get_journal_entry(alex_entry) is None
+    assert must(users.db.get_journal_entry(alex_entry, owner_id=ANY_OWNER))["id"] == alex_entry
 
 
 def test_a_staged_file_is_told_to_its_owner_only(users: Users) -> None:

@@ -48,10 +48,11 @@ mixin _TrackEditQueries
         _MovedTrackQueries,
         _BatchEditQueries {
   /// Shows [edit] on the track [uuid] and queues it. It joins the waiting edit
-  /// of the track that was never sent; else it waits behind the earlier ones as
-  /// one of its own. One that replaces every field of the edit in conflict
-  /// answers that question, and builds on the version it was about. A rejected
-  /// edit was undone and is not shown any more.
+  /// of the track that was never sent, unless it would overtake the edit of an
+  /// album or artist it moves the track to; else it waits behind the earlier
+  /// ones as one of its own. One that replaces every field of the edit in
+  /// conflict answers that question, and builds on the version it was about. A
+  /// rejected edit was undone and is not shown any more.
   ///
   /// [baseRevision] is the version the person saw. If it is one that their own
   /// edits have replaced since, the edit builds on the newest of those.
@@ -120,8 +121,8 @@ mixin _TrackEditQueries
       : requested;
 
   /// The entries of the track that a new [edit] of it takes the place of. None
-  /// from before a batch with the track that is still open: the new edit goes
-  /// behind that.
+  /// from before a batch with the track that is still open, or before one into
+  /// whose album or artist [edit] moves it: the new edit goes behind that.
   Future<({PendingEdit? joined, PendingEdit? answered, PendingEdit? rejected})>
   _takenInBy(String uuid, MetadataEdit edit) async {
     final rows = await customSelect(
@@ -137,10 +138,12 @@ mixin _TrackEditQueries
       for (final row in rows) await pendingEdits.mapFromRow(row),
     ];
     final last = entries.firstOrNull;
+    final canJoin =
+        last?.status == PendingEditStatus.pending &&
+        !last!.sent &&
+        !await _wouldOvertakeBatch(last, edit);
     return (
-      joined: last?.status == PendingEditStatus.pending && !last!.sent
-          ? last
-          : null,
+      joined: canJoin ? last : null,
       answered: entries.firstWhereOrNull(
         (e) =>
             e.status == PendingEditStatus.conflicted &&

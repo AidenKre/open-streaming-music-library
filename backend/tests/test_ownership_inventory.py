@@ -86,6 +86,7 @@ OWNED = {
     "bump_track_revision",
     "refresh_track_audio_properties",
     "list_journal_entries",
+    "get_journal_entry",
     "has_journal_entry_for_uuid",
     "staged_master_copy",
     "delete_journal_entry",
