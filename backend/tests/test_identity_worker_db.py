@@ -7,12 +7,15 @@ work, tested elsewhere). Background reads span owners, so they take
 """
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from unittest.mock import patch
 
 import pytest
 
 from app.database import ANY_OWNER
 from tests.database_fixtures import OwnedTestDatabase
+from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import (
     DIGEST_A,
     add_journal,
@@ -288,8 +291,47 @@ def test_both_queue_queries_read_through_the_work_index(
         plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + getattr(db, name), params)]
     finally:
         conn.close()
-    assert any("idx_tai_work" in line for line in plan), plan
+    index = {
+        "_IDENTITY_QUEUE_EXACT_SQL": "idx_tai_exact_work",
+        "_IDENTITY_QUEUE_SQL": "idx_tai_work",
+    }[name]
+    assert any(index in line for line in plan), plan
     assert not any("TEMP B-TREE" in line for line in plan), plan
+
+
+def _steps_to_pick(db: OwnedTestDatabase) -> tuple[str | None, int]:
+    """The next track of the queue, and the SQLite steps it took to find it."""
+    steps = [0]
+    connection = db._connection
+
+    def step() -> int:
+        steps[0] += 1
+        return 0
+
+    @contextmanager
+    def counting_connection() -> Iterator[sqlite3.Connection]:
+        with connection() as conn:
+            conn.set_progress_handler(step, 1)
+            yield conn
+
+    with patch.object(db, "_connection", counting_connection):
+        picked = _next(db)
+    return picked, steps[0]
+
+
+def test_tracks_that_wait_for_their_comparison_do_not_slow_the_search_for_a_hash(
+    db: OwnedTestDatabase,
+) -> None:
+    """The rows ``fill_user`` writes have a hash and a print and wait for their comparison."""
+    fill_user(db, owner_id=db.owner_id, tracks=30, prints=True)
+    _, few = _steps_to_pick(db)
+    fill_user(db, owner_id=db.owner_id, tracks=2_970, prints=True)
+    _, many = _steps_to_pick(db)
+    waits_for_its_hash = add_track(db, "/m/new.flac", identity={"priority": 1})
+    found, _ = _steps_to_pick(db)
+
+    assert many == few
+    assert found == waits_for_its_hash
 
 
 def test_the_queue_spans_owners(db: OwnedTestDatabase) -> None:

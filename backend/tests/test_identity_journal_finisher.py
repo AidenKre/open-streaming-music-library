@@ -17,6 +17,7 @@ from typing import NoReturn
 
 import pytest
 
+from app.core.owner import Owner
 from app.database.database import Database
 from app.database.track_writes import JournalRow
 from app.models.track import Track
@@ -229,3 +230,36 @@ def test_a_journal_id_is_not_handed_out_again_after_the_table_empties_and_the_se
     )[0]
 
     assert later_id > first_id
+
+
+def test_a_pass_lists_the_journal_once_and_skips_an_entry_finished_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.services.journal_recovery as journal_recovery
+    from tests.track_editor_fixtures import _db
+
+    db = _db(tmp_path)
+    ids = _lib(db).insert_journal_entries(
+        [JournalRow("inplace", f"track-{i}", old_path=f"/m/{i}.flac") for i in range(50)]
+    )
+    kept = db.list_journal_entries()
+    listings, looked_at = [], []
+    list_entries = db.list_journal_entries
+
+    def counted(*, owner_id: Owner) -> list[dict]:
+        listings.append(owner_id)
+        return list_entries(owner_id=owner_id)
+
+    def refused(_database: Database, entry: dict, *args: object, **kwargs: object) -> NoReturn:
+        looked_at.append(entry)
+        if entry["id"] == ids[0]:
+            db.delete_journal_entry(ids[1])  # another worker finishes the next one
+        raise sqlite_error("database is locked")
+
+    monkeypatch.setattr(db, "list_journal_entries", counted)
+    monkeypatch.setattr(journal_recovery, "reconcile_one", refused)
+
+    assert finish_kept_journal_rows(db, tmp_path / "music", TrackLocks()) == 0
+
+    assert len(listings) == 1
+    assert looked_at == [kept[0], *kept[2:]]

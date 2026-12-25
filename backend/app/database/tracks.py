@@ -532,6 +532,10 @@ class TracksPart(DatabaseCore):
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def get_journal_entry(self, entry_id: int, *, owner_id: Owner) -> dict | None:
+        """One outstanding journal row, or None when it is finished."""
+        raise NotImplementedError
+
     def has_journal_entry_for_uuid(self, uuid_id: str, *, owner_id: Owner) -> bool:
         """Whether a destructive FS step on this track is still awaiting
         reconcile (e.g. a same-path replace that failed in-process)."""
