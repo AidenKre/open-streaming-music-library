@@ -149,6 +149,54 @@ class CustomStatementCounter extends QueryInterceptor {
   }
 }
 
+/// Counts how often SQLite runs an INSERT. A batch runs one for each row it is
+/// given.
+class InsertCounter extends QueryInterceptor {
+  int _count = 0;
+
+  /// The INSERTs run since the last call.
+  int take() {
+    final count = _count;
+    _count = 0;
+    return count;
+  }
+
+  void _add(String statement) {
+    if (statement.trimLeft().startsWith('INSERT')) _count++;
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _add(statement);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _add(statement);
+    return super.runCustom(executor, statement, args);
+  }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    for (final run in statements.arguments) {
+      _add(statements.statements[run.statementIndex]);
+    }
+    return super.runBatched(executor, statements);
+  }
+}
+
 /// Refuses a statement with more variables than the SQLite the app ships
 /// takes; the library of a test host takes far more.
 class VariableLimit extends QueryInterceptor {
