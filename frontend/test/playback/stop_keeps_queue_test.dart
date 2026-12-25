@@ -9,11 +9,13 @@ import 'package:frontend/playback/playback_requests.dart';
 
 import '../helpers/fake_audio_focus.dart';
 import '../helpers/running_queue.dart';
+import '../helpers/server_binding.dart';
 
 const _place = Duration(seconds: 40);
 
 void main() {
   _stopTests();
+  _otherServerTest();
   _afterStopTests();
   _undoTests();
   _reportTests();
@@ -85,6 +87,25 @@ void _stopTests() {
     expect(await queue.storedQueues(), ['abc']);
     expect(await queue.storedPlace(), ('b', 40000));
     expect(queue.shown, ('b', _place, false));
+  });
+}
+
+void _otherServerTest() {
+  test('a Stop after another server at the address ended the stream saves '
+      'where the track stood', () async {
+    final queue = await _playingB();
+    await verifyGate(queue.gate, url: 'http://s', instanceId: 'another');
+    await pumpEventQueue();
+    await queue.settled();
+    expect(queue.engine.stopCalls, 1);
+    queue.engine.emitPosition(Duration.zero);
+    await pumpEventQueue();
+
+    await queue.player.stop();
+    expect(await queue.storedPlace(), ('b', 40000));
+    final loads = queue.engine.seedCalls.length;
+    await queue.player.resume();
+    _expectPlaysOn(queue, loads: loads);
   });
 }
 

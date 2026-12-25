@@ -209,12 +209,15 @@ class RunningQueue {
     : _offline = TestOffline(offline);
 
   final AppDatabase db;
-  final engine = FakePlaybackEngine();
+  final engine = TokenAwareFakeEngine();
   final clock = FakeClock();
 
   /// What the media session of the operating system is told.
   final mediaSession = AudioServiceBridge();
   final TestOffline _offline;
+
+  /// Idle until a test has it check a server ([verifyGate]).
+  late final gate = ControlledGate(db);
 
   /// The lowest draws give a shuffle an order that can be worked out by hand:
   /// c d e becomes d e c.
@@ -257,10 +260,12 @@ class RunningQueue {
   void _open() {
     final session = FakeAudioSessionPort();
     addTearDown(session.controller.close);
+    addTearDown(gate.dispose);
     container = testContainer(
       db: db,
       api: noServerApi(),
       clock: clock,
+      gate: gate.gate,
       settings: const AppSettings(),
       overrides: [
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),

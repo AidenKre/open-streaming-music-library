@@ -63,7 +63,7 @@ import 'package:riverpod/riverpod.dart';
 /// State written outside the lane, and its guard:
 ///  * `_onPlayerStateChanged` (synchronous engine listener):
 ///    `_engineReportsPlaying`, and on a ready report clears `_endAccepted`
-///    and `_queueEnd`, all before the `_stopInProgress` check; behind it, a
+///    and `_queueEnd`, all before the [_reportsIgnored] check; behind it, a
 ///    newly accepted end sets `_endAccepted` and clears `_queueEnd`, and the
 ///    transport axes are published.
 ///  * `_onPositionChanged`, behind [_reportsIgnored]: publishes the
@@ -2459,7 +2459,7 @@ class QueuePlayer extends Notifier<AudioState>
       playWhenReady: playerState.playing,
       processing: playerState.processingState,
       // Without a session there is nothing to pause: a late engine echo
-      // (after a stop or an emptied queue) never shows a paused player.
+      // (after the queue was emptied) never shows a paused player.
       status: completed || state.queue.sessionId == null
           ? PlayerStatus.idle
           : PlayerStatus.of(playerState),

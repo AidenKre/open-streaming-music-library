@@ -18,8 +18,14 @@ class SavedQueue {
   int? waitingItemId;
 
   /// Null when there is no queue, or none of its tracks is left.
-  Future<QueueSessionSnapshot?> read() async {
-    final saved = await _queue.getActiveSessionSnapshot();
+  Future<QueueSessionSnapshot?> read() => _readFrom(_queue);
+
+  /// The session of the saved queue in [queue], null as in [read].
+  static Future<int?> sessionIdIn(QueueRepository queue) async =>
+      (await _readFrom(queue))?.session.id;
+
+  static Future<QueueSessionSnapshot?> _readFrom(QueueRepository queue) async {
+    final saved = await queue.getActiveSessionSnapshot();
     return saved?.currentItem == null ? null : saved;
   }
 

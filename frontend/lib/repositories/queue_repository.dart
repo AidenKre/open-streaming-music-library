@@ -1293,11 +1293,12 @@ class QueueRepository {
     final sessions = 'IN (${List.filled(sessionIds.length, '?').join(', ')})';
     await _db.customStatement(
       'WITH ranked AS ('
-      'SELECT item_id, $place AS old_place, ROW_NUMBER() OVER ('
+      'SELECT session_id, item_id, $place AS old_place, ROW_NUMBER() OVER ('
       'PARTITION BY $countedPer ORDER BY $place) - 1 AS new_place '
       'FROM $table WHERE session_id $sessions) '
       'UPDATE $table SET $place = -(ranked.new_place + 1) FROM ranked '
-      'WHERE ranked.item_id = $table.item_id '
+      'WHERE ranked.session_id = $table.session_id '
+      'AND ranked.item_id = $table.item_id '
       'AND ranked.new_place != ranked.old_place',
       sessionIds,
     );

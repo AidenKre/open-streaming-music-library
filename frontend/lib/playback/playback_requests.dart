@@ -10,6 +10,7 @@ import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/playback/saved_queue.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -531,7 +532,7 @@ class PlaybackRequests {
     // A queue that is gone is not a reason to start one.
     if (sessionId == null && hadSession) return const Superseded();
     // The queue of the last run may not be shown yet.
-    sessionId ??= await _savedSessionId();
+    sessionId ??= await SavedQueue.sessionIdIn(_queue);
     if (_supersededSince(admittedAt)) return const Superseded();
     if (sessionId == null) {
       // No queue to add to: start one; a replacement like any other.
@@ -553,11 +554,6 @@ class PlaybackRequests {
       ),
       EnqueueSuperseded() => const Superseded(),
     };
-  }
-
-  Future<int?> _savedSessionId() async {
-    final saved = await _queue.getActiveSessionSnapshot();
-    return saved?.currentItem == null ? null : saved!.session.id;
   }
 
   Future<PlaybackOutcome> _replace(

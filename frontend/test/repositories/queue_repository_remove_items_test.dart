@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:drift/drift.dart'
+    show QueryExecutor, QueryInterceptor, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -11,6 +13,7 @@ import '../helpers/test_database.dart';
 
 late AppDatabase _db;
 late QueueRepository _repo;
+late _UpdateRecorder _updates;
 
 Future<int> _session(List<String> uuids) =>
     _repo.createSessionFromExplicitList(sourceType: 'test', trackUuids: uuids);
@@ -21,9 +24,42 @@ Future<List<String>> _stored(int sessionId) async => [
     '${e.playPosition} ${e.uuidId} ${e.queueType} ${e.canonicalPosition}',
 ];
 
+/// The UPDATE statements that were run as text.
+class _UpdateRecorder extends QueryInterceptor {
+  final statements = <({String sql, List<Object?> args})>[];
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('UPDATE queue_session_')) {
+      statements.add((sql: statement, args: [...args]));
+    }
+    return super.runCustom(executor, statement, args);
+  }
+}
+
+/// How SQLite finds the rows of the queue tables for each recorded update.
+Future<List<String>> _updatePlans() async => [
+  for (final update in [..._updates.statements])
+    for (final row
+        in await _db
+            .customSelect(
+              'EXPLAIN QUERY PLAN ${update.sql}',
+              variables: [for (final arg in update.args) Variable(arg)],
+            )
+            .get())
+      if (row.read<String>('detail') case final step
+          when step.contains(' queue_session_'))
+        step,
+];
+
 void main() {
   setUp(() async {
-    _db = testDatabase();
+    _updates = _UpdateRecorder();
+    _db = testDatabase(interceptor: _updates);
     await seedTestBinding(_db);
     _repo = QueueRepository(_db);
     await LibraryFixture(_db).insertSingles(['a', 'b', 'c', 'x', 'y', 'z']);
@@ -94,8 +130,13 @@ void _rewriteTests() {
     ]);
     final before = await _repo.getPlayOrderItemIds(sessionId);
     final writes = await watchPlaceWrites(_db);
+    _updates.statements.clear();
 
     await _repo.removeItem(sessionId, before.last);
+    // Never the whole table for each entry that moves.
+    final plans = await _updatePlans();
+    expect(plans, isNotEmpty);
+    expect(plans, everyElement(startsWith('SEARCH ')));
     expect(await writes.takeEntries(), isEmpty);
 
     await _repo.removeItem(sessionId, before[4990]);
