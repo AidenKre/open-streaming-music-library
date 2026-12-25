@@ -5,6 +5,7 @@ import 'package:frontend/features/settings/view/fact_lines.dart';
 import 'package:frontend/features/settings/view/storage_section.dart';
 import 'package:frontend/features/settings/view/sync_parts_section.dart';
 import 'package:frontend/features/settings/view/sync_storage_measures.dart';
+import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
@@ -30,9 +31,9 @@ class SyncStoragePage extends ConsumerWidget {
           measures: measures,
         );
         final storage = StorageSection(state, measures: measures);
-        final syncs = state.recentSyncs.isEmpty
+        final syncs = state.recentSyncs.isEmpty && state.libraryProblem == null
             ? null
-            : _RecentSyncs(state.recentSyncs, measures: measures);
+            : _RecentSyncs(state, measures: measures);
         final albums = switch (state.largestAlbums) {
           null => null,
           final albums => LargestAlbumsSection(
@@ -95,9 +96,9 @@ class SyncStoragePage extends ConsumerWidget {
 }
 
 class _RecentSyncs extends StatelessWidget {
-  const _RecentSyncs(this.syncs, {required this.measures});
+  const _RecentSyncs(this.state, {required this.measures});
 
-  final List<LabelledFacts> syncs;
+  final SyncStorageState state;
   final SyncStorageMeasures measures;
 
   @override
@@ -111,7 +112,14 @@ class _RecentSyncs extends StatelessWidget {
           top: measures.aboveSyncs,
           right: measures.afterLine,
         ),
-        child: FactLines(syncs, betweenLines: measures.betweenLines),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            if (state.libraryProblem case final problem?)
+              StatusLine.failed(problem),
+            FactLines(state.recentSyncs, betweenLines: measures.betweenLines),
+          ],
+        ),
       ),
     ],
   );

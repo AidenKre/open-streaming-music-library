@@ -10,6 +10,7 @@ import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
+import 'package:frontend/ui/design/reason_line.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/small_title.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
@@ -188,18 +189,23 @@ class _Details extends StatelessWidget {
             conflict,
             onKeep: () => commands.keepServerVersion(conflict.eventUuid),
           ),
-        if (details.offersRetry)
-          Align(
-            alignment: .centerLeft,
-            child: Button(
-              label: 'Retry',
-              spokenLabel: 'Retry the history sync',
-              onTap: commands.retryHistory,
-            ),
-          ),
+        if (details.offersRetry) _retry(),
         Rule(seed: ruleSeed),
       ],
     ),
+  );
+
+  Widget _retry() => Column(
+    crossAxisAlignment: .start,
+    children: [
+      Button(
+        label: 'Retry',
+        spokenLabel: 'Retry the history sync',
+        enabled: details.retryOffReason == null,
+        onTap: commands.retryHistory,
+      ),
+      if (details.retryOffReason case final reason?) ReasonLine(reason),
+    ],
   );
 }
 

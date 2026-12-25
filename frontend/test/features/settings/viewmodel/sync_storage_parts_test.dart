@@ -61,6 +61,19 @@ void _historyTests() {
     );
   });
 
+  test('Retry of the history sync says why it is off while the device is '
+      'offline', () async {
+    final page = await SyncStorageHarness.open(offline: true);
+    page.history = const HistoryDiagnostics();
+    expect(
+      page.part(.history).details?.retryOffReason,
+      'Unavailable while offline',
+    );
+    page.goOnline();
+    await page.container.pump();
+    expect(page.part(.history).details?.retryOffReason, isNull);
+  });
+
   test('every problem of the history sync is told in a sentence, never as the '
       'raw error', () async {
     final page = await SyncStorageHarness.open();

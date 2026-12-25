@@ -170,6 +170,7 @@ final twoAlbums = LargestAlbums([
 SyncStorageState syncStorageState({
   List<SyncPartState>? parts,
   List<LabelledFacts>? recentSyncs,
+  String? libraryProblem,
   DownloadsUsage? usage = approvedUsage,
   int? volumeBytes = 32000000000,
   String? serverName = 'music.example.net',
@@ -177,6 +178,7 @@ SyncStorageState syncStorageState({
 }) => SyncStorageState(
   parts: parts ?? fineParts(),
   recentSyncs: recentSyncs ?? approvedRecentSyncs,
+  libraryProblem: libraryProblem,
   usage: usage,
   volumeBytes: volumeBytes,
   serverName: serverName,

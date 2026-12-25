@@ -17,6 +17,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_downloads.dart';
 import 'package:frontend/providers/credential_storage_status_provider.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/device_storage.dart';
@@ -25,6 +26,7 @@ import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/library_actions.dart' show failureMessageOf;
 import 'package:frontend/services/library_shuffle.dart';
+import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session/server_name.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
@@ -63,22 +65,15 @@ class SyncStorageViewModel extends ViewModel<SyncStorageState>
 
   SyncStorageState _currentState() {
     final closed = ref.read(_closedPageProvider);
-    return SyncStorageState(
-      parts: [
-        for (final part in closed.parts)
-          SyncPartState(
-            part.part,
-            summary: part.summary,
-            details: part.details,
-            isOpen: part.details != null && _open.contains(part.part),
-          ),
-      ],
-      recentSyncs: closed.recentSyncs,
-      usage: closed.usage,
-      volumeBytes: closed.volumeBytes,
-      serverName: closed.serverName,
-      largestAlbums: closed.largestAlbums,
-    );
+    return closed.withParts([
+      for (final part in closed.parts)
+        SyncPartState(
+          part.part,
+          summary: part.summary,
+          details: part.details,
+          isOpen: part.details != null && _open.contains(part.part),
+        ),
+    ]);
   }
 
   @override
@@ -150,6 +145,10 @@ final _closedPageProvider = Provider.autoDispose<SyncStorageState>((ref) {
   return SyncStorageState(
     parts: [for (final part in SyncPart.values) _partOf(ref, part, times)],
     recentSyncs: _recentSyncs(ref, times),
+    libraryProblem: switch (ref.watch(syncLineProvider)) {
+      final line when line.isFailure => line.message,
+      _ => null,
+    },
     usage: ref.watch(downloadedStatsProvider).value,
     volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
     serverName: serverNameOf(ref.watch(apiClientProvider).baseUrl),
@@ -162,6 +161,7 @@ SyncPartState _partOf(Ref ref, SyncPart part, DeviceTimeFormatter times) {
     .history => historyFacts(
       ref.watch(historyDiagnosticsProvider).value,
       times,
+      isOffline: ref.watch(offlineModeProvider),
     ),
     .signIn => signInFacts(
       liveValue(ref, ref.watch(credentialStorageStatusProvider)),
@@ -189,7 +189,12 @@ List<LabelledFacts> _recentSyncs(Ref ref, DeviceTimeFormatter times) {
       tracks == null ? null : MediaKind.tracks.countLine(tracks),
     ),
     .history => ('Listening history', _counted(syncs.listensSent, 'sent')),
-    .downloadCheck => ('Downloads checked', _counted(changed, 'changed')),
+    // The check looks for the files alone, so it cannot say that no track
+    // changed.
+    .downloadCheck => (
+      'Downloads checked',
+      changed == 0 ? null : _counted(changed, 'changed'),
+    ),
   };
   return [
     for (final job in SyncJob.values)

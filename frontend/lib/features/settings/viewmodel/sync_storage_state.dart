@@ -6,6 +6,7 @@ final class SyncStorageState extends ValueEqual {
   SyncStorageState({
     required List<SyncPartState> parts,
     List<LabelledFacts> recentSyncs = const [],
+    this.libraryProblem,
     this.usage,
     this.volumeBytes,
     this.serverName,
@@ -18,6 +19,9 @@ final class SyncStorageState extends ValueEqual {
   /// One for each job with a known last good end.
   final List<LabelledFacts> recentSyncs;
 
+  /// Why the last sync of the library failed. Null when it did not.
+  final String? libraryProblem;
+
   /// Null until it has been read.
   final DownloadsUsage? usage;
 
@@ -28,10 +32,22 @@ final class SyncStorageState extends ValueEqual {
   /// Null without a download.
   final LargestAlbums? largestAlbums;
 
+  /// This page with [parts] in place of its own.
+  SyncStorageState withParts(List<SyncPartState> parts) => SyncStorageState(
+    parts: parts,
+    recentSyncs: recentSyncs,
+    libraryProblem: libraryProblem,
+    usage: usage,
+    volumeBytes: volumeBytes,
+    serverName: serverName,
+    largestAlbums: largestAlbums,
+  );
+
   @override
   List<Object?> get fields => [
     parts,
     recentSyncs,
+    libraryProblem,
     usage,
     volumeBytes,
     serverName,
@@ -82,6 +98,7 @@ final class SyncPartDetails extends ValueEqual {
     List<String> explanations = const [],
     List<ConflictState> conflicts = const [],
     this.offersRetry = false,
+    this.retryOffReason,
   }) : lines = List.unmodifiable(lines),
        failures = List.unmodifiable(failures),
        explanations = List.unmodifiable(explanations),
@@ -95,6 +112,9 @@ final class SyncPartDetails extends ValueEqual {
   final List<ConflictState> conflicts;
   final bool offersRetry;
 
+  /// Why Retry cannot be pressed now. Null when it can.
+  final String? retryOffReason;
+
   @override
   List<Object?> get fields => [
     lines,
@@ -102,6 +122,7 @@ final class SyncPartDetails extends ValueEqual {
     explanations,
     conflicts,
     offersRetry,
+    retryOffReason,
   ];
 }
 

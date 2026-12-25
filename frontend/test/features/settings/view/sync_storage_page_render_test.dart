@@ -148,6 +148,7 @@ void _stateTests() {
       syncStorageState(
         parts: troubledParts(),
         recentSyncs: approvedRecentSyncs.sublist(0, 1),
+        libraryProblem: "Couldn't sync your library.",
         usage: const DownloadsUsage(
           trackCount: 6,
           bytes: 31000000,

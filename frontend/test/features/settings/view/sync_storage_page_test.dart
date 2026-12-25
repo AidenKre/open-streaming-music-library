@@ -78,6 +78,46 @@ void _detailsTests() {
     );
   });
 
+  testWidgets('Retry that is off says why and does nothing', (tester) async {
+    final commands = await showSyncStorage(
+      tester,
+      syncStorageState(
+        parts: [
+          SyncPartState(
+            .history,
+            isOpen: true,
+            details: SyncPartDetails(
+              offersRetry: true,
+              retryOffReason: 'Unavailable while offline',
+            ),
+          ),
+        ],
+      ),
+      width: 390,
+    );
+    expect(wordsOn(tester), contains('Unavailable while offline'));
+    await tester.tap(buttonNamed('Retry'), warnIfMissed: false);
+    expect(commands.calls, isEmpty);
+  });
+
+  testWidgets('a library that could not be synced says why above the last '
+      'syncs, also when there are none', (tester) async {
+    for (final syncs in [approvedRecentSyncs, <LabelledFacts>[]]) {
+      await showSyncStorage(
+        tester,
+        syncStorageState(
+          recentSyncs: syncs,
+          libraryProblem: 'The music folder is missing.',
+        ),
+        width: 390,
+      );
+      expect(
+        wordsOn(tester),
+        matches(RegExp('RECENT SYNC .*The music folder is missing.')),
+      );
+    }
+  });
+
   testWidgets('a part that is not known has no button to open it', (
     tester,
   ) async {

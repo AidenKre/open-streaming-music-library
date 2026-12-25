@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/last_syncs.dart';
 
@@ -10,6 +11,7 @@ import '../sync_storage_harness.dart';
 /// The times of the last syncs, the room that the downloads take and the
 /// server's name.
 void main() {
+  _libraryProblemTests();
   _recentSyncTests();
   _albumTests();
   _storageTests();
@@ -68,14 +70,34 @@ void _recentSyncTests() {
       'Downloads checked: 3 Dec 2026, 5:58 PM',
     ]);
 
-    // None is known to have changed, which is not the same.
+    // The check does not look for changes, so it does not say that there are
+    // none.
     page
       ..changedDownloads = 0
       ..lastSyncs = LastSyncs(endedAt: {SyncJob.downloadCheck: _checkEnd});
     await page.container.pump();
     expect(page.state.recentSyncs.map(textOf), [
-      'Downloads checked: 3 Dec 2026, 5:58 PM · 0 changed',
+      'Downloads checked: 3 Dec 2026, 5:58 PM',
     ]);
+  });
+}
+
+void _libraryProblemTests() {
+  test('a sync of the library that failed or was refused says why', () async {
+    final page = await SyncStorageHarness.open();
+    expect(page.state.libraryProblem, isNull);
+    for (final (line, problem) in const [
+      (
+        SyncRefusedLine('The music folder is missing.'),
+        'The music folder is missing.',
+      ),
+      (SyncingLine(), null),
+      (SyncFailedLine(), "Couldn't sync your library."),
+      (NoSyncLine(), null),
+    ]) {
+      page.syncLine = line;
+      await page.shows((state) => state.libraryProblem == problem);
+    }
   });
 }
 

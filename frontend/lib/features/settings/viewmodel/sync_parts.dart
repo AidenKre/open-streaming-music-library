@@ -5,19 +5,21 @@ import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart';
 
 /// How a part stands, and what there is to open; null while it is not known.
 typedef SyncPartFacts = ({List<String> summary, SyncPartDetails? details})?;
 
 SyncPartFacts historyFacts(
   HistoryDiagnostics? history,
-  DeviceTimeFormatter times,
-) {
+  DeviceTimeFormatter times, {
+  required bool isOffline,
+}) {
   if (history == null) return null;
   EventCopy copyOf(HistoryEventPayload event) =>
       _copyOf(event, history.trackNames, times);
@@ -63,6 +65,7 @@ SyncPartFacts historyFacts(
           ),
       ],
       offersRetry: true,
+      retryOffReason: isOffline ? unavailableOfflineMessage : null,
     ),
   );
 }
@@ -141,11 +144,8 @@ SyncPartFacts uploadsFacts(
 List<String>? _movingUploads(Map<UploadGroup, int> groups) {
   final uploading = UploadIntentStore.countUnder(groups, .uploading);
   final waiting = UploadIntentStore.countUnder(groups, .waiting);
-  final ready = UploadCounts.fromTopLevelCounts(
-    groups,
-    online: true,
-    otherDeviceSending: const {},
-  ).readyForReview;
+  final ready =
+      groups[const SameStateUploads(UploadItemState.reviewReady)] ?? 0;
   if (uploading == 0 && ready == 0) return null;
   return [
     if (uploading > 0) '${formatCount(uploading)} uploading',

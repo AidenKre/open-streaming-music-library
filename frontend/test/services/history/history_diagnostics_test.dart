@@ -292,6 +292,33 @@ void main() {
     expect(d.trackNames.values, isNot(contains('t-gone')));
   });
 
+  test('a conflict is over once the server\'s version was kept, before the '
+      'next pull', () async {
+    final repository = HistoryRepository(db);
+    await repository.insertLocal(token, _event('mine'));
+    final service = _StatusService(db);
+    final c = testContainer(
+      db: db,
+      overrides: [
+        historyRepositoryProvider.overrideWithValue(repository),
+        historySyncServiceProvider.overrideWithValue(service),
+      ],
+    );
+    addTearDown(service.current.dispose);
+    c.listen(historyDiagnosticsProvider, (_, _) {});
+    final server = HistoryServerEvent(
+      payload: _event('mine', seconds: 99),
+      revision: 5,
+      receivedAt: 7,
+    );
+    service.current.value = HistorySyncStatus(blockedConflicts: [server]);
+    await next(c, (d) => d.conflicts.length == 1);
+
+    await repository.keepServerVersion(token, server);
+    final d = await next(c, (d) => d.conflicts.isEmpty);
+    expect(d.summary, 'Up to date');
+  });
+
   test('the sync status flows through (waiting for server support)', () async {
     final c = scope(supported: false);
     c.listen(historyDiagnosticsProvider, (_, _) {});

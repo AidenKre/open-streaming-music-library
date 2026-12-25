@@ -113,7 +113,10 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     final conflicts = <HistoryConflictPair>[];
     for (final server in s.blockedConflicts) {
       final local = await repository.localPayload(server.payload.eventUuid);
-      if (local != null) conflicts.add((local: local, server: server));
+      // The same on both sides: the server's version was kept, and no pull has
+      // ended since.
+      if (local == null || local == server.payload) continue;
+      conflicts.add((local: local, server: server));
     }
     // Each conflict's track as a person knows it, never its reference.
     final trackNames = <String, String>{};

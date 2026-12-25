@@ -40,6 +40,7 @@ Future<List<ToastMessage>> _toasts(
 
 void main() {
   _callTests();
+  _downloadedOnlyTests();
   _destinationTests();
   _refusedPressTests();
   _toastTests();
@@ -495,4 +496,40 @@ void _goneMenuTests() {
       expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
     });
   }
+}
+
+void _downloadedOnlyTests() {
+  test('opened in a list of downloads it plays and queues only what is on this '
+      'device, and its other actions take the whole item', () async {
+    final h = await ItemMenuHarness.create();
+    for (final (scope, what, kinds) in [
+      (
+        air,
+        'album(4,9)',
+        {
+          ItemActionKind.play: 'play',
+          ItemActionKind.shuffle: 'shuffle',
+          ItemActionKind.playNext: 'playNext',
+          ItemActionKind.addToQueue: 'addToQueue',
+        },
+      ),
+      (ann, 'artist(4)', {ItemActionKind.play: 'play'}),
+      (await h.track('a1'), 'track(a1)', {ItemActionKind.play: 'play'}),
+    ]) {
+      final subject = LibraryItemSubject(scope, downloadedOnly: true);
+      for (final MapEntry(key: kind, value: call) in kinds.entries) {
+        h.actions.calls.clear();
+        await h.press(subject, kind);
+        await turnsUntil(() => h.calls.isNotEmpty, reason: call);
+        expect(h.calls, ['$call $what downloaded']);
+      }
+    }
+    h.actions.calls.clear();
+    await h.press(
+      const LibraryItemSubject(air, downloadedOnly: true),
+      ItemActionKind.download,
+    );
+    await turnsUntil(() => h.calls.isNotEmpty, reason: 'the download');
+    expect(h.calls, ['download album(4,9)']);
+  });
 }

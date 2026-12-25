@@ -6,6 +6,7 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/credential_storage_status.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -17,6 +18,7 @@ import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/last_syncs.dart';
+import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
@@ -77,6 +79,7 @@ class SyncStorageHarness extends LibraryHarness {
   final _cleanup = StreamController<int>(sync: true);
   final _changed = StreamController<List<TrackUI>>(sync: true);
   final _lastSyncs = testValue(LastSyncs());
+  final _syncLine = testValue<SyncLine>(const NoSyncLine());
   final _volumeBytes = testValue<int?>(null);
   final signIn = ValueNotifier(
     const CredentialStorageStatus(CredentialStorageKind.secure),
@@ -103,6 +106,7 @@ class SyncStorageHarness extends LibraryHarness {
     ownedFileCleanupPendingCountProvider.overrideWith((_) => _cleanup.stream),
     staleDownloadsProvider.overrideWith((_) => _changed.stream),
     lastSyncsProvider.overrideWithBuild((ref, _) => ref.watch(_lastSyncs)),
+    syncLineProvider.overrideWith((ref) => ref.watch(_syncLine)),
     downloadsVolumeBytesProvider.overrideWith((ref) => ref.watch(_volumeBytes)),
   ];
 
@@ -135,6 +139,8 @@ class SyncStorageHarness extends LibraryHarness {
 
   set lastSyncs(LastSyncs value) =>
       container.read(_lastSyncs.notifier).set(value);
+
+  set syncLine(SyncLine value) => container.read(_syncLine.notifier).set(value);
 
   set volumeBytes(int? bytes) =>
       container.read(_volumeBytes.notifier).set(bytes);
