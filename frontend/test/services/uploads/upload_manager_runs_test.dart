@@ -16,7 +16,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -811,41 +810,20 @@ void _freshManagerTests() {
     });
     addTearDown(puts.cancel);
     await h.manager.quiesce();
-    var n = 0;
-    h.manager = UploadManager(
-      api: h.api,
-      submissions: DurableSubmission(
-        db: h.db,
-        binding: h.binding,
-        clock: h.clock,
+    h.feature = const AdvertisedFeature(
+      UploadsFeature(
+        version: 1,
+        limits: UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 1),
       ),
-      intents: h.store,
-      binding: h.binding,
-      gate: h.gate.gate,
-      clock: h.clock,
-      feature: () async => const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 1),
-        ),
-        fromCache: false,
-      ),
-      isOffline: () => h.offline,
-      runs: h.runs,
-      importWithoutReview: () => false,
-      unfinishedDeletionJobs: () async => null,
-      shortcut: _ScriptedDigests({
-        'a.flac': (sha256: _shaAbc, length: 3),
-        'b.flac': (sha256: 'b2' * 32, length: 4),
-        'c.flac': (sha256: 'c3' * 32, length: 5),
-      }),
-      known: known,
-      newUuid: () => 'u-${++n}',
-      timer: h.timers.call,
-      passBackoff: BackoffSchedule(jitter: 0),
-      transferBackoff: BackoffSchedule(jitter: 0),
-      openSource: h.openSource,
+      fromCache: false,
     );
+    h.shortcut = _ScriptedDigests({
+      'a.flac': (sha256: _shaAbc, length: 3),
+      'b.flac': (sha256: 'b2' * 32, length: 4),
+      'c.flac': (sha256: 'c3' * 32, length: 5),
+    });
+    h.known = known;
+    h.manager = h.build();
     await verifyGate(h.gate, url: 'http://test', instanceId: h.instanceId);
 
     final adding = h.manager.addFiles([

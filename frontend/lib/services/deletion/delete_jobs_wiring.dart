@@ -2,9 +2,8 @@
 // quiesce and the Disconnect loss copy.
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One manager per scope, on the scope's [DurableSubmission]; quiesced when
 /// the scope is disposed and by a reset.
@@ -130,10 +130,11 @@ class DeleteJobsLossReporter implements LossReporter {
   @override
   Future<String?> pendingLossSummary() async {
     final count = await pendingCount();
-    return switch (count) {
-      0 => null,
-      1 => '1 deletion not yet confirmed',
-      _ => '$count deletions not yet confirmed',
-    };
+    if (count == 0) return null;
+    return countText(
+      count,
+      '1 deletion not yet confirmed',
+      'deletions not yet confirmed',
+    );
   }
 }

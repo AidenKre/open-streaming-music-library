@@ -11,7 +11,6 @@ operation is over) or it is an in-place edit's (its staged copy is replayed),
 and no writer holds the track's lock (none is in flight).
 """
 
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
@@ -20,7 +19,7 @@ import pytest
 
 from app.database.database import Database
 from app.models.track import Track
-from app.services.track_edit import WriteMode
+from app.models.write_mode import WriteMode
 from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _editor, _identity, _world
@@ -28,6 +27,7 @@ from tests.identity_worker_fakes import make_worker
 from tests.identity_worker_fixtures import make_db
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.test_identity_editor import _tag_write_marked
 from tests.track_editor_fixtures import _lib
 
@@ -40,7 +40,7 @@ def _edit_with_a_failing_mark(
     wakeup: SpyWakeup | None,
 ) -> None:
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "mark_audio_identity_stale", locked)
     _editor(library, wakeup).apply_edit(
@@ -122,7 +122,7 @@ def test_a_failing_finisher_never_stops_the_worker(tmp_path: Path) -> None:
     db = make_db(tmp_path)
 
     def boom() -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     worker = make_worker(db, journal_finisher=boom)
 
@@ -144,7 +144,7 @@ def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(
     )
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(journal_recovery, "reconcile_one", boom)
     caplog.set_level("WARNING", logger="app.services.track_editor")
@@ -175,7 +175,7 @@ def test_a_new_failing_row_after_a_finished_one_is_logged_again(
 
     def flaky(database: Database, entry: dict, *args: object, **kwargs: object) -> None:
         if entry["uuid_id"] in failing:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(database, entry, *args, **kwargs)
 
     monkeypatch.setattr(journal_recovery, "reconcile_one", flaky)

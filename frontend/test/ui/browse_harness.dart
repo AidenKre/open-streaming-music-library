@@ -23,10 +23,13 @@ import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
+import 'package:frontend/ui/session_controller.dart';
 
 import '../helpers/no_server_api.dart';
+import '../helpers/signed_in_app.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_offline.dart';
+import 'fake_session_controls.dart';
 
 export '../helpers/pump_app.dart' show teardownTree;
 
@@ -46,8 +49,17 @@ class RecordingAudio extends QueuePlayer {
   /// Click intents of the requests recorded in [calls], in order.
   final List<HistoryIntent?> intents = [];
 
+  /// The transport commands, oldest first. They change nothing.
+  final transport = <String>[];
+
   @override
   AudioState build() => const AudioState();
+
+  @override
+  Future<void> togglePlayPause() async => transport.add('toggle');
+
+  @override
+  Future<void> skipNext() async => transport.add('next');
 
   /// Show [track] as the (paused) current track, so the mini player and the
   /// full player can open in widget tests.
@@ -59,6 +71,25 @@ class RecordingAudio extends QueuePlayer {
     ),
     queue: const QueueSlice(),
   );
+
+  /// Shows [track] playing, as the third of a queue in which [following] tracks
+  /// come after it.
+  void showPlaying(TrackUI track, {required int following}) =>
+      state = AudioState(
+        playback: PlaybackSlice(
+          currentTrack: track,
+          status: PlayerStatus.playing,
+          playWhenReady: true,
+          position: const Duration(seconds: 108),
+          catalogDuration: const Duration(seconds: 252),
+        ),
+        queue: QueueSlice(
+          sessionId: 1,
+          currentItemId: 3,
+          currentPlayPosition: 2,
+          totalCount: following + 3,
+        ),
+      );
 }
 
 /// Records submitted playback requests into [audio]'s calls in its call
@@ -69,6 +100,13 @@ class RecordingRequests extends PlaybackRequests {
 
   @override
   Future<PlaybackOutcome> submit(PlaybackRequest request) async {
+    if (request is ReadFirst) {
+      try {
+        return await submit(await request.read());
+      } on NothingToPlay catch (nothing) {
+        return nothing.outcome;
+      }
+    }
     audio.intents.add(request.intent);
     audio.calls.add(switch (request) {
       PlayQuery() => {
@@ -96,6 +134,14 @@ class RecordingRequests extends PlaybackRequests {
         'method': 'playCollection',
         'collection': request.collection,
         'uuids': request.uuids,
+        'shuffle': request.shuffle,
+      },
+      PlaySelection() => {'method': 'playSelection', 'uuids': request.uuids},
+      ReadFirst() => throw StateError('read above'),
+      PlayWholeList() => {
+        'method': 'playWholeList',
+        'uuids': request.uuids,
+        'sourceType': request.source.sourceType,
         'shuffle': request.shuffle,
       },
     });
@@ -156,6 +202,24 @@ class BrowseHarness {
     }
   }
 
+  /// Like [wrap], for a page that opens other pages: [page] is in the tabs of
+  /// the signed-in app, without the bars of the frame. Without a [page] it is
+  /// the whole frame.
+  Widget wrapSignedIn(
+    Widget? page, {
+    bool offline = false,
+    BrowseRepository? repository,
+    List<Override> overrides = const [],
+  }) => wrap(
+    page == null ? signedInApp() : signedInAppWith(page),
+    offline: offline,
+    repository: repository,
+    overrides: [
+      sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+      ...overrides,
+    ],
+  );
+
   /// [repository] replaces the real one (e.g. to make search fail).
   Widget wrap(
     Widget child, {
@@ -183,7 +247,7 @@ class BrowseHarness {
           browseRepositoryProvider.overrideWithValue(repository),
         ...overrides,
       ],
-      child: MaterialApp(home: child),
+      child: MaterialApp(debugShowCheckedModeBanner: false, home: child),
     );
   }
 }
