@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/chart_bar.dart';
 import 'package:frontend/features/stats/view/chart_text.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
@@ -16,7 +17,6 @@ class ChartRows extends StatelessWidget {
 
   final StatsChart chart;
 
-  static const _inset = 2.0;
   static const _nameWidth = 48.0;
   static const _numberWidth = 54.0;
   static const _rowHeight = 30.0;
@@ -25,7 +25,8 @@ class ChartRows extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final scale = textScaleOf(context);
-      final width = constraints.maxWidth - 2 * _inset;
+      final inset = context.osml.space(.xxs);
+      final width = constraints.maxWidth - 2 * inset;
       final places = (
         name: _nameWidth * scale,
         bar: math.max(0.0, width - (_nameWidth + _numberWidth) * scale),
@@ -36,7 +37,7 @@ class ChartRows extends StatelessWidget {
           if (bar.isListed) (seed: index + 3, bar: bar),
       ];
       return Padding(
-        padding: const EdgeInsets.fromLTRB(_inset, 8, _inset, 0),
+        padding: EdgeInsets.fromLTRB(inset, context.osml.space(.sm), inset, 0),
         child: Column(
           crossAxisAlignment: .stretch,
           children: [
@@ -69,7 +70,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     height: places.rowHeight,
     child: Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: context.osml.space(.xs)),
       child: Row(
         children: [
           SizedBox(width: places.name, child: ChartText(bar.label)),

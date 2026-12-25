@@ -88,9 +88,10 @@ void _runTests() {
     ),
     (
       'stats_sync',
-      [SyncFailedLine.sentence, 'UNIQUE TRACKS'],
+      [SyncingLine.sentence, SyncFailedLine.sentence, 'UNIQUE TRACKS'],
       [
         ['UNIQUE TRACKS'],
+        [SyncingLine.sentence, 'UNIQUE TRACKS'],
         [SyncFailedLine.sentence, 'UNIQUE TRACKS'],
         ['UNIQUE TRACKS'],
       ],

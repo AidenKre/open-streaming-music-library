@@ -12,7 +12,8 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///   week, the last year and all time.
 /// - `stats_none`: before the first listen.
 /// - `stats_failed`: numbers that cannot be read, and then can.
-/// - `stats_sync`: a refresh whose library sync fails, and one that ends well.
+/// - `stats_sync`: a refresh whose library sync fails, and a later sync that
+///   ends well.
 /// - `stats_offline`: offline, with listens that are not uploaded yet.
 List<Scenario> statsScenarios() => const [
   Scenario(name: 'stats_periods', open: _periods),
@@ -110,23 +111,31 @@ ScenarioScreen _failed() {
 }
 
 ScenarioScreen _sync() {
-  final stats = ScenarioStats(syncEnd: const SyncFailedLine());
+  final stats = ScenarioStats();
   return _screen(
     stats,
     label: 'This month',
     then: [
       (
-        label: 'Sync failed',
+        label: 'Syncing',
         action: 'refresh',
-        press: (commands) => commands.pressRefresh(),
+        press: (commands) {
+          commands.pressRefresh();
+          stats.sync.line = const SyncingLine();
+        },
+      ),
+      (
+        label: 'Sync failed',
+        action: 'get no answer',
+        press: (_) {
+          stats.sync.failCheck();
+          stats.sync.line = const SyncFailedLine();
+        },
       ),
       (
         label: 'Synced',
-        action: 'try again',
-        press: (commands) {
-          stats.syncEnd = const NoSyncLine();
-          commands.pressRefresh();
-        },
+        action: 'have a later sync end well',
+        press: (_) => stats.sync.line = const NoSyncLine(),
       ),
     ],
   );

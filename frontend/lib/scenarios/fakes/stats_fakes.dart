@@ -1,25 +1,18 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show AsyncData;
 import 'package:flutter_riverpod/misc.dart' show Override;
-import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/scenarios/fakes/settings_fakes.dart' show ScenarioSync;
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
-import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/listening_stats_service.dart';
-import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/today.dart';
 
 /// Made-up listening since 14 March 2024, read on Thursday 3 December 2026 at
@@ -31,7 +24,6 @@ class ScenarioStats {
     this.hasListens = true,
     this.pendingListens = 0,
     this.fails = false,
-    this.syncEnd = const NoSyncLine(),
   });
 
   final bool isOffline;
@@ -43,42 +35,38 @@ class ScenarioStats {
   /// Whether the numbers cannot be read from here on.
   bool fails;
 
-  /// How a library sync ends from here on.
-  SyncLine syncEnd;
-
-  final _line = ValueNotifier<SyncLine>(const NoSyncLine());
+  /// The library sync, at rest until the scenario moves it.
+  late final sync = ScenarioSync(pendingListens: pendingListens);
 
   static final _now = DateTime.utc(2026, 12, 3, 10, 30);
   static final _firstListen = DateTime.utc(2024, 3, 14, 9);
 
-  List<Override> get overrides => [
-    clockProvider.overrideWithValue(const _StandingClock()),
-    zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
-    // Without a timer for the next midnight.
-    todayProvider.overrideWithValue(DateTime.utc(2026, 12, 3)),
-    listeningStatsServiceProvider.overrideWithValue(_Service(this)),
-    listeningStatsRepositoryProvider.overrideWithValue(_Repository()),
-    historyDiagnosticsProvider.overrideWithValue(
-      AsyncData(HistoryDiagnostics(pending: pendingListens)),
-    ),
-    historyRunnerProvider.overrideWith(
-      (_) => SingleFlightRunner(
-        name: 'history',
-        pass: (_) async => const PassDone(),
-        backoff: BackoffSchedule(),
+  List<Override> get overrides {
+    if (isOffline) sync.goOffline();
+    return [
+      ...sync.overrides,
+      clockProvider.overrideWithValue(const _StandingClock()),
+      zoneOffsetProvider.overrideWithValue((_) => Duration.zero),
+      // Without a timer for the next midnight.
+      todayProvider.overrideWithValue(DateTime.utc(2026, 12, 3)),
+      listeningStatsServiceProvider.overrideWithValue(_Service(this)),
+      listeningStatsRepositoryProvider.overrideWithValue(_Repository()),
+      historyRunnerProvider.overrideWith(
+        (_) => SingleFlightRunner(
+          name: 'history',
+          pass: (_) async => const PassDone(),
+          backoff: BackoffSchedule(),
+        ),
       ),
-    ),
-    lastSyncsProvider.overrideWithBuild(
-      (_, _) => LastSyncs(endedAt: {SyncJob.history: _now}),
-    ),
-    trackSyncProvider.overrideWith(() => _Sync(this)),
-    syncLineProvider.overrideWith((ref) => liveValue(ref, _line)),
-    offlineModeProvider.overrideWithBuild((_, _) => isOffline),
-    streamsUnavailableNowProvider.overrideWithValue(isOffline),
-    libraryActionsProvider.overrideWith(
-      (ref) => ScenarioLibraryActions(ref, ScenarioItems()),
-    ),
-  ];
+      lastSyncsProvider.overrideWithBuild(
+        (_, _) => LastSyncs(endedAt: {SyncJob.history: _now}),
+      ),
+      streamsUnavailableNowProvider.overrideWithValue(isOffline),
+      libraryActionsProvider.overrideWith(
+        (ref) => ScenarioLibraryActions(ref, ScenarioItems()),
+      ),
+    ];
+  }
 
   ListeningStats _statsOf(StatsRange range) {
     final now = _now.millisecondsSinceEpoch;
@@ -166,7 +154,7 @@ class _StandingClock implements Clock {
   int nowUtcMs() => ScenarioStats._now.millisecondsSinceEpoch;
 
   @override
-  MonotonicStopwatch stopwatch() => const SystemClock().stopwatch();
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Service implements ListeningStatsService {
@@ -237,18 +225,4 @@ class _Repository implements ListeningStatsRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A library sync that ends at once, as the scenario says.
-class _Sync extends TrackSyncNotifier {
-  _Sync(this._scenario);
-
-  final ScenarioStats _scenario;
-
-  @override
-  Future<TrackSyncState> build() async => const TrackSyncState();
-
-  @override
-  Future<SyncLine?> syncFreshForUserAction() async =>
-      _scenario._line.value = _scenario.syncEnd;
 }
