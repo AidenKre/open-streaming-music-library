@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 void main() {
   _expectedBytesTests();
+  _keptAudioTests();
 
   group('isValidQuality', () {
     test('accepts every preset', () {
@@ -73,9 +75,87 @@ void _expectedBytesTests() {
           quality: quality,
           duration: duration,
           masterSizeBytes: masterSizeBytes,
+          masterBitrateKbps: null,
         ),
         bytes,
         reason: '$quality, $duration s, $masterSizeBytes bytes',
+      );
+    }
+  });
+
+  test('a preset that the bitrate of the original is not above takes the size '
+      'of the original', () {
+    for (final (quality, kbps, masterSizeBytes, bytes) in const [
+      ('320', 128.0, 3840000, 3840000),
+      // The server compares without the fraction.
+      ('320', 320.9, 9700000, 9700000),
+      ('320', 321.0, 9700000, 9600000),
+      ('128', 192.0, 5760000, 3840000),
+      ('320', null, 3840000, 9600000),
+      // What the server takes for not known.
+      ('320', 0.0, 3840000, 9600000),
+      ('320', 128.0, null, null),
+    ]) {
+      expect(
+        expectedDownloadBytes(
+          quality: quality,
+          duration: 240,
+          masterSizeBytes: masterSizeBytes,
+          masterBitrateKbps: kbps,
+        ),
+        bytes,
+        reason: '$quality of $kbps kbps, $masterSizeBytes bytes',
+      );
+    }
+  });
+}
+
+/// A track with a downloaded file, beside the original on the server.
+TrackUI _kept(
+  String? quality,
+  (String?, int?) file,
+  (String?, double?) master,
+) => TrackUI(
+  uuidId: 'a',
+  createdAt: 0,
+  lastUpdated: 0,
+  duration: 240,
+  codec: master.$1,
+  bitrateKbps: master.$2,
+  sampleRateHz: 44100,
+  channels: 2,
+  hasAlbumArt: false,
+  downloadedQuality: quality,
+  downloadedCodec: file.$1,
+  downloadedBitrateKbps: file.$2,
+);
+
+void _keptAudioTests() {
+  test('a kept file has other audio only when the server would send another '
+      'codec or bitrate for its quality', () {
+    for (final (quality, file, master, isCurrent) in const [
+      ('192', ('aac', 192), ('flac', 900.0), true),
+      ('192', ('aac', 192), ('mp3', 320.0), true),
+      ('192', ('aac', 192), ('flac', null), true),
+      // The server would now send the original.
+      ('192', ('aac', 192), ('mp3', 128.0), false),
+      ('320', ('aac', 320), ('mp3', 320.0), false),
+      ('320', ('aac', 320), ('aac', 320.0), true),
+      // The original was sent, and would now be converted.
+      ('192', ('mp3', 160), ('flac', 900.0), false),
+      ('192', ('mp3', 192), ('flac', 900.0), false),
+      ('192', ('aac', 160), ('flac', 900.0), false),
+      ('192', ('mp3', 160), ('mp3', 160.4), true),
+      ('192', ('aac', null), ('flac', 900.0), false),
+      ('original', ('aac', 192), ('flac', 900.0), false),
+      ('original', ('mp3', 192), ('mp3', 320.0), false),
+      ('original', ('flac', 900), ('flac', 850.0), true),
+      (null, ('aac', 192), ('flac', 900.0), false),
+    ]) {
+      expect(
+        isKeptAudioCurrent(_kept(quality, file, master)),
+        isCurrent,
+        reason: '$quality: $file here, $master on the server',
       );
     }
   });

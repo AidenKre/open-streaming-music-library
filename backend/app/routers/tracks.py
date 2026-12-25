@@ -9,29 +9,13 @@ from fastapi import APIRouter, Depends, Request
 
 from app.core.api_errors import server_busy
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
-from app.database import (
-    EmptyTrackEdit,
-    RevisionConflict,
-    TrackNotFound,
-    TrackPendingDeletion,
-)
 from app.library import Library, current_library
 from app.models import ClientTrack, PatchTrackResponse
 from app.models.write_mode import WriteMode
 from app.routers.request_slot import request_slot
-from app.services.deletion_errors import track_pending_deletion_error
-from app.services.keyed_locks import LocksBusy
-from app.services.storage_ledger import InsufficientStorage
-from app.services.tag_edit_answers import file_write_errors
+from app.services.tag_edit_answers import single_edit_errors
 from app.services.track_edit import TrackPatchRequest
-from app.services.track_edit_errors import (
-    TagEditDiskFull,
-    empty_edit,
-    revision_conflict,
-    tag_edit_disk_full,
-    tag_edit_storage_refused,
-    track_not_found,
-)
+from app.services.track_edit_errors import track_not_found
 from app.services.track_editor import MasterSwapPending, TrackEditor
 from app.services.track_locks import TAG_EDIT_WAIT_S, TrackLocks
 from app.services.work_pool import Slot, WorkSource
@@ -120,14 +104,15 @@ def patch_track(
     relocates the master when artist/album change (WAV / missing master degrade
     to DB-only with ``master_written=False``). Per-uuid serialized: 503
     ``server_busy`` when another edit, a batch or a conversion holds the track for
-    longer than ``TAG_EDIT_WAIT_S``. The DB layer's typed conflicts map to HTTP
-    status codes. A track pending deletion is refused with 409
-    ``track_pending_deletion``."""
+    longer than ``TAG_EDIT_WAIT_S``. ``tag_edit_answers`` has the answer to each
+    refusal. A track pending deletion is refused with 409
+    ``track_pending_deletion``, a new path that is another track's or holds a file no
+    track names with 409 ``name_in_use``."""
     track_uuid = str(uuid_id)
     track_editor: TrackEditor = http_request.app.state.track_editor
     track_locks: TrackLocks = http_request.app.state.track_locks
 
-    with tag_edit_slot(http_request, library, request.write_mode) as slot, file_write_errors():
+    with single_edit_errors(), tag_edit_slot(http_request, library, request.write_mode) as slot:
         try:
             with track_locks.lock_all((track_uuid,), TAG_EDIT_WAIT_S):
                 new_revision, master_written = track_editor.apply_edit(
@@ -138,23 +123,9 @@ def patch_track(
                     write_mode=request.write_mode,
                     slot=slot,
                 )
-        except LocksBusy as err:
-            raise server_busy().to_http() from err
-        except TrackNotFound as err:
-            raise track_not_found() from err
-        except TrackPendingDeletion as err:
-            raise track_pending_deletion_error(409) from err
-        except RevisionConflict as e:
-            raise revision_conflict(e.current_revision) from e
-        except EmptyTrackEdit as err:
-            raise empty_edit() from err
-        except InsufficientStorage as e:
-            raise tag_edit_storage_refused(e).to_http() from e
         # Saved; the kept journal row finishes the file write later.
         except MasterSwapPending as e:
             return PatchTrackResponse(uuid_id=track_uuid, revision=e.revision, master_written=False)
-        except TagEditDiskFull as err:
-            raise tag_edit_disk_full().to_http() from err
 
     return PatchTrackResponse(
         uuid_id=track_uuid, revision=new_revision, master_written=master_written

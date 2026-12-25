@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -13,8 +15,14 @@ class FakeLibraryActions implements LibraryActionControls {
   /// The lists of `playList`, `shuffleList` and `playFrom`, in order.
   final lists = <PlayableList>[];
 
-  /// What [watchCanPlay] answers for every list.
-  bool canPlay = true;
+  bool? _canPlay = true;
+  final _canPlayChanges = StreamController<bool>.broadcast();
+
+  /// What [watchCanPlay] answers for every list, live. Null: not known yet.
+  set canPlay(bool? canPlay) {
+    _canPlay = canPlay;
+    if (canPlay != null) _canPlayChanges.add(canPlay);
+  }
 
   /// What [playFromList], [playQuery] and [playFrom] (the row taps) answer.
   PlaybackOutcome playOutcome = const Accepted(1);
@@ -85,28 +93,29 @@ class FakeLibraryActions implements LibraryActionControls {
   );
 
   @override
-  Future<PlaybackOutcome> playList(PlayableList list) async {
-    calls.add('playList');
+  Future<PlaybackOutcome> playList(PlayableList list) {
     lists.add(list);
-    return scopeOutcome;
+    return _start('playList', scopeOutcome);
   }
 
   @override
-  Future<PlaybackOutcome> shuffleList(PlayableList list) async {
-    calls.add('shuffleList');
+  Future<PlaybackOutcome> shuffleList(PlayableList list) {
     lists.add(list);
-    return scopeOutcome;
+    return _start('shuffleList', scopeOutcome);
   }
 
   @override
-  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async {
-    calls.add('playFrom ${track.uuidId}');
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) {
     lists.add(QueryList(query));
-    return playOutcome;
+    return _start('playFrom ${track.uuidId}', playOutcome);
   }
 
   @override
-  Stream<bool> watchCanPlay(PlayableList list) => Stream.value(canPlay);
+  Stream<bool> watchCanPlay(PlayableList list) => Stream.multi((answers) {
+    if (_canPlay case final canPlay?) answers.add(canPlay);
+    final changes = _canPlayChanges.stream.listen(answers.add);
+    answers.onCancel = changes.cancel;
+  });
 
   @override
   Future<void> download(LibraryScope scope) =>

@@ -6,6 +6,8 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:frontend/services/cover_cache.dart';
+import 'package:frontend/services/settings_service.dart';
 
 /// A load of a cover that was begun: the thumbnail asked for, and the size it
 /// is to be decoded at.
@@ -26,6 +28,17 @@ class FakeCovers extends Fake implements CoverArtCacheManager {
 
   /// Every load that was begun, in order.
   final loads = <CoverLoad>[];
+
+  /// The files of the drawn covers that are stored, by their key.
+  final drawn = <String, Uint8List>{};
+
+  /// How often the test has cleared the cache.
+  @override
+  int clears = 0;
+
+  /// The files of drawn covers that were not kept, as the cache was cleared
+  /// while they were drawn.
+  final refused = <Uint8List>[];
 
   final _open = <int, List<Completer<ImageInfo>>>{};
 
@@ -71,6 +84,23 @@ class FakeCovers extends Fake implements CoverArtCacheManager {
     width: cacheWidth,
     height: cacheHeight,
   ), retry);
+
+  @override
+  String drawnCoverKey(
+    int coverArtId, {
+    required CoverStyle style,
+    required DrawnCoverSize size,
+  }) => coverCacheKey('$coverArtId', style: style, size: size);
+
+  @override
+  Future<Uint8List?> drawnCover(String key) async => drawn[key];
+
+  @override
+  Future<void> storeDrawnCover(
+    String key,
+    Uint8List file, {
+    required int clearsBefore,
+  }) async => clearsBefore == clears ? drawn[key] = file : refused.add(file);
 }
 
 /// The key in the image cache is as that of a real cover: another [retry] is

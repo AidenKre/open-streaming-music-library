@@ -84,9 +84,9 @@ class ReviewItemView {
     required bool online,
     Set<DuplicateGroup> chosen = const {},
 
-    /// The batches of the review this item is shown in; see
-    /// [DuplicateBanners.of].
+    /// The batches of the review, and now; see [DuplicateBanners.of].
     Set<String> sameUpload = const {},
+    int? nowUtcMs,
     Set<String> otherDeviceSending = const {},
     bool transfersPaused = false,
 
@@ -102,11 +102,11 @@ class ReviewItemView {
     // back, so it needs neither the connection nor moving transfers, as the
     // Uploads page's X; everything else needs transfers moving.
     final moving = online && !transfersPaused;
-    final cancellable = reviewableStates.contains(state);
     final duplicates = DuplicateBanners.of(
       item,
       chosen: chosen,
       sameUpload: sameUpload,
+      nowUtcMs: nowUtcMs,
     );
     final conflict = state == ServerItemState.duplicateConflict
         ? DuplicateConflictView.of(item)
@@ -158,7 +158,7 @@ class ReviewItemView {
       done: reviewResolvedStates.contains(state),
       canConfirm: canConfirm && !duplicates.needsChoice,
       canSkip: canSkip,
-      canCancel: cancellable,
+      canCancel: reviewableStates.contains(state),
       canPreview: reviewable && moving,
       tagWriteSupported: item.tagWriteSupported,
       resultTrackUuid: item.resultTrackUuid,

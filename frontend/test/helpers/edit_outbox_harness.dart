@@ -17,6 +17,7 @@ import 'edit_server.dart';
 import 'library_seed.dart';
 import 'server_binding.dart';
 import 'test_container.dart';
+import 'test_database.dart' show ListedArtists;
 import 'test_offline.dart';
 import 'test_sync_service.dart';
 import 'upload_manager_harness.dart' show ManualTimers;
@@ -241,7 +242,7 @@ class EditOutboxHarness {
 
   /// The names in the list of artists, by id.
   Future<Map<int, String>> artists() async => {
-    for (final row in await db.watchArtists().first)
+    for (final row in await db.watchArtistsByName().first)
       row.read<int>('id'): row.read<String>('name'),
   };
 

@@ -156,7 +156,7 @@ class _Sheet extends StatelessWidget {
 
 const _values = {'0%': 0.0, '43%': 0.43, '100%': 1.0, 'unknown': null};
 
-/// Both parts in both looks at each of [_values].
+/// Both parts in every look at each of [_values].
 Map<String, Widget> _everyValue() => {
   for (final look in LineLook.values) ...{
     for (final MapEntry(key: words, :value) in _values.entries)
@@ -283,6 +283,7 @@ void _valueTests() {
         page: 'lines_values',
         state: theme,
         widths: [_phone.width],
+        height: 1050,
         textScales: const [1, 1.3],
         builder: (context) => osmlApp(tokens, _Sheet(_everyValue())),
         beforeCapture: (tester) async {

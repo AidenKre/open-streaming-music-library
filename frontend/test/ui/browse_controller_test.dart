@@ -11,7 +11,9 @@ import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
+import '../helpers/counting_browse.dart';
 import '../helpers/fake_session_service.dart';
+import '../helpers/frame_parts.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/signed_in_app.dart';
 import '../helpers/stub_track_sync.dart';
@@ -20,14 +22,8 @@ import 'browse_harness.dart';
 import 'fake_session_controls.dart';
 import 'fake_track_selection_controls.dart';
 
-class _FakeBrowse implements BrowseControls {
-  int refreshes = 0;
-  @override
-  Future<void> refreshLibrary() async => refreshes++;
-}
-
 late BrowseHarness _harness;
-late _FakeBrowse _browse;
+late CountingBrowse _browse;
 
 Future<void> _pump(WidgetTester tester, Widget page) async {
   await tester.pumpWidget(
@@ -61,7 +57,7 @@ void main() {
     ]);
     _harness = await BrowseHarness.create(db);
     addTearDown(_harness.dispose);
-    _browse = _FakeBrowse();
+    _browse = CountingBrowse();
   });
 
   // The session host runs the initial sync; only the creation of a Tracks
@@ -113,15 +109,16 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('opening Tracks browse from Home refreshes; re-tapping Home '
-      'does not', (tester) async {
+  testWidgets('opening Tracks browse from Home refreshes; leaving its tab '
+      'and coming back does not', (tester) async {
     await _pump(tester, signedInApp());
     expect(_browse.refreshes, 0);
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
     expect(_browse.refreshes, 1);
-    await tester.tap(find.text('Home'));
-    await tester.pumpAndSettle();
+    await tapFrameTab(tester, 'Home');
+    await tapFrameTab(tester, 'Library');
+    expect(find.byType(TracksBrowsePage), findsOneWidget);
     expect(_browse.refreshes, 1);
     await teardownTree(tester);
   });

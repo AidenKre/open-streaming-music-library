@@ -20,13 +20,13 @@ stops it before every step):
   (refused like a file at the path, before the journal row is written; a row
   that comes to name it after that is refused by the database at the commit,
   which is undone like any commit that raises and answered the same way);
-- the journal rows exist, and one flush of them was tried, before a file appears
-  at a new path;
+- the journal rows exist, all saved in one commit, and one flush of them was tried,
+  before a file appears at a new path;
 - from the call on the staged copy is the journal's: the caller may drop it
   only when the sequence says so (``release_staged``), which it does only
   after the row is gone or was never written (recovery reads "staged copy
   present" as "the move never happened");
-- every move is flushed before the commit;
+- every move is flushed before the commit, each folder once after the last move;
 - a move that fails or a commit that raises undoes every move: the copies go back
   to staging (or are deleted), the rows are deleted, then the staged copies are
   released;
@@ -50,8 +50,15 @@ from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refu
 from app.database import DatabaseError
 from app.database.core import TrackPathTaken, _fold_path
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.library import Library
-from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
+from app.services.file_ops import (
+    flush_moves,
+    is_occupied,
+    move_back,
+    move_file,
+    prune_empty_dirs,
+)
 from app.services.journal_recovery import (
     PendingOldMasters,
     is_current_master,
@@ -67,32 +74,42 @@ T = TypeVar("T")
 @dataclass(frozen=True)
 class Move:
     """One track's master on its way to a new path: the flushed ``staged`` copy
-    goes to ``dest``, in place of the master at ``source``."""
+    goes to ``dest``, in place of the master at ``source``. A conversion's has its job."""
 
     uuid_id: str
     intent: str
     source: Path
     dest: Path
     staged: Path
+    conversion_job_id: int | None = None
 
 
 class MoveRefused(Exception):
     """The staged copy could not be placed at the new path. Nothing changed: the
     journal row is gone again (or was never written) and the staged copy was
     released. ``reason`` tells why: ``PATH_RECORDED`` when another track's row
-    names the new path (at the question or at the commit), ``NOT_PLACED`` when the
-    move itself was refused (an unrelated file there, an operating-system error).
-    ``move`` is the one not placed. ``refusal`` keeps the system's
+    names the new path (at the question or at the commit), ``OCCUPIED`` when
+    something no track names lies there or in place of a folder above it,
+    ``NOT_PLACED`` when the move itself was refused (an operating-system error).
+    ``uuid_id`` is the track whose path or move was refused, ``move`` the one not
+    placed. ``refusal`` keeps the system's
     ``PermissionError`` when the move was refused by permission, else None."""
 
     PATH_RECORDED = "path_recorded"
+    OCCUPIED = "occupied"
     NOT_PLACED = "not_placed"
 
     def __init__(
-        self, reason: str, *, move: Move | None = None, refusal: PermissionError | None = None
+        self,
+        reason: str,
+        *,
+        uuid_id: str | None = None,
+        move: Move | None = None,
+        refusal: PermissionError | None = None,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.uuid_id = uuid_id
         self.move = move
         self.refusal = refusal
 
@@ -127,12 +144,8 @@ def report_move_refusal(library: Library, root: Path, dest: Path, refusal: Permi
 
 def move_to_new_path[T](
     library: Library,
-    uuid_id: str,
+    move: Move,
     *,
-    intent: str,
-    source: Path,
-    dest: Path,
-    staged: Path,
     root: Path,
     commit: Callable[[], T],
     release_staged: Callable[[], None],
@@ -142,7 +155,7 @@ def move_to_new_path[T](
     """``move_all_to_new_paths`` for one track."""
     return move_all_to_new_paths(
         library,
-        [Move(uuid_id, intent, source, dest, staged)],
+        [move],
         root=root,
         commit=commit,
         release_staged=lambda _move: release_staged(),
@@ -164,7 +177,7 @@ def refuse_taken_paths(library: Library, paths: Iterable[tuple[str, Path]]) -> N
         if name in wanted or library.unbound_database.track_path_in_use(
             str(path), owner_id=ANY_OWNER, exclude_uuid=uuid_id
         ):
-            raise MoveRefused(MoveRefused.PATH_RECORDED)
+            raise MoveRefused(MoveRefused.PATH_RECORDED, uuid_id=uuid_id)
         wanted.add(name)
 
 
@@ -197,14 +210,7 @@ def move_all_to_new_paths[T](
     # reverted (DB not advanced) or finished (DB advanced) at startup.
     try:
         refuse_taken_paths(library, ((move.uuid_id, move.dest) for move in moves))
-        for move in moves:
-            entries[move] = library.insert_journal_entry(
-                move.intent,
-                move.uuid_id,
-                old_path=str(move.source),
-                new_path=str(move.dest),
-                temp_path=str(move.staged),
-            )
+        entries.update(_journal_moves(library, moves))
     except BaseException:
         undo()
         raise
@@ -214,9 +220,11 @@ def move_all_to_new_paths[T](
             placed[move] = False
             answer = move_file(file_path=move.staged, destination_path=move.dest)
             if not answer.moved:
-                raise MoveRefused(MoveRefused.NOT_PLACED, move=move, refusal=answer.refusal)
+                occupied = answer.refusal is None and is_occupied(move.dest)
+                reason = MoveRefused.OCCUPIED if occupied else MoveRefused.NOT_PLACED
+                raise MoveRefused(reason, uuid_id=move.uuid_id, move=move, refusal=answer.refusal)
             placed[move] = True
-            flush_move(move.dest, move.staged, root)
+        flush_moves([(move.dest, move.staged) for move in moves], root)
     except Exception:  # anything worse is left as it is, like a kill: recovery undoes it
         undo()
         raise
@@ -227,11 +235,25 @@ def move_all_to_new_paths[T](
         if isinstance(error, TrackPathTaken):
             # The database's own refusal: another track's row came to name a
             # ``dest`` after the question above. The same answer as there.
-            raise MoveRefused(MoveRefused.PATH_RECORDED) from error
+            raise MoveRefused(MoveRefused.PATH_RECORDED, uuid_id=error.uuid_id) from error
         raise
     after_commit()
     settle_old_masters(library, entries, root, pending_old_masters, wait=flushed)
     return result
+
+
+def _journal_moves(library: Library, moves: Sequence[Move]) -> dict[Move, int]:
+    """Record the moves, all of them or none; the journal row's id of each."""
+    rows = [
+        JournalRow(
+            m.intent, m.uuid_id, str(m.source), str(m.dest), str(m.staged), m.conversion_job_id
+        )
+        for m in moves
+    ]
+    if len(rows) > 1:
+        return dict(zip(moves, library.insert_journal_entries(rows), strict=True))
+    # One move is recorded by the call the crash matrix stops before.
+    return {m: library.insert_journal_entry(*row) for m, row in zip(moves, rows, strict=True)}
 
 
 def _undo_moves(
@@ -259,9 +281,8 @@ def _undo_moves(
     for move in placed:
         prune_empty_dirs(move.dest.parent, root)
     # Each staged copy stays until its row is gone: while the row exists it shows
-    # recovery that the move never happened, or was undone. The copies without a row
-    # go first: on a full disk that makes the room the deletes need.
-    for move in sorted(moves, key=lambda move: move in entries):
+    # recovery that the move never happened, or was undone.
+    for move in moves:
         if move in stuck:
             continue
         if move in entries:

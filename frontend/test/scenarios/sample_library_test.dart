@@ -40,6 +40,7 @@ List<String> _idsOf(Iterable<TrackUI> tracks) => [
 void main() {
   _collectionTests();
   _trackTests();
+  _downloadTests();
   _playingTests();
 }
 
@@ -176,6 +177,73 @@ void _trackTests() {
       sampleLibrary.tracks.where((track) => track.isDownloaded),
       hasLength(70),
     );
+  });
+}
+
+/// What the server knows of a track.
+Object _masterOf(TrackUI track) => (
+  (track.uuidId, track.createdAt, track.lastUpdated, track.revision),
+  (track.title, track.artist, track.album, track.albumArtist),
+  (track.artistId, track.albumId, track.year, track.trackNumber),
+  (track.codec, track.duration, track.bitrateKbps, track.sampleRateHz),
+  (track.channels, track.bitDepth, track.masterSizeBytes),
+);
+
+Object _downloadOf(TrackUI track) => (
+  (track.filePath, track.damagedFilePath, track.fileSizeBytes),
+  (track.downloadedCodec, track.downloadedBitrateKbps),
+  (track.downloadedQuality, track.downloadedAtRevision),
+);
+
+void _downloadTests() {
+  test('a track that is given another download keeps all else, and the '
+      'download is like those of the library', () {
+    for (final track in sampleLibrary.tracks) {
+      final same = sampleLibrary.withDownload(
+        track,
+        isDownloaded: track.isDownloaded,
+      );
+      expect(_masterOf(same), _masterOf(track));
+      expect(_downloadOf(same), _downloadOf(track));
+
+      final other = sampleLibrary.withDownload(
+        track,
+        isDownloaded: !track.isDownloaded,
+      );
+      expect(other.isDownloaded, !track.isDownloaded);
+      expect(_masterOf(other), _masterOf(track));
+    }
+
+    // 'Salt Line': 201 seconds, not on the device in the library.
+    final saltLine = sampleLibrary.withDownload(
+      sampleLibrary.deleting.first,
+      isDownloaded: true,
+    );
+    expect(
+      (saltLine.year, saltLine.trackNumber, saltLine.revision),
+      (2019, 1, 1),
+    );
+    expect(
+      (saltLine.downloadedQuality, saltLine.fileSizeBytes),
+      ('192', 201 * 24000),
+    );
+  });
+
+  test('a damaged download keeps its file and what is known of it, but is not '
+      'usable', () {
+    final track = sampleLibrary.restOfAlbum.first;
+    final damaged = sampleLibrary.withDownload(
+      track,
+      isDownloaded: false,
+      isDamaged: true,
+    );
+    expect((damaged.isDownloaded, damaged.isDownloadDamaged), (false, true));
+    expect(damaged.damagedFilePath, track.filePath);
+    expect(
+      (damaged.filePath, damaged.downloadedQuality, damaged.fileSizeBytes),
+      (track.filePath, track.downloadedQuality, track.fileSizeBytes),
+    );
+    expect(_masterOf(damaged), _masterOf(track));
   });
 }
 

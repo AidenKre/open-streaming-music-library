@@ -15,6 +15,8 @@ void main() {
   _jobRowTests();
   _failedRowTests();
   _changedTests();
+  _convertedTests();
+  _redownloadTests();
   _damagedTests();
   _usageTests();
   _pathTests();
@@ -51,10 +53,10 @@ void _connectionTests() {
       'gives this device nothing', () async {
     final h = await DownloadsHarness.create();
     expect((await h.open()).isOffline, isFalse);
-    h.isUnserved = true;
+    h.isServerBlocked = true;
     await h.container.pump();
     expect(h.state.isOffline, isTrue);
-    h.isUnserved = false;
+    h.isServerBlocked = false;
     await h.container.pump();
     expect(h.state.isOffline, isFalse);
     h.goOffline();
@@ -188,7 +190,7 @@ void _failedRowTests() {
     expect(_failedRow(await h.open()).offersTryAgain, isTrue);
     for (final (lose, regain) in <(void Function(), void Function())>[
       (h.goOffline, h.goOnline),
-      (() => h.isUnserved = true, () => h.isUnserved = false),
+      (() => h.isServerBlocked = true, () => h.isServerBlocked = false),
     ]) {
       lose();
       await h.container.pump();
@@ -279,7 +281,46 @@ void _changedTests() {
       ),
     });
   });
+}
 
+void _convertedTests() {
+  test('a changed download that the server converted for its quality shows no '
+      'change of its audio, and a kept original does', () async {
+    final h = await DownloadsHarness.create();
+    for (final (id, quality) in const [('t6', '192'), ('t5', 'original')]) {
+      await h.keep(
+        id,
+        changed: true,
+        quality: quality,
+        codec: 'aac',
+        kbps: 192,
+      );
+      await h.writeMetadata(
+        id,
+        const TrackmetadataCompanion(
+          codec: Value('flac'),
+          bitrateKbps: Value(900),
+        ),
+      );
+    }
+    final state = await h.open();
+    expect(
+      {for (final row in state.changed) row.id: row.audioChange},
+      const {
+        't6': null,
+        't5': AudioChange(
+          downloadedCodec: 'aac',
+          downloadedKbps: 192,
+          downloadedBytes: null,
+          serverCodec: 'flac',
+          serverKbps: 900,
+        ),
+      },
+    );
+  });
+}
+
+void _redownloadTests() {
   test('a changed download is offered again only online and while no new '
       'download of it waits or runs, and all of them while one is', () async {
     final h = await DownloadsHarness.create();
@@ -302,7 +343,7 @@ void _changedTests() {
     expect(h.state.offersRedownloadAllChanged, isFalse);
 
     h.downloads.put([]);
-    h.isUnserved = true;
+    h.isServerBlocked = true;
     await h.container.pump();
     expect(rows(), [('t6', false, false), ('t5', false, false)]);
     expect(h.state.offersRedownloadAllChanged, isFalse);

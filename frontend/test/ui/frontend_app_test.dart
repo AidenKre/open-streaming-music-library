@@ -18,7 +18,6 @@ import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/credential_store.dart';
-import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
@@ -30,17 +29,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/no_recovery.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart' show teardownTree;
 import 'fake_player_controls.dart';
 import 'fake_session_controls.dart';
-
-class _NoRecovery extends RecoveryService {
-  _NoRecovery(super.ref);
-  @override
-  Future<void> runFor(RecoveryTrigger trigger) async {}
-}
 
 const alice = Credentials(
   token: 'api-token-A',
@@ -104,7 +98,7 @@ void main() {
       sessionControlsProvider.overrideWith(
         (ref) => FakeSessionControls(phase: SessionPhase.starting),
       ),
-      recoveryServiceProvider.overrideWith(_NoRecovery.new),
+      recoveryServiceProvider.overrideWith(NoRecovery.new),
       playerControlsProvider.overrideWithValue(FakePlayerControls()),
       ...extraOverrides,
     ],
