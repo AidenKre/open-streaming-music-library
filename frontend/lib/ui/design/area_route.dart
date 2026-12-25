@@ -151,12 +151,20 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   bool cancelNow() {
     if (popDisposition == RoutePopDisposition.doNotPop) {
       onPopInvokedWithResult(false, null);
-    } else if (isCurrent) {
+    } else {
+      end();
+    }
+    return !isActive;
+  }
+
+  /// Closes this, also below another one and where a [PopScope] in it forbids
+  /// the user to: what it was open for is over.
+  void end() {
+    if (isCurrent) {
       navigator!.pop();
     } else {
       navigator!.removeRoute(this);
     }
-    return !isActive;
   }
 
   @override
