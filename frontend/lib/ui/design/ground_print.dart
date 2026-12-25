@@ -8,6 +8,8 @@ import 'noise.dart';
 import 'press.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// What the ground of a page is printed in.
 ///
 /// [grain] is the share of [ink] in the strongest speck on the open page. It is
@@ -24,8 +26,8 @@ typedef GroundInks = ({
 GroundInks groundInksOf(OsmlTokens osml) => (
   paper: osml.color(.background),
   ink: osml.color(.text),
-  firstPlateInk: osml.color(.firstInkPlate),
-  secondPlateInk: osml.color(.secondInkPlate),
+  firstPlateInk: osml.color(PlateInk.first.color),
+  secondPlateInk: osml.color(PlateInk.second.color),
   grain: _strongestGrain(osml),
 );
 
@@ -70,7 +72,16 @@ void printGround(
   _edge(press, size, inks, wide: wide);
 }
 
-/// Specks all over the page.
+/// How many specks a pixel of the page has.
+const _specksPerPixelOnWide = 498e-6;
+const _specksPerPixel = 577e-6;
+
+/// Where the streaks run down the page, in parts of its width.
+const _streakPlacesOnWide = [0.262, 0.688, 0.955];
+const _streakPlaces = [0.36, 0.93];
+
+/// Specks all over the page, of 8 to 13 pixels and from a fifth of the
+/// [strongest] shade up to it, most of them faint.
 void _grain(
   Press press,
   Size size,
@@ -80,7 +91,7 @@ void _grain(
 }) {
   const characters = ".,'`:;.,'`:;*+~-";
   const seed = 21;
-  final perPixel = wide ? 498e-6 : 577e-6;
+  final perPixel = wide ? _specksPerPixelOnWide : _specksPerPixel;
   final count = (size.width * size.height * perPixel).round();
   for (var i = 0; i < count; i++) {
     press.type(
@@ -97,7 +108,7 @@ void _grain(
 }
 
 void _streaks(Press press, Size size, Color color, {required bool wide}) {
-  final places = wide ? const [0.262, 0.688, 0.955] : const [0.36, 0.93];
+  final places = wide ? _streakPlacesOnWide : _streakPlaces;
   final streaks = Streaks(
     color: color,
     stretch: 110,
@@ -116,8 +127,10 @@ void _streaks(Press press, Size size, Color color, {required bool wide}) {
   }
 }
 
-/// The grey edge at the right and the wedge at the left, as of a sheet that lay
-/// crooked on the copier.
+/// The grey edge at the right, 34 pixels wide and heaviest at the side of the
+/// page, and the wedge at the left, from 3 pixels at the top to 23 at the foot:
+/// as of a sheet that lay crooked on the copier. Slow noise down the page makes
+/// both uneven.
 void _crookedSheet(Press press, Size size, Color Function(double share) shade) {
   const edge = 34.0;
   final left = size.width - edge;
@@ -150,7 +163,8 @@ void _crookedSheet(Press press, Size size, Color Function(double share) shade) {
     );
 }
 
-/// The print in both plate inks along the right edge.
+/// The print in both plate inks along the right edge, which thins out to the
+/// left and is uneven down the page.
 void _edge(Press press, Size size, GroundInks inks, {required bool wide}) {
   final width = wide ? 30.0 : 7.0;
   final area = Rect.fromLTWH(size.width - width, -18, width, size.height + 36);
@@ -158,13 +172,13 @@ void _edge(Press press, Size size, GroundInks inks, {required bool wide}) {
       ? u * u * (0.4 + 0.6 * smoothNoiseAt(v * 9, 1.3, 35))
       : u * (0.4 + 0.6 * smoothNoiseAt(v * 8, 2.1, 39));
 
-  for (final (color, degrees, shift, seed) in [
-    (inks.secondPlateInk, 75.0, Offset(-1, wide ? 19.8 : 20.8), 2),
-    (inks.firstPlateInk, 15.0, const Offset(4, 3), 1),
+  for (final (PlateInk plate, color, shift, seed) in [
+    (.second, inks.secondPlateInk, Offset(-1, wide ? 19.8 : 20.8), 2),
+    (.first, inks.firstPlateInk, PlateInk.firstRegister, 1),
   ]) {
     final halftone = Halftone(
+      plate: plate,
       color: color,
-      degrees: degrees,
       cell: wide ? const Size(6.6, 9) : const Size(5.6, 8),
       size: wide ? 11.5 : 10,
       seed: seed,

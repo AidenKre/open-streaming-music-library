@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'layout.dart';
 import 'osml_theme.dart';
 import 'page_head_line.dart';
 import 'page_spec.dart';
@@ -8,6 +9,8 @@ import 'rule.dart';
 import 'select_button.dart';
 import 'small_title.dart';
 import 'spaced_capitals.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// Draws a [PageSlimHead], with a rule along its lower edge.
 class PageSlimHeadBar extends StatelessWidget {
@@ -35,7 +38,9 @@ class PageSlimHeadBar extends StatelessWidget {
     crossAxisAlignment: .stretch,
     children: [
       Padding(
-        padding: EdgeInsets.fromLTRB(exit == null ? 18 : 10, 2, 16, 4),
+        padding:
+            (exit == null ? PageMargins.compact : PageMargins.compactAtExit)
+                .copyWith(top: 2, bottom: 4),
         child: Row(
           spacing: 8,
           children: [
@@ -47,7 +52,7 @@ class PageSlimHeadBar extends StatelessWidget {
       ),
       if (slimHead.listLine != null || _listButtons.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(left: 18, right: 16, bottom: 4),
+          padding: PageMargins.compact.copyWith(bottom: 4),
           child: Row(
             spacing: 8,
             children: [
@@ -62,7 +67,7 @@ class PageSlimHeadBar extends StatelessWidget {
           ),
         ),
       const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16),
+        padding: PageMargins.compactFrames,
         child: Rule(color: .borderStrong, seed: 10),
       ),
     ],
@@ -77,7 +82,7 @@ class PageSlimHeadBar extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: EdgeInsets.only(
-              left: exit != null && cover == null ? 28 : 0,
+              left: exit != null && cover == null ? exitToTitle.left : 0,
               top: 3,
             ),
             child: Column(

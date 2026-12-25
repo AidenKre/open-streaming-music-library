@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'contrast.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// A character struck once: with its middle at [center], measured from the top
 /// left corner of the box that is painted, in the type size [size] and turned
 /// clockwise by [turn] radians, in the first or the second of the two print
@@ -46,7 +48,8 @@ class LeastInk {
 }
 
 /// [top] struck twice: first the print in the other ink, [outOfRegister] by so
-/// much and with [inkShare] of the ink of [top], and [top] over it.
+/// much, a little thinner and with [inkShare] of the ink of [top], and [top]
+/// over it.
 List<RainMark> strikeTwice(
   RainMark top, {
   Offset outOfRegister = const Offset(3, 3),

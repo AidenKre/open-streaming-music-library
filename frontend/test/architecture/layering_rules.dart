@@ -291,6 +291,14 @@ const _colorsAndInsets = {
 
 /// The design layer and the widgets that features share.
 List<Rule> _sharedUiRules(SourceTree lib) => [
+  NumbersRule(
+    Layer(
+      'the design layer without its tokens',
+      (target) => _design.holds(target) && target != 'ui/design/tokens.dart',
+    ),
+    arguments: const {'fontSize'},
+    because: 'a type size that no step has is named once, in the tokens',
+  ),
   LayerRule(
     _design,
     mayImport: [_design, _viewPackages],

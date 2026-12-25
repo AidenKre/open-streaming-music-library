@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'box.dart';
+import 'button.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
 import 'sign.dart';
@@ -46,8 +47,8 @@ class RefreshButton extends StatelessWidget {
           seed: _label.length,
           child: PressedGround(
             isPressed: states.contains(WidgetState.pressed),
-            child: SizedBox.square(
-              dimension: 44,
+            child: SizedBox.fromSize(
+              size: Button.leastSize,
               child: Center(
                 child: Sign(
                   isBusy ? .pending : .refresh,

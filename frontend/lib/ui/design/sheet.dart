@@ -12,6 +12,8 @@ import 'scrolling_content.dart';
 import 'tape.dart';
 import 'torn_sheet.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// How wide a centred [Sheet] is where the window is wider than a phone, from
 /// the narrowest. In a window with less room it is as wide as that allows.
 enum SheetWidth {

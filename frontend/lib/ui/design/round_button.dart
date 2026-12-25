@@ -10,6 +10,8 @@ import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 enum RoundButtonSize {
   /// In the mini player.
   miniPlayer(
@@ -162,6 +164,12 @@ class _RingPainter extends CustomPainter {
   final double scale;
   final int seed;
 
+  /// Where the second print lies, from the first.
+  static const _secondPrintShift = Offset(1.4, 1.05);
+
+  /// A ring below this radius has smaller marks, closer together.
+  static const _regularRadius = 14.0;
+
   @override
   void paint(Canvas canvas, Size size) {
     final middle = size.center(Offset.zero);
@@ -169,7 +177,7 @@ class _RingPainter extends CustomPainter {
       _strikeRing(
         InkMarks.kept(canvas, weight: FontWeight.w700),
         '-~=:-',
-        middle + const Offset(1.4, 1.05) * scale,
+        middle + _secondPrintShift * scale,
         ink: secondInk,
         seed: seed + 7,
       );
@@ -190,7 +198,9 @@ class _RingPainter extends CustomPainter {
     required Color ink,
     required int seed,
   }) {
-    final (gap, size) = radius < 14 * scale ? (3.3, 5.6) : (3.7, 6.4);
+    final (gap, size) = radius < _regularRadius * scale
+        ? (3.3, 5.6)
+        : (3.7, 6.4);
     marks
       ..strikeRing(
         characters,

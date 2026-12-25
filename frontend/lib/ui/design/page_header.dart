@@ -12,6 +12,8 @@ import 'rule.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Keep the state of the parts that have another place on a wide layout, such
 /// as what is being typed.
 class PageHeaderKeys {
@@ -39,9 +41,6 @@ class PageHeader {
     required this.keys,
   });
 
-  /// The margins of the first line of a compact page with a [PageSpec.exit].
-  static const _compactExitMargins = (left: 10.0, right: 16.0);
-
   /// Whether [buttons] have room as the [PageSpec.headerButtons] of a page with
   /// a compact [layout], as wide as the window, with a bell that is [bellWidth]
   /// wide and the title on a line of its own. The [context] is below an
@@ -53,7 +52,7 @@ class PageHeader {
     required PageExit exit,
     required double bellWidth,
   }) {
-    final (:left, :right) = _compactExitMargins;
+    final margins = PageMargins.compactAtExit.horizontal;
     final back = Button(label: exit.label, sign: exit.sign, onTap: () {});
     // The place of the title is empty there, but has its own gap.
     const title = 0.0;
@@ -65,8 +64,14 @@ class PageHeader {
     ]);
     final window = MediaQuery.sizeOf(context).width;
     final safeAreas = MediaQuery.paddingOf(context).horizontal;
-    return left + needed + right <= window - safeAreas;
+    return margins + needed <= window - safeAreas;
   }
+
+  /// Where the first tab begins on compact. Its words stand further in.
+  static const _compactTabsLeft = 12.0;
+
+  /// How far after the edge of the first tab its words begin on wide.
+  static const _beforeTabWords = 12.0;
 
   final PageSpec _spec;
   final bool isWide;
@@ -146,13 +151,14 @@ class PageHeader {
   Iterable<_Line> get _compactLines sync* {
     yield* _titleLines;
     if (_spec.actions.isNotEmpty) {
-      yield (line: _line(_row(_spec.actions), left: 18), hasTools: false);
+      yield (line: _line(_row(_spec.actions)), hasTools: false);
     }
     final reachesEdges = _spec.tools?.sortReachesEdges ?? false;
-    for (final (part, left, right) in [
-      (_tabs, 12.0, _right),
-      (_search, 16.0, _right),
-      if (reachesEdges) (_sort, 0.0, 0.0) else (_sort, 16.0, _right),
+    const frames = PageMargins.compactFrames;
+    for (final (part, margins) in [
+      (_tabs, frames.copyWith(left: _compactTabsLeft)),
+      (_search, frames),
+      (_sort, reachesEdges ? EdgeInsets.zero : frames),
     ]) {
       if (part == null) continue;
       final line = Align(
@@ -160,7 +166,7 @@ class PageHeader {
         heightFactor: 1,
         child: InHeadLine(child: part),
       );
-      yield (line: _line(line, left: left, right: right), hasTools: true);
+      yield (line: _line(line, margins: margins), hasTools: true);
     }
     if (_spec.select != null || _hasListLine) {
       final line = Row(
@@ -174,7 +180,7 @@ class PageHeader {
           ..._selectParts,
         ],
       );
-      yield (line: _line(line, left: 18), hasTools: false);
+      yield (line: _line(line), hasTools: false);
     }
   }
 
@@ -218,19 +224,15 @@ class PageHeader {
   }
 
   static const _rule = Padding(
-    padding: EdgeInsets.symmetric(horizontal: 40),
+    padding: PageMargins.wide,
     child: Rule(color: .borderStrong, seed: 14),
   );
 
-  double get _right => isWide ? 40 : _compactExitMargins.right;
+  EdgeInsets get _margins => isWide ? PageMargins.wide : PageMargins.compact;
 
-  Widget _line(Widget child, {double? left, double? right, double after = 4}) =>
+  Widget _line(Widget child, {EdgeInsets? margins, double after = 4}) =>
       Padding(
-        padding: EdgeInsets.only(
-          left: left ?? 40,
-          right: right ?? _right,
-          bottom: after,
-        ),
+        padding: (margins ?? _margins).copyWith(bottom: after),
         child: ConstrainedBox(constraints: headLineRoom, child: child),
       );
 
@@ -272,28 +274,36 @@ class PageHeader {
       (_title == null && _spec.tonerPatch != null);
 
   _FirstRoom get _firstRoom => switch (isWide) {
-    true when _spec.exit != null => (left: 40, top: 6, height: 64),
+    true when _spec.exit != null => (left: _margins.left, top: 6, height: 64),
     // With the line below the tabs it is as high as another first line.
-    true when _title != null && _tabs != null => (left: 40, top: 0, height: 56),
-    // The words of the tabs begin 12 pixels after their edge.
-    true => (left: _title == null ? 28 : 40, top: 4, height: 60),
+    true when _title != null && _tabs != null => (
+      left: _margins.left,
+      top: 0,
+      height: 56,
+    ),
+    true => (
+      left: _margins.left - (_title == null ? _beforeTabWords : 0),
+      top: 4,
+      height: 60,
+    ),
     false when _spec.exit != null => (
-      left: _compactExitMargins.left,
+      left: PageMargins.compactAtExit.left,
       top: 2,
       height: 56,
     ),
-    false when _leading != null => (left: 16, top: 4, height: 56),
-    false => (left: 18, top: 6, height: 60),
+    false when _leading != null => (
+      left: PageMargins.compactFrames.left,
+      top: 4,
+      height: 56,
+    ),
+    false => (left: _margins.left, top: 6, height: 60),
   };
-
-  /// Where a title begins on a line of its own.
-  double get _titleLeft => isWide ? 40 : 18;
 
   /// The room between the exit button and the title, besides that between any
   /// two buttons.
   double get _titleIndent {
     if (_spec.exit == null || !_titleIsFirst) return 0;
-    return isWide ? 14 : 28;
+    return isWide ? 14 : exitToTitle.left;
   }
 
   Widget get _firstLine {
@@ -301,12 +311,12 @@ class PageHeader {
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: height),
       child: Padding(
-        padding: EdgeInsets.only(left: left, right: _right),
+        padding: EdgeInsets.only(left: left, right: _margins.right),
         child: PageFirstLine(
           measures: (
             top: top,
             indent: _titleIndent,
-            ownLineLeft: _titleLeft - left,
+            ownLineLeft: _margins.left - left,
           ),
           start: [
             if (_spec.exit case final exit?)
@@ -321,11 +331,7 @@ class PageHeader {
   }
 
   Widget get _ownTitleLine => Padding(
-    padding: EdgeInsets.only(
-      left: _titleLeft,
-      right: _right,
-      bottom: isWide ? 8 : 4,
-    ),
+    padding: _margins.copyWith(bottom: isWide ? 8 : 4),
     child: _titleBlock(),
   );
 
@@ -343,7 +349,7 @@ class PageHeader {
         isFirst: isFirst,
         top: top ?? 0,
         isAfterExit: isFirst && _spec.exit != null,
-        rightMargin: next.isEmpty ? _right : null,
+        rightMargin: next.isEmpty ? _margins.right : null,
       ),
       title: hasTitle ? _title : null,
       refresh: hasTitle ? _refreshAt(.afterTitle) : null,
@@ -365,8 +371,12 @@ class PageHeader {
   /// The line below the name of a page.
   Widget _lineBelow(String line) => Padding(
     padding: isWide
-        ? EdgeInsets.fromLTRB(_spec.exit == null ? 40 : 48, 14.5, _right, 8)
-        : EdgeInsets.fromLTRB(18, 0, _right, 8),
+        ? _margins.copyWith(
+            left: _margins.left + (_spec.exit == null ? 0 : 8),
+            top: 14.5,
+            bottom: 8,
+          )
+        : _margins.copyWith(bottom: 8),
     child: _MutedLine(line, step: isWide ? .body : .detail),
   );
 }

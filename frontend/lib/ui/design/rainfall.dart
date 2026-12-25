@@ -5,6 +5,8 @@ import 'noise.dart';
 import 'rain_clock.dart';
 import 'rain_marks.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Where the rain stands on a page after it has fallen for a time. A page of
 /// the same size always has the same rain, and after 20 seconds it begins
 /// again without a seam.
@@ -110,7 +112,7 @@ class Rainfall {
       final fromMiddle = (x - page.width / 2).abs() / (rainCell.width * 7);
       depth *= 1 + 0.22 * math.sin(2 * math.pi * (fromMiddle - now / 2));
 
-      final level = [0.3, 0.65, 1.05].where((limit) => depth >= limit).length;
+      final level = _depths.where((limit) => depth >= limit).length;
       final isFirstInk = noiseAt(column, 3, 404) < 0.6;
       yield* strikeTwice((
         character: '._-~'[level],
@@ -138,6 +140,9 @@ class Rainfall {
   }
 
   /// How deep the water of [landing] is at [x], 1 for a full line.
+  ///
+  /// While it dries it runs 70 pixels to the side, spreads from 1.3 cells to
+  /// 4.8 and gets shallower. That of the nearest drop is the deepest.
   double _depthAt(double x, _Landing landing) {
     final dried = landing.age / _dryingSeconds;
     final toSide = landing.x < page.width / 2 ? -1 : 1;
@@ -151,6 +156,9 @@ class Rainfall {
   }
 }
 
+/// The depths from which the line of water takes its next heavier character.
+const _depths = [0.3, 0.65, 1.05];
+
 /// The angle of the fall from the vertical, and of the characters with it.
 const _lean = 20 * math.pi / 180;
 
@@ -163,6 +171,15 @@ const _dryingSeconds = 3.0;
 /// A page narrower than this is mostly covered by its texts and buttons, and
 /// gets more rain for its size.
 const _narrowWidth = 700.0;
+
+/// How many near drops a pixel of the page has in one loop.
+const _dropsPerPixelOnNarrow = 362.7e-6;
+const _dropsPerPixel = 186e-6;
+
+/// The parts of the width and of the loop that one drop is after the one
+/// before: 1 / 1.3247, the plastic number, and the square of that.
+const _footStep = 0.7548776662;
+const _startStep = 0.5698402910;
 
 /// A drop that has landed at [x], [age] seconds of the rain ago.
 typedef _Landing = ({_Drop drop, double x, double age});
@@ -231,18 +248,20 @@ class _Drop {
 }
 
 List<_Drop> _dropsOf(Size page, double? edge) {
-  final perPixel = page.width < _narrowWidth ? 362.7e-6 : 186e-6;
+  final perPixel = page.width < _narrowWidth
+      ? _dropsPerPixelOnNarrow
+      : _dropsPerPixel;
   final near = (page.width * page.height * perPixel).round();
   final far = (near * 0.6).round();
   // Those that cross the foot left of the page have fallen through it before.
   final reach = math.tan(_lean) * page.height;
 
-  // Multiples of these two parts lie evenly over the width and over the loop,
+  // Multiples of the two steps lie evenly over the width and over the loop,
   // however many there are.
   double footX(int i, double first) =>
-      (first + i * 0.7548776662) % 1 * (page.width + reach) - reach;
+      (first + i * _footStep) % 1 * (page.width + reach) - reach;
   double start(int i, double first) =>
-      (first + i * 0.5698402910) % 1 * rainLoop.inSeconds;
+      (first + i * _startStep) % 1 * rainLoop.inSeconds;
 
   return [
     for (var i = 0; i < near; i++)
@@ -277,6 +296,10 @@ List<_Drop> _dropsOf(Size page, double? edge) {
 
 /// Seven small characters thrown up and to both sides, each fading as it
 /// shrinks. [y] is where the drop has met the edge.
+///
+/// Each starts a little later than the drop lands, by up to a quarter of the
+/// time, and flies in an arc: at most 22 pixels up, and 1 to 4.5 cells aside.
+/// The force of the drop, from 0.7 for the farthest to 1.3, scales both.
 Iterable<RainMark> _splashOf(
   _Landing landing,
   double y,

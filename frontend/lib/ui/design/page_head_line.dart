@@ -2,10 +2,17 @@ import 'package:flutter/widgets.dart';
 
 import 'button.dart';
 import 'page_spec.dart';
+import 'text_scale_cap.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The room of a line of a page's head: 2 pixels more above and below than a
 /// button in it needs.
 const headLineRoom = BoxConstraints(minHeight: 48);
+
+/// The room between the button that leaves a page and the title after it on
+/// compact, besides that between any two parts.
+const exitToTitle = EdgeInsets.only(left: 28);
 
 /// Holds [child] in the middle of a line of a page's head.
 class InHeadLine extends StatelessWidget {
@@ -40,7 +47,7 @@ class PageExitButton extends StatelessWidget {
   Widget build(BuildContext context) => InHeadLine(
     child: ConstrainedBox(
       constraints: BoxConstraints(
-        minWidth: isWide ? MediaQuery.textScalerOf(context).scale(104) : 0,
+        minWidth: isWide ? 104 * textScaleOf(context) : 0,
       ),
       child: Button(
         label: exit.label,

@@ -584,6 +584,27 @@ void _designLayerTests() {
     _expectNoIoPackages(rain);
   });
 
+  test('the design layer names each type size in its tokens', () {
+    const file = 'ui/design/strip.dart';
+    const tokens = 'ui/design/tokens.dart';
+
+    for (final (source, sizes) in [
+      ('final a = style.copyWith(fontSize: 15.03);', ['15.03']),
+      ('final a = Lettering(fontSize: b ? 13.3 : 12);', ['13.3', '12']),
+    ]) {
+      expect(_offences({file: source}), [
+        for (final size in sizes) '$file passes $size as fontSize',
+      ]);
+      expect(_offences({tokens: source}), isEmpty);
+    }
+    expect(
+      _offences({
+        file: 'final a = style.copyWith(fontSize: osml.typeSize(.tab));',
+      }),
+      isEmpty,
+    );
+  });
+
   test('the design layer offers no number', () {
     const file = 'ui/design/gaps.dart';
 

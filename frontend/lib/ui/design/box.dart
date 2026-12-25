@@ -5,6 +5,8 @@ import 'osml_theme.dart';
 import 'tokens.dart';
 import 'typed_frame.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// A frame typed along the four edges of [child], with a '+' on each corner.
 ///
 /// The marks stand on the edges, half of each outside. The frame takes no room

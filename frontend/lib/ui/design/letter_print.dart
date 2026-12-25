@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart' hide Image;
 import 'ink_marks.dart';
 import 'noise.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Letters as they came out of the press, and where [image] stands from the top
 /// left corner of their text. Whoever holds it disposes of the image.
 typedef PrintedLetters = ({Image image, Rect place});
@@ -157,6 +159,10 @@ enum LetterPrint {
 
   /// Where toner is missing on [line]: specks, more of them towards the foot
   /// of the letters, and two streaks where the drum skipped.
+  ///
+  /// The places are parts of the type size, from the top of the capitals to
+  /// just below the baseline. The marks are those for letters of 100 pixels and
+  /// grow with the letters, within limits.
   void _strikeGaps(LineMetrics line, double fontSize, InkMarks marks) {
     const characters = "#%@:;.*+~'`/\\|-_=x";
     const opaque = Color(0xFF000000);
@@ -164,7 +170,7 @@ enum LetterPrint {
     final seed = line.width.round() + line.lineNumber;
 
     final area = line.width * fontSize;
-    final specks = (area / (170 * scale * scale) * _wear).round();
+    final specks = (area / (_areaOfSpeck * scale * scale) * _wear).round();
     for (var i = 0; i < specks; i++) {
       final down = math.pow(noiseAt(i, seed, 12), 0.55);
       marks.strike(
@@ -197,11 +203,17 @@ enum LetterPrint {
     }
   }
 
+  /// How many square pixels have one speck where the most toner is missing.
+  static const _areaOfSpeck = 170.0;
+
+  /// The end of [line] dragged off: rows of marks, as high as the capitals and
+  /// each of another length, that get paler and rarer to the right.
   void _strikeSmear(LineMetrics line, TextPainter letters, InkMarks marks) {
     final ink = letters.text!.style!.color!;
     final fontSize = letters._fontSize;
-    final top = line.baseline - 0.695 * fontSize + 4;
-    for (var row = 0; row * 8 <= 0.7 * fontSize; row++) {
+    const rowGap = 8;
+    final top = line.baseline - 0.695 * fontSize + rowGap / 2;
+    for (var row = 0; row * rowGap <= 0.7 * fontSize; row++) {
       if (noiseAt(row, line.lineNumber, 41) < 0.3) continue;
       final length =
           _smear * fontSize * (0.25 + 0.75 * noiseAt(row, line.lineNumber, 42));
@@ -210,7 +222,7 @@ enum LetterPrint {
         if (noiseAt(x.round(), row, 43) < 0.2 + 0.5 * faded) continue;
         marks.strike(
           pickCharacter('=-~-_=.-', noiseAt(x.round(), row, 44)),
-          Offset(line.left + line.width + 2 + x, top + row * 8),
+          Offset(line.left + line.width + 2 + x, top + row * rowGap),
           11,
           ink.withValues(alpha: 0.85 - 0.75 * faded),
         );

@@ -12,6 +12,8 @@ import 'spaced_capitals.dart';
 import 'tokens.dart';
 import 'toner_patch.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Where a [PageTitleBlock] stands in the header.
 typedef TitleBlockPlace = ({
   bool isWide,
@@ -164,7 +166,7 @@ class _ItemLine extends StatelessWidget {
             .type(isWide ? .title : .body)
             .copyWith(
               color: context.osml.color(.text),
-              fontWeight: const FontWeight(520),
+              fontWeight: OsmlWeight.medium,
             ),
       ),
     ),
