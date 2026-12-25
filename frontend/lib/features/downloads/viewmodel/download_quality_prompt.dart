@@ -31,7 +31,8 @@ final class DownloadInQuality extends QualityPurpose {
 enum QualityAnswer {
   cancelled,
 
-  /// The default is stored, or the download is queued.
+  /// The default is stored; or each track of the download is queued, loads or
+  /// is on the device, and a toast has said so.
   done,
 
   /// A toast has said so already.

@@ -7,6 +7,7 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/download_manager.dart' show DownloadResult;
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
@@ -125,24 +126,29 @@ class LibraryActionRunner {
   }
 
   /// Downloads the missing tracks of [scope] in the default quality, or every
-  /// track that is not on the device in [quality] when one is given. Tells that
-  /// they are queued or, in the sentence [failure] when one is given, that they
-  /// could not be. Returns whether they are queued.
+  /// track that is not on the device in [quality] when one is given. Tells what
+  /// became of them or, in the sentence [failure] when one is given, that they
+  /// could not be queued. Returns whether they are queued, loading or on the
+  /// device by now.
   Future<bool> download(
     LibraryScope scope, {
     String? quality,
     String? failure,
   }) async {
-    final isQueued = await runOrTell(
-      (actions) => quality == null
-          ? actions.download(scope)
-          : actions.downloadAtQuality(scope, quality),
-      failure: failure ?? downloadFailedMessage(scope),
+    final failed = failure ?? downloadFailedMessage(scope);
+    DownloadResult? result;
+    final wentThrough = await runOrTell(
+      (actions) async => result = quality == null
+          ? await actions.download(scope)
+          : await actions.downloadAtQuality(scope, quality),
+      failure: failed,
     );
-    if (isQueued) {
-      _effects.showToast(ToastMessage(downloadQueuedMessage(scope)));
-    }
-    return isQueued;
+    if (!wentThrough) return false;
+    final told = result;
+    _effects.showToast(
+      ToastMessage(told == null ? failed : downloadResultMessage(scope, told)),
+    );
+    return told != null;
   }
 
   /// Asks before the [count] downloads of [scope] are deleted from this device,

@@ -186,6 +186,19 @@ void _onceTests() {
     expect(q.toasts, ["Couldn't queue the downloads."]);
   });
 
+  test(
+    'one download of what is on the device in that quality is done, and says '
+    'that nothing was queued',
+    () async {
+      final q = await _Questions.create();
+      q.actions.downloadResult = (queued: 0, underWay: 0);
+      final answer = q.commands.askQuality(_once);
+      q.commands.chooseQuality('192');
+      expect(await answer, QualityAnswer.done);
+      expect(q.toasts, ['Already on this device.']);
+    },
+  );
+
   test('a second press and a quality that is not offered do nothing', () async {
     final q = await _Questions.create();
     final answer = q.commands.askQuality(_once);

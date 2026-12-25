@@ -68,10 +68,10 @@ class _Rig {
       (job.uuidId, job.requestedQuality, job.isActive),
   ];
 
-  Future<void> choose(List<TrackUI> tracks, String quality) =>
+  Future<DownloadResult> choose(List<TrackUI> tracks, String quality) =>
       manager.enqueueTracksAtQuality(tracks, quality: quality);
 
-  Future<void> byDefault(List<TrackUI> tracks, String quality) =>
+  Future<DownloadResult> byDefault(List<TrackUI> tracks, String quality) =>
       manager.enqueueTracks(tracks, quality: quality);
 }
 
@@ -98,6 +98,7 @@ TrackUI _onDevice(String uuid, {required String quality}) {
 void main() {
   _choiceTests();
   _otherRequestTests();
+  _resultTests();
 }
 
 void _choiceTests() {
@@ -170,5 +171,23 @@ void _otherRequestTests() {
       expect(await again([track('a')], fallbackQuality: '192'), 0);
       expect(rig.jobs, [('a', '320', false)]);
     }
+  });
+}
+
+void _resultTests() {
+  test('a request tells how many tracks it queued or changed, and how many '
+      'wait or load already', () async {
+    final rig = _Rig();
+    final onDevice = _onDevice('d', quality: '128');
+    final tracks = [track('a'), track('b'), track('b'), onDevice];
+    expect(await rig.byDefault([track('a')], '128'), (queued: 1, underWay: 0));
+    rig.start();
+    expect(await rig.byDefault(tracks, 'original'), (queued: 1, underWay: 1));
+    expect(await rig.byDefault(tracks, 'original'), (queued: 0, underWay: 2));
+    expect(await rig.choose(tracks, '128'), (queued: 1, underWay: 1));
+    expect(await rig.choose(tracks, '128'), (queued: 0, underWay: 2));
+    expect(await rig.byDefault([onDevice], '320'), (queued: 0, underWay: 0));
+    expect(await rig.choose([onDevice], '128'), (queued: 0, underWay: 0));
+    expect(await rig.choose([onDevice], '320'), (queued: 1, underWay: 0));
   });
 }

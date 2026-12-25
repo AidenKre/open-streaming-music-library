@@ -34,6 +34,11 @@ export 'package:frontend/services/download/download_queue.dart'
         Failed,
         DownloadQueueState;
 
+/// What a request for downloads did: how many tracks it queued, or changed the
+/// quality of while they waited, and how many it left alone because they wait
+/// or load already. The others are on this device.
+typedef DownloadResult = ({int queued, int underWay});
+
 /// Coordinates concurrent track + cover-art downloads.
 ///
 /// Façade over four single-responsibility collaborators:
@@ -205,17 +210,34 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// at any quality are skipped — the default-quality download path does NOT
   /// redownload existing files. Callers wanting "give me this at quality X
   /// even if I already have it at Y" should use [enqueueTracksAtQuality].
-  Future<void> enqueueTracks(
+  Future<DownloadResult> enqueueTracks(
     List<TrackUI> tracks, {
     required String quality,
   }) async {
     if (!isValidQuality(quality)) {
       throw ArgumentError('invalid download quality: $quality');
     }
-    return _enqueueInternal(tracks, quality: quality, replacements: const {});
+    final queued = await _enqueueInternal(
+      tracks,
+      quality: quality,
+      replacements: const {},
+    );
+    return _resultOf(tracks, queued);
   }
 
-  Future<void> _enqueueInternal(
+  /// What a request for [tracks] did that added or changed [queued] jobs just
+  /// now.
+  DownloadResult _resultOf(List<TrackUI> tracks, int queued) {
+    final pending = _pendingJobs();
+    final uuids = {for (final track in tracks) track.uuidId};
+    return (
+      queued: queued,
+      underWay: uuids.where(pending.containsKey).length - queued,
+    );
+  }
+
+  /// Returns how many jobs it added or changed.
+  Future<int> _enqueueInternal(
     List<TrackUI> tracks, {
     required String quality,
     required Map<String, String> replacements,
@@ -257,23 +279,23 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       );
     }
 
-    _queueJobs(additions, changes);
+    return _queueJobs(additions, changes);
   }
 
   /// Puts [additions] at the end of the line, and [changes] at the places of
-  /// the jobs that wait for their tracks.
+  /// the jobs that wait for their tracks. Returns how many it put there.
   ///
   /// The caller awaited (file checks): a concurrent enqueue may have queued one
   /// of these uuids since it looked, or a waiting job begun to load. The LIVE
   /// queue is checked again with no await before a change, so one uuid never
   /// gets two jobs (and so two workers on one file), and a job that loads is
   /// left alone.
-  void _queueJobs(List<DownloadJob> additions, List<DownloadJob> changes) {
+  int _queueJobs(List<DownloadJob> additions, List<DownloadJob> changes) {
     final live = _pendingJobs();
     additions.removeWhere((j) => live.containsKey(j.uuidId));
     changes.removeWhere((j) => live[j.uuidId]?.isQueued != true);
     _queue.replaceQueued(changes);
-    if (additions.isEmpty) return;
+    if (additions.isEmpty) return changes.length;
 
     _queue.removeFinishedJobsForUuids(additions.map((j) => j.uuidId));
     _queue.addAll(additions);
@@ -291,6 +313,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     }
 
     _pool.pump();
+    return additions.length + changes.length;
   }
 
   /// The jobs that have not ended, by the id of their track.
@@ -329,7 +352,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// "Download at 320 kbps" from the split-download menu, they want a 320
   /// kbps copy regardless of what's on disk. Compare with [enqueueTracks],
   /// which preserves whatever copy already exists.
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     // Bypasses the "already at this quality" skip below. Used to force a
@@ -366,14 +389,14 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       toEnqueue.add(t);
     }
 
-    if (toEnqueue.isEmpty) return;
-    await _enqueueInternal(
+    final queued = await _enqueueInternal(
       toEnqueue,
       quality: quality,
       replacements: replacements,
       explicitQuality: true,
       replacesWaiting: !force,
     );
+    return _resultOf(tracks, queued);
   }
 
   /// True iff [track]'s file on disk was produced by a request for [quality].
