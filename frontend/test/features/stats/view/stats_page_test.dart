@@ -23,6 +23,7 @@ void main() {
   _refreshTests();
   _lineTests();
   _statusTests();
+  _buttonLineTests();
   _placeTests();
   _totalsTests();
 }
@@ -212,6 +213,31 @@ void _statusTests() {
     await pressOnPage(tester, 'button Try again');
     expect(commands.calls, ['retry']);
   });
+}
+
+void _buttonLineTests() {
+  testWidgets(
+    'the buttons of every frame and the day of the first listen stand '
+    'on the same line, however wide the page',
+    (tester) async {
+      for (var width = 1000.0; width <= 1280; width += 20) {
+        final window = Size(width, 800);
+        bool isAboveFrames(String text) =>
+            linesReading(tester, text).single.bottom <
+            linesReading(tester, 'DAY').single.top;
+
+        final raised = <String, bool>{};
+        for (final name in ['day', 'week', 'month', 'year']) {
+          final state = approvedStats[name]!;
+          await showStats(tester, state, window: window);
+          raised[name] = isAboveFrames(state.frame.currentLabel!.toUpperCase());
+        }
+        await showStats(tester, approvedStats['all_time']!, window: window);
+        raised['all_time'] = isAboveFrames('Since 14 Mar 2024');
+        expect(raised.values.toSet(), hasLength(1), reason: '$width: $raised');
+      }
+    },
+  );
 }
 
 void _placeTests() {

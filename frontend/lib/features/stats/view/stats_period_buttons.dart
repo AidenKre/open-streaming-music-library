@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/stats_measures.dart';
+import 'package:frontend/models/stats_period.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -30,19 +31,20 @@ class StatsPeriodButtons extends StatelessWidget {
   /// The room before the last button on compact, besides that between two.
   static const _beforeJump = 2.0;
 
-  /// How wide all of it is in one line at [context], which is below an
-  /// [OsmlTextScaleCap]. For all time that is the least width of the buttons,
-  /// so that the day stands on the line that they have.
+  /// The room that all of it needs in one line at [context], which is below an
+  /// [OsmlTextScaleCap]. It has the widest button back to the current period
+  /// and holds for all time too, so that another frame keeps the same line.
   double widthAt(BuildContext context, OsmlLayout layout) {
-    final period = state.period;
-    if (period == null) {
-      return 2 * (_signWidth + measures.periodGap) +
-          measures.periodWidth * textScaleOf(context);
-    }
-    return 2 * _signWidth +
-        3 * measures.periodGap +
-        _periodWidthAt(context, _chooserOf(period), layout) +
-        _jumpWidthAt(context, layout);
+    final periodWidth = switch (state.period) {
+      final period? => _periodWidthAt(context, _chooserOf(period), layout),
+      null => _leastPeriodWidthAt(context),
+    };
+    final widestJump = [
+      for (final frame in StatsFrame.values)
+        if (frame.currentLabel case final label?)
+          _jumpWidthAt(context, _jumpNamed(label), layout),
+    ].reduce(math.max);
+    return 2 * _signWidth + 3 * measures.periodGap + periodWidth + widestJump;
   }
 
   @override
@@ -58,6 +60,10 @@ class StatsPeriodButtons extends StatelessWidget {
   Widget _buttons(BuildContext context, StatsPeriod period, OsmlLayout layout) {
     final isWide = layout.atLeast(.wide);
     final chooser = _chooserOf(period);
+    final jump = _jumpNamed(
+      state.frame.currentLabel!,
+      enabled: period.canGoToCurrent,
+    );
     return Wrap(
       alignment: isWide ? .end : .start,
       spacing: measures.periodGap,
@@ -87,7 +93,10 @@ class StatsPeriodButtons extends StatelessWidget {
         ),
         Padding(
           padding: EdgeInsets.only(left: isWide ? 0 : _beforeJump),
-          child: SizedBox(width: _jumpWidthAt(context, layout), child: _jump),
+          child: SizedBox(
+            width: _jumpWidthAt(context, jump, layout),
+            child: jump,
+          ),
         ),
       ],
     );
@@ -118,17 +127,17 @@ class StatsPeriodButtons extends StatelessWidget {
     BuildContext context,
     Button chooser,
     OsmlLayout layout,
-  ) => math.max(
-    measures.periodWidth * textScaleOf(context),
-    chooser.widthAt(context, layout),
-  );
+  ) => math.max(_leastPeriodWidthAt(context), chooser.widthAt(context, layout));
 
-  Button get _jump => Button(
-    label: state.frame.currentLabel!,
-    enabled: state.period!.canGoToCurrent,
+  double _leastPeriodWidthAt(BuildContext context) =>
+      measures.periodWidth * textScaleOf(context);
+
+  Button _jumpNamed(String label, {bool enabled = true}) => Button(
+    label: label,
+    enabled: enabled,
     onTap: commands.pressCurrentPeriod,
   );
 
-  double _jumpWidthAt(BuildContext context, OsmlLayout layout) =>
-      _jump.widthAt(context, layout) + measures.jumpSides;
+  double _jumpWidthAt(BuildContext context, Button jump, OsmlLayout layout) =>
+      jump.widthAt(context, layout) + measures.jumpSides;
 }
