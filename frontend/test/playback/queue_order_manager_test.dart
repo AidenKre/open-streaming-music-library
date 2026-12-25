@@ -87,8 +87,7 @@ void main() {
         sessionId,
         currentItemId: currentItemId,
         preserveShuffledMainFuture: false,
-        shuffleMainFuture: true,
-        isShuffleOn: false,
+        isShuffleOn: true,
       );
 
       final entries = await repo.getSessionTracksInPlayOrder(sessionId);
@@ -227,8 +226,7 @@ void main() {
       sessionId,
       currentItemId: ids[current]!,
       preserveShuffledMainFuture: false,
-      shuffleMainFuture: on,
-      isShuffleOn: !on,
+      isShuffleOn: on,
     );
 
     test('off keeps the played prefix and puts every unplayed main item in '

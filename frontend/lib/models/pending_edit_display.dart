@@ -17,14 +17,19 @@ String pendingEditsSummary({
   if (rejected > 0) countText(rejected, '1 edit rejected', 'edits rejected'),
 ].join(' • ');
 
-/// The server's sentences of the edits that wait on its admin, each once, in
-/// the order they first appear.
-List<String> waitingEditSentences(Iterable<String?> reasons) => [
+/// The sentences kept with unsent edits, each once, in the order they first
+/// appear.
+List<String> editSentences(Iterable<String?> reasons) => [
   ...{
     for (final reason in reasons)
       if (reason != null) reason,
   },
 ];
+
+/// What a rename asks when another artist, [name], turns out to have the new
+/// name.
+String artistMergeQuestion(String name) =>
+    'Another artist is now called $name. Renaming would merge the two.';
 
 /// The name a person reads for the track of an unsent edit: the track on this
 /// device (`Title — Artist`, or just `Title`), else the edit's original values

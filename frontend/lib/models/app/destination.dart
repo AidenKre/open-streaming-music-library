@@ -2,6 +2,7 @@ import 'dart:ui' show Rect;
 
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -111,6 +112,11 @@ final class OpenSyncDiagnostics extends Destination {
   const OpenSyncDiagnostics();
 }
 
+/// The licences of the typefaces and packages in the app.
+final class OpenLicences extends Destination {
+  const OpenLicences();
+}
+
 final class OpenIntegrations extends Destination {
   const OpenIntegrations();
 }
@@ -199,7 +205,7 @@ final class OpenStats extends Destination {
 final class OpenRanking extends Destination {
   const OpenRanking(this.kind, this.range);
 
-  final RankingKind kind;
+  final ItemKind kind;
 
   /// The period the ranking starts on.
   final StatsRange range;

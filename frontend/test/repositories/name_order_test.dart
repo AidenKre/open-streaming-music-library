@@ -6,9 +6,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 
-import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'recently_added_keys.dart';
@@ -38,19 +36,10 @@ Future<List<String>> _libraryTracks() async => [
   for (final track in await _repo.watchTracks().first) track.uuidId,
 ];
 
-/// The queue a tap on [uuid] in the whole library's list builds.
-Future<List<String>> _queueOfTap(String uuid) async {
-  await seedTestBinding(_db);
-  final queue = QueueRepository(_db);
-  final session = await queue.createSessionFromQuery(
-    sourceType: 'library',
-    currentUuid: uuid,
-    orderBy: CollectionOrdering.tracksFor(null),
-  );
-  return [
-    for (final entry in await queue.getPlaybackEntries(session)) entry.uuidId,
-  ];
-}
+/// The tracks a tap in the whole library's list queues.
+Future<List<String>> _queueOfTap() => _repo.getListTrackUuids(
+  ListQuery(kind: MediaKind.tracks, sort: LibrarySort.album),
+);
 
 void _nameTests() {
   test('a name is ordered without its leading "The ", in any case', () async {
@@ -286,7 +275,7 @@ void _libraryTracksTests() {
 
     test('in the queue a tap builds', () async {
       await _seedLibraryTracks(_tracksOfFiveArtists);
-      expect(await _queueOfTap('c'), ['e', 'd', 'c', 'b', 'a']);
+      expect(await _queueOfTap(), ['e', 'd', 'c', 'b', 'a']);
     });
   });
 }
@@ -391,7 +380,7 @@ void _tieTests() {
     test('keep the tracks of equal-named albums apart in the queue a tap '
         'builds', () async {
       await _seedEqualNamedAlbums();
-      expect(await _queueOfTap('band-live-1'), _equalNamedAlbumsInOrder);
+      expect(await _queueOfTap(), _equalNamedAlbumsInOrder);
     });
   });
 }
@@ -472,7 +461,7 @@ void _oneLeadingTheTests() {
     test("keep each album's tracks together in the queue a tap "
         'builds', () async {
       await _seedWalls();
-      expect(await _queueOfTap('f'), _wallsInOrder);
+      expect(await _queueOfTap(), _wallsInOrder);
     });
 
     test("keep each artist's albums together in the album list by "

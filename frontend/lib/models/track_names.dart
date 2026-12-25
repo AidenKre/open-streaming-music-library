@@ -46,5 +46,8 @@ bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
 /// Shown in place of an artist's name when it is not known.
 const unknownArtistName = 'Unknown artist';
 
+/// Shown in place of an album's name when it has none.
+const unknownAlbumName = 'Unknown album';
+
 /// Shown in place of an artist that the library does not have any more.
 const artistGoneMessage = 'This artist is no longer in your library.';

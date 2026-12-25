@@ -84,12 +84,6 @@ void main() {
     );
     final preparedItems = await repo.getCanonicalItemIds(prepared);
     return {
-      'createSessionFromQuery': () => repo.createSessionFromQuery(
-        sourceType: 'album',
-        sourceArtistId: 1,
-        sourceAlbumId: 1,
-        currentUuid: 'a',
-      ),
       'createSessionFromExplicitList': () => _session(repo),
       'updatePlaybackCursor': () => repo.updatePlaybackCursor(
         sessionId: sessionId,

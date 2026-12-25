@@ -7,6 +7,10 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -36,6 +40,10 @@ Future<void> _select(AlbumHarness h, List<String> ids) async {
   await h.shows((state) => state.selected.length == ids.length);
 }
 
+final _albumList = QueryList(
+  ListQuery.album(const AlbumScope(artistId: 4, albumId: 9)),
+);
+
 void main() {
   _startTests();
   _offlineTests();
@@ -47,6 +55,7 @@ void main() {
   _selectionTests();
   _selectModeEndTests();
   _selectedTrackTests();
+  _longAlbumSelectionTests();
 }
 
 void _startTests() {
@@ -68,7 +77,8 @@ void _startTests() {
     final h = await AlbumHarness.create();
     await h.open();
     await h.run((commands) => commands.tapRow('g'));
-    expect(h.actions.calls, ['playQuery g album(4,9) downloadedOnly=false']);
+    expect(h.actions.calls, ['playFrom g']);
+    expect(h.actions.lists, [_albumList]);
   });
 }
 
@@ -112,7 +122,8 @@ void _offlineTests() {
       ..pressRowAction('f', ItemActionKind.playNext)
       ..tapRow('g');
     await turnsUntil(() => h.actions.calls.isNotEmpty, reason: 'the start');
-    expect(h.actions.calls, ['playQuery g album(4,9) downloadedOnly=false']);
+    expect(h.actions.calls, ['playFrom g']);
+    expect(h.actions.lists, [_albumList]);
   });
 }
 
@@ -148,10 +159,8 @@ void _busyTests() {
       await h.shows((state) => !state.isBusy);
       h.actions.startGate = null;
       await h.run((commands) => commands.tapRow('g'));
-      expect(h.actions.calls, [
-        'play album(4,9)',
-        'playQuery g album(4,9) downloadedOnly=false',
-      ]);
+      expect(h.actions.calls, ['play album(4,9)', 'playFrom g']);
+      expect(h.actions.lists, [_albumList]);
     });
   }
 }
@@ -408,6 +417,91 @@ void _selectedTrackTests() {
       expect(back.selected, ['h', 'a']);
       await h.run(_pressPlay);
       expect(h.actions.calls, ['play tracks(h,a)']);
+    }),
+  );
+}
+
+/// An album of 600 tracks, 'long-599' first, of which the page has read the
+/// first 550, down to 'long-50', with the rows [ticked] selected.
+Future<AlbumHarness> _longAlbum({required List<String> ticked}) async {
+  final h = await AlbumHarness.create();
+  await h.seedLongAlbum(tracks: 600);
+  await h.open(long);
+  for (var read = 100; read <= 550; read += 50) {
+    h.commands(long).loadMore();
+    await h.shows((state) => state.rows.length == read, album: long);
+  }
+  h.commands(long).pressSelect();
+  ticked.forEach(h.commands(long).tapRow);
+  await h.shows((state) => state.selected.length == ticked.length, album: long);
+  return h;
+}
+
+/// A sync that puts the track [uuid], not read yet, first in the album, so that
+/// the last row read is out of what the page has read.
+Future<void> _syncToFront(AlbumHarness h, String uuid) async {
+  await h.renumber(uuid, 0);
+  await h.shows((state) => state.rows.first.id == uuid, album: long);
+}
+
+void _longAlbumSelectionTests() {
+  test(
+    'in an album of 600 tracks the ticks hold after a sync that changes one of '
+    'them, also on a row that this pushes out of what is read',
+    withoutShortWaits(() async {
+      final h = await _longAlbum(ticked: ['long-50', 'long-599']);
+      await _syncToFront(h, 'long-7');
+      expect(h.state(long).rowOrNull('long-50'), isNull);
+
+      await h.run(_pressPlayNext, album: long);
+      expect(h.actions.calls, ['playNext tracks(long-599,long-50)']);
+    }),
+  );
+
+  test(
+    'a tick on a row that is not read any more is there once it is read again, '
+    'also after a failed read',
+    withoutShortWaits(() async {
+      final h = await _longAlbum(ticked: ['long-50']);
+      await _syncToFront(h, 'long-7');
+
+      h.reads.areTracksFailing = true;
+      h.commands(long).loadMore();
+      await h.shows((state) => state.moreStatus is ErrorStatus, album: long);
+      h.reads.areTracksFailing = false;
+      h.commands(long).retry();
+      final read = await h.shows(
+        (state) => state.rows.length == 600,
+        album: long,
+      );
+      expect(read.selected, ['long-50']);
+    }),
+  );
+
+  test(
+    'a selected track that leaves the album while its row is not read is '
+    'neither played nor selected when it comes back',
+    withoutShortWaits(() async {
+      final h = await _longAlbum(ticked: ['long-50', 'long-51']);
+      await _syncToFront(h, 'long-7');
+      await _syncToFront(h, 'long-8');
+      await h.moveTo(air, 'long-51');
+      h.actions.scopeOutcome = const RejectedEmpty();
+      await h.run(_pressPlay, album: long);
+      expect(h.actions.calls, ['play tracks(long-50)']);
+
+      h.commands(long).loadMore();
+      final read = await h.shows(
+        (state) => state.rows.length == 599,
+        album: long,
+      );
+      expect(read.selected, ['long-50']);
+      await h.moveTo(long, 'long-51');
+      final back = await h.shows(
+        (state) => state.rowOrNull('long-51') != null,
+        album: long,
+      );
+      expect(back.selected, ['long-50']);
     }),
   );
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -10,6 +11,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
@@ -133,9 +135,9 @@ void _queueTests() {
       await _stage.show(tester, size: size);
       await _stage.play(tester);
       await openTab(tester, 'Library');
-      openAlbumDetail(
+      openArtistDetail(
         tester.element(find.byType(ArtistsBrowsePage)),
-        const AlbumUI(id: 10, artistId: 1),
+        const ArtistUI(id: 1, name: 'Downloaded Artist'),
       );
       await tester.pumpAndSettle();
       for (final name in names) {
@@ -145,12 +147,14 @@ void _queueTests() {
         await tester.pumpAndSettle();
         expect(find.byType(FullPlayer), findsOneWidget, reason: name);
         expect(navigationStateOf(tester).tab, ShellTab.library, reason: name);
-        expect(navigationStateOf(tester).pages, [_keptAlbum], reason: name);
+        expect(navigationStateOf(tester).pages, const [
+          OpenArtist(ArtistScope(artistId: 1)),
+        ], reason: name);
 
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(FullPlayer), findsNothing, reason: name);
-        expect(find.byType(AlbumDetailPage), findsOneWidget, reason: name);
+        expect(find.byType(ArtistDetailPage), findsOneWidget, reason: name);
       }
       await teardownTree(tester);
     });
@@ -261,7 +265,7 @@ void _throughQueueTests() {
     ]) {
       expect(gone, findsNothing);
     }
-    final album = find.byType(AlbumDetailPage);
+    final album = find.byType(AlbumPage);
     expect(album, findsOneWidget);
     expect(isAboveFrame(tester, album), isFalse);
     expect(navigationStateOf(tester).tab, ShellTab.home);
@@ -293,7 +297,7 @@ void _fromTabTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remote Album'));
     await tester.pumpAndSettle();
-    final album = find.byType(AlbumDetailPage);
+    final album = find.byType(AlbumPage);
     expect(isAboveFrame(tester, album), isFalse);
     expect(navigationStateOf(tester).tab, ShellTab.library);
     expect(navigationStateOf(tester).pages, const [
@@ -301,7 +305,7 @@ void _fromTabTests() {
       _remoteAlbum,
     ]);
 
-    await tester.pageBack();
+    await tester.tap(buttonNamed('Back').hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(AlbumsBrowsePage), findsOneWidget);
     await teardownTree(tester);
@@ -321,7 +325,7 @@ void _fromAboveTests() {
       const AlbumUI(id: 10, artistId: 1),
     );
     await tester.pumpAndSettle();
-    final album = find.byType(AlbumDetailPage);
+    final album = find.byType(AlbumPage);
     expect(isAboveFrame(tester, album), isTrue);
     openTrackInfo(tester.element(album), song);
     await tester.pumpAndSettle();

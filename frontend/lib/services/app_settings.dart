@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -151,8 +151,7 @@ class _QualityPreset extends _SettingKind<String> {
 enum QualityChangeKind { full, temporary }
 
 /// The value of every [Setting], and the stream quality.
-@immutable
-class AppSettings {
+class AppSettings extends ValueEqual {
   /// Every [Setting] at its default.
   const AppSettings({this.persistedStreamQuality = originalQuality})
     : temporaryStreamQuality = null,
@@ -209,19 +208,13 @@ class AppSettings {
     QualityChangeKind? changeKind,
   }) => AppSettings._(persisted, temporary, changeKind, _values);
 
+  /// A setting that is not in [_values] equals one stored at its default.
   @override
-  bool operator ==(Object other) =>
-      other is AppSettings &&
-      other.persistedStreamQuality == persistedStreamQuality &&
-      other.temporaryStreamQuality == temporaryStreamQuality &&
-      other.streamQualityChangeKind == streamQualityChangeKind &&
-      Setting.values.every((s) => other.get(s) == get(s));
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     persistedStreamQuality,
     temporaryStreamQuality,
     streamQualityChangeKind,
-    Object.hashAll(Setting.values.map(get)),
-  );
+    for (final setting in Setting.values)
+      _values[setting] ?? setting.defaultValue,
+  ];
 }

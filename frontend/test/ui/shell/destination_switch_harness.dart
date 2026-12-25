@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -120,7 +122,7 @@ final destinationRows = <DestinationRow>[
     TracksBrowsePage,
     tab: .library,
   ),
-  _page(const OpenAlbum(albumScope), AlbumDetailPage),
+  _page(const OpenAlbum(albumScope), AlbumPage),
   _page(const OpenArtist(artistScope), ArtistDetailPage),
   _page(const OpenRecentlyPlayed(), SeeAllRecentsPage),
   _page(const OpenRecentlyAdded(), TracksBrowsePage),
@@ -138,13 +140,14 @@ final destinationRows = <DestinationRow>[
     SearchPage,
   ),
   _page(OpenGetInfo(songScope), GetInfoPage),
-  _page(const OpenGetInfo(albumScope), AlbumDetailPage),
+  _page(const OpenGetInfo(albumScope), AlbumPage),
   _action(const OpenEditConflict(), takesPlace: false),
   _action(const OpenPlayer(), takesPlace: true),
   _action(const OpenQueue(), takesPlace: true),
   _above(const OpenSettings(), SettingsPage),
   _above(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
   _above(const OpenIntegrations(), IntegrationsPage),
+  _above(const OpenLicences(), LicensePage),
   _above(const OpenUploads(), UploadsPage),
   // A file list needs the Uploads page it is opened from.
   _above(
@@ -162,7 +165,7 @@ final destinationRows = <DestinationRow>[
   _page(const OpenConvert(artistScope), ArtistDetailPage),
   _page(const OpenStats(), ListeningStatsPage),
   _page(
-    const OpenRanking(RankingKind.albums, LocalAllTimeRange()),
+    const OpenRanking(ItemKind.album, LocalAllTimeRange()),
     ListeningStatsPage,
   ),
   _above(const OpenChangeServer(), SettingsPage),

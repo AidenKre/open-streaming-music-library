@@ -124,6 +124,17 @@ def album_name_in_use(album_name: str) -> TrackEditError:
     )
 
 
+def unexpected_artist_merge(artist_id: int, name: str) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "unexpected_artist_merge",
+        f"Another artist is now called {name}. Renaming would merge the two. Nothing was changed.",
+        retryable=False,
+        artist_id=artist_id,
+        artist_name=name,
+    )
+
+
 def track_not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="Track not found")
 

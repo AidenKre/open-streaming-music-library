@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/card.dart';
-import 'package:frontend/ui/common/collection_words.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 

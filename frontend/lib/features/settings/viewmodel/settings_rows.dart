@@ -2,7 +2,7 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// Every row of each section in display order, also those not available.
+/// The rows of each section in display order.
 final settingsRowsProvider =
     Provider.autoDispose<Map<SettingsSection, List<SettingsRow>>>((ref) {
       final contributed = ref.watch(contributedSettingsRowsProvider);

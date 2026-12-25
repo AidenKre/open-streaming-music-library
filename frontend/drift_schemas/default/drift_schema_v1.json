@@ -1014,6 +1014,36 @@
             "dsl_features": []
           },
           {
+            "name": "new_artist_name",
+            "getter_name": "newArtistName",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "agreed_merge_artist_id",
+            "getter_name": "agreedMergeArtistId",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "asked_merge_artist_id",
+            "getter_name": "askedMergeArtistId",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
             "name": "values_json",
             "getter_name": "valuesJson",
             "moor_type": "string",
@@ -1127,7 +1157,9 @@
         "constraints": [
           "CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL))",
           "CHECK ((batch_id IS NULL) = (artist_id IS NULL))",
-          "CHECK (album_id IS NULL OR batch_id IS NOT NULL)"
+          "CHECK (album_id IS NULL OR batch_id IS NOT NULL)",
+          "CHECK (new_artist_name IS NULL OR (batch_id IS NOT NULL AND album_id IS NULL))",
+          "CHECK (new_artist_name IS NOT NULL OR (agreed_merge_artist_id IS NULL AND asked_merge_artist_id IS NULL))"
         ]
       }
     },
@@ -3466,7 +3498,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"pending_edits\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid_id\" TEXT NULL, \"batch_id\" TEXT NULL UNIQUE, \"album_id\" INTEGER NULL, \"artist_id\" INTEGER NULL, \"values_json\" TEXT NOT NULL, \"write_mode\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"rejection_reason\" TEXT NULL, \"sent\" INTEGER NOT NULL DEFAULT 0 CHECK (\"sent\" IN (0, 1)), \"on_own_row\" INTEGER NOT NULL DEFAULT 0 CHECK (\"on_own_row\" IN (0, 1)), \"updated_at\" INTEGER NOT NULL, CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL)), CHECK ((batch_id IS NULL) = (artist_id IS NULL)), CHECK (album_id IS NULL OR batch_id IS NOT NULL));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"pending_edits\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid_id\" TEXT NULL, \"batch_id\" TEXT NULL UNIQUE, \"album_id\" INTEGER NULL, \"artist_id\" INTEGER NULL, \"new_artist_name\" TEXT NULL, \"agreed_merge_artist_id\" INTEGER NULL, \"asked_merge_artist_id\" INTEGER NULL, \"values_json\" TEXT NOT NULL, \"write_mode\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"rejection_reason\" TEXT NULL, \"sent\" INTEGER NOT NULL DEFAULT 0 CHECK (\"sent\" IN (0, 1)), \"on_own_row\" INTEGER NOT NULL DEFAULT 0 CHECK (\"on_own_row\" IN (0, 1)), \"updated_at\" INTEGER NOT NULL, CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL)), CHECK ((batch_id IS NULL) = (artist_id IS NULL)), CHECK (album_id IS NULL OR batch_id IS NOT NULL), CHECK (new_artist_name IS NULL OR (batch_id IS NOT NULL AND album_id IS NULL)), CHECK (new_artist_name IS NOT NULL OR (agreed_merge_artist_id IS NULL AND asked_merge_artist_id IS NULL)));"
         }
       ]
     },

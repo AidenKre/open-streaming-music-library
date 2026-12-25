@@ -25,13 +25,38 @@ const allowedMetadataColumns = {
 /// backend has no such order.
 const _orderOnlyMetadataColumns = {'artist_id', 'album_id'};
 
-/// Columns of the subqueries a list may join for its order, each with the
-/// subquery's alias: see [_playedJoin] and [_foundJoin].
-const _joinedColumns = {
-  'last_played_at': 'played',
-  'match_rank': 'found',
-  'match_id': 'found',
-};
+/// The subqueries a list may join for its order, under their own names, each
+/// with the [columns] it gives.
+enum _OrderJoin {
+  /// See [_playedJoin].
+  played({'last_played_at'}),
+
+  /// See [_newestJoin]; only for albums and artists.
+  newest({'added_at'}),
+
+  /// See [_foundJoin]. The search text joins it, not the order.
+  found({'match_rank', 'match_id'});
+
+  const _OrderJoin(this.columns);
+
+  final Set<String> columns;
+
+  /// The one that gives [column]; null for a column of the list itself.
+  static _OrderJoin? of(String column) =>
+      values.where((join) => join.columns.contains(column)).firstOrNull;
+
+  /// The joins that an order by [columns] needs.
+  static Set<_OrderJoin> ofAll(Iterable<String> columns) => {
+    for (final column in columns) ?of(column),
+  };
+
+  /// Joins it for the tracks whose `trackmetadata.[column]` is [id].
+  String sql(String column, String id) => switch (this) {
+    played => _playedJoin(column, id),
+    newest => _newestJoin(column, id),
+    found => '',
+  };
+}
 
 /// The track columns that hold an artist's or album's name.
 const _trackNameColumns = {'artist', 'album', 'album_artist'};
@@ -41,27 +66,22 @@ const allowedTrackColumns = {'uuid_id', 'created_at', 'last_updated'};
 // The editable-column set lives in models/editable_fields.dart, derived from
 // the same descriptor list that drives the offline default form schema.
 
-/// What an album or artist list may be ordered by beside its own columns.
-/// `added_at` is that of [_newestJoin].
-const _parentOrderColumns = {
-  'added_at',
-  'last_played_at',
-  'match_rank',
-  'match_id',
-};
-
-const allowedAlbumColumns = {
+final allowedAlbumColumns = {
   'id',
   'name',
   'artist',
   'artist_id',
   'year',
   'is_single_grouping',
-  ..._parentOrderColumns,
+  for (final join in _OrderJoin.values) ...join.columns,
 };
 const _albumNameColumns = {'name', 'artist'};
 
-const allowedArtistColumns = {'id', 'name', ..._parentOrderColumns};
+final allowedArtistColumns = {
+  'id',
+  'name',
+  for (final join in _OrderJoin.values) ...join.columns,
+};
 const _artistNameColumns = {'name'};
 
 const allowedOperators = {'=', '>=', '<=', '<', '>'};
@@ -110,11 +130,14 @@ class OrderParameter {
     }
     if (!allowedMetadataColumns.contains(column) &&
         !_orderOnlyMetadataColumns.contains(column) &&
-        !_joinedColumns.containsKey(column) &&
+        !const {
+          _OrderJoin.played,
+          _OrderJoin.found,
+        }.contains(_OrderJoin.of(column)) &&
         !allowedTrackColumns.contains(column)) {
       throw ArgumentError(
         'column must be in allowedMetadataColumns, _orderOnlyMetadataColumns, '
-        '_joinedColumns or allowedTrackColumns',
+        'allowedTrackColumns or a column of _OrderJoin.played or .found',
       );
     }
   }
@@ -167,6 +190,7 @@ class _TrackFilter {
   _TrackFilter.of(ListQuery query)
     : this(
         artistId: query.artistId,
+        albumId: query.albumId,
         filters: query.filters,
         singlesOnly: query.kind == MediaKind.singles,
         text: query.searchText,
@@ -192,7 +216,7 @@ String aliasMap(String column) {
   final isMetadata =
       allowedMetadataColumns.contains(column) ||
       _orderOnlyMetadataColumns.contains(column);
-  return isMetadata ? 'tm' : _joinedColumns[column] ?? 't';
+  return isMetadata ? 'tm' : _OrderJoin.of(column)?.name ?? 't';
 }
 
 /// The SQL value an artist's or album's name in [ref] is ordered by: the name
@@ -201,14 +225,14 @@ String aliasMap(String column) {
 String _nameSortKey(String ref) =>
     "CASE WHEN $ref LIKE 'the _%' THEN substr($ref, 5) ELSE $ref END";
 
-/// The one ORDER BY body for track queries (browse windows and the queue
-/// insert), so every list orders a given [OrderParameter] list the
-/// same way. An artist or album is compared by its [_nameSortKey].
+/// The one ORDER BY body for track queries, so every list orders a given
+/// [OrderParameter] list the same way. An artist or album is compared by its
+/// [_nameSortKey].
 /// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
 /// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
 /// [OrderParameter.nullsLast] puts NULL after every value in either direction;
 /// [OrderParameter.whereKnown] makes the rows without that value equal.
-String trackOrderClause(List<OrderParameter> orderBy) {
+String _trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
@@ -270,7 +294,7 @@ List<String> _trackOrderTerms(
     'a.artist_id IS NOT tm.artist_id',
     for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
   ],
-  if (orderBy.isNotEmpty) trackOrderClause(orderBy),
+  if (orderBy.isNotEmpty) _trackOrderClause(orderBy),
 ];
 
 /// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as

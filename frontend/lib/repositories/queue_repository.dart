@@ -1,9 +1,10 @@
 import 'dart:developer' as developer;
 import 'dart:math' show Random;
+
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
-
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
@@ -157,10 +158,6 @@ class QueueTrackRemovalResult {
 /// (row deleted) or a re-bind (new row), this instance's writes throw
 /// [BindingFencedException] and change nothing.
 class QueueRepository {
-  /// SQLite limits the variables of one statement, so a longer list of ids is
-  /// spread over several.
-  static const _idsPerStatement = 500;
-
   final AppDatabase _db;
   final ServerBindingRepository _binding;
 
@@ -210,63 +207,6 @@ class QueueRepository {
   /// (null until recorded); their activation is conditional (see
   /// [activateSession]).
   final _prepared = <int, int?>{};
-
-  Future<int> createSessionFromQuery({
-    required String sourceType,
-    int? sourceArtistId,
-    int? sourceAlbumId,
-    required String currentUuid,
-    List<OrderParameter> orderBy = const [],
-    String repeatMode = 'off',
-    bool shuffleEnabled = false,
-    bool downloadedOnly = false,
-    bool activate = true,
-  }) {
-    return _fenced(() async {
-      if (activate) await _deactivateAll();
-
-      final sessionId = await _createSessionRow(
-        active: activate,
-        sourceType: sourceType,
-        sourceArtistId: sourceArtistId,
-        sourceAlbumId: sourceAlbumId,
-        repeatMode: repeatMode,
-        shuffleEnabled: shuffleEnabled,
-      );
-
-      final (sql, args) = _buildTrackSessionInsertQuery(
-        sessionId: sessionId,
-        orderBy: orderBy,
-        artistId: sourceArtistId,
-        albumId: sourceAlbumId,
-        downloadedOnly: downloadedOnly,
-      );
-      await _db.customStatement(sql, args);
-
-      await _requireItems(sessionId);
-
-      await _seedPlayOrderFromCanonical(sessionId);
-
-      final currentRow = await _db
-          .customSelect(
-            'SELECT item_id FROM queue_session_items '
-            'WHERE session_id = ? AND uuid_id = ? '
-            'ORDER BY position ASC '
-            'LIMIT 1',
-            variables: [
-              Variable.withInt(sessionId),
-              Variable.withString(currentUuid),
-            ],
-          )
-          .getSingleOrNull();
-      return _finishCreatedSession(
-        sessionId,
-        currentRow?.read<int>('item_id'),
-        shuffleFuture: shuffleEnabled,
-        activate: activate,
-      );
-    });
-  }
 
   Future<int> createSessionFromExplicitList({
     required String sourceType,
@@ -369,8 +309,7 @@ class QueueRepository {
     });
   }
 
-  /// The emptiness check both creation paths share: a session with no
-  /// items is deleted and refused. Returns the item count.
+  /// Deletes and refuses a session with no items. Returns the item count.
   Future<int> _requireItems(int sessionId) async {
     final count = await _countItems(sessionId);
     if (count == 0) {
@@ -382,7 +321,7 @@ class QueueRepository {
     return count;
   }
 
-  /// The ending both creation paths share: [currentItemId] becomes current
+  /// Ends the creation of a session: [currentItemId] becomes current
   /// (null: the current track was not inserted, refused); with
   /// [shuffleFuture] the main items after it are shuffled (sticky shuffle);
   /// a session created inactive is registered as prepared.
@@ -570,7 +509,7 @@ class QueueRepository {
     Iterable<int> itemIds,
   ) async {
     final entries = <QueuePlaybackEntry>[];
-    for (final ids in itemIds.toSet().slices(_idsPerStatement)) {
+    for (final ids in itemIds.toSet().slices(idsPerStatement)) {
       final placeholders = List.filled(ids.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -594,7 +533,7 @@ class QueueRepository {
   getLocalSourcesForUuids(Iterable<String> uuids) async {
     final unique = uuids.toSet().toList(growable: false);
     final result = <String, ({String? filePath, String? downloadedCodec})>{};
-    for (final chunk in unique.slices(_idsPerStatement)) {
+    for (final chunk in unique.slices(idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -931,7 +870,7 @@ class QueueRepository {
   Future<void> removeItems(int sessionId, List<int> itemIds) =>
       _fenced(() async {
         var removed = 0;
-        for (final ids in itemIds.slices(_idsPerStatement)) {
+        for (final ids in itemIds.slices(idsPerStatement)) {
           await (_db.delete(_db.queueSessionPlayOrder)..where(
                 (row) => row.sessionId.equals(sessionId) & row.itemId.isIn(ids),
               ))
@@ -1494,58 +1433,6 @@ class QueueRepository {
 
     final rows = await _db.customSelect(sql, variables: variables).get();
     return rows.map((row) => row.read<int>('item_id')).toList(growable: false);
-  }
-
-  (String, List<Object?>) _buildTrackSessionInsertQuery({
-    required int sessionId,
-    required List<OrderParameter> orderBy,
-    int? artistId,
-    int? albumId,
-    bool downloadedOnly = false,
-  }) {
-    if (albumId != null && artistId == null) {
-      throw ArgumentError('Cannot filter by album without artist');
-    }
-
-    final args = <Object?>[sessionId, QueueItemTypes.main];
-    final whereClauses = <String>[];
-
-    if (artistId != null) {
-      whereClauses.add('tm."artist_id" = ?');
-      args.add(artistId);
-    }
-    if (albumId != null) {
-      whereClauses.add('tm."album_id" = ?');
-      args.add(albumId);
-    }
-    if (downloadedOnly) {
-      whereClauses.add(usableDownloadPredicate);
-    }
-
-    final orderClause = _buildTrackOrderClause(orderBy);
-
-    var sql =
-        'INSERT INTO queue_session_items (session_id, queue_type, '
-        'position, uuid_id) '
-        'SELECT ?, ?, ROW_NUMBER() OVER (ORDER BY $orderClause) '
-        '- 1, tm.uuid_id '
-        'FROM trackmetadata AS tm '
-        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id';
-
-    if (whereClauses.isNotEmpty) {
-      sql += ' WHERE ${whereClauses.join(' AND ')}';
-    }
-
-    sql += ' ORDER BY $orderClause';
-    return (sql, args);
-  }
-
-  String _buildTrackOrderClause(List<OrderParameter> orderBy) {
-    if (orderBy.isEmpty) {
-      return 'tm."uuid_id" ASC';
-    }
-
-    return trackOrderClause(orderBy);
   }
 
   static QueuePlaybackEntry _playbackEntryFromRow(QueryRow row) {

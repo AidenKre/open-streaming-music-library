@@ -16,15 +16,10 @@ import '../../../helpers/activity_fakes.dart';
 import '../../../helpers/test_container.dart';
 import '../settings_harness.dart';
 
-LinkRow _link(
-  String title, {
-  List<String> keywords = const [],
-  bool isAvailable = true,
-}) => LinkRow(
+LinkRow _link(String title, {List<String> keywords = const []}) => LinkRow(
   id: 'link.$title',
   title: title,
   keywords: keywords,
-  isAvailable: isAvailable,
   destination: const OpenDownloads(),
 );
 
@@ -67,7 +62,6 @@ void _sectionTests() {
     final page = SettingsHarness(
       rows: {
         SettingsSection.playback: const [],
-        SettingsSection.home: [_link('Hidden', isAvailable: false)],
         SettingsSection.about: [_link('Privacy policy')],
       },
     );
@@ -148,8 +142,8 @@ void _toolTests() {
 }
 
 void _contributedRowTests() {
-  test("a feature's row is in its section, is found, and goes when it is not "
-      'available', () {
+  test("a feature's row is in its section, is found, and goes when the "
+      'feature leaves it out', () {
     final page = SettingsHarness(
       tools: [LibraryTool.conversions],
       rows: {
@@ -164,11 +158,7 @@ void _contributedRowTests() {
     page.commands.search('broom');
     expect(page.shownTitles, ['Tidy up']);
 
-    page.rows = {
-      SettingsSection.libraryTools: [
-        _link('Tidy up', keywords: ['broom'], isAvailable: false),
-      ],
-    };
+    page.rows = const {SettingsSection.libraryTools: []};
     expect(page.state.sections, isEmpty);
 
     page.commands.search('');
@@ -181,7 +171,6 @@ void _searchTests() {
     SettingsSection.downloads: [
       _link('Download quality', keywords: ['Bitrate', 'kbps']),
       _link('Manage downloads'),
-      _link('Changed downloads', isAvailable: false),
     ],
     SettingsSection.appearance: [
       _link('Theme', keywords: ['Dark', 'light']),

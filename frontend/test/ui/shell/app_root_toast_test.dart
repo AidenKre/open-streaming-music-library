@@ -116,7 +116,7 @@ void _lineTests() {
 
 void _placeTests() {
   Matcher above(double inset) =>
-      closeTo(compactWindow.height - inset - 12, 0.1);
+      closeTo(compactWindow.height - inset - 26, 0.1);
 
   testWidgets('the lower edge of a toast stands above what the frame takes of '
       'the bottom, and follows it', (tester) async {
@@ -168,7 +168,7 @@ void _placeTests() {
     final toast = tester.getRect(_toast);
     expect(toast.left, closeTo(50 + 10, 0.1));
     expect(toast.right, closeTo(812 - 30 - 10, 0.1));
-    expect(toast.bottom, closeTo(375 - 21 - 12, 0.1));
+    expect(toast.bottom, closeTo(375 - 21 - 26, 0.1));
   });
 
   testWidgets('a toast in a wide window stands where the approved album page '

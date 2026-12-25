@@ -232,6 +232,12 @@ class _ScenarioLibrary implements BrowseRepository {
   }) => _items.watchTracks(album!, limit: limit!);
 
   @override
+  Future<List<TrackUI>> getTracksForScope(
+    LibraryScope scope, {
+    required bool offline,
+  }) async => _items.tracksOf(scope);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -247,10 +253,10 @@ class ScenarioLibraryActions extends LibraryActions {
   final ScenarioItems _items;
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) async => _started;
+  Future<PlaybackOutcome> play(LibraryScope scope) async => _started;
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) async => _started;
+  Future<PlaybackOutcome> shuffle(CollectionScope collection) async => _started;
 
   @override
   Future<PlaybackOutcome> playNext(LibraryScope scope) async {
@@ -291,27 +297,16 @@ class ScenarioLibraryActions extends LibraryActions {
   }) async => _started;
 
   @override
-  Future<PlaybackOutcome> playQuery(
-    TrackUI track, {
-    AlbumScope? album,
-    required bool downloadedOnly,
-  }) async {
-    _items.play(track);
-    return _started;
-  }
-
-  @override
   Future<PlaybackOutcome> playList(PlayableList list) async => _started;
 
   @override
   Future<PlaybackOutcome> shuffleList(PlayableList list) async => _started;
 
   @override
-  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async =>
-      _started;
-
-  @override
-  Stream<bool> watchCanPlay(PlayableList list) => Stream.value(true);
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async {
+    _items.play(track);
+    return _started;
+  }
 
   @override
   Future<void> download(LibraryScope scope) async => _items.addDownloads(scope);

@@ -2,11 +2,6 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
-/// The key in [BatchEdit.values] that gives the artist of an [ArtistScope]
-/// another name, on every track that has the old one as Artist or Album
-/// artist. It stands alone.
-const newArtistNameField = 'new_artist_name';
-
 /// One track of a [BatchEdit], as this device last saw it.
 class BatchEditTrack extends ValueEqual {
   const BatchEditTrack({required this.uuidId, required this.baseRevision});
@@ -21,30 +16,76 @@ class BatchEditTrack extends ValueEqual {
 }
 
 /// One edit of every track of an album or an artist, saved all or nothing.
-class BatchEdit extends ValueEqual {
+sealed class BatchEdit extends ValueEqual {
   BatchEdit({
     required this.batchId,
-    required this.target,
     required List<BatchEditTrack> tracks,
-    required Map<String, Object?> values,
     required this.writeMode,
-  }) : tracks = List.unmodifiable(tracks),
-       values = Map.unmodifiable(values);
+  }) : tracks = List.unmodifiable(tracks);
 
   /// The name the server knows this one batch by.
   final String batchId;
 
-  final CollectionScope target;
+  CollectionScope get target;
   final List<BatchEditTrack> tracks;
+  final EditWriteMode writeMode;
+}
+
+/// Gives each track the same values.
+final class BatchFieldsEdit extends BatchEdit {
+  BatchFieldsEdit({
+    required super.batchId,
+    required this.target,
+    required super.tracks,
+    required Map<String, Object?> values,
+    required super.writeMode,
+  }) : values = Map.unmodifiable(values);
+
+  @override
+  final CollectionScope target;
 
   /// The new value of each edited field; null clears it.
   final Map<String, Object?> values;
 
-  final EditWriteMode writeMode;
-
   @override
   List<Object?> get fields => [batchId, target, tracks, values, writeMode];
 }
+
+/// Gives an artist another name, on every track that has the old one as Artist
+/// or Album artist.
+final class ArtistRename extends BatchEdit {
+  ArtistRename({
+    required super.batchId,
+    required this.target,
+    required this.newName,
+    required this.mergeWith,
+    required super.tracks,
+    required super.writeMode,
+  });
+
+  @override
+  final ArtistScope target;
+
+  final String newName;
+
+  /// The artist who has the new name already and with whom the person agreed
+  /// to merge; null for a plain rename.
+  final ArtistScope? mergeWith;
+
+  @override
+  List<Object?> get fields => [
+    batchId,
+    target,
+    newName,
+    mergeWith,
+    tracks,
+    writeMode,
+  ];
+}
+
+/// The artist who has the name another one was to get, when the person has not
+/// agreed to merge the two.
+typedef UnexpectedMerge = ({int artistId, String artistName});
 
 /// What the server says of a [BatchEdit] it did not refuse.
 sealed class BatchEditAnswer extends ValueEqual {

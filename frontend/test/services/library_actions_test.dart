@@ -7,13 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -317,42 +319,40 @@ void _collectionQueueTests() {
 }
 
 void _rowTapTests() {
-  test('a row tap in an album queues the album query in album order', () async {
+  test('a row tap in an album queues the album in its order', () async {
     final t = await tracksByUuid();
-    await actions().playQuery(
+    await actions().playFrom(
+      ListQuery.album(const AlbumScope(artistId: 1, albumId: 2)),
       t['n2']!,
-      album: const AlbumScope(artistId: 1, albumId: 2),
-      downloadedOnly: false,
     );
-    final call = audio.calls.single;
-    expect(call['method'], 'playFromQueue');
-    expect(call['uuid'], 'n2');
-    expect(call['sourceType'], 'album');
-    expect(call['artistId'], 1);
-    expect(call['albumId'], 2);
-    expect(
-      identical(call['orderParams'], CollectionOrdering.albumTracks),
-      isTrue,
-    );
-    expect(call['downloadedOnly'], false);
+    expect(audio.calls, [
+      {
+        'method': 'playFromTrackList',
+        'uuids': ['n1', 'n2'],
+        'uuid': 'n2',
+        'sourceType': 'album',
+      },
+    ]);
   });
 
-  test(
-    'a row tap in the library queues the library query, filter kept',
-    () async {
-      final t = await tracksByUuid();
-      await actions().playQuery(t['a1']!, downloadedOnly: true);
-      final call = audio.calls.single;
-      expect(call['sourceType'], 'library');
-      expect(call['artistId'], isNull);
-      expect(call['albumId'], isNull);
-      expect(
-        identical(call['orderParams'], CollectionOrdering.libraryTracks),
-        isTrue,
-      );
-      expect(call['downloadedOnly'], true);
-    },
-  );
+  test('a row tap in the library queues the library list, filter '
+      'kept', () async {
+    final t = await tracksByUuid();
+    await markDownloaded(db, 'a1');
+    await markDownloaded(db, 'n2');
+    await actions().playFrom(
+      ListQuery(
+        kind: MediaKind.tracks,
+        sort: LibrarySort.album,
+        filter: LibraryFilter.downloaded,
+      ),
+      t['a1']!,
+    );
+    final call = audio.calls.single;
+    expect(call['sourceType'], 'library');
+    expect(call['uuids'], unorderedEquals(['a1', 'n2']));
+    expect(call['uuid'], 'a1');
+  });
 
   test(
     'Download uses the default quality; Download at quality overrides it',
@@ -592,7 +592,7 @@ void _outcomeTests() {
       expect(audio.intents.single, HistoryIntent.track(tracks[1].uuidId));
       final query = await container
           .read(libraryActionsProvider)
-          .playQuery(tracks[0], downloadedOnly: false);
+          .playFrom(ListQuery(kind: MediaKind.tracks), tracks[0]);
       expect(query, isA<Accepted>());
       expect(audio.intents.last, HistoryIntent.track(tracks[0].uuidId));
     });

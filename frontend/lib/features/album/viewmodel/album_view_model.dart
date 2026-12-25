@@ -13,6 +13,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
@@ -49,9 +50,11 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   AlbumState _currentState() {
     if (_reading.isGone) _isSelecting = false;
     if (!_isSelecting) _selected.clear();
-    _selected.retainAll({
-      for (final track in _reading.tracks.items) track.uuidId,
-    });
+    final tracks = _reading.tracks;
+    // A selected track may stand in the part that is not read.
+    if (!tracks.hasMore && !tracks.failed) {
+      _selected.retainAll({for (final track in tracks.items) track.uuidId});
+    }
     final current = buildAlbumState(
       _reading,
       isBusy: _runner.busy,
@@ -71,7 +74,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   @override
   void pressShuffle() {
     if (state.isSelecting) return;
-    _start((actions, scope) => actions.shuffle(scope));
+    _start((actions, _) => actions.shuffle(album));
   }
 
   @override
@@ -89,13 +92,17 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
       unawaited(_runner.run((actions) => action(actions, album)));
       return;
     }
-    final tracks = [
-      for (final track in _reading.tracks.items)
-        if (_selected.contains(track.uuidId)) track,
-    ];
-    if (tracks.isEmpty) return;
+    if (_selected.isEmpty) return;
+    final selected = {..._selected};
+    final library = ref.read(browseRepositoryProvider);
     unawaited(
       _runner.run((actions) async {
+        final all = await library.getTracksForScope(album, offline: false);
+        final tracks = [
+          for (final track in all)
+            if (selected.contains(track.uuidId)) track,
+        ];
+        if (tracks.isEmpty) return const RejectedEmpty();
         final outcome = await action(actions, TracksScope(tracks));
         if (outcome is Accepted && ref.mounted) _setSelecting(false);
         return outcome;
@@ -185,11 +192,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     } else if (found.row.canPlay) {
       unawaited(
         _runner.run(
-          (actions) => actions.playQuery(
-            found.track,
-            album: album,
-            downloadedOnly: false,
-          ),
+          (actions) => actions.playFrom(ListQuery.album(album), found.track),
         ),
       );
     }

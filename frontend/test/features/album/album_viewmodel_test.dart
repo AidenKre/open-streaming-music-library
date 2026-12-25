@@ -9,6 +9,9 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -29,6 +32,10 @@ const _loadFailed = ErrorStatus(
 const _rowsFailed = ErrorStatus(
   message: "Couldn't load more tracks.",
   canRetry: true,
+);
+
+final _albumList = QueryList(
+  ListQuery.album(const AlbumScope(artistId: 4, albumId: 9)),
 );
 
 void main() {
@@ -90,7 +97,7 @@ void _headerTests() {
       'a stand-in', () async {
     final h = await AlbumHarness.create();
     expect((await h.open(singles)).header!.title, 'Ann - Singles');
-    expect((await h.open(nameless)).header!.title, 'Unknown Album');
+    expect((await h.open(nameless)).header!.title, 'Unknown album');
   });
 
   test('before anything is read there is no header, nothing is offered and no '
@@ -320,7 +327,8 @@ void _downloadMarkTests() {
       ..pressRowDownload('f')
       ..pressRowDownload('g');
     await h.run((commands) => commands.tapRow('i'));
-    expect(h.actions.calls, ['playQuery i album(4,9) downloadedOnly=false']);
+    expect(h.actions.calls, ['playFrom i']);
+    expect(h.actions.lists, [_albumList]);
   });
 }
 

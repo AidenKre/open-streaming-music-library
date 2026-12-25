@@ -1,19 +1,22 @@
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 
 import 'cover.dart' show CoverShape;
 import 'row_words.dart';
 
-/// What a row or a card stands for.
-enum ItemKind {
-  track('Track', CoverShape.square),
-  album('Album', CoverShape.square),
-  artist('Artist', CoverShape.round);
-
-  const ItemKind(this.spoken, this.coverShape);
-
+/// How a row or a card stands for its kind of item.
+extension ItemKindLook on ItemKind {
   /// What a screen reader calls it.
-  final String spoken;
-  final CoverShape coverShape;
+  String get spoken => switch (this) {
+    ItemKind.track => 'Track',
+    ItemKind.album => 'Album',
+    ItemKind.artist => 'Artist',
+  };
+
+  CoverShape get coverShape => switch (this) {
+    ItemKind.track || ItemKind.album => CoverShape.square,
+    ItemKind.artist => CoverShape.round,
+  };
 }
 
 /// How the download of an album or an artist, or of a single track on a card,

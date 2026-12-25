@@ -15,6 +15,7 @@ List<String> _offences(Rule rule, Map<String, String> sources) => [
 void main() {
   _importTests();
   _namesRuleTests();
+  _listedFieldsTests();
   _numbersRuleTests();
   _holderShapeTests();
   _holderPartsTests();
@@ -472,6 +473,76 @@ final d = UnSafe.tray;
 ''',
       }),
       ['shop/a.dart uses UnSafe.tray (why)'],
+    );
+  });
+}
+
+void _listedFieldsTests() {
+  const rule = ListedFieldsRule('Value', because: 'why');
+  const value = 'abstract class Value { List<Object?> get fields; }';
+
+  test('a value class whose list leaves a field out is told of that field', () {
+    expect(
+      _offences(rule, {
+        'stock/value.dart': value,
+        'shop/cup.dart': '''
+import '../stock/value.dart';
+class Cup extends Value {
+  final int size, colour;
+  static const int most = 3;
+  final Till till;
+  int get price => size;
+  List<Object?> get fields => [size, till.colour];
+}
+class Box extends Value {
+  final List<Cup> cups;
+  final Till source;
+  List<Object?> get fields {
+    return [source, for (final cup in this.cups) cup.size];
+  }
+}
+class Till { final int coins; }
+''',
+      }),
+      ['shop/cup.dart leaves colour out of the fields of Cup (why)'],
+    );
+  });
+
+  test('the fields of a class it extends or mixes in count, and so does what '
+      'that class lists', () {
+    expect(
+      _offences(rule, {
+        'stock/value.dart': value,
+        'shop/ware.dart': '''
+import '../stock/value.dart';
+abstract class Ware extends Value {
+  final int price;
+  List<Object?> get fields => [price];
+}
+mixin Marked { final String mark; }
+''',
+        'shop/cup.dart': '''
+import 'ware.dart';
+class Cup extends Ware {
+  final int size;
+  List<Object?> get fields => [...super.fields, size];
+}
+class Mug extends Ware {
+  final int size;
+  List<Object?> get fields => [size];
+}
+class Pot extends Ware {
+  final int size;
+}
+class Jug extends Ware {}
+class Jar extends Ware with Marked {}
+''',
+      }),
+      [
+        'shop/cup.dart leaves price out of the fields of Mug (why)',
+        'shop/cup.dart leaves size out of the fields of Pot (why)',
+        'shop/cup.dart leaves mark out of the fields of Jar (why)',
+      ],
     );
   });
 }

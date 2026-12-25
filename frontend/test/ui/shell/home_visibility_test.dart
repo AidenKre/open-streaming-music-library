@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
@@ -55,13 +55,13 @@ void main() {
   }
 
   /// Opens a page on top of Home.
-  Future<void> openAlbum(WidgetTester tester) async {
-    openAlbumDetail(
+  Future<void> openArtist(WidgetTester tester) async {
+    openArtistDetail(
       tester.element(find.byType(HomePage)),
-      const AlbumUI(id: 10, artistId: 1),
+      const ArtistUI(id: 1, name: 'Downloaded Artist'),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumDetailPage), findsOneWidget);
+    expect(find.byType(ArtistDetailPage), findsOneWidget);
   }
 
   /// Only changes matter: collapse repeats.
@@ -87,7 +87,7 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    await openAlbum(tester);
+    await openArtist(tester);
     expect(transitions(), [false]);
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
@@ -99,10 +99,10 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester);
-    await openAlbum(tester);
+    await openArtist(tester);
     log.visible.clear();
     await tapFrameTab(tester, 'Home');
-    expect(find.byType(AlbumDetailPage), findsNothing);
+    expect(find.byType(ArtistDetailPage), findsNothing);
     expect(transitions(), [true]);
     await teardownTree(tester);
   });

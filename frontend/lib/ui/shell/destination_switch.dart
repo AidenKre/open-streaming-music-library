@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -44,16 +45,16 @@ typedef DestinationSwitch = DestinationAnswer Function(Destination destination);
 /// nothing up.
 DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLibrary() => _answerToLibrary(destination),
-  OpenAlbum(:final album) => _oldPage(AlbumDetailPage(album)),
-  OpenArtist(:final artist) => _oldPage(ArtistDetailPage(artist)),
+  OpenAlbum(:final album) => _scopePage(album),
+  OpenArtist(:final artist) => _scopePage(artist),
   OpenGetInfo(subject: TrackScope(:final track)) => _oldPage(
     GetInfoPage(track: track),
   ),
-  OpenGetInfo(:final subject) => _oldPage(_scopePage(subject)),
+  OpenGetInfo(:final subject) => _scopePage(subject),
   OpenConvert(scope: TrackScope(:final track)) => _above(
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
-  OpenConvert(:final scope) => _oldPage(_scopePage(scope)),
+  OpenConvert(:final scope) => _scopePage(scope),
   OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
     SeeAllRecentsPage(initialDownloaded: downloadedOnly),
   ),
@@ -68,6 +69,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
   OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
   OpenSyncDiagnostics() => const OpensAboveFrame(SyncDiagnosticsPage()),
+  OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
   OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
@@ -214,11 +216,11 @@ Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
   ),
 };
 
-/// The old page showing [scope]; loose tracks are in the track list.
-Widget _scopePage(LibraryScope scope) => switch (scope) {
-  AlbumScope() => AlbumDetailPage(scope),
-  ArtistScope() => ArtistDetailPage(scope),
-  TrackScope() || TracksScope() => const TracksBrowsePage(),
+/// The page showing [scope]; loose tracks are in the old track list.
+OpensPage _scopePage(LibraryScope scope) => switch (scope) {
+  AlbumScope() => OpensPage(AlbumPage(album: scope)),
+  ArtistScope() => _oldPage(ArtistDetailPage(scope)),
+  TrackScope() || TracksScope() => _oldPage(const TracksBrowsePage()),
 };
 
 UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(

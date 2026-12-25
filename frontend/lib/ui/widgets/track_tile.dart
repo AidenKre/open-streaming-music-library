@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -115,7 +116,7 @@ class TrackTile extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            track.title ?? 'Unknown Title',
+                            trackTitleOrUnknown(track.title),
                             style: textTheme.bodyLarge?.copyWith(
                               color: isHighlighted ? colors.primary : null,
                               fontWeight: isHighlighted

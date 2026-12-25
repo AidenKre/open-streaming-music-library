@@ -100,8 +100,8 @@ void main() {
       h.wrap(
         Scaffold(
           body: selectionMode
-              ? TracksPage(browseAll: true, selection: selection)
-              : const TracksPage(browseAll: true),
+              ? TracksPage(selection: selection)
+              : const TracksPage(),
         ),
         repository: repository,
         offline: offline,
@@ -512,7 +512,7 @@ void main() {
       final repo = _DrivenBrowseRepo(db);
       await tester.pumpWidget(
         h.wrap(
-          Scaffold(body: TracksPage(browseAll: true, selection: selection)),
+          Scaffold(body: TracksPage(selection: selection)),
           repository: repo,
         ),
       );

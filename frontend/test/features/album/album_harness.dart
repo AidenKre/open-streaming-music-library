@@ -137,11 +137,11 @@ class AlbumHarness extends LibraryHarness {
     await seed.track('n1', artistId: 4, albumId: 15);
   }
 
-  /// Adds the album [long].
-  Future<void> seedLongAlbum() => seedLibrary(db, [
-    for (var n = 1; n <= longTrackCount; n++)
+  /// Adds the album [long] with [tracks] tracks, 'long-0' the last of them.
+  Future<void> seedLongAlbum({int tracks = longTrackCount}) => seedLibrary(db, [
+    for (var n = 1; n <= tracks; n++)
       SeedTrack(
-        uuid: 'long-${longTrackCount - n}',
+        uuid: 'long-${tracks - n}',
         title: 'Part $n',
         artistId: 4,
         artist: 'Ann',
@@ -217,6 +217,12 @@ class AlbumHarness extends LibraryHarness {
 
   Future<void> retitle(String uuid, String title) =>
       writeMetadata(uuid, TrackmetadataCompanion(title: Value(title)));
+
+  /// Gives [uuid] another place in its album, as a sync does.
+  Future<void> renumber(String uuid, int trackNumber) => writeMetadata(
+    uuid,
+    TrackmetadataCompanion(trackNumber: Value(trackNumber)),
+  );
 
   Future<void> moveTo(AlbumScope album, String uuid) => writeMetadata(
     uuid,

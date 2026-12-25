@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -19,7 +20,6 @@ import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_recents_pager.dart';
@@ -438,7 +438,7 @@ void main() {
       await tester.pump();
       await tester.tap(_card('album:2'));
       await tester.pumpAndSettle();
-      expect(find.byType(TracksPage), findsOneWidget);
+      expect(find.byType(AlbumPage), findsOneWidget);
       expect(fake.played, isEmpty);
       await teardownTree(tester);
     });

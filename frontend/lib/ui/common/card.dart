@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/ui/design/tick_box.dart';
 

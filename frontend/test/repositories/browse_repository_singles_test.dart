@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -42,6 +43,11 @@ Future<void> _add(
   bool? grouping,
 }) async {
   final album = albumId ?? artistId * 10000 + (year ?? 0);
+  final search = await _db.readSearchBeforeWrite(
+    trackIds: {uuid},
+    artistIds: const {},
+    albumIds: const {},
+  );
   await _db
       .into(_db.artists)
       .insert(
@@ -83,7 +89,7 @@ Future<void> _add(
           year: Value(year),
         ),
       );
-  await _db.applyTrackFtsDelta(uuid, null);
+  await _db.applySearchDelta(search, parentsPruned: false);
 }
 
 final _allSingles = ListQuery(kind: MediaKind.singles);
@@ -254,7 +260,7 @@ void _queryTests() {
       await _add('c', title: 'Émile', artist: 'Sal');
 
       for (final query in ['sa', 'and', 'beyonce', "sailor's", 'l', '%']) {
-        final found = await _repo.search(query, types: {SearchType.tracks});
+        final found = await _repo.search(query, types: {ItemKind.track});
         expect((await _singles(query: query)).toSet(), {
           for (final track in found.tracks) track.uuidId,
         }, reason: query);

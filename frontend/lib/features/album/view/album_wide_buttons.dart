@@ -38,8 +38,9 @@ class AlbumWidePlayRow extends StatelessWidget {
   );
 }
 
-/// The line above the tracks: the download at the left, Refresh and Select at
-/// the right or, where they have no room there, below.
+/// The line above the tracks: the downloads at the left, Refresh and Select at
+/// the right or, where they have no room there, below. In select mode the
+/// downloads are gone.
 class AlbumDownloadAndSelect extends StatelessWidget {
   const AlbumDownloadAndSelect(
     this.state,
@@ -52,20 +53,29 @@ class AlbumDownloadAndSelect extends StatelessWidget {
   final AlbumHeader header;
   final AlbumCommands commands;
 
+  /// The room that the downloads need at the plain text size.
+  double get _leastDownloads {
+    if (state.isSelecting) return 0;
+    return switch ((state.offersDeleteDownloads, state.offersDownload)) {
+      (true, true) => 510,
+      (true, false) => 350,
+      (false, true) => 300,
+      (false, false) => 120,
+    };
+  }
+
   @override
   Widget build(BuildContext context) => ButtonsBesideTexts(
     place: (
-      leastTexts: (state.offersDownload ? 300 : 120) * textScaleOf(context),
+      leastTexts: _leastDownloads * textScaleOf(context),
       gap: 8,
       textsEnd: 0,
       belowTexts: 0,
       isInMiddle: false,
     ),
-    texts: AlbumDownloadLine(
-      state,
-      header: header,
-      onDownload: commands.pressDownload,
-    ),
+    texts: state.isSelecting
+        ? const SizedBox.shrink()
+        : AlbumDownloadLine(state, header, commands, isWide: true),
     buttons: [state.refreshButton(commands), state.selectButton(commands)],
   );
 }

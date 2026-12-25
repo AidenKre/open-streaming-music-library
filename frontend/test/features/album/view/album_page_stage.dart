@@ -36,8 +36,24 @@ const saltAndSignal = AlbumHeader(
   codec: 'FLAC',
   sampleRateHz: 44100,
   downloadedCount: 4,
-  downloadedBytes: 24000000,
+  downloadedBytes: 22000000,
   downloadedQuality: '192 kbps',
+);
+
+/// [saltAndSignal] with the first [saved] tracks on the device. What is not
+/// given of those is not known.
+AlbumHeader withSaved(int saved, {int? bytes, String? quality}) => AlbumHeader(
+  title: saltAndSignal.title,
+  artist: saltAndSignal.artist,
+  year: saltAndSignal.year,
+  coverArtId: saltAndSignal.coverArtId,
+  trackCount: saltAndSignal.trackCount,
+  length: saltAndSignal.length,
+  codec: saltAndSignal.codec,
+  sampleRateHz: saltAndSignal.sampleRateHz,
+  downloadedCount: saved,
+  downloadedBytes: bytes,
+  downloadedQuality: quality,
 );
 
 /// [saltAndSignal] with nothing known of its files, its year and its artist.
@@ -66,7 +82,7 @@ const longNames = AlbumHeader(
   codec: 'FLAC',
   sampleRateHz: 44100,
   downloadedCount: 4,
-  downloadedBytes: 24000000,
+  downloadedBytes: 22000000,
   downloadedQuality: '192 kbps',
 );
 
@@ -75,6 +91,31 @@ final approvedRows = [
   for (final track in sampleLibrary.tracksOf(sampleLibrary.albums.first))
     _approvedRow(track),
 ];
+
+/// [approvedRows] with none of them on the device.
+final unsavedRows = [
+  for (final row in approvedRows) _copyOf(row, download: const NotDownloaded()),
+];
+
+/// [approvedRows] with those of [numbers] selected.
+List<AlbumTrackRow> rowsWithSelected(Set<int> numbers) => [
+  for (final row in approvedRows)
+    _copyOf(row, isSelected: numbers.contains(row.number)),
+];
+
+AlbumTrackRow _copyOf(
+  AlbumTrackRow row, {
+  RowDownload? download,
+  bool isSelected = false,
+}) => albumRow(
+  row.id,
+  number: row.number,
+  title: row.title,
+  length: row.length,
+  download: download ?? row.download,
+  isPlaying: row.isPlaying,
+  isSelected: isSelected,
+);
 
 AlbumTrackRow _approvedRow(TrackUI track) => albumRow(
   track.uuidId,
@@ -101,6 +142,7 @@ AlbumTrackRow albumRow(
   bool canPlay = true,
   bool isPlaying = false,
   bool isConverting = false,
+  bool isSelected = false,
 }) => AlbumTrackRow(
   id: id,
   number: number,
@@ -113,7 +155,7 @@ AlbumTrackRow albumRow(
   canPlay: canPlay,
   isPlaying: isPlaying,
   isConverting: isConverting,
-  isSelected: false,
+  isSelected: isSelected,
 );
 
 /// [count] tracks, 'Song 1' with the id 'track 1' and so on.
@@ -134,6 +176,7 @@ AlbumState albumState({
   bool offersDownload = true,
   bool canRefresh = true,
   bool isBusy = false,
+  bool isSelecting = false,
 }) => AlbumState(
   status: const ReadyStatus(),
   tabName: tabName,
@@ -147,7 +190,23 @@ AlbumState albumState({
   offersDeleteDownloads: header.downloadedCount > 0,
   canRefresh: canRefresh,
   isBusy: isBusy,
-  isSelecting: false,
+  isSelecting: isSelecting,
+);
+
+/// The page with nothing of the album on the device.
+AlbumState unsavedAlbum() =>
+    albumState(header: withSaved(0), rows: unsavedRows);
+
+/// The page in select mode, with the tracks of [numbers] selected.
+AlbumState selectingAlbum(
+  Set<int> numbers, {
+  bool canPlay = true,
+  bool isBusy = false,
+}) => albumState(
+  rows: rowsWithSelected(numbers),
+  canPlay: canPlay,
+  isBusy: isBusy,
+  isSelecting: true,
 );
 
 /// The page of an album of which there is nothing to show.
@@ -221,6 +280,9 @@ Future<void> changeAlbum(WidgetTester tester, AlbumState state) async {
   await tester.pump();
   await tester.pump();
 }
+
+/// The row of the approved track [number].
+Finder approvedRowOf(int number) => albumRowOf(approvedRows[number - 1].id);
 
 /// The row of the track [id].
 Finder albumRowOf(String id) => find.byKey(AlbumPage.rowKey(id));

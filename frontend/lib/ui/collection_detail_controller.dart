@@ -40,7 +40,7 @@ class CollectionDetailController extends ChangeNotifier
     : _actions = ref.read(libraryActionsProvider);
 
   final LibraryActionControls _actions;
-  final LibraryScope _scope;
+  final CollectionScope _scope;
 
   bool _busy = false;
   bool _disposed = false;
@@ -108,7 +108,7 @@ class CollectionDetailController extends ChangeNotifier
 }
 
 final collectionDetailControllerProvider = Provider.autoDispose
-    .family<CollectionDetailControls, LibraryScope>((ref, scope) {
+    .family<CollectionDetailControls, CollectionScope>((ref, scope) {
       final controller = CollectionDetailController(ref, scope);
       ref.onDispose(controller.dispose);
       return controller;

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -53,7 +54,7 @@ ResolvedRecent _recentTrack(String uuid, {int at = 1}) {
   final t = _track(uuid);
   return ResolvedRecent(
     ref: RecentRef(
-      type: RecentEntityType.track,
+      type: ItemKind.track,
       ref: uuid,
       occurredAt: at,
       eventUuid: 'ev-$uuid',

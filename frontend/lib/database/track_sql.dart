@@ -173,7 +173,7 @@ String _artistProjection({required bool downloadedOnly}) {
 }
 
 /// FTS-relevant values of one trackmetadata row (see
-/// [AppDatabase.readTrackFtsEntry]).
+/// [AppDatabase.readSearchBeforeWrite]).
 typedef TrackFtsEntry = ({
   int rowid,
   String title,

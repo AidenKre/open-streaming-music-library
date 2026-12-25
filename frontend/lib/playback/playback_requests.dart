@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:frontend/database/database.dart' show OrderParameter;
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -27,22 +26,11 @@ sealed class QueueSource {
   int? get albumId => null;
 }
 
-/// An explicit ordered list (search results, a single track, recents).
+/// A list of tracks (the library, search results, a single track, recents).
 final class ListSource extends QueueSource {
   const ListSource(this.sourceType);
   @override
   final String sourceType;
-}
-
-/// A browse query (library, artist or album list).
-final class BrowseSource extends QueueSource {
-  const BrowseSource(this.sourceType, {this.artistId, this.albumId});
-  @override
-  final String sourceType;
-  @override
-  final int? artistId;
-  @override
-  final int? albumId;
 }
 
 /// Tracks queued with no session to add them to.
@@ -56,16 +44,9 @@ final class CustomQueueSource extends QueueSource {
 final class CollectionSource extends QueueSource {
   const CollectionSource._(this.sourceType, this.artistId, this.albumId);
 
-  /// Only an album or artist scope names a collection; any other scope is a
-  /// programming error.
-  factory CollectionSource.of(LibraryScope scope) => switch (scope) {
+  factory CollectionSource.of(CollectionScope scope) => switch (scope) {
     AlbumScope() => CollectionSource._('album', scope.artistId, scope.albumId),
     ArtistScope() => CollectionSource._('artist', scope.artistId, null),
-    _ => throw ArgumentError.value(
-      scope,
-      'collection',
-      'not an album or artist scope',
-    ),
   };
 
   @override
@@ -104,21 +85,6 @@ final class PlayList extends ReplaceQueue {
   final QueueSource source;
 }
 
-/// Play a browse query from [currentUuid].
-final class PlayQuery extends ReplaceQueue {
-  const PlayQuery({
-    required this.source,
-    required this.currentUuid,
-    this.order = const [],
-    this.downloadedOnly = false,
-    super.intent,
-  });
-  final BrowseSource source;
-  final String currentUuid;
-  final List<OrderParameter> order;
-  final bool downloadedOnly;
-}
-
 /// How a collection request starts: in canonical order, or from a uniformly
 /// random member followed by a random permutation of the rest.
 enum ShuffleStart { canonical, random }
@@ -141,7 +107,7 @@ final class PlayCollection extends PlayMembers {
     required this.shuffle,
     super.intent,
   });
-  final LibraryScope collection;
+  final CollectionScope collection;
   @override
   final ShuffleStart shuffle;
   @override
@@ -255,7 +221,7 @@ final class PlaysNext extends QueueAddition {
   final String? playingTitle;
 
   @override
-  List<Object?> get fields => [receipt, title, playingTitle];
+  List<Object?> get fields => [count, title, receipt, playingTitle];
 }
 
 /// Added by Add to queue.
@@ -441,13 +407,8 @@ class PlaybackRequests {
       Enqueue(uuids: []) => const RejectedEmpty(),
       Enqueue() => await _enqueue(() async => request),
       EnqueueOnceRead() => await _enqueue(() => readFirst(request)),
-      ReplaceQueue() => await _replace(
-        prepare: (shuffle, repeat) => _prepare(request, shuffle, repeat),
-      ),
-      PlayOnceRead() => await _replace(
-        prepare: (shuffle, repeat) async =>
-            _prepare(await readFirst(request), shuffle, repeat),
-      ),
+      ReplaceQueue() => await _replace(() async => request),
+      PlayOnceRead() => await _replace(() => readFirst(request)),
     };
   }
 
@@ -466,19 +427,6 @@ class PlaybackRequests {
       currentIndex: request.startIndex,
       repeatMode: repeatMode,
       shuffleEnabled: stickyShuffle,
-      activate: false,
-    ),
-    PlayQuery(:final source) => await _queue.createSessionFromQuery(
-      sourceType: source.sourceType,
-      sourceArtistId: source.artistId,
-      sourceAlbumId: source.albumId,
-      currentUuid: request.currentUuid,
-      orderBy: request.order,
-      repeatMode: repeatMode,
-      shuffleEnabled: stickyShuffle,
-      // Offline a browse queue holds only what can play.
-      downloadedOnly:
-          request.downloadedOnly || _ref.read(streamsUnavailableProvider)(),
       activate: false,
     ),
     PlayMembers(:final source, :final uuids, :final shuffle) =>
@@ -584,14 +532,8 @@ class PlaybackRequests {
     if (sessionId == null) {
       // No queue to add to: start one; a replacement like any other.
       return _replace(
+        () async => PlayList(uuids, 0, const CustomQueueSource()),
         onAdmitted: _enqueueFallbackRevisions.add,
-        prepare: (shuffle, repeat) => _queue.createSessionFromExplicitList(
-          sourceType: const CustomQueueSource().sourceType,
-          trackUuids: uuids,
-          repeatMode: repeat,
-          shuffleEnabled: shuffle,
-          activate: false,
-        ),
       );
     }
     final result = await _player.enqueue(
@@ -609,9 +551,9 @@ class PlaybackRequests {
     };
   }
 
-  Future<PlaybackOutcome> _replace({
+  Future<PlaybackOutcome> _replace(
+    Future<ReplaceQueue> Function() read, {
     void Function(int revision)? onAdmitted,
-    required Future<int> Function(bool shuffle, String repeatMode) prepare,
   }) async {
     final player = _player;
     final revision = player.admitReplacement();
@@ -624,7 +566,11 @@ class PlaybackRequests {
       await _pruneBeforePreparing();
       final state = _ref.read(queuePlayerProvider);
       try {
-        prepared = await prepare(
+        final request = await read();
+        // Nothing is written that a newer request would have to wait for.
+        if (!player.isCurrentRequest(revision)) return const Superseded();
+        prepared = await _prepare(
+          request,
           state.shuffle.shuffleOn,
           state.queue.repeatMode.name,
         );
