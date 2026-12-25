@@ -39,8 +39,15 @@ mixin _MovedTrackQueries
   /// moved its tracks to another artist or album.
   static const _ownMoveCounter = 'own_move';
 
-  /// The fields the server lists a track by; singles by their year.
-  static const _listingFields = {'artist', 'album_artist', 'album', 'year'};
+  /// The fields that change where the server lists a track; singles are listed
+  /// by their year, which a date sets too.
+  static const _listingFields = {
+    'artist',
+    'album_artist',
+    'album',
+    'year',
+    'date',
+  };
 
   /// Whether [entry] can move its tracks to another artist or album.
   static bool _canMove(PendingEdit entry) =>
@@ -90,8 +97,7 @@ mixin _MovedTrackQueries
     return _areAboutAny(later, [
       {
         ..._decodeFields(entry.originalValuesJson ?? '{}'),
-        ...entry.values,
-        ...values,
+        ...withYearAndDate(joinedFields(entry.values, values)),
       },
     ]);
   }

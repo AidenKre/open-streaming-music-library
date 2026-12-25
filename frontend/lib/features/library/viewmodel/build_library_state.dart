@@ -46,10 +46,10 @@ LibraryState buildLibraryState(
 
 LoadStatus _status(PagedRows<LibraryItem> rows) {
   if (rows.items.isNotEmpty) return const ReadyStatus();
-  if (rows.failedEmpty) {
+  if (rows.hasOnlyFailed) {
     return const ErrorStatus(message: libraryLoadFailedMessage, canRetry: true);
   }
-  return rows.loadedEmpty ? const EmptyStatus() : const LoadingStatus();
+  return rows.isSettledEmpty ? const EmptyStatus() : const LoadingStatus();
 }
 
 LibraryRow _row(LibraryItem item, LibraryReading reading) => switch (item) {

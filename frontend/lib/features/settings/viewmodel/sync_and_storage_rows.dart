@@ -15,9 +15,17 @@ final syncAndStorageRowsProvider = Provider.autoDispose<List<SettingsRow>>((
   ref,
 ) {
   ref.listen(
-    navigationProvider.select((now) => now.frontCountOf(const OpenSettings())),
+    navigationProvider.select(
+      (now) => (
+        fronts: now.frontCountOf(const OpenSettings()),
+        tabs: ShellTab.values.where(now.isInSettings).length,
+      ),
+    ),
     (before, now) {
-      if (now > (before ?? 0)) {
+      final (:fronts, :tabs) = before ?? (fronts: 0, tabs: 0);
+      // The first page to open starts the first read.
+      final isAnotherPage = tabs > 0 && now.tabs > tabs;
+      if (now.fronts > fronts || isAnotherPage) {
         ref.read(coverCacheStatusProvider.notifier).readAgain();
       }
     },

@@ -1,10 +1,10 @@
 // An edit-outbox flush whose PATCH response is stamped by another server
-// instance treats that edit as not delivered:
+// instance applies nothing of that answer to the edit:
 //  * the flush stops at the first mismatching response: that edit's row,
 //    and every local catalog row, stay as before the send (not
 //    acknowledged, conflicted or rejected), whatever the status
-//    (200, 409, 404, 422, 503). The row counts as sent: an earlier attempt of
-//    the request can have reached the bound server;
+//    (200, 409, 404, 422, 503). Only the mark that the row was sent stays: an
+//    earlier attempt of the request can have reached the bound server;
 //  * no later pending edit is sent, and the catalog pull of the same sync
 //    does not run;
 //  * the different-server flow runs (the gate blocks), from the sync

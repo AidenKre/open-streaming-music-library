@@ -136,6 +136,20 @@ class StreamFileChanging(TrackSourceError):
         return exc
 
 
+class StreamFileWaitsForRestart(TrackSourceError):
+    """A conversion is saved, and only the server's next start puts its new file in place."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "The track's converted file is put in place when the server is next started."
+            " Until then it plays only in Original quality.",
+        )
+
+    def http(self) -> HTTPException:
+        return api_error(self.status, "track_file_waits_for_restart", self.detail, retryable=False)
+
+
 @dataclass(frozen=True)
 class OpenedTrackSource:
     file: BinaryIO
@@ -149,6 +163,12 @@ def _after_row_read(track: Track) -> None:
     """Test seam: runs right after the pre-open row read, before the encode / open."""
 
 
+def _source_audio(track: Track) -> SourceAudio:
+    # None = unknown; a real 0 is kept so the header can report it.
+    kbps = track.metadata.bitrate_kbps
+    return SourceAudio(track.metadata.codec, None if kbps is None else int(kbps))
+
+
 def _open_source(path: Path) -> BinaryIO:
     return Path(path).open("rb")
 
@@ -156,6 +176,15 @@ def _open_source(path: Path) -> BinaryIO:
 def _still_waiting(staged: StagedMaster | None) -> StagedMaster | None:
     """The new file the row already describes, while the old one is in its place."""
     return staged if staged is not None and os.path.lexists(staged.path) else None
+
+
+def _is_busy(track_locks: TrackLocks, uuid_id: str, timeout_s: float) -> bool:
+    """Whether a writer still holds the track's lock after ``timeout_s``."""
+    try:
+        with track_locks.lock_all((uuid_id,), timeout_s):
+            return False
+    except LocksBusy:
+        return True
 
 
 def _open_result(
@@ -172,25 +201,36 @@ def _open_result(
     are dropped. A converted file that is still not there is ``StreamFileChanging``,
     also for an encode that is asked for by version, and so is an encode that may
     still be of the old file after the wait. Any other old file or old sound
-    goes out as older than the row's revision; an encode outlives new tags."""
-    staged = library.staged_master_copy(track.uuid_id)
+    goes out as older than the row's revision; an encode outlives new tags.
+
+    A converted file that waits while no writer has the lock stays there until the
+    server's next start: it is sent from there, and an encode that is asked for by
+    version is ``StreamFileWaitsForRestart``."""
+    uuid_id = track.uuid_id
+    staged = library.staged_master_copy(uuid_id)
     waiting = _still_waiting(staged)
+    busy = False
     # An encode is waited for only once the new file is in place: it may be of the old
     # one, and the caller's look at the cache generation then tells.
     if staged is not None and (waiting is None) == result.transcoded:
-        try:
-            with track_locks.lock_all((track.uuid_id,), FILE_SWAP_WAIT_S):
-                pass
-        except LocksBusy:
-            if result.transcoded and staged.converted:
-                raise StreamFileChanging() from None
-        waiting = _still_waiting(library.staged_master_copy(track.uuid_id))
-    if waiting is not None:
-        if waiting.converted and (version is not None or not result.transcoded):
+        busy = _is_busy(track_locks, uuid_id, FILE_SWAP_WAIT_S)
+        if busy and result.transcoded and staged.converted:
             raise StreamFileChanging()
-        if waiting.converted or not result.transcoded:
-            # Revisions only go up, so the one below is from before the saved change.
-            track = track.model_copy(update={"revision": track.revision - 1})
+        waiting = _still_waiting(library.staged_master_copy(uuid_id))
+    if waiting is not None and waiting.converted:
+        if not result.transcoded:
+            if busy:
+                raise StreamFileChanging()
+            return _open_source(Path(waiting.path)), track
+        if version is not None:
+            # Free because the file has just come into place: the cache generation has
+            # moved, and the caller tries again.
+            if _is_busy(track_locks, uuid_id, 0):
+                raise StreamFileChanging()
+            raise StreamFileWaitsForRestart()
+    if waiting is not None and (waiting.converted or not result.transcoded):
+        # Revisions only go up, so the one below is from before the saved change.
+        track = track.model_copy(update={"revision": track.revision - 1})
     return _open_source(result.path), track
 
 
@@ -297,10 +337,6 @@ def _attempt(
     token = coordinator.capture_generation(uuid_id, quality, owner_id=library.owner_id)
     track = _read_live_row(library, uuid_id, version)
     _after_row_read(track)
-    # None = unknown; a real 0 is kept so the header can report it.
-    source_bitrate = (
-        int(track.metadata.bitrate_kbps) if track.metadata.bitrate_kbps is not None else None
-    )
 
     def failed(error: TrackSourceError) -> OpenedTrackSource | None:
         # Re-read first: a gone or pending track answers 404/410, not 500.
@@ -319,7 +355,7 @@ def _attempt(
         result = coordinator.encode_for_stream(
             uuid_id,
             quality,
-            source_bitrate_kbps=source_bitrate,
+            source_audio=_source_audio(track),
             source_path=track.file_path,
             owner_id=track.owner_id,
             generation=token,
@@ -342,7 +378,7 @@ def _attempt(
     # time, and on Unix the open file stays readable.
     try:
         f, described = _open_result(library, track, result, version, track_locks)
-    except StreamFileChanging as exc:
+    except (StreamFileChanging, StreamFileWaitsForRestart) as exc:
         return failed(exc)
     except OSError as exc:
         return failed(_error_after_failed_open(library, track, result, exc))
@@ -408,10 +444,7 @@ def live_source_audio(database: Database, uuid_id: str) -> SourceAudio | None:
     """What the library knows of the file the encoder reads, answered only for a
     live track."""
     track = _live_track_any_owner(database, uuid_id)
-    if track is None:
-        return None
-    kbps = track.metadata.bitrate_kbps
-    return SourceAudio(track.metadata.codec, None if kbps is None else int(kbps))
+    return None if track is None else _source_audio(track)
 
 
 def live_source_path(database: Database, uuid_id: str) -> Path | None:

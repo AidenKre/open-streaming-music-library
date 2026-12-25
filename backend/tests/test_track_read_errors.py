@@ -866,7 +866,12 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
 
 def _swap_pending_answer(track: Track, revision: int) -> dict[str, object]:
     """The edit is saved: the answer is its revision, with the file not written yet."""
-    return {"uuid_id": track.uuid_id, "revision": revision, "master_written": False}
+    return {
+        "uuid_id": track.uuid_id,
+        "revision": revision,
+        "master_written": False,
+        "master_pending": True,
+    }
 
 
 def _placed_track(admin: Library, tmp_path: Path) -> Track:

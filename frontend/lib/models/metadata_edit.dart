@@ -14,6 +14,39 @@ enum EditWriteMode {
       values.firstWhere((mode) => mode.wire == wire, orElse: () => dbOnly);
 }
 
+/// [fields] of an edit as the server saves them: the date sets the year too, to
+/// the four digits it starts with, and a year alone becomes the date.
+Map<String, Object?> withYearAndDate(Map<String, Object?> fields) => {
+  ...fields,
+  if (fields.containsKey('date'))
+    'year': _yearOf(fields['date'])
+  else if (fields.containsKey('year'))
+    'date': fields['year']?.toString(),
+};
+
+/// The year a date starts with; null when it has none, as with year 0000.
+int? _yearOf(Object? date) {
+  final digits = _leadingYear.firstMatch(date is String ? date : '')?.group(1);
+  final year = digits == null ? null : int.parse(digits);
+  return year == 0 ? null : year;
+}
+
+final _leadingYear = RegExp(r'^\s*(\d{4})');
+
+/// The [earlier] fields of an edit with the [later] ones over them. A later
+/// year or date takes the place of both.
+Map<String, Object?> joinedFields(
+  Map<String, Object?> earlier,
+  Map<String, Object?> later,
+) {
+  final replaced = withYearAndDate(later).keys.toSet();
+  return {
+    for (final MapEntry(:key, :value) in earlier.entries)
+      if (!replaced.contains(key) || later.containsKey(key)) key: value,
+    ...later,
+  };
+}
+
 /// A persistence-neutral, in-memory description of edits to a track's editable
 /// fields. The cross-phase reuse unit: the Get Info form and the upload
 /// review drive it, and the edit outbox (`EditOutbox`) queues and sends it —

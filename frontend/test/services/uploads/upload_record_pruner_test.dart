@@ -111,8 +111,8 @@ void main() {
     String? bindingId,
   }) => db.customStatement(
     'INSERT INTO durable_submissions (operation_uuid, kind, '
-    "local_binding_id, state, created_at, updated_at) "
-    "VALUES (?, ?, ?, 'accepted', ?, ?)",
+    "local_binding_id, state, created_at, updated_at, end_dealt_with) "
+    "VALUES (?, ?, ?, 'accepted', ?, ?, 1)",
     [operation, kind, bindingId ?? token, updatedAt, updatedAt],
   );
 

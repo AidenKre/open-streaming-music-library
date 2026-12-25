@@ -125,6 +125,9 @@ class QueueTrackEntry extends QueuePlaybackEntry {
   });
 }
 
+/// An entry's id, its kind and its place among the entries of that kind.
+typedef QueueOrderEntry = ({int itemId, String queueType, int position});
+
 class QueueSessionSnapshot {
   final QueueSession session;
   final int totalCount;
@@ -238,36 +241,13 @@ class QueueRepository {
         shuffleEnabled: shuffleEnabled,
       );
 
-      await _db.batch((batch) {
-        for (var i = 0; i < trackUuids.length; i++) {
-          batch.insert(
-            _db.queueSessionItems,
-            QueueSessionItemsCompanion.insert(
-              sessionId: sessionId,
-              queueType: const Value(QueueItemTypes.main),
-              position: i,
-              uuidId: trackUuids[i],
-            ),
-          );
-        }
-      });
+      await _insertItems(sessionId, QueueItemTypes.main, trackUuids, at: 0);
 
       final count = await _requireItems(sessionId);
 
       if (playOrder != null) {
-        final itemIdByPosition = {
-          for (final row
-              in await (_db.select(_db.queueSessionItems)..where(
-                    (r) =>
-                        r.sessionId.equals(sessionId) &
-                        r.queueType.equals(QueueItemTypes.main),
-                  ))
-                  .get())
-            row.position: row.itemId,
-        };
-        final orderedItemIds = [
-          for (final i in playOrder) itemIdByPosition[i]!,
-        ];
+        final itemIds = await getCanonicalItemIds(sessionId);
+        final orderedItemIds = [for (final i in playOrder) itemIds[i]];
         await _replacePlayOrder(sessionId, orderedItemIds);
         // The order is given: never reshuffled.
         return _finishCreatedSession(
@@ -281,21 +261,14 @@ class QueueRepository {
       await _seedPlayOrderFromCanonical(sessionId);
 
       final safeIndex = currentIndex.clamp(0, count - 1);
-      final currentRow = await _db
-          .customSelect(
-            'SELECT item_id FROM queue_session_items '
-            'WHERE session_id = ? AND queue_type = ? AND position = ? '
-            'LIMIT 1',
-            variables: [
-              Variable.withInt(sessionId),
-              Variable.withString(QueueItemTypes.main),
-              Variable.withInt(safeIndex),
-            ],
-          )
-          .getSingleOrNull();
+      final current = await getPlayOrderItemIds(
+        sessionId,
+        startPlayPosition: safeIndex,
+        limit: 1,
+      );
       return _finishCreatedSession(
         sessionId,
-        currentRow?.read<int>('item_id'),
+        current.firstOrNull,
         shuffleFuture: shuffleEnabled,
         activate: activate,
       );
@@ -613,6 +586,26 @@ class QueueRepository {
     return rows.map((row) => row.read<int>('item_id')).toList(growable: false);
   }
 
+  /// The whole queue in play order, each entry with its kind and its place
+  /// among that kind.
+  Future<List<QueueOrderEntry>> getOrder(int sessionId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT po.item_id, qsi.queue_type, qsi.position '
+          '${_playOrderJoin}WHERE po.session_id = ? ORDER BY po.play_position',
+          variables: [Variable.withInt(sessionId)],
+        )
+        .get();
+    return [
+      for (final row in rows)
+        (
+          itemId: row.read<int>('item_id'),
+          queueType: row.read<String>('queue_type'),
+          position: row.read<int>('position'),
+        ),
+    ];
+  }
+
   Future<List<int>> getFutureMainItemIds(
     int sessionId, {
     required int currentItemId,
@@ -741,19 +734,7 @@ class QueueRepository {
       _db.queueSessionPlayOrder,
     )..where((row) => row.sessionId.equals(sessionId))).go();
 
-    await _db.batch((batch) {
-      for (var i = 0; i < itemIds.length; i++) {
-        batch.insert(
-          _db.queueSessionPlayOrder,
-          QueueSessionPlayOrderCompanion.insert(
-            sessionId: sessionId,
-            playPosition: i,
-            itemId: itemIds[i],
-          ),
-        );
-      }
-    });
-
+    await _insertPlayOrder(sessionId, itemIds, at: 0);
     await _touchSession(sessionId);
   }
 
@@ -829,19 +810,7 @@ class QueueRepository {
     List<String> uuids, {
     required int at,
   }) async {
-    await _db.batch((batch) {
-      for (final (i, uuid) in uuids.indexed) {
-        batch.insert(
-          _db.queueSessionItems,
-          QueueSessionItemsCompanion.insert(
-            sessionId: sessionId,
-            queueType: const Value(QueueItemTypes.manual),
-            position: at + i,
-            uuidId: uuid,
-          ),
-        );
-      }
-    });
+    await _insertItems(sessionId, QueueItemTypes.manual, uuids, at: at);
     final itemIds = await _getManualItemIdsByPosition(
       sessionId,
       at,
@@ -1230,7 +1199,7 @@ class QueueRepository {
   /// statement.
   static const _amongIds = 'IN (SELECT value FROM json_each(?))';
 
-  static Variable<String> _idsAsJson(List<String> ids) =>
+  static Variable<String> _idsAsJson(List<Object> ids) =>
       Variable.withString(jsonEncode(ids));
 
   Future<Set<int>> _queueSessionsContainingTracks(List<String> uuids) async {
@@ -1323,20 +1292,46 @@ class QueueRepository {
           variables: [Variable.withInt(sessionId)],
         )
         .getSingle();
-    final startPos = maxRow.read<int>('m') + 1;
-    await _db.batch((batch) {
-      for (var i = 0; i < itemIds.length; i++) {
-        batch.insert(
-          _db.queueSessionPlayOrder,
-          QueueSessionPlayOrderCompanion.insert(
-            sessionId: sessionId,
-            playPosition: startPos + i,
-            itemId: itemIds[i],
-          ),
-        );
-      }
-    });
+    await _insertPlayOrder(sessionId, itemIds, at: maxRow.read<int>('m') + 1);
   }
+
+  /// Writes [uuids] as entries of the kind [queueType] to the free positions
+  /// from [at] on, in one statement however many there are.
+  Future<void> _insertItems(
+    int sessionId,
+    String queueType,
+    List<String> uuids, {
+    required int at,
+  }) => _db.customInsert(
+    'INSERT INTO queue_session_items '
+    '(session_id, queue_type, position, uuid_id) '
+    'SELECT ?, ?, ? + key, value FROM json_each(?) ORDER BY key',
+    variables: [
+      Variable.withInt(sessionId),
+      Variable.withString(queueType),
+      Variable.withInt(at),
+      _idsAsJson(uuids),
+    ],
+    updates: {_db.queueSessionItems},
+  );
+
+  /// Writes [itemIds] to the free play positions from [at] on, in one
+  /// statement however many there are.
+  Future<void> _insertPlayOrder(
+    int sessionId,
+    List<int> itemIds, {
+    required int at,
+  }) => _db.customInsert(
+    'INSERT INTO queue_session_play_order '
+    '(session_id, play_position, item_id) '
+    'SELECT ?, ? + key, value FROM json_each(?) ORDER BY key',
+    variables: [
+      Variable.withInt(sessionId),
+      Variable.withInt(at),
+      _idsAsJson(itemIds),
+    ],
+    updates: {_db.queueSessionPlayOrder},
+  );
 
   Future<void> _shiftSessionItemPositionsUp({
     required int sessionId,

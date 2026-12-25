@@ -26,7 +26,7 @@ ActivityItem _failures(String title, {required int count}) => ActivityItem(
   destination: const OpenConversions(),
   endedTitle: 'No failed conversions left',
   isWork: false,
-  problemCount: count,
+  count: count,
 );
 
 void _conversionTests() {

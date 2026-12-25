@@ -261,11 +261,6 @@ class UploadRow {
   }
 }
 
-/// A file the page counts as cancelled: one that is, and one the user
-/// cancelled whose server was not told yet (`cancelling`).
-bool _countsCancelled(UploadItemState state) =>
-    state == UploadItemState.cancelled || state == UploadItemState.cancelling;
-
 /// How many items are in each group.
 class UploadCounts {
   const UploadCounts({
@@ -275,6 +270,7 @@ class UploadCounts {
     required this.readyForReview,
     required this.needsAttention,
     this.possibleDuplicates = 0,
+    this.onOtherDevice = 0,
     required this.done,
     required this.cancelled,
     required this.expired,
@@ -291,11 +287,10 @@ class UploadCounts {
   }) {
     var total = 0, inProgress = 0, ready = 0, attention = 0;
     var done = 0, cancelled = 0, expired = 0, waitingForFolder = 0;
-    var possibleDuplicates = 0;
+    var possibleDuplicates = 0, onOtherDevice = 0;
     byGroup.forEach((group, n) {
       total += n;
       final UploadItemState state;
-      final bool needsAttention;
       switch (group) {
         case WaitingForFolderUploads():
           waitingForFolder += n;
@@ -305,22 +300,22 @@ class UploadCounts {
           return;
         case OtherDeviceUploads(:final batchUuid):
           state = UploadItemState.onOtherDevice;
-          needsAttention = !sentFromOtherDevice(
+          final sentNow = sentFromOtherDevice(
             state,
             bytesHere: false,
             online: online,
             batchSending: otherDeviceSending.contains(batchUuid),
           );
+          if (!sentNow) onOtherDevice += n;
         case SameStateUploads(state: final same):
           state = same;
-          needsAttention = UploadStateGroup.attention.contains(state);
+          if (UploadStateGroup.attention.contains(state)) attention += n;
       }
-      if (needsAttention) attention += n;
       if (UploadStateGroup.inProgress.contains(state)) inProgress += n;
       if (state == UploadItemState.reviewReady) ready += n;
       if (state == UploadItemState.duplicateConflict) possibleDuplicates += n;
       if (UploadStateGroup.done.contains(state)) done += n;
-      if (_countsCancelled(state)) cancelled += n;
+      if (state == .cancelled || state == .cancelling) cancelled += n;
       if (state == UploadItemState.expired) expired += n;
     });
     return UploadCounts(
@@ -328,8 +323,9 @@ class UploadCounts {
       inProgress: inProgress,
       waitingForFolder: waitingForFolder,
       readyForReview: ready,
-      needsAttention: attention,
+      needsAttention: attention + onOtherDevice,
       possibleDuplicates: possibleDuplicates,
+      onOtherDevice: onOtherDevice,
       done: done,
       cancelled: cancelled,
       expired: expired,
@@ -347,6 +343,9 @@ class UploadCounts {
 
   /// Those of [needsAttention] that may be in the library already.
   final int possibleDuplicates;
+
+  /// Those of [needsAttention] whose bytes another device has.
+  final int onOtherDevice;
   final int done;
   final int cancelled;
   final int expired;

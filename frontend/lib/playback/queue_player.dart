@@ -722,7 +722,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// The playing entry. The engine's own first: it can be one entry further
   /// than the state.
-  int? get _currentItemId => _player.currentItemId ?? state.queue.currentItemId;
+  int? get _currentItemId => _loaded.currentItemId ?? state.queue.currentItemId;
 
   /// Adds entries with [add] ([QueueOrderManager.addEntries]) and returns what
   /// it gives. The engine and state follow only after the commit, then
@@ -983,6 +983,7 @@ class QueuePlayer extends Notifier<AudioState>
     }
     _setPlayWhenReady(true);
     final sessionId = state.queue.sessionId;
+    if (_stopped != null && sessionId != null) await _standOnStored(sessionId);
     final entry = _engineDiverged && sessionId != null
         ? await _engineCurrentEntry(sessionId)
         : null;
@@ -1139,7 +1140,7 @@ class QueuePlayer extends Notifier<AudioState>
             ? blocked!.position
             : (ended ? Duration.zero : state.playback.position);
         _stoppedForServerBlock = null;
-        _stopped = (itemId: itemId, position: position);
+        _loaded.stopped = (itemId: itemId, position: position);
         _engineDiverged = true;
         state = state.copyWith(
           playback: state.playback.copyWith(
@@ -1177,7 +1178,11 @@ class QueuePlayer extends Notifier<AudioState>
       return _queueRepo.deactivateAll();
     }
 
-    if (_saved.waitingItemId != null) return _showSavedQueue();
+    if (_stopped != null) {
+      await _standOnStored(sessionId);
+    } else if (_saved.waitingItemId != null) {
+      return _showSavedQueue();
+    }
 
     if (await _playsOnIn(sessionId)) {
       Future<void> follow() async {
@@ -1240,6 +1245,13 @@ class QueuePlayer extends Notifier<AudioState>
       currentSourceKind: following?.sourceKind,
     );
     await _persistPlaybackCursor(resetPosition: true);
+  }
+
+  /// A stopped player stands on the stored entry when its own was deleted.
+  Future<void> _standOnStored(int sessionId) async {
+    final entry = await _loaded.standOnStored(sessionId, _currentItemId);
+    if (entry == null) return;
+    state = state.showing(entry, position: _stopped!.position);
   }
 
   /// Whether the engine's current entry is still queued and can go on. A
@@ -1665,17 +1677,14 @@ class QueuePlayer extends Notifier<AudioState>
       return;
     }
 
-    final orderBefore = [
-      for (final entry in await _queueRepo.getPlaybackEntries(sessionId))
-        entry.itemId,
-    ];
+    List<int>? orderBefore;
     int playingId;
     QueuePlaybackEntry? playing;
     List<QueuePlaybackEntry> entries;
     // The engine can move on until it is rebuilt. Then all of this is done
     // again, or the rebuild would take the new entry out from under it.
     do {
-      playingId = await _orderManager.storeShuffle(
+      (:playingId, :orderBefore) = await _orderManager.storeShuffle(
         sessionId,
         enable: enable,
         orderBefore: orderBefore,
@@ -1688,14 +1697,7 @@ class QueuePlayer extends Notifier<AudioState>
         playing.playPosition,
       );
     } while (_currentItemId != playingId);
-    await _player.rebuildAroundCurrent(
-      currentItemId: playingId,
-      entries: entries,
-    );
-    _window.replaceWindow(
-      start: entries.first.playPosition,
-      end: entries.last.playPosition + 1,
-    );
+    await _loaded.replaceAround(playingId, entries);
     await _syncLoopModeForCurrent();
     await _refreshCurrentQueueState(sessionId);
     // Published before the track caches are invalidated.
@@ -2133,10 +2135,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// void. Written only in the lane.
   ({int sessionId, int itemId, Duration position})? _stoppedForServerBlock;
 
-  /// Where [stop] left the current entry. A stopped engine does not know it any
-  /// more: what it reports is not published, and the next command that needs it
-  /// seeds it again ([_engineDiverged]). Null while it is seeded.
-  ({int itemId, Duration position})? _stopped;
+  /// Where [stop] left the current entry, null while the engine is seeded.
+  ({int itemId, Duration position})? get _stopped => _loaded.stopped;
 
   void _engineSeeded(int itemId, String trackUuid) {
     _seed = (
@@ -2146,7 +2146,7 @@ class QueuePlayer extends Notifier<AudioState>
     );
     _engineDiverged = false;
     if (_stopped != null) _recoveryExhausted = false;
-    _stopped = null;
+    _loaded.stopped = null;
   }
 
   bool get _reportsIgnored => _stopInProgress || _stopped != null;

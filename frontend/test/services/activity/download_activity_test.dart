@@ -44,7 +44,7 @@ void _itemTests() {
           destination: OpenDownloads(),
           endedTitle: 'No failed downloads left',
           isWork: false,
-          problemCount: 1,
+          count: 1,
         ),
       ]);
     });

@@ -159,7 +159,7 @@ class TestDefaultStateLocking:
             c.encode_for_stream(
                 uuids[i],
                 qualities[i % len(qualities)],
-                source_bitrate_kbps=500,
+                source_audio=SourceAudio(None, 500),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -247,7 +247,7 @@ class TestKeyLockDedup:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=500,
+            source_audio=SourceAudio(None, 500),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -289,7 +289,7 @@ class TestKeyLockDedup:
             results[idx] = c.encode_for_stream(
                 "uuid-a",
                 "192",
-                source_bitrate_kbps=500,
+                source_audio=SourceAudio(None, 500),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -317,7 +317,7 @@ class TestKeyLockDedup:
         r = c.encode_for_stream(
             "uuid-pass",
             "128",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -334,7 +334,7 @@ class TestKeyLockDedup:
             c.encode_for_stream(
                 "uuid-fail",
                 "192",
-                source_bitrate_kbps=500,
+                source_audio=SourceAudio(None, 500),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -349,7 +349,7 @@ class TestKeyLockDedup:
             c.encode_for_stream(
                 "uuid-missing",
                 "192",
-                source_bitrate_kbps=500,
+                source_audio=SourceAudio(None, 500),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -382,7 +382,7 @@ class TestKeyLockDedup:
         r = c.encode_for_stream(
             "uuid-direct",
             "128",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             source_path=src,
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
@@ -410,7 +410,7 @@ class TestKeyLockDedup:
             c.encode_for_stream(
                 "uuid-boom",
                 "192",
-                source_bitrate_kbps=500,
+                source_audio=SourceAudio(None, 500),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -423,7 +423,7 @@ class TestKeyLockDedup:
         result = c.encode_for_stream(
             "uuid-boom",
             "192",
-            source_bitrate_kbps=500,
+            source_audio=SourceAudio(None, 500),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -582,7 +582,7 @@ class TestEvictionDuringEncode:
             c.encode_for_stream(
                 "u1",
                 quality,
-                source_bitrate_kbps=1000,
+                source_audio=SourceAudio(None, 1000),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -596,7 +596,7 @@ class TestEvictionDuringEncode:
         result = c.encode_for_stream(
             "u1",
             quality,
-            source_bitrate_kbps=1000,
+            source_audio=SourceAudio(None, 1000),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -693,7 +693,7 @@ class TestSourceChangedDuringEncode:
             c.encode_for_stream(
                 "u1",
                 quality,
-                source_bitrate_kbps=1000,
+                source_audio=SourceAudio(None, 1000),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -708,7 +708,7 @@ class TestSourceChangedDuringEncode:
         result = c.encode_for_stream(
             "u1",
             quality,
-            source_bitrate_kbps=1000,
+            source_audio=SourceAudio(None, 1000),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -763,17 +763,18 @@ class TestShutdown:
             tmp_path, workers=1, transcode_fn=gated_transcode, all_uuids_fn=lambda: ["w1", "w2"]
         )
         c.owner_lookup = lambda _uuid: ADMIN_OWNER
+        c.stored_audio_lookup = lambda _uuid: SourceAudio(None, 1000)
         c.pool = WorkPool(hard_maximum=1, base_budget=1)
         # Another interactive job holds the work pool's one slot.
         held = must(
             c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
         )
         conversions: list[int] = []
-        c.enqueue_prefetch("running", "320", source_bitrate_kbps=1000)
+        c.enqueue_prefetch("running", "320")
         assert first_started.wait(timeout=10)
         # The backlog: prefetches, the warm of a default change and a conversion.
-        c.enqueue_prefetch("queued-1", "320", source_bitrate_kbps=1000)
-        c.enqueue_prefetch("queued-2", "256", source_bitrate_kbps=1000)
+        c.enqueue_prefetch("queued-1", "320")
+        c.enqueue_prefetch("queued-2", "256")
         c.set_default_quality("128")
         c.submit_conversion(lambda slot: conversions.append(7))
         c.shutdown()
@@ -849,7 +850,7 @@ class TestPoolErrorLog:
         c.owner_lookup = owner_of
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
-            c.enqueue_prefetch("uuid-a", "320", source_bitrate_kbps=1000)
+            c.enqueue_prefetch("uuid-a", "320")
             assert must(c.pool).wait_idle(10)
             c.drain()
 
@@ -931,7 +932,7 @@ class TestPlaybackCount:
         c.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=1000,
+            source_audio=SourceAudio(None, 1000),
             owner_id=ADMIN_OWNER,
             cause=cause,
             held=ToolLane.PLAYBACK,
@@ -948,7 +949,7 @@ class TestPlaybackCount:
             result = c.encode_for_stream(
                 "uuid-a",
                 "320",
-                source_bitrate_kbps=1000,
+                source_audio=SourceAudio(None, 1000),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.WARMUP,
                 held=slot,
@@ -966,7 +967,7 @@ class TestPlaybackCount:
             c.encode_for_stream(
                 "uuid-a",
                 "320",
-                source_bitrate_kbps=1000,
+                source_audio=SourceAudio(None, 1000),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.WARMUP,
                 held=slot,
@@ -974,7 +975,7 @@ class TestPlaybackCount:
         c.encode_for_stream(  # the cache answers
             "uuid-a",
             "320",
-            source_bitrate_kbps=1000,
+            source_audio=SourceAudio(None, 1000),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -982,7 +983,7 @@ class TestPlaybackCount:
         c.encode_for_stream(  # the source is already at or below the bitrate
             "uuid-b",
             "320",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1007,7 +1008,7 @@ class TestPlaybackCount:
             c.encode_for_stream(
                 "uuid-link",
                 "320",
-                source_bitrate_kbps=1000,
+                source_audio=SourceAudio(None, 1000),
                 source_path=link,
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
@@ -1022,7 +1023,7 @@ class TestPlaybackCount:
             c.encode_for_stream(
                 "uuid-a",
                 "320",
-                source_bitrate_kbps=1000,
+                source_audio=SourceAudio(None, 1000),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -1036,7 +1037,7 @@ class TestPlaybackCount:
         result = c.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=1000,
+            source_audio=SourceAudio(None, 1000),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1137,7 +1138,7 @@ class TestToolsRunUnderTheirSlotOrLane:
         result = c.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=1000,
+            source_audio=SourceAudio(None, 1000),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1364,7 +1365,7 @@ class TestStopKillsTheScratchTranscode:
                 c.encode_for_stream(
                     uuid_id,
                     "320",
-                    source_bitrate_kbps=1000,
+                    source_audio=SourceAudio(None, 1000),
                     owner_id=ADMIN_OWNER,
                     cause=EncodeCause.STREAM,
                     held=ToolLane.PLAYBACK,

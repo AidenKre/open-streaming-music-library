@@ -47,6 +47,11 @@ final _answers =
         app: _desktop,
         web: _desktop,
       ),
+      'startsInFront': (
+        (c) => c.startsInFront,
+        app: {_macOS, _windows, _linux, _iOS, _fuchsia},
+        web: {..._desktop, _iOS, _android, _fuchsia},
+      ),
       'documentsFolderIsPrivate': (
         (c) => c.documentsFolderIsPrivate,
         app: {_macOS, _iOS, _android, _fuchsia},

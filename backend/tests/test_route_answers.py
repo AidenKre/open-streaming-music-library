@@ -658,7 +658,12 @@ def test_patch_with_a_pending_master_swap_answers_the_saved_revision(
 
     assert len(calls) == 1
     assert r.status_code == 200
-    assert r.json() == {"uuid_id": SOME_UUID, "revision": 8, "master_written": False}
+    assert r.json() == {
+        "uuid_id": SOME_UUID,
+        "revision": 8,
+        "master_written": False,
+        "master_pending": True,
+    }
 
 
 def test_patch_name_in_use_answers_409_with_its_own_code(
@@ -757,7 +762,12 @@ def test_patch_replaced_success_body(client: AppClient, monkeypatch: pytest.Monk
 
     assert len(calls) == 1
     assert r.status_code == 200
-    assert r.json() == {"uuid_id": SOME_UUID, "revision": 5, "master_written": True}
+    assert r.json() == {
+        "uuid_id": SOME_UUID,
+        "revision": 5,
+        "master_written": True,
+        "master_pending": False,
+    }
 
 
 def test_patch_real_db_only_edit(client: AppClient) -> None:
@@ -777,6 +787,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
         "uuid_id": track.uuid_id,
         "revision": after.revision,
         "master_written": False,
+        "master_pending": False,
     }
 
 
