@@ -7,8 +7,8 @@ const _day = 24 * _hour;
 
 void _trackTests() {
   test('a time is typed in whole seconds, truncated', () {
-    expect(formatDuration(const Duration(milliseconds: 108999)), '1:48');
-    expect(formatDuration(const Duration(hours: 1, seconds: 5)), '1:00:05');
+    expect(formatTrackTime(const Duration(milliseconds: 108999)), '1:48');
+    expect(formatTrackTime(const Duration(hours: 1, seconds: 5)), '1:00:05');
   });
 }
 

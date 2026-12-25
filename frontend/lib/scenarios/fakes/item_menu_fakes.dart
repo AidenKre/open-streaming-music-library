@@ -24,6 +24,7 @@ import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/fakes/sample_lists.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/download_manager.dart' show DownloadResult;
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
@@ -76,9 +77,12 @@ class ScenarioItems {
       if (!_gone.contains(track.uuidId)) track,
   ];
 
-  void addDownloads(LibraryScope scope) {
+  /// Returns how many of the tracks of [scope] were not on the device yet.
+  int addDownloads(LibraryScope scope) {
+    final before = _onDevice.length;
     _onDevice.addAll(tracksOf(scope).map((track) => track.uuidId));
     _changes.add(null);
+    return _onDevice.length - before;
   }
 
   void deleteDownloads(LibraryScope scope) {
@@ -382,11 +386,14 @@ class ScenarioLibraryActions extends LibraryActions {
   }
 
   @override
-  Future<void> download(LibraryScope scope) async => _items.addDownloads(scope);
+  Future<DownloadResult?> download(LibraryScope scope) async =>
+      (queued: _items.addDownloads(scope), underWay: 0);
 
   @override
-  Future<void> downloadAtQuality(LibraryScope scope, String quality) =>
-      download(scope);
+  Future<DownloadResult?> downloadAtQuality(
+    LibraryScope scope,
+    String quality,
+  ) => download(scope);
 
   @override
   Future<void> deleteDownloads(LibraryScope scope) async =>

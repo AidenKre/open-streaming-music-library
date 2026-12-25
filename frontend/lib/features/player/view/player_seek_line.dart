@@ -37,7 +37,7 @@ const _step = Duration(seconds: 5);
 double _widthOf(BuildContext context, Duration time) => typedWidth(
   context,
   TextSpan(
-    text: formatDuration(time),
+    text: formatTrackTime(time),
     style: context.osml.type(.body).copyWith(fontWeight: .w500),
   ),
 ).ceilToDouble();
@@ -126,7 +126,7 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
     TextAlign align = .start,
   }) => ExcludeSemantics(
     child: Text(
-      formatDuration(time),
+      formatTrackTime(time),
       maxLines: 1,
       softWrap: false,
       textAlign: align,
@@ -141,8 +141,8 @@ class _PlayerSeekLineState extends ConsumerState<PlayerSeekLine> {
       value: partOfTrack(position, length),
       valueInWords: (value) => length == null
           ? ''
-          : '${formatDuration(_placeAt(value, length))} of '
-                '${formatDuration(length)}',
+          : '${formatTrackTime(_placeAt(value, length))} of '
+                '${formatTrackTime(length)}',
       step: partOfTrack(_step, length) ?? 0,
       onChanging: _dragTo,
       onChanged: _release,

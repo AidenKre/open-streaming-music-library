@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:frontend/features/downloads/viewmodel/download_quality_prompt.dart';
+import 'package:frontend/features/downloads/viewmodel/download_quality_view_model.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_settings_rows.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/downloads_usage.dart';
@@ -5,6 +9,7 @@ import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/providers/providers.dart' show LibraryLookup;
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -66,10 +71,25 @@ DownloadsReading watchDownloadsReading(Ref ref) {
 
 /// The rows that the feature adds to the Settings page.
 final downloadsSettingsRowsProvider = Provider.autoDispose<List<SettingsRow>>(
-  (ref) => downloadsSettingsRows(
-    ref.watch(downloadedStatsProvider).value,
-    volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
-  ),
+  (ref) => [
+    downloadQualityRow(
+      ref.watch(settingsProvider.select((read) => read.hasValue))
+          ? ref.watch(downloadQualityProvider)
+          : null,
+      isUnreadable: ref.watch(
+        settingsProvider.select((read) => read.hasOnlyFailed),
+      ),
+      onPressed: () => unawaited(
+        ref
+            .read(downloadQualityCommandsProvider)
+            .askQuality(const SetDefaultQuality()),
+      ),
+    ),
+    ...downloadsUsageRows(
+      ref.watch(downloadedStatsProvider).value,
+      volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
+    ),
+  ],
 );
 
 /// The id of the album whose row [job] can be part of while it waits. Null

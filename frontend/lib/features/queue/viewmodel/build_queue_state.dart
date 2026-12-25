@@ -4,6 +4,7 @@ import 'package:frontend/features/queue/viewmodel/queue_state.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
@@ -80,7 +81,7 @@ String? _sourceHeading(QueueReading reading) {
   final source = reading.toCome?.source;
   final origin = reading.origin;
   if (source == null || origin == null) return null;
-  final order = reading.isShuffled ? 'shuffled' : 'in order';
+  final order = queueOrderName(isShuffled: reading.isShuffled);
   return 'From ${origin.name} · $order (${formatCount(source.count)})';
 }
 

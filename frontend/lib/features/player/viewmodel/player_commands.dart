@@ -43,6 +43,12 @@ abstract interface class PlayerCommands implements SeekCommands {
   /// Opens the full player.
   void pressNowPlaying();
 
+  /// Opens the album of the current track, if it has one.
+  void pressGoToAlbum();
+
+  /// Opens the artist of the current track, if it has one.
+  void pressGoToArtist();
+
   /// Opens the item menu of the current track at [anchor], if one plays.
   void pressMore(Rect anchor);
 }

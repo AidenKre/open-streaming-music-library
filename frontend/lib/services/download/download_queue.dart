@@ -149,6 +149,20 @@ class DownloadQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Puts each of [updated] at the place of the queued job of its track, in one
+  /// change of the list. One whose track has no queued job is left out.
+  void replaceQueued(List<DownloadJob> updated) {
+    if (_disposed || updated.isEmpty) return;
+    final byUuid = {for (final job in updated) job.uuidId: job};
+    _state = DownloadQueueState(
+      jobs: [
+        for (final job in _state.jobs)
+          job.isQueued ? byUuid[job.uuidId] ?? job : job,
+      ],
+    );
+    notifyListeners();
+  }
+
   /// Replaces the job at [index] with [updated]. Used by the worker pool to
   /// transition Queued → Active → Completed/Failed and to push progress
   /// updates.

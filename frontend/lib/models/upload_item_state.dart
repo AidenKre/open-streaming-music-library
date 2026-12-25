@@ -292,6 +292,10 @@ enum UploadStateGroup {
   };
 
   bool contains(UploadItemState state) => state.groups.contains(this);
+
+  /// How many of the items in [byState] are in the group.
+  int countIn(Map<UploadItemState, int> byState) =>
+      states.fold(0, (sum, state) => sum + (byState[state] ?? 0));
 }
 
 extension UploadItemStateNames on Iterable<UploadItemState> {

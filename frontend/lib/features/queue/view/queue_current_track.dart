@@ -126,7 +126,7 @@ class _Position extends ConsumerWidget {
     final osml = context.osml;
     final position = ref.watch(playerPositionProvider);
     return Text(
-      [position, ?length].map(formatDuration).join(' / '),
+      [position, ?length].map(formatTrackTime).join(' / '),
       style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
     );
   }

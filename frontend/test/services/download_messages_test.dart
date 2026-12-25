@@ -7,13 +7,32 @@ import '../helpers/fake_recents_pager.dart';
 
 void main() {
   test('a queued download is told as one for a track, as several else', () {
-    expect(downloadQueuedMessage(TrackScope(track('a'))), 'Download queued.');
+    String queued(LibraryScope scope) =>
+        downloadResultMessage(scope, (queued: 1, underWay: 2));
+    expect(queued(TrackScope(track('a'))), 'Download queued.');
     for (final scope in [
       const AlbumScope(artistId: 4, albumId: 9),
       const ArtistScope(artistId: 4),
       TracksScope([track('a'), track('b')]),
     ]) {
-      expect(downloadQueuedMessage(scope), 'Downloads queued.');
+      expect(queued(scope), 'Downloads queued.');
+    }
+  });
+
+  test('a download that queued nothing says that all of it is on the device, '
+      'or that what is not is downloading', () {
+    for (final scope in [
+      const AlbumScope(artistId: 4, albumId: 9),
+      TrackScope(track('a')),
+    ]) {
+      expect(
+        downloadResultMessage(scope, (queued: 0, underWay: 0)),
+        'Already on this device.',
+      );
+      expect(
+        downloadResultMessage(scope, (queued: 0, underWay: 1)),
+        'Already downloading.',
+      );
     }
   });
 

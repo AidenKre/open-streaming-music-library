@@ -106,7 +106,10 @@ final List<_Case> _cases = [
     make: OpenRecentlyPlayed.new,
     others: [OpenRecentlyPlayed(downloadedOnly: true)],
   ),
-  _plain(OpenRecentlyAdded.new),
+  (
+    make: OpenRecentlyAdded.new,
+    others: [OpenRecentlyAdded(downloadedOnly: true)],
+  ),
   _plain(OpenSearch.new),
   (
     make: () => OpenSeeAll(SearchSeeAll(MediaKind.albums, query: 'q')),

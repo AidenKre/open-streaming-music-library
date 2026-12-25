@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/menu.dart';

@@ -6,9 +6,6 @@ import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/library_row.dart';
 
-/// Shown after the rows of a list when the last read failed.
-const libraryRowsFailedMessage = "Couldn't load more of your library.";
-
 final class LibraryState extends ValueEqual {
   LibraryState({
     required this.tab,
@@ -64,7 +61,7 @@ final class LibraryState extends ValueEqual {
   final List<LibraryRow> rows;
 
   /// What stands after [rows]: a [LoadingStatus] while more may follow, an
-  /// [ErrorStatus] with [libraryRowsFailedMessage] after a failed read, else a
+  /// [ErrorStatus] with `libraryRowsFailedMessage` after a failed read, else a
   /// [ReadyStatus].
   final LoadStatus moreStatus;
 

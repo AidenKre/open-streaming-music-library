@@ -3,6 +3,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/download_manager.dart' show DownloadResult;
 import 'package:frontend/services/library_actions.dart';
 
 /// Records every library action as `method scope[ extra]`, for widget tests
@@ -24,6 +25,9 @@ class FakeLibraryActions implements LibraryActionControls {
   /// What a play or queue action waits for after it was recorded; it throws
   /// the error of this.
   Future<void>? startGate;
+
+  /// What a download answers.
+  DownloadResult? downloadResult = (queued: 1, underWay: 0);
 
   /// What a download or a delete waits for after it was recorded.
   Future<void>? downloadGate;
@@ -98,12 +102,19 @@ class FakeLibraryActions implements LibraryActionControls {
   }
 
   @override
-  Future<void> download(LibraryScope scope) =>
-      _downloadAction('download ${describe(scope)}');
+  Future<DownloadResult?> download(LibraryScope scope) async {
+    await _downloadAction('download ${describe(scope)}');
+    return downloadResult;
+  }
 
   @override
-  Future<void> downloadAtQuality(LibraryScope scope, String quality) =>
-      _downloadAction('downloadAtQuality ${describe(scope)} $quality');
+  Future<DownloadResult?> downloadAtQuality(
+    LibraryScope scope,
+    String quality,
+  ) async {
+    await _downloadAction('downloadAtQuality ${describe(scope)} $quality');
+    return downloadResult;
+  }
 
   @override
   Future<void> deleteDownloads(LibraryScope scope) =>

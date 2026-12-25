@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -30,12 +31,14 @@ Destination albumNo(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
 /// session, and in that a frame while [frame] names one: with a page, and a bar
 /// of 112 pixels with the pressables 'pause' and 'skip'.
 class RootStage {
-  RootStage(this._tester) {
+  RootStage(this._tester, {List<Override> overrides = const []})
+    : _overrides = overrides {
     addTearDown(_frame.dispose);
     addTearDown(_bottomHeight.dispose);
   }
 
   final WidgetTester _tester;
+  final List<Override> _overrides;
   final _parts = Pressables();
   final _session = GlobalKey<NavigatorState>();
   final _frame = ValueNotifier<String?>(null);
@@ -43,7 +46,10 @@ class RootStage {
 
   late final container = testContainer(
     settings: const AppSettings(),
-    overrides: [effectsQueueProvider.overrideWith(() => _HeardQueue(this))],
+    overrides: [
+      effectsQueueProvider.overrideWith(() => _HeardQueue(this)),
+      ..._overrides,
+    ],
   );
 
   /// What was pressed, opened, answered and acknowledged, in order:
