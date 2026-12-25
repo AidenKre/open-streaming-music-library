@@ -17,7 +17,6 @@ import 'package:frontend/models/duplicate_pair_status.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/duplicates/duplicates_decisions.dart';
-import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:riverpod/riverpod.dart';
@@ -66,7 +65,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   /// Whether the answer to a decision was lost, and the list not read since.
   bool _isUnsure = false;
 
-  bool _isUnfinishedKnown = false;
+  bool _areDeletionsKnown = false;
 
   /// The tracks that syncs deleted while the page was open.
   final _deletedTracks = <String>{};
@@ -118,7 +117,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       if (_listError is BindingNotVerified) {
         unawaited(_readList(again: _isReadingAgain));
       }
-      if (!_isUnfinishedKnown) unawaited(_readUnfinished());
+      if (!_areDeletionsKnown) unawaited(_readUnfinished());
     }
     _show();
   }
@@ -168,8 +167,10 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   Future<void> _readUnfinished() async {
-    final isKnown = await ref.read(deleteJobsManagerProvider).loadUnfinished();
-    _isUnfinishedKnown = _isUnfinishedKnown || isKnown;
+    final isRead = await ref.read(deleteJobsManagerProvider).loadUnfinished();
+    if (!isRead || !ref.mounted) return;
+    _areDeletionsKnown = true;
+    _show();
   }
 
   Future<void> _readSummary() async {
@@ -242,11 +243,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   /// Makes the pair on screen the one that a list read again is searched for.
-  void _keepShownPair() {
-    final shown = _shownOf(_listing);
-    final place = _placeIn(shown);
-    if (place != null) _at = shown[place];
-  }
+  void _keepShownPair() => _at = shownPair ?? _at;
 
   void _land(DuplicatesListing next) {
     _listing = next;
@@ -263,6 +260,13 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   bool _hasPairToShow(DuplicatesListing listing) =>
       placeFrom(_shownOf(listing), _at, isPast: _goesOn) != null;
+
+  /// The pair on screen as the server listed it last.
+  DuplicatePairDto? get shownPair {
+    final shown = _shownOf(_listing);
+    final place = _placeIn(shown);
+    return place == null ? null : shown[place];
+  }
 
   /// The place of the pair on screen in [shown], the pairs of [_listing]. The
   /// last one stands in where none comes after [_at], unless one is on its way.
@@ -297,7 +301,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       isReading: _isReading,
       isReadingAgain: _isReadingAgain,
       error: _listError,
-    ));
+    ), areDeletionsKnown: _areDeletionsKnown);
   }
 
   void _show() => state = _stateNow();
@@ -366,7 +370,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     required DuplicatePairStatus on,
   }) {
     if (_filter != on || !state.canDecide || state.pair?.id != id) return;
-    final pair = _shownOf(_listing).firstWhere((pair) => pair.key == id);
+    final pair = shownPair!;
     _goTo(pair);
     decide(pair);
   }

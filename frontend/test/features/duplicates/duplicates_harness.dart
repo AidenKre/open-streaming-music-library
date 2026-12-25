@@ -69,7 +69,7 @@ class DuplicatesHarness {
   final TestOffline _offline;
   final sync = RecordingTrackSync();
   final deletions = FakeDeleteJobsManager();
-  final player = RecordedPreview();
+  final RecordedPreview player = _LatePreview();
   final _blocked = testValue(ServerBlockedReason.none);
   final _allowsDelete = testValue(true);
   final _library = testValue(const <String, TrackUI>{});
@@ -292,4 +292,15 @@ extension ShownPair on DuplicatesState {
     ErrorStatus(:final message) => message,
     _ => null,
   };
+}
+
+/// A preview whose state follows a close a moment later, as the real one's
+/// does: this page's preview is closed while its provider is disposed, when no
+/// state may change.
+class _LatePreview extends RecordedPreview {
+  @override
+  Future<void> close() async {
+    await Future<void>.microtask(() {});
+    await super.close();
+  }
 }

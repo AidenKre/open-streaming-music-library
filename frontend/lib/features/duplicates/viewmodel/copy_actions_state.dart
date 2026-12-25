@@ -21,7 +21,7 @@ final class CopyActionsState extends ValueEqual {
   /// the last.
   final bool canDelete;
 
-  /// What came of the last deletion of either copy; null when there was none.
+  /// How the last deletion of either copy stands; null when there was none.
   final String? deleteStatus;
 
   @override

@@ -4,6 +4,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/audio_preview.dart';
 
+import '../../helpers/run_async_until.dart';
 import 'duplicates_harness.dart';
 
 void main() {
@@ -81,7 +82,10 @@ void _closeTests() {
       h.copyCommands.pressPreview('m1');
       h.commands.pressRefresh();
       h.sync.userSyncs.single.complete(const NoSyncLine());
-      await h.shows((_) => h.lists.length == 2);
+      await turnsUntil(
+        () => h.lists.length == 2,
+        reason: 'the list is read again',
+      );
       await pumpEventQueue();
       expect(h.player.shown, const LibraryTrackPreview('m1'));
 

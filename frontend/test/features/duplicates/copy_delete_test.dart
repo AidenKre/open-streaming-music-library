@@ -10,6 +10,7 @@ import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
+import '../../helpers/run_async_until.dart';
 import 'duplicates_harness.dart';
 
 void main() {
@@ -56,7 +57,10 @@ void _requestTests() {
     h
       ..coverWith(const OpenStats())
       ..goBack();
-    await h.shows((_) => h.lists.length == 2);
+    await turnsUntil(
+      () => h.lists.length == 2,
+      reason: 'the list is read again',
+    );
     await pumpEventQueue();
     h.copyCommands
       ..pressDelete('f1')
@@ -121,15 +125,15 @@ void _offerTests() {
     expect(h.copies.canDelete, isFalse);
 
     h.deletions.readsUnfinished = true;
-    h
-      ..goOffline()
-      ..goOnline();
+    h.goOffline();
+    await h.container.pump();
+    h.goOnline();
     await h.offers((state) => state.canDelete);
     // They stay known when a later read fails.
     h.deletions.readsUnfinished = false;
-    h
-      ..goOffline()
-      ..goOnline();
+    h.goOffline();
+    await h.container.pump();
+    h.goOnline();
     await h.offers((state) => state.offersDelete);
     await pumpEventQueue();
     expect(h.copies.canDelete, isTrue);
