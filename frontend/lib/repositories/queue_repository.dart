@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/repositories/queue_track_removal.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
 import 'package:frontend/services/clock.dart';
@@ -141,26 +142,6 @@ class QueueSessionSnapshot {
   });
 }
 
-class QueueTrackRemovalResult {
-  final Set<int> affectedSessionIds;
-
-  /// Sessions whose current item was removed at the end of the queue with
-  /// no wrap (repeat off or one): their current item now rests on the last
-  /// survivor, and playback there must stop rather than go on.
-  final Set<int> endedSessionIds;
-
-  /// Every session whose removed current item got a landing decision in
-  /// this call (ended or not): the latest verdict on [endedSessionIds] for
-  /// these replaces any earlier one.
-  final Set<int> relandedSessionIds;
-
-  const QueueTrackRemovalResult({
-    required this.affectedSessionIds,
-    this.endedSessionIds = const {},
-    this.relandedSessionIds = const {},
-  });
-}
-
 /// The queue store. Every public writer is fenced: the
 /// repository belongs to one session scope, pins the binding token
 /// (`local_binding_id`) on its first write, and runs each write in a
@@ -218,9 +199,7 @@ class QueueRepository {
   /// [activateSession]).
   final _prepared = <int, int?>{};
 
-  /// The entries that became current in place of a removed one after them. The
-  /// places do not tell: they are closed up after a removal.
-  final _landedBefore = <int>{};
+  final _landingSides = LandingSides();
 
   Future<int> createSessionFromExplicitList({
     required String sourceType,
@@ -427,7 +406,7 @@ class QueueRepository {
       session: session,
       totalCount: totalCount,
       currentItem: currentItem,
-      isBeforeRemoved: _landedBefore.contains(currentItem?.itemId),
+      isBeforeRemoved: _landingSides.isBeforeRemoved(currentItem?.itemId),
     );
   }
 
@@ -905,15 +884,6 @@ class QueueRepository {
     return _fenced(() => removeTrackUuidsFromQueuesInTransaction(uuids));
   }
 
-  void _noteLandings(Map<int, int?> landings, Set<int> endedSessionIds) {
-    for (final MapEntry(key: sessionId, value: landing) in landings.entries) {
-      if (landing == null) continue;
-      endedSessionIds.contains(sessionId)
-          ? _landedBefore.add(landing)
-          : _landedBefore.remove(landing);
-    }
-  }
-
   /// Unfenced: runs inside the caller's transaction, which must itself be
   /// fenced (SyncService applies a page under its own binding token).
   Future<QueueTrackRemovalResult> removeTrackUuidsFromQueuesInTransaction(
@@ -965,7 +935,7 @@ class QueueRepository {
       }
       landings[sessionId] = landing;
     }
-    _noteLandings(landings, endedSessionIds);
+    _landingSides.note(landings, endedSessionIds: endedSessionIds);
 
     await _db.customStatement(
       'DELETE FROM queue_session_play_order WHERE item_id IN ($itemIdSubquery)',
