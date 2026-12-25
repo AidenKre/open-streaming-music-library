@@ -10,16 +10,23 @@ import 'scenario_harness.dart';
 
 const _opened = ScenarioStep(label: 'Opened', action: 'open');
 
-ScenarioProbe _run(WidgetTester tester, List<ScenarioStep> steps) =>
-    ScenarioProbe(tester)..run(
-      ['sample'],
-      [
-        Scenario(
-          name: 'sample',
-          open: () => ScenarioScreen(home: const SizedBox(), steps: steps),
-        ),
-      ],
-    );
+ScenarioProbe _run(
+  WidgetTester tester,
+  List<ScenarioStep> steps, {
+  Future<void> Function(int frame)? painted,
+}) {
+  final probe = ScenarioProbe(tester);
+  if (painted != null) probe.painted = painted;
+  return probe..run(
+    ['sample'],
+    [
+      Scenario(
+        name: 'sample',
+        open: () => ScenarioScreen(home: const SizedBox(), steps: steps),
+      ),
+    ],
+  );
+}
 
 /// Hands the app an error that no code caught, as the engine does. In a widget
 /// test such an error goes to the zone of the test instead.
@@ -29,6 +36,7 @@ void _reportUncaught(String error) =>
 void main() {
   _uncaughtErrorTests();
   _noFrameTests();
+  _paintingTests();
   _endlessStepTests();
 }
 
@@ -120,6 +128,42 @@ void _noFrameTests() {
     expect(probe.lines, hasLength(2));
     expect(probe.lines.last, startsWith('SCENARIO_FAILED '));
     expect(probe.lines.last, contains('No frame'));
+  });
+}
+
+void _paintingTests() {
+  testWidgets('an uncaught error while a frame is painted ends the run without '
+      'a shot', (tester) async {
+    final painting = Completer<void>();
+    var isPainting = false;
+    final probe = _run(
+      tester,
+      [_opened],
+      painted: (_) {
+        isPainting = true;
+        return painting.future;
+      },
+    );
+    await probe.pumpUntil(() => isPainting);
+    _reportUncaught('lost picture');
+    await tester.pump();
+    expect(probe.finished, isTrue);
+
+    painting.complete();
+    await tester.pump(const Duration(seconds: 5));
+    expect(probe.lines.single, startsWith('SCENARIO_FAILED '));
+    expect(probe.lines.single, contains('lost picture'));
+  });
+
+  testWidgets('a frame that is never painted ends the run with one failed '
+      'line', (tester) async {
+    final probe = _run(tester, [
+      _opened,
+    ], painted: (_) => Completer<void>().future);
+    await probe.pumpToEnd();
+
+    expect(probe.lines.single, startsWith('SCENARIO_FAILED '));
+    expect(probe.lines.single, contains('No frame was painted'));
   });
 }
 

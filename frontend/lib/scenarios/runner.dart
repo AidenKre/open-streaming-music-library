@@ -210,7 +210,7 @@ Future<void> _play(
   for (final step in screen.steps) {
     await waits.until(
       _act(step),
-      orElse: "'${step.action}' did not end in time",
+      ifLate: "'${step.action}' did not end in time",
     );
     await _drawn(painted, waits);
     _log(scenarioShotLine(label: step.label, action: step.action));
@@ -235,11 +235,11 @@ Future<void> _drawn(
   final cap = Timer(_settleCap, () => capped = true);
   try {
     do {
-      await waits.until(binding.endOfFrame, orElse: 'No frame was drawn');
+      await waits.until(binding.endOfFrame, ifLate: 'No frame was drawn');
     } while (binding.hasScheduledFrame && !capped);
     await waits.until(
       painted(binding.platformDispatcher.frameData.frameNumber),
-      orElse: 'No frame was painted',
+      ifLate: 'No frame was painted',
     );
   } finally {
     cap.cancel();
@@ -260,10 +260,10 @@ class _Waits {
     if (!_error.isCompleted) _error.completeError(_Failure(reason));
   }
 
-  /// Waits for [work], which fails with [orElse] after [_longestWait].
-  Future<void> until(Future<void> work, {required String orElse}) => Future.any(
+  /// Waits for [work], which fails with [ifLate] after [_longestWait].
+  Future<void> until(Future<void> work, {required String ifLate}) => Future.any(
     [_error.future, work],
-  ).timeout(_longestWait, onTimeout: () => throw _Failure(orElse));
+  ).timeout(_longestWait, onTimeout: () => throw _Failure(ifLate));
 
   /// Waits for [scenarioHold].
   Future<void> hold() => _error.future.timeout(scenarioHold, onTimeout: () {});
