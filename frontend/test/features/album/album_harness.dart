@@ -1,17 +1,13 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart' show SqliteException;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/ui/album_summary.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/session_service.dart';
@@ -24,6 +20,7 @@ import '../../helpers/library_harness.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/steered_reads.dart';
 import '../../repositories/catalog_seed.dart';
 
 const ann = ArtistScope(artistId: 4);
@@ -223,54 +220,6 @@ class AlbumHarness extends LibraryHarness {
     TrackmetadataCompanion(albumId: Value(album.albumId)),
   );
 }
-
-/// The product's reads of the library, which a test can hold up or have fail.
-class SteeredReads extends BrowseRepository {
-  SteeredReads(super._db);
-
-  /// What every read of tracks waits for before it gives anything.
-  Future<void>? tracksGate;
-
-  /// Whether reads of tracks fail.
-  bool areTracksFailing = false;
-
-  /// Whether reads of an album's facts fail.
-  bool isSummaryFailing = false;
-
-  /// How many rows each read of an album's tracks asked for.
-  final rowLimits = <int?>[];
-
-  /// How many reads of an album's facts were started.
-  int summaryReads = 0;
-
-  @override
-  Stream<List<TrackUI>> watchTracks({
-    AlbumScope? album,
-    int? limit,
-    bool downloadedOnly = false,
-  }) async* {
-    rowLimits.add(limit);
-    await tracksGate;
-    if (areTracksFailing) throw _diskError();
-    yield* super.watchTracks(
-      album: album,
-      limit: limit,
-      downloadedOnly: downloadedOnly,
-    );
-  }
-
-  @override
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
-    summaryReads++;
-    return isSummaryFailing
-        ? Stream.error(_diskError())
-        : super.watchAlbumSummary(album);
-  }
-}
-
-/// An exception, as every error of the database is: Riverpod reads again by
-/// itself after one, and not after an [Error].
-SqliteException _diskError() => SqliteException(10, 'disk I/O error');
 
 extension AlbumRows on AlbumState {
   AlbumTrackRow? rowOrNull(String id) =>
