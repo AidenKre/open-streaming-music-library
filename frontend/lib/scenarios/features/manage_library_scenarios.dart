@@ -21,8 +21,8 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// The Manage library page and the Deletions page with their real view models,
 /// over the sample library and deletions in memory.
 ///
-/// - `manage_library`: a search, three picks, their review, and the picks
-///   taken back.
+/// - `manage_library`: a search, three picks taken back and made again, and
+///   their review.
 /// - `manage_library_turned_off`: a pick that cannot be deleted, and the way
 ///   to the history.
 /// - `deletions`: a deletion that runs and the receipts, one of them opened
