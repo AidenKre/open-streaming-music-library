@@ -17,8 +17,8 @@ import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
-/// The Uploads page (`SessionDestination.uploads`).
-/// Renders only what [UploadsControls] says and forwards every input to it.
+/// The Uploads page. Renders only what [UploadsControls] says and forwards
+/// every input to it.
 class UploadsPage extends ConsumerStatefulWidget {
   const UploadsPage({super.key});
 
@@ -62,11 +62,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
 
   void _reviewTags(UploadRow row) {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
-        ),
+      openUploadReview(
+        context,
+        UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
       ),
     );
   }
@@ -79,14 +77,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     String? runId,
   }) {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => UploadReviewPage(
-            batchUuid: batchUuid,
-            moreBatches: more,
-            runId: runId,
-          ),
-        ),
+      openUploadReview(
+        context,
+        UploadReviewPage(batchUuid: batchUuid, moreBatches: more, runId: runId),
       ),
     );
   }

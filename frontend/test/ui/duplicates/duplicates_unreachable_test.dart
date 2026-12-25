@@ -9,8 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/gated_send.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
-import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
@@ -45,7 +44,7 @@ void main() {
   tearDown(() => h.dispose());
 
   List<Override> overrides() => [
-    libraryToolsServerBlockedProvider.overrideWith((ref) {
+    serverBlockedProvider.overrideWith((ref) {
       void changed() => ref.invalidateSelf();
       blocked.addListener(changed);
       ref.onDispose(() => blocked.removeListener(changed));
@@ -144,7 +143,7 @@ void main() {
     );
 
     test('a refusal\'s reason does not outlive the app going offline, even '
-        'before any reload (review B1)', () async {
+        'before any reload', () async {
       refuseWith(BindingRefusal.noSession);
       await h.open(extra: overrides());
       expect(h.dup.unreachableText, _signedOut);

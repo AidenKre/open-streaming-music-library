@@ -24,9 +24,7 @@ from app.core.internal_dirs import (
     STAGING,
     UPLOADS,
     ensure_internal_dirs,
-)
-from app.core.internal_dirs import (
-    is_or_inside as _is_or_inside,
+    refuse_overlapping_dirs,
 )
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelTokens
@@ -39,18 +37,8 @@ from app.database import (
 )
 from app.library import Library, library_root
 from app.library_folders import FolderChoice
-from app.routers.app_info import router as app_info_router
-from app.routers.auth import router as auth_router
-from app.routers.catalog import router as catalog_router
-from app.routers.deletions import router as deletions_router
-from app.routers.duplicates import router as duplicates_router
-from app.routers.history import router as history_router
-from app.routers.jobs import router as jobs_router
-from app.routers.lastfm import router as lastfm_router
-from app.routers.streaming import router as streaming_router
+from app.routers.all_routers import ALL_ROUTERS
 from app.routers.tracks import TagEditCounts
-from app.routers.tracks import router as tracks_router
-from app.routers.uploads import router as uploads_router
 from app.services import (
     CoverArtContext,
     CoverArtManager,
@@ -59,6 +47,7 @@ from app.services import (
     EncoderCoordinator,
     FileWatcher,
     audio_identity,
+    batch_edit_recovery,
     deletion_recovery,
     ffmpeg_runner,
     filesystem_check,
@@ -72,6 +61,7 @@ from app.services import (
 )
 from app.services import file_watcher as file_watcher_module
 from app.services import upload_receipt as upload_receipts
+from app.services.batch_edit_worker import BatchEditWorker
 from app.services.conversion import (
     ConversionOrchestrator,
     reconcile_conversion_jobs,
@@ -180,17 +170,8 @@ class _BackgroundWorker(Protocol):
 # The POSIX instance lock (taken in startup_event) lets
 # one process own the data folder; run with --workers 1.
 app = FastAPI(lifespan=lifespan)
-app.include_router(uploads_router)
-app.include_router(deletions_router)
-app.include_router(duplicates_router)
-app.include_router(history_router)
-app.include_router(auth_router)
-app.include_router(lastfm_router)
-app.include_router(catalog_router)
-app.include_router(streaming_router)
-app.include_router(app_info_router)
-app.include_router(tracks_router)
-app.include_router(jobs_router)
+for router in ALL_ROUTERS:
+    app.include_router(router)
 # The auth boundary is the outermost user middleware. Starlette
 # wraps the last-added middleware outermost, so add any future middleware
 # before this line.
@@ -306,8 +287,7 @@ def _startup_recovery_steps(
         finally:
             upload_zip.reconcile_expanded_archives(database, uploads_root)
 
-    # Unresolved, like the deletion worker's executor: journal quarantine paths
-    # are compared as strings built from this root.
+    # Unresolved, like the worker's executor: quarantine paths are strings built from this root.
     deletion_journal, deletion_jobs, deletion_janitor = deletion_recovery.startup_steps(
         database,
         music_library_dir=settings.music_library_dir,
@@ -336,6 +316,7 @@ def _startup_recovery_steps(
         StartupStep("upload validation", upload_validation_reconcile),
         # Non-fatal: unreclaimed items wait for the next start.
         deletion_jobs,
+        batch_edit_recovery.startup_step(database, boot_id=boot_id),
         # After job reclaim (the conversion step fails jobs left running), before
         # any janitor. Non-fatal: a failure only leaves orphaned reservations
         # counted, which makes admission more conservative, never less.
@@ -345,40 +326,6 @@ def _startup_recovery_steps(
         # Non-fatal: a failed pass leaves the journal for the next one.
         deletion_janitor,
     ]
-
-
-def _assert_dirs_non_overlapping(
-    import_dir: Path,
-    user_import_dir: Path,
-    library_dir: Path,
-    app_data_dir: Path,
-) -> None:
-    """Fail startup if any two of import_dir, user_import_dir and
-    music_library_dir are the same or one is nested in the other — otherwise
-    edit staging (under the library) or another tree's files could be
-    re-ingested by an import watcher — or if app_data_dir is, or is inside,
-    one of them (its caches would be ingested, or adopted as a user folder).
-    Other trees inside the data dir are allowed."""
-    trees = [
-        ("import_dir", import_dir),
-        ("user_import_dir", user_import_dir),
-        ("music_library_dir", library_dir),
-    ]
-    pairs = [
-        (name_a, a, name_b, b)
-        for i, (name_a, a) in enumerate(trees)
-        for name_b, b in trees[i + 1 :]
-        if _is_or_inside(a, b) or _is_or_inside(b, a)
-    ]
-    pairs += [
-        ("app_data_dir", app_data_dir, name, tree)
-        for name, tree in trees
-        if _is_or_inside(app_data_dir, tree)
-    ]
-    for name_a, a, name_b, b in pairs:
-        raise RuntimeError(
-            f"{name_a} ({a.resolve()}) and {name_b} ({b.resolve()}) must not overlap"
-        )
 
 
 def startup_event() -> None:
@@ -507,6 +454,8 @@ def _startup_locked() -> None:
         _start_upload_janitor(database, uploads_root, start_up_janitor)
     if settings.enable_deletion_worker:
         _start_deletion_worker(database)
+    if settings.enable_batch_edit_worker:
+        _start_batch_edit_worker(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
     # The work monitor: last of the sources it counts, after the workers that drain them.
@@ -528,7 +477,7 @@ def _prepare_folders(encoded_cache_dir: Path) -> None:
     # staging lives under music_library_dir. If any two of these trees
     # overlapped, a staged temp could be re-ingested as a new track. Fail fast
     # rather than corrupt the library.
-    _assert_dirs_non_overlapping(
+    refuse_overlapping_dirs(
         settings.import_dir,
         settings.user_import_dir,
         settings.music_library_dir,
@@ -1071,6 +1020,18 @@ def _start_deletion_worker(database: Database) -> None:
     deletion_worker.start()
 
 
+def _start_batch_edit_worker(database: Database) -> None:
+    app.state.batch_edit_worker = BatchEditWorker(
+        database,
+        track_editor=app.state.track_editor,
+        track_locks=app.state.track_locks,
+        pool=app.state.work_pool,
+        music_library_dir=settings.music_library_dir,
+        boot_id=app.state.boot_id,
+    )
+    app.state.batch_edit_worker.start()
+
+
 def _start_identity_workers() -> None:
     if settings.enable_identity_worker:
         shared = IdentityWorkerShared()
@@ -1260,6 +1221,7 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("work_monitor", None),
     ("lastfm_sender", None),
     ("deletion_worker", None),
+    ("batch_edit_worker", None),
     ("upload_janitor_thread", None),
     ("upload_commit_worker", "upload_commit_registry"),
     ("upload_validation_worker", "upload_validation_registry"),

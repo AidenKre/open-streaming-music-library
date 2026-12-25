@@ -10,7 +10,6 @@ crash leaves the row to the startup reconcile.
 
 import inspect
 import shutil
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,7 +37,7 @@ from tests.identity_conversion_fixtures import _ComputeSpy
 from tests.owned_database import OwnedTestDatabase
 from tests.recorded_conversion_tools import _RecordedTools
 from tests.rows import must
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.test_conversion import _cancel_race_setup
 from tests.test_identity_conversion import _failed, _mismatched, _recorded_world
 from tests.test_identity_conversion_stale_digest import STALE, _failing_source_rehash
@@ -432,7 +431,7 @@ def test_a_release_that_fails_keeps_the_jobs_own_outcome_and_leaves_the_row(
 ) -> None:
     db, orch, coordinator, spy, _track, _source, job_id = _fake_world(tmp_path)
     _transcode_fails(monkeypatch, orch, job_id)
-    spy.release_error = sqlite3.OperationalError("database is locked")
+    spy.release_error = sqlite_error("database is locked")
 
     conv._run_submitted(coordinator)
 
@@ -556,7 +555,7 @@ def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once
     )
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "write_conversion_identity", boom)
 

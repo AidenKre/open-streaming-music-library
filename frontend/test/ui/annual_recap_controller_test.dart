@@ -184,7 +184,7 @@ void main() {
     );
   });
 
-  group('years to choose from (review F1)', () {
+  group('years to choose from', () {
     test('always include the shown year, newest first', () async {
       controller = open();
       service.answer(token(19, now), year: 2023, years: [2026, 2025]);

@@ -39,7 +39,7 @@ from typing import Any
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal
-from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
+from app.services.encoded_cache import EncodedCache
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
 from app.services.import_outcome import file_signature
 from app.services.keyed_locks import KeyedLocks
@@ -100,13 +100,9 @@ class SourceRefused(Exception):
     """The source may be examined but the system refuses to open it: refused
     before any tool."""
 
-    @property
-    def error(self) -> PermissionError:
-        """The system's refusal, raised from it."""
-        cause = self.__cause__
-        if not isinstance(cause, PermissionError):
-            raise TypeError("a SourceRefused is raised from the system's PermissionError")
-        return cause
+    def __init__(self, uuid_id: str, error: PermissionError) -> None:
+        super().__init__(uuid_id)
+        self.error = error
 
 
 def _refuse_a_linked_master(uuid_id: str, source: Path) -> None:
@@ -115,7 +111,7 @@ def _refuse_a_linked_master(uuid_id: str, source: Path) -> None:
     try:
         linked = source.is_symlink()
     except PermissionError as refused:
-        raise SourceRefused(uuid_id) from refused
+        raise SourceRefused(uuid_id, refused) from refused
     if linked:
         raise SourceUnavailable(uuid_id)
 
@@ -126,7 +122,7 @@ def _refuse_a_missing_master(uuid_id: str, source: Path) -> None:
     try:
         present = source.exists()
     except PermissionError as refused:
-        raise SourceRefused(uuid_id) from refused
+        raise SourceRefused(uuid_id, refused) from refused
     if not present:
         raise SourceUnavailable(uuid_id)
 
@@ -524,7 +520,7 @@ class EncoderCoordinator:
             if not (source_bitrate_kbps and source_bitrate_kbps <= bitrate):
                 refused = read_refusal(source)
                 if refused is not None:
-                    raise SourceRefused(uuid_id) from refused
+                    raise SourceRefused(uuid_id, refused) from refused
 
             # Resolve source bitrate: use caller-supplied hint if available,
             # otherwise ffprobe. Runs inside the lock so we probe at most once
@@ -712,25 +708,16 @@ class EncoderCoordinator:
         """Delete every default-cache file whose quality is not the current
         default (all of them when the default is ``original``).
 
-        The current default is re-read for each file, so a change arriving
-        mid-scan never deletes the newer default's files. Best effort: a file
-        that cannot be unlinked is skipped.
-
         Safe to call while a file is open: on Unix the inode stays alive until
         all file descriptors are closed, so in-flight streams finish normally.
         """
+
+        def current() -> str | None:
+            quality, _, _ = self._snapshot_default_state()
+            return None if quality == ORIGINAL_QUALITY else quality
+
         try:
-            for entry in cache.ctx.cache_dir.iterdir():
-                if not entry.is_file() or not entry.name.endswith(CACHE_FILE_SUFFIX):
-                    continue
-                current_quality, _, _ = self._snapshot_default_state()
-                keep_suffix = f"__q{current_quality}{CACHE_FILE_SUFFIX}"
-                if current_quality != ORIGINAL_QUALITY and entry.name.endswith(keep_suffix):
-                    continue
-                try:
-                    entry.unlink()
-                except OSError:
-                    continue
+            cache.remove_other_qualities(current)
         # Reason: A failed default-cache clean-up is logged and must not stop the caller.
         except Exception as e:  # noqa: BLE001
             logger.warning("default cache clean-up failed: %s", type(e).__name__)
