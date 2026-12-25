@@ -23,9 +23,8 @@ import '../helpers/recording_queue_player.dart';
 
 late AudioServiceBridge _bridge;
 
-/// OS media-session input: the audio_service bridge's callbacks are
-/// bound by playbackWiringProvider to the player; before binding they are
-/// no-ops.
+/// OS media-session input: playbackWiringProvider connects the audio_service
+/// bridge to the player; before that the input does nothing.
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});

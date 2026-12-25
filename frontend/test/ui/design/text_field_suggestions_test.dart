@@ -100,6 +100,7 @@ void main() {
   _openingTests();
   _choosingTests();
   _heldKeyTests();
+  _heldWithOthersTests();
   _markingTests();
   _changeTests();
   _escapeTests();
@@ -278,6 +279,38 @@ void _heldKeyTests() {
       expect(keys, [key, key]);
     });
   }
+}
+
+void _heldWithOthersTests() {
+  testWidgets('Enter that chose a suggestion does nothing more until it is '
+      'released, also when another key is released or pressed meanwhile', (
+    tester,
+  ) async {
+    final (reports, submitted) = (<String>[], <String>[]);
+    final keys = <LogicalKeyboardKey>[];
+    await showFields(tester, [
+      _page(keys, _field(reports: reports, submitted: submitted)),
+    ]);
+    await _type(tester, 'mir');
+
+    await tester.sendKeyDownEvent(_down);
+    await tester.sendKeyDownEvent(_enter);
+    await tester.pumpAndSettle();
+    expect(reports, ['mir', 'Miranda Okafor']);
+    await tester.sendKeyUpEvent(_down);
+    await tester.sendKeyRepeatEvent(_enter);
+    expect([submitted, keys], [isEmpty, isEmpty]);
+
+    await _key(tester, LogicalKeyboardKey.arrowLeft);
+    keys.clear();
+    await tester.sendKeyRepeatEvent(_enter);
+    expect([submitted, keys], [isEmpty, isEmpty]);
+
+    await tester.sendKeyUpEvent(_enter);
+    await _key(tester, _enter);
+    expect(keys, [_enter]);
+    expect(reports, ['mir', 'Miranda Okafor']);
+  });
 }
 
 void _markingTests() {

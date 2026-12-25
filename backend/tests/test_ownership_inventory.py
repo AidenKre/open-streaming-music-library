@@ -191,6 +191,7 @@ SERVER_WIDE = {
     "get_cover_art_by_sha256",
     "insert_cover_art",
     "get_server_instance_id",
+    "compare_start_mark",  # the marks of the server's starts
     "get_setting",
     "read_setting",
     "set_setting",

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -114,7 +116,7 @@ class _QueueStore extends QueueRepository {
     int? sourceAlbumId,
     required List<String> trackUuids,
     int currentIndex = 0,
-    String repeatMode = 'off',
+    QueueRepeatMode repeatMode = QueueRepeatMode.off,
     bool shuffleEnabled = false,
     bool activate = true,
     List<int>? playOrder,
@@ -211,11 +213,17 @@ class HeldDeletions {
 /// The queue [uuids] as an earlier run of the app left it: at the track [at],
 /// [position] into it.
 class SavedPlace {
-  const SavedPlace(this.uuids, {required this.at, required this.position});
+  const SavedPlace(
+    this.uuids, {
+    required this.at,
+    required this.position,
+    this.repeat = QueueRepeatMode.off,
+  });
 
   final List<String> uuids;
   final String at;
   final Duration position;
+  final QueueRepeatMode repeat;
 
   Future<void> _store(AppDatabase db) async {
     final repo = QueueRepository(db);
@@ -223,6 +231,7 @@ class SavedPlace {
       sourceType: 'search',
       trackUuids: uuids,
       currentIndex: uuids.indexOf(at),
+      repeatMode: repeat,
     );
     final current = (await repo.getSessionSnapshot(sessionId))!.currentItem!;
     await repo.updatePlaybackCursor(
@@ -263,6 +272,20 @@ class TrackServer extends TracksApi {
   }
 }
 
+/// The engine of a [RunningQueue].
+class QueueEngine extends TokenAwareFakeEngine {
+  /// When set, the sound of the next stop ends only once this completes.
+  Completer<void>? heldStop;
+
+  @override
+  Future<void> stop() async {
+    final held = heldStop;
+    heldStop = null;
+    if (held != null) await held.future;
+    await super.stop();
+  }
+}
+
 /// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
 /// playing one.
 final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
@@ -270,11 +293,12 @@ final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
 /// The real queue player and its requests over an in-memory library, with a
 /// fake engine. The track with the uuid `x` has the title `Track x`.
 class RunningQueue {
-  RunningQueue._(this.db, {required bool offline})
-    : _offline = TestOffline(offline);
+  RunningQueue._(this.db, {required bool offline, Random? random})
+    : _offline = TestOffline(offline),
+      _random = random ?? FixedRandom(0);
 
   final AppDatabase db;
-  final engine = TokenAwareFakeEngine();
+  final engine = QueueEngine();
   final sync = RecordingTrackSync();
   final server = TrackServer();
   final clock = FakeClock();
@@ -286,16 +310,16 @@ class RunningQueue {
   /// Idle until a test has it check a server ([verifyGate]).
   late final gate = ControlledGate(db);
 
-  /// The lowest draws give a shuffle an order that can be worked out by hand:
-  /// c d e becomes d e c.
-  final _lowestDraws = FixedRandom(0);
+  /// What shuffles draw from. The lowest draws, unless a test brings its own,
+  /// give an order that can be worked out by hand: c d e becomes d e c.
+  final Random _random;
   final _downloaded = <String>{};
 
   /// The error of every play or queue action that failed.
   final loggedErrors = <Object?>[];
   final _tasks = <Future<void>>[];
   final _startedUp = Completer<void>();
-  late final _store = _QueueStore(db, random: _lowestDraws);
+  late final _store = _QueueStore(db, random: _random);
   QueueRepository get repo => _store;
   late final fixture = LibraryFixture(db);
   late final ProviderContainer container;
@@ -308,11 +332,12 @@ class RunningQueue {
     SavedPlace? saved,
     List<String> downloaded = const [],
     bool offline = false,
+    Random? random,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
     await seedTestBinding(db);
-    final queue = RunningQueue._(db, offline: offline);
+    final queue = RunningQueue._(db, offline: offline, random: random);
     await queue.fixture.insertSingles(library);
     for (final uuid in downloaded) {
       await queue.download(uuid);
@@ -348,7 +373,7 @@ class RunningQueue {
         ),
         audioSessionPortProvider.overrideWithValue(session),
         audioServiceProvider.overrideWithValue(mediaSession),
-        queueRandomProvider.overrideWithValue(_lowestDraws),
+        queueRandomProvider.overrideWithValue(_random),
         queueRepositoryProvider.overrideWithValue(repo),
         playbackTargetResolverProvider.overrideWithValue(
           PlaybackTargetResolver(

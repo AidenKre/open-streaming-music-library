@@ -570,11 +570,6 @@
    "cyclomatic-complexity": 23
   }
  },
- "frontend/lib/playback/audio_service_bridge.dart": {
-  "AudioServiceBridge.bindCallbacks": {
-   "number-of-parameters": 8
-  }
- },
  "frontend/lib/playback/just_audio_engine.dart": {
   "<file>": {
    "file-lines": 2103

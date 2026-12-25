@@ -101,7 +101,8 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 /// Does at once what the switch answers to [destination]: opens a page through
 /// the shared navigation, shows a tab at its root, puts an old page on top of
 /// all that is on the session host, or runs an action. A page that is on top of
-/// the tab it belongs to already is shown there and not opened once more.
+/// the tab it belongs to, or else of the shown one, already is shown there and
+/// not opened once more.
 /// Before a page or the root of a tab is shown, all that lies above the frame
 /// is closed.
 ///
@@ -117,11 +118,11 @@ void openDestination(
   switch (ref.read(destinationSwitchProvider)(destination)) {
     case OpensPage(:final tab):
       SessionHost.closeAboveRoot(context);
-      final isOnTop =
-          tab != null &&
-          ref.read(navigationProvider).stackOf(tab).lastOrNull == destination;
-      if (isOnTop) {
-        navigation.selectTab(tab);
+      final shown = ref.read(navigationProvider);
+      final target = tab ?? shown.tab;
+      final onTop = shown.stackOf(target).lastOrNull;
+      if (onTop != null && _isSamePage(onTop, destination)) {
+        navigation.selectTab(target);
       } else {
         navigation.open(destination, tab: tab);
       }
@@ -136,6 +137,15 @@ void openDestination(
       run(context, ref);
   }
 }
+
+/// Whether [page] shows what [destination] opens. An album is one page whatever
+/// artist it is named with: a track names it with its own.
+bool _isSamePage(Destination page, Destination destination) =>
+    switch ((page, destination)) {
+      (OpenAlbum(album: final shown), OpenAlbum(:final album)) =>
+        shown.albumId == album.albumId,
+      _ => page == destination,
+    };
 
 /// Opens destinations as the app's [DestinationSwitch] answers them. Its
 /// [context] and [ref] are passed on to [openDestination]: the context is below

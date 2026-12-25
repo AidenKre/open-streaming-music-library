@@ -14,13 +14,13 @@ import 'package:frontend/ui/widgets/full_player.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
-const _track = TrackUI(
+TrackUI _track(Duration length) => TrackUI(
   uuidId: 'long',
   createdAt: 1,
   lastUpdated: 1,
   title: 'Long Track',
   artist: 'Artist',
-  duration: 5400,
+  duration: length.inSeconds.toDouble(),
   bitrateKbps: 320,
   sampleRateHz: 44100,
   channels: 2,
@@ -36,10 +36,9 @@ class _StateQueuePlayer extends QueuePlayer {
 
 AudioState _state(Duration position, Duration duration) => AudioState(
   playback: PlaybackSlice(
-    currentTrack: _track,
+    currentTrack: _track(duration),
     status: PlayerStatus.paused,
     position: position,
-    catalogDuration: duration,
   ),
   queue: const QueueSlice(currentItemId: 1, totalCount: 1),
 );

@@ -15,8 +15,8 @@ final class ListeningSyncNote {
     required this.allUploaded,
   });
 
-  /// From [diagnostics] (null while unknown) and the snapshot's count of
-  /// counted listens still waiting to upload.
+  /// From [diagnostics] (null while unknown) and the count of the listens in
+  /// the snapshot's period still waiting to upload.
   factory ListeningSyncNote.of({
     required HistoryDiagnostics? diagnostics,
     required int pendingListens,
@@ -41,6 +41,7 @@ final class ListeningSyncNote {
           diagnostics != null &&
           !serverWithoutSync &&
           !syncProblem &&
+          diagnostics.pendingListens == 0 &&
           pendingListens == 0,
     );
   }
@@ -58,9 +59,10 @@ final class ListeningSyncNote {
   /// The server's own sentence when the sync problem is a final refusal.
   final String? refusal;
 
-  /// Counted listens in the snapshot not uploaded yet.
+  /// Counted listens in the snapshot's period not uploaded yet.
   final int pendingListens;
 
-  /// Known to be fully uploaded with nothing failing.
+  /// Known that no listen of this device waits, whatever its date, and that
+  /// nothing fails.
   final bool allUploaded;
 }

@@ -6,11 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
+import '../helpers/fixed_random.dart';
 import '../helpers/library_fixture.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
@@ -40,7 +43,7 @@ void main() {
       );
 
       final snapshot = await repo.getSessionSnapshot(sessionId);
-      final tracks = await repo.getSessionTracksInPlayOrder(sessionId);
+      final tracks = await repo.tracksInPlayOrder(sessionId);
 
       expect(snapshot?.totalCount, 4);
       expect(snapshot?.currentItem?.playPosition, 2);
@@ -125,7 +128,7 @@ void main() {
     Future<int> session(
       List<String> uuids,
       String current, {
-      String repeat = 'off',
+      QueueRepeatMode repeat = QueueRepeatMode.off,
     }) async {
       final id = await repo.createSessionFromExplicitList(
         sourceType: 'search',
@@ -133,7 +136,7 @@ void main() {
         currentIndex: uuids.indexOf(current),
         repeatMode: repeat,
       );
-      final item = (await repo.getSessionTracksInPlayOrder(
+      final item = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == current).itemId;
       await repo.updatePlaybackCursor(
@@ -148,7 +151,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd']);
       final id = await session(['a', 'b', 'c', 'd'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['b']);
+      final result = await repo.removeTracksAsSyncDoes(const ['b']);
 
       expect(await currentUuid(id), 'c');
       expect(await positionMsOf(id), 0);
@@ -160,7 +163,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd']);
       final id = await session(['a', 'b', 'c', 'd'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['b', 'c']);
+      final result = await repo.removeTracksAsSyncDoes(const ['b', 'c']);
 
       expect(await currentUuid(id), 'd');
       expect(result.endedSessionIds, isEmpty);
@@ -170,13 +173,13 @@ void main() {
       'the last entry under repeat-all wraps to the first survivor',
       () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd']);
-        final id = await session(['a', 'b', 'c', 'd'], 'c', repeat: 'all');
-
-        final result = await repo.removeTrackUuidsFromQueues(const [
-          'a',
+        final id = await session(
+          ['a', 'b', 'c', 'd'],
           'c',
-          'd',
-        ]);
+          repeat: QueueRepeatMode.all,
+        );
+
+        final result = await repo.removeTracksAsSyncDoes(const ['a', 'c', 'd']);
 
         expect(await currentUuid(id), 'b');
         expect(result.endedSessionIds, isEmpty);
@@ -189,7 +192,7 @@ void main() {
         await fixture.insertSingles(['a', 'b', 'c']);
         final id = await session(['a', 'b', 'c'], 'c');
 
-        final result = await repo.removeTrackUuidsFromQueues(const ['c']);
+        final result = await repo.removeTracksAsSyncDoes(const ['c']);
 
         expect(
           await currentUuid(id),
@@ -206,7 +209,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
       final id = await session(['a', 'b', 'c', 'd', 'e'], 'c');
 
-      final result = await repo.removeTrackUuidsFromQueues(const [
+      final result = await repo.removeTracksAsSyncDoes(const [
         'a',
         'c',
         'd',
@@ -221,10 +224,18 @@ void main() {
       'repeat-one: the next entry in the middle; ended at the end',
       () async {
         await fixture.insertSingles(['a', 'b', 'c', 'x', 'y']);
-        final middle = await session(['a', 'b', 'c'], 'b', repeat: 'one');
-        final last = await session(['x', 'y'], 'y', repeat: 'one');
+        final middle = await session(
+          ['a', 'b', 'c'],
+          'b',
+          repeat: QueueRepeatMode.one,
+        );
+        final last = await session(
+          ['x', 'y'],
+          'y',
+          repeat: QueueRepeatMode.one,
+        );
 
-        final result = await repo.removeTrackUuidsFromQueues(const ['b', 'y']);
+        final result = await repo.removeTracksAsSyncDoes(const ['b', 'y']);
 
         expect(await currentUuid(middle), 'c');
         expect(await currentUuid(last), 'x');
@@ -242,7 +253,7 @@ void main() {
         shuffleEnabled: true,
         playOrder: const [4, 1, 3, 0, 2],
       );
-      final b = (await repo.getSessionTracksInPlayOrder(
+      final b = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == 'b').itemId;
       await repo.updatePlaybackCursor(
@@ -251,7 +262,7 @@ void main() {
         positionMs: 1000,
       );
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
 
       expect(await currentUuid(id), 'd');
     });
@@ -261,7 +272,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c']);
       final id = await session(['a', 'b', 'c'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['c']);
+      final result = await repo.removeTracksAsSyncDoes(const ['c']);
 
       expect(await currentUuid(id), 'b');
       expect(await positionMsOf(id), 45000);
@@ -274,7 +285,7 @@ void main() {
       await fixture.insertSingles(['a', 'b']);
       final id = await session(['a', 'b'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['a', 'b']);
+      final result = await repo.removeTracksAsSyncDoes(const ['a', 'b']);
 
       expect(await currentUuid(id), isNull);
       // The row itself, not only the read through the items: a pointer to the
@@ -292,11 +303,11 @@ void main() {
     test('a cursor save of a removed item keeps the landing', () async {
       await fixture.insertSingles(['a', 'b', 'c']);
       final id = await session(['a', 'b', 'c'], 'b');
-      final removed = (await repo.getSessionTracksInPlayOrder(
+      final removed = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == 'b').itemId;
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await repo.updatePlaybackCursor(
         sessionId: id,
         currentItemId: removed,
@@ -312,7 +323,7 @@ void main() {
     test('a removed current without a play-order row is cleared', () async {
       await fixture.insertSingles(['a', 'b']);
       final id = await session(['a', 'b'], 'b');
-      final b = (await repo.getSessionTracksInPlayOrder(
+      final b = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == 'b').itemId;
       await db.customStatement(
@@ -320,7 +331,7 @@ void main() {
         [b],
       );
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['b']);
+      final result = await repo.removeTracksAsSyncDoes(const ['b']);
 
       final row = await (db.select(
         db.queueSessions,
@@ -341,7 +352,7 @@ void main() {
       );
       final first = await session(['a', 'b', 'c'], 'b');
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
 
       expect(await currentUuid(first), 'c');
       expect(await currentUuid(second), 'y');
@@ -375,7 +386,7 @@ void main() {
     await repo.replacePlayOrder(sessionId, shuffled);
     await repo.updateShuffleEnabled(sessionId, true);
 
-    final playOrder = await repo.getSessionTracksInPlayOrder(sessionId);
+    final playOrder = await repo.tracksInPlayOrder(sessionId);
     final canonicalAfter = await repo.getCanonicalItemIds(sessionId);
 
     expect(playOrder.map((entry) => entry.uuidId), ['a', 'b', 'd', 'c']);
@@ -402,46 +413,37 @@ void main() {
     final currentItemId = snapshot!.currentItem!.itemId;
 
     await repo.prependManualItems(sessionId, const ['x']);
-    await repo.rebuildFutureSuffix(
+    await QueueOrderManager(repo).rebuildEffectiveOrder(
       sessionId,
       currentItemId: currentItemId,
-      mainFutureItemIds: await repo.getFutureMainItemIds(
-        sessionId,
-        currentItemId: currentItemId,
-        usePlayOrder: false,
-      ),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: false,
     );
 
-    final queued = await repo.getSessionTracksInPlayOrder(sessionId);
+    final queued = await repo.tracksInPlayOrder(sessionId);
     expect(queued.map((entry) => entry.uuidId), ['a', 'b', 'x', 'c', 'd']);
 
-    final futureMainIds = await repo.getFutureMainItemIds(
-      sessionId,
-      currentItemId: currentItemId,
-      usePlayOrder: false,
-    );
     await repo.updateShuffleEnabled(sessionId, true);
-    await repo.rebuildFutureSuffix(
+    // The lowest draws swap c and d.
+    await QueueOrderManager(repo, FixedRandom(0)).rebuildEffectiveOrder(
       sessionId,
       currentItemId: currentItemId,
-      mainFutureItemIds: futureMainIds.reversed.toList(growable: false),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: true,
     );
 
-    final shuffled = await repo.getSessionTracksInPlayOrder(sessionId);
+    final shuffled = await repo.tracksInPlayOrder(sessionId);
     expect(shuffled.map((entry) => entry.uuidId), ['a', 'b', 'x', 'd', 'c']);
 
     await repo.updateShuffleEnabled(sessionId, false);
-    await repo.rebuildFutureSuffix(
+    await QueueOrderManager(repo).rebuildEffectiveOrder(
       sessionId,
       currentItemId: currentItemId,
-      mainFutureItemIds: await repo.getFutureMainItemIds(
-        sessionId,
-        currentItemId: currentItemId,
-        usePlayOrder: false,
-      ),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: false,
     );
 
-    final restored = await repo.getSessionTracksInPlayOrder(sessionId);
+    final restored = await repo.tracksInPlayOrder(sessionId);
     expect(restored.map((entry) => entry.uuidId), ['a', 'b', 'x', 'c', 'd']);
     expect(await playOrderCount(db, sessionId), 5);
   });
@@ -457,17 +459,14 @@ void main() {
     final current = (await repo.getSessionSnapshot(sessionId))!.currentItem!;
 
     await repo.prependManualItems(sessionId, const ['x', 'y']);
-    await repo.rebuildFutureSuffix(
+    await QueueOrderManager(repo).rebuildEffectiveOrder(
       sessionId,
       currentItemId: current.itemId,
-      mainFutureItemIds: await repo.getFutureMainItemIds(
-        sessionId,
-        currentItemId: current.itemId,
-        usePlayOrder: false,
-      ),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: false,
     );
 
-    final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+    final entries = await repo.tracksInPlayOrder(sessionId);
 
     expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'x', 'y', 'c']);
     expect(entries.map((entry) => entry.playPosition), [0, 1, 2, 3, 4]);
@@ -491,7 +490,7 @@ void main() {
     final entries = await repo.getPlaybackEntries(sessionId);
     await repo.removeItem(sessionId, entries[1].itemId);
 
-    final updated = await repo.getSessionTracksInPlayOrder(sessionId);
+    final updated = await repo.tracksInPlayOrder(sessionId);
     expect(updated.map((entry) => entry.uuidId), ['a', 'c', 'd']);
     expect(updated.map((entry) => entry.canonicalPosition), [0, 1, 2]);
     expect(updated.map((entry) => entry.playPosition), [0, 1, 2]);
@@ -683,7 +682,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'off',
+          repeatMode: QueueRepeatMode.off,
           totalCount: 5,
         );
 
@@ -711,7 +710,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 4,
           direction: PlayOrderDirection.backward,
-          repeatMode: 'off',
+          repeatMode: QueueRepeatMode.off,
           totalCount: 5,
         );
 
@@ -738,7 +737,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'all',
+          repeatMode: QueueRepeatMode.all,
           totalCount: 3,
         );
 
@@ -763,7 +762,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'all',
+          repeatMode: QueueRepeatMode.all,
           totalCount: 3,
         );
 
@@ -790,7 +789,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'off',
+          repeatMode: QueueRepeatMode.off,
           totalCount: 2,
           includeStart: true,
         );
@@ -1016,7 +1015,7 @@ void main() {
           trackUuids: const ['a', 'b', 'c', 'd', 'e'],
           playOrder: const [4, 0, 3, 1, 2],
           shuffleEnabled: true,
-          repeatMode: 'all',
+          repeatMode: QueueRepeatMode.all,
           activate: false,
         );
 
@@ -1112,7 +1111,7 @@ void main() {
         trackUuids: const ['a', 'b'],
         activate: false,
       );
-      await repo.removeTrackUuidsFromQueues(const ['a']);
+      await repo.removeTracksAsSyncDoes(const ['a']);
 
       await expectLater(repo.activateSession(prepared), throwsStateError);
       expect((await repo.getActiveSession())?.id, active);
@@ -1125,7 +1124,7 @@ void main() {
         trackUuids: const ['a', 'b'],
         activate: false,
       );
-      await repo.removeTrackUuidsFromQueues(const ['a', 'b']);
+      await repo.removeTracksAsSyncDoes(const ['a', 'b']);
       await expectLater(repo.activateSession(prepared), throwsStateError);
       expect(await repo.getActiveSession(), isNull);
     });
@@ -1137,7 +1136,7 @@ void main() {
         trackUuids: const ['a', 'b'],
         activate: false,
       );
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await repo.activateSession(prepared);
       expect((await repo.getActiveSession())?.id, prepared);
     });
@@ -1149,7 +1148,7 @@ void main() {
         sourceType: 'search',
         trackUuids: const ['a', 'b'],
       );
-      final second = (await repo.getSessionTracksInPlayOrder(active))[1];
+      final second = (await repo.tracksInPlayOrder(active))[1];
       await expectLater(
         repo.setPreparedCurrentItem(active, second.itemId, 1),
         throwsStateError,
@@ -1221,10 +1220,11 @@ void main() {
       await countedRepo.prependManualItems(sessionId, const ['x']);
 
       recorder.maxArgs = 0;
-      await countedRepo.rebuildFutureSuffix(
+      await QueueOrderManager(countedRepo).rebuildEffectiveOrder(
         sessionId,
         currentItemId: last.itemId,
-        mainFutureItemIds: const [],
+        preserveShuffledMainFuture: false,
+        isShuffleOn: false,
       );
 
       expect(
@@ -1394,10 +1394,10 @@ void main() {
         reason: 'Play next goes first, Add to queue last',
       );
 
-      final xItem = (await repo.getSessionTracksInPlayOrder(
+      final xItem = (await repo.tracksInPlayOrder(
         s,
       )).firstWhere((e) => e.uuidId == 'x');
-      final dItem = (await repo.getSessionTracksInPlayOrder(
+      final dItem = (await repo.tracksInPlayOrder(
         s,
       )).firstWhere((e) => e.uuidId == 'd');
       final orderBefore = [for (final r in await _orderRows(db, s)) r.$3];
@@ -1419,7 +1419,7 @@ void main() {
       );
       expect(await items(other), otherItemsBefore);
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await dense(s, step: 'sync removal');
       await dense(other, step: 'sync removal');
       expect(
@@ -1454,7 +1454,7 @@ void main() {
           activate: false,
         );
         final items = await repo.getCanonicalItemIds(prepared);
-        await repo.removeTrackUuidsFromQueues(const ['a']);
+        await repo.removeTracksAsSyncDoes(const ['a']);
         await expectLater(
           repo.setPreparedCurrentItem(prepared, items[0], 0),
           throwsA(isA<PreparedSessionGone>()),

@@ -61,8 +61,8 @@ class SavedQueue {
   }) async {
     final written = (await _queue.getSessionSnapshot(sessionId))?.session;
     if (written == null) return current;
-    if (written.repeatMode != repeat.name) {
-      await _queue.updateRepeatMode(sessionId, repeat.name);
+    if (QueueRepeatMode.stored(written.repeatMode) != repeat) {
+      await _queue.updateRepeatMode(sessionId, repeat);
     }
     if (shuffle == null || written.shuffleEnabled == shuffle) return current;
     await _order.storeShuffle(

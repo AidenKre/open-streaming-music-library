@@ -198,7 +198,6 @@ class TestSeekQueuePlayer extends QueuePlayer {
         currentTrack: _track,
         status: PlayerStatus.playing,
         position: Duration(seconds: 30),
-        catalogDuration: Duration(minutes: 3),
       ),
       queue: QueueSlice(currentItemId: 1, totalCount: 2),
     );

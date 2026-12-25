@@ -188,6 +188,14 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
+-- One random mark for each start of the server, never deleted. A client sends back
+-- the mark that came with the last changes it read: a database without it is an
+-- older copy that was put back.
+CREATE TABLE IF NOT EXISTS start_marks (
+    "id"   INTEGER PRIMARY KEY,
+    "mark" TEXT NOT NULL UNIQUE
+);
+
 -- Tombstones for tracks deleted from the server. The frontend's incremental
 -- sync only sees rows currently in `tracks`/`trackmetadata` (hard deletes leave
 -- no trace), so without a record of removed uuids the client cannot tell that

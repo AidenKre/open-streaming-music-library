@@ -57,6 +57,7 @@ class SelectBar extends StatelessWidget {
     required this.count,
     this.selectedText,
     this.secondLine,
+    this.offReason,
     required this.actions,
     this.menu,
     this.destructive,
@@ -73,6 +74,10 @@ class SelectBar extends StatelessWidget {
 
   /// More about the selection, in one line that is cut with '…'. Null for none.
   final String? secondLine;
+
+  /// Why [actions] are off that the selection could have, a sentence on as many
+  /// lines as it needs. Null while nothing is in the way.
+  final String? offReason;
 
   /// The first one is the main one.
   final List<RowAction> actions;
@@ -168,6 +173,7 @@ class _CompactBar extends StatelessWidget {
                     child: SelectBarTexts(
                       selected: bar._countText,
                       secondLine: bar.secondLine,
+                      offReason: bar.offReason,
                       isWide: false,
                     ),
                   ),
@@ -214,6 +220,7 @@ class _WideBar extends StatelessWidget {
                 child: SelectBarTexts(
                   selected: bar._countText,
                   secondLine: bar.secondLine,
+                  offReason: bar.offReason,
                   isWide: true,
                 ),
               ),

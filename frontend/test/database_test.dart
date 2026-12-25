@@ -988,7 +988,7 @@ void main() {
       expect(albums, {'Album X', 'Album Y', 'Album Z'});
     });
 
-    test('orders alphabetically with COLLATE NOCASE', () async {
+    test('orders alphabetically, whatever the capital letters', () async {
       await insertTrack(db, uuid: '1', artist: 'A', album: 'Zebra', year: 2020);
       await insertTrack(db, uuid: '2', artist: 'B', album: 'apple', year: 2021);
       await insertTrack(db, uuid: '3', artist: 'C', album: 'Mango', year: 2019);
@@ -2074,7 +2074,7 @@ void main() {
 
     test('artistSuggestions is a case-insensitive prefix match', () async {
       await seed();
-      expect(await db.artistSuggestions('rad'), ['Radiohead', 'radio star']);
+      expect(await db.artistSuggestions('rad'), ['radio star', 'Radiohead']);
       expect(await db.artistSuggestions('BEAT'), ['Beatles']);
       expect(await db.artistSuggestions('zzz'), isEmpty);
     });

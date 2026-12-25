@@ -51,9 +51,6 @@ SyncPartFacts historyFacts(
           "The server's history looks restored from an older backup. To "
               'recover, reset this device with Settings → Disconnect and sign '
               "in again; history this device hasn't uploaded yet may be lost.",
-          'Restore detection is best effort: writes from other clients can '
-              'raise the server revision past this device’s cursor and hide a '
-              'restored backup.',
         ],
       ],
       conflicts: [
