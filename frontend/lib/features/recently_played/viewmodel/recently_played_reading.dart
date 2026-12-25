@@ -56,6 +56,9 @@ typedef RecentlyPlayedReading = ({
 
   /// Offline, or the server gives this device nothing.
   bool onlyDownloadsPlay,
+
+  /// Whether people use touch here, where nothing can hover over a row.
+  bool alwaysShowsRowMenu,
   SyncLine syncLine,
   int nowUtcMs,
 });
@@ -80,6 +83,7 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
             : ref.watch(canPlayListProvider(playable)),
         isOffline: ref.watch(offlineModeProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+        alwaysShowsRowMenu: false,
         syncLine: ref.watch(syncLineProvider),
         nowUtcMs: ref.watch(clockProvider).nowUtcMs(),
       );

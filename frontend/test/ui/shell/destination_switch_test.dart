@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -10,7 +12,6 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
@@ -96,18 +97,23 @@ void _libraryPages() {
 
 void _listPages() {
   group('old list pages', () {
-    test('recently played and its See all carry the Downloaded value', () {
-      bool downloaded(Destination d) =>
-          (pageOf(d) as SeeAllRecentsPage).initialDownloaded;
+    test('recently played and its See all of each kind carry the Downloaded '
+        'value', () {
+      RecentlyPlayedPagePlace place(Destination destination) =>
+          (pageOf(destination) as RecentlyPlayedPage).place;
 
-      expect(downloaded(const OpenRecentlyPlayed()), isFalse);
-      expect(
-        downloaded(const OpenRecentlyPlayed(downloadedOnly: true)),
-        isTrue,
-      );
-      const kind = RecentlyPlayedSeeAll(MediaKind.tracks);
-      expect(downloaded(const OpenSeeAll(kind)), isFalse);
-      expect(downloaded(const OpenSeeAll(kind, downloadedOnly: true)), isTrue);
+      for (final isOn in [false, true]) {
+        expect(
+          place(OpenRecentlyPlayed(downloadedOnly: isOn)),
+          RecentlyPlayedOverview(downloadedOnly: isOn),
+        );
+        for (final kind in MediaKind.values) {
+          expect(
+            place(OpenSeeAll(RecentlyPlayedSeeAll(kind), downloadedOnly: isOn)),
+            RecentlyPlayedFullList(kind, downloadedOnly: isOn),
+          );
+        }
+      }
     });
 
     test('recently added, which has no old page, opens the tracks', () {

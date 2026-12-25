@@ -1,19 +1,24 @@
-// The Home rail header's "See all" opens the grid with Home's current chip
-// value; it is offered only when the rail has content to see (Ready) or was
-// emptied by the chip (filtered empty).
+// The Home rail header's "See all" opens the page of what was played with
+// Home's current chip value; it is offered only when the rail has content to
+// see (Ready) or was emptied by the chip (filtered empty).
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 
+import '../../features/recently_played/fake_recently_played_commands.dart';
+import '../../features/recently_played/view/recently_played_stage.dart'
+    show withoutRows;
 import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
-import '../fake_see_all_recents_controls.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
@@ -34,18 +39,35 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
   late List<bool> opened;
-  late List<FakeSeeAllRecentsControls> controls;
+  late List<bool> closed;
+  late FakeRecentlyPlayedCommands played;
 
   setUp(() async {
     db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
     opened = [];
-    controls = [];
+    closed = [];
+    played = FakeRecentlyPlayedCommands();
   });
   tearDown(() async {
     await harness.dispose();
     await db.close();
   });
+
+  /// Notes each new view model of [place], which has read that there is
+  /// nothing, so that the page is at rest.
+  List<Override> playedFrom(RecentlyPlayedOverview place) => [
+    recentlyPlayedStateProvider(place).overrideWithBuild((ref, _) {
+      opened.add(place.downloadedOnly);
+      ref.onDispose(() => closed.add(place.downloadedOnly));
+      return withoutRows(
+        place,
+        const EmptyStatus(message: noRecentlyPlayedMessage),
+        isDownloadedOnly: place.downloadedOnly,
+      );
+    }),
+    recentlyPlayedCommandsProvider(place).overrideWithValue(played),
+  ];
 
   Future<void> pumpHome(WidgetTester tester, FakeHomeControls fake) async {
     tester.view.physicalSize = const Size(800, 1600);
@@ -56,17 +78,8 @@ void main() {
         const HomePage(),
         overrides: [
           homeControlsProvider.overrideWithValue(fake),
-          seeAllRecentsControllerFactoryProvider.overrideWithValue(({
-            required initialDownloaded,
-          }) {
-            opened.add(initialDownloaded);
-            // Settled (not loading), so route transitions can settle.
-            final c = FakeSeeAllRecentsControls(
-              initialDownloaded: initialDownloaded,
-            )..show(entities: const []);
-            controls.add(c);
-            return c;
-          }),
+          for (final isOn in [true, false])
+            ...playedFrom(RecentlyPlayedOverview(downloadedOnly: isOn)),
         ],
       ),
     );
@@ -102,8 +115,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('opens See all with Home\'s current chip value; closing and '
-      'reopening creates a new controller (a fresh snapshot)', (tester) async {
+  testWidgets("opens the page of what was played with Home's current chip "
+      'value, and reads anew when it is opened again', (tester) async {
     final fake = FakeHomeControls(HomeRecentsReady([TrackEntity(_track('a'))]));
     await pumpHome(tester, fake);
     fake.setDownloaded(true);
@@ -111,22 +124,26 @@ void main() {
     await tester.tap(_seeAll);
     await tester.pumpAndSettle();
     expect(opened, [true]);
-    expect(find.byType(BackButton), findsOneWidget);
+    expect(
+      tester.widget<RecentlyPlayedPage>(find.byType(RecentlyPlayedPage)).place,
+      const RecentlyPlayedOverview(downloadedOnly: true),
+    );
 
-    // See all's chip is its own: changing it leaves Home's alone.
-    controls.single.setDownloaded(false);
+    // The chip of the page is its own: a press leaves Home's alone.
+    await tester.tap(find.bySemanticsLabel('Downloaded').hitTestable().first);
+    expect(played.calls, ['downloaded']);
     expect(fake.filters.downloaded, isTrue);
 
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.bySemanticsLabel('Back').hitTestable().first);
     await tester.pumpAndSettle();
-    expect(controls.single.disposed, isTrue);
+    expect(find.byType(RecentlyPlayedPage), findsNothing);
+    expect(closed, [true]);
 
     fake.setDownloaded(false);
     await tester.pump();
     await tester.tap(_seeAll);
     await tester.pumpAndSettle();
     expect(opened, [true, false]);
-    expect(controls, hasLength(2));
     await teardownTree(tester);
   });
 }

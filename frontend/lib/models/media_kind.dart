@@ -7,6 +7,14 @@ enum MediaKind {
   singles,
   tracks;
 
+  /// 'Artists', on a tab and over a section.
+  String get tabLabel => switch (this) {
+    .artists => 'Artists',
+    .albums => 'Albums',
+    .singles => 'Singles',
+    .tracks => 'Tracks',
+  };
+
   /// '1,204 artists', '1 artist'.
   String countLine(int count) => switch (this) {
     .artists => countText(count, '1 artist', 'artists'),

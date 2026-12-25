@@ -24,6 +24,7 @@ final class RecentlyPlayedState extends ValueEqual {
   RecentlyPlayedState({
     required this.isDownloadedOnly,
     required List<PlayedList> lists,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -37,6 +38,10 @@ final class RecentlyPlayedState extends ValueEqual {
 
   /// One for each kind of the place, from the top, also while it has no rows.
   final List<PlayedList> lists;
+
+  /// Whether the '...' of a row always stands there; otherwise it waits for a
+  /// pointer or the keyboard focus.
+  final bool alwaysShowsRowMenu;
 
   /// Whether Play and Shuffle are on, for all [lists] together. Always false
   /// for a section, which has neither.
@@ -74,6 +79,7 @@ final class RecentlyPlayedState extends ValueEqual {
   List<Object?> get fields => [
     isDownloadedOnly,
     lists,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,

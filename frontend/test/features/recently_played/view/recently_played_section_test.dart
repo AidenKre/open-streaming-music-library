@@ -1,0 +1,159 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/design/layout.dart';
+
+import '../../../helpers/app_fonts.dart';
+import '../../../helpers/mouse.dart';
+import '../../../helpers/typed_parts.dart';
+import '../fake_recently_played_commands.dart';
+import 'recently_played_stage.dart';
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _pressTests();
+  _roomTests();
+  _statusTests();
+}
+
+const _home = RecentlyPlayedOnHome();
+const _underSearch = RecentlyPlayedUnderSearch();
+
+/// Shows the section of [place], [room] pixels wide, in [window].
+Future<FakeRecentlyPlayedCommands> _show(
+  WidgetTester tester,
+  RecentlyPlayedState state, {
+  RecentlyPlayedSectionPlace place = _home,
+  required Size window,
+  double? room,
+}) async {
+  final commands = FakeRecentlyPlayedCommands();
+  await showOnPlayedStage(
+    tester,
+    OsmlLayoutBuilder(
+      builder: (_, _) => Align(
+        alignment: .topLeft,
+        child: SizedBox(
+          width: room ?? window.width,
+          child: RecentlyPlayedSection(place: place),
+        ),
+      ),
+    ),
+    window: window,
+    overrides: playedFakes(place, state, commands: commands),
+  );
+  return commands;
+}
+
+void _pressTests() {
+  testWidgets('the section has nothing that plays: See all opens the page, and '
+      'a cover opens its album or its menu', (tester) async {
+    for (final (place, window) in [
+      for (final place in const [_home, _underSearch])
+        for (final window in [compactWindow, wideWindow]) (place, window),
+    ]) {
+      final commands = await _show(
+        tester,
+        playedState([playedList(.albums)], canPlay: false),
+        place: place,
+        window: window,
+      );
+      final spoken = spokenLabels(tester);
+      expect(spoken, contains('Recently played'));
+      expect(spoken.where(RegExp('^(Play|Shuffle)').hasMatch), isEmpty);
+
+      await tester.tap(spokenPart('See all recently played'));
+      expect(commands.calls, ['see all albums']);
+      commands.calls.clear();
+      await tester.tapAt(onPlayedRow(tester, .albums, 'a'));
+      await tester.longPressAt(onPlayedRow(tester, .albums, 'a'));
+      expect(sentBy(commands), ['tap row albums a', 'long press row albums a']);
+    }
+  });
+
+  testWidgets('a pointer brings Play next and + Queue to an album on a wide '
+      'page', (tester) async {
+    final commands = await _show(
+      tester,
+      playedState([playedList(.albums)]),
+      window: wideWindow,
+    );
+    final mouse = await mouseAt(tester, onPlayedRow(tester, .albums, 'a'));
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    for (final (label, action) in const [
+      ('Play next', 'playNext'),
+      ('+ Queue', 'addToQueue'),
+    ]) {
+      commands.calls.clear();
+      await tester.tap(spokenPart(label));
+      await tester.pump();
+      expect(commands.calls, ['row action albums a $action']);
+    }
+  });
+}
+
+void _roomTests() {
+  for (final (place, window, room, count, size, step) in [
+    // The room on the approved Home and under a search.
+    (_home, compactWindow, 354.0, 2, 166.0, 180.0),
+    (_home, wideWindow, 788.0, 5, 118.0, 164.0),
+    (_underSearch, wideWindow, 1152.0, 8, 100.0, 144.0),
+    (_underSearch, compactWindow, 354.0, 2, 166.0, 180.0),
+  ]) {
+    testWidgets('$count of 20 albums stand on one line in ${room.toInt()} '
+        'pixels, for ${place.runtimeType}', (tester) async {
+      await _show(
+        tester,
+        playedState([playedList(.albums, rows: manyRows(.albums, 20))]),
+        place: place,
+        window: window,
+        room: room,
+      );
+      final covers = [
+        for (final cover in find.byType(ItemCover).evaluate())
+          tester.getRect(find.byWidget(cover.widget)),
+      ];
+      expect(covers, hasLength(count));
+      expect({for (final cover in covers) cover.top}, hasLength(1));
+      expect(covers.first.width, closeTo(size, 3));
+      expect(covers[1].left - covers.first.left, closeTo(step, 3));
+      expect(covers.last.right, lessThanOrEqualTo(room));
+      expect(playedRowOf(.albums, 'row 1'), findsOneWidget);
+    });
+  }
+}
+
+void _statusTests() {
+  testWidgets('without an album the section says why and has nothing to see '
+      'all of, and one that could not be read is read again on a press', (
+    tester,
+  ) async {
+    for (final (status, says) in const [
+      (LoadingStatus(), 'Loading'),
+      (EmptyStatus(message: noRecentlyPlayedMessage), noRecentlyPlayedMessage),
+      (
+        ErrorStatus(message: recentlyPlayedLoadFailedMessage, canRetry: true),
+        recentlyPlayedLoadFailedMessage,
+      ),
+    ]) {
+      final commands = await _show(
+        tester,
+        withoutRows(_home, status),
+        window: compactWindow,
+      );
+      final spoken = spokenLabels(tester).join('\n');
+      expect(spoken, contains('Recently played'));
+      expect(spoken, contains(says));
+      expect(find.bySemanticsLabel('See all recently played'), findsNothing);
+      if (status is ErrorStatus) {
+        await tester.tap(spokenPart('Try again'));
+        expect(commands.calls, ['retry']);
+      }
+    }
+  });
+}

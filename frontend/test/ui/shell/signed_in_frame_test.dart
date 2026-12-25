@@ -12,8 +12,8 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/home/home_page.dart';
+import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
@@ -279,9 +279,9 @@ void _barFrameTests() {
 
     navigation
       ..popToRoot(ShellTab.home)
-      ..open(const OpenRecentlyPlayed());
+      ..open(const OpenStats());
     await tester.pumpAndSettle();
-    expect(find.byType(SeeAllRecentsPage), findsOneWidget);
+    expect(find.byType(ListeningStatsPage), findsOneWidget);
     expect(frameTopBar, findsNothing);
 
     navigation.popToRoot(ShellTab.home);

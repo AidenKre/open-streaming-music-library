@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
+import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/repositories/history_snapshot.dart';
+import 'package:frontend/repositories/recently_played_repository.dart';
+import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/feed/see_all_recents_controller.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
@@ -18,10 +22,10 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/search_page.dart';
 
 import '../../helpers/fake_home_controls.dart';
+import '../../helpers/fake_recents_pager.dart' show FakePager;
 import '../../helpers/pump_app.dart';
 import '../../helpers/signed_in_app.dart';
 import '../fake_listening_stats_controls.dart';
-import '../fake_see_all_recents_controls.dart';
 import '../listening_stats/stats_page_harness.dart' show sevenDays;
 import '../shell/signed_in_stage.dart';
 
@@ -54,6 +58,35 @@ Future<void> _tapAlbum(WidgetTester tester) async {
   await tester.tap(name);
 }
 
+/// The page of the played albums, of which [_album] is the only one.
+_Opener _playedAlbums() {
+  final pager = FakePager();
+  return (
+    page: const RecentlyPlayedPage(place: RecentlyPlayedFullList(.albums)),
+    overrides: [recentsSnapshotPagerProvider.overrideWithValue(pager)],
+    open: (tester) async {
+      final capture = pager.captures.single;
+      capture.done.complete(pager.tokenFor(capture));
+      await tester.pump();
+      pager.pages.single.done.complete(
+        const SnapshotPage<ResolvedRecent, RecentRef>([
+          ResolvedRecent(
+            ref: RecentRef(
+              type: ItemKind.album,
+              ref: '20',
+              occurredAt: 1,
+              eventUuid: 'e1',
+            ),
+            entity: _album,
+          ),
+        ], null),
+      );
+      await tester.pumpAndSettle();
+      await _tapAlbum(tester);
+    },
+  );
+}
+
 final _openers = <String, _Opener Function()>{
   'the Albums page': () =>
       (page: const AlbumsBrowsePage(), overrides: const [], open: _tapAlbum),
@@ -80,17 +113,7 @@ final _openers = <String, _Opener Function()>{
     ],
     open: _tapAlbum,
   ),
-  'See all recents': () => (
-    page: const SeeAllRecentsPage(initialDownloaded: false),
-    overrides: [
-      seeAllRecentsControllerFactoryProvider.overrideWithValue(
-        ({required initialDownloaded}) =>
-            FakeSeeAllRecentsControls()
-              ..show(entities: const [AlbumEntity(_album)]),
-      ),
-    ],
-    open: _tapAlbum,
-  ),
+  'all albums that were played': _playedAlbums,
   'Listening stats': () => (
     page: const ListeningStatsPage(),
     overrides: [

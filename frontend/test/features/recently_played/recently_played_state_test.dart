@@ -24,6 +24,7 @@ RecentlyPlayedState _state(
         moreStatus: _ready,
       ),
   ],
+  alwaysShowsRowMenu: false,
   canPlay: false,
   playOffReason: null,
   isBusy: false,

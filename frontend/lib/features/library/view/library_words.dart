@@ -6,14 +6,6 @@ import 'package:frontend/models/ui/artist_facts.dart';
 
 /// What the page calls the lists of the library.
 extension LibraryTabWords on MediaKind {
-  /// 'Artists', on its tab.
-  String get tabLabel => switch (this) {
-    .artists => 'Artists',
-    .albums => 'Albums',
-    .singles => 'Singles',
-    .tracks => 'Tracks',
-  };
-
   /// 'Search artists', in the search field.
   String get searchHint => 'Search ${tabLabel.toLowerCase()}';
 }

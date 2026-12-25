@@ -6,6 +6,7 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/recently_played/recently_played.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -24,7 +25,6 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
-import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
@@ -124,12 +124,12 @@ final destinationRows = <DestinationRow>[
   ),
   _page(const OpenAlbum(albumScope), AlbumPage),
   _page(const OpenArtist(artistScope), ArtistPage),
-  _page(const OpenRecentlyPlayed(), SeeAllRecentsPage),
+  _page(const OpenRecentlyPlayed(), RecentlyPlayedPage),
   _page(const OpenRecentlyAdded(), TracksBrowsePage),
   _root(const OpenSearch(), .search),
   _page(
     const OpenSeeAll(RecentlyPlayedSeeAll(MediaKind.tracks)),
-    SeeAllRecentsPage,
+    RecentlyPlayedPage,
   ),
   _page(
     const OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),

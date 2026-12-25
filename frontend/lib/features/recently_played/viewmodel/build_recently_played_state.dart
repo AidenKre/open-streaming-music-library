@@ -30,6 +30,7 @@ RecentlyPlayedState buildRecentlyPlayedState(
         moreStatus: _moreStatusOf(place, pages),
       ),
   ],
+  alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
   canPlay: canPlay ?? false,
   playOffReason: _playOffReasonOf(reading, canPlay: canPlay),
   isBusy: isBusy,
