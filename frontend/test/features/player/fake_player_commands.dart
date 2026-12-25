@@ -45,5 +45,11 @@ class FakePlayerCommands implements PlayerCommands {
   void pressNowPlaying() => calls.add('now playing');
 
   @override
+  void pressGoToAlbum() => calls.add('album');
+
+  @override
+  void pressGoToArtist() => calls.add('artist');
+
+  @override
   void pressMore(Rect anchor) => calls.add('more $anchor');
 }
