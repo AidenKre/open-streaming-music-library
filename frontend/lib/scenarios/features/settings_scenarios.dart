@@ -2,8 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/scenarios/fakes/settings_fakes.dart';
+import 'package:frontend/scenarios/fakes/sync_storage_fakes.dart';
 import 'package:frontend/scenarios/press.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/app_settings.dart';
@@ -26,10 +28,17 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// turned off for 'Rain off', battery saver on for 'Saving', and reduce motion
 /// on for 'Reduced', each of which holds rain. For 'Themes' the themes are
 /// opened.
+///
+/// `sync_storage`: the page Sync & storage. 'Conflict' is how it opens, with a
+/// history sync that failed. For 'History' its details are shown, for
+/// 'Question' the server's copy is chosen, and for 'Kept' that is confirmed.
+/// Retry leads to 'Up to date'. For 'Uploads' the history is closed and the
+/// uploads are opened, and for 'Nothing' every download is deleted.
 List<Scenario> settingsScenarios() => const [
   Scenario(name: 'settings', open: _settings),
   Scenario(name: 'settings_sync', open: _settingsSync),
   Scenario(name: 'settings_appearance', open: _settingsAppearance),
+  Scenario(name: 'sync_storage', open: _syncStorage),
 ];
 
 ScenarioScreen _settings() {
@@ -162,6 +171,58 @@ ScenarioScreen _settingsAppearance() {
         action: 'open the themes',
         run: () async => pressButton(settingsRowKey(Setting.theme.key)),
       ),
+    ],
+  );
+}
+
+ScenarioScreen _syncStorage() {
+  final sources = ScenarioSyncStorage();
+  late WidgetRef ref;
+  ScenarioStep step(
+    String label,
+    String action,
+    void Function(SyncStorageCommands commands) run,
+  ) => ScenarioStep(
+    label: label,
+    action: action,
+    run: () async => run(ref.read(syncStorageCommandsProvider)),
+  );
+
+  return ScenarioScreen(
+    home: const SyncStoragePage(),
+    overrides: sources.overrides,
+    opener: (context, openerRef) {
+      ref = openerRef;
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      const ScenarioStep(label: 'Conflict', action: 'open'),
+      step(
+        'History',
+        'open the history sync',
+        (commands) => commands.toggleDetails(.history),
+      ),
+      step('Question', "press Keep the server's version", (commands) {
+        final parts = ref.read(syncStorageStateProvider).parts;
+        final history = parts.firstWhere((part) => part.part == .history);
+        commands.keepServerVersion(history.details!.conflicts.single.eventUuid);
+      }),
+      ScenarioStep(
+        label: 'Kept',
+        action: 'confirm',
+        run: () async => ref
+            .read(promptCommandsProvider)
+            .confirm(ref.read(activePromptProvider)!),
+      ),
+      step('Up to date', 'press Retry', (commands) => commands.retryHistory()),
+      step(
+        'Uploads',
+        'open the uploads instead',
+        (commands) => commands
+          ..toggleDetails(.history)
+          ..toggleDetails(.uploads),
+      ),
+      step('Nothing', 'delete the downloads', (_) => sources.deleteDownloads()),
     ],
   );
 }

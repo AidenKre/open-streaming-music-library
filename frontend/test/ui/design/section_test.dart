@@ -42,6 +42,7 @@ void main() {
 
   _clippingTests();
   _placeTests();
+  _noteTests();
   _stepTests();
   _inkTests();
   _pressTests();
@@ -140,6 +141,35 @@ void _placeTests() {
         expect(_read(tester).heading.single.rect, letters, reason: reason);
       }
     }
+  });
+}
+
+void _noteTests() {
+  testWidgets('a note stands at the right end of the heading, and goes on in '
+      'more lines beside it where there is too little room', (tester) async {
+    await pumpPiece(
+      tester,
+      const Section('Downloaded, by album', note: 'Largest first'),
+      width: 436,
+    );
+    final [heading, note] = linesOf(tester, _section);
+    expect(
+      (heading.text, note.text),
+      ('DOWNLOADED, BY ALBUM', 'Largest first'),
+    );
+    expect(heading.rect.center.dy, closeTo(24, 1));
+    expect(note.rect.right, closeTo(436, 0.3));
+    expect(note.rect.center.dy, closeTo(24, 1));
+    expect(_middleOfRule(tester), closeTo(40, 1));
+
+    await pumpPiece(
+      tester,
+      const Section('Downloaded, by album', note: 'Largest first of them all'),
+      width: 250,
+      textScale: 1.3,
+    );
+    expect(tester.takeException(), isNull);
+    expectLinesFit(tester, _section, name: 'the section');
   });
 }
 
