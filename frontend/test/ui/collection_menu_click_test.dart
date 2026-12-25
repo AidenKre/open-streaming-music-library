@@ -129,7 +129,7 @@ void main() {
   }
 
   Future<List<(String, String)>> clicks(WidgetTester tester) =>
-      recordedClicks(tester, db, settle: false);
+      recordedClicks(tester, db);
 
   Future<void> search(WidgetTester tester, String query) async {
     await tester.enterText(find.byType(TextField), query);

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// How a surface's Downloaded filter reacts to connectivity.
 enum OfflineFilterPolicy {
@@ -22,8 +22,7 @@ enum OfflineFilterPolicy {
 /// but never locks it: the user can switch it off to browse the full library
 /// from local metadata. Reconnecting ([cameOnline]) undoes only an ON that
 /// offline applied and the user left alone.
-@immutable
-class BrowseFilters {
+class BrowseFilters extends ValueEqual {
   const BrowseFilters({
     this.downloaded = false,
     this.downloadedByOffline = false,
@@ -76,14 +75,7 @@ class BrowseFilters {
       : this;
 
   @override
-  bool operator ==(Object other) =>
-      other is BrowseFilters &&
-      other.downloaded == downloaded &&
-      other.downloadedByOffline == downloadedByOffline &&
-      other.policy == policy;
-
-  @override
-  int get hashCode => Object.hash(downloaded, downloadedByOffline, policy);
+  List<Object?> get fields => [downloaded, downloadedByOffline, policy];
 
   @override
   String toString() =>
