@@ -1,10 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/reason_line.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
-/// What is [selected], with a tick before it and the [secondLine] under it.
+/// What is [selected], with a tick before it, and the [secondLine] and the
+/// [offReason] under it.
 ///
 /// On a wide layout its top is the top of the bar, on a compact one that of the
 /// button beside it. Without a [secondLine] it stands beside the middle of that
@@ -14,11 +16,13 @@ class SelectBarTexts extends StatelessWidget {
     super.key,
     required this.selected,
     required this.secondLine,
+    required this.offReason,
     required this.isWide,
   });
 
   final String selected;
   final String? secondLine;
+  final String? offReason;
   final bool isWide;
 
   @override
@@ -81,6 +85,7 @@ class SelectBarTexts extends StatelessWidget {
             style: osml.type(.detail).copyWith(color: osml.color(.textMuted)),
           ),
         ),
+      if (offReason case final reason?) ReasonLine(reason),
     ],
   );
 }

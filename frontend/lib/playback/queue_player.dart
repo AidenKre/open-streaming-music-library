@@ -67,9 +67,9 @@ import 'package:riverpod/riverpod.dart';
 ///    and `_queueEnd`, all before the [_reportsIgnored] check; behind it, a
 ///    newly accepted end sets `_endAccepted` and clears `_queueEnd`, and the
 ///    transport axes are published.
-///  * `_onPositionChanged`, behind [_reportsIgnored]: publishes the
-///    position; behind `_admissionClosed` it restarts `_sinceCursorSave` and
-///    queues the cursor save on the lane.
+///  * `_onPositionChanged`, behind [_reportsIgnored] and a seek on its way:
+///    publishes the position; behind `_admissionClosed` it restarts
+///    `_sinceCursorSave` and queues the cursor save on the lane.
 ///  * `_onObservation`, behind [_reportsIgnored] and `uncertain`:
 ///    `_lastSettledItemId`, takes a confirmed suspicion off [DownloadFaults],
 ///    may end the failure run, and publishes the measured duration of the
@@ -1248,12 +1248,8 @@ class QueuePlayer extends Notifier<AudioState>
         await _keepShownPlace();
         final position = positionWithin(requested, state.playback.duration);
         _startRebuildRun();
-        await _seekCurrentInLane(
-          position,
-          wantPlay: state.playback.playWhenReady,
-        );
-        _sinceCursorSave = _clock.stopwatch();
-        await _persistPlaybackCursor();
+        final wantPlay = state.playback.playWhenReady;
+        await _seekCurrentInLane(position, wantPlay: wantPlay);
       });
 
   /// Applies, shows and saves a volume change as one step, so a close (Log
@@ -1792,7 +1788,8 @@ class QueuePlayer extends Notifier<AudioState>
     await _reseedCurrent(sessionId, entry, position, cause, wantPlay: wantPlay);
   }
 
-  /// Seeks the current item; an untrusted engine is reseeded there instead.
+  /// Seeks the current item and saves the place; an untrusted engine is
+  /// reseeded there instead.
   Future<void> _seekCurrentInLane(
     Duration position, {
     required bool wantPlay,
@@ -1813,7 +1810,7 @@ class QueuePlayer extends Notifier<AudioState>
         wantPlay: wantPlay,
       );
     } else {
-      await _player.seek(position);
+      await _loaded.seek(position);
     }
     // Sent back from its end, the queue has not ended, reported or not.
     final length = state.playback.duration;
@@ -1821,6 +1818,8 @@ class QueuePlayer extends Notifier<AudioState>
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
     );
+    _sinceCursorSave = _clock.stopwatch();
+    await _persistPlaybackCursor();
   }
 
   /// Where a reseed of [item] resumes: a failed seek's position for its own
@@ -2449,9 +2448,9 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   void _onPositionChanged(Duration position) {
-    // Like the other engine listeners: a report that arrives while a stop
-    // (or a quiesce, for good) is in progress, or after it, is not published.
-    if (_reportsIgnored) return;
+    // Like the other engine listeners: a report during or after a stop (or a
+    // quiesce) is not published, and none of the place a seek still leaves.
+    if (_reportsIgnored || _loaded.isSeeking) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
     );

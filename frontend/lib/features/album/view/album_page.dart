@@ -75,9 +75,7 @@ class AlbumPage extends ConsumerWidget {
       slimHead: slimHeader == null
           ? null
           : _slimHead(state, slimHeader, commands),
-      bottomSlot: header == null || !state.isSelecting
-          ? null
-          : AlbumSelectBar(state, header, commands, isWide: isWide),
+      bottomSlot: _selectBar(state, header, commands, isWide: isWide),
       awaitsList: switch (state.status) {
         LoadingStatus() || ErrorStatus() => true,
         EmptyStatus() || ReadyStatus() => false,
@@ -113,6 +111,22 @@ class AlbumPage extends ConsumerWidget {
       ],
     );
   }
+
+  Widget? _selectBar(
+    AlbumState state,
+    AlbumHeader? header,
+    AlbumCommands commands, {
+    required bool isWide,
+  }) => switch ((header, state.selection)) {
+    (final header?, final selection?) => AlbumSelectBar(
+      state,
+      header,
+      selection,
+      commands,
+      isWide: isWide,
+    ),
+    _ => null,
+  };
 
   PageSlimHead _slimHead(
     AlbumState state,

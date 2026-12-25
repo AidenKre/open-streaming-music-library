@@ -26,7 +26,7 @@ final class AlbumState extends ValueEqual {
     required this.offersDeleteDownloads,
     required this.canRefresh,
     required this.isBusy,
-    required this.isSelecting,
+    required this.selection,
   }) : assert(!canPlay || playOffReason == null, 'only what is off has one'),
        rows = List.unmodifiable(rows);
 
@@ -65,7 +65,10 @@ final class AlbumState extends ValueEqual {
   /// Whether a command that plays, queues, downloads or deletes is under way.
   final bool isBusy;
 
-  final bool isSelecting;
+  /// Null outside select mode.
+  final AlbumSelection? selection;
+
+  bool get isSelecting => selection != null;
 
   @override
   List<Object?> get fields => [
@@ -81,8 +84,28 @@ final class AlbumState extends ValueEqual {
     offersDeleteDownloads,
     canRefresh,
     isBusy,
-    isSelecting,
+    selection,
   ];
+}
+
+/// The selected tracks together, also those whose rows are not read.
+final class AlbumSelection extends ValueEqual {
+  const AlbumSelection({
+    required this.count,
+    required this.canPlay,
+    required this.playOffReason,
+  });
+
+  final int count;
+
+  /// Whether any of them can play now.
+  final bool canPlay;
+
+  /// Why none can; null when one can, and while nothing is selected.
+  final String? playOffReason;
+
+  @override
+  List<Object?> get fields => [count, canPlay, playOffReason];
 }
 
 /// The album and the facts of all its tracks together. What is not known, or

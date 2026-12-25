@@ -358,7 +358,7 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
 
   @override
   void pressRefresh() {
-    if (state.canRefresh) _refresh.press();
+    if (state.canRefresh) unawaited(_refresh.press());
   }
 
   @override
