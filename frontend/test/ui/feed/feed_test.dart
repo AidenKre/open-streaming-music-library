@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
@@ -33,36 +33,42 @@ final _mixed = <FeedEntity>[
   TrackEntity(_track('t7', 'Seven Song')),
 ];
 
-void main() {
-  late AppDatabase db;
-  late BrowseHarness harness;
+late BrowseHarness _harness;
 
-  setUpAll(() {});
+void main() {
   setUp(() async {
-    db = testDatabase();
-    harness = await BrowseHarness.create(db);
-    addTearDown(harness.dispose);
+    _harness = await BrowseHarness.create(testDatabase());
+    addTearDown(_harness.dispose);
   });
 
-  Future<void> pumpFeed(
-    WidgetTester tester,
-    List<FeedSection> sections, {
-    double textScale = 1,
-    Key? key,
-  }) async {
-    await tester.pumpWidget(
-      harness.wrap(
-        MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
-          child: Scaffold(
-            body: SectionedFeedView(key: key, sections: sections),
+  _entityTests();
+  _railStateTests();
+  _scrollTests();
+}
+
+Future<void> _pumpFeed(
+  WidgetTester tester,
+  List<FeedSection> sections, {
+  double textScale = 1,
+  int toTopCount = 0,
+}) async {
+  await tester.pumpWidget(
+    _harness.wrap(
+      MediaQuery(
+        data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+        child: Scaffold(
+          body: PageFrameScope(
+            toTopCount: toTopCount,
+            child: SectionedFeedView(sections: sections),
           ),
         ),
       ),
-    );
-    await tester.pump();
-  }
+    ),
+  );
+  await tester.pump();
+}
 
+void _entityTests() {
   test('entity keys include the type: artist 7 and album 7 never collide', () {
     final keys = _mixed.map((e) => e.key).toSet();
     expect(keys, hasLength(3));
@@ -73,7 +79,7 @@ void main() {
     tester,
   ) async {
     final tapped = <String>[];
-    await pumpFeed(tester, [
+    await _pumpFeed(tester, [
       EntityRailSection(
         id: 'mixed',
         title: 'Mixed',
@@ -97,7 +103,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await pumpFeed(tester, [
+    await _pumpFeed(tester, [
       EntityRailSection(
         id: 'mixed',
         title: 'Mixed',
@@ -118,7 +124,9 @@ void main() {
     expect(widths.single, greaterThanOrEqualTo(160));
     await teardownTree(tester);
   });
+}
 
+void _railStateTests() {
   testWidgets('a loading rail reserves its normal extent; error offers retry', (
     tester,
   ) async {
@@ -126,7 +134,7 @@ void main() {
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await pumpFeed(tester, [
+    await _pumpFeed(tester, [
       EntityRailSection(
         id: 'a',
         title: 'Ready',
@@ -164,7 +172,7 @@ void main() {
   });
 
   testWidgets('an empty ready rail disappears with its title', (tester) async {
-    await pumpFeed(tester, [
+    await _pumpFeed(tester, [
       const EntityRailSection(id: 'e', title: 'Empty', entities: []),
     ]);
     expect(find.text('Empty'), findsNothing);
@@ -175,7 +183,7 @@ void main() {
   // of hiding.
   testWidgets('an empty ready rail with a message keeps its title and says '
       'why', (tester) async {
-    await pumpFeed(tester, [
+    await _pumpFeed(tester, [
       const EntityRailSection(
         id: 'f',
         title: 'Recently played',
@@ -187,7 +195,9 @@ void main() {
     expect(find.text('No downloaded recents'), findsOneWidget);
     await teardownTree(tester);
   });
+}
 
+void _scrollTests() {
   testWidgets('reordering sections keeps each rail\'s own scroll position', (
     tester,
   ) async {
@@ -206,7 +216,7 @@ void main() {
       entities: many,
       onTap: (_, _) {},
     );
-    await pumpFeed(tester, [a, b]);
+    await _pumpFeed(tester, [a, b]);
     await tester.drag(
       find.byKey(const ValueKey('feed.rail.a.body')),
       const Offset(-500, 0),
@@ -223,18 +233,17 @@ void main() {
         .pixels;
     final aOffset = offsetOf('a');
     expect(aOffset, greaterThan(0));
-    await pumpFeed(tester, [b, a]);
+    await _pumpFeed(tester, [b, a]);
     await tester.pumpAndSettle();
     expect(offsetOf('a'), aOffset);
     expect(offsetOf('b'), 0);
     await teardownTree(tester);
   });
 
-  testWidgets('one vertical scroll view; scrollToTop returns to the top', (
+  testWidgets('one vertical scroll view; the frame sends it to its top', (
     tester,
   ) async {
-    final key = GlobalKey<SectionedFeedViewState>();
-    await pumpFeed(tester, [
+    final sections = [
       for (var i = 0; i < 8; i++)
         EntityRailSection(
           id: 'r$i',
@@ -242,12 +251,13 @@ void main() {
           entities: _mixed,
           onTap: (_, _) {},
         ),
-    ], key: key);
+    ];
+    await _pumpFeed(tester, sections);
     expect(find.byType(CustomScrollView), findsOneWidget);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -800));
     await tester.pumpAndSettle();
     expect(find.text('Rail 0'), findsNothing);
-    key.currentState!.scrollToTop();
+    await _pumpFeed(tester, sections, toTopCount: 1);
     await tester.pumpAndSettle();
     expect(find.text('Rail 0'), findsOneWidget);
     await teardownTree(tester);

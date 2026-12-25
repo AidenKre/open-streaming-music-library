@@ -9,8 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
 import 'package:frontend/ui/settings/storage_cleanup_diagnostics_view.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 import '../helpers/pump_app.dart';
 import '../helpers/test_container.dart';
