@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .album import Album
 from .artist import Artist
+from .change_stream import ChangeStreamAnswer
 from .client_track import ClientTrack
 
 
@@ -35,7 +36,7 @@ class ChangeEntry(BaseModel):
         return self
 
 
-class GetChangesResponse(BaseModel):
+class GetChangesResponse(ChangeStreamAnswer):
     changes: list[ChangeEntry]
     # Stream revision to request next when the raw page filled and the client should
     # probe again; ``None`` once the client has caught up.

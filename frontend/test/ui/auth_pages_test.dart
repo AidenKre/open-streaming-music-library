@@ -205,10 +205,7 @@ void main() {
     testWidgets('asks, naming the new user and what is lost', (tester) async {
       await ask(tester);
       expect(find.textContaining('bob'), findsWidgets);
-      expect(
-        find.textContaining("previous account's downloads"),
-        findsOneWidget,
-      );
+      expect(find.textContaining("another account's data"), findsOneWidget);
       expect(find.textContaining('3 unsent history events'), findsOneWidget);
       await teardownTree(tester);
     });

@@ -14,11 +14,10 @@ final playbackSettings = SettingsSection(
   rows: [SettingsRow(build: (_) => const _StreamQualityRow())],
 );
 
-/// Only setting a stream-quality default calls the backend (the PUT
-/// pre-transcodes server-side); offline the PUT would retry and fail, so the
-/// stream choice sheet's "Set as default" is disabled with an explanation.
-/// Download quality (saved on this device) and the session-only stream
-/// quality (kept in memory) stay usable offline.
+/// Only a stream-quality default is kept on the server; offline the PUT would
+/// retry and fail, so the stream choice sheet's "Set as default" is disabled
+/// with an explanation. Download quality (saved on this device) and the
+/// session-only stream quality (kept in memory) stay usable offline.
 Widget _offlineTooltip({required bool canChange, required Widget child}) {
   if (canChange) return child;
   return Tooltip(message: unavailableOfflineMessage, child: child);
@@ -82,17 +81,14 @@ class _StreamQualityChoiceSheet extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),
-            ..._choice(
-              'Set as default:',
-              'Persists across restarts and tells the server to '
-                  'pre-transcode all tracks. Playback may experience brief '
-                  'startup delays until the server finishes.',
-            ),
+            ..._choice('Set as default:', 'Kept after a restart.'),
             const SizedBox(height: 12),
-            ..._choice(
-              'This session only:',
-              'Reverts when the app is restarted. No server-side '
-                  'transcoding is triggered.',
+            ..._choice('This session only:', 'Ends when the app is closed.'),
+            const SizedBox(height: 12),
+            const Text(
+              'At any quality but Original, a track may take a moment to '
+              'start, because the server converts it.',
+              style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 16),
             Wrap(

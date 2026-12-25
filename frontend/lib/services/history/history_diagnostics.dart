@@ -21,6 +21,7 @@ typedef HistoryConflictPair = ({
 class HistoryDiagnostics {
   const HistoryDiagnostics({
     this.pending = 0,
+    this.pendingListens = 0,
     this.quarantined = 0,
     this.lastError,
     this.syncRefusal,
@@ -34,6 +35,9 @@ class HistoryDiagnostics {
 
   /// Unsent events still eligible for upload.
   final int pending;
+
+  /// The listens among all unsent events, whatever their date.
+  final int pendingListens;
 
   /// Unsent events held back by a failure record (conflict, rejected,
   /// oversized).
@@ -100,6 +104,7 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
   final status = ref.read(historySyncServiceProvider).status;
   final listenError = ref.read(listenRecordingErrorProvider);
   var frozenListens = 0;
+  int? pendingListens;
   final controller = StreamController<HistoryDiagnostics>();
   HistorySyncCounts? counts;
   var closed = false;
@@ -108,7 +113,8 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
   Future<void> publish() async {
     final sequence = ++publishSequence;
     final c = counts;
-    if (c == null) return;
+    final waiting = pendingListens;
+    if (c == null || waiting == null) return;
     final s = status.value;
     final conflicts = <HistoryConflictPair>[];
     for (final server in s.blockedConflicts) {
@@ -139,6 +145,7 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     controller.add(
       HistoryDiagnostics(
         pending: c.pending,
+        pendingListens: waiting,
         quarantined: c.quarantined,
         lastError: s.lastError,
         syncRefusal: s.syncRefusal,
@@ -159,6 +166,10 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     frozenListens = n;
     unawaited(publish());
   }, onError: controller.addError);
+  final listensSub = repository.watchPendingListenCount().listen((n) {
+    pendingListens = n;
+    unawaited(publish());
+  }, onError: controller.addError);
   final countsSub = repository.watchCounts().listen((c) {
     counts = c;
     unawaited(publish());
@@ -168,6 +179,7 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     status.removeListener(onStatus);
     listenError.removeListener(onStatus);
     unawaited(frozenSub.cancel());
+    unawaited(listensSub.cancel());
     unawaited(countsSub.cancel());
     unawaited(controller.close());
   });

@@ -317,10 +317,11 @@ class HistoryRepository {
   /// Applies one downloaded page and advances the `history` cursor in the
   /// same transaction (to the last returned revision; an empty page leaves
   /// it). Validates the page first ([HistoryProtocolException], nothing
-  /// changed); a server whose latestRevision is below [requestedAfter] has
-  /// regressed. Existing events keep their payload and
-  /// pending flag; missing server metadata is filled from the echo. A
-  /// different payload for a known UUID throws [HistoryPayloadConflict].
+  /// changed); a server that was restored, or whose latestRevision is below
+  /// [requestedAfter], throws [ServerRegressedException]. Existing events keep
+  /// their payload and pending flag; missing server metadata is filled from
+  /// the echo. A different payload for a known UUID throws
+  /// [HistoryPayloadConflict].
   Future<void> applyPage(
     String bindingToken, {
     required int requestedAfter,
@@ -369,9 +370,11 @@ class HistoryRepository {
       }
     }
     if (page.events.isNotEmpty) {
-      await SyncCursorStore(
-        _db,
-      ).write(SyncStream.history, page.events.last.revision);
+      await SyncCursorStore(_db).write(
+        SyncStream.history,
+        page.events.last.revision,
+        startMark: page.startMark,
+      );
     }
   });
 
@@ -456,6 +459,16 @@ class HistoryRepository {
   /// Live form of [counts] (diagnostics).
   Stream<HistorySyncCounts> watchCounts() =>
       _countsQuery().watchSingle().map(_countsFrom);
+
+  /// Live count of the listens still waiting to upload, whatever their date.
+  Stream<int> watchPendingListenCount() => _db
+      .customSelect(
+        'SELECT COUNT(*) AS n FROM history_events '
+        'WHERE pending_upload = 1 AND $listenPredicate',
+        readsFrom: {_db.historyEvents},
+      )
+      .watchSingle()
+      .map((row) => row.read<int>('n'));
 
   /// Live count of frozen listen drafts (failed finalizations kept for a
   /// retry).
@@ -573,7 +586,7 @@ class HistoryRepository {
         (page.events.isEmpty || page.nextCursor != page.events.last.revision)) {
       throw HistoryProtocolException('Invalid history page cursor');
     }
-    if (page.latestRevision < requestedAfter) {
+    if (page.isRestored || page.latestRevision < requestedAfter) {
       throw ServerRegressedException(
         requestedAfter: requestedAfter,
         latestRevision: page.latestRevision,

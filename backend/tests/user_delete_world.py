@@ -66,7 +66,7 @@ USER_ROWS = {
     "lastfm_connections": "owner_id = :uid",
     "scrobble_outbox": "owner_id = :uid",
 }
-SERVER_WIDE_TABLES = {"app_settings", "revision_counter", "cover_arts"}
+SERVER_WIDE_TABLES = {"app_settings", "revision_counter", "start_marks", "cover_arts"}
 FTS_TABLES = {"fts_tracks", "fts_artists", "fts_albums"}
 
 # Tokens of everything Sam ever had in the FTS tables (current and edited-away).

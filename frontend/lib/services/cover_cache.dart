@@ -1,11 +1,14 @@
 import 'dart:async';
-import 'dart:io' show FileSystemException;
+import 'dart:io' show Directory, FileSystemException;
 import 'dart:typed_data';
 
+import 'package:file/file.dart' as file show FileSystem;
 import 'package:file/file.dart' show File;
+import 'package:file/local.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:path/path.dart' as p;
 
 /// The width of a drawn picture in pixels and the characters in a row of it.
 typedef DrawnCoverSize = ({int width, int columns});
@@ -20,6 +23,26 @@ String coverCacheKey(
   if (style == CoverStyle.plain) return url;
   final drawn = '$url#${style.name}';
   return size == null ? drawn : '$drawn@${size.width}/${size.columns}';
+}
+
+/// The folder of the cached pictures, made inside the one that [_parent] gives.
+class CoverFolder implements FileSystem {
+  CoverFolder(this._parent, {file.FileSystem disk = const LocalFileSystem()})
+    : _disk = disk;
+
+  final Future<Directory> Function() _parent;
+  final file.FileSystem _disk;
+  late final Future<Directory> _parentFolder = _parent();
+
+  @override
+  Future<File> createFile(String name) async {
+    final folder = _disk.directory(
+      p.join((await _parentFolder).path, CoverDiskCache._key),
+    );
+    // Made anew each time: the system may delete it while the app runs.
+    await folder.create(recursive: true);
+    return folder.childFile(name);
+  }
 }
 
 /// One cached picture: its index row, its file's path and the bytes it takes.
@@ -47,12 +70,12 @@ class _Arrival {
 /// A picture still on its way when the cache is cleared is not kept. Who waits
 /// for it gets it as a file in memory, and nobody who asks later gets it.
 class CoverDiskCache extends CacheManager {
-  /// The app gives only [fileService]; [repo] and [fileSystem] are the
-  /// package's own for the platform unless given.
+  /// [fileSystem] holds the pictures; [repo], their index, is the package's own
+  /// for the platform unless given.
   CoverDiskCache({
     required FileService fileService,
+    required FileSystem fileSystem,
     CacheInfoRepository? repo,
-    FileSystem? fileSystem,
     this.limitBytes = 150 * 1000 * 1000,
   }) : super(_configOf(fileService, repo, fileSystem));
 
@@ -69,18 +92,16 @@ class CoverDiskCache extends CacheManager {
   static Config _configOf(
     FileService fileService,
     CacheInfoRepository? repo,
-    FileSystem? fileSystem,
-  ) {
-    late final platform = Config(_key);
-    return Config(
-      _key,
-      fileService: fileService,
-      repo: repo ?? platform.repo,
-      fileSystem: fileSystem ?? platform.fileSystem,
-      stalePeriod: _stalePeriod,
-      maxNrOfCacheObjects: _maxFiles,
-    );
-  }
+    FileSystem fileSystem,
+  ) => Config(
+    _key,
+    fileService: fileService,
+    // Without [fileSystem] the package would make its own folder too.
+    repo: repo ?? Config(_key, fileSystem: fileSystem).repo,
+    fileSystem: fileSystem,
+    stalePeriod: _stalePeriod,
+    maxNrOfCacheObjects: _maxFiles,
+  );
 
   final int limitBytes;
 
