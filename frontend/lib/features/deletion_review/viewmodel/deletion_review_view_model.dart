@@ -11,6 +11,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/deletion_review_text.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/providers/providers.dart';
@@ -309,7 +310,12 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
         preview.targets.any(
           (it) => switch (it.verdict) {
             .conflict || .alreadyDeleted || .unknownTrack => true,
-            _ => false,
+            .revisionUnknown ||
+            .busy ||
+            .missingMaster ||
+            .fileStatusUnknown ||
+            .filePermissionDenied ||
+            .ready => false,
           },
         );
   }
@@ -356,14 +362,11 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
 
   ReviewedTrack _trackOf(PreviewedTarget target, {required bool isChecked}) {
     final track = _library[target.uuid];
-    final seconds = track?.duration;
     final offersRefresh = isChecked && _offersRefresh(target);
     return ReviewedTrack(
       id: target.uuid,
       title: trackTitleOrUnknown(target.title ?? track?.title),
-      length: seconds == null
-          ? null
-          : Duration(milliseconds: (seconds * 1000).round()),
+      length: durationOfSeconds(track?.duration),
       details: request.details[target.uuid] ?? const [],
       bytes: isChecked ? target.masterSize : null,
       verdict: isChecked

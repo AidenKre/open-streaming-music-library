@@ -131,6 +131,27 @@ void _buttonTests() {
     expect(stage.commands.calls, ['cancel', 'delete']);
   });
 
+  testWidgets('the focus comes with the preview: on Cancel for one track, in '
+      'the number field for several, also when Cancel had it', (tester) async {
+    final stage = DeletionReviewStage(tester, reviewSamples['loading']!);
+    await stage.open();
+    stage.state = reviewSamples['one']!;
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(stage.commands.calls, ['cancel']);
+
+    for (final before in ['conflict', 'error']) {
+      stage.commands.calls.clear();
+      for (final name in [before, 'loading', 'several']) {
+        stage.state = reviewSamples[name]!;
+        await tester.pumpAndSettle();
+      }
+      tester.testTextInput.enterText('3');
+      await tester.pumpAndSettle();
+      expect(stage.commands.calls, ['type 3'], reason: 'after $before');
+    }
+  });
+
   testWidgets('nothing can be pressed that the state does not allow', (
     tester,
   ) async {

@@ -215,7 +215,7 @@ class _Consequences extends StatelessWidget {
   }
 }
 
-class _NumberField extends StatelessWidget {
+class _NumberField extends StatefulWidget {
   const _NumberField(this.review, this.commands, this.layout);
 
   final DeletionReviewState review;
@@ -223,7 +223,23 @@ class _NumberField extends StatelessWidget {
   final OsmlLayout layout;
 
   @override
+  State<_NumberField> createState() => _NumberFieldState();
+}
+
+class _NumberFieldState extends State<_NumberField> {
+  /// Has the focus as soon as the field is there, also where Cancel had it
+  /// before: an autofocus would leave it there.
+  final _focus = FocusNode()..requestFocus();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _NumberField(:review, :commands, :layout) = widget;
     final error = review.isNumberWrong ? wrongNumberText(review.count) : null;
     return Padding(
       padding: EdgeInsets.only(top: layout.responsive(compact: 4, medium: 10)),
@@ -241,7 +257,7 @@ class _NumberField extends StatelessWidget {
               enabled: !review.isSending,
               keyboard: .number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              autofocus: true,
+              focusNode: _focus,
             ),
           ),
         ),

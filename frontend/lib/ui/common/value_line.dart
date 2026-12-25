@@ -37,6 +37,10 @@ class ValueLine extends StatelessWidget {
   /// an order. It is not spoken.
   final bool hasBullet;
 
+  /// The dot of [hasBullet] and the room after it, also for a line of the same
+  /// list that has no value.
+  static const bullet = '·  ';
+
   final String label;
 
   /// As a person reads it. The caller leaves out a line whose value is not
@@ -99,7 +103,7 @@ class ValueLine extends StatelessWidget {
       style: osml.type(.body).copyWith(color: osml.color(ink)),
     );
     final start = typed(
-      [?number, if (hasBullet) '·', label].join('  '),
+      '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
       .textMuted,
     );
     final end = typed(value, .text);

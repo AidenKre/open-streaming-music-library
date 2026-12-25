@@ -89,7 +89,7 @@ class ReviewedTrackRow extends StatelessWidget {
       );
     }
     return Text(
-      '·  ${track.title}',
+      '${ValueLine.bullet}${track.title}',
       semanticsLabel: track.title,
       style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
     );
