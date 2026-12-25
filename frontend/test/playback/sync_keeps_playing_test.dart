@@ -123,6 +123,10 @@ void _engineTests() {
     await queue.syncedDeletionOf(['a']);
     expect(queue.engine.seedCalls, hasLength(loads + 1));
     expect(queue.engine.seedCalls.last.initialPosition, _place);
+    expect(
+      queue.engine.seedCalls.last.cause,
+      PlaybackTransitionCause.reconcileContinuation,
+    );
     expect(queue.engine.currentUuid, 'b');
   });
 }

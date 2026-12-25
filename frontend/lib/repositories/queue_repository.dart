@@ -8,6 +8,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/repositories/table_watch.dart';
 import 'package:frontend/services/clock.dart';
 
 abstract final class QueueItemTypes {
@@ -641,38 +642,40 @@ class QueueRepository {
   }
 
   Future<QueueTrackEntry?> getTrackForItem(int sessionId, int itemId) async {
-    final rows = await _db
-        .customSelect(
-          '$_trackEntrySelect'
-          'WHERE po.session_id = ? AND po.item_id = ? '
-          'LIMIT 1',
-          variables: [Variable.withInt(sessionId), Variable.withInt(itemId)],
-          readsFrom: _trackEntryTables,
-        )
-        .get();
-
-    if (rows.isEmpty) return null;
-    return _trackEntryFromRow(rows.first);
+    final row = await _trackRow(sessionId, itemId);
+    return row == null ? null : _trackEntryFromRow(row);
   }
+
+  Future<QueryRow?> _trackRow(int sessionId, int itemId) async {
+    const only = 'WHERE po.session_id = ? AND po.item_id = ?';
+    return (await _trackRows(only, [sessionId, itemId])).firstOrNull;
+  }
+
+  /// What a [_trackEntrySelect] ending in [where] reads.
+  Future<List<QueryRow>> _trackRows(String where, List<int> values) => _db
+      .customSelect(
+        '$_trackEntrySelect$where',
+        variables: [...values.map(Variable.withInt)],
+      )
+      .get();
 
   /// The entry [itemId] of [sessionId], again after each change of what is
   /// stored of it; null while it is not in the queue.
   Stream<QueueTrackEntry?> watchTrackForItem(int sessionId, int itemId) =>
-      throw UnimplementedError();
+      watchTables(_db, _trackEntryTables, () => _trackRow(sessionId, itemId))
+          .distinct(
+            (a, b) =>
+                const MapEquality<String, Object?>().equals(a?.data, b?.data),
+          )
+          .map((row) => row == null ? null : _trackEntryFromRow(row));
 
   Future<List<QueueTrackEntry>> getSessionTracksInPlayOrder(
     int sessionId,
   ) async {
-    final rows = await _db
-        .customSelect(
-          '$_trackEntrySelect'
-          'WHERE po.session_id = ? '
-          'ORDER BY po.play_position ASC',
-          variables: [Variable.withInt(sessionId)],
-          readsFrom: _trackEntryTables,
-        )
-        .get();
-
+    final rows = await _trackRows(
+      'WHERE po.session_id = ? ORDER BY po.play_position ASC',
+      [sessionId],
+    );
     return rows.map(_trackEntryFromRow).toList(growable: false);
   }
 
@@ -683,21 +686,11 @@ class QueueRepository {
   }) async {
     if (limit <= 0) return const [];
 
-    final rows = await _db
-        .customSelect(
-          '$_trackEntrySelect'
-          'WHERE po.session_id = ? AND po.play_position >= ? '
-          'ORDER BY po.play_position ASC '
-          'LIMIT ?',
-          variables: [
-            Variable.withInt(sessionId),
-            Variable.withInt(startPlayPosition),
-            Variable.withInt(limit),
-          ],
-          readsFrom: _trackEntryTables,
-        )
-        .get();
-
+    final rows = await _trackRows(
+      'WHERE po.session_id = ? AND po.play_position >= ? '
+      'ORDER BY po.play_position ASC LIMIT ?',
+      [sessionId, startPlayPosition, limit],
+    );
     return rows.map(_trackEntryFromRow).toList(growable: false);
   }
 

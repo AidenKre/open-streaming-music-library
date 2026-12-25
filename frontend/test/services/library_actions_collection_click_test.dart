@@ -71,6 +71,7 @@ class ClickPlayer extends QueuePlayer {
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
+    bool followsShuffle = false,
   }) async {
     activated.add(sessionId);
     return ActivationResult.accepted;

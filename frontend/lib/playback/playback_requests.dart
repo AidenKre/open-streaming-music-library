@@ -569,11 +569,12 @@ class PlaybackRequests {
     int? prepared;
     try {
       await _pruneBeforePreparing();
-      final state = _ref.read(queuePlayerProvider);
+      final ReplaceQueue request;
       try {
-        final request = await read();
+        request = await read();
         // Nothing is written that a newer request would have to wait for.
         if (!player.isCurrentRequest(revision)) return const Superseded();
+        final state = _ref.read(queuePlayerProvider);
         prepared = await _prepare(
           request,
           state.shuffle.shuffleOn,
@@ -618,6 +619,7 @@ class PlaybackRequests {
           target,
           autoPlay: true,
           requestRevision: revision,
+          followsShuffle: request is PlayList,
         );
         if (result == ActivationResult.accepted) return Accepted(sessionId);
         if (result == ActivationResult.stale) continue;

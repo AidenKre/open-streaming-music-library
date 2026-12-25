@@ -54,34 +54,44 @@ void _renameTests() {
     expect(queue.sound(), sound);
   });
 
-  test('a new artist, album, cover and length are shown too', () async {
-    final queue = await _playingOne();
-    await _save(
-      queue,
-      'a',
+  final edits = <String, (TrackmetadataCompanion, Object?, _Shown)>{
+    'artist': (
+      const TrackmetadataCompanion(artist: Value('Someone')),
+      'Someone',
+      (queue) => queue.mediaSession.mediaItem.value?.artist,
+    ),
+    'album': (
+      const TrackmetadataCompanion(album: Value('Somewhere')),
+      'Somewhere',
+      (queue) => queue.mediaSession.mediaItem.value?.album,
+    ),
+    'cover': (
       const TrackmetadataCompanion(
-        title: Value('Two'),
-        artist: Value('Someone'),
-        album: Value('Somewhere'),
         hasAlbumArt: Value(true),
         coverArtId: Value(12),
-        duration: Value(75.5),
       ),
-      shown: 'Two',
-    );
-    final track = queue.state.playback.currentTrack!;
-    expect(
-      (track.artist, track.album, track.hasAlbumArt, track.coverArtId),
-      ('Someone', 'Somewhere', true, 12),
-    );
-    expect(
-      queue.state.playback.duration,
+      12,
+      (queue) => queue.state.playback.currentTrack?.coverArtId,
+    ),
+    'length': (
+      const TrackmetadataCompanion(duration: Value(75.5)),
       const Duration(seconds: 75, milliseconds: 500),
-    );
-    final told = queue.mediaSession.mediaItem.value!;
-    expect((told.artist, told.album), ('Someone', 'Somewhere'));
-  });
+      (queue) => queue.mediaSession.mediaItem.value?.duration,
+    ),
+  };
+  for (final MapEntry(key: name, value: (change, expected, shown))
+      in edits.entries) {
+    test('a new $name alone is shown, and the track plays on', () async {
+      final queue = await _playingOne();
+      await queue.saveMetadata('a', change);
+      await turnsUntil(() => shown(queue) == expected, reason: name);
+      expect(queue.shown, ('a', _place, true));
+      expect(queue.engine.seedCalls, hasLength(1));
+    });
+  }
 }
+
+typedef _Shown = Object? Function(RunningQueue queue);
 
 void _otherTrackTests() {
   test('after a skip the next track is followed and the one before is '

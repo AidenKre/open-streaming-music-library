@@ -3,13 +3,13 @@ import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/download_faults.dart';
+import 'package:frontend/playback/loaded_queue.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -19,6 +19,7 @@ import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/playback/saved_queue.dart';
+import 'package:frontend/playback/shown_track.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -120,6 +121,8 @@ class QueuePlayer extends Notifier<AudioState>
   late SavedQueue _saved;
   late DownloadFaults _downloadFaults;
   late QueueWindow _window;
+  late LoadedQueue _loaded;
+  late ShownTrackWatch _shownTrack;
   late AudioFocus _focus;
 
   /// Bumped when stream quality or download states change, so a hydration
@@ -197,6 +200,8 @@ class QueuePlayer extends Notifier<AudioState>
     _saved = SavedQueue(_queueRepo, _orderManager);
     _downloadFaults = DownloadFaults(ref);
     _window = ref.read(queueWindowProvider);
+    _loaded = LoadedQueue(_queueRepo, _player, _window);
+    _watchShownTrack();
     _focus = ref.read(audioFocusProvider);
     _clock = ref.read(clockProvider);
     _issues = ref.read(playbackIssueBusProvider);
@@ -246,7 +251,10 @@ class QueuePlayer extends Notifier<AudioState>
       if (previousValue == null || nextValue == null) return;
       if (previousValue == nextValue) return;
       _sourceConfigVersion++;
-      _runTask('download refresh', _refreshLoadedSourcesForDownloadChange);
+      _runTask(
+        'download refresh',
+        () => _loaded.refreshSources(state.queue.sessionId),
+      );
     });
 
     // The binding gate's verdicts reach the engine's media-token sources in
@@ -334,28 +342,27 @@ class QueuePlayer extends Notifier<AudioState>
       // The engine and window belong to their providers' scope, which
       // disposes them; a rebuilt player reuses the live ones.
       _focus.release(AudioOutput.queue, this);
+      _shownTrack.close();
       for (final sub in _subscriptions) {
         unawaited(sub.cancel());
       }
     });
 
-    // Lifecycle none -> active with the session-ready signal, independent of
-    // the volume restore.
-    unawaited(
-      ref.read(sessionReadinessProvider).ready.then((_) {
-        if (!ref.mounted) return;
-        if (_lifecycle == PlaybackLifecycle.none) {
-          _lifecycle = PlaybackLifecycle.active;
-        }
-      }),
-    );
-
+    unawaited(_activateWhenReady());
     unawaited(
       Future.microtask(
         () => _offLaneTask('startup restore', _restoreStartupState),
       ),
     );
     return const AudioState();
+  }
+
+  /// Lifecycle none -> active with the session-ready signal, independent of
+  /// the volume restore.
+  Future<void> _activateWhenReady() async {
+    await ref.read(sessionReadinessProvider).ready;
+    if (!ref.mounted || _lifecycle != PlaybackLifecycle.none) return;
+    _lifecycle = PlaybackLifecycle.active;
   }
 
   /// Buffered tracks switch to the new quality: all of them, or for a temporary
@@ -401,6 +408,7 @@ class QueuePlayer extends Notifier<AudioState>
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
+    bool followsShuffle = false,
   }) async {
     var result = ActivationResult.superseded;
     await _serialize(() async {
@@ -418,10 +426,16 @@ class QueuePlayer extends Notifier<AudioState>
       final engineRevision = _player.playlistRevision;
       final before = state;
       try {
+        final current = await _saved.takeModes(
+          sessionId,
+          target.entry,
+          repeat: state.queue.repeatMode,
+          shuffle: followsShuffle ? state.shuffle.shuffleOn : null,
+        );
         await _startSession(
           sessionId,
           autoPlay: autoPlay,
-          overrideCurrentItem: target.entry,
+          overrideCurrentItem: current,
           currentSourceKind: target.sourceKind,
         );
       } catch (_) {
@@ -568,6 +582,8 @@ class QueuePlayer extends Notifier<AudioState>
     await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind);
     if (!reseeding) await _player.seekToItem(entry.itemId);
     await _player.play();
+    // The next press counts from here, not from the engine's later report.
+    await _onCurrentItemChanged(entry.itemId);
   }
 
   Future<void> toggleShuffle() => _serialize(_toggleShuffleInternal);
@@ -731,15 +747,16 @@ class QueuePlayer extends Notifier<AudioState>
   /// Makes what the engine holds ahead of the playing entry that of the store,
   /// and publishes it.
   Future<void> _loadStoredFuture(int sessionId) async {
-    await _refreshLoadedEntriesMetadata(sessionId);
-    await _replaceLoadedFutureSuffixForCurrent(sessionId);
+    await _loaded.refreshMetadata(sessionId);
+    final playing = await _engineCurrentEntry(sessionId);
+    if (playing != null) await _loaded.replaceFuture(sessionId, playing);
     await _publishQueueEdit(sessionId);
   }
 
   /// Publishes a queue edit that the store and the engine hold already.
   Future<void> _publishQueueEdit(int sessionId) async {
     final shownBefore = state.queue.currentItemId;
-    await _refreshCurrentQueueState(sessionId, preservePlaybackPosition: true);
+    await _refreshCurrentQueueState(sessionId);
     // After the total is current: the edit may grow the queue past the window.
     await _syncLoopModeForCurrent();
     _invalidateQueueTracks();
@@ -839,13 +856,7 @@ class QueuePlayer extends Notifier<AudioState>
     int sessionId,
     List<QueuePlaybackEntry> removed,
   ) => _followStoredEdit(sessionId, () async {
-    // Last first: the engine then never prepares an entry about to go.
-    for (final entry in removed.reversed) {
-      await _player.removeItem(entry.itemId);
-    }
-    // At once: a read that fails must not leave the window too long.
-    _window.followRemoval([for (final entry in removed) entry.playPosition]);
-    await _refreshLoadedEntriesMetadata(sessionId);
+    await _loaded.remove(sessionId, removed);
     await _publishQueueEdit(sessionId);
     if (removed.any((entry) => entry.itemId == _saved.waitingItemId)) {
       await _keepShownPlace();
@@ -927,6 +938,9 @@ class QueuePlayer extends Notifier<AudioState>
     _newestCommandPlays = true;
     // A user resume starts a new failure run (a pending check stays valid).
     _resetFailureRun(staleChecks: false);
+    if (user && _queueHasEnded) {
+      await _seekCurrentInLane(Duration.zero, wantPlay: true);
+    }
     _setPlayWhenReady(true);
     final sessionId = state.queue.sessionId;
     final entry = _engineDiverged && sessionId != null
@@ -1076,13 +1090,14 @@ class QueuePlayer extends Notifier<AudioState>
         _newestCommandPlays = false;
         _resetFailureRun();
         _recoveryExhausted = true; // until the next seed
+        final ended = _queueHasEnded;
         await _player.stop();
         final itemId = state.queue.currentItemId;
         if (itemId == null) return;
         final blocked = _stoppedForServerBlock;
         final position = blocked?.itemId == itemId
             ? blocked!.position
-            : state.playback.position;
+            : (ended ? Duration.zero : state.playback.position);
         _stoppedForServerBlock = null;
         _stopped = (itemId: itemId, position: position);
         _engineDiverged = true;
@@ -1125,6 +1140,15 @@ class QueuePlayer extends Notifier<AudioState>
 
     if (_saved.waitingItemId != null) return _showSavedQueue();
 
+    if (await _playsOnIn(sessionId)) {
+      Future<void> follow() async {
+        await _loaded.removeDeleted(sessionId);
+        await _publishQueueEdit(sessionId);
+      }
+
+      return _followStoredEdit(sessionId, follow, again: follow);
+    }
+
     final nextCurrentItem = snapshot.currentItem!;
     final preservePosition = previousCurrentItemId == nextCurrentItem.itemId;
     final endLanding = !preservePosition && endedSessionIds.contains(sessionId);
@@ -1152,6 +1176,12 @@ class QueuePlayer extends Notifier<AudioState>
     await _persistPlaybackCursor(resetPosition: !preservePosition);
   }
 
+  /// Whether the engine's current entry is still queued and can go on. A
+  /// stopped engine can too: it is seeded at the next play.
+  Future<bool> _playsOnIn(int sessionId) async =>
+      (!_engineDiverged || _stopped != null) &&
+      await _engineCurrentEntry(sessionId) != null;
+
   /// Goes to [requested], or the nearer end of the track. A seek made for the
   /// queue entry [onItemId] is dropped once another one plays.
   Future<void> seek(Duration requested, {int? onItemId}) =>
@@ -1163,9 +1193,6 @@ class QueuePlayer extends Notifier<AudioState>
         await _seekCurrentInLane(
           position,
           wantPlay: state.playback.playWhenReady,
-        );
-        state = state.copyWith(
-          playback: state.playback.copyWith(position: position),
         );
         _sinceCursorSave = _clock.stopwatch();
         await _persistPlaybackCursor();
@@ -1358,19 +1385,14 @@ class QueuePlayer extends Notifier<AudioState>
       _window.loopModeFor(repeatMode, snapshot.totalCount),
     );
 
-    state = state.copyWith(
-      playback: state.playback.copyWith(
-        currentTrack: currentTrack.track,
+    final shown = state.showing(currentTrack, position: initialPosition);
+    state = shown.copyWith(
+      playback: shown.playback.copyWith(
         status: autoPlay ? PlayerStatus.playing : PlayerStatus.paused,
         playWhenReady: autoPlay,
-        position: initialPosition,
-        catalogDuration: durationOfSeconds(currentTrack.track.duration),
-        measuredDuration: null,
       ),
-      queue: state.queue.copyWith(
+      queue: shown.queue.copyWith(
         sessionId: sessionId,
-        currentItemId: currentItem.itemId,
-        currentPlayPosition: currentItem.playPosition,
         totalCount: snapshot.totalCount,
         repeatMode: repeatMode,
         queueVersion: state.queue.queueVersion + 1,
@@ -1490,29 +1512,39 @@ class QueuePlayer extends Notifier<AudioState>
   }) async {
     return (await _resolveAdvance(
       sessionId: sessionId,
-      fromPlayPosition: state.queue.currentPlayPosition,
+      fromItemId: state.queue.currentItemId,
+      lastPlace: state.queue.currentPlayPosition,
       direction: direction,
       offline: _isOffline,
     )).target;
   }
 
-  /// Resolves the landing with the current repeat mode and queue length, and
-  /// publishes the resolution's issues. The order is played as stored.
+  /// Resolves the landing with the current repeat mode, and publishes the
+  /// resolution's issues. The order is played as stored, from the place that
+  /// [fromItemId] has there now: a sync can have moved it before the player
+  /// hears of that. [lastPlace] stands in for an entry that is gone.
   Future<PlaybackTargetResolution> _resolveAdvance({
     required int sessionId,
-    required int fromPlayPosition,
+    required int? fromItemId,
+    required int lastPlace,
     required PlayOrderDirection direction,
     required bool offline,
-  }) async => _publishIssuesOf(
-    await _targetResolver.resolveAdvance(
-      sessionId: sessionId,
-      fromPlayPosition: fromPlayPosition,
-      direction: direction,
-      repeatMode: state.queue.repeatMode.name,
-      totalCount: state.queue.totalCount,
-      offline: offline,
-    ),
-  );
+  }) async {
+    final from = fromItemId == null
+        ? null
+        : await _queueRepo.getPlaybackEntryForItem(sessionId, fromItemId);
+    final stored = await _queueRepo.getSessionSnapshot(sessionId);
+    return _publishIssuesOf(
+      await _targetResolver.resolveAdvance(
+        sessionId: sessionId,
+        fromPlayPosition: from?.playPosition ?? lastPlace,
+        direction: direction,
+        repeatMode: state.queue.repeatMode.name,
+        totalCount: stored?.totalCount ?? 0,
+        offline: offline,
+      ),
+    );
+  }
 
   /// [commandsAtReport] is [_transportCommands] and [playingAtReport] the
   /// published desired play, both read when the engine reported the move.
@@ -1555,7 +1587,8 @@ class QueuePlayer extends Notifier<AudioState>
 
     final resolution = await _resolveAdvance(
       sessionId: sessionId,
-      fromPlayPosition: event.playPosition,
+      fromItemId: event.itemId,
+      lastPlace: event.playPosition,
       direction: PlayOrderDirection.forward,
       offline: true,
     );
@@ -1626,7 +1659,7 @@ class QueuePlayer extends Notifier<AudioState>
       end: entries.last.playPosition + 1,
     );
     await _syncLoopModeForCurrent();
-    await _refreshCurrentQueueState(sessionId, preservePlaybackPosition: true);
+    await _refreshCurrentQueueState(sessionId);
     // Published before the track caches are invalidated.
     state = state.copyWith(shuffle: ShuffleSlice(shuffleOn: enable));
     _invalidateQueueTracks();
@@ -1636,10 +1669,7 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  Future<void> _refreshCurrentQueueState(
-    int sessionId, {
-    bool preservePlaybackPosition = false,
-  }) async {
+  Future<void> _refreshCurrentQueueState(int sessionId) async {
     final currentItemId = _currentItemId;
     if (currentItemId == null) return;
 
@@ -1650,55 +1680,9 @@ class QueuePlayer extends Notifier<AudioState>
     if (currentTrack == null) return;
     final snapshot = await _queueRepo.getSessionSnapshot(sessionId);
 
-    final sameItem = currentTrack.itemId == state.queue.currentItemId;
-    state = state.copyWith(
-      playback: state.playback.copyWith(
-        currentTrack: currentTrack.track,
-        position: preservePlaybackPosition && sameItem
-            ? state.playback.position
-            : Duration.zero,
-        catalogDuration: durationOfSeconds(currentTrack.track.duration),
-        measuredDuration: sameItem ? state.playback.measuredDuration : null,
-      ),
-      queue: state.queue.copyWith(
-        currentItemId: currentTrack.itemId,
-        currentPlayPosition: currentTrack.playPosition,
-        totalCount: snapshot?.totalCount ?? state.queue.totalCount,
-      ),
-    );
-  }
-
-  Future<void> _refreshLoadedEntriesMetadata(int sessionId) async =>
-      _player.replaceLoadedEntriesMetadata(await _loadedEntries(sessionId));
-
-  /// The stored entries of what the engine holds.
-  Future<List<QueuePlaybackEntry>> _loadedEntries(int sessionId) =>
-      _queueRepo.getPlaybackEntriesForItemIds(sessionId, _player.loadedItemIds);
-
-  Future<void> _refreshLoadedSourcesForDownloadChange() async {
-    final sessionId = state.queue.sessionId;
-    if (sessionId == null || _player.loadedItemIds.isEmpty) return;
-    await _player.refreshLoadedSourcesForAvailabilityChanges(
-      await _loadedEntries(sessionId),
-    );
-  }
-
-  Future<void> _replaceLoadedFutureSuffixForCurrent(int sessionId) async {
-    final currentEntry = await _engineCurrentEntry(sessionId);
-    if (currentEntry == null) return;
-
-    final futureEntries = await _queueRepo.getPlaybackEntries(
-      sessionId,
-      startPlayPosition: currentEntry.playPosition + 1,
-      limit: QueueWindow.seedNextCount,
-    );
-    await _player.replaceFutureEntries(
-      currentItemId: currentEntry.itemId,
-      entries: futureEntries,
-    );
-    _window.replaceWindow(
-      start: _window.windowStartPlayPosition ?? currentEntry.playPosition,
-      end: (futureEntries.lastOrNull ?? currentEntry).playPosition + 1,
+    final shown = state.refreshed(currentTrack);
+    state = shown.copyWith(
+      queue: shown.queue.copyWith(totalCount: snapshot?.totalCount),
     );
   }
 
@@ -1811,6 +1795,12 @@ class QueuePlayer extends Notifier<AudioState>
     } else {
       await _player.seek(position);
     }
+    // Sent back from its end, the queue has not ended, reported or not.
+    final length = state.playback.duration;
+    if (length == null || position < length) _queueEnd = null;
+    state = state.copyWith(
+      playback: state.playback.copyWith(position: position),
+    );
   }
 
   /// Where a reseed of [item] resumes: a failed seek's position for its own
@@ -1996,8 +1986,29 @@ class QueuePlayer extends Notifier<AudioState>
     );
   }
 
+  void _watchShownTrack() {
+    _shownTrack = ShownTrackWatch(
+      _queueRepo,
+      _onShownTrackStored,
+      _reportTaskFailure,
+    );
+    listenSelf((_, next) => _shownTrack.follow(next.queue));
+  }
+
+  /// The stored row of the shown entry was read, or has changed. Published in
+  /// the lane: a step there that read an older row must not come last.
+  void _onShownTrackStored(QueueTrackEntry entry) {
+    if (state.shows(entry.track)) return;
+    _runTask('shown track', () async {
+      final stored = _shownTrack.stored;
+      if (stored == null) return;
+      state = state.copyWith(playback: state.refreshed(stored).playback);
+    });
+  }
+
+  /// A report about an entry the engine has left by now changes nothing.
   Future<void> _onCurrentItemChanged(int? currentItemId) async {
-    if (_stopInProgress) return;
+    if (_stopInProgress || currentItemId != _player.currentItemId) return;
 
     final sessionId = state.queue.sessionId;
     if (sessionId == null || currentItemId == null) return;
@@ -2017,18 +2028,7 @@ class QueuePlayer extends Notifier<AudioState>
     // Another track: a place remembered at a stop for another server was
     // the old track's.
     _stoppedForServerBlock = null;
-    state = state.copyWith(
-      playback: state.playback.copyWith(
-        currentTrack: currentTrack.track,
-        position: Duration.zero,
-        catalogDuration: durationOfSeconds(currentTrack.track.duration),
-        measuredDuration: null,
-      ),
-      queue: state.queue.copyWith(
-        currentItemId: currentTrack.itemId,
-        currentPlayPosition: currentTrack.playPosition,
-      ),
-    );
+    state = state.showing(currentTrack);
     await _persistPlaybackCursor(resetPosition: true);
     _scheduleForwardHydration();
     if (_unfinishedEdit != null) _runTask('queue edit', _finishStoredEdit);

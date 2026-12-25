@@ -3499,7 +3499,7 @@ void main() {
 
   group('the core carries session and cause in-band', () {
     test(
-      'seeds carry their session; a reconcile seeds as a continuation',
+      'seeds carry their session; a reconcile that keeps the item seeds none',
       () async {
         await fixture.insertSingles(['a', 'b', 'c']);
         final c = createContainer();
@@ -3518,12 +3518,8 @@ void main() {
         );
         await repo.removeTrackUuidsFromQueues(const ['c']);
         await notifier.reconcileAfterSyncQueueMutation({sessionId});
-        expect(fakePlayer.seedCalls, hasLength(2));
-        expect(fakePlayer.seedCalls.last.sessionId, sessionId);
-        expect(
-          fakePlayer.seedCalls.last.cause,
-          PlaybackTransitionCause.reconcileContinuation,
-        );
+        expect(fakePlayer.seedCalls, hasLength(1));
+        expect(fakePlayer.loadedItemIds, hasLength(2));
       },
     );
 
@@ -5495,11 +5491,8 @@ void main() {
       expect(c.read(audioPositionProvider), const Duration(seconds: 45));
       expect(c.read(queuePlayerProvider).queue.currentItemId, currentItemId);
       expect(c.read(queuePlayerProvider).queue.currentPlayPosition, 0);
-      expect(fakePlayer.seedCalls, hasLength(2));
-      expect(
-        fakePlayer.seedCalls.last.initialPosition,
-        const Duration(seconds: 45),
-      );
+      expect(fakePlayer.seedCalls, hasLength(1));
+      expect(fakePlayer.position, const Duration(seconds: 45));
       expect(sessionRow.currentItemId, currentItemId);
       expect(sessionRow.currentPositionMs, 45000);
     },
@@ -5536,8 +5529,8 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(audioPositionProvider), const Duration(seconds: 12));
       expect(c.read(queuePlayerProvider).queue.currentItemId, currentItemId);
-      expect(fakePlayer.seedCalls, hasLength(2));
-      expect(fakePlayer.seedCalls.last.autoPlay, isTrue);
+      expect(fakePlayer.seedCalls, hasLength(1));
+      expect(fakePlayer.wantsPlaying, isTrue);
     },
   );
 
@@ -5641,13 +5634,10 @@ void main() {
         expect((await sessionTracksOf(c)).map((e) => e.uuidId), ['a', 'b']);
         expect(c.read(queuePlayerProvider).queue.currentItemId, item);
         expect(c.read(audioPositionProvider), const Duration(seconds: 40));
+        expect(fakePlayer.seedCalls, hasLength(1));
         expect(
-          fakePlayer.seedCalls.last.cause,
-          PlaybackTransitionCause.reconcileContinuation,
-        );
-        expect(
-          fakePlayer.seedCalls.last.entries.map((e) => e.uuidId),
-          isNot(contains('c')),
+          fakePlayer.loadedItemIds,
+          (await sessionTracksOf(c)).map((e) => e.itemId),
         );
       },
     );
@@ -5990,10 +5980,7 @@ void main() {
       expect(c.read(queuePlayerProvider).queue.currentItemId, item);
       expect(c.read(audioPositionProvider), const Duration(seconds: 30));
       expect(c.read(queuePlayerProvider).playback.playWhenReady, isTrue);
-      expect(
-        fakePlayer.seedCalls.last.cause,
-        PlaybackTransitionCause.reconcileContinuation,
-      );
+      expect(fakePlayer.seedCalls, hasLength(1));
     });
 
     // The sync publishes only at the end of its run; a cursor save of the
@@ -9200,9 +9187,9 @@ void main() {
           c.read(queuePlayerProvider).queue.sessionId!,
         });
         await pumpEventQueue();
-        expect(fakePlayer.seedCalls, hasLength(seeds + 1));
+        expect(fakePlayer.seedCalls, hasLength(seeds));
         expect(
-          fakePlayer.seedCalls.last.currentSourceKind,
+          fakePlayer.sourceKindOf(fakePlayer.currentItemId!),
           PlaybackSourceKind.remote,
         );
       },
@@ -12034,12 +12021,14 @@ class _ActivationQueuedPlayer extends QueuePlayer {
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
+    bool followsShuffle = false,
   }) {
     final activation = super.activatePreparedSession(
       sessionId,
       target,
       autoPlay: autoPlay,
       requestRevision: requestRevision,
+      followsShuffle: followsShuffle,
     );
     final signal = queued;
     queued = null;
