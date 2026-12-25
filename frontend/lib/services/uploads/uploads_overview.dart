@@ -20,6 +20,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart'
     show UploadRun, UploadRunStore;
 import 'package:frontend/services/uploads/upload_status_text.dart';
+import 'package:frontend/services/uploads/upload_storage_use.dart';
 
 /// The storage line: what the library and the uploads waiting on
 /// the server take, against the limit. Null while a field it needs is
@@ -27,21 +28,10 @@ import 'package:frontend/services/uploads/upload_status_text.dart';
 /// to upload are known and above 0, ", {size} queued to upload" follows;
 /// an unknown or 0 figure adds nothing.
 String? usageLineText(UploadUsage? usage) {
-  if (usage == null) return null;
-  final library = usage.libraryBytes;
-  final waiting = usage.waitingBytes;
-  final unknownSizes = usage.librarySizesUnknown;
-  if (library == null || waiting == null || unknownSizes == null) return null;
-  final used = formatBytes(library + waiting);
-  final atLeast = unknownSizes > 0 ? 'At least ' : '';
-  final line = switch (usage.limit) {
-    SizeLimitBytes(:final bytes) =>
-      '$atLeast$used of ${formatBytes(bytes)} used',
-    SizeLimitNone() => '$atLeast$used used',
-    SizeLimitUnknown() => null,
-  };
-  if (line == null) return null;
-  final queued = usage.queuedBytes;
+  final used = usage?.usedText;
+  if (used == null) return null;
+  final line = '$used used';
+  final queued = usage!.queuedBytes;
   if (queued == null || queued <= 0) return line;
   return '$line, ${formatBytes(queued)} queued to upload';
 }
@@ -391,6 +381,7 @@ class UploadRunSummary {
        rows = byState.values.fold(0, (a, b) => a + b),
        keptCount = tallyKept,
        waitingForBytes = UploadStateGroup.needsBytesHere.countIn(byState),
+       _unsent = UploadStateGroup.unsent.countIn(byState),
        hasFilesToReview = UploadStateGroup.reviewable.countIn(byState) > 0,
        nothingLeftToDo =
            run.state != UploadRunState.preparing &&
@@ -468,6 +459,15 @@ class UploadRunSummary {
 
   /// The files the run holds a row, a left-out or a known-on-server count for.
   late final int heldFiles = rows + (leftOut ?? 0) + (alreadyOnServer ?? 0);
+
+  final int _unsent;
+
+  /// The files that need nothing more to arrive: sent, or ended in another way.
+  /// Null while the files found are unknown, and never more than those.
+  late final int? filesDone = switch (filesFound) {
+    final found? => (heldFiles - _unsent).clamp(0, found),
+    null => null,
+  };
 
   /// A run that holds fewer files than it found: how many were not added. It
   /// shows on a cancelled run, whatever ended it, and on an Add files run

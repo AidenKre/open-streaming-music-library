@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/count_text.dart';
 
 /// The uploads as wholes: what was added at once.
 class UploadRunsState extends ValueEqual {
@@ -92,10 +93,11 @@ class UploadRunProgress extends ValueEqual {
   /// At least 1.
   final int total;
 
-  String get text => throw UnimplementedError();
+  /// "4 of 7 done".
+  String get text => '${formatCount(done)} of ${formatCount(total)} done';
 
   /// From 0 to 1.
-  double get fraction => throw UnimplementedError();
+  double get fraction => done / total;
 
   @override
   List<Object?> get fields => [done, total];

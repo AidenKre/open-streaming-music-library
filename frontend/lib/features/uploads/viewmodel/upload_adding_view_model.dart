@@ -10,6 +10,7 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/uploads/ignored_files.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -228,11 +229,16 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
     );
     _show();
     if (!await add.answer.future || !ref.mounted) return null;
+    // The upload goes on when the page is closed.
+    final ignored = ref.read(ignoredFilesProvider.notifier);
     final result = await manager.addFolder(
       path,
       walk,
       autoImport: _importsWithoutReview,
-      onRunStored: (_) => _release(add),
+      onRunStored: (runId) {
+        ignored.remember(runId, walk.otherFiles);
+        _release(add);
+      },
     );
     return leftOutNotice(leftOut: result.leftOut);
   }

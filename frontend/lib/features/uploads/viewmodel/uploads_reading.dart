@@ -1,4 +1,5 @@
 import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/services/uploads/ignored_files.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
@@ -18,6 +19,9 @@ typedef UploadsReading = ({
 
   /// Null while unknown.
   String? usageText,
+
+  /// By upload, where it is known.
+  Map<String, int> ignoredFiles,
 });
 
 final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
@@ -29,5 +33,6 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
       ref.watch(uploadRunCountsProvider),
     ].any((read) => read.hasError && !read.hasValue),
     usageText: usageLineText(ref.watch(uploadUsageProvider)),
+    ignoredFiles: ref.watch(ignoredFilesProvider),
   ),
 );

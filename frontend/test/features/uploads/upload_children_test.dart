@@ -47,7 +47,8 @@ void _pagingTests() {
       'counted once all are listed', () async {
     final h = _open(threePages);
     expect(h.state.status, const LoadingStatus());
-    expect((h.state.files, h.state.nextPage), (isEmpty, isNull));
+    expect(h.state.files, isEmpty);
+    expect(h.state.nextPage, isNull);
     final first = await h.shows(
       (state) => state.status is ReadyStatus && state.archiveName != null,
     );
@@ -155,7 +156,8 @@ void _failureTests() {
       failed.nextPage,
       const ErrorStatus(message: _nextFailed, canRetry: true),
     );
-    expect((failed.status, h.ids), (const ReadyStatus(), ['c']));
+    expect(failed.status, const ReadyStatus());
+    expect(h.ids, ['c']);
     h
       ..answer = threePages
       ..commands.loadMore();
@@ -184,17 +186,22 @@ void _goneTests() {
   });
 
   test('an archive that went while its files were listed shows them no '
-      'longer, at its next page and after a review', () async {
+      'longer, at its next page and after a review, and is not read '
+      'again', () async {
     for (final readOn in [
       (UploadChildrenHarness h) => h.commands.loadMore(),
       (UploadChildrenHarness h) => h.review(),
     ]) {
-      final h = _open(threePages);
+      final h = _open(
+        (_) => page([archive(), file('c', state: 'validating')], next: 'k1'),
+      );
       await h.showsFiles();
       h.answer = _forget;
       readOn(h);
       final gone = await h.showsError(_gone);
-      expect((gone.files, gone.nextPage), (isEmpty, isNull));
+      expect(gone.files, isEmpty);
+      expect(gone.nextPage, isNull);
+      expect(h.timers.active, isEmpty);
     }
   });
 }

@@ -6,7 +6,7 @@ class IgnoredFiles extends Notifier<Map<String, int>> {
   @override
   Map<String, int> build() => const {};
 
-  void remember(String runId, int files) => throw UnimplementedError();
+  void remember(String runId, int files) => state = {...state, runId: files};
 }
 
 final ignoredFilesProvider = NotifierProvider<IgnoredFiles, Map<String, int>>(

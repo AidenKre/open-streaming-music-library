@@ -1,0 +1,34 @@
+import 'dart:math' as math;
+
+import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
+import 'package:frontend/models/feature_blocks.dart';
+
+/// What the library takes of the storage limit. Each is null while a figure it
+/// is made of is unknown.
+extension UploadStorageUse on UploadUsage {
+  /// What the library holds and what waits on the server.
+  int? get usedBytes => switch ((libraryBytes, waitingBytes)) {
+    (final library?, final waiting?) => library + waiting,
+    _ => null,
+  };
+
+  /// "At least 40.00 GB of 50.00 GB": [usedBytes] out of the limit, if there is
+  /// one.
+  String? get usedText {
+    final (used, unknownSizes) = (usedBytes, librarySizesUnknown);
+    if (used == null || unknownSizes == null) return null;
+    final text = '${unknownSizes > 0 ? 'At least ' : ''}${formatBytes(used)}';
+    return switch (limit) {
+      SizeLimitBytes(:final bytes) => '$text of ${formatBytes(bytes)}',
+      SizeLimitNone() => text,
+      SizeLimitUnknown() => null,
+    };
+  }
+
+  /// Null also without a limit.
+  int? get roomLeftBytes => switch ((usedBytes, limit)) {
+    (final used?, SizeLimitBytes(:final bytes)) => math.max(0, bytes - used),
+    _ => null,
+  };
+}
