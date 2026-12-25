@@ -1268,12 +1268,8 @@ class QueuePlayer extends Notifier<AudioState>
         await _keepShownPlace();
         final position = positionWithin(requested, state.playback.duration);
         _startRebuildRun();
-        await _seekCurrentInLane(
-          position,
-          wantPlay: state.playback.playWhenReady,
-        );
-        _sinceCursorSave = _clock.stopwatch();
-        await _persistPlaybackCursor();
+        final wantPlay = state.playback.playWhenReady;
+        await _seekCurrentInLane(position, wantPlay: wantPlay);
       });
 
   /// Applies, shows and saves a volume change as one step, so a close (Log
@@ -1812,7 +1808,8 @@ class QueuePlayer extends Notifier<AudioState>
     await _reseedCurrent(sessionId, entry, position, cause, wantPlay: wantPlay);
   }
 
-  /// Seeks the current item; an untrusted engine is reseeded there instead.
+  /// Seeks the current item and saves the place; an untrusted engine is
+  /// reseeded there instead.
   Future<void> _seekCurrentInLane(
     Duration position, {
     required bool wantPlay,
@@ -1841,6 +1838,8 @@ class QueuePlayer extends Notifier<AudioState>
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
     );
+    _sinceCursorSave = _clock.stopwatch();
+    await _persistPlaybackCursor();
   }
 
   /// Where a reseed of [item] resumes: a failed seek's position for its own
