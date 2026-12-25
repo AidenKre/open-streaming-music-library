@@ -40,6 +40,8 @@ void _orderTests() {
   });
 }
 
+// Each reading takes one page more than expected, so that one without an end
+// fails instead of running for ever.
 void _repeatedMarkTests() {
   test('a second page that repeats the mark of the first is the last one '
       'read', () async {
@@ -47,7 +49,10 @@ void _repeatedMarkTests() {
       ..onListItems = (_, after) async =>
           _page([if (after == null) 'a' else 'b'], next: 'mark-1');
 
-    final pages = await uploadItemPages(api, 'b-7').map(_names).toList();
+    final pages = await uploadItemPages(
+      api,
+      'b-7',
+    ).take(3).map(_names).toList();
 
     expect(pages, [
       ['a'],
@@ -63,7 +68,10 @@ void _repeatedMarkTests() {
       ..onListItems = (_, after) async =>
           _page(['after $after'], next: next[after]);
 
-    final pages = await uploadItemPages(api, 'b-7').map(_names).toList();
+    final pages = await uploadItemPages(
+      api,
+      'b-7',
+    ).take(4).map(_names).toList();
 
     expect(pages, [
       ['after null'],

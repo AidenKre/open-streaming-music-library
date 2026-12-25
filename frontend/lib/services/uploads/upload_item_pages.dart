@@ -14,7 +14,7 @@ Stream<List<UploadItem>> uploadItemPages(
   Future<void>? abortTrigger,
   BindingWait wait = BindingWait.untilVerified,
 }) async* {
-  final marks = <String>{};
+  final seenCursors = <String>{};
   String? after;
   do {
     final page = await api.listItems(
@@ -26,5 +26,5 @@ Stream<List<UploadItem>> uploadItemPages(
     );
     yield page.items;
     after = page.nextAfter;
-  } while (after != null && marks.add(after));
+  } while (after != null && seenCursors.add(after));
 }

@@ -301,7 +301,6 @@ class TransferExecutor {
           lastState: Value(UploadItemState.onOtherDevice.wireName),
           onlyIfStateIn: UploadStateGroup.awaitingBytes.states,
         );
-        // Not a break: later adopted rows still convert to on_other_device.
         continue;
       }
       final notBefore = _heldNotBefore[intent.itemUuid];
@@ -312,6 +311,7 @@ class TransferExecutor {
       final slot = _slotFor(intent.itemUuid, slots);
       if (slot == null) {
         unstarted = true;
+        // Not a break: later adopted rows still convert to on_other_device.
         continue;
       }
       _pinnedTo.remove(intent.itemUuid);
