@@ -124,10 +124,10 @@ class LibraryActionRunner {
     return wentThrough;
   }
 
-  /// Downloads the missing tracks of [scope] in the default quality, or all of
-  /// them in [quality] when one is given, and tells that they are queued or, in
-  /// the sentence [failure] when one is given, that they could not be. Returns
-  /// whether they are queued.
+  /// Downloads the missing tracks of [scope] in the default quality, or every
+  /// track that is not on the device in [quality] when one is given. Tells that
+  /// they are queued or, in the sentence [failure] when one is given, that they
+  /// could not be. Returns whether they are queued.
   Future<bool> download(
     LibraryScope scope, {
     String? quality,

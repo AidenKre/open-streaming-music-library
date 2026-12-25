@@ -203,9 +203,12 @@ void _onceTests() {
 }
 
 void _cancelTests() {
-  for (final purpose in const [_default, _once]) {
+  for (final (name, purpose) in const [
+    ('the default', _default),
+    ('one download', _once),
+  ]) {
     test(
-      'a cancelled question stores and downloads nothing, $purpose',
+      'a cancelled question for $name stores and downloads nothing',
       () async {
         final q = await _Questions.create();
         final answer = q.commands.askQuality(purpose);
