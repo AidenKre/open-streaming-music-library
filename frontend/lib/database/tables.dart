@@ -517,7 +517,8 @@ class DurableSubmissions extends Table {
     "'ambiguous'))",
   )();
 
-  /// NULL until accepted.
+  /// NULL until accepted, or rejected with a sentence of the server's own,
+  /// which it then holds.
   TextColumn get receiptJson => text().nullable()();
 
   /// NULL unless rejected.

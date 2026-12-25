@@ -63,6 +63,7 @@ class _AskingPage {
 
 void main() {
   _knownEmptyTests();
+  _heldAnswerTests();
   _lateAnswerTests();
   _everyOrderTests();
 }
@@ -95,6 +96,32 @@ void _knownEmptyTests() {
     await rig.fail();
     expect((window.failedEmpty, window.loadedEmpty), (true, false));
     expect(window.rows.hasFirstRows, isFalse);
+  });
+}
+
+void _heldAnswerTests() {
+  testWidgets('a failed read is told also when an earlier answer was still '
+      'held back, whose rows are shown', (tester) async {
+    for (final (first, held) in const [
+      (<int>[], <int>[]),
+      ([1], [1, 2]),
+    ]) {
+      final rig = _Rig(tester, total: 0, pageSize: 5);
+      final window = rig.window..start();
+      for (final rows in [first, held]) {
+        rig._read.add(rows);
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(window.items, first);
+      rig._read.addError(StateError('disk'));
+
+      for (final wait in const [0, 200]) {
+        await tester.pump(Duration(milliseconds: wait));
+        expect(window.items, held);
+        expect((window.failed, window.hasMore), (true, false));
+        expect(window.loadedEmpty, held.isEmpty);
+      }
+    }
   });
 }
 

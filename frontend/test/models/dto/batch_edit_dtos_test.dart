@@ -112,7 +112,27 @@ void _readTests() {
   });
 }
 
+void _refusedTests() {
+  test('a refused batch needs the code of its error, and keeps a reason of any '
+      'form', () {
+    BatchEditStatus read(Map<String, Object?> json) =>
+        batchEditStatusFromJson({'status': 'refused', ...json});
+    expect(() => read(const {'detail': 'Track not found'}), _unreadable);
+    expect(() => read(const {'status_code': '404'}), _unreadable);
+    for (final (detail, message) in [
+      ('Track not found', 'Track not found'),
+      (const {'error': 'name_in_use', 'message': 'Taken.'}, 'Taken.'),
+      (null, null),
+    ]) {
+      final status = read({'status_code': 409, 'detail': detail});
+      final error = (status as BatchEditRefused).error;
+      expect((error.statusCode, error.detailMessage), (409, message));
+    }
+  });
+}
+
 void main() {
+  _refusedTests();
   _neededFieldTests();
   _readTests();
 }

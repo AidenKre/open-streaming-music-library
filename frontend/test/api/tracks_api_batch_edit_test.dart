@@ -11,10 +11,13 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
+import '../helpers/server_binding.dart' show testInstanceId;
+
 void main() {
   _batchEditTests();
   _renameTests();
   _backgroundTests();
+  _refusedStatusTests();
   _slowStatusTests();
 }
 
@@ -99,6 +102,35 @@ void _backgroundTests() {
       expect(requests, ['GET /tracks/batch-edit/batch-1']);
     });
   }
+}
+
+void _refusedStatusTests() {
+  test('a batch refused in the background is told with the error its request '
+      'would have thrown', () async {
+    final api = _tracksApi(
+      'http://localhost:8000',
+      MockClient(
+        (_) async => Response(
+          jsonEncode({
+            'batch_id': 'batch-1',
+            'status': 'refused',
+            'status_code': 507,
+            'detail': {'error': 'insufficient_storage', 'message': 'Full.'},
+          }),
+          200,
+          headers: {'x-server-instance-id': testInstanceId},
+        ),
+      ),
+    );
+
+    final status = await api.batchEditStatus('batch-1');
+
+    final error = (status as BatchEditRefused).error;
+    expect(
+      (error.statusCode, error.errorCode, error.serverSentence, error.servedBy),
+      (507, 'insufficient_storage', 'Full.', testInstanceId),
+    );
+  });
 }
 
 void _slowStatusTests() {

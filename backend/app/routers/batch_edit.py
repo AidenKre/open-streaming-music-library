@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from app.core.bounded_body import json_body
@@ -11,12 +11,13 @@ from app.database.batch_edits import batch_answer
 from app.library import Library, current_library
 from app.models.batch_edit import (
     BatchEditAccepted,
+    BatchEditRefused,
     BatchEditResponse,
     BatchEditStatus,
     TrackBatchEditRequest,
 )
 from app.routers.tracks import tag_edit_slot
-from app.services.batch_edit_worker import BatchEditWorker, run_batch_edit
+from app.services.batch_edit_worker import run_batch_edit
 from app.services.tag_edit_answers import batch_edit_errors
 from app.services.track_edit_errors import batch_edit_not_found
 from app.services.track_locks import TAG_EDIT_WAIT_S
@@ -29,12 +30,6 @@ BATCH_EDIT_BODY_LIMIT = 4 * 1024 * 1024
 BATCH_EDIT_INLINE_LIMIT = 200
 
 router = APIRouter()
-
-
-def _wake_worker(request: Request) -> None:
-    worker: BatchEditWorker | None = request.app.state.batch_edit_worker
-    if worker is not None:
-        worker.wake()
 
 
 @router.post(
@@ -61,7 +56,9 @@ def batch_edit_tracks(
     batch id, before any check of its tracks; ``GET /tracks/batch-edit/{batch_id}``
     says where it stands. The same request again gets the same 202 until the batch
     has ended, and its result once it is saved. It takes a slot and one track's lock for
-    each of its files, and the lock of every listed track only for the save.
+    each of its files, and the lock of every listed track only for the save. It is never
+    refused with ``server_busy``: it waits for a track in use, and is planned again when
+    the merge's names changed.
 
     Errors, each saving nothing:
 
@@ -100,7 +97,8 @@ def batch_edit_tracks(
             if saved is not None:
                 unfinished = library.unfinished_batch_files(saved)
                 return batch_answer(str(request.batch_id), saved, unfinished)
-            _wake_worker(http_request)
+            for worker in http_request.app.state.batch_edit_worker or ():
+                worker.wake()
             accepted = BatchEditAccepted(batch_id=str(request.batch_id))
             return JSONResponse(accepted.model_dump(), status_code=202)
         with tag_edit_slot(http_request, library, request.write_mode) as slot:
@@ -114,20 +112,21 @@ def batch_edit_tracks(
             )
 
 
-@router.get("/tracks/batch-edit/{batch_id:uuid}", response_model=BatchEditStatus)
+@router.get("/tracks/batch-edit/{batch_id:uuid}", response_model=BatchEditStatus | BatchEditRefused)
 def get_batch_edit_status(
     batch_id: UUID, library: Library = Depends(current_library)
-) -> BatchEditStatus:
-    """Where a batch of the caller stands, one that was answered at once too.
+) -> BatchEditStatus | BatchEditRefused:
+    """Where a batch of the caller stands, one that was answered at once too. One refused
+    in the background comes with the error the POST would have answered. An error of this
+    route says nothing of the batch but for one:
 
     - 404 ``batch_edit_not_found``: no batch of the caller has this id, or it was
-      refused at once;
-    - a batch refused in the background: the error the POST would have answered."""
+      refused at once."""
     found = library.get_batch_edit(str(batch_id))
     if found is None:
         raise batch_edit_not_found().to_http()
     if isinstance(found, RefusedBatch):
-        raise HTTPException(found.status_code, found.detail, found.headers)
+        return BatchEditRefused(batch_id=str(batch_id), status="refused", **found._asdict())
     if isinstance(found, UnendedBatch):
         return BatchEditStatus(
             batch_id=str(batch_id), files_pending=None, result=None, **found._asdict()

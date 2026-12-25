@@ -3,7 +3,7 @@ artist, saved all or nothing (``POST /tracks/batch-edit``), and where it stands
 (``GET /tracks/batch-edit/{batch_id}``)."""
 
 import unicodedata
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -134,7 +134,8 @@ class BatchEditAccepted(BaseModel):
 
 
 class BatchEditStatus(BaseModel):
-    """Where a batch stands that was not refused. ``saved`` comes with the result."""
+    """Where a batch stands that was not refused (``BatchEditRefused``). ``saved`` comes
+    with the result."""
 
     batch_id: str
     status: Literal["waiting", "running", "saved"]
@@ -144,3 +145,13 @@ class BatchEditStatus(BaseModel):
     # The saved tracks whose file is still to be written; null before the save.
     files_pending: int | None
     result: BatchEditResponse | None
+
+
+class BatchEditRefused(BaseModel):
+    """A batch that was refused in the background, with the HTTP error the request that
+    sent it would have been answered with."""
+
+    batch_id: str
+    status: Literal["refused"]
+    status_code: int
+    detail: Any
