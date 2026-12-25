@@ -75,7 +75,8 @@ void _rowTests() => group('the list', () {
 
       h.commands.changeSearchText(' of zoe ');
       final found = await h.shows((state) => state.titles.length == 1);
-      expect((found.searchText, found.titles), ('of zoe', ['Amber']));
+      expect(found.searchText, 'of zoe');
+      expect(found.titles, ['Amber']);
 
       h.commands.submitSearchText('quartz');
       final none = await h.shows((state) => state.status is EmptyStatus);

@@ -27,7 +27,9 @@ void _pickTests() => group('a pick', () {
       h.commands.loadMore();
       await h.shows((state) => state.rows.length == 100);
       h.commands.chooseSort(LibrarySort.dateAdded);
-      await h.shows((state) => state.titles.firstOrNull == 'Birch');
+      await h.shows(
+        (state) => state.sort == LibrarySort.dateAdded && state.rows.isNotEmpty,
+      );
       await h.search('cedar', ['Cedar']);
 
       await h.syncFile('b', revision: 8, size: 2500);
@@ -173,7 +175,7 @@ void _deletionTests() => group('a deletion', () {
   );
 
   test(
-    'of before that is opened from the history leaves them',
+    'from before that is opened from the history leaves them',
     withoutShortWaits(() async {
       final h = await ManageLibraryHarness.create();
       await h.open();

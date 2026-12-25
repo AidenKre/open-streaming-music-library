@@ -73,7 +73,14 @@ String deletionHistoryUnreachableText(LibraryToolsUnreachable reason) =>
 /// What Manage library says while the session's server is [blocked]; null while
 /// it is not.
 String? serverDeletionBlockedText(ServerBlockedReason blocked) =>
-    throw UnimplementedError();
+    switch (blocked) {
+      ServerBlockedReason.none => null,
+      ServerBlockedReason.differentServer =>
+        'Server deletion is not available: a different server answers at '
+            'this address.',
+      ServerBlockedReason.signedOut =>
+        'Server deletion is not available: you are signed out.',
+    };
 
 /// One pending wait (no polling) for the library-tools binding to verify
 /// again, after a page read failed fast as not connected. [arm] while a
