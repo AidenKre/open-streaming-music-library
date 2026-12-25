@@ -48,6 +48,9 @@ class ImportOutcome(Enum):
     CHANGED = "changed"
     # An archive whose end-of-archive marker is missing (still being copied).
     INCOMPLETE = "incomplete"
+    # A loose song that fails its check so soon after its last change that its copy
+    # may only be pausing.
+    STILL_ARRIVING = "still_arriving"
     STOPPED = "stopped"
     # Neither: an archive refused by the shared checks, or one kept earlier
     # because it could not be set aside. It stays where it is (not set aside,

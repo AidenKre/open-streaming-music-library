@@ -7,6 +7,7 @@ import signal
 import stat
 import tarfile
 import threading
+import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -126,13 +127,8 @@ class _ArchiveTally:
 
     planned: int = 0
     other_audio: int = 0
-    imported: int = 0  # audio files imported from this archive
-    already_in: int = 0  # audio files already in the library, byte for byte
+    in_library: int = 0  # audio files imported, or already in the library byte for byte
     kept: ImportOutcome | None = None
-
-    @property
-    def in_library(self) -> int:
-        return self.imported + self.already_in
 
 
 def _outcome_for_unopenable_folder(e: OSError) -> ImportOutcome:
@@ -166,6 +162,7 @@ class IngestorContext:
     probe_registry: FfmpegProcessRegistry | None = None
     # An archive's job runs under one bulk slot of this pool; None: no slot.
     pool: WorkPool | None = None
+    wall_clock: Callable[[], float] = time.time  # compared with a file's mtime
 
 
 class _AlreadyRefused(Exception):
@@ -409,10 +406,8 @@ class Ingestor:
                     tally.kept = tally.kept or ImportOutcome.CHANGED
                     continue
                 outcome = self._ingest_member(member, in_archive=True)
-                if outcome is ImportOutcome.IMPORTED:
-                    tally.imported += 1
-                elif outcome is ImportOutcome.ALREADY_IN:
-                    tally.already_in += 1
+                if outcome in (ImportOutcome.IMPORTED, ImportOutcome.ALREADY_IN):
+                    tally.in_library += 1
                 elif not outcome.belongs_to_file:
                     tally.kept = tally.kept or outcome
         return False
