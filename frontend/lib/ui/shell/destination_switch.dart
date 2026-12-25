@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -15,7 +16,6 @@ import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
@@ -77,7 +77,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
     (above, ref) => openDeletionReview(above, ref, request),
   ),
   OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
-  OpenDownloads() => const OpensAboveFrame(DownloadingPage()),
+  OpenDownloads() => const OpensPage(DownloadsPage()),
   OpenConversions() => const OpensAboveFrame(ConversionsPage()),
   OpenItemMenu(:final subject, :final anchor) => RunsAction(
     openItemMenu(subject, anchor),

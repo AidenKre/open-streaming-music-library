@@ -131,7 +131,7 @@ void main() {
     var sawPending = false;
     await waitForEmission<List<DownloadJob>>(
       subscribe: (onValue) {
-        void listener() => onValue(manager.snapshot());
+        void listener() => onValue(manager.state.jobs);
         manager.addListener(listener);
         return () => manager.removeListener(listener);
       },

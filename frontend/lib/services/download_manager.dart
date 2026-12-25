@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:developer' as developer;
 import 'dart:io';
 
@@ -588,7 +587,4 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// The bound server is verified again after another server's 401: the 401
   /// pause ends too ([WorkerPool.resumeAfterBoundServerBack]).
   void resumeAfterBoundServerBack() => _pool.resumeAfterBoundServerBack();
-
-  /// Stable view used by the downloading page.
-  UnmodifiableListView<DownloadJob> snapshot() => _queue.snapshot();
 }

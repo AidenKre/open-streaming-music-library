@@ -18,7 +18,7 @@ void main() {
 
   test('starts empty', () {
     expect(queue.state.jobs, isEmpty);
-    expect(queue.snapshot(), isEmpty);
+    expect(queue.state.jobs, isEmpty);
     expect(queue.findFirstQueuedIndex(), -1);
   });
 

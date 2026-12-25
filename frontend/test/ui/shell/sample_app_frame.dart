@@ -38,12 +38,14 @@ Future<void> drawInSampleFrame(
   String theme = 'dark',
   PlayerState? player,
   bool isQueueOpen = false,
+  bool isOffline = false,
+  Set<int> covers = const {0},
   bool motion = false,
   Duration time = Duration.zero,
   Future<void> Function(Size window)? prepare,
   required void Function(Size window) expectDrawn,
 }) async {
-  final covers = await approvedCovers(tester, {0});
+  final pictures = await approvedCovers(tester, covers);
   for (final window in windows) {
     await captureRenders(
       tester,
@@ -55,11 +57,11 @@ Future<void> drawInSampleFrame(
         overrides: [
           ...overrides,
           ...playerOverrides(player ?? _nightDrive),
-          ...topBarFakes(topBarSamples['online']!),
+          ...topBarFakes(topBarSamples[isOffline ? 'offline' : 'online']!),
         ],
         child: CoverScope(
-          covers: covers,
-          offline: TestOffline(false),
+          covers: pictures,
+          offline: TestOffline(isOffline),
           style: .asciiFullColor,
           motion: motion,
           child: osmlApp(

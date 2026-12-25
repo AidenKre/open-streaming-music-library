@@ -17,8 +17,8 @@ import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
-/// The Uploads page (`SessionDestination.uploads`).
-/// Renders only what [UploadsControls] says and forwards every input to it.
+/// The Uploads page. Renders only what [UploadsControls] says and forwards
+/// every input to it.
 class UploadsPage extends ConsumerStatefulWidget {
   const UploadsPage({super.key});
 
