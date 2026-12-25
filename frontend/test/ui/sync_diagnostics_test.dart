@@ -76,9 +76,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> toRow(WidgetTester tester) async {
+  Future<void> scrollTo(WidgetTester tester, String text) async {
     await tester.scrollUntilVisible(
-      find.text('History sync'),
+      find.text(text),
       200,
       scrollable: find.byType(Scrollable).first,
     );
@@ -131,9 +131,8 @@ void main() {
     ]) {
       testWidgets('summarizes: $label', (tester) async {
         await pump(tester, diag);
-        // The Home section sits above: bring the row into the lazy list
-        // before looking for its section title.
-        await toRow(tester);
+        // The list is lazy, and other sections stand above and below.
+        await scrollTo(tester, 'Sync & storage');
         expect(find.text('Sync & storage'), findsOneWidget);
         expect(find.text(summary), findsOneWidget);
       });
@@ -141,7 +140,7 @@ void main() {
 
     testWidgets('opens the diagnostics page', (tester) async {
       await pump(tester, const HistoryDiagnostics(pending: 3));
-      await toRow(tester);
+      await scrollTo(tester, 'History sync');
       await tester.tap(find.text('History sync'));
       await tester.pumpAndSettle();
       expect(find.byType(SyncDiagnosticsPage), findsOneWidget);
