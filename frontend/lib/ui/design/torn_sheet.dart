@@ -49,7 +49,9 @@ class TornSheet extends StatelessWidget {
 
   /// The [edgeRoom] of a [TornSheet.doubleLined], down to below the marks of
   /// its inner frame.
-  static const linedEdgeRoom = SizedBox(height: _innerFrame + 4);
+  static final linedEdgeRoom = SizedBox(
+    height: _innerFrame + frameMarksReach.top,
+  );
 
   /// The room inside each side of a [TornSheet.doubleLined] that its frames
   /// take. Content that scrolls stays between the two.
