@@ -32,6 +32,7 @@ class _SettingsPage extends ConsumerWidget {
     return OsmlLayoutBuilder(
       builder: (_, layout) => LayoutBuilder(
         builder: (_, page) => FollowedSections(
+          pageWidth: page.maxWidth,
           shown: state._searched.isEmpty
               ? [for (final section in state.sections) section.section]
               : null,
@@ -58,7 +59,8 @@ class _SettingsPage extends ConsumerWidget {
       tonerPatch: const TonerPatch.corner(.topRight),
       tools: PageTools(
         search: _searchField(state, commands),
-        sort: searched.isEmpty ? _SectionStrip(places) : null,
+        sort: searched.isEmpty ? _sectionStrip(places) : null,
+        sortReachesEdges: true,
         stays: true,
       ),
       slimHead: const PageSlimHead(title: _title),
@@ -154,31 +156,13 @@ extension on SettingsState {
   );
 }
 
-/// The names of the sections in a row up to both edges of the page.
-class _SectionStrip extends StatelessWidget {
-  const _SectionStrip(this.places);
-
-  final SectionPlaces places;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, line) {
-      final width = line.maxWidth + 2 * _side;
-      return OverflowBox(
-        fit: .deferToChild,
-        minWidth: width,
-        maxWidth: width,
-        child: TabStrip(
-          tabs: [
-            for (final section in places.names)
-              StripTab(section, label: section.title),
-          ],
-          chosen: places.marked,
-          look: .small,
-          margin: 13,
-          onChosen: places.goTo,
-        ),
-      );
-    },
-  );
-}
+/// The names of the sections in a row from edge to edge of the page.
+Widget _sectionStrip(SectionPlaces places) => TabStrip(
+  tabs: [
+    for (final section in places.names) StripTab(section, label: section.title),
+  ],
+  chosen: places.marked,
+  look: .small,
+  margin: 13,
+  onChosen: places.goTo,
+);

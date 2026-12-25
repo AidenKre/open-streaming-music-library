@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/page_template.dart';
 
 import '../../../helpers/osml_app.dart';
@@ -62,12 +63,13 @@ List<Override> settingsFakes(
   ),
 ];
 
-/// Shows the page alone in [window], in the dark theme, and returns what
-/// records its commands.
+/// Shows the page alone in [window], in the dark theme, where things move only
+/// with [motion], and returns what records its commands.
 Future<FakeSettingsCommands> showSettings(
   WidgetTester tester,
   SettingsState state, {
   required Size window,
+  bool motion = false,
 }) async {
   final commands = FakeSettingsCommands();
   await pumpApp(
@@ -78,7 +80,7 @@ Future<FakeSettingsCommands> showSettings(
     wrap: (page, overrides) => ProviderScope(
       key: UniqueKey(),
       overrides: overrides,
-      child: osmlApp(.dark, page),
+      child: OsmlMotion(allowed: motion, child: osmlApp(.dark, page)),
     ),
   );
   await tester.pump();

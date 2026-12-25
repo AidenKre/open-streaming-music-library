@@ -15,6 +15,7 @@ void main() {
   _blankAlbumTests();
   _changeTests();
   _sizeTests();
+  _qualityTests();
   _everyStepTests();
 }
 
@@ -59,6 +60,8 @@ void _groupTests() {
         coverArtId: 31,
         queuedCount: 2,
         trackCount: 5,
+        quality: '192 kbps',
+        unplayableCodec: null,
         expectedBytes: null,
       ),
       QueuedAlbumRow(
@@ -67,6 +70,8 @@ void _groupTests() {
         coverArtId: null,
         queuedCount: 2,
         trackCount: null,
+        quality: '192 kbps',
+        unplayableCodec: null,
         expectedBytes: null,
       ),
     ]);
@@ -146,6 +151,40 @@ void _sizeTests() {
       h.downloads.put(jobs);
       await h.container.pump();
       expect(h.state.queued.single.expectedBytes, bytes);
+    }
+  });
+}
+
+void _qualityTests() {
+  test('the row of an album has the quality that all its waiting tracks have, '
+      'and each codec that does not play here once', () async {
+    final h = await DownloadsHarness.create();
+    await h.open();
+    for (final (tracks, quality, codec) in const [
+      ([('original', null), ('original', null)], 'Original', null),
+      ([('320', 'ALAC'), ('320', 'ALAC')], '320 kbps', 'ALAC'),
+      ([('original', null), ('320', 'ALAC')], null, 'ALAC'),
+      (
+        [('320', 'APE'), ('320', null), ('320', 'ALAC'), ('320', 'APE')],
+        '320 kbps',
+        'APE or ALAC',
+      ),
+    ]) {
+      h.downloads.put([
+        // One that already downloads is not in the row.
+        ofMoth('m9', status: const Active()),
+        for (final (index, (quality, codec)) in tracks.indexed)
+          job(
+            'm${8 - index}',
+            albumId: 9,
+            album: 'Moth',
+            quality: quality,
+            unsupportedCodec: codec,
+          ),
+      ]);
+      await h.container.pump();
+      final row = h.state.queued.single as QueuedAlbumRow;
+      expect((row.quality, row.unplayableCodec), (quality, codec));
     }
   });
 }

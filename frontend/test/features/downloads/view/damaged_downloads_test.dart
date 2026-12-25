@@ -13,6 +13,7 @@ void main() {
   _sentenceTests();
   _commandTests();
   _offTests();
+  _focusTests();
 }
 
 Finder _buttonOf(String title, String label) =>
@@ -159,5 +160,25 @@ void _offTests() {
     expect(_buttonOf('Slow Light', 'Re-download'), findsNothing);
     expect(_buttonOf('Slow Light', 'Delete file'), findsOneWidget);
     expect(_buttonOf('Low Bridge', 'Re-download'), findsOneWidget);
+  });
+}
+
+void _focusTests() {
+  testWidgets('a button of a damaged download keeps the keyboard focus when a '
+      'row above it goes', (tester) async {
+    await showDownloads(
+      tester,
+      downloadsState(damaged: threeDamaged),
+      width: 390,
+    );
+    final button = _buttonOf('Lantern Gate', 'Delete file');
+    await focusButton(tester, button);
+
+    await changeDownloads(
+      tester,
+      downloadsState(damaged: threeDamaged.skip(1).toList()),
+    );
+    expect(downloadRow('Slow Light'), findsNothing);
+    expect(focusedIn(button), findsOneWidget);
   });
 }

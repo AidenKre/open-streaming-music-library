@@ -1,5 +1,6 @@
 import 'package:frontend/features/downloads/viewmodel/downloads_reading.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_state.dart';
+import 'package:frontend/features/downloads/viewmodel/track_change.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
@@ -105,14 +106,20 @@ QueuedAlbumRow _queuedAlbumRow(
   int albumId,
   List<DownloadJob> jobs,
   int? trackCount,
-) => QueuedAlbumRow(
-  albumId: albumId,
-  title: jobs.first.track.album!,
-  coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
-  queuedCount: jobs.length,
-  trackCount: trackCount,
-  expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
-);
+) {
+  final qualities = {for (final job in jobs) job.quality};
+  final codecs = {for (final job in jobs) ?job.unsupportedCodec};
+  return QueuedAlbumRow(
+    albumId: albumId,
+    title: jobs.first.track.album!,
+    coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
+    queuedCount: jobs.length,
+    trackCount: trackCount,
+    quality: qualities.length == 1 ? qualityLabel(qualities.single) : null,
+    unplayableCodec: codecs.isEmpty ? null : codecs.join(' or '),
+    expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
+  );
+}
 
 /// Null for a job that has not ended.
 FinishedDownloadRow? _finishedRow(DownloadJob job, {required bool isOffline}) =>
@@ -149,20 +156,29 @@ ChangedDownloadRow _changedRow(
   artist: track.artist,
   coverArtId: track.coverArtId,
   quality: qualityLabelOrNull(track.downloadedQuality),
-  audioChange: _audioChange(track),
+  change: _changeOf(track),
   isRedownloading: isRedownloading,
   offersRedownload: !isOffline && !isRedownloading,
 );
 
-AudioChange? _audioChange(TrackUI track) => isKeptAudioCurrent(track)
-    ? null
-    : AudioChange(
-        downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
-        downloadedKbps: track.downloadedBitrateKbps,
-        downloadedBytes: track.fileSizeBytes,
-        serverCodec: AudioCodecFamily.labelOf(track.codec),
-        serverKbps: track.bitrateKbps?.round(),
-      );
+TrackChange _changeOf(TrackUI track) {
+  final isAudioKnown = [
+    track.downloadedCodec,
+    track.downloadedBitrateKbps,
+    track.codec,
+    track.bitrateKbps,
+  ].every((value) => value != null);
+  if (!isAudioKnown || mayBeConverted(track)) return const UnknownChange();
+  return isKeptAudioCurrent(track)
+      ? const TagsOrArtworkChange()
+      : AudioChange(
+          downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
+          downloadedKbps: track.downloadedBitrateKbps,
+          downloadedBytes: track.fileSizeBytes,
+          serverCodec: AudioCodecFamily.labelOf(track.codec),
+          serverKbps: track.bitrateKbps?.round(),
+        );
+}
 
 DamagedDownloadRow _damagedRow(
   TrackUI track, {

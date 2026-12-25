@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/download_rows.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
+import 'package:frontend/features/downloads/view/rows_with_kept_focus.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -61,7 +62,13 @@ class DownloadsLists extends StatelessWidget {
         head: const Section('Active'),
         raisedBy: measures.raisedHead,
         rows: state.active,
-        rowOf: (row) => activeDownloadRow(row, commands, isCompact: _isCompact),
+        keyOf: _keyOfTrack,
+        rowOf: (row) => activeDownloadRow(
+          row,
+          commands,
+          usualQuality: state.quality,
+          isCompact: _isCompact,
+        ),
       ),
     if (state.queued.isNotEmpty)
       ..._list(
@@ -71,7 +78,16 @@ class DownloadsLists extends StatelessWidget {
             ? measures.raisedHead
             : measures.raisedAfterProgress,
         rows: state.queued,
-        rowOf: (row) => queuedDownloadRow(row, commands, isCompact: _isCompact),
+        keyOf: (row) => switch (row) {
+          QueuedTrackRow() => _keyOfTrack(row),
+          QueuedAlbumRow(:final albumId) => ValueKey(albumId),
+        },
+        rowOf: (row) => queuedDownloadRow(
+          row,
+          commands,
+          usualQuality: state.quality,
+          isCompact: _isCompact,
+        ),
       ),
   ];
 
@@ -82,34 +98,37 @@ class DownloadsLists extends StatelessWidget {
         head: _FinishedHead(measures, onClear: commands.pressClear),
         raisedBy: measures.raisedHead,
         rows: state.finished,
+        keyOf: _keyOfTrack,
         rowOf: (row) =>
             finishedDownloadRow(row, commands, isCompact: _isCompact),
       ),
   ];
 
+  static Key _keyOfTrack(TrackDownloadRow row) => ValueKey(row.id);
+
   /// The [head], its empty room above reaching [raisedBy] pixels into what
   /// stands before it, and the [rows].
-  List<Widget> _list<R>(
+  List<Widget> _list<R extends Object>(
     BuildContext context, {
     required Widget head,
     required double raisedBy,
     required List<R> rows,
+    required Key Function(R row) keyOf,
     required JobRow Function(R row) rowOf,
   }) => [
     SliverToBoxAdapter(
       child: PulledUp(by: raisedBy, child: head),
     ),
     SliverPadding(
+      // The rows of a list stay when the list before it goes.
+      key: ValueKey(R),
       padding: _isCompact
           ? EdgeInsets.only(top: context.osml.space(.xs))
           : EdgeInsets.only(
               top: context.osml.space(.sm),
               bottom: context.osml.space(.xs),
             ),
-      sliver: SliverList.builder(
-        itemCount: rows.length,
-        itemBuilder: (_, index) => rowOf(rows[index]),
-      ),
+      sliver: rowsWithKeptFocus(rows, keyOf: keyOf, rowOf: rowOf),
     ),
   ];
 }

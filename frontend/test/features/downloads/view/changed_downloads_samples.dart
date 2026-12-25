@@ -3,12 +3,11 @@ import 'package:frontend/models/downloads_usage.dart';
 
 import 'downloads_page_stage.dart';
 
-/// A download whose audio changed where there is a [change], else its tags or
-/// its cover.
+/// A download whose tags or cover changed, unless [change] says otherwise.
 ChangedDownloadRow changedRow(
   String id,
   String title, {
-  AudioChange? change,
+  TrackChange change = const TagsOrArtworkChange(),
   String? quality = '192 kbps',
   bool isRedownloading = false,
   bool offersRedownload = true,
@@ -18,7 +17,7 @@ ChangedDownloadRow changedRow(
   artist: 'Mira Velde',
   coverArtId: 0,
   quality: quality,
-  audioChange: change,
+  change: change,
   isRedownloading: isRedownloading,
   offersRedownload: offersRedownload,
 );
@@ -82,8 +81,16 @@ final oddChanged = [
     isRedownloading: true,
     offersRedownload: false,
   ),
-  changedRow('c2', 'Amber Garden', quality: null, change: audioChange()),
+  changedRow(
+    'c2',
+    'Amber Garden',
+    quality: null,
+    change: const UnknownChange(),
+  ),
 ];
+
+/// The damaged downloads of the approved page, and one more below them.
+final threeDamaged = [...twoDamaged, damagedRow('d1', 'Lantern Gate')];
 
 final twoDamaged = [
   damagedRow('d7', 'Slow Light'),
@@ -109,7 +116,7 @@ DownloadsState fullDownloads({bool isOffline = false}) => downloadsState(
       changedRow(
         row.id,
         row.title,
-        change: row.audioChange,
+        change: row.change,
         offersRedownload: !isOffline,
       ),
   ],
