@@ -86,6 +86,7 @@ class PageTitleBlock extends StatelessWidget {
   OsmlType _stepOf(PageTitleKind kind) => switch (kind) {
     .page => place.isWide ? .display : .displayCompact,
     .item => place.isWide ? .displayLarge : .displaySmall,
+    .small => throw UnimplementedError(),
   };
 
   TitleLineMeasures _measuresOf(BuildContext context) {

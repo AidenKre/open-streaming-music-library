@@ -112,9 +112,16 @@ final class ArtistState extends ValueEqual {
 }
 
 final class ArtistHeader extends ValueEqual {
-  const ArtistHeader({required this.name, required this.facts});
+  const ArtistHeader({
+    required this.name,
+    required this.coverArtId,
+    required this.facts,
+  });
 
   final String name;
+
+  /// Null for an artist without a picture.
+  final int? coverArtId;
 
   /// Of what the page shows, not only of the rows read so far. Null while not
   /// known.
@@ -131,7 +138,7 @@ final class ArtistHeader extends ValueEqual {
   };
 
   @override
-  List<Object?> get fields => [name, facts];
+  List<Object?> get fields => [name, coverArtId, facts];
 }
 
 /// What stands below the header.

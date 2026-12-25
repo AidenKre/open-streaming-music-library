@@ -91,6 +91,7 @@ void _headerTests() {
       header,
       ArtistHeader(
         name: 'Ann',
+        coverArtId: 71,
         facts: ArtistFacts(
           albumCount: 7,
           singleCount: 5,

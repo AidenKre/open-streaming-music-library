@@ -29,9 +29,9 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
-/// The sample library as the item menus, the album page and the library page
-/// read and change it, in memory. Nothing of it sounds, and nothing is on a
-/// disk or a server.
+/// The sample library as the item menus and the pages of the library, an album
+/// and an artist read and change it, in memory. Nothing of it sounds, and
+/// nothing is on a disk or a server.
 class ScenarioItems {
   ScenarioItems({
     this.isOffline = false,
@@ -110,6 +110,10 @@ class ScenarioItems {
             ?_trackNow(track.uuidId),
         ],
       );
+
+  /// The artist [id], null while the library has none of their tracks.
+  Stream<ArtistUI?> watchArtist(int id) =>
+      _watch(() => _artistSummaryOf(ArtistScope(artistId: id))?.artist);
 
   /// What [read] finds in the lists of the library, now and after every change.
   Stream<T> watchLists<T>(T Function(SampleLists lists) read) =>
@@ -242,7 +246,7 @@ class ScenarioItems {
   }
 }
 
-/// Reads the tracks of an album and the lists of the library page from
+/// Reads an artist, the tracks of an album and the lists of the library from
 /// [ScenarioItems]. Anything else fails: the scenarios have it from the
 /// providers that [ScenarioItems] overrides.
 class _ScenarioLibrary implements BrowseRepository {
@@ -256,6 +260,9 @@ class _ScenarioLibrary implements BrowseRepository {
     int? limit,
     bool downloadedOnly = false,
   }) => _items.watchTracks(album!, limit: limit!);
+
+  @override
+  Stream<ArtistUI?> watchArtist(int id) => _items.watchArtist(id);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(
