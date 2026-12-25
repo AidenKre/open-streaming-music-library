@@ -1,9 +1,11 @@
 // The tracks picked on the Manage library page, and their totals.
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/services/deletion/delete_job.dart';
 
 import '../../helpers/short_timers.dart';
 import 'manage_library_harness.dart';
@@ -133,6 +135,12 @@ void _deletionTests() => group('a deletion', () {
     'that was handed over takes its tracks out of the picks, once',
     withoutShortWaits(() async {
       final h = await ManageLibraryHarness.create();
+      final answer = Completer<void>();
+      final accept = h.deletions.api.onCreateJob;
+      h.deletions.api.onCreateJob = (body) async {
+        await answer.future;
+        return accept(body);
+      };
       await h.open();
       h.pick(['d', 'a']);
       final sheet = await h.openReview();
@@ -144,10 +152,17 @@ void _deletionTests() => group('a deletion', () {
       await h.shows((state) => state.pickedIds.length == 1);
       expect(h.state.pickedIds, {'b'});
 
-      // The server answers for the deletion while a track of it is picked anew.
+      // Another deletion begins while the server has not answered the first,
+      // of which a track is picked anew.
       h.pick(['d']);
+      await h.deletions.submitAll([('c', 5)]);
+      expect(h.deletions.job('op-1')!.phase, DeleteJobPhase.submitting);
+      await h.container.pump();
+      expect(h.state.pickedIds, {'b', 'd'});
+
+      answer.complete();
       await h.deletions.settlePass();
-      expect(h.deletions.api.createBodies, hasLength(1));
+      expect(h.deletions.job('op-1')!.phase, DeleteJobPhase.accepted);
       await h.container.pump();
       expect(h.state.pickedIds, {'b', 'd'});
     }),

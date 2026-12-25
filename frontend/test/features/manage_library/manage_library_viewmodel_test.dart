@@ -120,6 +120,11 @@ void _rowTests() => group('the list', () {
       h.commands.loadMore();
       final all = await h.shows((state) => state.rows.length == 124);
       expect(all.moreStatus, const ReadyStatus());
+
+      final reads = h.reads.listReads;
+      h.commands.pressTryAgain();
+      await h.container.pump();
+      expect(h.reads.listReads, reads);
     }),
   );
 });
