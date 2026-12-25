@@ -63,6 +63,12 @@ void _shownTests() {
         title: 'More',
         destination: OpenSyncDiagnostics(),
       ),
+      const LinkRow(
+        id: 'sync',
+        title: 'History sync',
+        label: 'Details',
+        destination: OpenSyncDiagnostics(),
+      ),
       ActionRow(
         id: 'quality',
         title: 'Quality',
@@ -96,6 +102,11 @@ void _shownTests() {
         control: ChoiceControl(labels: ['Day', 'Night'], chosenIndex: 1),
       ),
       const SettingsRowState(id: 'more', title: 'More', control: LinkControl()),
+      const SettingsRowState(
+        id: 'sync',
+        title: 'History sync',
+        control: LinkControl(label: 'Details'),
+      ),
       const SettingsRowState(
         id: 'quality',
         title: 'Quality',

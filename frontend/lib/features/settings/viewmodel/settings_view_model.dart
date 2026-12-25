@@ -78,7 +78,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
           chosenIndex: _chosenIndexOf(row, settings),
           lockedReason: _lockedReasonOf(row, settings),
         ),
-        LinkRow() => const LinkControl(),
+        LinkRow(:final label) => LinkControl(label: label),
         ActionRow(:final value, :final isRunning) => ActionControl(
           value: value,
           isRunning: isRunning,

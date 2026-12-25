@@ -5,11 +5,11 @@ import 'package:frontend/features/album/view/album_facts_line.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/album/view/album_wide_buttons.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
-import 'package:frontend/features/album/view/beside_staying_column.dart';
-import 'package:frontend/features/album/view/pulled_up.dart';
+import 'package:frontend/ui/design/beside_staying_column.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
 
 /// The left margin of the cover.

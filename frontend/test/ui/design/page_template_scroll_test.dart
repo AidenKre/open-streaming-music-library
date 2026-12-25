@@ -31,6 +31,7 @@ void main() {
   _startTests();
   _listValueTests();
   _backStepTests();
+  _wholeListTests();
   _innerListTests();
   _coastingTests();
 }
@@ -338,6 +339,37 @@ class _Sections {
     },
     body: [pageRows(rowsOf(shown))],
   );
+}
+
+void _wholeListTests() {
+  testWidgets('a whole list that a search has left is back at the offset it '
+      'had, and each search begins at the top', (tester) async {
+    final stage = PageStage(tester);
+    PageSpec spec(String searched) => PageSpec(
+      title: _title,
+      listValue: searched,
+      returnsToPlace: searched.isEmpty,
+      body: [pageRows(searched == 'moon' ? 3 : 200)],
+    );
+    Future<double> offsetWith(String searched) async {
+      await stage.show(spec(searched));
+      final first = stage.offset;
+      await tester.pumpAndSettle();
+      expect(stage.offset, first, reason: 'it moved after the first frame');
+      return first;
+    }
+
+    await stage.show(spec(''));
+    await stage.scrollTo(700);
+    expect(await offsetWith('m'), 0);
+    await stage.scrollTo(300);
+    expect(await offsetWith('moon'), 0);
+    expect(await offsetWith('m'), 0);
+    expect(await offsetWith(''), 700);
+    await stage.scrollTo(100);
+    expect(await offsetWith('m'), 0);
+    expect(await offsetWith(''), 100);
+  });
 }
 
 void _backStepTests() {
