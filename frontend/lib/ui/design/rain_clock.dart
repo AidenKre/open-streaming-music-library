@@ -20,7 +20,7 @@ double rainSecondsAt(Duration time) =>
 /// app is in the background, and goes on from there.
 ///
 /// It is no `MotionClock`, which has every frame of the screen drawn and begins
-/// at zero again after it was off.
+/// at zero again once motion is allowed again.
 mixin RainClock<W extends StatefulWidget> on State<W> {
   static const _step = Duration(milliseconds: 100);
 

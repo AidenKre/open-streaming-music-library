@@ -94,9 +94,9 @@ ui.Image printImage(
 
 /// Types characters of the text typeface on the [canvas] of an image.
 ///
-/// `InkMarks` types those that are drawn on the screen itself. These are laid
-/// out for one image and dropped with it, and so may have any size, weight and
-/// shade.
+/// These are laid out for one image and dropped with it, and so may have any
+/// size, weight and shade. `InkMarks` prints in one weight on any canvas and
+/// keeps its characters until its owner drops them.
 class Press {
   Press(this.canvas);
 

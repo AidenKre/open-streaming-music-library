@@ -436,16 +436,19 @@ class _RowsState extends State<_Rows> {
         ),
       ),
       MenuAction(:final label) => Padding(
-        padding: margins.frames - _pastFrame.copyWith(top: 0, bottom: 0),
+        padding: margins.frames - _targetPastFrame.copyWith(top: 0, bottom: 0),
         child: _ActionTarget(
           item,
           seed: 70 + label.length,
-          pastFrame: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+          groundPastFrame: const EdgeInsets.symmetric(
+            horizontal: 2,
+            vertical: 1,
+          ),
           onPress: _press,
         ),
       ),
       MenuSplit(:final left, :final right) => Padding(
-        padding: margins.frames - _pastFrame.copyWith(top: 0, bottom: 0),
+        padding: margins.frames - _targetPastFrame.copyWith(top: 0, bottom: 0),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,7 +463,7 @@ class _RowsState extends State<_Rows> {
       ),
       MenuChoice() => Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: margins.choices - _pastSlab.left,
+          horizontal: margins.choices - _targetPastSlab.left,
         ),
         child: _ChoiceTarget(item, onPress: _press),
       ),
@@ -565,19 +568,19 @@ typedef _OnPress = void Function(VoidCallback? onTap);
 
 /// How far the press target of an action reaches past its frame, and that of a
 /// choice past its slab at the sides and at the top and the bottom.
-const _pastFrame = EdgeInsets.all(3);
-const _pastSlab = EdgeInsets.symmetric(horizontal: 4, vertical: 3);
+const _targetPastFrame = EdgeInsets.all(3);
+const _targetPastSlab = EdgeInsets.symmetric(horizontal: 4, vertical: 3);
 
 bool _isHot(Set<WidgetState> states) =>
     states.contains(WidgetState.hovered) ||
     states.contains(WidgetState.focused);
 
-/// The press target of [action], which reaches [_pastFrame].
+/// The press target of [action], which reaches [_targetPastFrame].
 class _ActionTarget extends StatelessWidget {
   const _ActionTarget(
     this.action, {
     required this.seed,
-    this.pastFrame = EdgeInsets.zero,
+    this.groundPastFrame = EdgeInsets.zero,
     required this.onPress,
   });
 
@@ -585,7 +588,7 @@ class _ActionTarget extends StatelessWidget {
   final int seed;
 
   /// How far the ground of one that a mouse is over reaches past the frame.
-  final EdgeInsets pastFrame;
+  final EdgeInsets groundPastFrame;
   final _OnPress onPress;
 
   ({OsmlColor frame, OsmlColor sign, OsmlColor label}) get _inks {
@@ -607,11 +610,11 @@ class _ActionTarget extends StatelessWidget {
       label: [action.label, ?action.disabledBecause].join('\n'),
       excludeSemantics: true,
       child: Padding(
-        padding: _pastFrame - pastFrame,
+        padding: _targetPastFrame - groundPastFrame,
         child: HotGround(
           isHot: _isHot(states),
           child: Padding(
-            padding: pastFrame,
+            padding: groundPastFrame,
             child: Box(
               color: _inks.frame,
               seed: seed,
@@ -652,7 +655,7 @@ class _ActionTarget extends StatelessWidget {
   );
 }
 
-/// The press target of [choice], which reaches [_pastSlab].
+/// The press target of [choice], which reaches [_targetPastSlab].
 class _ChoiceTarget extends StatelessWidget {
   const _ChoiceTarget(this.choice, {required this.onPress});
 
@@ -669,7 +672,7 @@ class _ChoiceTarget extends StatelessWidget {
       label: choice.label,
       excludeSemantics: true,
       child: Padding(
-        padding: _pastSlab,
+        padding: _targetPastSlab,
         child: _onGround(
           context.osml,
           isHot: _isHot(states),
