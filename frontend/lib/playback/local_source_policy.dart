@@ -48,8 +48,8 @@ class LocalSourcePolicy {
   /// The quality [entry] streams at when [preferred] is the chosen one: an
   /// "original" stream passes the source codec through, so a codec this
   /// device cannot decode is streamed at the best transcoded quality (AAC)
-  /// instead. Lossless sources (the only codecs a device may lack) are
-  /// always above every preset's bitrate, so the server does transcode.
+  /// instead. The server converts a lossless source (the only codecs a
+  /// device may lack) at every preset, however low its bitrate.
   String streamQualityFor(QueuePlaybackEntry entry, String preferred) =>
       streamQualityForCodec(entry.sourceCodec, preferred);
 

@@ -596,12 +596,12 @@ class TrackDownloader {
   /// send it:
   /// * `original` quality is always a passthrough -> the source codec.
   /// * any other preset transcodes to AAC (served as `audio/mp4`) unless the
-  ///   source's bitrate is already <= the preset, in which case the source is
-  ///   passed through under its own MIME type. So `audio/mp4` means AAC
-  ///   unless the source is itself AAC (a passthrough is indistinguishable
-  ///   and is AAC either way). An ALAC source is lossless -- its bitrate is
-  ///   never under a preset -- so at a preset it is always transcoded to AAC.
-  ///   Anything else is the source codec.
+  ///   source is lossy and its bitrate is already <= the preset, in which
+  ///   case it is passed through under its own MIME type. So `audio/mp4`
+  ///   means AAC unless the source is itself AAC (a passthrough is
+  ///   indistinguishable and is AAC either way). An ALAC source is lossless,
+  ///   so at a preset it is always transcoded to AAC. Anything else is the
+  ///   source codec.
   @visibleForTesting
   static String? resolveDownloadedCodec({
     required String? headerCodec,
