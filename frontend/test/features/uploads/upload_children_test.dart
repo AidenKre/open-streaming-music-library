@@ -336,8 +336,9 @@ void _closedPageTests() {
   test('closing the page ends its reads, also one that is still looking for '
       'the files of the archive', () async {
     final h = _open(
-      (after) =>
-          page([file('x$after', parent: 'another')], next: '${after ?? ''}n'),
+      (after) => page([
+        file('x$after', parent: 'another'),
+      ], next: after == null ? 'k1' : null),
     )..hold();
     await h.wasRead(1);
     await h.closePages();
