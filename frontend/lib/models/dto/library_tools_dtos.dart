@@ -467,10 +467,14 @@ class DuplicateSummaryDto {
 
   /// The open pairs of the three bands together; null when one of the counts
   /// is not known.
-  int? get openPairs {
-    final counts = [exact.open, strong.open, possible.open];
-    return counts.contains(null) ? null : counts.nonNulls.sum;
-  }
+  int? get openPairs => _sumOf([exact.open, strong.open, possible.open]);
+
+  /// As [openPairs], of the dismissed pairs.
+  int? get dismissedPairs =>
+      _sumOf([exact.dismissed, strong.dismissed, possible.dismissed]);
+
+  static int? _sumOf(List<int?> counts) =>
+      counts.contains(null) ? null : counts.nonNulls.sum;
 
   factory DuplicateSummaryDto.fromJson(Object? json) {
     final m = jsonObject(json, 'duplicate summary');

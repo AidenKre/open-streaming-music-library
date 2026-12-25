@@ -36,21 +36,12 @@ GetInfoState buildGetInfoState(
     suggestions: isEditing ? suggestions : null,
     isEditing: isEditing,
     isSaving: isSaving,
-    hasUnsavedChanges: isEditing && changesIn(edit, stored).isNotEmpty,
+    hasUnsavedChanges: isEditing && edit.changesFrom(stored).isNotEmpty,
     writesFile: writesFile,
     offersEdit: tags.isNotEmpty,
     offersConvert: reading.offersConvert,
   );
 }
-
-/// [edit] without the values that are [stored] already.
-MetadataEdit changesIn(MetadataEdit edit, Map<String, Object?> stored) =>
-    edit.touched.fold(
-      edit,
-      (changes, key) => (edit.values[key] ?? '') == (stored[key] ?? '')
-          ? changes.clearTouched(key)
-          : changes,
-    );
 
 GetInfoFacts _factsOf(TrackUI track) => GetInfoFacts(
   codec: AudioCodecFamily.labelOf(track.codec),

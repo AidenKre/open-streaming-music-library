@@ -88,6 +88,14 @@ class MetadataEdit extends ValueEqual {
     return MetadataEdit._({...touched}..remove(key), {...values}..remove(key));
   }
 
+  /// This edit without the values that are [stored] already.
+  MetadataEdit changesFrom(Map<String, Object?> stored) => touched.fold(
+    this,
+    (changes, key) => (values[key] ?? '') == (stored[key] ?? '')
+        ? changes.clearTouched(key)
+        : changes,
+  );
+
   /// The touched subset as a plain map — the payload a flush sends (`null`
   /// values included so a clear is transmitted).
   Map<String, Object?> toPayload() => {

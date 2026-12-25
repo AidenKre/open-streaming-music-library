@@ -9,6 +9,8 @@ import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_answer.dart';
+import 'package:frontend/models/upload_review_text.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewItemView, previewPlaying;
@@ -98,13 +100,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
                     title: const Text(
                       'Write these tags into the imported file',
                     ),
-                    subtitle: Text(switch (supported) {
-                      false => "This file type can't take written tags.",
-                      null =>
-                        "It isn't known yet whether this file can take written "
-                            'tags. The server checks when you import.',
-                      true => 'Your original file is never changed.',
-                    }),
+                    subtitle: Text(tagWritingText(isSupported: supported)),
                     value: supported == false ? false : write,
                     onChanged: supported == false
                         ? null
@@ -241,11 +237,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                imported.alreadyInLibrary
-                    ? '“${imported.displayName}” is already in your library'
-                    : '“${imported.displayName}” was imported',
-              ),
+              Text(imported.text),
               if (imported.track != null) _viewTrack(imported.track!),
             ],
           ),
@@ -256,7 +248,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
         if (view == null)
           const Padding(
             padding: EdgeInsets.all(32),
-            child: Center(child: Text('Nothing to review right now.')),
+            child: Center(child: Text(nothingToReviewText)),
           )
         else ...[
           Text(
@@ -343,13 +335,13 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
             onPressed: view.useExistingTrackUuid != null && !_controls.busy
                 ? _controls.useExisting
                 : null,
-            child: const Text('Use existing track'),
+            child: Text(DuplicateAnswer.useExistingTrack.label),
           ),
           TextButton(
             onPressed: view.canBackToReview && !_controls.busy
                 ? _controls.backToReview
                 : null,
-            child: const Text('Back to review'),
+            child: Text(DuplicateAnswer.backToReview.label),
           ),
         ],
       ),
