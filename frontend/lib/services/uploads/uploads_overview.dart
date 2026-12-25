@@ -390,10 +390,8 @@ class UploadRunSummary {
        notSentLimit = run.notSentLimit,
        rows = byState.values.fold(0, (a, b) => a + b),
        keptCount = tallyKept,
-       waitingForBytes = UploadStateGroup.needsBytesHere.states.fold(
-         0,
-         (sum, state) => sum + (byState[state] ?? 0),
-       ),
+       waitingForBytes = UploadStateGroup.needsBytesHere.countIn(byState),
+       hasFilesToReview = UploadStateGroup.reviewable.countIn(byState) > 0,
        nothingLeftToDo =
            run.state != UploadRunState.preparing &&
            run.state != UploadRunState.needsFolder &&
@@ -499,6 +497,7 @@ class UploadRunSummary {
   /// Its files that need their bytes from this device (the four states
   /// before the server has them).
   final int waitingForBytes;
+  final bool hasFilesToReview;
 
   final String runId;
   final String label;

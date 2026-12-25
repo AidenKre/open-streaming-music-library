@@ -13,6 +13,9 @@ typedef UploadsReading = ({
   /// The rows of the list by group. Null without a sign-in.
   AsyncValue<Map<UploadGroup, int>?> counts,
 
+  /// Whether something the list needs could not be read.
+  bool isUnreadable,
+
   /// Null while unknown.
   String? usageText,
 });
@@ -21,6 +24,10 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
   (ref) => (
     overview: ref.watch(uploadsOverviewProvider),
     counts: ref.watch(uploadStateCountsProvider),
+    isUnreadable: [
+      ref.watch(uploadStateCountsProvider),
+      ref.watch(uploadRunCountsProvider),
+    ].any((read) => read.hasError && !read.hasValue),
     usageText: usageLineText(ref.watch(uploadUsageProvider)),
   ),
 );

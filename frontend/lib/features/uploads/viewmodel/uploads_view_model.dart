@@ -53,8 +53,10 @@ class UploadsViewModel extends ViewModel<UploadsState>
     final rowCount = isRead ? count(_filter) : null;
     return UploadsState(
       status: switch (rowCount) {
-        null when _reading.counts.hasError && !_reading.counts.hasValue =>
-          const ErrorStatus(message: uploadsUnreadableText, canRetry: true),
+        null when _reading.isUnreadable => const ErrorStatus(
+          message: uploadsUnreadableText,
+          canRetry: true,
+        ),
         null => const LoadingStatus(),
         0 => EmptyStatus(message: noUploadsText(_filter)),
         _ => const ReadyStatus(),
@@ -86,6 +88,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
   @override
   void pressTryAgain() => ref
     ..invalidate(uploadStateCountsProvider)
+    ..invalidate(uploadRunCountsProvider)
     ..invalidate(uploadRowsPageProvider);
 
   @override

@@ -60,21 +60,25 @@ class UploadsHarness {
   /// One of the app: that of a sign-in.
   late final container = newContainer();
 
-  ProviderContainer newContainer({List<Override> overrides = const []}) =>
-      testContainer(
-        db: db,
-        overrides: [
-          capabilitiesProvider.overrideWithValue(_device),
-          uploadManagerProvider.overrideWithValue(manager),
-          uploadSourcePickerProvider.overrideWithValue(picker),
-          fileLocationProvider.overrideWithValue(files),
-          uploadUsageProvider.overrideWith(
-            () => _Usage(onRefresh: () => usageReads++),
-          ),
-          uploadsOverviewProvider.overrideWith((ref) => ref.watch(_overview)),
-          ...overrides,
-        ],
-      );
+  /// [readsOverview]: the overview is made of what is stored, not [overview].
+  ProviderContainer newContainer({
+    List<Override> overrides = const [],
+    bool readsOverview = false,
+  }) => testContainer(
+    db: db,
+    overrides: [
+      capabilitiesProvider.overrideWithValue(_device),
+      uploadManagerProvider.overrideWithValue(manager),
+      uploadSourcePickerProvider.overrideWithValue(picker),
+      fileLocationProvider.overrideWithValue(files),
+      uploadUsageProvider.overrideWith(
+        () => _Usage(onRefresh: () => usageReads++),
+      ),
+      if (!readsOverview)
+        uploadsOverviewProvider.overrideWith((ref) => ref.watch(_overview)),
+      ...overrides,
+    ],
+  );
 
   set overview(UploadsOverview? value) =>
       container.read(_overview.notifier).set(value);

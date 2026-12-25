@@ -8,9 +8,12 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Whether [run] can be dismissed as a whole: it ended with files over the
-/// storage limit, which its entry and its notice say until then.
+/// storage limit, which its entry and its notice say until then. Not while
+/// files of it are to be reviewed, as only its entry offers all of them.
 bool offersDismissRun(UploadRunSummary run) =>
-    run.nothingLeftToDo && notUploadedText(run) != null;
+    run.nothingLeftToDo &&
+    !run.hasFilesToReview &&
+    notUploadedText(run) != null;
 
 /// The ids of the upload runs the person dismissed, kept on this device.
 class DismissedUploads extends AsyncNotifier<Set<String>> {

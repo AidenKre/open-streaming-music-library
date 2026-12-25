@@ -145,6 +145,38 @@ void _listTests() {
     ]);
   });
 
+  test('when the files of each upload could not be counted the list says so, '
+      'and Try again counts them once more', () async {
+    final h = await UploadsHarness.create();
+    var counts = 0;
+    final container = h.newContainer(
+      readsOverview: true,
+      overrides: [
+        uploadRunCountsProvider.overrideWith((ref) {
+          counts++;
+          return counts == 1
+              ? Stream.error(StateError('disk I/O error'))
+              : Stream.value(const {});
+        }),
+        uploadStateCountsProvider.overrideWith(
+          (ref) => Stream.value({const RefusedReviewUploads(): 2}),
+        ),
+      ],
+    );
+    final page = container.listen(uploadsStateProvider, (_, _) {});
+    await turnsUntil(
+      () => page.read().status is ErrorStatus,
+      reason: 'an error, not ${page.read().status}',
+    );
+
+    container.read(uploadsCommandsProvider).pressTryAgain();
+    await turnsUntil(
+      () => page.read().status == const ReadyStatus(),
+      reason: 'the list, not ${page.read().status}',
+    );
+    expect(counts, 2);
+  });
+
   test('what needs the server is off with the reason: no network is not a '
       'server that does not answer', () async {
     final h = await UploadsHarness.create();

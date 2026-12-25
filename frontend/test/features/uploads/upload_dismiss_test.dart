@@ -61,6 +61,11 @@ class _Start {
     for (final run in _container.read(uploadRunsStateProvider).runs) run.id,
   ];
 
+  List<String> get dismissible => [
+    for (final run in _container.read(uploadRunsStateProvider).runs)
+      if (run.offersDismiss) run.id,
+  ];
+
   /// The uploads that a notification or a banner names, by their ids.
   List<String> get notices => [
     for (final item in _container.read(activityFeedProvider))
@@ -146,6 +151,37 @@ void _dismissTests() {
       restarted.commands.pressDismissRun('kept');
       await restarted.shows(['sends']);
       await _Start(db).shows(['sends']);
+    }),
+  );
+
+  test(
+    'an upload with files to review cannot be dismissed until none is left',
+    withoutShortWaits(() async {
+      SharedPreferences.setMockInitialValues({});
+      final db = await _uploads();
+      Future<void> setState(String state) =>
+          (db.update(db.uploadIntents)
+                ..where((file) => file.itemUuid.equals('file-of-ended')))
+              .write(UploadIntentsCompanion(lastState: Value(state)));
+      await setState('review_ready');
+      final start = _Start(db);
+      await turnsUntil(
+        () => '${start.dismissible}' == '[kept]',
+        reason: 'only the other upload can be dismissed',
+      );
+      start.commands
+        ..pressDismissRun('ended')
+        ..pressDismissRun('kept');
+      await turnsUntil(
+        () => '${start.entries}' == '[ended, sends]',
+        reason: 'only the other upload is gone',
+      );
+
+      await setState('imported');
+      await turnsUntil(
+        () => '${start.dismissible}' == '[ended]',
+        reason: 'the upload can be dismissed',
+      );
     }),
   );
 
