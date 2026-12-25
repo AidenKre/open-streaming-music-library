@@ -1,12 +1,12 @@
 import 'dart:math';
 
-import 'package:drift/drift.dart'
-    show QueryExecutor, QueryInterceptor, Variable;
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/library_fixture.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
@@ -69,16 +69,8 @@ class _UpdateRecorder extends QueryInterceptor {
 /// How SQLite finds the rows of the queue tables for each recorded update.
 Future<List<String>> _updatePlans() async => [
   for (final update in [..._updates.statements])
-    for (final row
-        in await _db
-            .customSelect(
-              'EXPLAIN QUERY PLAN ${update.sql}',
-              variables: [for (final arg in update.args) Variable(arg)],
-            )
-            .get())
-      if (row.read<String>('detail') case final step
-          when step.contains(' queue_session_'))
-        step,
+    for (final step in await _db.planTextsOf(update))
+      if (step.contains(' queue_session_')) step,
 ];
 
 void main() {
