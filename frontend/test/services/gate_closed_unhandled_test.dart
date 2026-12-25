@@ -13,7 +13,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -30,7 +29,6 @@ import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -44,6 +42,7 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -63,6 +62,7 @@ import '../helpers/duplicate_fixtures.dart';
 import '../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
 import '../helpers/run_once_track_sync.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 import '../helpers/upload_intent_record.dart';
 import '../helpers/upload_manager_harness.dart';
@@ -274,9 +274,7 @@ ProviderContainer _reviewScope(
   Stream<List<UploadIntentRecord>> intents = const Stream.empty(),
 }) => ProviderContainer(
   overrides: [
-    libraryToolsServerBlockedProvider.overrideWith(
-      (ref) => ServerBlockedReason.none,
-    ),
+    serverBlockedProvider.overrideWith((ref) => ServerBlockedReason.none),
     uploadReviewProvider.overrideWithValue(review),
     appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
     previewControlsProvider.overrideWithValue(_Preview()),
@@ -284,7 +282,7 @@ ProviderContainer _reviewScope(
     uploadsOverviewProvider.overrideWith(
       (ref) => fakeUploadsOverview(const []),
     ),
-    uploadedTrackProvider.overrideWith(
+    libraryTrackProvider.overrideWith(
       (ref, uuid) => const Stream<TrackUI?>.empty(),
     ),
   ],
@@ -337,7 +335,7 @@ void main() {
       'without an abort trigger: only its caller gets the closed gate',
       () async {
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           final gate = _WatchedGate(db);
           var sent = 0;
           final send = sendWhenVerified(
@@ -359,7 +357,7 @@ void main() {
     test('with an abort trigger that has not fired: only its caller gets the '
         'closed gate', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final send = sendWhenVerified(
           gate,
@@ -380,7 +378,7 @@ void main() {
     test('with an abort trigger that fired first: the later close is '
         'handled', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final abort = Completer<void>();
         final send = sendWhenVerified(
@@ -404,7 +402,7 @@ void main() {
   test('a library page armed to reload when the check passes: the close '
       'runs nothing', () async {
     final errors = await _unhandled(() async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AppDatabase(memoryExecutor());
       final gate = _WatchedGate(db);
       final api = LibraryToolsApi(
         api: testApiClient(
@@ -432,7 +430,7 @@ void main() {
       'closed while waiting: only its caller gets the closed gate',
       () async {
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           final gate = _WatchedGate(db);
           final wait = GateWait(gate: gate, closing: Completer<void>().future);
           final token = wait.token();
@@ -448,7 +446,7 @@ void main() {
 
     test('ended by its closing first: the later close is handled', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final closing = Completer<void>();
         final wait = GateWait(gate: gate, closing: closing.future);
@@ -512,7 +510,7 @@ void main() {
     group('closed while waiting, when ${_closed(close)}:', () {
       test('a flush of the edit outbox', () async {
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           await seedTestBinding(db);
           final c = _scope(db);
           final gate = c.read(serverBindingGateProvider) as _WatchedGate;
@@ -528,7 +526,7 @@ void main() {
 
       test('a catalog sync run', () async {
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           await seedTestBinding(db);
           final c = _scope(db);
           final gate = c.read(serverBindingGateProvider) as _WatchedGate;
@@ -546,7 +544,7 @@ void main() {
       test('a recovery run for an app resume', () async {
         final member = _NetworkedMember();
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           await seedTestBinding(db);
           final c = _scope(
             db,
@@ -570,11 +568,11 @@ void main() {
 
       test("the review page's read of an item", () async {
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           final gate = _WatchedGate(db);
           final c = ProviderContainer(
             overrides: [
-              libraryToolsServerBlockedProvider.overrideWith(
+              serverBlockedProvider.overrideWith(
                 (ref) => ServerBlockedReason.none,
               ),
               uploadReviewProvider.overrideWithValue(_Review(gate)),
@@ -586,7 +584,7 @@ void main() {
               uploadsOverviewProvider.overrideWith(
                 (ref) => fakeUploadsOverview(const []),
               ),
-              uploadedTrackProvider.overrideWith(
+              libraryTrackProvider.overrideWith(
                 (ref, uuid) => const Stream<TrackUI?>.empty(),
               ),
             ],
@@ -613,7 +611,7 @@ void main() {
 
       test('a duplicates pair set aside', () async {
         final errors = await _unhandled(() async {
-          final db = AppDatabase(NativeDatabase.memory());
+          final db = AppDatabase(memoryExecutor());
           final gate = _WatchedGate(db);
           final h = DupHarness();
           h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
@@ -637,7 +635,7 @@ void main() {
       'disposed:', () {
     test('the usage read of the Uploads page', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final api = FakeUploadsApi()
           ..onUsage = () => gate.awaitVerified().then(
@@ -654,7 +652,7 @@ void main() {
             uploadsApiProvider.overrideWithValue(api),
             uploadManagerProvider.overrideWithValue(_NoBatches()),
             uploadStateCountsProvider.overrideWith(
-              (ref) => const Stream<Map<String, int>>.empty(),
+              (ref) => const Stream.empty(),
             ),
           ],
         );
@@ -673,7 +671,7 @@ void main() {
 
     test("the review page's read after Back to review", () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final c = _reviewScope(
           _Review(
@@ -699,7 +697,7 @@ void main() {
 
     test("the review page's read after an item changed state", () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final intents = StreamController<List<UploadIntentRecord>>();
         final c = _reviewScope(_Review(gate), intents: intents.stream);
@@ -719,7 +717,7 @@ void main() {
 
     test("the review page's second try of a read that failed", () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final firstRead = Completer<void>();
         var reads = 0;
@@ -757,7 +755,7 @@ void main() {
 
     test('a review action sent while the gate closes', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final c = _reviewScope(
           _Review(gate, onConfirm: () => gate.awaitVerified().then((_) {})),
@@ -785,7 +783,7 @@ void main() {
 
     test("the Uploads page's Retry", () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final visibility = NotifierUploadsVisibility();
         final c = ProviderContainer(
@@ -814,7 +812,7 @@ void main() {
 
     test('the unfinished deletions read of the duplicates page', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final jobs = await DeleteJobsHarness.create();
         await _verified(jobs.gate, jobs.instanceId);
@@ -843,7 +841,7 @@ void main() {
 
     test("the deletion review's preview", () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final jobs = await DeleteJobsHarness.create();
         await _verified(jobs.gate, jobs.instanceId);
@@ -879,7 +877,7 @@ void main() {
 
     test('a duplicates pair set aside, then undone', () async {
       final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
+        final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
         final h = DupHarness();
         h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
@@ -926,7 +924,7 @@ void main() {
   test('a gate that is stopped keeps its waiters waiting; disposed, it '
       'errors them', () async {
     final errors = await _unhandled(() async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final db = AppDatabase(memoryExecutor());
       final gate = _WatchedGate(db);
       final outcomes = <String>[];
       unawaited(

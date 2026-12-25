@@ -13,7 +13,7 @@ from app.database import OrderParameter, SearchParameter, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
-from app.database.track_writes import AudioColumns, ConversionResult
+from app.database.track_writes import AudioColumns, ConversionResult, JournalRow
 from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 from app.library import Library, library_root
 from app.models.history import HistoryEvent
@@ -467,8 +467,10 @@ def test_resume_resubmits_every_owners_queued_job(users: Users, tmp_path: Path) 
 
 
 def _journal(users: Users) -> tuple[int, int]:
-    sam_entry = users.sam.insert_journal_entry("inplace", users.tracks["sam"][0])
-    alex_entry = users.alex.insert_journal_entry("inplace", users.tracks["alex"][0])
+    sam_entry = users.sam.insert_journal_entries([JournalRow("inplace", users.tracks["sam"][0])])[0]
+    alex_entry = users.alex.insert_journal_entries(
+        [JournalRow("inplace", users.tracks["alex"][0])]
+    )[0]
     return sam_entry, alex_entry
 
 
@@ -666,7 +668,9 @@ def test_reconcile_keeps_another_users_committed_relocated_master(
     moved = _track("Moved")
     moved.file_path = new  # the relocate's DB commit landed
     users.add("alex", moved)
-    users.alex.insert_journal_entry(intent, moved.uuid_id, old_path=str(old), new_path=str(new))
+    users.alex.insert_journal_entries(
+        [JournalRow(intent, moved.uuid_id, old_path=str(old), new_path=str(new))]
+    )
 
     reconcile_journal(users.db, tmp_path)
 

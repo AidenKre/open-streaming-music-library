@@ -35,6 +35,7 @@ from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.database_fixtures import OwnedTestDatabase
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 Opts = ToolOptions | None
 
@@ -1420,10 +1421,9 @@ class TestWarmingWhenTheLibraryCannotBeRead:
 
     @staticmethod
     def _locked() -> Callable[[], NoReturn]:
-        import sqlite3
 
         def all_uuids() -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         return all_uuids
 
@@ -1486,7 +1486,7 @@ class TestWarmingWhenTheLibraryCannotBeRead:
         import sqlite3
 
         def locked(self: OwnedTestDatabase, **kwargs: object) -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         monkeypatch.setattr(type(db), "_connection", locked)
 

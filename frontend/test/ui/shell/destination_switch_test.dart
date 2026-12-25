@@ -1,0 +1,321 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/item_kind.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/listening_stats.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/downloaded_tracks_page.dart';
+import 'package:frontend/ui/feed/see_all_recents_page.dart';
+import 'package:frontend/ui/get_info_page.dart';
+import 'package:frontend/ui/listening_stats_page.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
+import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/uploads/upload_review_page.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
+
+import '../../architecture/layering_rules.dart';
+import '../../helpers/pump_app.dart';
+import 'destination_switch_harness.dart';
+
+void main() {
+  _everyDestination();
+  _libraryPages();
+  _listPages();
+  _scopePages();
+  _uploadReview();
+  _tabDestinations();
+  _listOnTop();
+}
+
+void _everyDestination() {
+  group('every destination', () {
+    test('says what it opens, on which tab, and whether that takes the place '
+        'of the screen', () {
+      expect(
+        {for (final row in destinationRows) '${row.destination.runtimeType}'},
+        appSources.subclassesOf('Destination'),
+        reason: 'add a new destination to destinationRows',
+      );
+
+      for (final row in destinationRows) {
+        final answer = answerTo(row.destination);
+        final (opensPage, tab, above) = switch (answer) {
+          OpensPage(:final tab) => (true, tab, false),
+          OpensAboveFrame() => (true, null, true),
+          ShowsTabRoot(:final tab) => (false, tab, false),
+          RunsAction() => (false, null, false),
+        };
+        expect(
+          (opensPage, tab, above, answer.takesPlaceOfScreen),
+          (row.page != null, row.tab, row.above, row.takesPlace),
+          reason: '${row.destination.runtimeType}',
+        );
+      }
+    });
+  });
+}
+
+void _libraryPages() {
+  group('old library pages', () {
+    test('each library tab opens its browse page', () {
+      final pages = {
+        MediaKind.albums: isA<AlbumsBrowsePage>(),
+        // The old albums grid is where singles are listed.
+        MediaKind.singles: isA<AlbumsBrowsePage>(),
+        MediaKind.tracks: isA<TracksBrowsePage>(),
+      };
+      // The artists are the list the tab starts with.
+      expect({MediaKind.artists, ...pages.keys}, {...MediaKind.values});
+      for (final MapEntry(key: kind, value: page) in pages.entries) {
+        final answer = answerTo(OpenLibrary(tab: kind)) as OpensPage;
+        expect(answer.page, page, reason: '$kind');
+        expect(answer.tab, ShellTab.library, reason: '$kind');
+      }
+    });
+
+    test('downloaded only opens the old Downloaded page; pick mode '
+        'opens the tracks, where the old per-track actions are', () {
+      for (final kind in MediaKind.values) {
+        final library = OpenLibrary(tab: kind, downloadedOnly: true);
+        expect(pageOf(library), isA<DownloadedTracksPage>(), reason: '$kind');
+      }
+      for (final pick in PickPurpose.values) {
+        expect(
+          pageOf(OpenLibrary(pick: pick)),
+          isA<TracksBrowsePage>(),
+          reason: '$pick',
+        );
+      }
+    });
+  });
+}
+
+void _listPages() {
+  group('old list pages', () {
+    test('recently played and its See all carry the Downloaded value', () {
+      bool downloaded(Destination d) =>
+          (pageOf(d) as SeeAllRecentsPage).initialDownloaded;
+
+      expect(downloaded(const OpenRecentlyPlayed()), isFalse);
+      expect(
+        downloaded(const OpenRecentlyPlayed(downloadedOnly: true)),
+        isTrue,
+      );
+      const kind = RecentlyPlayedSeeAll(MediaKind.tracks);
+      expect(downloaded(const OpenSeeAll(kind)), isFalse);
+      expect(downloaded(const OpenSeeAll(kind, downloadedOnly: true)), isTrue);
+    });
+
+    test('recently added, which has no old page, opens the tracks', () {
+      for (final destination in const [
+        OpenRecentlyAdded(),
+        OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
+      ]) {
+        expect(pageOf(destination), isA<TracksBrowsePage>());
+      }
+    });
+
+    test('statistics and a ranking open the old statistics page', () {
+      expect(pageOf(const OpenStats()), isA<ListeningStatsPage>());
+      for (final kind in ItemKind.values) {
+        final ranking = OpenRanking(kind, const LocalAllTimeRange());
+        expect(pageOf(ranking), isA<ListeningStatsPage>());
+      }
+    });
+  });
+}
+
+void _scopePages() {
+  group('pages of one item', () {
+    test('an album or artist, its info and its conversion open its page', () {
+      for (final destination in <Destination>[
+        const OpenAlbum(albumScope),
+        const OpenGetInfo(albumScope),
+        const OpenConvert(albumScope),
+      ]) {
+        expect((pageOf(destination) as AlbumPage).album, albumScope);
+      }
+      for (final destination in <Destination>[
+        const OpenArtist(artistScope),
+        const OpenGetInfo(artistScope),
+        const OpenConvert(artistScope),
+      ]) {
+        expect((pageOf(destination) as ArtistDetailPage).artist, artistScope);
+      }
+    });
+
+    test('Get info on a track opens the old inspector; several tracks '
+        'open the track list', () {
+      final info = pageOf(OpenGetInfo(songScope)) as GetInfoPage;
+      expect(info.track, same(song));
+      expect(pageOf(OpenGetInfo(songsScope)), isA<TracksBrowsePage>());
+      expect(pageOf(OpenConvert(songsScope)), isA<TracksBrowsePage>());
+    });
+  });
+}
+
+void _uploadReview() {
+  group('old session pages', () {
+    test('upload review keeps its batch, run, start and later batches', () {
+      final page =
+          pageOf(
+                OpenUploadReview(
+                  batchUuid: 'b1',
+                  runId: 'r1',
+                  startAt: 'i2',
+                  moreBatches: const ['b2', 'b3'],
+                ),
+              )
+              as UploadReviewPage;
+      expect(page.batchUuid, 'b1');
+      expect(page.runId, 'r1');
+      expect(page.startAt, 'i2');
+      expect(page.moreBatches, ['b2', 'b3']);
+    });
+  });
+}
+
+const _album = OpenAlbum(AlbumScope(artistId: 4, albumId: 7));
+const _artist = OpenArtist(artistScope);
+
+void _tabDestinations() {
+  group('from another tab and from its own', () {
+    testWidgets('Search is shown at its root', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: .search)
+        ..open(_artist, tab: .home);
+
+      await h.open(const OpenSearch());
+      expect(h.state.tab, ShellTab.search);
+      expect(h.state.pages, isEmpty);
+      expect(h.state.stackOf(.home), [_artist]);
+
+      h.navigation.open(_album);
+      await h.open(const OpenSearch());
+      expect(h.state.tab, ShellTab.search);
+      expect(h.state.pages, isEmpty);
+      await teardownTree(tester);
+    });
+
+    testWidgets('Library with the list it starts with is shown at its root', (
+      tester,
+    ) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: .library)
+        ..open(_artist, tab: .home);
+
+      await h.open(const OpenLibrary());
+      expect(h.state.tab, ShellTab.library);
+      expect(h.state.pages, isEmpty);
+      expect(h.state.stackOf(.home), [_artist]);
+
+      await h.open(const OpenLibrary());
+      expect(h.state.pages, isEmpty, reason: 'it was at its root');
+      h.navigation.open(_album);
+      await h.open(const OpenLibrary());
+      expect(h.state.tab, ShellTab.library);
+      expect(h.state.pages, isEmpty);
+      await teardownTree(tester);
+    });
+
+    testWidgets('Library with another list or a filter is a page on top of '
+        'its tab', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: .library)
+        ..open(_artist, tab: .home);
+      const tracks = OpenLibrary(tab: MediaKind.tracks);
+      const downloaded = OpenLibrary(downloadedOnly: true);
+
+      await h.open(tracks);
+      expect(h.state.tab, ShellTab.library);
+      expect(h.state.pages, [_album, tracks]);
+      expect(h.state.stackOf(.home), [_artist]);
+
+      await h.open(downloaded);
+      expect(h.state.pages, [_album, tracks, downloaded]);
+      await teardownTree(tester);
+    });
+
+    testWidgets('Queue opens the player above the shell and leaves the shown '
+        'tab', (tester) async {
+      for (final tab in [ShellTab.home, ShellTab.queue]) {
+        final h = await SwitchHarness.pump(tester);
+        h.navigation.open(_album, tab: tab);
+        expect(await h.onSession(const OpenQueue()), isA<FullPlayer>());
+        expect(h.state.tab, tab);
+        expect(h.state.pages, [_album]);
+        await teardownTree(tester);
+      }
+    });
+
+    testWidgets('any other page opens on the tab that is shown', (
+      tester,
+    ) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation.selectTab(.search);
+      await h.open(_album);
+      await h.open(_artist);
+      expect(h.state.tab, ShellTab.search);
+      expect(h.state.pages, [_album, _artist]);
+      expect(h.top.isFirst, isTrue, reason: 'nothing is above the shell');
+      await teardownTree(tester);
+    });
+
+    testWidgets('a page above the frame is on no tab, and gives way to a page '
+        'of a tab and to the root of one', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation.open(_album, tab: .search);
+      for (final next in const [_artist, OpenLibrary()]) {
+        final (tab, pages) = (h.state.tab, h.state.pages);
+        await h.open(const OpenSettings());
+        await h.open(const OpenConversions());
+        expect((h.state.tab, h.state.pages), (tab, pages), reason: '$next');
+        expect(h.top.isFirst, isFalse, reason: '$next');
+
+        await h.open(next);
+        expect(h.top.isFirst, isTrue, reason: '$next');
+      }
+      expect(h.state.stackOf(.search), [_album, _artist]);
+      expect(h.state.tab, ShellTab.library);
+      await teardownTree(tester);
+    });
+  });
+}
+
+void _listOnTop() {
+  group('a tab destination', () {
+    testWidgets('a list that is on top of the Library already is shown and not '
+        'opened a second time', (tester) async {
+      for (final list in const [
+        OpenLibrary(tab: MediaKind.albums),
+        OpenLibrary(tab: MediaKind.tracks),
+        OpenLibrary(downloadedOnly: true),
+      ]) {
+        final h = await SwitchHarness.pump(tester);
+        await h.open(list);
+        h.navigation.selectTab(.home);
+        await h.open(const OpenSettings());
+
+        await h.open(list);
+        expect(h.state.tab, ShellTab.library, reason: '$list');
+        expect(h.state.pages, [list], reason: '$list');
+        expect(h.top.isFirst, isTrue, reason: 'Settings has given way');
+
+        // Below another page it is not on top, and no other page is a list.
+        await h.open(_album);
+        await h.open(_album);
+        await h.open(list);
+        expect(h.state.pages, [list, _album, _album, list]);
+        await teardownTree(tester);
+      }
+    });
+  });
+}

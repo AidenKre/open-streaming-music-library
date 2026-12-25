@@ -40,28 +40,37 @@ final _managerWrite = RegExp(
 
 /// Every write, as `path: statement`, and what keeps the search index in step.
 const _known = {
-  // Catalog page upsert: the page's per-page delta (readSearchBeforePage /
-  // applySearchDeltaOfPage) and the parent rebuild when the page changed
-  // artists or albums; the single-track refetch: applyTrackFtsDelta and
-  // rebuildParentFtsIndexes.
+  // The upsert of a catalog page or of a single-track refetch: the delta of
+  // the write (readSearchBeforeWrite / applySearchDelta), and the parent
+  // rebuild when it changed artists or albums.
   'lib/services/sync_service.dart: insert( _db.artists':
-      'per-page parent check / refetch parent rebuild',
+      'parent check of the write',
   'lib/services/sync_service.dart: insert( _db.albums':
-      'per-page parent check / refetch parent rebuild',
+      'parent check of the write',
   'lib/services/sync_service.dart: insert( _db.trackmetadata':
-      'per-page track delta / refetch applyTrackFtsDelta',
-  // The orphan prune: its removed-row count makes the page rebuild the parent
-  // indexes; the refetch rebuilds them.
+      'track delta of the write',
+  // The orphan prune: its removed-row count makes the write rebuild the parent
+  // indexes.
   'lib/services/sync_service.dart: DELETE FROM albums': 'prune count',
   'lib/services/sync_service.dart: DELETE FROM artists': 'prune count',
-  // A catalog page delete: the per-page delta; the refetch's 404: the
-  // per-row delta.
+  // The delete of a catalog page or of a refetch that finds nothing.
   'lib/services/sync_service.dart: delete( _db.trackmetadata':
-      'per-page track delta / refetch applyTrackFtsDelta',
-  // The optimistic edit (and its revert): applyTrackFtsDelta in the same
+      'track delta of the write',
+  // The optimistic edit (and its revert): applySearchDelta in the same
   // transaction. It never touches artists or albums.
   'lib/database/edit_outbox_queries.dart: UPDATE trackmetadata':
-      'applyTrackFtsDelta',
+      'applySearchDelta',
+  // The name and year of a queued album edit, and the rename of an artist:
+  // withRowEditsLifted rebuilds the parent indexes when a row changed. The
+  // rename changes only the artist and the album of a track, which its entry
+  // does not hold; the tags are written by the optimistic edit above.
+  'lib/database/album_edit_rows.dart: UPDATE albums': 'parent rebuild',
+  'lib/database/artist_rename_queries.dart: UPDATE trackmetadata':
+      'no indexed column',
+  'lib/database/artist_rename_queries.dart: delete(albums': 'parent rebuild',
+  'lib/database/artist_rename_queries.dart: delete(artists': 'parent rebuild',
+  'lib/database/artist_rename_queries.dart: into(albums': 'parent rebuild',
+  'lib/database/artist_rename_queries.dart: into(artists': 'parent rebuild',
   // Reset: resetLocalData empties every search table ('delete-all') in the
   // transaction that deletes every table.
   r'lib/database/database.dart: DELETE FROM ${':
