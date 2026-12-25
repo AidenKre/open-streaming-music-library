@@ -357,10 +357,10 @@ def test_a_refused_batch_saves_nothing(
     [
         ({"title": "Fitter Happier"}, "Title can be edited on one track only"),
         ({"title": None}, "Title can be edited on one track only"),
-        ({"track_number": 7}, "Track Number can be edited on one track only"),
+        ({"track_number": 7}, "Track number can be edited on one track only"),
         (
             {"genre": "Rock", "title": "Fitter Happier", "track_number": 7},
-            "Title and Track Number can be edited on one track only",
+            "Title and Track number can be edited on one track only",
         ),
     ],
     ids=["title", "title_cleared", "track_number", "both_among_others"],
