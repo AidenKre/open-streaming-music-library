@@ -1,0 +1,198 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
+import 'package:frontend/services/session_service.dart';
+import 'package:riverpod/riverpod.dart';
+
+import '../../helpers/activity_fakes.dart';
+import '../../helpers/fake_duplicates_server.dart';
+import '../../helpers/queued_toasts.dart';
+import '../../helpers/run_async_until.dart';
+import '../../helpers/stub_track_sync.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_offline.dart';
+import '../../helpers/test_zones.dart';
+
+export 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
+export 'package:frontend/models/app/load_status.dart';
+export 'package:frontend/models/duplicate_pair_status.dart';
+export 'package:frontend/models/server_blocked_reason.dart';
+
+export '../../helpers/fake_duplicates_server.dart';
+
+/// The page over a [server] whose answers the test steers.
+class DuplicatesHarness {
+  DuplicatesHarness({FakeDuplicatesServer? server, bool isOffline = false})
+    : server = server ?? FakeDuplicatesServer(fivePairs()),
+      _offline = TestOffline(isOffline);
+
+  /// Opens the page and waits for its first pair and its summary.
+  static Future<DuplicatesHarness> opened({
+    FakeDuplicatesServer? server,
+  }) async {
+    final h = DuplicatesHarness(server: server);
+    await h.open();
+    await h.shows(
+      (state) =>
+          state.status is ReadyStatus && state.summaryStatus is ReadyStatus,
+    );
+    return h;
+  }
+
+  final FakeDuplicatesServer server;
+  final TestOffline _offline;
+  final sync = RecordingTrackSync();
+  final deletions = FakeDeleteJobsManager();
+  final _blocked = testValue(ServerBlockedReason.none);
+
+  late final container = testContainer(
+    overrides: [
+      libraryToolsApiProvider.overrideWithValue(server),
+      offlineModeProvider.overrideWith(() => _offline),
+      trackSyncProvider.overrideWith(() => sync),
+      deleteJobsManagerProvider.overrideWithValue(deletions),
+      serverBlockedProvider.overrideWith((ref) => ref.watch(_blocked)),
+      zoneOffsetProvider.overrideWithValue(pacificZone),
+    ],
+  );
+
+  ProviderSubscription<DuplicatesState>? _page;
+
+  Future<void> open() async {
+    container
+      ..listen(offlineModeProvider, (_, _) {})
+      ..listen(trackSyncProvider, (_, _) {});
+    await container.read(trackSyncProvider.future);
+    container.read(navigationCommandsProvider).open(const OpenDuplicates());
+    draw();
+  }
+
+  /// The states the page was in while it was drawn, oldest first.
+  final states = <DuplicatesState>[];
+
+  void draw() => _page = container.listen(
+    duplicatesStateProvider,
+    (_, state) => states.add(state),
+    fireImmediately: true,
+  );
+
+  void coverWith(Destination page) {
+    container.read(navigationCommandsProvider).open(page);
+    _page!.close();
+  }
+
+  /// Closes the page in front, and draws this one if it is then in front.
+  void goBack() {
+    final navigation = container.read(navigationProvider);
+    container
+        .read(navigationCommandsProvider)
+        .close(navigation.openPagesOf(navigation.tab).last);
+    if (container.read(navigationProvider).isOpen(const OpenDuplicates())) {
+      draw();
+    } else {
+      _page!.close();
+    }
+  }
+
+  DuplicatesState get state => container.read(duplicatesStateProvider);
+
+  DuplicatesCommands get commands => container.read(duplicatesCommandsProvider);
+
+  /// The first state from now on that [matches].
+  Future<DuplicatesState> shows(bool Function(DuplicatesState state) matches) =>
+      waitForEmission<DuplicatesState>(
+        subscribe: (onValue) => container
+            .listen(
+              duplicatesStateProvider,
+              (_, state) => onValue(state),
+              fireImmediately: true,
+            )
+            .close,
+        matches: matches,
+      ).timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => fail('It stayed at ${state.summed}, ${state.status}'),
+      );
+
+  /// Waits for the state that [summed] describes.
+  Future<void> showsSummed(String summed) =>
+      shows((state) => state.summed == summed);
+
+  /// Lets the oldest answer to [call] out, and waits until the page has heard
+  /// of it.
+  Future<void> release(DuplicatesCall call) async {
+    await server.release(call);
+    await container.pump();
+  }
+
+  /// Presses Next until the pair [letter] is on screen.
+  Future<void> goTo(String letter) async {
+    while (state.letter != letter) {
+      final before = state.letter;
+      commands.pressNext();
+      await shows((state) => state.letter != before && state.pair != null);
+    }
+  }
+
+  void setAside() => commands.pressSetAside(state.pair!.id);
+
+  void restore() => commands.pressRestore(state.pair!.id);
+
+  List<String> get toasts => [
+    for (final toast in queuedToasts(container)) toast.message,
+  ];
+
+  /// Presses Undo on the toast that came last.
+  void pressUndo() => queuedToasts(
+    container,
+  ).lastWhere((toast) => toast.action != null).action!.onPressed();
+
+  void goOffline() => _offline.set(true);
+
+  void goOnline() => _offline.set(false);
+
+  set blocked(ServerBlockedReason reason) =>
+      container.read(_blocked.notifier).set(reason);
+
+  /// A library sync begins and ends with [line], after which [deleted] are gone
+  /// from this device.
+  void runSync({
+    SyncLine line = const NoSyncLine(),
+    Set<String> deleted = const {},
+  }) => sync
+    ..set(const TrackSyncState(isSyncing: true, library: SyncingLine()))
+    ..set(TrackSyncState(library: line, deletedTrackUuids: deleted));
+
+  List<String> get lists => server.callsOf('listDuplicates');
+
+  int get summaries => server.callsOf('duplicateSummary').length;
+}
+
+extension ShownPair on DuplicatesState {
+  /// The first letter of the pair's ids; null without a pair.
+  String? get letter => pair?.id[0];
+
+  /// 'f 2 of 5, 0 dismissed': the pair and the counts, '?' for what is not
+  /// known.
+  String get summed =>
+      '${letter ?? '-'} ${position ?? '-'} of ${count ?? '?'}, '
+      '${switch (filter) {
+        DuplicatePairStatus.open => '${dismissedCount ?? '?'} dismissed',
+        DuplicatePairStatus.dismissed => '${openCount ?? '?'} open',
+      }}';
+
+  /// Why the last read failed; null when it did not.
+  String? get moreError => switch (moreStatus) {
+    ErrorStatus(:final message) => message,
+    _ => null,
+  };
+}

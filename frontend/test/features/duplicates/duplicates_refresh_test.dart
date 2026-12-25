@@ -1,0 +1,211 @@
+// What reads the page again, and what a library sync changes on it.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/sync_line.dart';
+
+import 'duplicates_harness.dart';
+
+void main() {
+  _refreshTests();
+  _returnTests();
+  _syncTests();
+  _signOutTests();
+}
+
+void _refreshTests() {
+  test('Refresh syncs the library and then reads the summary, the unfinished '
+      'deletions and the list from its first page', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('x');
+    expect(h.sync.userSyncs, isEmpty);
+    expect(h.deletions.unfinishedReads, 1);
+    h.commands
+      ..pressRefresh()
+      ..pressRefresh();
+    expect(h.sync.userSyncs, hasLength(1));
+    expect((h.lists.length, h.summaries), (2, 1));
+
+    h.server.pairs = [
+      dupPair('b1', 'b2'),
+      ...h.server.pairs,
+      dupPair('n1', 'n2', band: 'possible', status: 'dismissed'),
+    ];
+    h.states.clear();
+    h.runSync();
+    h.sync.userSyncs.single.complete(const NoSyncLine());
+    await h.showsSummed('x 4 of 6, 1 dismissed');
+    expect(h.lists.skip(2), [
+      'listDuplicates open null',
+      'listDuplicates open m1|m2',
+    ]);
+    expect(h.summaries, 2);
+    expect(h.deletions.unfinishedReads, 2);
+    // Nothing on screen gave way to a spinner.
+    expect({for (final state in h.states) state.letter}, {'x'});
+    expect(
+      {for (final state in h.states) state.summaryStatus},
+      {const ReadyStatus()},
+    );
+    h.commands.pressRefresh();
+    expect(h.sync.userSyncs, hasLength(2));
+  });
+
+  for (final (name, line) in const [
+    ('failed', SyncFailedLine()),
+    ('refused', SyncRefusedLine('The library is locked.')),
+  ]) {
+    test('a $name sync leaves the pair and the counts, with its line '
+        'above', () async {
+      final h = await DuplicatesHarness.opened();
+      await h.goTo('f');
+      h.server.pairs = [];
+      h.commands.pressRefresh();
+      h.runSync(line: line);
+      h.sync.userSyncs.single.complete(line);
+      await h.shows((state) => state.syncLine == line);
+      await pumpEventQueue();
+      expect(h.state.summed, 'f 2 of 5, 0 dismissed');
+      expect(h.state.status, const ReadyStatus());
+      expect((h.lists.length, h.summaries), (1, 1));
+      expect(h.deletions.unfinishedReads, 1);
+    });
+  }
+
+  test('offline Refresh is off', () async {
+    final h = await DuplicatesHarness.opened();
+    h.goOffline();
+    expect(h.state.canRefresh, isFalse);
+    expect(h.state.summed, 'm 1 of 5, 0 dismissed');
+    h.commands.pressRefresh();
+    expect(h.sync.userSyncs, isEmpty);
+  });
+
+  test('a list that could not be read again stays, and Try again reads it from '
+      'the first page', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('f');
+    h.server.errors.addAll({
+      DuplicatesCall.list: apiError(500, 'boom'),
+      DuplicatesCall.summary: apiError(500, 'boom'),
+    });
+    h.commands.pressRefresh();
+    h.sync.userSyncs.single.complete(const NoSyncLine());
+    await h.shows((state) => state.moreStatus is ErrorStatus);
+    expect(h.state.moreError, "Couldn't load possible duplicates.");
+    expect(h.state.summed, 'f 2 of 5, 0 dismissed');
+    expect(h.state.summaryStatus, const ReadyStatus());
+    h.server.errors.clear();
+    h.server.forget('f1');
+    h.commands.retry();
+    await h.showsSummed('x 2 of 4, 0 dismissed');
+  });
+}
+
+void _returnTests() {
+  test('returning to the page reads it again without a sync, and keeps the '
+      'pair while it is still listed', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('x');
+    h.server.forget('m1');
+    h
+      ..coverWith(const OpenStats())
+      ..goBack();
+    await h.showsSummed('x 2 of 4, 0 dismissed');
+    expect(h.deletions.unfinishedReads, 2);
+
+    h.coverWith(const OpenStats());
+    h.server.forget('x1');
+    h.goBack();
+    await h.showsSummed('c 2 of 3, 0 dismissed');
+    expect(h.sync.userSyncs, isEmpty);
+    expect((h.sync.syncs, h.sync.freshSyncs), (0, 0));
+  });
+
+  test('a late answer after the page was closed changes nothing', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('x');
+    h.server.held.add(DuplicatesCall.list);
+    h
+      ..coverWith(const OpenStats())
+      ..goBack()
+      ..goBack();
+    await h.container.pump();
+    h.states.clear();
+    await h.release(DuplicatesCall.list);
+    expect(h.states, isEmpty);
+
+    h.server.held.clear();
+    await h.open();
+    await h.showsSummed('m 1 of 5, 0 dismissed');
+  });
+}
+
+void _syncTests() {
+  test('a finished sync removes the pairs of the tracks it deleted, and reads '
+      'the summary again without a spinner', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('f');
+    h.server
+      ..forget('f2')
+      ..held.add(DuplicatesCall.summary);
+    h.states.clear();
+    h.runSync(deleted: {'f2', 'q7'});
+    await h.release(DuplicatesCall.summary);
+    await h.showsSummed('x 2 of 4, 0 dismissed');
+    expect(h.summaries, 2);
+    expect(
+      {for (final state in h.states) state.summaryStatus},
+      {const ReadyStatus()},
+    );
+    // Only the page after it was read.
+    expect(h.lists.skip(1), ['listDuplicates open f1|f2']);
+
+    await h.goTo('a');
+    h.server.forget('a1');
+    h.runSync(deleted: {'a1'});
+    expect(h.state.letter, 'c');
+    await h.release(DuplicatesCall.summary);
+    expect(h.state.summed, 'c 3 of 3, 0 dismissed');
+  });
+
+  test('a page that was asked for before the sync does not bring them '
+      'back', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('f');
+    h.server.held.add(DuplicatesCall.list);
+    h.commands.pressNext();
+    h.server.forget('x1');
+    h.runSync(deleted: {'x1'});
+    await h.release(DuplicatesCall.list);
+    await h.showsSummed('c 3 of 4, 0 dismissed');
+  });
+
+  test('an end of a sync with nothing deleted reads only the summary, and one '
+      'that failed reads nothing', () async {
+    final h = await DuplicatesHarness.opened();
+    h.runSync(line: const SyncFailedLine());
+    expect(h.summaries, 1);
+    h.runSync();
+    expect(h.summaries, 2);
+    expect(h.lists, hasLength(1));
+  });
+}
+
+void _signOutTests() {
+  test('nothing of the last sign-in is shown after a new one', () async {
+    final h = await DuplicatesHarness.opened();
+    h.server.held.addAll([DuplicatesCall.list, DuplicatesCall.dismiss]);
+    h.setAside();
+    await h.goTo('f');
+    h.commands.pressNext();
+    h.states.clear();
+    h.container.dispose();
+    await h.server.release(DuplicatesCall.list);
+    await h.server.release(DuplicatesCall.dismiss);
+    expect(h.states, isEmpty);
+
+    final next = await DuplicatesHarness.opened();
+    expect(next.state.summed, 'm 1 of 5, 0 dismissed');
+    expect(next.toasts, isEmpty);
+  });
+}
