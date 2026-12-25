@@ -179,12 +179,11 @@ typedef TrackFtsEntry = ({
   String album,
 });
 
-/// The MATCH expression that finds the rows with every word of [rawQuery], each
-/// from its start; a word in a script without spaces, wherever it stands in a
-/// name.
+/// The MATCH expression that finds the rows with every word of [rawQuery],
+/// which is not blank: each from the start of a word, or in a script without
+/// spaces wherever it stands in a name.
 String prepareFtsQuery(String rawQuery) {
   final terms = rawQuery.trim().split(RegExp(r'\s+'));
-  if (terms.isEmpty || (terms.length == 1 && terms[0].isEmpty)) return '';
   return terms
       .map((t) => '"${indexedText(t).replaceAll('"', '""')}"*')
       .join(' ');

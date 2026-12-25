@@ -299,11 +299,14 @@ class SyncService {
         // Artists first (parent table).
         for (final dto in tracks) {
           final meta = dto.metadata;
-          final effectiveArtist = meta.albumArtist ?? meta.artist;
-          if (meta.artistId != null && effectiveArtist != null) {
+          final artistName = listedArtistName(
+            albumArtist: meta.albumArtist,
+            artist: meta.artist,
+          );
+          if (meta.artistId != null && artistName != null) {
             final artistRow = ArtistsCompanion(
               id: Value(meta.artistId!),
-              name: Value(effectiveArtist),
+              name: Value(artistName),
             );
             batch.insert(
               _db.artists,

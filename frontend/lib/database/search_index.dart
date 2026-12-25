@@ -16,8 +16,8 @@ final class SearchBeforeWrite {
   /// Every track that is upserted or deleted.
   final Set<String> trackIds;
 
-  /// The indexed values of those of [trackIds] that existed, by uuid.
-  final Map<String, TrackFtsEntry> tracks;
+  /// The indexed values of those of [trackIds] that existed.
+  final List<TrackFtsEntry> tracks;
 
   /// The artist and album ids that are written.
   final Set<int> artistIds;
@@ -170,22 +170,21 @@ mixin _SearchIndex on _$AppDatabase {
     required Set<int> artistIds,
     required Set<int> albumIds,
   }) async {
-    final tracks = <String, TrackFtsEntry>{};
+    final tracks = <TrackFtsEntry>[];
     for (final chunk in trackIds.slices(idsPerStatement)) {
       final rows = await customSelect(
-        "SELECT uuid_id, rowid AS rid, COALESCE(title, '') AS t, "
-        "COALESCE(artist, '') AS a, COALESCE(album, '') AS al "
-        'FROM trackmetadata WHERE uuid_id IN (${_placeholders(chunk.length)})',
+        '${_SearchTable.tracks.rows} '
+        'WHERE uuid_id IN (${_placeholders(chunk.length)})',
         variables: [for (final id in chunk) Variable.withString(id)],
         readsFrom: {trackmetadata},
       ).get();
       for (final row in rows) {
-        tracks[row.read<String>('uuid_id')] = (
-          rowid: row.read<int>('rid'),
-          title: row.read<String>('t'),
-          artist: row.read<String>('a'),
-          album: row.read<String>('al'),
-        );
+        tracks.add((
+          rowid: row.read<int>('id'),
+          title: row.read<String>('title'),
+          artist: row.read<String>('artist_name'),
+          album: row.read<String>('album_name'),
+        ));
       }
     }
     return SearchBeforeWrite._(
@@ -212,7 +211,7 @@ mixin _SearchIndex on _$AppDatabase {
     // track can be taken by one the same write inserted.
     if (before.tracks.isNotEmpty) {
       await batch((b) {
-        for (final e in before.tracks.values) {
+        for (final e in before.tracks) {
           b.customStatement(_SearchTable.tracks.deleteRow, [
             e.rowid,
             e.title,
@@ -248,7 +247,7 @@ mixin _SearchIndex on _$AppDatabase {
     final sources = <Object?>{};
     for (final chunk in artistIds.slices(idsPerStatement)) {
       final rows = await customSelect(
-        'SELECT id, name FROM artists '
+        '${_SearchTable.artists.rows} '
         'WHERE id IN (${_placeholders(chunk.length)})',
         variables: [for (final id in chunk) Variable.withInt(id)],
         readsFrom: {artists},
@@ -259,8 +258,7 @@ mixin _SearchIndex on _$AppDatabase {
     }
     for (final chunk in albumIds.slices(idsPerStatement)) {
       final rows = await customSelect(
-        "SELECT a.id, COALESCE(a.name, '') AS name, ar.name AS artist_name "
-        'FROM albums a JOIN artists ar ON a.artist_id = ar.id '
+        '${_SearchTable.albums.rows} '
         'WHERE a.id IN (${_placeholders(chunk.length)})',
         variables: [for (final id in chunk) Variable.withInt(id)],
         readsFrom: {albums, artists},

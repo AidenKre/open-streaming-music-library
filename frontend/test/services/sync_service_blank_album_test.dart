@@ -1,6 +1,7 @@
 // A library sync of tracks whose album tag is blank, or has white space around
 // the name: the server counts the first among the singles of their artist and
-// year, and takes the others by the name alone.
+// year, and takes the others by the name alone. An artist's name goes by the
+// same rule.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/list_query.dart';
@@ -15,6 +16,7 @@ import '../helpers/test_sync_service.dart';
 void main() {
   _orderTests();
   _spacedNameTests();
+  _artistNameTests();
 }
 
 /// The tracks of the Singles list, and the names of the listed albums.
@@ -105,5 +107,40 @@ void _spacedNameTests() {
       final (_, albums) = await _lists(db);
       expect(albums, ['Album'], reason: '${page.last.uuid} last');
     }
+  });
+}
+
+void _artistNameTests() {
+  test('an artist is named without the white space around the tag, and by the '
+      "track's artist when the album artist is blank", () async {
+    final db = testDatabase();
+    SeedTrack track(
+      String uuid,
+      int id, {
+      String? artist,
+      String? albumArtist,
+    }) => SeedTrack(
+      uuid: uuid,
+      title: uuid,
+      artistId: id,
+      artist: '$artist',
+      artistTags: (artist: artist, albumArtist: albumArtist),
+      albumId: id * 10,
+      album: 'Album',
+    );
+    await syncPages(db, await seedTestBinding(db), [
+      [
+        for (final (i, seeded) in [
+          track('u1', 1, artist: 'Guest', albumArtist: ' Ann '),
+          track('u2', 2, artist: 'Bea ', albumArtist: '  '),
+        ].indexed)
+          seedTrackEntry(seeded, revision: i + 1),
+      ],
+    ]);
+
+    final artists = await BrowseRepository(
+      db,
+    ).watchArtistRows(ListQuery(kind: MediaKind.artists)).first;
+    expect([for (final artist in artists) artist.name], ['Ann', 'Bea']);
   });
 }

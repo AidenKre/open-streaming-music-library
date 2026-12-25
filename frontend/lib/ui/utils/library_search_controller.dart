@@ -10,7 +10,7 @@ import 'package:frontend/services/search_text.dart';
 
 /// The one search primitive shared by every search surface (the global
 /// Search page, the in-page search on the root browse tabs, and
-/// Home): debounced capped FTS search over [types] with a generation
+/// Home): debounced capped search over [types] with a generation
 /// stale-guard.
 ///
 /// Obtained from [librarySearchControllerFactoryProvider] by a page `State`

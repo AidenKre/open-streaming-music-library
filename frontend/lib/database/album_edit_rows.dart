@@ -138,7 +138,8 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
   }
 
   /// The artist a track is listed under, as the server picks it.
-  static String? _listedArtist(Map<String, Object?> fields) =>
-      savedName(fields['album_artist'] as String?) ??
-      savedName(fields['artist'] as String?);
+  static String? _listedArtist(Map<String, Object?> fields) => listedArtistName(
+    albumArtist: fields['album_artist'] as String?,
+    artist: fields['artist'] as String?,
+  );
 }
