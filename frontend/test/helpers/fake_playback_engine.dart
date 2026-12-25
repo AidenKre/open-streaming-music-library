@@ -583,6 +583,12 @@ class FakePlaybackEngine implements PlaybackEngine {
     _currentLocalIndex = _loadedEntries.indexWhere((e) => e.itemId == itemId);
   }
 
+  /// The engine plays on to the loaded entry [itemId], and says so.
+  void playOnTo(int itemId) {
+    commitSilently(itemId);
+    _currentItemIdController.add(itemId);
+  }
+
   void emitPosition(Duration position) {
     _position = position;
     _positionController.add(position);

@@ -8,6 +8,7 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart' show DownloadCounts;
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -282,3 +283,9 @@ final playbackAvailabilityProvider = Provider.autoDispose
         ].sum,
       );
     });
+
+/// Whether anything in a list can play now: it has a track and, while streams
+/// are unavailable, a downloaded one. Null until that is known.
+final canPlayListProvider = Provider.autoDispose.family<bool?, PlayableList>(
+  (ref, list) => throw UnimplementedError(),
+);

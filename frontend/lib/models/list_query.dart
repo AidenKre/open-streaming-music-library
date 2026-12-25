@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
 
@@ -41,6 +42,12 @@ final class ListQuery extends ValueEqual {
       throw ArgumentError.value(sort, 'sort', 'needs a search text');
     }
   }
+
+  /// The tracks of [album], in the order of its page.
+  factory ListQuery.album(
+    AlbumScope album, {
+    LibraryFilter filter = LibraryFilter.all,
+  }) => throw UnimplementedError();
 
   ListQuery._downloadsOf(ListQuery list)
     : kind = list.kind,

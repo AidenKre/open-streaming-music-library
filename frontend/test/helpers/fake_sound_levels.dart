@@ -36,7 +36,9 @@ class FakeSoundLevels implements SoundLevels {
     ),
   );
 
-  void fail(Object error) => _levels.addError(error);
+  /// Says that it failed at the sound [soundId].
+  void fail(int soundId, Object error) =>
+      _levels.addError(SoundLevelsFailure(soundId, error));
 
   @override
   void follow(

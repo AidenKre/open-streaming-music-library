@@ -3,6 +3,9 @@
 // and its requests over the library described at `seedPlayableLibrary`.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -34,6 +37,7 @@ void main() {
   _orderTests();
   _offlineTests();
   _logTests();
+  _unwrittenTests();
 }
 
 /// The queue `c e` that plays `e`. A read of tracks can be held with [_gate].
@@ -249,5 +253,47 @@ void _logTests() {
       () => queue.start(['d'], at: 'd'),
     );
     expect(queue.loggedErrors, hasLength(1));
+  });
+}
+
+void _unwrittenTests() {
+  final byTitle = ListQuery(kind: MediaKind.tracks);
+  for (final (name, press)
+      in <(String, Future<PlaybackOutcome> Function(RunningQueue))>[
+        ('Play of an album', (queue) => queue.actions.play(_album)),
+        ('Shuffle of an artist', (queue) => queue.actions.shuffle(_artist)),
+        (
+          'Play of a list',
+          (queue) => queue.actions.playList(QueryList(byTitle)),
+        ),
+        (
+          'Shuffle of a list',
+          (queue) => queue.actions.shuffleList(QueryList(byTitle)),
+        ),
+      ]) {
+    test('a $name that another Play has overtaken while its tracks were read '
+        'writes no queue', () async {
+      final queue = await _playingQueue();
+      await queue.whileRead(
+        (_, _) => press(queue),
+        _album,
+        () => queue.actions.play(const AlbumScope(artistId: 2, albumId: 20)),
+      );
+      expect(await queue.now(), ('de', 'd'));
+      expect(queue.createdQueues, ['ce', 'de']);
+    });
+  }
+
+  test('a tap on a row that Stop has overtaken while the list was read writes '
+      'no queue', () async {
+    final queue = await _playingQueue();
+    final tapped = await queue.fixture.track('a');
+    final older = await queue.whileRead(
+      (actions, _) => actions.playFrom(ListQuery.album(_album), tapped),
+      _album,
+      queue.player.stop,
+    );
+    expect(older, isA<Superseded>());
+    expect(queue.createdQueues, ['ce']);
   });
 }
