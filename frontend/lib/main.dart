@@ -108,7 +108,7 @@ Future<void> findMovedDownloads(
   Future<Directory> Function() appFiles,
 ) async {
   try {
-    await db.findDownloadsIn(downloadsFolderIn(await appFiles()));
+    await db.updatePathsOfMovedFiles(downloadsFolderIn(await appFiles()));
   } catch (e) {
     developer.log(
       'Could not look for moved downloads: ${e.runtimeType}',

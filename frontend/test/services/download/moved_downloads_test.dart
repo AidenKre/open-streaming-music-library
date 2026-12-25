@@ -135,7 +135,10 @@ void _cleanupTests() {
   test('a file that still has to be cleaned up is deleted from the new folder, '
       'and a second start writes nothing', () async {
     await _write(_in(_old, 'a.m4a'));
-    await _write(_in(_old, 'gone.m4a'));
+    const dropped = ['c.m4a', 'd.m4a'];
+    for (final name in dropped) {
+      await _write(_in(_old, name));
+    }
     await _record('a', _in(_old, 'a.m4a'));
     final cleanup = OwnedFileCleanup(
       db: _db,
@@ -143,7 +146,7 @@ void _cleanupTests() {
       locks: OwnedPathLocks(),
     );
     final ids = await cleanup.enqueueInTransaction([
-      _in(_old, 'gone.m4a'),
+      for (final name in dropped) _in(_old, name),
     ], localBindingId: null);
     await _old.rename(_new.path);
 
@@ -154,13 +157,18 @@ void _cleanupTests() {
     expect(await _db.rowsWritten(), written);
     expect((await _storedPaths())['a'], (_in(_new, 'a.m4a'), null));
     expect(await ownedFileCleanupRows(_db, ['path']), [
-      {'path': _in(_new, 'gone.m4a')},
+      for (final name in dropped) {'path': _in(_new, name)},
     ]);
     expect(await cleanup.cleanRows(ids, bindingToken: null), {
-      ids.single: OwnedCleanupOutcome.deleted,
+      for (final id in ids) id: OwnedCleanupOutcome.deleted,
     });
-    expect(File(_in(_new, 'gone.m4a')).existsSync(), isFalse);
-    expect(File(_in(_new, 'a.m4a')).existsSync(), isTrue);
+    expect(
+      [
+        for (final file in File(_in(_new, 'a.m4a')).parent.listSync())
+          file.path,
+      ],
+      [_in(_new, 'a.m4a')],
+    );
   });
 }
 

@@ -9,6 +9,9 @@ typedef DownloadCounts = ({
   Map<String?, int> codecs,
 });
 
+/// The columns of `tracks` that hold the path of a file the track owns.
+const _ownedPathColumns = ['file_path', 'damaged_file_path'];
+
 mixin _DownloadStateQueries on _$AppDatabase {
   /// Dismisses the stale-download warning for [uuidIds] as of each track's
   /// CURRENT revision -- stamping `staleDismissedAtRevision` (not a bool) so
@@ -64,14 +67,17 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// `file_path` before `damaged_file_path`. All tracks when [uuids] is
   /// null; an empty [uuids] reads nothing. Run it inside
   /// the caller's transaction, before the row is cleared or deleted. This is
-  /// the one reader of "which files does a track own", so a new path column is
-  /// added here once (and to `clearedDownloadColumns`).
+  /// the one reader of "which files does a track own"; a new path column is
+  /// added to [_ownedPathColumns] (and to `clearedDownloadColumns`).
   Future<List<String>> ownedTrackFilePaths({Iterable<String>? uuids}) async {
+    final columns = _ownedPathColumns.join(', ');
+    final ownsFile = _ownedPathColumns
+        .map((column) => '$column IS NOT NULL')
+        .join(' OR ');
     final List<QueryRow> rows;
     if (uuids == null) {
       rows = await customSelect(
-        'SELECT file_path, damaged_file_path FROM tracks '
-        'WHERE file_path IS NOT NULL OR damaged_file_path IS NOT NULL',
+        'SELECT $columns FROM tracks WHERE $ownsFile',
         readsFrom: {tracks},
       ).get();
     } else {
@@ -79,54 +85,49 @@ mixin _DownloadStateQueries on _$AppDatabase {
       if (list.isEmpty) return const [];
       final placeholders = List.filled(list.length, '?').join(', ');
       rows = await customSelect(
-        'SELECT file_path, damaged_file_path FROM tracks '
-        'WHERE uuid_id IN ($placeholders) '
-        'AND (file_path IS NOT NULL OR damaged_file_path IS NOT NULL)',
+        'SELECT $columns FROM tracks '
+        'WHERE uuid_id IN ($placeholders) AND ($ownsFile)',
         variables: list.map(Variable.withString).toList(),
         readsFrom: {tracks},
       ).get();
     }
     return <String>{
       for (final row in rows)
-        for (final column in const ['file_path', 'damaged_file_path'])
+        for (final column in _ownedPathColumns)
           ?row.readNullable<String>(column),
     }.toList();
   }
 
-  /// Names every stored file that is gone from its path but lies under its own
-  /// name in [folder] by its path there. A file found in neither place keeps
-  /// its path.
-  Future<void> findDownloadsIn(String folder) => transaction(() async {
+  /// Stores the path in [folder] of each file that is gone from its stored path
+  /// and lies in [folder] under the same name. A file found in neither place
+  /// keeps its path.
+  Future<void> updatePathsOfMovedFiles(String folder) => transaction(() async {
     // The new path of the file stored as [path]; null when it keeps its own.
-    Future<String?> movedTo(String? path) async {
-      if (path == null || p.dirname(path) == folder) return null;
+    Future<String?> movedTo(String path) async {
+      if (p.dirname(path) == folder) return null;
       final moved = p.join(folder, p.basename(path));
       if (await File(path).exists() || !await File(moved).exists()) return null;
       return moved;
     }
 
-    final downloads =
-        await (select(tracks)..where(
-              (t) => t.filePath.isNotNull() | t.damagedFilePath.isNotNull(),
-            ))
-            .get();
-    for (final track in downloads) {
-      final file = await movedTo(track.filePath);
-      final damaged = await movedTo(track.damagedFilePath);
-      if (file == null && damaged == null) continue;
-      await (update(tracks)..where((t) => t.uuidId.equals(track.uuidId))).write(
-        TracksCompanion(
-          filePath: Value.absentIfNull(file),
-          damagedFilePath: Value.absentIfNull(damaged),
-        ),
-      );
+    for (final path in await ownedTrackFilePaths()) {
+      final moved = await movedTo(path);
+      if (moved == null) continue;
+      for (final column in _ownedPathColumns) {
+        await customUpdate(
+          'UPDATE tracks SET $column = ? WHERE $column = ?',
+          variables: [Variable.withString(moved), Variable.withString(path)],
+          updates: {tracks},
+          updateKind: UpdateKind.update,
+        );
+      }
     }
     for (final entry in await select(ownedFileCleanupEntries).get()) {
-      final file = await movedTo(entry.path);
-      if (file == null) continue;
+      final moved = await movedTo(entry.path);
+      if (moved == null) continue;
       await (update(ownedFileCleanupEntries)
             ..where((e) => e.id.equals(entry.id)))
-          .write(OwnedFileCleanupEntriesCompanion(path: Value(file)));
+          .write(OwnedFileCleanupEntriesCompanion(path: Value(moved)));
     }
   });
 
