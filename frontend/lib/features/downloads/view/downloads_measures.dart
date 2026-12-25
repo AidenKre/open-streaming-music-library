@@ -56,7 +56,8 @@ enum DownloadsMeasures {
   final double left;
   final double right;
 
-  /// The room at the sides of the offline notice, besides the margins.
+  /// The room at the sides of the notice why downloads wait, besides the
+  /// margins.
   final double besideNotice;
 
   /// How far a heading is raised into the row or button before it, and how far

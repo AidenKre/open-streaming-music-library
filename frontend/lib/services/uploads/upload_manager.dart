@@ -1827,13 +1827,7 @@ class UploadManager {
             !items.every((i) => i.expectedSha256 == null) &&
             await _neverSent(batchUuid)) {
           await _binding.runFenced(token, () async {
-            await _setItems(
-              token,
-              _cancelling(items),
-              UploadItemState.cancelled,
-              null,
-              onlyIfStateIn: const {UploadItemState.cancelling},
-            );
+            await _endCancelled(token, items);
             if (await _submissions.find(batchUuid) != null) {
               await _submissions.abandon(
                 batchUuid,
@@ -1911,13 +1905,7 @@ class UploadManager {
                 code,
                 onlyIfStateIn: const {UploadItemState.allocating},
               );
-              await _setItems(
-                token,
-                _cancelling(items),
-                UploadItemState.cancelled,
-                null,
-                onlyIfStateIn: const {UploadItemState.cancelling},
-              );
+              await _endCancelled(token, items);
             }
 
             try {
@@ -1931,7 +1919,10 @@ class UploadManager {
                   writeRefused: writeRefused,
                 );
               } else {
-                await writeRefused();
+                await _binding.runFenced(token, () async {
+                  await writeRefused();
+                  await _runs.countRefused(token, runId, code, refusedFiles);
+                });
               }
             } catch (_) {
               if (marked) await _unmarkLimit(token, limitRun);
@@ -2047,16 +2038,10 @@ class UploadManager {
   }
 
   static List<UploadIntentRecord> _allocating(List<UploadIntentRecord> items) =>
-      [
-        for (final i in items)
-          if (i.state == UploadItemState.allocating) i,
-      ];
+      [...items.where((i) => i.state == UploadItemState.allocating)];
 
   static List<UploadIntentRecord> _cancelling(List<UploadIntentRecord> items) =>
-      [
-        for (final i in items)
-          if (i.state == UploadItemState.cancelling) i,
-      ];
+      [...items.where((i) => i.state == UploadItemState.cancelling)];
 
   /// Sends the frozen review actions that are not settled yet, each through
   /// its submission: a lost answer is resolved by the item's status first.
@@ -2740,6 +2725,16 @@ class UploadManager {
     lastErrorCode: Value(errorCode),
     onlyIfStateIn: onlyIfStateIn,
   );
+
+  /// Ends the cancelled files among [items], which the server never took.
+  Future<void> _endCancelled(String token, List<UploadIntentRecord> items) =>
+      _setItems(
+        token,
+        _cancelling(items),
+        UploadItemState.cancelled,
+        null,
+        onlyIfStateIn: const {UploadItemState.cancelling},
+      );
 }
 
 sealed class _StepResult {

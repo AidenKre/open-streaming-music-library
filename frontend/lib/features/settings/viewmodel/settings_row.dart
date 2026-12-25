@@ -26,6 +26,7 @@ sealed class SettingsRow {
   const SettingsRow({
     required this.title,
     this.subtitle,
+    this.compactSubtitle,
     this.keywords = const [],
   });
 
@@ -34,6 +35,10 @@ sealed class SettingsRow {
 
   final String title;
   final String? subtitle;
+
+  /// Said in place of [subtitle] on a compact layout, where that would not end
+  /// before the control; null when it does.
+  final String? compactSubtitle;
 
   /// Words that a search finds the row by, beside its title.
   final List<String> keywords;
@@ -45,6 +50,7 @@ sealed class DeviceSettingRow<T extends Object> extends SettingsRow {
     this.setting, {
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     this.lockedReason,
   });
@@ -63,9 +69,22 @@ final class SwitchRow extends DeviceSettingRow<bool> {
     super.setting, {
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     super.lockedReason,
-  });
+    this.forcedValue,
+    this.standsOutWhenOn = false,
+  }) : assert(
+         forcedValue == null || lockedReason != null,
+         'A row says why it does not show what is stored.',
+       );
+
+  /// What holds in place of the stored value while the row is locked; null when
+  /// the stored one does.
+  final bool? forcedValue;
+
+  /// Whether the row is marked while it is on, as it holds the whole app still.
+  final bool standsOutWhenOn;
 }
 
 /// Offers [values] in their order, each under the label [labelOf] gives it.
@@ -74,6 +93,7 @@ final class ChoiceRow<T extends Object> extends DeviceSettingRow<T> {
     super.setting, {
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     super.lockedReason,
     required this.values,
@@ -92,6 +112,7 @@ final class LinkRow extends SettingsRow {
     required this.id,
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     this.label,
     required this.destination,
@@ -112,6 +133,7 @@ final class ActionRow extends SettingsRow {
     required this.id,
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     this.label,
     this.value,
@@ -150,6 +172,7 @@ final class ValueRow extends SettingsRow {
     required this.id,
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     required this.value,
     this.share,

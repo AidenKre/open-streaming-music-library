@@ -36,6 +36,7 @@ final class SettingsRowState extends ValueEqual {
     required this.id,
     required this.title,
     this.subtitle,
+    this.compactSubtitle,
     required this.control,
   });
 
@@ -43,10 +44,14 @@ final class SettingsRowState extends ValueEqual {
   final String id;
   final String title;
   final String? subtitle;
+
+  /// Said in place of [subtitle] on a compact layout; null when that says the
+  /// same.
+  final String? compactSubtitle;
   final RowControl control;
 
   @override
-  List<Object?> get fields => [id, title, subtitle, control];
+  List<Object?> get fields => [id, title, subtitle, compactSubtitle, control];
 }
 
 /// What a row shows beside its title, and which command it takes.
@@ -56,7 +61,11 @@ sealed class RowControl extends ValueEqual {
 
 /// Takes `toggle`.
 final class SwitchControl extends RowControl {
-  const SwitchControl({required this.isOn, this.lockedReason});
+  const SwitchControl({
+    required this.isOn,
+    this.lockedReason,
+    this.standsOut = false,
+  });
 
   /// Null: not known.
   final bool? isOn;
@@ -64,8 +73,11 @@ final class SwitchControl extends RowControl {
   /// Why it cannot be changed now; null when it can.
   final String? lockedReason;
 
+  /// Whether the row is marked.
+  final bool standsOut;
+
   @override
-  List<Object?> get fields => [isOn, lockedReason];
+  List<Object?> get fields => [isOn, lockedReason, standsOut];
 }
 
 /// Takes `choose`.

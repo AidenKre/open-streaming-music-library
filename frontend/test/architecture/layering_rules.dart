@@ -37,10 +37,11 @@ final _model = Layer(
 );
 
 final _packages = Layer('packages', (target) => target.contains(':'));
-final _unstyledPackages = Layer(
-  'packages without a ready-made look',
+final _viewPackages = Layer(
+  'packages without a ready-made look, files, network or database',
   (target) =>
       _packages.holds(target) &&
+      !_io.holds(target) &&
       !const {
         'package:flutter/cupertino.dart',
         'package:flutter/material.dart',
@@ -187,7 +188,7 @@ List<Rule> _featureRules(SourceTree lib) {
         plainModels,
         _design,
         _common,
-        _unstyledPackages,
+        _viewPackages,
       ],
       because:
           'a view draws the state of a ViewModel, which reaches the model and '
@@ -292,8 +293,10 @@ const _colorsAndInsets = {
 List<Rule> _sharedUiRules(SourceTree lib) => [
   LayerRule(
     _design,
-    mayImport: [_design, _unstyledPackages],
-    because: 'the design layer knows nothing of the app and draws its own look',
+    mayImport: [_design, _viewPackages],
+    because:
+        'the design layer knows nothing of the app, draws its own look and '
+        'loads nothing',
   ),
   OfferedValuesRule(
     _design,
@@ -302,11 +305,11 @@ List<Rule> _sharedUiRules(SourceTree lib) => [
   ),
   LayerRule(
     _common,
-    mayImport: [_common, _design, _model, _unstyledPackages],
-    mayExport: [_common, _design, _plainModels(lib), _unstyledPackages],
+    mayImport: [_common, _design, _model, _viewPackages],
+    mayExport: [_common, _design, _plainModels(lib), _viewPackages],
     because:
-        'a shared widget knows no page, has the look of the design layer '
-        'and hands no view the model',
+        'a shared widget knows no page, has the look of the design layer, '
+        'leaves files and the network to the model and hands no view the model',
   ),
 ];
 
@@ -491,7 +494,8 @@ const _stateHolders = {
 /// - each file declaring a class that extends `ViewModel`;
 /// - each file of the same feature that one of those imports, and so on;
 /// - each file that reaches nothing but those, plain models and packages
-///   without widgets, such as the public file that exports a view model.
+///   without widgets, files, network or database, such as the public file that
+///   exports a view model.
 ///
 /// Every other file is a view, so logic written without the base class cannot
 /// import the model.
@@ -528,7 +532,7 @@ Set<String> viewModelFiles(SourceTree lib) {
         (target) =>
             found.contains(target) ||
             plainModels.holds(target) ||
-            _headlessPackages.holds(target),
+            (_headlessPackages.holds(target) && !_io.holds(target)),
       );
       if (isHeadless) found.add(file.path);
     }
@@ -558,6 +562,9 @@ final _io = Layer(
     'dart:io',
     'database/',
     'package:drift',
+    'package:file/',
+    'package:file_selector',
+    'package:flutter_cache_manager',
     'package:flutter_secure_storage',
     'package:http/',
     'package:path_provider',

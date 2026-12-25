@@ -48,11 +48,11 @@ void _runTests() {
 
       expect(probe.lines.last, scenarioDoneLine);
       expect(shown, [
-        'Notify about changes, Rediscover, 1 off',
         'Notify about changes, Rediscover, 2 off',
+        'Notify about changes, Rediscover, 3 off',
         'Notify about changes, 1 off',
         'No setting matches “echo”., 0 off',
-        'Notify about changes, Rediscover, 2 off',
+        'Notify about changes, Rediscover, 3 off',
         'Original (FLAC), 0 off',
       ]);
     },

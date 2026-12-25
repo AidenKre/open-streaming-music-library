@@ -5,6 +5,7 @@ import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'app_fonts.dart';
 import 'render_capture.dart';
 
 const _folder = '/renders/out';
@@ -66,11 +67,14 @@ class _TurnsBlueState extends State<_TurnsBlue> {
   Widget build(BuildContext context) => ColoredBox(color: _color);
 }
 
-/// The widths of a narrow and a wide string of equal length.
+/// The widths of a narrow and a wide string of eight letters, 10 high, in
+/// [family]. Without a loaded font each letter is a square.
 Future<(double, double)> glyphWidths(
   WidgetTester tester, {
   required Map<String, String> environment,
+  String? family,
 }) async {
+  final style = TextStyle(fontFamily: family, fontSize: 10);
   final narrow = GlobalKey();
   final wide = GlobalKey();
   var widths = (0.0, 0.0);
@@ -89,8 +93,8 @@ Future<(double, double)> glyphWidths(
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('iiiiiiii', key: narrow),
-          Text('WWWWWWWW', key: wide),
+          Text('iiiiiiii', key: narrow, style: style),
+          Text('WWWWWWWW', key: wide, style: style),
         ],
       );
     },
@@ -110,10 +114,20 @@ void main() {
 
 void _withoutVariableTests() {
   testWidgets('loads no font without the variable', (tester) async {
-    final (narrow, wide) = await glyphWidths(tester, environment: const {});
+    final appFamilies = (await tester.runAsync(appFontFiles))!.keys;
+    expect(appFamilies, isNotEmpty);
 
-    expect(narrow, greaterThan(0));
-    expect(narrow, wide);
+    // Null is the text that names no family.
+    for (final family in [null, ...appFamilies]) {
+      final (narrow, wide) = await glyphWidths(
+        tester,
+        environment: const {},
+        family: family,
+      );
+
+      expect(narrow, moreOrLessEquals(80, epsilon: 0.1), reason: family);
+      expect(wide, moreOrLessEquals(80, epsilon: 0.1), reason: family);
+    }
   });
 
   testWidgets('writes no file without the variable', (tester) async {
