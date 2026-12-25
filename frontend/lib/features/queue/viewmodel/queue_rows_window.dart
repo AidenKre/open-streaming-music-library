@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show max;
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/features/queue/viewmodel/queue_state.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -18,7 +19,8 @@ typedef _Top = ({int entryId, double offset, int rowsBelow});
 typedef _OnScreen = ({int rowsAbove, double offset, int rowsBelow});
 
 /// The rows of the queue that one place shows, and the row it stands at. After
-/// each change of the queue it reads its stretch again around that row.
+/// each change of the queue it reads its stretch again around that row, or
+/// around the current track while that is in view.
 ///
 /// Not a `PagedWindow`: that begins at the first row of its list and grows at
 /// one end only.
@@ -61,7 +63,7 @@ class QueueRowsWindow {
   bool get _hasBefore => !_startsAfterCurrent && (_stretch?.start ?? 0) > 0;
 
   bool get _hasAfter => switch (_stretch) {
-    (:final end, :final total, entries: _, start: _) => end < total,
+    (:final end, :final total, entries: _, places: _, start: _) => end < total,
     null => false,
   };
 
@@ -230,11 +232,13 @@ class QueueRowsWindow {
     if (stretch == null || _movesTo != null || top == null) {
       return (anchors: [_currentId!], before: _rowsBefore, after: _rowsAfter);
     }
-    final at = entries[top].playPosition;
+    final onScreen = _currentOnScreen;
+    final around = onScreen == null ? top : top + onScreen.rowsAbove;
+    final at = entries[around].playPosition;
     final before = at - stretch.start;
     final after = stretch.end - 1 - at;
     return (
-      anchors: [..._fromTop(top), _currentId!],
+      anchors: [entries[around].itemId, ..._fromTop(top), _currentId!],
       before: _hasBefore
           ? before + (_addsBefore ? _page : 0)
           : max(before, _rowsBefore),
@@ -263,8 +267,11 @@ class QueueRowsWindow {
     }
     final top = _indexOf(_top?.entryId);
     final goesTo = top == null ? const <int>[] : _fromTop(top);
+    final onScreen = _currentOnScreen;
+    final hasNewOrder = _hasNewOrder(stretch);
     _stretch = stretch;
     _addsBefore = _addsAfter = false;
+    if (hasNewOrder && _indexOf(_currentId) != null) _movesTo ??= onScreen;
     if (_movesTo != null) {
       _moveToCurrent();
     } else if (_top case (entryId: _, :final offset, :final rowsBelow)?) {
@@ -276,6 +283,12 @@ class QueueRowsWindow {
     }
     _onChange();
   }
+
+  /// Whether entries shown until now follow each other in another order.
+  bool _hasNewOrder(QueueStretch next) => !entries
+      .map((entry) => next.places[entry.itemId])
+      .nonNulls
+      .isSorted((a, b) => a.compareTo(b));
 
   /// Has the current track stand where [_movesTo] says, or nearer the top when
   /// too few rows are above it.

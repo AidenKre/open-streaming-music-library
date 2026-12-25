@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
+import 'package:frontend/features/queue/viewmodel/queue_rows_window.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 
 import 'queue_harness.dart';
@@ -14,6 +17,7 @@ const _player = QueuePlacement.player;
 void main() {
   _anchorTests();
   _followTests();
+  _orderTests();
   _placementTests();
   _manyStepsTests();
 }
@@ -64,6 +68,37 @@ void _anchorTests() {
     h.scroll('Song 6', 7, last: 'Song 12');
     expect(seen.single.scrolledToCurrent, isFalse);
   });
+
+  for (final isFailing in [false, true]) {
+    final what = isFailing ? 'a failed read' : 'a page of rows';
+    test('$what that came just before a report is told, once', () async {
+      final h = await QueueHarness.create(songs: 300);
+      await h.play(at: 150);
+      final ids = (await h.showsRead()).entryIds;
+      h.scroll('Song 120', 2, last: 'Song 128');
+      h.facts.isFailing = isFailing;
+      final commands = h.commands()..loadAfter();
+      await h.container.pump();
+      final seen = <QueueState>[];
+      h.container.listen(
+        queueStateProvider(_tab),
+        (_, state) => seen.add(state),
+      );
+      // The answer has come, and nobody has read the state since.
+      final reported = Completer<void>();
+      h.container.listen(queueRowsWindowProvider(_tab), (_, _) {
+        if (reported.isCompleted) return;
+        reported.complete();
+        commands.reportTop(ids[11], 5, lastEntryId: ids[19]);
+      });
+      await reported.future;
+      await h.container.pump();
+      final state = seen.single;
+      expect(state.rows, hasLength(isFailing ? 101 : 181));
+      expect(state.afterStatus is ErrorStatus, isFailing);
+      expect(state.top, ('Song 121', 5.0));
+    });
+  }
 
   test('the place follows the reported entry through additions, removals and a '
       'shuffle, and goes to the one after it once it is gone', () async {
@@ -165,6 +200,48 @@ void _followTests() {
       expect(state.scrolledToCurrent, isTrue);
     },
   );
+}
+
+void _orderTests() {
+  test('a new order leaves the current track where it stands on screen, and as '
+      'many rows around it as before', () async {
+    final h = await QueueHarness.create(songs: 300);
+    await h.play(at: 150);
+    final inOrder = await h.order();
+    await h.reorder([
+      for (final song in [280, 10, 150]) inOrder[song - 1],
+      for (final (index, id) in inOrder.indexed)
+        if (!const [280, 10, 150].contains(index + 1)) id,
+    ]);
+    await h.shows((state) => state.titles.firstOrNull == 'Song 280');
+    h.commands().loadAfter();
+    await h.shows((state) => state.rows.length == 143);
+    h.scroll('Song 280', 6, last: 'Song 5');
+
+    await h.reorder(inOrder);
+    final state = await h.shows((state) => state.titles.contains('Song 149'));
+    expect(state.top, ('Song 148', 6.0));
+    expect(state.scrolledToCurrent, isTrue);
+    expect(state.stretch, ('Song 110', 'Song 290', 181));
+  });
+
+  test('an entry removed above does not move the list, also with the current '
+      'track in view', () async {
+    final h = await QueueHarness.create();
+    await h.play(at: 9);
+    var state = await h.showsRead();
+    h.scroll('Song 6', 3, last: 'Song 14');
+    for (final (gone, top) in const [
+      ('Song 2', 'Song 6'),
+      ('Song 7', 'Song 6'),
+      ('Song 6', 'Song 8'),
+    ]) {
+      await h.remove(state.row(gone).entryId);
+      state = await h.shows((state) => !state.titles.contains(gone));
+      expect(state.top, (top, 3.0), reason: 'without $gone');
+      expect(state.scrolledToCurrent, isTrue);
+    }
+  });
 }
 
 void _placementTests() {
