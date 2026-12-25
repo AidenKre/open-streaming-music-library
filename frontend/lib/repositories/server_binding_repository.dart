@@ -231,5 +231,12 @@ extension SignedInRows on ServerBindingRepository {
   Stream<T> watchForSignedIn<T>({
     required T empty,
     required Stream<T> Function(String token) watch,
-  }) => throw UnimplementedError();
+  }) async* {
+    final token = (await current())?.localBindingId;
+    if (token == null) {
+      yield empty;
+      return;
+    }
+    yield* watch(token);
+  }
 }

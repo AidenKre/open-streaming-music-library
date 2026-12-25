@@ -29,16 +29,13 @@ void _orderTests() {
         _ => throw StateError('no page after $after'),
       };
 
-    final read = <(List<String>, int)>[];
+    final read = <(String, int)>[];
     await for (final items in uploadItemPages(api, 'b-7')) {
       await pumpEventQueue();
-      read.add((_names(items), api.calls.length));
+      read.add((_names(items).join(' '), api.calls.length));
     }
 
-    expect(read, [
-      (['z', 'm'], 1),
-      (['a'], 2),
-    ]);
+    expect(read, [('z m', 1), ('a', 2)]);
     expect(api.calls, ['listItems b-7', 'listItems b-7']);
   });
 }

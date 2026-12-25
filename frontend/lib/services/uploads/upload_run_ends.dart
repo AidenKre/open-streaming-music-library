@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:drift/drift.dart' show Value;
@@ -74,8 +75,20 @@ class UploadRunEnds {
   /// which continues it; a selection, which is held in memory only, is
   /// cancelled, and its stored files are still sent. A run stopped meanwhile
   /// is left as its stop leaves it. Never throws.
-  Future<void> preparationBrokeOff(String token, UploadRun run) =>
-      throw UnimplementedError();
+  Future<void> preparationBrokeOff(String token, UploadRun run) async {
+    if (_isStopped(run.runId)) return;
+    try {
+      await _runs.update(
+        token,
+        run.runId,
+        state: run.kind == UploadRunKind.folder
+            ? UploadRunState.needsFolder
+            : UploadRunState.cancelled,
+      );
+    } catch (e) {
+      developer.log('${e.runtimeType}', name: 'UploadRunEnds');
+    }
+  }
 
   /// Ends each run still `preparing` whose [endPreparation] threw.
   Future<void> endOwed() async {

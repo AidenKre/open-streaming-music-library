@@ -11,6 +11,8 @@ import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/uploads/upload_item_pages.dart'
+    show uploadItemPageSize;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show isServerRefusedReview, needsUserAttention, offersReview;
 import 'package:frontend/services/uploads/upload_status_text.dart';
@@ -381,7 +383,7 @@ class UploadZipChildren {
     return _api.listItems(
       _batchUuid!,
       after: after,
-      limit: 100,
+      limit: uploadItemPageSize,
       wait: BindingWait.forPendingVerdict,
     );
   }

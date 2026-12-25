@@ -13,4 +13,18 @@ Stream<List<UploadItem>> uploadItemPages(
   String batchUuid, {
   Future<void>? abortTrigger,
   BindingWait wait = BindingWait.untilVerified,
-}) => throw UnimplementedError();
+}) async* {
+  final marks = <String>{};
+  String? after;
+  do {
+    final page = await api.listItems(
+      batchUuid,
+      after: after,
+      limit: uploadItemPageSize,
+      wait: wait,
+      abortTrigger: abortTrigger,
+    );
+    yield page.items;
+    after = page.nextAfter;
+  } while (after != null && marks.add(after));
+}

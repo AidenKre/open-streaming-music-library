@@ -276,7 +276,6 @@ class DurableSubmission implements Quiescable {
   }
 
   final Map<String, Future<SubmissionOutcome>> _inFlight = {};
-  final Completer<void> _abort = Completer<void>();
   bool _closed = false;
 
   /// One signal per running send and status read, completed by [quiesce]
@@ -745,7 +744,6 @@ class DurableSubmission implements Quiescable {
   @override
   Future<void> quiesce() async {
     _closed = true;
-    if (!_abort.isCompleted) _abort.complete();
     for (final abort in _openAborts.toList()) {
       if (!abort.isCompleted) abort.complete();
     }
