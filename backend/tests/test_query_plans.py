@@ -26,7 +26,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import trace_connections
+from tests.sqlite_helpers import count_steps, trace_connections
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 _real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
@@ -64,28 +64,13 @@ def _seed_revisions(
         conn.close()
 
 
-def _vm_steps_of_get_changes(
+def _steps_of_get_changes(
     db: OwnedTestDatabase, owner_id: int, after_revision: int
 ) -> tuple[int, list[TrackChange], int]:
-    """Run ``get_changes`` and count the SQLite VM steps it takes (in units of
-    ten instructions), across every connection it opens."""
-    steps = [0]
-
-    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = _real_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
-        changes, latest, _ = db.get_changes(
-            after_revision=after_revision, limit=100, owner_id=owner_id
-        )
-    return steps[0], changes, latest
+    steps, (changes, latest, _) = count_steps(
+        lambda: db.get_changes(after_revision=after_revision, limit=100, owner_id=owner_id)
+    )
+    return steps, changes, latest
 
 
 def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_library(
@@ -96,8 +81,8 @@ def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_libra
     _seed_revisions(db, small, tracks=range(1, 11), tombstones=range(11, 13))
     _seed_revisions(db, large, tracks=range(100, 600), tombstones=range(600, 700))
 
-    small_steps, small_changes, small_latest = _vm_steps_of_get_changes(db, small, 12)
-    large_steps, large_changes, large_latest = _vm_steps_of_get_changes(db, large, 699)
+    small_steps, small_changes, small_latest = _steps_of_get_changes(db, small, 12)
+    large_steps, large_changes, large_latest = _steps_of_get_changes(db, large, 699)
 
     assert (small_changes, small_latest) == ([], 12)
     assert (large_changes, large_latest) == ([], 699)
@@ -130,7 +115,7 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
     conn = _real_connect(db.context.database_path)
     try:
         for owner, latest in expected.items():
-            _, _, got = _vm_steps_of_get_changes(db, owner, 0)
+            _, _, got = _steps_of_get_changes(db, owner, 0)
             assert got == latest, owner
             # A plain UNION ALL over both tables gives the same answer.
             (before,) = conn.execute(
@@ -564,26 +549,6 @@ def _seed_album(db: OwnedTestDatabase, owner_id: int, folder: str, count: int) -
         conn.close()
 
 
-def _vm_steps[T](db: OwnedTestDatabase, call: Callable[[], T]) -> tuple[int, T]:
-    """Run ``call`` and count the SQLite VM steps it takes (in units of ten
-    instructions), across every connection it opens."""
-    steps = [0]
-
-    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = _real_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
-        answer = call()
-    return steps[0], answer
-
-
 def _path_questions(
     db: OwnedTestDatabase, sam: int, alex: int
 ) -> list[tuple[Callable[[], bool], bool]]:
@@ -613,11 +578,11 @@ def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_li
 ) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
-    small = [_vm_steps(db, ask) for ask, _ in _path_questions(db, sam, alex)]
+    small = [count_steps(ask) for ask, _ in _path_questions(db, sam, alex)]
     _seed_album(db, sam, "/m/sam/Art/Other", 400)
     _seed_album(db, alex, "/m/alex/Art/Album", 200)
     questions = _path_questions(db, sam, alex)
-    large = [_vm_steps(db, ask) for ask, _ in questions]
+    large = [count_steps(ask) for ask, _ in questions]
 
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
@@ -679,11 +644,11 @@ def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(
 ) -> None:
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
-    small = [_vm_steps(db, ask) for ask, _ in _folder_questions(db, sam, alex)]
+    small = [count_steps(ask) for ask, _ in _folder_questions(db, sam, alex)]
     _seed_album(db, sam, "/m/sam/Art/Other", 400)
     _seed_album(db, alex, "/m/alex/Art/Album", 200)
     questions = _folder_questions(db, sam, alex)
-    large = [_vm_steps(db, ask) for ask, _ in questions]
+    large = [count_steps(ask) for ask, _ in questions]
 
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
@@ -804,7 +769,7 @@ def _unfinished_list_work(
     def first_page() -> list[dict]:
         return db.list_deletion_jobs(owner_id=owner, after=None, limit=26, unfinished=True)
 
-    steps, page = _vm_steps(db, first_page)
+    steps, page = count_steps(first_page)
     statements, tracing = _traced(db)
     with tracing:
         first_page()
@@ -951,11 +916,11 @@ def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(
 ) -> None:
     owner = add_test_user(db, "art-size")
     _seed_art_states(db, owner, waiting=3, without_art=9)
-    small_steps, small = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
+    small_steps, small = count_steps(lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
 
     other = add_test_user(db, "art-bulk")
     _seed_art_states(db, other, waiting=0, without_art=2000, resolved=2000)
-    large_steps, large = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
+    large_steps, large = count_steps(lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
 
     assert len(small) == len(large) == 3
     assert {t.uuid_id for t in small} == {t.uuid_id for t in large}
@@ -999,30 +964,18 @@ def _publish_in_a_world(
         audio_identity=identity_from_columns(row),
     )
 
-    statements: list[str] = []
-    steps = [0]
-
-    tracing_connect = trace_connections(_real_connect, statements)
-
-    def measuring_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = tracing_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    with patch("app.database.core.sqlite3.connect", side_effect=measuring_connect):
-        status, _ = db.publish_upload_commit(
-            owner_id=owner,
-            operation_uuid=commit["op"],
-            track=track,
-            stat=(1000, 1, 1),
-            fingerprinter_present=True,
-            work_removed=True,
-            now=1_700_000_100,
+    statements, tracing = _traced(db)
+    with tracing:
+        steps, (status, _) = count_steps(
+            lambda: db.publish_upload_commit(
+                owner_id=owner,
+                operation_uuid=commit["op"],
+                track=track,
+                stat=(1000, 1, 1),
+                fingerprinter_present=True,
+                work_removed=True,
+                now=1_700_000_100,
+            )
         )
     conn = open_connection(db.context.database_path)
     try:
@@ -1037,7 +990,7 @@ def _publish_in_a_world(
                 plans[s] = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + s)]
     finally:
         conn.close()
-    return status, statements, steps[0], plans
+    return status, statements, steps, plans
 
 
 def _shape(statement: str) -> str:
