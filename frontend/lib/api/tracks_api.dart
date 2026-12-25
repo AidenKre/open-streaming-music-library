@@ -95,9 +95,9 @@ class TracksApi {
   }
 
   /// Where the batch [batchId] stands. An error that this throws is about the
-  /// question alone, but for the 404 `batch_edit_not_found` of an id the server
-  /// does not know. The answer for a saved batch lists each of its tracks, so on
-  /// a slow connection it can take minutes.
+  /// question alone, but for the 404 `batch_edit_not_found` of an id the
+  /// server does not know. The answer for a saved batch lists each of its
+  /// tracks, so on a slow connection it can take minutes.
   Future<BatchEditStatus> batchEditStatus(String batchId) async {
     final response = await _apiClient.getJsonResponse([
       'tracks',
