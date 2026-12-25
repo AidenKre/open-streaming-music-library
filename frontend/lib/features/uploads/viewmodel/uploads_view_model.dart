@@ -72,6 +72,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
       rowCount: rowCount,
       offReason: _reading.overview?.actionsOffText,
       usageText: _reading.usageText,
+      storage: _reading.storage,
     );
   }
 

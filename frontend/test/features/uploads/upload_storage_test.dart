@@ -28,10 +28,10 @@ UploadUsage _usage({
 /// The card for each of [usages], one after another on an open page.
 Future<List<UploadStorageState?>> _cards(List<UploadUsage?> usages) async {
   final h = await UploadsHarness.create();
-  h.container.listen(uploadStorageProvider, (_, _) {});
+  h.openPage();
   return [
     for (final usage in usages)
-      (h..usage = usage).container.read(uploadStorageProvider),
+      (h..usage = usage).container.read(uploadsStateProvider).storage,
   ];
 }
 

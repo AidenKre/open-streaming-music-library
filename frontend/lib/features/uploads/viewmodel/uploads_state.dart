@@ -1,3 +1,4 @@
+import 'package:frontend/features/uploads/viewmodel/upload_storage_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/upload_filter.dart';
@@ -12,6 +13,7 @@ class UploadsState extends ValueEqual {
     this.rowCount,
     this.offReason,
     this.usageText,
+    this.storage,
   }) : chips = List.unmodifiable(chips);
 
   /// Of the rows under [filter].
@@ -32,6 +34,9 @@ class UploadsState extends ValueEqual {
   /// The storage used; null while unknown.
   final String? usageText;
 
+  /// The storage-limit card; null while it has no line.
+  final UploadStorageState? storage;
+
   @override
   List<Object?> get fields => [
     status,
@@ -40,6 +45,7 @@ class UploadsState extends ValueEqual {
     rowCount,
     offReason,
     usageText,
+    storage,
   ];
 }
 

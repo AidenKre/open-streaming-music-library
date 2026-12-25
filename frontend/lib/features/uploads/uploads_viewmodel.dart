@@ -9,8 +9,6 @@ export 'package:frontend/features/uploads/viewmodel/upload_rows.dart'
 export 'package:frontend/features/uploads/viewmodel/upload_runs_state.dart';
 export 'package:frontend/features/uploads/viewmodel/upload_runs_view_model.dart'
     show uploadRunsCommandsProvider, uploadRunsStateProvider;
-export 'package:frontend/features/uploads/viewmodel/upload_storage.dart'
-    show uploadStorageProvider;
 export 'package:frontend/features/uploads/viewmodel/upload_storage_state.dart';
 export 'package:frontend/features/uploads/viewmodel/uploads_commands.dart';
 export 'package:frontend/features/uploads/viewmodel/uploads_notice_view_model.dart'

@@ -1,3 +1,5 @@
+import 'package:frontend/features/uploads/viewmodel/upload_storage.dart';
+import 'package:frontend/features/uploads/viewmodel/upload_storage_state.dart';
 import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/services/uploads/ignored_files.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
@@ -20,6 +22,9 @@ typedef UploadsReading = ({
   /// Null while unknown.
   String? usageText,
 
+  /// Null while it has no line.
+  UploadStorageState? storage,
+
   /// By upload, where it is known.
   Map<String, int> ignoredFiles,
 });
@@ -33,6 +38,7 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
       ref.watch(uploadRunCountsProvider),
     ].any((read) => read.hasError && !read.hasValue),
     usageText: usageLineText(ref.watch(uploadUsageProvider)),
+    storage: uploadStorageOf(ref.watch(uploadUsageProvider)),
     ignoredFiles: ref.watch(ignoredFilesProvider),
   ),
 );
