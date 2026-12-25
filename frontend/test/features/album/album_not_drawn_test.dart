@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -40,7 +41,7 @@ void _changeTests() {
         () async => h.player.report(
           AudioState(playback: PlaybackSlice(currentTrack: playing)),
         ),
-        () async => h.sync.set(const TrackSyncState(librarySyncing: true)),
+        () async => h.sync.set(const TrackSyncState(library: SyncingLine())),
         () async => h.putDownload('f', const Queued()),
         () async => h.conversions.put([conversionOf('g', jobId: 1)]),
         () => h.retitle('a', 'Night Drive'),

@@ -11,21 +11,31 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   Future<Artist?> _artist(int id) =>
       (select(artists)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  /// Null when no other artist has the name [newName], so that artist
-  /// [artistId] keeps its rows and gets the name.
+  /// The artists whose name has this [tagMatchKey], in the order of their ids.
+  Future<List<Artist>> _artistsNamed(String key) async {
+    final byId = select(artists)..orderBy([(t) => OrderingTerm.asc(t.id)]);
+    return [
+      for (final artist in await byId.get())
+        if (tagMatchKey(artist.name) == key) artist,
+    ];
+  }
+
+  /// Null when artist [artistId] keeps its rows and gets the name [newName]: no
+  /// other artist has it, or it is the artist's own in other letter case. Of
+  /// several artists with the name, the one with the lowest id.
   Future<ArtistMerge?> artistMergeOf(int artistId, String newName) async {
     final key = tagMatchKey(newName);
     final artist = await _artist(artistId);
-    if (key == null || artist == null) return null;
-    final into = (await select(artists).get()).firstWhereOrNull(
-      (other) => other.id != artistId && tagMatchKey(other.name) == key,
-    );
+    if (key == null || artist == null || tagMatchKey(artist.name) == key) {
+      return null;
+    }
+    final into = (await _artistsNamed(key)).firstOrNull;
     if (into == null) return null;
     final shared = await customSelect(
       'SELECT a.id, a.name FROM albums a '
-      'JOIN albums b ON b.name_lower = a.name_lower '
-      'WHERE a.artist_id = ? AND b.artist_id = ? '
-      'AND a.is_single_grouping = 0 AND b.is_single_grouping = 0 '
+      'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
+      'AND EXISTS (SELECT 1 FROM albums b WHERE b.name_lower = a.name_lower '
+      'AND b.artist_id = ? AND b.is_single_grouping = 0) '
       'ORDER BY a.id',
       variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
       readsFrom: {albums},
@@ -45,7 +55,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   }
 
   /// The tracks, by uuid, with the name of artist [artistId] as Artist or
-  /// Album artist, whichever artist they are listed under.
+  /// Album artist, whichever artist they are listed under, but not under
+  /// another one of the same name: there the tags name that one.
   Future<List<BatchEditTrack>> tracksNamingArtist(int artistId) async {
     final key = tagMatchKey((await _artist(artistId))?.name);
     if (key == null) return const [];
@@ -58,13 +69,22 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
       for (final tag in tags)
         if (tagMatchKey(tag) == key) tag,
     ];
+    final namesakes = [
+      for (final other in await _artistsNamed(key))
+        if (other.id != artistId) other.id,
+    ];
     return customSelect(
           'SELECT t.uuid_id, t.revision FROM tracks t '
           'JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
-          'WHERE tm.artist IN (SELECT value FROM json_each(?1)) '
-          'OR tm.album_artist IN (SELECT value FROM json_each(?1)) '
+          'WHERE (tm.artist IN (SELECT value FROM json_each(?1)) '
+          'OR tm.album_artist IN (SELECT value FROM json_each(?1))) '
+          'AND (tm.artist_id IS NULL '
+          'OR tm.artist_id NOT IN (SELECT value FROM json_each(?2))) '
           'ORDER BY t.uuid_id',
-          variables: [Variable.withString(jsonEncode(spellings))],
+          variables: [
+            Variable.withString(jsonEncode(spellings)),
+            Variable.withString(jsonEncode(namesakes)),
+          ],
           readsFrom: {tracks, trackmetadata},
         )
         .map(
@@ -159,6 +179,11 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     return true;
   }
 
+  /// Whether the rows show [edit] now, as the merge of two artists.
+  bool _showsMerge(PendingEdit edit) =>
+      edit.onOwnRow &&
+      _decodeFields(edit.originalValuesJson!)['merged'] != null;
+
   Future<bool> _liftRename(PendingEdit edit) async {
     if (!edit.onOwnRow) return false;
     await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
@@ -176,17 +201,23 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
       }
       left = true;
       if (albumId != null) {
-        await _putAlbum(album, artistId: id, name: album['name'] as String?);
+        await _putAlbum(
+          album,
+          artistId: album['artist_id'] as int,
+          name: album['name'] as String?,
+        );
       }
     }
     if (left) await _putArtist(id, before['artist']! as String);
     return true;
   }
 
-  /// Every album listed under an artist, each with the uuids of its tracks as
-  /// a JSON list. The id is null for tracks that are on no album.
+  /// Every album with tracks listed under an artist, each with the uuids of
+  /// those as a JSON list. The id is null for tracks that are on no album. Its
+  /// own artist is another one while a sync has brought only some of the tracks
+  /// that moved there.
   Future<List<Map<String, Object?>>> _listedUnder(int artistId) => customSelect(
-    'SELECT a.id, a.name, a.year, a.is_single_grouping, '
+    'SELECT a.id, a.name, a.artist_id, a.year, a.is_single_grouping, '
     'json_group_array(tm.uuid_id) AS tracks FROM trackmetadata tm '
     'LEFT JOIN albums a ON a.id = tm.album_id '
     'WHERE tm.artist_id = ? GROUP BY a.id',
@@ -211,7 +242,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   }
 
   /// Every album keeps its id, but the singles of a year join those the other
-  /// artist has of that year.
+  /// artist has of that year, in the row with the lowest id. A row that is the
+  /// other artist's already stays: tracks of both are in it.
   Future<void> _moveTo(
     ArtistMerge merge,
     int artistId,
@@ -223,16 +255,19 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     };
     final singles = {
       for (final album
-          in await (select(albums)..where(
-                (t) =>
-                    t.artistId.equals(into) & t.isSingleGrouping.equals(true),
-              ))
+          in await (select(albums)
+                ..where(
+                  (t) =>
+                      t.artistId.equals(into) & t.isSingleGrouping.equals(true),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.id)]))
               .get())
         album.year: album.id,
     };
     for (final album in moved) {
       final id = album['id'] as int?;
-      final joined = album['is_single_grouping'] == 1
+      final joined =
+          album['is_single_grouping'] == 1 && album['artist_id'] != into
           ? singles[album['year']]
           : null;
       await _putTracks(album['tracks']! as String, into, joined ?? id);

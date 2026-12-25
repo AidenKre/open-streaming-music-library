@@ -40,6 +40,7 @@ from app.services.track_editor import MasterSwapPending, MasterWriteError, NameI
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
+from tests.sqlite_helpers import sqlite_error
 from tests.test_api import add_tracks_to_client
 from tests.test_jobs_api import _add_track_with_file as _add_convertible_track
 from tests.test_track_source import _install_coordinator
@@ -356,7 +357,7 @@ def test_cover_art_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatc
         monkeypatch,
         _db(client),
         "get_owned_cover_art",
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
     )
 
     r = client.get("/cover_art/1")
@@ -620,7 +621,7 @@ def test_get_track_ok(client: AppClient) -> None:
         ),
         (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
         (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
-        (sqlite3.OperationalError("database is locked"), 503, BUSY),
+        (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
         "not-found",
@@ -680,11 +681,11 @@ def test_patch_name_in_use_answers_409_with_its_own_code(
     assert set(r.json()["detail"]) == {"error", "message", "retryable"}
 
 
-def test_patch_unrelated_file_at_the_new_path_still_answers_500(
+def test_patch_unrelated_file_at_the_new_path_is_refused_for_good(
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The real editor: an unrelated file (no track's row names it) stands where
-    # the edit would put the master, so the move is refused as "not placed".
+    # the edit would put the master. An answer worth repeating would be repeated forever.
     monkeypatch.setattr(
         "app.services.track_editor.write_metadata_tags", bound_to(write_metadata_tags)(copying_tags)
     )
@@ -715,9 +716,11 @@ def test_patch_unrelated_file_at_the_new_path_still_answers_500(
         json={"base_revision": 1, "write_mode": "db_and_master", "artist": "New"},
     )
 
-    assert r.status_code == 500
-    assert r.json() == {
-        "detail": "Master file write failed: could not place the master at its new location"
+    assert r.status_code == 409
+    assert r.json()["detail"] == {
+        "error": "name_in_use",
+        "message": "A file is already where a track's file would go. Nothing was changed.",
+        "retryable": False,
     }
     assert occupied.read_bytes() == b"someone else's file"
     assert audio.read_bytes() == master_bytes
@@ -841,7 +844,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
                 }
             },
         ),
-        (sqlite3.OperationalError("database is locked"), 503, BUSY),
+        (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
         "not-found",
@@ -967,7 +970,7 @@ def test_jobs_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatch) ->
         monkeypatch,
         _db(client),
         "list_conversion_jobs",
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
     )
 
     r = client.get("/jobs")

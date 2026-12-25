@@ -62,7 +62,7 @@ from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
+from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows, sqlite_error
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
@@ -871,7 +871,7 @@ def _busy_claims(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, times: 
     def claim(**kwargs: object) -> dict | None:
         attempts.append(1)
         if len(attempts) <= times:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(**kwargs)
 
     monkeypatch.setattr(db, "claim_next_conversion", claim)
@@ -1066,7 +1066,7 @@ class TestAFailedClaimIsTriedAgain:
         # Busy first, then an error whose text names a path; then the claim works.
         errors = [
             RuntimeError(f"cannot read {tmp_path / 'database.db'}"),
-            sqlite3.OperationalError("database is locked"),
+            sqlite_error("database is locked"),
         ]
         real: Callable[..., dict | None] = db.claim_next_conversion
 
@@ -2085,7 +2085,7 @@ class TestWorkerBookkeepingFailures:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
 
         def busy(_job_id: int, **_kwargs: object) -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         # The claim marks the job running; the run's own first read then fails.
         with monkeypatch.context() as m:
@@ -2732,7 +2732,7 @@ def _refuse_undo(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
     """The database refuses the transaction that takes the conversion back."""
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "undo_inplace_conversion", busy)
 

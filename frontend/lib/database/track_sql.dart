@@ -25,13 +25,16 @@ const usableDownloadPredicate =
 
 /// SQL test, over a `trackmetadata` row aliased `tm`, for a track whose file
 /// on the server is FLAC. False or NULL for an unknown codec. NOCASE as in
-/// `AudioCodecFamily.of`, which ignores case too.
-const _flacPredicate = "(tm.codec = 'flac' COLLATE NOCASE)";
+/// `AudioCodecFamily.of`, which ignores case too. The `+` keeps SQLite from
+/// taking the FLAC tracks for few and sorting them, instead of reading the
+/// index of the list's order.
+const _flacPredicate = "(+tm.codec = 'flac' COLLATE NOCASE)";
 
 /// SQL form of `AlbumUI.isSingleGrouping`, over an `albums` row aliased `a`.
-/// By design a single is a track with no album tag, so the track count plays no
-/// part: a named album with one track is not a single, even a released single
-/// tagged with its own name. A badly tagged single is fixed in its tags.
+/// By design a single is a track that has an artist but no album tag, or a
+/// blank one, so the track count plays no part: a named album with one track is
+/// not a single, even a released single tagged with its own name. A badly
+/// tagged single is fixed in its tags.
 const singleGroupingPredicate = '(a.is_single_grouping = 1)';
 
 /// SQL form of the stale-download rule, over a `tracks` row aliased `t`: the
@@ -52,22 +55,26 @@ const staleDownloadPredicate =
 const listenPredicate =
     "(kind = '${HistoryKind.play}' AND entity_type = 'track')";
 
-/// SQL test, over a track `tm` and `t`, for the tracks [filter] keeps; null
-/// when it keeps every track.
-String? _filterPredicate(LibraryFilter filter) => switch (filter) {
-  LibraryFilter.all => null,
-  LibraryFilter.downloaded => usableDownloadPredicate,
-  LibraryFilter.notOnDevice => 'NOT $usableDownloadPredicate',
-  LibraryFilter.flacOnly => _flacPredicate,
-};
+/// SQL tests, over a track `tm` and `t`, that the tracks every one of
+/// [filters] keeps pass; empty when that is every track.
+List<String> _filterPredicates(Set<LibraryFilter> filters) => [
+  for (final filter in filters)
+    ?switch (filter) {
+      LibraryFilter.all => null,
+      LibraryFilter.downloaded => usableDownloadPredicate,
+      LibraryFilter.notOnDevice => 'NOT $usableDownloadPredicate',
+      LibraryFilter.flacOnly => _flacPredicate,
+    },
+];
 
 /// SQL `EXISTS` test: some track whose `trackmetadata.[column]` equals
-/// [owner] is kept by [filter].
-String _hasTrack(String column, String owner, LibraryFilter filter) {
-  final predicate = _filterPredicate(filter);
-  final kept = predicate == null
+/// [owner] is kept by every one of [filters].
+String _hasTrack(String column, String owner, Set<LibraryFilter> filters) {
+  final predicates = _filterPredicates(filters);
+  final kept = predicates.isEmpty
       ? ''
-      : 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id AND $predicate ';
+      : 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
+            'AND ${predicates.join(' AND ')} ';
   return 'EXISTS (SELECT 1 FROM trackmetadata tm $kept'
       'WHERE tm.$column = $owner)';
 }
@@ -77,7 +84,7 @@ String _hasTrack(String column, String owner, LibraryFilter filter) {
 /// shared by browse and search so the Downloaded filter means the same thing
 /// on every surface.
 String hasDownloadedTrack(String column, String owner) =>
-    _hasTrack(column, owner, LibraryFilter.downloaded);
+    _hasTrack(column, owner, const {LibraryFilter.downloaded});
 
 /// SQL aggregate: the sum of [column], NULL when a row has no value or there
 /// is no row. [filter] is the `FILTER` clause that picks the rows.

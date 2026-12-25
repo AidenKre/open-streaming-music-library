@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/clock.dart';
 
 abstract final class QueueItemTypes {
   static const main = 'main';
@@ -166,12 +167,18 @@ class QueueRepository {
   /// What a new sticky-shuffle queue draws from (injected, so tests
   /// can seed it; the scope passes `queueRandomProvider`).
   final Random _random;
+  final Clock _clock;
   String? _token;
   bool _closed = false;
 
-  QueueRepository(this._db, {ServerBindingRepository? binding, Random? random})
-    : _binding = binding ?? ServerBindingRepository(_db),
-      _random = random ?? Random();
+  QueueRepository(
+    this._db, {
+    ServerBindingRepository? binding,
+    Random? random,
+    Clock clock = const SystemClock(),
+  }) : _binding = binding ?? ServerBindingRepository(_db),
+       _random = random ?? Random(),
+       _clock = clock;
 
   /// The tables a [_trackEntrySelect] query reads (for its watchers).
   Set<TableInfo<Table, Object?>> get _trackEntryTables => {
@@ -785,33 +792,19 @@ class QueueRepository {
     );
   }
 
-  Future<void> updateRepeatMode(int sessionId, String mode) {
-    return _fenced(
-      () =>
-          (_db.update(
-            _db.queueSessions,
-          )..where((s) => s.id.equals(sessionId))).write(
-            QueueSessionsCompanion(
-              repeatMode: Value(mode),
-              updatedAt: Value(_timestampSeconds()),
-            ),
-          ),
-    );
-  }
+  Future<void> updateRepeatMode(int sessionId, String mode) => _fenced(
+    () => _changeSession(
+      sessionId,
+      QueueSessionsCompanion(repeatMode: Value(mode)),
+    ),
+  );
 
-  Future<void> updateShuffleEnabled(int sessionId, bool enabled) {
-    return _fenced(
-      () =>
-          (_db.update(
-            _db.queueSessions,
-          )..where((s) => s.id.equals(sessionId))).write(
-            QueueSessionsCompanion(
-              shuffleEnabled: Value(enabled),
-              updatedAt: Value(_timestampSeconds()),
-            ),
-          ),
-    );
-  }
+  Future<void> updateShuffleEnabled(int sessionId, bool enabled) => _fenced(
+    () => _changeSession(
+      sessionId,
+      QueueSessionsCompanion(shuffleEnabled: Value(enabled)),
+    ),
+  );
 
   Future<void> replacePlayOrder(int sessionId, List<int> itemIds) =>
       _fenced(() => _replacePlayOrder(sessionId, itemIds));
@@ -1266,16 +1259,16 @@ class QueueRepository {
     );
   }
 
-  Future<void> _setCurrentItem(int sessionId, int currentItemId) {
-    return (_db.update(
-      _db.queueSessions,
-    )..where((s) => s.id.equals(sessionId))).write(
-      QueueSessionsCompanion(
-        currentItemId: Value(currentItemId),
-        updatedAt: Value(_timestampSeconds()),
-      ),
-    );
-  }
+  Future<void> _setCurrentItem(int sessionId, int currentItemId) =>
+      _changeSession(
+        sessionId,
+        QueueSessionsCompanion(currentItemId: Value(currentItemId)),
+      );
+
+  /// Writes [values] to the queue, which was changed now.
+  Future<void> _changeSession(int sessionId, QueueSessionsCompanion values) =>
+      (_db.update(_db.queueSessions)..where((s) => s.id.equals(sessionId)))
+          .write(values.copyWith(updatedAt: Value(_timestampSeconds())));
 
   Future<int> _countItems(int sessionId) async {
     final row = await _db
@@ -1304,10 +1297,8 @@ class QueueRepository {
     return row.read<int>('c');
   }
 
-  Future<void> _touchSession(int sessionId) {
-    return (_db.update(_db.queueSessions)..where((s) => s.id.equals(sessionId)))
-        .write(QueueSessionsCompanion(updatedAt: Value(_timestampSeconds())));
-  }
+  Future<void> _touchSession(int sessionId) =>
+      _changeSession(sessionId, const QueueSessionsCompanion());
 
   Future<void> _touchSessions(Set<int> sessionIds) async {
     if (sessionIds.isEmpty) return;
@@ -1582,6 +1573,5 @@ class QueueRepository {
     );
   }
 
-  static int _timestampSeconds() =>
-      DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  int _timestampSeconds() => _clock.nowUtcMs() ~/ 1000;
 }

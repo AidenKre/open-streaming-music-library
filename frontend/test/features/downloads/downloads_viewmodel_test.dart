@@ -15,19 +15,21 @@ void main() {
   _jobRowTests();
   _failedRowTests();
   _changedTests();
+  _convertedTests();
+  _redownloadTests();
   _damagedTests();
   _usageTests();
   _pathTests();
 }
 
 void _statusTests() {
-  test('without a job the page is empty, whatever is on the device, and it is '
-      'ready with the first job until the last has gone', () async {
+  test('with no job the page is ready from the first one until the last has '
+      'gone, and then says that nothing is downloading', () async {
     final h = await DownloadsHarness.create();
     await h.keep('t6', changed: true);
     await h.keep('t2', damaged: true);
     final state = await h.open();
-    expect(state.status, const EmptyStatus(message: 'No downloads yet.'));
+    expect(state.status, const EmptyStatus(message: 'Nothing is downloading.'));
     expect((state.changed.length, state.damaged.length), (1, 1));
 
     for (final status in const [
@@ -42,7 +44,27 @@ void _statusTests() {
     }
     h.downloads.put([]);
     await h.container.pump();
-    expect(h.state.status, const EmptyStatus(message: 'No downloads yet.'));
+    expect(
+      h.state.status,
+      const EmptyStatus(message: 'Nothing is downloading.'),
+    );
+  });
+
+  test('that there are no downloads is said only once the device is known to '
+      'have none, one that does not play included', () async {
+    final h = await DownloadsHarness.create();
+    const nothingRuns = EmptyStatus(message: 'Nothing is downloading.');
+    expect(h.listen().status, nothingRuns, reason: 'not read yet');
+    const none = EmptyStatus(message: 'No downloads yet.');
+    expect((await h.open()).status, none);
+
+    await h.keep('t2', damaged: true);
+    await h.shows((state) => state.status == nothingRuns);
+    await h.keep('t2');
+    await h.shows(
+      (state) => state.damaged.isEmpty && state.usage?.trackCount == 1,
+    );
+    expect(h.state.status, nothingRuns);
   });
 }
 
@@ -181,6 +203,39 @@ void _failedRowTests() {
     );
   });
 
+  test('a sentence of the server does not take Try again away: only its word '
+      'that the failure is final does', () async {
+    final h = await DownloadsHarness.create();
+    const sentence = 'The disk of the server is busy.';
+    h.downloads.put([
+      job(
+        'c',
+        status: const Failed(message: 'x', serverSentence: sentence),
+      ),
+      job(
+        'b',
+        status: const Failed(
+          message: 'x',
+          serverSentence: sentence,
+          isFinal: true,
+        ),
+      ),
+      job('a', status: const Failed(message: 'x', isFinal: true)),
+    ]);
+    final state = await h.open();
+    expect(
+      [
+        for (final row in state.finished.cast<FailedDownloadRow>())
+          (row.id, row.message, row.offersTryAgain),
+      ],
+      const [
+        ('c', sentence, true),
+        ('b', sentence, false),
+        ('a', "Couldn't download this track.", false),
+      ],
+    );
+  });
+
   test('Try again is offered online after any failure but a refusal for good, '
       'and comes back with the connection', () async {
     final h = await DownloadsHarness.create();
@@ -279,7 +334,46 @@ void _changedTests() {
       ),
     });
   });
+}
 
+void _convertedTests() {
+  test('a changed download that the server converted for its quality shows no '
+      'change of its audio, and a kept original does', () async {
+    final h = await DownloadsHarness.create();
+    for (final (id, quality) in const [('t6', '192'), ('t5', 'original')]) {
+      await h.keep(
+        id,
+        changed: true,
+        quality: quality,
+        codec: 'aac',
+        kbps: 192,
+      );
+      await h.writeMetadata(
+        id,
+        const TrackmetadataCompanion(
+          codec: Value('flac'),
+          bitrateKbps: Value(900),
+        ),
+      );
+    }
+    final state = await h.open();
+    expect(
+      {for (final row in state.changed) row.id: row.audioChange},
+      const {
+        't6': null,
+        't5': AudioChange(
+          downloadedCodec: 'aac',
+          downloadedKbps: 192,
+          downloadedBytes: null,
+          serverCodec: 'flac',
+          serverKbps: 900,
+        ),
+      },
+    );
+  });
+}
+
+void _redownloadTests() {
   test('a changed download is offered again only online and while no new '
       'download of it waits or runs, and all of them while one is', () async {
     final h = await DownloadsHarness.create();

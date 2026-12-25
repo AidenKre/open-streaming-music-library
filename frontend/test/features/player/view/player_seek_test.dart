@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/seekable_length.dart';
@@ -20,6 +21,7 @@ void main() {
   _reportedTests();
   _interruptedTests();
   _goneTests();
+  _givenUpTests();
   _oneStepTests();
 }
 
@@ -155,6 +157,45 @@ void _goneTests() {
     await finger.up();
     await tester.pump();
     expect(harness.player.calls, isEmpty);
+  });
+}
+
+void _givenUpTests() {
+  final ways = <String, Future<void> Function(WidgetTester, TestGesture)>{
+    'the system takes away': (_, finger) => finger.cancel(),
+    'loses its slider': (tester, _) => tester.pumpWidget(const SizedBox()),
+  };
+  for (final MapEntry(key: name, value: giveUp) in ways.entries) {
+    testWidgets('a drag that $name is cancelled and not released', (
+      tester,
+    ) async {
+      final commands = await showPlayer(tester, playerWith(), width: 1280);
+      final finger = await _dragToThreeQuarters(tester);
+      expect(commands.calls.last, 'drag 189000');
+      commands.calls.clear();
+
+      await giveUp(tester, finger);
+      await tester.pump();
+      expect(commands.calls, ['cancel seek']);
+    });
+  }
+
+  testWidgets('a drag after one that the system took away starts anew and is '
+      'released', (tester) async {
+    final commands = await showPlayer(tester, playerWith(), width: 1280);
+    final taken = await _dragToThreeQuarters(tester);
+    commands.calls.clear();
+    await taken.cancel();
+    await tester.pump();
+
+    final next = await _dragToThreeQuarters(tester);
+    await next.up();
+    await tester.pump();
+    expect(commands.calls.take(2), ['cancel seek', 'start seek']);
+    expect(commands.calls.skip(commands.calls.length - 2), [
+      'drag 189000',
+      'release seek',
+    ]);
   });
 }
 

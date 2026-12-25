@@ -26,28 +26,35 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// The whole library (Tracks and Downloaded lists): artist, album (unknown
-  /// last), disc, track, uuid. The artist id keeps equal-named albums of "The
-  /// Band" and "Band", which are ordered as one name, apart. The index
-  /// `idx_tm_library_queue_order` holds this order.
+  /// The whole library (Tracks and Downloaded lists): the artist the track
+  /// names, album (both unknown last), disc, track (both missing first), uuid.
+  /// A track that names another artist than its album, such as a guest, stands
+  /// with that artist, away from the album. The ids keep apart what is ordered
+  /// as one name: the artists "The Band" and "Band", and the albums "The Wall"
+  /// and "Wall" of one artist; tracks without an album stay one group. The
+  /// index `idx_tm_library_queue_order` holds this order.
   static final List<OrderParameter> libraryTracks = [
     OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
     OrderParameter(column: 'artist_id'),
     OrderParameter(column: 'album', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'album_id', whereKnown: 'album'),
     OrderParameter(column: 'disc_number'),
     OrderParameter(column: 'track_number'),
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Tracks by title (case-insensitive, unknown last), then uuid.
+  /// Tracks by title (case-insensitive, unknown last), then uuid. The index
+  /// `idx_tm_title_order` holds this order.
   static final List<OrderParameter> tracksByTitle = [
     OrderParameter(column: 'title', caseInsensitive: true, nullsLast: true),
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Tracks by artist (unknown last), then [tracksByTitle].
+  /// Tracks by artist (unknown last), then [tracksByTitle]. The artist id
+  /// keeps the tracks of "The Band" and "Band" apart, as in [allAlbums].
   static final List<OrderParameter> tracksByArtist = [
     OrderParameter(column: 'artist', caseInsensitive: true, nullsLast: true),
+    OrderParameter(column: 'artist_id'),
     ...tracksByTitle,
   ];
 
@@ -57,7 +64,8 @@ abstract final class CollectionOrdering {
     ...tracksByTitle,
   ];
 
-  /// Tracks by the time they were added, newest first, then uuid.
+  /// Tracks by the time they were added, newest first, then uuid. The index
+  /// `idx_tracks_added_order` holds this order.
   static final List<OrderParameter> tracksByAdded = [
     OrderParameter(column: 'created_at', isAscending: false),
     OrderParameter(column: 'uuid_id'),
@@ -102,9 +110,11 @@ abstract final class CollectionOrdering {
     AlbumOrderParameter(column: 'id'),
   ];
 
-  /// Albums by artist name, then [albumsByTitle].
+  /// Albums by artist name, then [albumsByTitle]. The artist id keeps the
+  /// albums of "The Band" and "Band" apart, as in [allAlbums].
   static final List<AlbumOrderParameter> albumsByArtist = [
     AlbumOrderParameter(column: 'artist'),
+    AlbumOrderParameter(column: 'artist_id'),
     ...albumsByTitle,
   ];
 

@@ -18,7 +18,8 @@ enum ActivityKind {
   /// Unsent edits in conflict or refused, which the user has to resolve.
   editsToAnswer,
 
-  /// Unsent edits that go out by themselves.
+  /// Unsent edits that go out by themselves, some perhaps only once the
+  /// server's admin has acted.
   waitingEdits,
   possibleDuplicates,
 }
@@ -27,9 +28,9 @@ enum ActivitySeverity { info, warning, error }
 
 /// One entry of the activity feed.
 ///
-/// An adapter reports the work that is not over, the conditions that hold and
-/// the counts above 0. It leaves [cleared] and [dismissedFromBanner] false;
-/// only the feed sets them.
+/// An adapter reports the work that is not over or did not do all it was asked
+/// to, the conditions that hold and the counts above 0. It leaves [cleared] and
+/// [dismissedFromBanner] false; only the feed sets them.
 final class ActivityItem extends ValueEqual {
   const ActivityItem({
     required this.id,
@@ -41,6 +42,7 @@ final class ActivityItem extends ValueEqual {
     this.destination,
     this.detail,
     this.progress,
+    this.problemCount,
     this.cleared = false,
     this.dismissedFromBanner = false,
   });
@@ -69,6 +71,10 @@ final class ActivityItem extends ValueEqual {
   /// 0 to 1; null when unknown.
   final double? progress;
 
+  /// How many failures or refusals this one item stands for; null for any other
+  /// item. A closed banner comes back when it rises.
+  final int? problemCount;
+
   /// It is over: its adapter no longer reports it.
   final bool cleared;
 
@@ -90,6 +96,7 @@ final class ActivityItem extends ValueEqual {
     isWork: isWork,
     destination: cleared ? null : destination,
     progress: cleared ? null : progress,
+    problemCount: problemCount,
     cleared: cleared,
     dismissedFromBanner: dismissedFromBanner,
   );
@@ -105,6 +112,7 @@ final class ActivityItem extends ValueEqual {
     isWork,
     destination,
     progress,
+    problemCount,
     cleared,
     dismissedFromBanner,
   ];

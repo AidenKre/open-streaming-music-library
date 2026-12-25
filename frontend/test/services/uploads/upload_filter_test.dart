@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
@@ -326,7 +327,9 @@ void _dismissTests() {
     }
     expect(await _page(UploadFilter.all, offset: 1), ['left-2']);
     const all = {'imported': 2, 'cancelled': 1, 'failed': 1, 'duplicate': 1};
-    expect(await _store.runCounts(_token), {'r-1': all});
+    expect(await _store.runCounts(_token), {
+      'r-1': all.map((state, n) => MapEntry(UploadItemState.of(state), n)),
+    });
     expect(await _store.batchCounts(_token, 'b-1'), all);
   });
 
@@ -519,10 +522,7 @@ void _dismissedCostTests() {
     expect(listed, everyElement(isNot(contains('TEMP B-TREE'))));
     _expectIndexesAlone(await _plan(page.replaceFirst('*', 'item_uuid')));
     final counted = await _plan(_counter.statements.single);
-    expect(
-      counted.first,
-      endsWith('idx_upload_intents_top_counts $listedRows'),
-    );
+    expect(counted.first, endsWith('idx_upload_intents_order $listedRows'));
     _expectIndexesAlone(counted);
   });
 }

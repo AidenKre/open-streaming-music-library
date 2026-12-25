@@ -1,10 +1,9 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
 const _id = 'offline';
@@ -36,8 +35,7 @@ final offlineWithdrawnIdsProvider = Provider<Set<String>>(
 );
 
 final _blockedProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(libraryToolsServerBlockedProvider) != ServerBlockedReason.none,
+  (ref) => ref.watch(serverBlockedProvider) != ServerBlockedReason.none,
 );
 
 /// [downloaded] is null while the number of downloaded tracks is not known.

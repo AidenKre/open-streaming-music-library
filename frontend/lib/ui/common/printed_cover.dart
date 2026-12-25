@@ -52,11 +52,22 @@ class PrintedCover extends ImageProvider<PrintedCover> {
   ImageStreamCompleter loadImage(
     PrintedCover key,
     ImageDecoderCallback decode,
-  ) => OneFrameImageStreamCompleter(_load(decode));
+  ) {
+    final loaded = _load(decode);
+    final stream = OneFrameImageStreamCompleter(loaded);
+    // Its end finds the stream there even when nothing listens any more and
+    // the pictures in memory were dropped; an error would be reported.
+    final handle = stream.keepAlive();
+    unawaited(
+      loaded.then((_) => handle.dispose(), onError: (_) => handle.dispose()),
+    );
+    return stream;
+  }
 
   Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+    final clearsBefore = covers.clears;
     try {
-      final image = await _stored(decode) ?? await _printed();
+      final image = await _stored(decode) ?? await _printed(clearsBefore);
       if (image != null) return ImageInfo(image: image);
       printer.giveUp(this);
     } catch (_) {
@@ -83,7 +94,7 @@ class PrintedCover extends ImageProvider<PrintedCover> {
   }
 
   /// Null when nothing showed the cover when its turn came.
-  Future<ui.Image?> _printed() async {
+  Future<ui.Image?> _printed(int clearsBefore) async {
     final picture = await _loadedPicture();
     final PicturePixels pixels;
     try {
@@ -98,7 +109,7 @@ class PrintedCover extends ImageProvider<PrintedCover> {
       size: size,
       seed: coverArtId,
     );
-    if (image != null) unawaited(_store(image.clone()));
+    if (image != null) unawaited(_store(image.clone(), clearsBefore));
     return image;
   }
 
@@ -129,10 +140,14 @@ class PrintedCover extends ImageProvider<PrintedCover> {
     return loaded.future;
   }
 
-  Future<void> _store(ui.Image image) async {
+  Future<void> _store(ui.Image image, int clearsBefore) async {
     try {
       final file = await image.toByteData(format: ui.ImageByteFormat.png);
-      await covers.storeDrawnCover(_key, file!.buffer.asUint8List());
+      await covers.storeDrawnCover(
+        _key,
+        file!.buffer.asUint8List(),
+        clearsBefore: clearsBefore,
+      );
     } catch (error) {
       _log('print not stored', error);
     } finally {

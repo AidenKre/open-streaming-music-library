@@ -22,9 +22,11 @@ import 'package:riverpod/riverpod.dart';
 /// ambiguous`.
 enum SubmissionState { prepared, sent, accepted, rejected, ambiguous }
 
-/// The submission kind of a track deletion's request record; the delete jobs
-/// manager sends it and the upload record pruner reaches it.
+/// The kinds of the request records that more than one place names; those of
+/// the review are `ReviewActionKind`'s.
 const trackDeletionSubmissionKind = 'track_deletion';
+const uploadAllocationSubmissionKind = 'upload_allocation';
+const uploadContentSubmissionKind = 'upload_content';
 
 /// One persisted submission (a `durable_submissions` row).
 class SubmissionRecord {

@@ -12,6 +12,9 @@ from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.models.edit_fields import EditableFields
 from app.models.write_mode import WriteMode
 
+# Room for every track of a very large artist. The one save of a batch takes about 0.1 ms
+# a track and holds back every other write for that long: some 5 s for this many, after
+# which a waiting write is refused as busy. So no larger.
 BATCH_EDIT_MAX_TRACKS = 50_000
 
 
@@ -69,6 +72,10 @@ class TrackBatchEditRequest(EditableFields):
         if self.new_artist_name is not None and (self.artist_id is None or self.edit_fields()):
             raise ValueError("new_artist_name needs artist_id and no other edit")
         return self
+
+    def base_revisions(self) -> dict[str, int | None]:
+        """The revision each listed track is edited at, by uuid."""
+        return {str(track.uuid_id): track.base_revision for track in self.tracks}
 
     def renamed_artist(self) -> tuple[int, str]:
         """The id and the new name of the artist a rename is about."""

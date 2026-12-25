@@ -71,10 +71,14 @@ class DuplicateBanners {
     /// The batches shown as this same upload (a review across an upload's
     /// batches); a staged match in one of them counts as within this upload.
     Set<String> sameUpload = const {},
+
+    /// Now: another upload of today is named by its time alone. Without it, as
+    /// one of any other day, by its day too.
+    int? nowUtcMs,
     DeviceTimeFormatter times = const DeviceTimeFormatter(),
   }) {
     DuplicateRow stagedRow(DuplicateMatch m) =>
-        _stagedRow(m, item.batchUuid, sameUpload, times);
+        _stagedRow(m, item.batchUuid, sameUpload, times, nowUtcMs);
     final check = item.duplicateCheck;
     final thisFile = joinKnownFacts([
       AudioCodecFamily.labelOf(item.detectedMetadata?.codec),
@@ -103,31 +107,8 @@ class DuplicateBanners {
         (m.isExact ? exactStaged : fpStaged).add(m);
       }
     }
-    // Best first: strong before possible, then score descending, null last.
-    int rank(DuplicateMatch m) => m.band == 'strong' ? 0 : 1;
-    int byBest(DuplicateMatch a, DuplicateMatch b) {
-      final r = rank(a).compareTo(rank(b));
-      if (r != 0) return r;
-      final sa = a.score, sb = b.score;
-      if (sa == null && sb == null) return 0;
-      if (sa == null) return 1;
-      if (sb == null) return -1;
-      return sb.compareTo(sa);
-    }
-
-    // List.sort is not stable; sort by (comparison, original index).
-    List<DuplicateMatch> sorted(List<DuplicateMatch> l) {
-      final idx = <DuplicateMatch, int>{
-        for (var i = 0; i < l.length; i++) l[i]: i,
-      };
-      return [...l]..sort((a, b) {
-        final c = byBest(a, b);
-        return c != 0 ? c : idx[a]!.compareTo(idx[b]!);
-      });
-    }
-
-    final fpLibSorted = sorted(fpLib);
-    final fpStagedSorted = sorted(fpStaged);
+    final fpLibSorted = _bestFirst(fpLib);
+    final fpStagedSorted = _bestFirst(fpStaged);
     final exactStagedRows = [for (final m in exactStaged) stagedRow(m)];
     final fpStagedRows = [for (final m in fpStagedSorted) stagedRow(m)];
     final banners = <DuplicateBanner>[
@@ -187,6 +168,30 @@ class DuplicateBanners {
   bool get needsChoice => banners.any((b) => b.needsChoice);
 }
 
+/// [matches], strong before possible, then by score descending with an unknown
+/// one last; equal ones stay in their order.
+List<DuplicateMatch> _bestFirst(List<DuplicateMatch> matches) {
+  int rank(DuplicateMatch m) => m.band == 'strong' ? 0 : 1;
+  int byBest(DuplicateMatch a, DuplicateMatch b) {
+    final r = rank(a).compareTo(rank(b));
+    if (r != 0) return r;
+    final sa = a.score, sb = b.score;
+    if (sa == null && sb == null) return 0;
+    if (sa == null) return 1;
+    if (sb == null) return -1;
+    return sb.compareTo(sa);
+  }
+
+  // List.sort is not stable; sort by (comparison, original index).
+  final idx = <DuplicateMatch, int>{
+    for (var i = 0; i < matches.length; i++) matches[i]: i,
+  };
+  return [...matches]..sort((a, b) {
+    final c = byBest(a, b);
+    return c != 0 ? c : idx[a]!.compareTo(idx[b]!);
+  });
+}
+
 const _goneTitle = 'A track that is no longer in your library';
 
 String? _firstAvailableUuid(List<DuplicateMatch> matches) {
@@ -236,6 +241,7 @@ DuplicateRow _stagedRow(
   String ownBatchUuid,
   Set<String> sameUpload,
   DeviceTimeFormatter times,
+  int? nowUtcMs,
 ) {
   final s = m.subject as StagedItemSubject;
   final name = s.filename;
@@ -250,8 +256,12 @@ DuplicateRow _stagedRow(
   if (s.batchUuid != null &&
       (s.batchUuid == ownBatchUuid || sameUpload.contains(s.batchUuid))) {
     where = 'in this upload';
-  } else if (s.batchCreatedAt != null) {
-    where = 'in your upload from ${times.time(s.batchCreatedAt! * 1000)}';
+  } else if (s.batchCreatedAt case final createdAt?) {
+    final ms = createdAt * 1000;
+    DateTime dayOf(int utcMs) => localDateOf(utcMs, offsetAt: times.offsetAt);
+    final isToday = nowUtcMs != null && dayOf(ms) == dayOf(nowUtcMs);
+    final sent = isToday ? times.time(ms) : times.dateTime(ms);
+    where = 'in your upload from $sent';
   } else {
     where = 'in another upload';
   }

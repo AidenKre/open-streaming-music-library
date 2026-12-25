@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max, min;
 
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
@@ -126,6 +127,16 @@ String _quoteSqlIdentifier(String identifier) {
 
 /// Why an outbox edit was rejected because its track was deleted server-side.
 const trackGoneRejectionReason = 'Track no longer exists on the server';
+
+/// Why the edit of the whole of [target] was rejected because the server no
+/// longer has it or one of its tracks.
+String collectionGoneRejectionReason(CollectionScope target) =>
+    switch (target) {
+      AlbumScope() =>
+        'The album or one of its tracks is no longer on the server.',
+      ArtistScope() =>
+        'The artist or one of their tracks is no longer on the server.',
+    };
 
 /// The stored states of a metadata edit in the outbox (`pending_edits.status`;
 /// the table's column default is the same `pending`). See the column's comment

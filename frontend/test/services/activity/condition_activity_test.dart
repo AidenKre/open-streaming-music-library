@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/activity/activity_registration.dart';
-import 'package:frontend/services/library_sync_status.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
 
@@ -77,10 +77,10 @@ final List<_Case> _connectionCases = [
   ),
   (
     name: 'a restored server',
-    hold: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.serverRestored),
-    end: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.idle),
+    hold: (fakes, _) => fakes.conditions.sync(const ServerRestoredLine()),
+    end: (fakes, _) => fakes.conditions.sync(const NoSyncLine()),
     item: const ActivityItem(
-      id: 'library:sync',
+      id: 'library:restored',
       kind: ActivityKind.librarySync,
       severity: ActivitySeverity.error,
       title: _syncFailed,
@@ -94,9 +94,8 @@ final List<_Case> _connectionCases = [
   ),
   (
     name: 'a refused library sync',
-    hold: (fakes, _) =>
-        fakes.conditions.sync(LibrarySyncStatus.failed, refusal: _refusal),
-    end: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.idle),
+    hold: (fakes, _) => fakes.conditions.sync(SyncRefusedLine(_refusal)),
+    end: (fakes, _) => fakes.conditions.sync(const NoSyncLine()),
     item: const ActivityItem(
       id: 'library:sync',
       kind: ActivityKind.librarySync,
@@ -123,7 +122,7 @@ final List<_Case> _workLeftCases = [
           '2 downloaded tracks changed on the server since you downloaded '
           'them (audio, tags, or artwork).',
       destination: OpenDownloads(),
-      endedTitle: 'No changed downloads left',
+      endedTitle: 'No changed downloads to review',
       isWork: false,
     ),
   ),
@@ -135,10 +134,11 @@ final List<_Case> _workLeftCases = [
       id: 'edit:unanswered',
       kind: ActivityKind.editsToAnswer,
       severity: ActivitySeverity.error,
-      title: '2 conflicts • 3 rejected',
+      title: '2 edits in conflict • 3 edits rejected',
       destination: OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
+      problemCount: 5,
     ),
   ),
   (
@@ -164,7 +164,7 @@ final List<_Case> _workLeftCases = [
     item: const ActivityItem(
       id: 'edit:waiting',
       kind: ActivityKind.waitingEdits,
-      severity: ActivitySeverity.info,
+      severity: ActivitySeverity.warning,
       title: '4 edits pending',
       detail: '$_adminMustAct\n$_otherReason',
       destination: OpenEditConflict(),
@@ -180,10 +180,10 @@ final List<_Case> _workLeftCases = [
       name: '$count possible duplicates',
       hold: (fakes, container) => container
           .read(fakes.overview.notifier)
-          .set(uploadsInStates({ServerItemState.duplicateConflict: count})),
+          .set(uploadsInStates({UploadItemState.duplicateConflict: count})),
       end: (fakes, container) => container
           .read(fakes.overview.notifier)
-          .set(uploadsInStates({ServerItemState.imported: count})),
+          .set(uploadsInStates({UploadItemState.imported: count})),
       item: ActivityItem(
         id: 'upload:duplicates',
         kind: ActivityKind.possibleDuplicates,

@@ -18,7 +18,7 @@ ActivityItem _active(String title) => ActivityItem(
   isWork: true,
 );
 
-ActivityItem _failures(String title) => ActivityItem(
+ActivityItem _failures(String title, {required int count}) => ActivityItem(
   id: 'conversion:failed',
   kind: ActivityKind.conversion,
   severity: ActivitySeverity.error,
@@ -26,6 +26,7 @@ ActivityItem _failures(String title) => ActivityItem(
   destination: const OpenConversions(),
   endedTitle: 'No failed conversions left',
   isWork: false,
+  problemCount: count,
 );
 
 void _conversionTests() {
@@ -46,7 +47,7 @@ void _conversionTests() {
       final items = container.read(conversionActivityProvider);
       expect(items, [
         _active('Converting 3 tracks'),
-        _failures('1 conversion failed'),
+        _failures('1 conversion failed', count: 1),
       ]);
       expect([for (final item in items) item.progress], [null, null]);
 
@@ -57,7 +58,7 @@ void _conversionTests() {
       ]);
       expect(container.read(conversionActivityProvider), [
         _active('Converting 1 track'),
-        _failures('2 conversions failed'),
+        _failures('2 conversions failed', count: 2),
       ]);
     });
 

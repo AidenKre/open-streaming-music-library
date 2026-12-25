@@ -1,20 +1,29 @@
 part of 'database.dart';
 
+/// Of the tracks of an album or an artist, how many the library has and how
+/// many have a usable download, those by the codec of the file (null: not
+/// known).
+typedef DownloadCounts = ({
+  int total,
+  int downloaded,
+  Map<String?, int> codecs,
+});
+
 mixin _DownloadStateQueries on _$AppDatabase {
   /// Dismisses the stale-download warning for [uuidIds] as of each track's
   /// CURRENT revision -- stamping `staleDismissedAtRevision` (not a bool) so
   /// the warning re-arms if the track changes on the server again later.
   /// Unknown uuids are ignored. One statement, so there's no read-then-write
   /// window for a concurrent `/changes` upsert to slip a newer revision into
-  /// (which would silently dismiss a change the user never saw).
+  /// (which would silently dismiss a change the user never saw). The ids are
+  /// one variable, a JSON list: a long list would pass SQLite's limit.
   Future<void> dismissStaleDownloads(Iterable<String> uuidIds) async {
-    final ids = uuidIds.toSet().toList(growable: false);
+    final ids = uuidIds.toList(growable: false);
     if (ids.isEmpty) return;
-    final placeholders = List.filled(ids.length, '?').join(', ');
     await customUpdate(
       'UPDATE tracks SET stale_dismissed_at_revision = revision '
-      'WHERE uuid_id IN ($placeholders)',
-      variables: ids.map(Variable.withString).toList(),
+      'WHERE uuid_id IN (SELECT value FROM json_each(?))',
+      variables: [Variable.withString(jsonEncode(ids))],
       updates: {tracks},
       updateKind: UpdateKind.update,
     );
@@ -174,38 +183,51 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   // ── Download status aggregates ────────────────────────────────────────
 
-  /// Download counts for every album in one grouped query: `(total,
-  /// downloaded)` per album id; an album is "fully downloaded" iff
-  /// `downloaded == total && total > 0`. Lets the UI batch all visible album
-  /// cards into a single read instead of one query per card.
-  Future<Map<int, ({int total, int downloaded})>> getAllAlbumDownloadCounts() =>
+  /// Download counts for every album in one grouped query, by album id; an
+  /// album is "fully downloaded" iff `downloaded == total && total > 0`. Lets
+  /// the UI batch all visible album cards into a single read instead of one
+  /// query per card.
+  Future<Map<int, DownloadCounts>> getAllAlbumDownloadCounts() =>
       _downloadCountsByColumn('album_id');
 
   /// Download counts for every artist in one grouped query.
-  Future<Map<int, ({int total, int downloaded})>>
-  getAllArtistDownloadCounts() => _downloadCountsByColumn('artist_id');
+  Future<Map<int, DownloadCounts>> getAllArtistDownloadCounts() =>
+      _downloadCountsByColumn('artist_id');
 
-  /// Grouped (total, downloaded) track counts by [groupColumn], for every
-  /// (non-null) group. [groupColumn] is a hardcoded internal literal
-  /// ('album_id'/'artist_id') — never user input — so interpolating it is
-  /// safe.
-  Future<Map<int, ({int total, int downloaded})>> _downloadCountsByColumn(
+  /// The counts by [groupColumn], for every (non-null) group. [groupColumn]
+  /// is a hardcoded internal literal ('album_id'/'artist_id') — never user
+  /// input — so interpolating it is safe.
+  Future<Map<int, DownloadCounts>> _downloadCountsByColumn(
     String groupColumn,
   ) async {
+    // Without a usable download the codec column says nothing.
     final rows = await customSelect(
-      'SELECT tm.$groupColumn AS aid, COUNT(*) AS total, '
-      'SUM(CASE WHEN $usableDownloadPredicate THEN 1 ELSE 0 END) AS downloaded '
+      'SELECT tm.$groupColumn AS aid, COUNT(*) AS n, '
+      '($usableDownloadPredicate) AS is_downloaded, '
+      'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
+      'AS codec '
       'FROM trackmetadata tm '
       'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
       'WHERE tm.$groupColumn IS NOT NULL '
-      'GROUP BY tm.$groupColumn',
+      'GROUP BY 1, 3, 4',
       readsFrom: {trackmetadata, tracks},
     ).get();
+    final totals = <int, int>{};
+    final codecs = <int, Map<String?, int>>{};
+    for (final r in rows) {
+      final id = r.read<int>('aid');
+      final n = r.read<int>('n');
+      totals[id] = (totals[id] ?? 0) + n;
+      if (r.read<bool>('is_downloaded')) {
+        (codecs[id] ??= {})[r.readNullable<String>('codec')] = n;
+      }
+    }
     return {
-      for (final r in rows)
-        r.read<int>('aid'): (
-          total: r.read<int>('total'),
-          downloaded: r.read<int>('downloaded'),
+      for (final MapEntry(key: id, value: total) in totals.entries)
+        id: (
+          total: total,
+          downloaded: codecs[id]?.values.sum ?? 0,
+          codecs: codecs[id] ?? const {},
         ),
     };
   }

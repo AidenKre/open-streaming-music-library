@@ -70,11 +70,14 @@ class _Feed {
 
   void dismiss(String id) =>
       _container.read(activityFeedCommandsProvider).dismissFromBanner(id);
+
+  void removeEnded(Iterable<String> ids) =>
+      _container.read(activityFeedCommandsProvider).removeEnded(ids);
 }
 
 void _endedTests() {
   test('a condition that is over stands under its ended title until it is '
-      'dismissed, and under its first title when it is back', () async {
+      'removed, and under its first title when it is back', () async {
     final feed = _Feed();
     await feed.report(['a', 'b']);
     await feed.report(['b']);
@@ -84,14 +87,38 @@ void _endedTests() {
     expect(feed.items, [_report('a'), _report('b')]);
 
     await feed.report(['b']);
-    feed.dismiss('a');
+    feed.removeEnded(['a']);
     expect(feed.items, [_report('b')]);
+  });
+
+  test('closing a banner never removes what is over, and removing what is '
+      'over leaves what still holds as it was', () async {
+    final feed = _Feed();
+    await feed.report(['a', 'b', 'c', 'd']);
+    feed.dismiss('d');
+    await feed.report(['b', 'd']);
+    final before = [
+      _over('a'),
+      _report('b'),
+      _over('c'),
+      _report('d').flagged(cleared: false, dismissedFromBanner: true),
+    ];
+    expect(feed.items, before);
+
+    feed
+      ..dismiss('a')
+      ..removeEnded(const [])
+      ..removeEnded(['b', 'd', 'unknown']);
+    expect(feed.items, before);
+
+    feed.removeEnded(['c', 'b', 'a']);
+    expect(feed.items, [before[1], before[3]]);
   });
 }
 
 void _closedBannerTests() {
   test('a condition whose banner was closed leaves when it is over; work '
-      'stays as over until it is dismissed again', () async {
+      'stays as over until it is removed', () async {
     final feed = _Feed();
     await feed.report(['w', 'a', 'b']);
     feed
@@ -100,7 +127,7 @@ void _closedBannerTests() {
     await feed.report([]);
     expect(feed.items, [_over('w'), _over('b')]);
 
-    feed.dismiss('w');
+    feed.removeEnded(['w']);
     expect(feed.items, [_over('b')]);
   });
 
@@ -178,6 +205,7 @@ void _manyStepsTests() {
         }
       }
       if (random.nextInt(3) == 0) feed.dismiss(ids[random.nextInt(4)]);
+      if (random.nextInt(4) == 0) feed.removeEnded([ids[random.nextInt(4)]]);
     }
   });
 }

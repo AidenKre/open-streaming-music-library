@@ -1,6 +1,7 @@
 // The cover loader: which picture is asked for and under which key, what the
 // tiles draw, and what the system's media controls are handed.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -35,22 +36,49 @@ const _url = 'http://s/cover_art/7';
 ApiClient _api() =>
     testApiClient('http://s', MockClient((_) async => http.Response('', 404)));
 
-({CoverDiskCache cache, FakeCoverServer server, MemoryCoverFiles files}) _disk({
-  int Function(String url)? lengthOf,
-}) {
-  final server = FakeCoverServer(lengthOf: lengthOf);
-  final files = MemoryCoverFiles();
-  final cache = CoverDiskCache(
-    repo: MemoryCoverIndex(),
-    fileSystem: files,
-    fileService: server,
-  );
-  return (cache: cache, server: server, files: files);
-}
-
 Future<void> _load(ImageProvider provider) async {
   await (provider as CoverArtImageProvider).load();
   await pumpEventQueue();
+}
+
+/// Loads one thumbnail [loads] times from a server that at first has no room to
+/// keep it and sends the full picture, of 90 bytes, in place of its 10. The
+/// headers are the ones the server's own tests hold it to.
+Future<({List<int> lengths, int requests})> _loadsFromAFullServer(
+  int loads,
+) async {
+  final file = File('../backend/tests/contracts/cover_art_cache_control.json');
+  final headers = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  var requests = 0;
+  final client = MockClient((_) async {
+    final full = ++requests == 1;
+    return http.Response.bytes(
+      Uint8List(full ? 90 : 10),
+      200,
+      headers: {
+        'content-type': 'image/jpeg',
+        'cache-control':
+            headers[full ? 'full_picture_in_its_place' : 'thumbnail'] as String,
+      },
+    );
+  });
+  final cache = CoverDiskCache(
+    repo: MemoryCoverIndex(),
+    fileSystem: MemoryCoverFiles(),
+    fileService: HttpFileService(httpClient: client),
+  );
+  final picture =
+      CoverArtCacheManager(
+            api: _api(),
+            cache: cache,
+          ).imageProvider(7, size: CoverSize.small)
+          as CoverArtImageProvider;
+  final lengths = <int>[];
+  for (var i = 0; i < loads; i++) {
+    lengths.add(await (await picture.load()).length());
+    await pumpEventQueue();
+  }
+  return (lengths: lengths, requests: requests);
 }
 
 void main() {
@@ -72,7 +100,7 @@ void main() {
 void _thumbnailTests() {
   group('the loader', () {
     test('keeps one cache entry per thumbnail size', () async {
-      final disk = _disk();
+      final disk = MemoryCoverCache();
       final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
 
       for (final size in CoverSize.values) {
@@ -89,10 +117,15 @@ void _thumbnailTests() {
         expect(await disk.cache.getFileFromCache(key), isNotNull);
       }
       expect(await disk.cache.getFileFromCache(_url), isNull);
+
+      // A full picture in place of the thumbnail is not its entry.
+      final loads = await _loadsFromAFullServer(3);
+      expect(loads.lengths, [90, 10, 10]);
+      expect(loads.requests, 2);
     });
 
     test('sends the token for a thumbnail only when permitted', () async {
-      final disk = _disk();
+      final disk = MemoryCoverCache();
       var permit = true;
       final manager = CoverArtCacheManager(
         api: _api(),
@@ -135,7 +168,7 @@ void _thumbnailTests() {
 void _existingUserTests() {
   test('playback lookup and tiles without a size keep the cover URL as '
       'their key', () async {
-    final disk = _disk();
+    final disk = MemoryCoverCache();
     final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
 
     final uri = await manager.resolveArtUri(hasAlbumArt: true, coverArtId: 7);
@@ -154,14 +187,18 @@ void _drawnCoverTests() {
 
   test('a drawn cover is kept in the disk cache: it counts towards its size, '
       'is read back, and Clear removes it', () async {
-    final disk = _disk(lengthOf: (_) => 40);
+    final disk = MemoryCoverCache(lengthOf: (_) => 40);
     final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
     await _load(manager.imageProvider(7));
     final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
     expect(key, coverCacheKey(_url, style: .asciiFullColor, size: size));
     expect(await manager.drawnCover(key), isNull);
 
-    await manager.storeDrawnCover(key, Uint8List.fromList([1, 2, 3]));
+    await manager.storeDrawnCover(
+      key,
+      Uint8List.fromList([1, 2, 3]),
+      clearsBefore: manager.clears,
+    );
 
     expect(await manager.drawnCover(key), [1, 2, 3]);
     expect(await disk.cache.sizeInBytes(), 43);
@@ -178,11 +215,38 @@ void _drawnCoverTests() {
     expect(disk.server.urls, [_url]);
   });
 
+  test('a cover whose drawing began before Clear is not kept, also when it is '
+      'asked for again meanwhile; one that is drawn after it is', () async {
+    final disk = MemoryCoverCache();
+    final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
+    final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
+
+    // The reset clears through the manager; the cache can be cleared alone.
+    for (final clear in [manager.clear, disk.cache.clear]) {
+      final before = manager.clears;
+      expect(await manager.drawnCover(key), isNull);
+      await clear();
+      final after = manager.clears;
+      expect(await manager.drawnCover(key), isNull);
+      await manager.storeDrawnCover(key, Uint8List(3), clearsBefore: before);
+
+      expect(await disk.cache.sizeInBytes(), 0);
+      expect(await manager.drawnCover(key), isNull);
+      await manager.storeDrawnCover(key, Uint8List(5), clearsBefore: after);
+      expect(await manager.drawnCover(key), hasLength(5));
+      await clear();
+    }
+  });
+
   test('without a disk cache a drawn cover is not kept', () async {
     final manager = CoverArtCacheManager.noop(api: _api());
     final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
 
-    await manager.storeDrawnCover(key, Uint8List(3));
+    await manager.storeDrawnCover(
+      key,
+      Uint8List(3),
+      clearsBefore: manager.clears,
+    );
 
     expect(await manager.drawnCover(key), isNull);
   });
@@ -357,7 +421,7 @@ void _artworkTests() {
           'settings.coverStyle': style.name,
         });
         // The original is 90 bytes, the thumbnails 10 and 30.
-        final disk = _disk(
+        final disk = MemoryCoverCache(
           lengthOf: (url) => url.endsWith('=128')
               ? 10
               : url.endsWith('=512')

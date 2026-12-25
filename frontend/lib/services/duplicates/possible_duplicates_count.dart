@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -19,7 +20,7 @@ final possibleDuplicatesCountProvider = FutureProvider.autoDispose<int?>((ref) {
   );
   if (!offered || ref.watch(offlineModeProvider)) return null;
   ref.listen(
-    trackSyncProvider.select((sync) => sync.value?.librarySyncing ?? false),
+    trackSyncProvider.select((sync) => sync.value?.library is SyncingLine),
     (_, syncing) {
       if (!syncing) ref.invalidateSelf();
     },

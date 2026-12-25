@@ -1,12 +1,14 @@
 // A value used in several places is a data type, not manually copied across
-// every place that uses it. Every upload item state name is written once, as a
-// constant in upload_item_rules.dart, and the server's names there are exactly
-// the server's own list. The expected names are written here by hand, never
+// every place that uses it. Every upload item state name is written once, in
+// upload_item_state.dart, and the server's names there are exactly the
+// server's own list. The expected names are written here by hand, never
 // taken from production code.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 
 import '../../helpers/upload_state_chips.dart';
@@ -39,12 +41,12 @@ const _localStates = {
   'on_other_device',
 };
 
-const _rulesPath = 'lib/services/uploads/upload_item_rules.dart';
-
 /// Where a state name may not be written as a string literal.
 const _folders = ['lib/services/uploads', 'lib/ui/uploads'];
 
-/// A state name's own definition, `static const name = 'value';`.
+/// The file of the upload runs' states, one of which, `cancelled`, is spelled
+/// as an item's, and the line that defines one: `static const name = 'value';`.
+const _runStatesPath = 'lib/services/uploads/upload_item_rules.dart';
 final _definition = RegExp(r"^static const \w+ = '[a-z_]+';$");
 
 /// Lines that spell an error code, not a state, the same as a state: the
@@ -58,35 +60,26 @@ const _errorCodeLines = {
   },
 };
 
-/// The string values of the `static const` names of [className] in the
-/// rules file (sets are not strings, so not matched).
-Set<String> _constantValues(String className) {
-  final source = File(_rulesPath).readAsStringSync();
-  final body = RegExp(
-    'abstract final class $className \\{([\\s\\S]*?)\\n\\}',
-  ).firstMatch(source);
-  expect(body, isNotNull, reason: className);
-  return {
-    for (final m in RegExp(
-      r"static const \w+ = '([a-z_]+)';",
-    ).allMatches(body!.group(1)!))
-      m.group(1)!,
-  };
-}
+/// The names the app knows, but for the one that stands for any other.
+Set<String> _knownNames() => {
+  for (final state in UploadItemState.values)
+    if (state != UploadItemState.unknown) state.wireName,
+};
 
 void _chipTests() {
-  test('every state the rules file names, and every derived group, is under '
+  test('every state, and every group of the list, is under '
       'one chip or under All only', () {
     expect(chipOfState.keys.toSet(), {
       ..._serverStates,
       ..._localStates,
     }, reason: 'a new state needs its chip');
-    const chipOfGroup = {
-      ...chipOfState,
-      UploadIntentStore.refusedReviewGroup: UploadFilter.failed,
-      UploadIntentStore.waitingForFolderGroup: UploadFilter.waiting,
-      '${UploadIntentStore.otherDeviceGroupPrefix}b-1': UploadFilter.waiting,
-      'teleporting': UploadFilter.all,
+    final chipOfGroup = <UploadGroup, UploadFilter>{
+      for (final MapEntry(key: name, value: chip) in chipOfState.entries)
+        SameStateUploads(.of(name)): chip,
+      const RefusedReviewUploads(): UploadFilter.failed,
+      const WaitingForFolderUploads(): UploadFilter.waiting,
+      const OtherDeviceUploads('b-1'): UploadFilter.waiting,
+      const SameStateUploads(UploadItemState.unknown): UploadFilter.all,
     };
     for (final MapEntry(key: group, value: chip) in chipOfGroup.entries) {
       expect(
@@ -95,7 +88,7 @@ void _chipTests() {
             if (UploadIntentStore.countUnder({group: 1}, filter) == 1) filter,
         },
         {UploadFilter.all, chip},
-        reason: group,
+        reason: '$group',
       );
     }
   });
@@ -104,12 +97,8 @@ void _chipTests() {
 void main() {
   _chipTests();
 
-  test('the rules file names exactly the server and the local states', () {
-    expect(_constantValues('ServerItemState'), _serverStates);
-    expect(_constantValues('UploadIntentState'), {
-      ..._localStates,
-      'allocated',
-    });
+  test("the known states are exactly the server's and the local ones", () {
+    expect(_knownNames(), {..._serverStates, ..._localStates});
   });
 
   test("the server item states are the server's CHECK list, both ways", () {
@@ -127,11 +116,11 @@ void main() {
         m.group(1)!,
     };
     expect(listed, _serverStates);
-    expect(_constantValues('ServerItemState'), listed);
+    expect(_knownNames(), containsAll(listed));
   });
 
-  test('no upload state name is written as a string literal except as its '
-      'constant in the rules file', () {
+  test('no upload state name is written as a string literal in the uploads '
+      'code', () {
     final names = {..._serverStates, ..._localStates};
     // A whole single- or double-quoted literal that is exactly a state name.
     final literal = RegExp('([\'"])(${names.join('|')})\\1');
@@ -151,8 +140,7 @@ void main() {
           final line = lines[n].trim();
           if (line.startsWith('//')) continue; // comments, docs
           if (allowed.contains(line)) continue;
-          // The one place a name is written: its constant in the rules file.
-          if (path == _rulesPath && _definition.hasMatch(line)) continue;
+          if (path == _runStatesPath && _definition.hasMatch(line)) continue;
           for (final m in literal.allMatches(line)) {
             found.add('$path:${n + 1}: ${m.group(0)}');
           }

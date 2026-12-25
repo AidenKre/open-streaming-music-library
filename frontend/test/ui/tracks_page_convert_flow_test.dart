@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -56,11 +57,13 @@ class _StubTrackSync extends TrackSyncNotifier {
   final int? bumpRevisionTo;
   final bool result;
 
-  /// When set, [syncFresh] doesn't complete until this does (a slow pull).
+  /// When set, [syncFreshForUserAction] doesn't complete until this does (a
+  /// slow pull).
   final Completer<void>? gate;
   int syncFreshCalls = 0;
 
-  /// Completes when [syncFresh] is entered, before it waits on [gate].
+  /// Completes when [syncFreshForUserAction] is entered, before it waits on
+  /// [gate].
   final Completer<void> entered = Completer<void>();
 
   @override
@@ -70,14 +73,14 @@ class _StubTrackSync extends TrackSyncNotifier {
   Future<void> sync() async {}
 
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     syncFreshCalls++;
     if (!entered.isCompleted) entered.complete();
     if (gate != null) await gate!.future;
     if (db != null && bumpUuid != null && bumpRevisionTo != null) {
       await db!.updateTrackRevision(bumpUuid!, bumpRevisionTo!);
     }
-    return result;
+    return result ? const NoSyncLine() : const SyncFailedLine();
   }
 }
 

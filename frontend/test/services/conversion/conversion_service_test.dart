@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -28,45 +29,40 @@ import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 class _Sync extends TrackSyncNotifier {
-  _Sync({this.result = true, this.onSync, this.refusal, this.earlierRefusal});
-  final bool result;
+  _Sync({
+    this.end = const NoSyncLine(),
+    this.onSync,
+    this.earlier = const NoSyncLine(),
+  });
+
+  /// How the fresh sync of Convert ends; null when none runs.
+  final SyncLine? end;
   final Future<void> Function()? onSync;
 
-  /// The server's sentence a failed library sync leaves in the state, as the
-  /// real notifier does for a final refusal.
-  final String? refusal;
-
-  /// The sentence an earlier library sync left in the state, before this
-  /// call.
-  final String? earlierRefusal;
+  /// How an earlier library sync ended, before this call.
+  final SyncLine earlier;
   int calls = 0;
   @override
-  Future<TrackSyncState> build() async =>
-      TrackSyncState(libraryRefusal: earlierRefusal);
+  Future<TrackSyncState> build() async => TrackSyncState(library: earlier);
   @override
   Future<void> sync() async {}
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     calls++;
     await onSync?.call();
-    if (!result && refusal != null) {
-      state = AsyncData(TrackSyncState(libraryRefusal: refusal));
-      // The real notifier counts a library run that finished.
-      libraryRunsFinished++;
-    }
-    return result;
+    return end;
   }
 }
 
-/// The real syncFresh's rule: it fails at once unless the connection is
-/// verified right now.
-class _FastFailSync extends _Sync {
-  _FastFailSync(this.gate);
+/// Runs no sync unless the connection is verified once its check has ended.
+class _GatedSync extends _Sync {
+  _GatedSync(this.gate);
   final ServerBindingGate gate;
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     calls++;
-    return gate.state is BindingVerified;
+    await gate.verdictSettled();
+    return gate.state is BindingVerified ? const NoSyncLine() : null;
   }
 }
 
@@ -221,7 +217,7 @@ void main() {
       () async {
         const sentence =
             "Your library folder can't be used. Ask the server's admin.";
-        final s = scope(sync: _Sync(result: false, refusal: sentence));
+        final s = scope(sync: _Sync(end: const SyncRefusedLine(sentence)));
         final prep = await service(s.c).prepare('u1');
         expect(prep, isA<ConversionRefused>());
         expect((prep as ConversionRefused).message, sentence);
@@ -236,9 +232,8 @@ void main() {
       // not its reason.
       final s = scope(
         sync: _Sync(
-          result: false,
-          earlierRefusal:
-              "Your library folder can't be used. Ask the server's admin.",
+          end: null,
+          earlier: const SyncRefusedLine("Your library folder can't be used."),
         ),
       );
       final prep = await service(s.c).prepare('u1');
@@ -253,7 +248,7 @@ void main() {
     test(
       'a sync that fails without a refusal keeps the generic sentence',
       () async {
-        final s = scope(sync: _Sync(result: false));
+        final s = scope(sync: _Sync(end: const SyncFailedLine()));
         final prep = await service(s.c).prepare('u1');
         expect(
           (prep as ConversionRefused).message,
@@ -280,7 +275,7 @@ void main() {
         await pumpEventQueue();
 
         final s = scope(
-          sync: _FastFailSync(controlled.gate),
+          sync: _GatedSync(controlled.gate),
           gate: controlled.gate,
         );
         final prep = service(s.c).prepare('u1');
@@ -339,7 +334,7 @@ void main() {
       'a refusal before the capability check leaves no stray error',
       () async {
         final s = scope(
-          sync: _Sync(result: false),
+          sync: _Sync(end: const SyncFailedLine()),
           appInfoError: StateError('capabilities unavailable'),
         );
         final prep = await service(s.c).prepare('u1');
@@ -400,7 +395,7 @@ void main() {
           'sync failed': (
             message: "Couldn't sync with the server. Try again.",
             syncs: true,
-            make: () => scope(sync: _Sync(result: false)),
+            make: () => scope(sync: _Sync(end: const SyncFailedLine())),
             arrange: null,
           ),
           'pending edit': (
