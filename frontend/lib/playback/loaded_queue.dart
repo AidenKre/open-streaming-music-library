@@ -18,9 +18,10 @@ class LoadedQueue {
   final PlaybackTargetResolver _targets;
 
   /// The entry a stopped player stands on and the place in it. The engine then
-  /// no longer counts: what it holds is not kept up to date, what it reports is
-  /// not published, and the next command that needs it seeds it again. Null
-  /// while it is seeded.
+  /// no longer counts: the entries it holds are not kept up to date, what it
+  /// reports is not published, and the next command that needs it seeds it
+  /// again. Only [refreshSources] goes on: that seed plays an entry from a file
+  /// or a stream as the engine last had it. Null while it is seeded.
   ({int itemId, Duration position})? stopped;
 
   /// The entry the engine stands on, null once it is [stopped].

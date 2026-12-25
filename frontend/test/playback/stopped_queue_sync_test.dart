@@ -168,6 +168,10 @@ void _waitingPlaceTests() {
     await queue.syncedDeletionOf(['a']);
     _expectStopped(queue, 'c', Duration.zero, loads: loads);
     expect(await queue.storedPlace(), ('b', 40000));
+
+    await queue.syncedDeletionOf(['c']);
+    _expectStopped(queue, 'b', _place, loads: loads);
+    expect(await queue.storedPlace(), ('b', 40000));
   });
 }
 
@@ -178,6 +182,7 @@ void _manyStepsTests() {
     final queue = await _stopped(uuids, at: 't0');
     final issues = queue.collectIssues();
     final loads = queue.engine.seedCalls.length;
+    final held = [...queue.engine.loadedItemIds];
     final random = Random(11);
     var added = 0;
 
@@ -212,6 +217,7 @@ void _manyStepsTests() {
       expect(queue.state.queue.totalCount, after.length, reason: reason);
       expect((await queue.storedPlace()).$1, stands, reason: reason);
     }
+    expect(queue.engine.loadedItemIds, held);
     expect(issues, isEmpty);
     expect(queue.loggedErrors, isEmpty);
     final stands = queue.shown.$1!;
