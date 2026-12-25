@@ -189,7 +189,7 @@ class _FailingDownloadManager extends DownloadManager {
   });
 
   @override
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     bool force = false,

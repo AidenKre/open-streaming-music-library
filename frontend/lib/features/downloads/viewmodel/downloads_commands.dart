@@ -1,3 +1,20 @@
+import 'package:frontend/features/downloads/viewmodel/download_quality_prompt.dart';
+
+/// Asks for a quality of downloads, one question at a time.
+abstract interface class DownloadQualityCommands {
+  /// Opens the question over whatever is on screen, and tells how it ended. The
+  /// view model has shown the toast by then, if there is something to say, so
+  /// the caller shows none. A question that is still open is cancelled.
+  Future<QualityAnswer> askQuality(QualityPurpose purpose);
+
+  /// Answers the open question with a quality that it offers: stores it as the
+  /// default, or starts the one download in it.
+  void chooseQuality(String quality);
+
+  /// Closes the open question and changes nothing.
+  void cancelQuality();
+}
+
 /// What the user can do on the Downloads page. A command that the state does
 /// not offer does nothing. What did not go through is told in a toast, also
 /// when the page has gone by then.

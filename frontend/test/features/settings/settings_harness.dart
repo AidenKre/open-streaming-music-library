@@ -51,6 +51,7 @@ class HeldSettings extends SettingsNotifier {
 /// made-up feature. The server offers no library tool unless [tools] says so,
 /// and the page has its own rows of Appearance only when [ownAppearance], and
 /// those of Sync & storage only with [sync], which they are made from.
+/// [contributed] stands for the rows of the made-up feature where it is given.
 class SettingsHarness {
   SettingsHarness({
     Map<SettingsSection, List<SettingsRow>> rows = const {},
@@ -58,13 +59,17 @@ class SettingsHarness {
     FutureOr<AppSettings> settings = const AppSettings(),
     bool ownAppearance = false,
     SyncAndStorageSources? sync,
+    Override? contributed,
     List<Override> overrides = const [],
   }) : settings = HeldSettings(settings) {
     container = testContainer(
       overrides: [
         settingsProvider.overrideWith(() => this.settings),
         libraryToolsProvider.overrideWithValue(tools),
-        contributedSettingsRowsProvider.overrideWith((ref) => ref.watch(_rows)),
+        contributed ??
+            contributedSettingsRowsProvider.overrideWith(
+              (ref) => ref.watch(_rows),
+            ),
         if (!ownAppearance) appearanceRowsProvider.overrideWithValue(const []),
         if (sync == null)
           syncAndStorageRowsProvider.overrideWith(

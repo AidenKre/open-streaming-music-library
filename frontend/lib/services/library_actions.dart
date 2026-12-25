@@ -18,6 +18,7 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/playable_list_repository.dart';
+import 'package:frontend/services/download_manager.dart' show DownloadResult;
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
@@ -78,9 +79,11 @@ abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track);
 
   /// Download the scope's missing tracks at the default download quality.
-  Future<void> download(LibraryScope scope);
+  /// Null when the library has no track of the scope, or the session has ended.
+  Future<DownloadResult?> download(LibraryScope scope);
 
-  Future<void> downloadAtQuality(LibraryScope scope, String quality);
+  /// As [download], for the tracks that this device does not have in [quality].
+  Future<DownloadResult?> downloadAtQuality(LibraryScope scope, String quality);
 
   /// Delete the scope's local downloads (never anything on the server).
   Future<void> deleteDownloads(LibraryScope scope);
@@ -320,19 +323,22 @@ class LibraryActions implements LibraryActionControls {
   };
 
   @override
-  Future<void> download(LibraryScope scope) async {
+  Future<DownloadResult?> download(LibraryScope scope) async {
     final tracks = await _allMembers(scope);
-    if (!_ref.mounted || tracks.isEmpty) return;
-    await _ref
+    if (!_ref.mounted || tracks.isEmpty) return null;
+    return _ref
         .read(downloadManagerProvider)
         .enqueueTracks(tracks, quality: _ref.read(downloadQualityProvider));
   }
 
   @override
-  Future<void> downloadAtQuality(LibraryScope scope, String quality) async {
+  Future<DownloadResult?> downloadAtQuality(
+    LibraryScope scope,
+    String quality,
+  ) async {
     final tracks = await _allMembers(scope);
-    if (!_ref.mounted || tracks.isEmpty) return;
-    await _ref
+    if (!_ref.mounted || tracks.isEmpty) return null;
+    return _ref
         .read(downloadManagerProvider)
         .enqueueTracksAtQuality(tracks, quality: quality);
   }
@@ -462,14 +468,19 @@ String undoPlayNextFailedMessage(PlayNextReceipt receipt) =>
 const removeFromQueueFailedMessage =
     "Couldn't remove the track from the queue.";
 
-/// Shown when a Download went through. The downloads wait their turn, so none
+/// Shown when a Download went through. What it queued waits its turn, so none
 /// may have started yet.
-String downloadQueuedMessage(LibraryScope scope) =>
-    scope is TrackScope ? 'Download queued.' : 'Downloads queued.';
+String downloadResultMessage(LibraryScope scope, DownloadResult result) =>
+    switch (result) {
+      (queued: > 0, underWay: _) =>
+        scope is TrackScope ? 'Download queued.' : 'Downloads queued.',
+      (queued: _, underWay: > 0) => 'Already downloading.',
+      _ => 'Already on this device.',
+    };
 
 /// Shown when a library menu's Download did not go through. It
-/// fails only on a local fault of unknown cause, which a retry is not known
-/// to fix, so no "Try again."
+/// fails only on a local fault of unknown cause, or when the library has none
+/// of the tracks, which a retry is not known to fix, so no "Try again."
 String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
     ? trackDownloadFailedMessage
     : "Couldn't queue the downloads.";
