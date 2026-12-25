@@ -930,13 +930,10 @@ class UploadManager {
   final _limitedRuns = <String>{};
 
   /// An allocation of [runId] was refused for the storage limit: the run
-  /// stops preparing and allocating and goes to `stopped_at_limit`; its
-  /// stored batches not yet allocated and the refused batch's files are
-  /// deleted; `not_sent_limit` takes the refused batch's [refusedFiles],
-  /// those batches' files and the files not yet prepared. Batches already
-  /// allocated are still sent. A run the person cancelled keeps its state.
-  /// [writeRefused], when given, writes the refused files inside the stop's
-  /// own transaction: a stop that does not commit leaves them to be sent
+  /// stops preparing and allocating, and [UploadRunEnds.stopAtLimit] writes it
+  /// with the refused batch's [refusedFiles]. Batches already allocated are
+  /// still sent. [writeRefused], when given, writes the refused files in the
+  /// stop's own transaction: a stop that does not commit leaves them to be sent
   /// again, so the next pass replays the refusal and stops the run.
   Future<void> _stopRunAtLimit(
     String token,
@@ -1380,7 +1377,7 @@ class UploadManager {
           return (took, false);
         }
         // A finished upload with a file moving again is sending: the hidden
-        // poll follows it and the pass's end ends it again. Only over done.
+        // poll follows it and UploadRunEnds.settle ends it. Only over done.
         if ((await _runs.find(token, runId))?.state != UploadRunState.done) {
           return (took, false);
         }
