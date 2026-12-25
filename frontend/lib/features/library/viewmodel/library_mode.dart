@@ -59,7 +59,10 @@ final class PickMode extends LibraryMode {
       };
 
   @override
-  bool get takesDownloaded => purpose != PickPurpose.download;
+  bool get takesDownloaded => switch (purpose) {
+    PickPurpose.download => false,
+    PickPurpose.convert => true,
+  };
 
   @override
   bool isPickFor(PickPurpose purpose) => purpose == this.purpose;

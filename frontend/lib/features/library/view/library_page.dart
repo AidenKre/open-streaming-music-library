@@ -37,7 +37,8 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 /// the rows, or what the state says in their place. The rows of artists and
 /// albums are drawn; the tabs Singles and Tracks have no rows.
 ///
-/// Another tab, order, search text or filter shows the page from its top.
+/// Another tab, order, search text or filter shows the page from its top, and
+/// so does opening it anew.
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
 

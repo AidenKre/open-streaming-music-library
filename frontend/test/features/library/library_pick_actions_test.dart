@@ -63,6 +63,7 @@ void main() {
   _qualityTests();
   _convertTests();
   _failureTests();
+  _goneTests();
   _cancelledTests();
 }
 
@@ -229,20 +230,39 @@ void _failureTests() {
   );
 }
 
+/// The actions that read the picked tracks before they open something.
+final _openingActions = <(String, PickPurpose, void Function(LibraryCommands))>[
+  (
+    'another quality',
+    PickPurpose.download,
+    (commands) => commands.pressDownloadPickedQuality(),
+  ),
+  ('Convert', PickPurpose.convert, (commands) => commands.pressConvertPicked()),
+];
+
+void _goneTests() {
+  for (final (name, purpose, press) in _openingActions) {
+    test(
+      'after $name nothing is asked or opened when the picked tracks have left '
+      'the library by the time they are read, and the page still picks',
+      withoutShortWaits(() async {
+        final h = await _picked(purpose);
+        final gate = Completer<void>();
+        h.reads.membersGate = gate.future;
+        press(h.commands);
+        await h.removeFromLibrary(['m1', 'm2']);
+        gate.complete();
+        await h.shows((state) => !state.isBusy);
+        expect(h.container.read(downloadQualityPromptProvider), isNull);
+        expect(h.destinations, isEmpty);
+        expect(h.state.mode, PickMode(purpose));
+      }),
+    );
+  }
+}
+
 void _cancelledTests() {
-  for (final (name, purpose, press)
-      in <(String, PickPurpose, void Function(LibraryCommands))>[
-        (
-          'another quality',
-          PickPurpose.download,
-          (commands) => commands.pressDownloadPickedQuality(),
-        ),
-        (
-          'Convert',
-          PickPurpose.convert,
-          (commands) => commands.pressConvertPicked(),
-        ),
-      ]) {
+  for (final (name, purpose, press) in _openingActions) {
     test(
       'after $name, a pick cancelled while its tracks are read asks and opens '
       'nothing, and the next pick goes on',
