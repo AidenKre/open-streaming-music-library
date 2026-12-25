@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
+import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -35,20 +36,21 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 ///
 /// It opens the destinations of the effects queue as `openDestination` does,
 /// and shows the tab and the pages that `navigationProvider` names. The roots
-/// are the old Home, the old list of artists and the old Search. All three stay
-/// mounted while hidden, so each keeps its text, its chip and its place. The
-/// list of artists is first built when its tab is first shown: from then on it
-/// is read anew with each change of the library.
+/// are the old Home, the old list of artists, the old Search and the queue. The
+/// old three stay mounted while hidden, so each keeps its text, its chip and
+/// its place. The list of artists is first built when its tab is first shown:
+/// from then on it is read anew with each change of the library.
 ///
-/// The roots have the top bar of the frame at every width, with the buttons of
-/// `topBarActionsProvider`; over a page above a root it is where the switch
-/// says for that page, also while the page slides out. The root keeps its place
-/// below the bar meanwhile. The old pages find in a `ShellChromeInsets` what a
-/// bar or a banner covers of them, and their messages float above the bottom of
-/// the frame.
+/// The old roots have the top bar of the frame at every width, with the
+/// buttons of `topBarActionsProvider`; over a page above a root it is where the
+/// switch says for that page, also while the page slides out. The root keeps
+/// its place below the bar meanwhile. The old pages find in a
+/// `ShellChromeInsets` what a bar or a banner covers of them, and their
+/// messages float above the bottom of the frame.
 ///
 /// A tap on what plays and 'Now playing' are for the commands of the player.
-/// 'Queue' opens the old player, over the tab that is shown.
+/// The queue is a tab of a frame that is not wide. In a wide one 'Queue' opens
+/// the old player, over the tab that is shown.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
 /// Search has the keyboard focus in its field when its tab is chosen and it is
@@ -75,6 +77,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
   final _tabs = GlobalKey<TabNavigatorsState>();
   final _searchPage = GlobalKey<SearchPageState>();
   double _bottomHeight = 0;
+  bool _hasQueueTab = true;
   bool _wasLibraryShown = false;
 
   /// The page that still slides out of a tab.
@@ -120,7 +123,11 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
       _opener.takesPlaceOfScreen(destination);
 
   @override
-  void open(Destination destination) => _opener.open(destination);
+  void open(Destination destination) => _opener.open(
+    destination is OpenQueue && !_hasQueueTab
+        ? const OpenPlayer()
+        : destination,
+  );
 
   void _openQueue() => open(const OpenQueue());
 
@@ -131,7 +138,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     );
     _wasLibraryShown |= tab == .library;
     final leaving = _leaving[tab]?.destination;
-    final topBar = _topBarOver(leaving ?? page);
+    final topBar = _topBarOver(leaving ?? page, tab);
     final isAtRoot = page == null && leaving == null;
     final hasTrack = ref.watch(
       playerStateProvider.select((player) => player.track != null),
@@ -164,7 +171,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           onPressNowPlaying: hasTrack ? playerCommands.pressNowPlaying : null,
           onPressQueue: _openQueue,
           onAskForQueue: _openQueue,
-          onQueuePlaceChanged: (_) {},
+          onQueuePlaceChanged: (place) => _hasQueueTab = place == .tab,
           onBottomHeightChanged: (height) =>
               setState(() => _bottomHeight = height),
           child: HostedFrameRegistration(
@@ -177,11 +184,13 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
               child: OldPageSurroundings(
                 child: TabNavigators(
                   key: _tabs,
-                  rootOf: (rootTab) => TabRootPlace(
-                    isHeld: rootTab != tab || !isAtRoot,
-                    topBar: topBar,
-                    child: _rootOf(rootTab),
-                  ),
+                  rootOf: (rootTab) => _hasOwnHead(rootTab)
+                      ? _rootOf(rootTab)
+                      : TabRootPlace(
+                          isHeld: rootTab != tab || !isAtRoot,
+                          topBar: topBar,
+                          child: _rootOf(rootTab),
+                        ),
                   onPageGone: _endLeaving,
                   mountedTabs: {.home, .search, if (_wasLibraryShown) .library},
                 ),
@@ -193,9 +202,9 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     );
   }
 
-  /// Null stands for the root of a tab.
-  FrameTopBar _topBarOver(Destination? page) {
-    if (page == null) return .always;
+  /// Null stands for the root of [tab].
+  FrameTopBar _topBarOver(Destination? page, ShellTab tab) {
+    if (page == null) return _hasOwnHead(tab) ? .wideOnly : .always;
     return switch (ref.watch(destinationSwitchProvider)(page)) {
       OpensPage(:final topBar) => topBar,
       OpensAboveFrame() || ShowsTabRoot() || RunsAction() => .always,
@@ -216,12 +225,18 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     ];
   }
 
+  /// Whether the root of [tab] draws its own head on a layout that is not wide,
+  /// where an old root has the top bar of the frame.
+  static bool _hasOwnHead(ShellTab tab) => switch (tab) {
+    .queue => true,
+    .home || .library || .search => false,
+  };
+
   Widget _rootOf(ShellTab tab) => switch (tab) {
     .home => HomePage(onSearchActivated: () => open(const OpenSearch())),
     .library => const ArtistsBrowsePage(),
     .search => SearchPage(key: _searchPage),
-    // The queue is in the old player, so this tab is never shown.
-    .queue => const SizedBox.shrink(),
+    .queue => const QueuePage(),
   };
 }
 

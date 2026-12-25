@@ -143,7 +143,7 @@ final destinationRows = <DestinationRow>[
   _page(const OpenGetInfo(albumScope), AlbumPage),
   _action(const OpenEditConflict(), takesPlace: false),
   _action(const OpenPlayer(), takesPlace: true),
-  _action(const OpenQueue(), takesPlace: true),
+  _root(const OpenQueue(), .queue),
   _above(const OpenSettings(), SettingsPage),
   _above(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
   _above(const OpenIntegrations(), IntegrationsPage),

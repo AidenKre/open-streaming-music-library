@@ -16,7 +16,6 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 import '../../architecture/layering_rules.dart';
 import '../../helpers/pump_app.dart';
@@ -244,16 +243,18 @@ void _tabDestinations() {
       await teardownTree(tester);
     });
 
-    testWidgets('Queue opens the player above the shell and leaves the shown '
-        'tab', (tester) async {
-      for (final tab in [ShellTab.home, ShellTab.queue]) {
-        final h = await SwitchHarness.pump(tester);
-        h.navigation.open(_album, tab: tab);
-        expect(await h.onSession(const OpenQueue()), isA<FullPlayer>());
-        expect(h.state.tab, tab);
-        expect(h.state.pages, [_album]);
-        await teardownTree(tester);
-      }
+    testWidgets('Queue shows its tab at the root and leaves the other tabs as '
+        'they are', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      h.navigation
+        ..open(_album, tab: ShellTab.queue)
+        ..open(_artist, tab: ShellTab.home);
+
+      await h.open(const OpenQueue());
+      expect(h.state.tab, ShellTab.queue);
+      expect(h.state.pages, isEmpty);
+      expect(h.state.stackOf(.home), [_artist]);
+      await teardownTree(tester);
     });
 
     testWidgets('any other page opens on the tab that is shown', (

@@ -62,7 +62,8 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
   OpenSeeAll() => _oldPage(_seeAllPage(destination)),
   OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
-  OpenPlayer() || OpenQueue() => _above(
+  OpenQueue() => const ShowsTabRoot(ShellTab.queue),
+  OpenPlayer() => _above(
     (above, _) => showFullPlayer(above),
     takesPlaceOfScreen: true,
   ),

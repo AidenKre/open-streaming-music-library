@@ -291,6 +291,12 @@ sealed class PageStart {
   const PageStart();
 }
 
+/// Where a sliver of the body moves the page to in the first layout, by a
+/// scroll offset correction.
+final class StartByBody extends PageStart {
+  const StartByBody();
+}
+
 /// At a scroll [offset], counted from the top of the page.
 final class StartAtOffset extends PageStart {
   const StartAtOffset(this.offset);

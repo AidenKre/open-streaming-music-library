@@ -38,7 +38,7 @@ class TrackRowTitle extends StatelessWidget {
     if (row.isPlaying || row.tickBox == .ticked) return const FontWeight(650);
     if (row.isNext) return FontWeight.w600;
     if (row.cover == null) return FontWeight.w400;
-    return FontWeight(row.number == null ? 520 : 420);
+    return FontWeight(row.isInQueue ? 420 : 520);
   }
 
   @override
@@ -104,9 +104,12 @@ class TrackRowLead extends StatelessWidget {
 
   bool get _hasNumber => row.number != null && (isWide || row.cover != null);
 
+  /// In a queue the room of the number stays also where there is none.
+  bool get _hasNumberLane => _hasNumber || row.isInQueue;
+
   bool get _hasBars => _hasNumber && row.cover == null && row.tickBox == null;
 
-  double get _coverSize => row.number == null ? CoverRowMeasures.coverSize : 36;
+  double get _coverSize => row.isInQueue ? 36 : CoverRowMeasures.coverSize;
 
   /// The number takes the room up to the title. That begins at the same place
   /// with a tick box, which grows more with the text than the bars it replaces.
@@ -123,7 +126,7 @@ class TrackRowLead extends StatelessWidget {
   double widthAt(BuildContext context) =>
       (row.tickBox == null ? 0 : RowTickBox.widthAt(context)) +
       (_hasBars ? _barsWidth * textScaleOf(context) : 0) +
-      (_hasNumber ? _numberWidthAt(context) : 0) +
+      (_hasNumberLane ? _numberWidthAt(context) : 0) +
       (row.cover == null ? 0 : _coverSize + CoverRowMeasures.coverGap);
 
   @override
@@ -144,7 +147,10 @@ class TrackRowLead extends StatelessWidget {
                   )
                 : null,
           ),
-        if (_hasNumber) TrackRowNumber(row, width: _numberWidthAt(context)),
+        if (_hasNumber)
+          TrackRowNumber(row, width: _numberWidthAt(context))
+        else if (_hasNumberLane)
+          SizedBox(width: _numberWidthAt(context)),
         if (row.cover case final cover?)
           Padding(
             padding: const EdgeInsets.only(right: CoverRowMeasures.coverGap),
