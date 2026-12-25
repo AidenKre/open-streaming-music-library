@@ -47,9 +47,18 @@ class RailRows {
     _leaving.clear();
   }
 
-  void show(SuggestionSnapshot snapshot, SuggestionView view) {
+  /// Shows the picks of [view], which are from [snapshot] without the track
+  /// that is the current one.
+  void show(
+    SuggestionSnapshot snapshot,
+    SuggestionView view, {
+    required String? currentUuid,
+  }) {
     final picks = view.of(rail);
-    _snapshot = snapshot;
+    _snapshot = currentUuid == null
+        ? snapshot
+        : snapshot.without({currentUuid});
+    hasFailed = false;
     _tracks = picks.tracks;
     _isEmptiedByFilter = picks.emptiedByFilter;
     _leaving.clear();
@@ -116,11 +125,12 @@ class RailRows {
     }
   }
 
-  /// The track [uuid] has become the current one: its row leaves, unless the
-  /// user started it there.
+  /// The track [uuid] has become the current one. It is not suggested again
+  /// from [snapshot], and its row leaves, unless the user started it there.
   void onStarted(String uuid) {
     if (_tapped == uuid) return;
     if (!_isStarting) _tapped = null;
     leave({uuid});
+    if (!_leaving.contains(uuid)) _snapshot = _snapshot?.without({uuid});
   }
 }

@@ -17,6 +17,7 @@ void main() {
   _duringReplaceTests();
   _lastRowTests();
   _tapTests();
+  _heardTests();
   _deletedTests();
   _manyStepsTest();
 }
@@ -91,7 +92,52 @@ void _replaceTests() {
   });
 }
 
+void _heardTests() {
+  test('a track that was heard without being shown is no replacement, nor is '
+      'the one that played when the picks were taken', () async {
+    final h = await SuggestionsHarness.opened(oldTracks: 24);
+    await h.startElsewhere(oldId(21));
+    await h.container.pump();
+    await h.startElsewhere(oldId(5));
+    await h.showsNames({
+      rediscover: [...old(1, 4), 'Old 22', ...old(6, 20)],
+      moreFromArtists: _ofArtists,
+    });
+    await h.startElsewhere(oldId(23));
+    await h.container.pump();
+    h.commands.takeNewPicks();
+    await turnsUntil(() => h.loads == 2, reason: 'new picks');
+    await h.showsNames({rediscover: old(1, 20), moreFromArtists: _ofArtists});
+    for (final (n, instead) in [(1, 'Old 21'), (2, 'Old 22'), (3, 'Old 24')]) {
+      await h.startElsewhere(oldId(n));
+      await h.shows((state) => state.names[rediscover]![n - 1] == instead);
+    }
+  });
+}
+
 void _duringReplaceTests() {
+  test('a replacement that fails while new picks are read leaves no error '
+      'beside them', () async {
+    final h = await SuggestionsHarness.opened();
+    final gate = Completer<void>();
+    h.reads
+      ..tracksByUuidGate = gate.future
+      ..areTracksByUuidFailing = true;
+    final reads = h.reads.tracksByUuidReads.length;
+    await h.startElsewhere(oldId(5));
+    await turnsUntil(
+      () => h.reads.tracksByUuidReads.length > reads,
+      reason: 'the read of the next pick',
+    );
+    final loads = h.holdLoads();
+    h.commands.takeNewPicks();
+    gate.complete();
+    await h.shows((state) => state.of(rediscover)!.updateStatus is ErrorStatus);
+    h.reads.areTracksByUuidFailing = false;
+    loads.complete();
+    await h.shows((state) => state.of(rediscover)!.updateStatus is ReadyStatus);
+  });
+
   test('two that start one after the other, before the first is replaced, both '
       'go', () async {
     final h = await SuggestionsHarness.opened();
@@ -306,6 +352,23 @@ void _deletedTests() {
     states.forEach(expectWhole);
     expect(h.loads, 1);
   });
+
+  test(
+    'when the next picks were deleted too, the ones after them come',
+    () async {
+      final h = await SuggestionsHarness.opened(oldTracks: 24);
+      await h.removeFromLibrary([oldId(2), oldId(21), oldId(22)]);
+      await h.showsNames({
+        rediscover: ['Old 01', 'Old 23', ...old(3, 20)],
+        moreFromArtists: _ofArtists,
+      });
+      await h.startElsewhere(oldId(3));
+      await h.showsNames({
+        rediscover: ['Old 01', 'Old 23', 'Old 24', ...old(4, 20)],
+        moreFromArtists: _ofArtists,
+      });
+    },
+  );
 }
 
 void _manyStepsTest() {

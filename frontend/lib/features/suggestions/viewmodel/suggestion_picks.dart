@@ -172,7 +172,7 @@ class SuggestionPicks {
         final snapshot = await _service.capture();
         await _resolve(snapshot, (view) {
           for (final rail in asked.keys.where(isStillAsked)) {
-            _rails[rail]!.show(snapshot, view);
+            _rails[rail]!.show(snapshot, view, currentUuid: _currentUuid());
           }
         });
       } catch (error, stack) {
