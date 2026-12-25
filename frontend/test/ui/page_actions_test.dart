@@ -118,7 +118,7 @@ void main() {
   testWidgets('a Downloaded row tap that does not start playback says so', (
     tester,
   ) async {
-    actions.playOutcome = const RejectedUnplayableOffline();
+    actions.playOutcome = const RejectedUnplayableOffline(isOffline: true);
     await pump(tester, const DownloadedTracksPage());
     expect(find.text('Nothing here plays offline.'), findsNothing);
     await tester.tap(find.text('Kite Two'));

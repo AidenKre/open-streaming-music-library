@@ -36,6 +36,7 @@ void main() {
   _newerRequestTests();
   _orderTests();
   _offlineTests();
+  _failedCheckTests();
   _logTests();
   _unwrittenTests();
 }
@@ -178,6 +179,55 @@ void _orderTests() {
     expect(await queue.now(), ('bfha', 'b'));
   });
 }
+
+/// The app is online and its check of the server fails.
+Future<void> _failServerCheck(RunningQueue queue) async {
+  const url = 'http://s';
+  final attempt = queue.gate.gate.startConnection(url, reportOffline: false);
+  final probe = await queue.gate.nextProbe(after: 0, url: url);
+  probe.fail(StateError('no answer'));
+  await attempt;
+}
+
+void _failedCheckTests() {
+  test('while the server could not be checked, a start of what is not on the '
+      'device is refused without a word of offline', () async {
+    final queue = await _playingQueue();
+    await _failServerCheck(queue);
+    for (final (name, start) in [
+      ('an album', () => queue.actions.play(_album)),
+      ('a list of tracks', () => queue.request(_listOf(['b', 'a']))),
+      (
+        'more for the queue',
+        () => queue.request(const Enqueue(['b'], EnqueuePosition.end)),
+      ),
+    ]) {
+      expect(
+        await start(),
+        isA<RejectedUnplayableOffline>().having(
+          (refusal) => refusal.isOffline,
+          'isOffline',
+          isFalse,
+        ),
+        reason: name,
+      );
+    }
+
+    queue.goOffline();
+    expect(
+      await queue.actions.play(_album),
+      isA<RejectedUnplayableOffline>().having(
+        (refusal) => refusal.isOffline,
+        'isOffline',
+        isTrue,
+      ),
+    );
+    expect(await queue.now(), ('ce', 'e'));
+  });
+}
+
+PlayList _listOf(List<String> uuids) =>
+    PlayList(uuids, 0, const ListSource('search'));
 
 void _offlineTests() {
   for (final name in ['Play', 'Play next', 'Add to queue']) {

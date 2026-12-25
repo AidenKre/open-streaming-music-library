@@ -113,7 +113,7 @@ void _outcomeTests() {
           (const Superseded(), []),
           (const RejectedEmpty(), [('Nothing to play here right now.', null)]),
           (
-            const RejectedUnplayableOffline(),
+            const RejectedUnplayableOffline(isOffline: true),
             [('Nothing here plays offline.', null)],
           ),
           (const Failed('no sound'), [(_startFailed, 'Try again')]),

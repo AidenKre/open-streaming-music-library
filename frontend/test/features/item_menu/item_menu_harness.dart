@@ -5,8 +5,10 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/misc.dart' show Override;
 
+import '../../helpers/activity_fakes.dart';
 import '../../helpers/library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -35,11 +37,13 @@ class ItemMenuHarness extends LibraryHarness {
   }
 
   final TargetPlatform _platform;
+  final downloads = FakeDownloadManager();
 
   /// The codec the server converts from is that of the tracks a1 to a12.
   @override
   List<Override> get overrides => [
     capabilitiesProvider.overrideWithValue(Capabilities(platform: _platform)),
+    downloadManagerProvider.overrideWithValue(downloads),
     conversionAvailableProvider.overrideWith((ref, codec) => codec == 'flac'),
   ];
 

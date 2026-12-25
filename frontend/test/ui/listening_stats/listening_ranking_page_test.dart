@@ -240,7 +240,7 @@ void main() {
   testWidgets('a track tap that does not start playback says so', (
     tester,
   ) async {
-    fake.playOutcome = const RejectedUnplayableOffline();
+    fake.playOutcome = const RejectedUnplayableOffline(isOffline: true);
     await openPage(tester);
     await show(tester, cards: trackCards);
     expect(find.text('Nothing here plays offline.'), findsNothing);

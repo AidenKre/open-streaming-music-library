@@ -163,6 +163,17 @@ abstract class LibraryHarness {
         db.trackmetadata,
       )..where((t) => t.uuidId.equals(uuid))).write(change);
 
+  /// A sync puts [album], which keeps its id, and its tracks under [artist].
+  Future<void> giveAlbumTo(ArtistScope artist, AlbumScope album) =>
+      db.transaction(() async {
+        final artistId = Value(artist.artistId);
+        await (db.update(db.albums)..where((a) => a.id.equals(album.albumId)))
+            .write(AlbumsCompanion(artistId: artistId));
+        await (db.update(db.trackmetadata)
+              ..where((t) => t.albumId.equals(album.albumId)))
+            .write(TrackmetadataCompanion(artistId: artistId));
+      });
+
   /// A sync takes [uuids] out of the library.
   Future<void> removeFromLibrary(List<String> uuids) async {
     await applySyncTombstone(db, uuids);
