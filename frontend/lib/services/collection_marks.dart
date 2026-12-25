@@ -29,7 +29,8 @@ extension CollectionMarksDownload on CollectionMarks {
   }
 }
 
-/// The marks of the artists and albums of one list in [items], by their id.
+/// The marks of the artists or albums in [items], by their id. An artist and an
+/// album can have the same one, so [items] does not hold both.
 /// Has the caller of [ref] built again when any of them changes.
 Map<String, CollectionMarks> watchCollectionMarks(
   Ref ref,

@@ -4,6 +4,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/library_row.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:riverpod/riverpod.dart';
@@ -31,17 +32,13 @@ LoadStatus _status(ArtistReading reading) {
   if (reading.isGone) return const EmptyStatus(message: artistGoneMessage);
   final artist = reading.artist;
   final lists = [for (final list in reading.lists.values) list.rows];
-  if (artist.hasError && !artist.hasValue ||
-      lists.any((rows) => rows.failedEmpty)) {
+  if (artist.hasOnlyFailed || lists.any((rows) => rows.failedEmpty)) {
     return const ErrorStatus(message: artistLoadFailedMessage, canRetry: true);
   }
-  return artist.hasValue && lists.every(_hasAnswered)
+  return artist.hasValue && lists.every((rows) => rows.hasFirstRows)
       ? const ReadyStatus()
       : const LoadingStatus();
 }
-
-bool _hasAnswered(PagedRows<LibraryItem> rows) =>
-    rows.items.isNotEmpty || rows.loadedEmpty;
 
 ArtistContent _content(ArtistReading reading) {
   if (reading.isGone) {
@@ -55,9 +52,11 @@ ArtistContent _content(ArtistReading reading) {
     return ArtistFullList(
       section: section,
       sort: sort,
-      rows: section == ArtistSection.albums
-          ? _albumRows(reading)
-          : _trackRows(reading, section),
+      rows: switch (section) {
+        ArtistSection.albums => _albumRows(reading),
+        ArtistSection.singles ||
+        ArtistSection.tracks => _trackRows(reading, section),
+      },
       moreStatus: reading.lists[section]!.rows.moreStatus(
         failure: artistRowsFailedMessage,
       ),

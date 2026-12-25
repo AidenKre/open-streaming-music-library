@@ -363,14 +363,17 @@ void _goneTests() {
   test(
     'a full list closes when its artist leaves the library',
     withoutShortWaits(() async {
-      final h = await ArtistHarness.create();
+      final h = await ArtistHarness.create(onDevice: const {'c'});
       await h.open();
-      await h.openList(ArtistSection.tracks);
+      h.isServerBlocked = true;
+      final open = await h.openList(ArtistSection.singles);
+      expect(open.playOffReason, isNotNull);
       await h.removeFromLibrary(annTracks);
       final gone = await h.shows((state) => state.status is EmptyStatus);
       expect(gone.status, _gone);
       expect(gone.content, isA<ArtistOverview>());
       expect(gone.content.rows, isEmpty);
+      expect((gone.canPlay, gone.playOffReason), (false, null));
 
       h.commands().setSection(ArtistSection.albums);
       await h.container.pump();

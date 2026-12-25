@@ -108,6 +108,10 @@ final artistSummaryProvider = StreamProvider.autoDispose
 extension LibraryLookup on AsyncValue<Object?> {
   /// Whether the item was looked up and the library does not have it.
   bool get isGone => hasValue && value == null;
+
+  /// Whether the last read failed and nothing was read before. It stays so
+  /// while the item is read again.
+  bool get hasOnlyFailed => hasError && !hasValue;
 }
 
 /// Home's recents read model, built on this scope's database.
