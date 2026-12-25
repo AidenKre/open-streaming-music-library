@@ -51,7 +51,7 @@ void _standingTests() {
   });
 
   test('an edit is told as saved while the edit of an album is still being '
-      'sent, and one behind that edit once both are saved', () async {
+      'sent, and one behind that edit while the next album is', () async {
     final server = EditServer();
     final h = await EditOutboxHarness.onServer(testDatabase(), server);
     final album = server.holdOnce();
@@ -61,10 +61,17 @@ void _standingTests() {
 
     await album.arrived;
     await h.editTrack('c', {'title': 'Two'});
+    final nextAlbum = server.holdOnce();
+    await h.editAll(singles, ['s'], {'genre': 'Jazz'});
     final behind = h.outbox.sendTrackEdit('c');
     album.release();
     expect(await behind, TrackEditStanding.saved);
     expect(server.valuesOf('title')['c'], 'Two');
+    await nextAlbum.arrived;
+    expect(server.saved, hasLength(1));
+    nextAlbum.release();
+    await h.outbox.flush();
+    expect(server.saved, hasLength(2));
   });
 
   test('an edit waits while the app is offline, and while the server is not '

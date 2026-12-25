@@ -304,43 +304,43 @@ class EditOutbox implements LossReporter {
   });
 
   /// Tries to send what waits, and tells where the newest edit of the track
-  /// [uuidId] stands after that. It waits for the batches, which can take
-  /// minutes, only while that edit may be behind one. Where the server could
-  /// not be verified, which can last, the edit is said to wait.
+  /// [uuidId] stands as soon as it no longer waits, or once all was tried:
+  /// batches it is not behind can take minutes more. Where the server could not
+  /// be verified, which can last, the edit is said to wait.
   Future<TrackEditStanding> sendTrackEdit(String uuidId) async {
     if (!ref.mounted) return TrackEditStanding.waiting;
-    final settled = Completer<TrackEditStanding>();
-    final sending = _onVerifiedConnection((token) async {
-      if (!await _flushTrackEdits(token)) return;
-      final standing = await _standingOf(uuidId);
-      if (standing != TrackEditStanding.waiting) settled.complete(standing);
-      await _batches.send(token);
-    });
+    final sending = flush();
     final gate = ref.read(serverBindingGateProvider);
     await gate.verdictSettled();
     if (!gate.isVerifiedNow) {
       unawaited(sending);
       return TrackEditStanding.waiting;
     }
-    return Future.any([
-      settled.future,
-      sending.then((_) => _standingOf(uuidId)),
-    ]);
+    final newest = db.select(db.pendingEdits)
+      ..where((t) => t.uuidId.equals(uuidId))
+      ..orderBy([(t) => OrderingTerm.desc(t.id)])
+      ..limit(1);
+    final settled = Completer<TrackEditStanding>();
+    final watch = newest.watchSingleOrNull().map(_standingOf).listen((now) {
+      if (now == TrackEditStanding.waiting || settled.isCompleted) return;
+      settled.complete(now);
+    });
+    try {
+      return await Future.any([
+        settled.future,
+        sending.then((_) async => _standingOf(await newest.getSingleOrNull())),
+      ]);
+    } finally {
+      unawaited(watch.cancel());
+    }
   }
 
-  Future<TrackEditStanding> _standingOf(String uuidId) async {
-    final newest =
-        await (db.select(db.pendingEdits)
-              ..where((t) => t.uuidId.equals(uuidId))
-              ..orderBy([(t) => OrderingTerm.desc(t.id)])
-              ..limit(1))
-            .getSingleOrNull();
-    return switch (newest?.status) {
-      null => TrackEditStanding.saved,
-      PendingEditStatus.pending => TrackEditStanding.waiting,
-      _ => TrackEditStanding.unresolved,
-    };
-  }
+  TrackEditStanding _standingOf(PendingEdit? newest) =>
+      switch (newest?.status) {
+        null => TrackEditStanding.saved,
+        PendingEditStatus.pending => TrackEditStanding.waiting,
+        _ => TrackEditStanding.unresolved,
+      };
 
   /// Whether anything further may be sent.
   Future<bool> _flushTrackEdits(String token) async =>
