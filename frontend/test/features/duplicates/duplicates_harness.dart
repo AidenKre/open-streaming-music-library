@@ -2,19 +2,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/media_token_binding.dart';
+import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
+import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_duplicates_server.dart';
+import '../../helpers/preview_harness.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/settled_decisions.dart';
@@ -30,17 +39,23 @@ export 'package:frontend/models/server_blocked_reason.dart';
 
 export '../../helpers/fake_duplicates_server.dart';
 
-/// The page over a [server] whose answers the test steers.
+/// The page over a [server] whose answers the test steers. The deletions are
+/// [deletions], or those of [manager]. The preview, the library on this device
+/// and what the server says of itself are faked too.
 class DuplicatesHarness {
-  DuplicatesHarness({FakeDuplicatesServer? server, bool isOffline = false})
-    : server = server ?? FakeDuplicatesServer(fivePairs()),
-      _offline = TestOffline(isOffline);
+  DuplicatesHarness({
+    FakeDuplicatesServer? server,
+    bool isOffline = false,
+    this.manager,
+  }) : server = server ?? FakeDuplicatesServer(fivePairs()),
+       _offline = TestOffline(isOffline);
 
   /// Opens the page and waits for its first pair and its summary.
   static Future<DuplicatesHarness> opened({
     FakeDuplicatesServer? server,
+    DeleteJobsManager? manager,
   }) async {
-    final h = DuplicatesHarness(server: server);
+    final h = DuplicatesHarness(server: server, manager: manager);
     await h.open();
     await h.shows(
       (state) =>
@@ -50,23 +65,45 @@ class DuplicatesHarness {
   }
 
   final FakeDuplicatesServer server;
+  final DeleteJobsManager? manager;
   final TestOffline _offline;
   final sync = RecordingTrackSync();
   final deletions = FakeDeleteJobsManager();
+  final player = RecordedPreview();
   final _blocked = testValue(ServerBlockedReason.none);
+  final _allowsDelete = testValue(true);
+  final _library = testValue(const <String, TrackUI>{});
 
   late final container = testContainer(
     overrides: [
       libraryToolsApiProvider.overrideWithValue(server),
       offlineModeProvider.overrideWith(() => _offline),
       trackSyncProvider.overrideWith(() => sync),
-      deleteJobsManagerProvider.overrideWithValue(deletions),
+      deleteJobsManagerProvider.overrideWithValue(manager ?? deletions),
       serverBlockedProvider.overrideWith((ref) => ref.watch(_blocked)),
       zoneOffsetProvider.overrideWithValue(pacificZone),
+      previewPlayerProvider.overrideWith(() => player),
+      streamsUnavailableNowProvider.overrideWith(
+        (ref) => ref.watch(offlineModeProvider),
+      ),
+      libraryTrackProvider.overrideWith(
+        (ref, uuid) => Stream.value(ref.watch(_library)[uuid]),
+      ),
+      libraryToolsFeatureProvider.overrideWith(
+        (ref) async => AdvertisedFeature(
+          LibraryToolsFeature(
+            version: 1,
+            serverDelete: ref.watch(_allowsDelete),
+            duplicateReview: true,
+          ),
+          fromCache: false,
+        ),
+      ),
     ],
   );
 
   ProviderSubscription<DuplicatesState>? _page;
+  ProviderSubscription<CopyActionsState>? _copies;
 
   Future<void> open() async {
     container
@@ -80,15 +117,23 @@ class DuplicatesHarness {
   /// The states the page was in while it was drawn, oldest first.
   final states = <DuplicatesState>[];
 
-  void draw() => _page = container.listen(
-    duplicatesStateProvider,
-    (_, state) => states.add(state),
-    fireImmediately: true,
-  );
+  void draw() {
+    _page = container.listen(
+      duplicatesStateProvider,
+      (_, state) => states.add(state),
+      fireImmediately: true,
+    );
+    _copies = container.listen(copyActionsStateProvider, (_, _) {});
+  }
+
+  void _hide() {
+    _page!.close();
+    _copies!.close();
+  }
 
   void coverWith(Destination page) {
     container.read(navigationCommandsProvider).open(page);
-    _page!.close();
+    _hide();
   }
 
   /// Closes the page in front, and draws this one if it is then in front.
@@ -100,7 +145,7 @@ class DuplicatesHarness {
     if (container.read(navigationProvider).isOpen(const OpenDuplicates())) {
       draw();
     } else {
-      _page!.close();
+      _hide();
     }
   }
 
@@ -108,12 +153,39 @@ class DuplicatesHarness {
 
   DuplicatesCommands get commands => container.read(duplicatesCommandsProvider);
 
+  CopyActionsState get copies => container.read(copyActionsStateProvider);
+
+  CopyActionsCommands get copyCommands =>
+      container.read(copyActionsCommandsProvider);
+
   /// The first state from now on that [matches].
   Future<DuplicatesState> shows(bool Function(DuplicatesState state) matches) =>
-      waitForEmission<DuplicatesState>(
+      _first(
+        duplicatesStateProvider,
+        matches,
+        describe: () => '${state.summed}, ${state.status}',
+      );
+
+  /// As [shows], of what can be done with the copies on screen.
+  Future<CopyActionsState> offers(
+    bool Function(CopyActionsState copies) matches,
+  ) => _first(
+    copyActionsStateProvider,
+    matches,
+    describe: () =>
+        '${copies.copies}, offers delete: ${copies.offersDelete}, '
+        'can delete: ${copies.canDelete}, ${copies.deleteStatus}',
+  );
+
+  Future<S> _first<S>(
+    ProviderListenable<S> provider,
+    bool Function(S state) matches, {
+    required String Function() describe,
+  }) =>
+      waitForEmission<S>(
         subscribe: (onValue) => container
             .listen(
-              duplicatesStateProvider,
+              provider,
               (_, state) => onValue(state),
               fireImmediately: true,
             )
@@ -121,8 +193,18 @@ class DuplicatesHarness {
         matches: matches,
       ).timeout(
         const Duration(seconds: 10),
-        onTimeout: () => fail('It stayed at ${state.summed}, ${state.status}'),
+        onTimeout: () => fail('It stayed at ${describe()}'),
       );
+
+  /// The pages and sheets that were asked for since the last call.
+  List<Destination> takeDestinations() {
+    final effects = container.read(effectsCommandsProvider);
+    return [
+      for (final queued in container.read(effectsQueueProvider))
+        if (queued.effect case DestinationEffect(:final destination))
+          if (effects.acknowledge(queued.id)) destination,
+    ];
+  }
 
   /// Waits for the state that [summed] describes.
   Future<void> showsSummed(String summed) =>
@@ -169,6 +251,14 @@ class DuplicatesHarness {
 
   set blocked(ServerBlockedReason reason) =>
       container.read(_blocked.notifier).set(reason);
+
+  set serverAllowsDelete(bool value) =>
+      container.read(_allowsDelete.notifier).set(value);
+
+  /// The tracks that the library on this device has.
+  set library(List<TrackUI> tracks) => container.read(_library.notifier).set({
+    for (final track in tracks) track.uuidId: track,
+  });
 
   /// A library sync begins and ends with [line], after which [deleted] are gone
   /// from this device.

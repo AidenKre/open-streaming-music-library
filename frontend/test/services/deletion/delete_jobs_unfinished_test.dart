@@ -1,7 +1,9 @@
 // The deletion manager reads only the unfinished jobs of the server's job
 // list (open item 202): a few thousand finished jobs are never listed.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/services/deletion/delete_job.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 
@@ -128,4 +130,24 @@ void main() {
     expect(await h.manager.loadUnfinished(), isFalse);
     expect(api.listRequests.map((r) => r.after), [null, 'same']);
   });
+
+  test(
+    'it holds the deletions of this device that the server has not answered, '
+    'before a pass asks about them',
+    () async {
+      h.api.onCreateJob = (_) async =>
+          throw NetworkException('timeout', attemptsMade: 1);
+      await h.submitAll([('t1', 3)]);
+      await h.settlePass();
+      await h.manager.quiesce();
+      h.manager = h.build();
+
+      expect(await h.manager.loadUnfinished(), isTrue);
+
+      final job = h.job('op-1')!;
+      expect(job.phase, DeleteJobPhase.unconfirmed);
+      expect(job.targets.single.uuidId, 't1');
+      expect(h.api.callsOf('createJob'), hasLength(1));
+    },
+  );
 }
