@@ -31,14 +31,17 @@ class TracksApi {
 
   /// Fetches one page of the revision-based change stream for incremental
   /// sync. Pass the last applied revision as [afterRevision] (0 = full
-  /// resync); page until the response's nextCursor is null.
+  /// resync) with the [startMark] stored with it; page until the response's
+  /// nextCursor is null.
   Future<GetChangesResponseDto> getChangesPage({
     int afterRevision = 0,
+    String? startMark,
     int limit = 500,
   }) async {
     final query = <String, String>{
       'after_revision': afterRevision.toString(),
       'limit': limit.toString(),
+      'start_mark': ?startMark,
     };
 
     final response = await _apiClient.getJsonResponse([

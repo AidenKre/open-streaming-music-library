@@ -7,7 +7,7 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 /// while another of these is under way.
 abstract interface class AlbumCommands {
   /// Plays the album or, in select mode, the selected tracks in the album's
-  /// order; nothing while none is selected.
+  /// order; nothing while none of them can play.
   void pressPlay();
 
   /// Plays the album shuffled. Does nothing in select mode.
@@ -34,8 +34,9 @@ abstract interface class AlbumCommands {
   /// Opens the item menu of the album at [anchor].
   void pressMore(Rect anchor);
 
-  /// Syncs the library.
-  void pressRefresh();
+  /// Syncs the library. Completes once that has ended, however it did; pressed
+  /// again until then it starts no second sync.
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();

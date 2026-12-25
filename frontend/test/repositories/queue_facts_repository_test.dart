@@ -10,6 +10,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
 
 import '../helpers/query_probes.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/sync_tombstone.dart';
 import '../helpers/test_database.dart';
@@ -74,7 +75,7 @@ class _Store {
   );
 
   Future<List<int>> entriesOf(int sessionId) =>
-      queue.getPlayOrderItemIds(sessionId);
+      queue.itemIdsInPlayOrder(sessionId);
 
   Future<String?> next(
     int sessionId,

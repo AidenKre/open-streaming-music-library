@@ -8,6 +8,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+import 'package:frontend/models/dto/get_changes_response_dto.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -96,38 +97,30 @@ class SyncService {
   Future<SyncResult> syncChanges() async {
     // The catalog watermark (last monotonic revision applied) lives in
     // `sync_cursors.catalog`.
-    final after = await _cursors.read(SyncStream.catalog);
+    final place = await _cursors.place(SyncStream.catalog);
     // Each page updates its own search entries in the transaction that saves
     // it, so a sync that saved nothing touches no search table, and one that
     // fails or is killed after a page leaves that page's tracks searchable.
-    await _applyPages(after);
+    await _applyPages(place);
     return committedChanges;
   }
 
-  Future<void> _applyPages(int after) async {
+  Future<void> _applyPages(SyncPlace place) async {
     // Page through the revision-ordered change stream. Upserts and deletes
     // interleave by revision; apply them in order so a later delete of a
     // uuid wins over an earlier upsert. Each page and its cursor advance
     // commit in one fenced transaction, so a crash or failure mid-page
     // resumes from the last committed page.
     while (true) {
-      final requestedAfter = after;
-      final response = await _api.getChangesPage(afterRevision: requestedAfter);
+      final requestedAfter = place.value;
+      final response = await _api.getChangesPage(
+        afterRevision: requestedAfter,
+        startMark: place.startMark,
+      );
       // Compare with the `after` this request sent, never with the cursor
       // after applying.
-      if (response.latestRevision < requestedAfter) {
-        try {
-          await _binding.clearCatalogReconciled(
-            _bindingToken,
-            servedBy: response.servedBy,
-          );
-        } on BindingFencedException {
-          // a reset is under way: nothing to clear
-        }
-        throw ServerRegressedException(
-          requestedAfter: requestedAfter,
-          latestRevision: response.latestRevision,
-        );
+      if (response.isRestored || response.latestRevision < requestedAfter) {
+        await _refuseRestoredServer(response, requestedAfter: requestedAfter);
       }
       final cursor = response.nextCursor;
       final lastAppliedRevision = response.changes.isEmpty
@@ -162,7 +155,11 @@ class SyncService {
             parentsPruned: page.parentRowsPruned > 0,
           );
           if (newCursor != null) {
-            await _cursors.write(SyncStream.catalog, newCursor);
+            await _cursors.write(
+              SyncStream.catalog,
+              newCursor,
+              startMark: response.startMark,
+            );
           }
           // Final page: the first complete catalog sync since binding,
           // committed with that page.
@@ -177,8 +174,28 @@ class SyncService {
       await _attemptOwnedCleanup(page.cleanupIds);
       await _removeCoversNoDownloadUses(page.coverArtIds);
       if (cursor == null) break;
-      after = cursor;
+      place = (value: cursor, startMark: response.startMark);
     }
+  }
+
+  /// The parent ids known here may be other artists and albums on a restored
+  /// server, so the catalog no longer counts as reconciled.
+  Future<Never> _refuseRestoredServer(
+    GetChangesResponseDto response, {
+    required int requestedAfter,
+  }) async {
+    try {
+      await _binding.clearCatalogReconciled(
+        _bindingToken,
+        servedBy: response.servedBy,
+      );
+    } on BindingFencedException {
+      // a reset is under way: nothing to clear
+    }
+    throw ServerRegressedException(
+      requestedAfter: requestedAfter,
+      latestRevision: response.latestRevision,
+    );
   }
 
   /// Reconcile a single track to current server truth: refetch it and upsert
@@ -308,6 +325,8 @@ class SyncService {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
       await _db.buildOnUnansweredEdits(tracks);
+      final uuids = {for (final dto in tracks) dto.uuidId};
+      final leftAlbums = await _db.albumsListing(uuids);
       await _db.batch((batch) {
         // Artists first (parent table).
         for (final dto in tracks) {
@@ -338,6 +357,7 @@ class SyncService {
               id: Value(meta.albumId!),
               name: Value(albumName),
               artistId: Value(meta.artistId!),
+              // Of singles; a named album gets its year below.
               year: Value(meta.year),
               isSingleGrouping: Value(albumName == null),
             );
@@ -365,7 +385,11 @@ class SyncService {
           );
         }
       });
-      await _db.showWaitingEditsAgain({for (final dto in tracks) dto.uuidId});
+      await _db.writeHighestYears({
+        ...leftAlbums,
+        for (final dto in tracks) ?dto.metadata.albumId,
+      }, justSynced: uuids);
+      await _db.showWaitingEditsAgain(uuids);
       return _pruneOrphanParents();
     }, rebuildParentFts: rebuildParentFts);
   }
@@ -430,12 +454,16 @@ class SyncService {
         if (_removeUnusedCovers != null) {
           effects.coverArtIds.addAll(await _db.downloadedCoverArtIds(chunk));
         }
+        final leftAlbums = await _db.albumsListing(chunk);
         await (_db.delete(
           _db.trackmetadata,
         )..where((t) => t.uuidId.isIn(chunk))).go();
         await (_db.delete(_db.tracks)..where((t) => t.uuidId.isIn(chunk))).go();
         await _db.rejectUnsentEditsOfDeletedTracks(chunk);
         effects.parentRowsPruned += await _pruneOrphanParents();
+        await _db.withRowEditsLifted(
+          () => _db.writeHighestYears(leftAlbums, justSynced: const {}),
+        );
       });
     }
   }

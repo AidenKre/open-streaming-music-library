@@ -1,5 +1,25 @@
 import 'package:drift/drift.dart' show Variable;
 import 'package:frontend/database/database.dart';
+import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/repositories/queue_track_removal.dart';
+
+extension StoredQueue on QueueRepository {
+  Future<List<QueueTrackEntry>> tracksInPlayOrder(int sessionId) async =>
+      getSessionTracksPage(
+        sessionId,
+        startPlayPosition: 0,
+        limit: (await getOrder(sessionId)).length,
+      );
+
+  Future<List<int>> itemIdsInPlayOrder(int sessionId) async => [
+    for (final entry in await getOrder(sessionId)) entry.itemId,
+  ];
+
+  /// Takes the tracks [uuids] out of every queue as a sync does: inside a
+  /// fenced transaction. They stay in the library.
+  Future<QueueTrackRemovalResult> removeTracksAsSyncDoes(List<String> uuids) =>
+      writeAtomically(() => removeTrackUuidsFromQueuesInTransaction(uuids));
+}
 
 /// How many play-order rows [sessionId] holds, counted straight from the
 /// table with the session id bound.

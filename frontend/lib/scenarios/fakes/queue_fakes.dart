@@ -96,7 +96,6 @@ class ScenarioQueue {
         status: .playing,
         playWhenReady: true,
         position: const Duration(minutes: 1, seconds: 48),
-        catalogDuration: Duration(seconds: track.duration!.round()),
       ),
       queue: QueueSlice(
         sessionId: _sessionId,

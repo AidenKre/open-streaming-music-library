@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -26,15 +27,12 @@ class PlaybackSlice {
   final PlayerStatus status;
 
   /// Desired-transport axis: did the user ask for audio? Independent
-  /// of [processing] (what the engine is doing) and of the lifecycle.
+  /// of [processing] (what the engine is doing).
   final bool playWhenReady;
 
   /// Processing axis.
   final EngineProcessingState processing;
   final Duration position;
-
-  /// The catalog's duration of the current track; null = unknown.
-  final Duration? catalogDuration;
 
   /// The engine-measured duration of the current source; null = unknown.
   final Duration? measuredDuration;
@@ -46,9 +44,10 @@ class PlaybackSlice {
       processing == EngineProcessingState.idle &&
       !playWhenReady;
 
-  /// Best known duration: measured, else catalog, else unknown (null,
-  /// never zero).
-  Duration? get duration => measuredDuration ?? catalogDuration;
+  /// Best known duration: measured, else that of the current track in the
+  /// library, else unknown (null, never zero).
+  Duration? get duration =>
+      measuredDuration ?? durationOfSeconds(currentTrack?.duration);
 
   const PlaybackSlice({
     this.currentTrack,
@@ -56,7 +55,6 @@ class PlaybackSlice {
     this.playWhenReady = false,
     this.processing = EngineProcessingState.idle,
     this.position = Duration.zero,
-    this.catalogDuration,
     this.measuredDuration,
     this.volume = 1.0,
   });
@@ -67,7 +65,6 @@ class PlaybackSlice {
     bool? playWhenReady,
     EngineProcessingState? processing,
     Duration? position,
-    Object? catalogDuration = _unchanged,
     Object? measuredDuration = _unchanged,
     double? volume,
   }) {
@@ -78,9 +75,6 @@ class PlaybackSlice {
       processing: processing ?? this.processing,
       position: position ?? this.position,
       // Pass null to clear (unknown); omit to keep.
-      catalogDuration: identical(catalogDuration, _unchanged)
-          ? this.catalogDuration
-          : catalogDuration as Duration?,
       measuredDuration: identical(measuredDuration, _unchanged)
           ? this.measuredDuration
           : measuredDuration as Duration?,
@@ -164,15 +158,3 @@ class AudioState {
     );
   }
 }
-
-/// Lifecycle axis: does the playback runtime accept work?
-/// Independent of the desired transport and the processing state.
-///  * [none]: no live session yet; no request is held back.
-///  * [active]: the session is ready; no request is held back.
-///  * [stopping]: a quiesce closed admission (requests are dropped);
-///    admitted work is settling.
-///  * [quiesced]: terminal, admission stays closed; the instance is
-///    discarded by the scope rebuild.
-/// The wait for the session-ready signal (startup restore and
-/// network-backed work) is separate from this axis.
-enum PlaybackLifecycle { none, active, stopping, quiesced }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
@@ -9,12 +11,15 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/common/select_bar.dart';
+import 'package:frontend/ui/design/refresh_button.dart';
+import 'package:frontend/ui/design/sign.dart';
 
 import '../../helpers/fake_library_actions.dart';
 import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/pump_app.dart';
 import '../../helpers/reduced_motion.dart';
+import '../../helpers/stub_track_sync.dart';
 import '../../ui/design/buttons.dart' show buttonNamed;
 import '../../ui/shell/signed_in_stage.dart';
 import 'album_harness.dart' show AlbumRows;
@@ -29,6 +34,8 @@ void main() {
   _leavingTests();
   _undoTests();
   _tabTests();
+  _sameAlbumTests();
+  _refreshTests();
 }
 
 /// With the one track 'Kept Song', which is on the device.
@@ -219,6 +226,68 @@ void _tabTests() {
     );
     await teardownTree(tester);
   });
+}
+
+void _sameAlbumTests() {
+  testWidgets('Go to album in the menu of a row leaves the one page of the '
+      'album on the tab', (tester) async {
+    await _open(tester);
+    final row = find.byKey(AlbumPage.rowKey('d1'));
+    await tester.ensureVisible(row);
+    await tester.longPress(row);
+    await tester.pumpAndSettle();
+    await _press(tester, find.text('Go to album'));
+
+    expect(find.text('Go to album'), findsNothing);
+    expect(scopeOf(tester).read(navigationProvider).pages, [
+      const OpenAlbum(_kept),
+    ]);
+    await teardownTree(tester);
+  });
+}
+
+/// The sign of the Refresh button that can be seen.
+OsmlSign _refreshSign(WidgetTester tester) => tester
+    .widget<Sign>(
+      find
+          .descendant(
+            of: find.byType(RefreshButton).hitTestable(),
+            matching: find.byType(Sign),
+          )
+          .first,
+    )
+    .sign;
+
+void _refreshTests() {
+  for (final (how, end) in <(String, void Function(Completer<void>))>[
+    ('well', (sync) => sync.complete()),
+    ('with an error', (sync) => sync.completeError(StateError('no server'))),
+  ]) {
+    testWidgets('Refresh is busy until the sync has ended $how, also once the '
+        'page is scrolled', (tester) async {
+      final sync = RecordingTrackSync();
+      await _seedLongAlbum(tester);
+      _stage.harness.makeSync = () => sync;
+      await _open(tester, album: _long);
+      await tester.ensureVisible(find.byType(RefreshButton).first);
+      await tester.pumpAndSettle();
+      expect(_refreshSign(tester), OsmlSign.refresh);
+
+      await tester.tap(find.byType(RefreshButton).hitTestable());
+      await tester.pumpAndSettle();
+      expect(sync.userSyncs, hasLength(1));
+      expect(_refreshSign(tester), OsmlSign.pending);
+
+      await tester.drag(find.byType(AlbumPage), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(_refreshSign(tester), OsmlSign.pending);
+
+      end(sync.userSyncs.single);
+      await tester.pumpAndSettle();
+      expect(_refreshSign(tester), OsmlSign.refresh);
+      await teardownTree(tester);
+    });
+  }
 }
 
 Future<void> _seedLongAlbum(WidgetTester tester) => tester.runAsync(

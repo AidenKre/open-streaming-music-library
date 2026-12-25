@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
+import '../helpers/queue_fixtures.dart';
 import '../helpers/running_queue.dart';
 
 const _place = Duration(milliseconds: 12345);
@@ -166,7 +167,7 @@ void _editTests() {
   test('a sync that deletes the saved track moves its place on, also while '
       'another one is shown', () async {
     final queue = await _offline(at: 'a', downloaded: ['c']);
-    await queue.repo.removeTrackUuidsFromQueues(['a']);
+    await queue.repo.removeTracksAsSyncDoes(['a']);
     await queue.fixture.remove(['a']);
     await queue.player.reconcileAfterSyncQueueMutation({
       queue.state.queue.sessionId!,
@@ -181,7 +182,7 @@ void _nothingLeftToShowTest() {
   test('a sync that deletes the only track that could be shown leaves none, '
       'and the saved place comes back', () async {
     final queue = await _offline(at: 'a', downloaded: ['c']);
-    await queue.repo.removeTrackUuidsFromQueues(['c']);
+    await queue.repo.removeTracksAsSyncDoes(['c']);
     await queue.fixture.remove(['c']);
     await queue.player.reconcileAfterSyncQueueMutation({
       queue.state.queue.sessionId!,

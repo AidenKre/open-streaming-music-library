@@ -89,7 +89,7 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
 
   @override
   void pressRefresh() {
-    if (state.canRefresh) _refresh.press();
+    if (state.canRefresh) unawaited(_refresh.press());
   }
 
   void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);

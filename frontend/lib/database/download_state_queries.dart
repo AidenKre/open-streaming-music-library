@@ -41,7 +41,7 @@ mixin _DownloadStateQueries on _$AppDatabase {
       'FROM trackmetadata AS tm '
       'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
       'WHERE $staleDownloadPredicate '
-      'ORDER BY tm.title COLLATE NOCASE, tm.uuid_id',
+      'ORDER BY ${_orderText('tm.title')}, tm.uuid_id',
       readsFrom: {trackmetadata, tracks},
     ).watch();
   }
@@ -54,7 +54,7 @@ mixin _DownloadStateQueries on _$AppDatabase {
       'FROM trackmetadata AS tm '
       'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
       'WHERE t.damaged_file_path IS NOT NULL '
-      'ORDER BY tm.title COLLATE NOCASE, tm.uuid_id',
+      'ORDER BY ${_orderText('tm.title')}, tm.uuid_id',
       readsFrom: {trackmetadata, tracks},
     ).watch();
   }

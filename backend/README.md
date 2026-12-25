@@ -138,6 +138,7 @@ Every database change is flushed to disk before the server confirms it (SQLite `
 - Copy the database only while the server is stopped and no admin command is running.
 - After a clean stop, `database.db` holds everything and the `-wal` file is gone or empty.
 - A `-wal` file that is not empty after a stop holds changes `database.db` does not. Copy all three files together, or start and stop the server first.
+- After an older copy is put back, a device that has read changes made since that copy says that the server was restored, and syncs again only once it is reset (**Settings → Disconnect**).
 
 ## Import folders
 
