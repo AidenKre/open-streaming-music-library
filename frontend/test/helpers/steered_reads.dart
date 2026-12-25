@@ -22,6 +22,9 @@ class SteeredReads extends BrowseRepository {
   /// Whether reads of an album's facts fail.
   bool isSummaryFailing = false;
 
+  /// Whether reads of an artist fail.
+  bool isArtistFailing = false;
+
   /// How many rows each read of an album's tracks asked for.
   final rowLimits = <int?>[];
 
@@ -70,6 +73,10 @@ class SteeredReads extends BrowseRepository {
         ? Stream.error(_diskError())
         : super.watchAlbumSummary(album);
   }
+
+  @override
+  Stream<ArtistUI?> watchArtist(int id) =>
+      isArtistFailing ? Stream.error(_diskError()) : super.watchArtist(id);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(

@@ -161,6 +161,12 @@ class BrowseRepository {
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
   }
 
+  /// The artist [id], live. Null while the library does not have them; one
+  /// without a track is there.
+  Stream<ArtistUI?> watchArtist(int id) => _db
+      .watchArtist(id)
+      .map((rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first));
+
   /// The live facts of each of [artistIds], by artist id, read in one
   /// statement however many there are. The numbers are those of [watchCount]
   /// for the artist with the same filter. An id the library does not have is
