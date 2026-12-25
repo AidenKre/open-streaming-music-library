@@ -17,6 +17,7 @@ const _player = QueuePlacement.player;
 void main() {
   _anchorTests();
   _followTests();
+  _orderTests();
   _placementTests();
   _manyStepsTests();
 }
@@ -199,6 +200,48 @@ void _followTests() {
       expect(state.scrolledToCurrent, isTrue);
     },
   );
+}
+
+void _orderTests() {
+  test('a new order leaves the current track where it stands on screen, and as '
+      'many rows around it as before', () async {
+    final h = await QueueHarness.create(songs: 300);
+    await h.play(at: 150);
+    final inOrder = await h.order();
+    await h.reorder([
+      for (final song in [280, 10, 150]) inOrder[song - 1],
+      for (final (index, id) in inOrder.indexed)
+        if (!const [280, 10, 150].contains(index + 1)) id,
+    ]);
+    await h.shows((state) => state.titles.firstOrNull == 'Song 280');
+    h.commands().loadAfter();
+    await h.shows((state) => state.rows.length == 143);
+    h.scroll('Song 280', 6, last: 'Song 5');
+
+    await h.reorder(inOrder);
+    final state = await h.shows((state) => state.titles.contains('Song 149'));
+    expect(state.top, ('Song 148', 6.0));
+    expect(state.scrolledToCurrent, isTrue);
+    expect(state.stretch, ('Song 110', 'Song 290', 181));
+  });
+
+  test('an entry removed above does not move the list, also with the current '
+      'track in view', () async {
+    final h = await QueueHarness.create();
+    await h.play(at: 9);
+    var state = await h.showsRead();
+    h.scroll('Song 6', 3, last: 'Song 14');
+    for (final (gone, top) in const [
+      ('Song 2', 'Song 6'),
+      ('Song 7', 'Song 6'),
+      ('Song 6', 'Song 8'),
+    ]) {
+      await h.remove(state.row(gone).entryId);
+      state = await h.shows((state) => !state.titles.contains(gone));
+      expect(state.top, (top, 3.0), reason: 'without $gone');
+      expect(state.scrolledToCurrent, isTrue);
+    }
+  });
 }
 
 void _placementTests() {

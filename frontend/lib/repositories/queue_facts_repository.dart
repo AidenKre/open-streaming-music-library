@@ -25,7 +25,9 @@ typedef TracksToCome = ({QueuedGroup? added, QueuedGroup? source});
 typedef StretchSpan = ({List<int> anchors, int before, int after});
 
 /// The rows of a queue at the places from [start] to before [end], of [total].
+/// [places] has the place of each anchor that is in the queue, by its id.
 typedef QueueStretch = ({
+  Map<int, int> places,
   List<QueueTrackEntry> entries,
   int start,
   int end,
@@ -176,26 +178,30 @@ class QueueFactsRepository {
   Future<QueueStretch?> _stretch(int sessionId, StretchSpan span) async {
     final found = await _db
         .customSelect(
-          'SELECT po.play_position, '
+          'SELECT po.item_id, po.play_position, '
           '(SELECT MAX(play_position) + 1 FROM queue_session_play_order '
           'WHERE session_id = ?) AS total '
           'FROM json_each(?) AS anchor '
           'INNER JOIN queue_session_play_order AS po '
           'ON po.session_id = ? AND po.item_id = anchor.value '
-          'ORDER BY anchor.key LIMIT 1',
+          'ORDER BY anchor.key',
           variables: [
             Variable.withInt(sessionId),
             Variable.withString(jsonEncode(span.anchors)),
             Variable.withInt(sessionId),
           ],
         )
-        .getSingleOrNull();
-    if (found == null) return null;
-    final place = found.read<int>('play_position');
-    final total = found.read<int>('total');
+        .get();
+    if (found.isEmpty) return null;
+    final place = found.first.read<int>('play_position');
+    final total = found.first.read<int>('total');
     final start = max(0, place - span.before);
     final end = min(total, place + span.after + 1);
     return (
+      places: {
+        for (final row in found)
+          row.read<int>('item_id'): row.read<int>('play_position'),
+      },
       entries: await _queue.getSessionTracksPage(
         sessionId,
         startPlayPosition: start,
