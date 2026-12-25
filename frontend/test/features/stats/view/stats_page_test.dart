@@ -1,0 +1,239 @@
+// What the page shows around the chart, and what its buttons ask for.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/stats/stats_viewmodel.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/sync_line.dart';
+
+import '../../../helpers/app_fonts.dart';
+import 'stats_page_stage.dart';
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _frameTests();
+  _periodTests();
+  _periodNameTests();
+  _allTimeTests();
+  _refreshTests();
+  _lineTests();
+  _statusTests();
+  _totalsTests();
+}
+
+const _windows = [compactWindow, wideWindow];
+
+const _currentPeriod = StatsPeriod(
+  title: 'December 2026',
+  shortTitle: 'Dec 2026',
+  canGoNext: false,
+  canGoToCurrent: false,
+);
+
+void _frameTests() {
+  testWidgets('each frame can be chosen but the one that is shown', (
+    tester,
+  ) async {
+    final commands = await showStats(tester, statsState());
+    for (final frame in ['Day', 'Week', 'Month', 'Year', 'All time']) {
+      await pressOnPage(tester, 'tab $frame');
+    }
+    expect(commands.calls, [
+      'frame day',
+      'frame month',
+      'frame year',
+      'frame allTime',
+    ]);
+  });
+}
+
+void _periodTests() {
+  for (final window in _windows) {
+    testWidgets('the buttons of the period ask for the one before, the next, '
+        'the current one and the picker, ${window.width} wide', (tester) async {
+      final commands = await showStats(tester, statsState(), window: window);
+      for (final button in [
+        'Previous week',
+        'Next week',
+        'This week',
+        'Choose a week: November 2026',
+      ]) {
+        await pressOnPage(tester, 'button $button');
+      }
+      expect(commands.calls, ['previous', 'next', 'current', 'period']);
+    });
+  }
+
+  testWidgets('on the current period only the one before and the picker can be '
+      'pressed', (tester) async {
+    final commands = await showStats(
+      tester,
+      statsState(frame: .month, period: _currentPeriod),
+    );
+    for (final button in [
+      'Next month',
+      'This month',
+      'Previous month',
+      'Choose a month: December 2026',
+    ]) {
+      await pressOnPage(tester, 'button $button');
+    }
+    expect(commands.calls, ['previous', 'period']);
+  });
+}
+
+void _periodNameTests() {
+  testWidgets('a phone has the short name on the button and the long one below '
+      'the title, and a wide page only the long one', (tester) async {
+    await showStats(tester, statsState());
+    expect(linesReading(tester, 'Nov 2026'), hasLength(1));
+    final [long] = linesReading(tester, 'November 2026');
+    expect(long.bottom, lessThan(targetsNamed(tester, 'tab Day').single.top));
+
+    await showStats(tester, statsState(), window: wideWindow);
+    expect(linesReading(tester, 'Nov 2026'), isEmpty);
+    final [onButton] = linesReading(tester, 'November 2026');
+    final [button] = targetsNamed(
+      tester,
+      'button Choose a week: November 2026',
+    );
+    expect(button.contains(onButton.center), isTrue);
+  });
+}
+
+void _allTimeTests() {
+  for (final window in _windows) {
+    testWidgets('all time has the day of the first listen in the place of the '
+        'buttons, ${window.width} wide', (tester) async {
+      await showStats(tester, statsState(), window: window);
+      final [button] = targetsNamed(tester, 'button Next week');
+      await showStats(
+        tester,
+        statsState(
+          frame: .allTime,
+          period: null,
+          numbers: numbersOf(threeDays, since: 'Since 14 Mar 2024'),
+        ),
+        window: window,
+      );
+      final [since] = linesReading(tester, 'Since 14 Mar 2024');
+      expect(since.center.dy, closeTo(button.center.dy, 3));
+      expect([
+        for (final word in ['Previous', 'Next', 'Choose', 'This'])
+          ...find.bySemanticsLabel(RegExp('^$word ')).evaluate(),
+      ], isEmpty);
+    });
+  }
+}
+
+void _refreshTests() {
+  testWidgets('Refresh asks for new numbers, and is off when the state says '
+      'so', (tester) async {
+    final online = await showStats(tester, statsState());
+    await pressOnPage(tester, 'button Refresh');
+    expect(online.calls, ['refresh']);
+
+    final offline = await showStats(tester, statsState(isOffline: true));
+    await pressOnPage(tester, 'button Refresh');
+    expect(offline.calls, isEmpty);
+  });
+}
+
+void _lineTests() {
+  for (final window in _windows) {
+    testWidgets('a sync that failed and the note stand above the frames, and '
+        'the numbers stay, ${window.width} wide', (tester) async {
+      final commands = await showStats(
+        tester,
+        statsState(syncLine: const SyncFailedLine(), note: 'Two are missing.'),
+        window: window,
+      );
+      final [sync] = linesReading(tester, SyncFailedLine.sentence);
+      final [note] = linesReading(tester, 'Two are missing.');
+      expect(sync.bottom, lessThan(note.top));
+      expect(note.bottom, lessThan(targetsNamed(tester, 'tab Day').single.top));
+      expect(linesReading(tester, '150'), isNotEmpty);
+
+      await pressOnPage(tester, 'button Try again');
+      expect(commands.calls, ['refresh']);
+    });
+  }
+
+  testWidgets('the line of a restored server leads to the settings', (
+    tester,
+  ) async {
+    final commands = await showStats(
+      tester,
+      statsState(syncLine: const ServerRestoredLine()),
+    );
+    await pressOnPage(tester, 'button Settings');
+    expect(commands.calls, ['settings']);
+  });
+}
+
+void _statusTests() {
+  for (final (name, status, words) in [
+    ('loads', const LoadingStatus(), 'Loading…'),
+    ('has no listens', const EmptyStatus(message: noListensMessage), null),
+    (
+      'failed',
+      const ErrorStatus(message: statsLoadFailedMessage, canRetry: true),
+      'Try again',
+    ),
+  ]) {
+    testWidgets('a page that $name has no numbers, and another frame can be '
+        'chosen', (tester) async {
+      final commands = await showStats(tester, statsState(status: status));
+      expect(find.textContaining(words ?? noListensMessage), findsWidgets);
+      expect(linesReading(tester, 'UNIQUE TRACKS'), isEmpty);
+      await pressOnPage(tester, 'tab Year');
+      expect(commands.calls, ['frame year']);
+    });
+  }
+
+  testWidgets('Try again reads the numbers that could not be read', (
+    tester,
+  ) async {
+    final commands = await showStats(
+      tester,
+      statsState(
+        status: const ErrorStatus(
+          message: statsLoadFailedMessage,
+          canRetry: true,
+        ),
+      ),
+    );
+    await pressOnPage(tester, 'button Try again');
+    expect(commands.calls, ['retry']);
+  });
+}
+
+void _totalsTests() {
+  for (final (window, perLine) in [(compactWindow, 2), (wideWindow, 4)]) {
+    testWidgets('the totals stand $perLine beside each other, each value under '
+        'its label, ${window.width} wide', (tester) async {
+      await showStats(tester, statsState(), window: window);
+      final labels = [
+        for (final total in sampleTotals)
+          linesReading(tester, total.label.toUpperCase()).single,
+      ];
+      final values = [
+        for (final total in sampleTotals)
+          linesReading(tester, total.value.toUpperCase()).first,
+      ];
+      for (final (index, label) in labels.indexed) {
+        final first = labels[index - index % perLine];
+        expect(label.top, closeTo(first.top, 0.1));
+        expect(values[index].left, closeTo(label.left, 3));
+        expect(values[index].center.dy, greaterThan(label.bottom));
+        if (index % perLine > 0) {
+          expect(label.left, greaterThan(labels[index - 1].right));
+        }
+      }
+      expect({for (final label in labels) label.top}, hasLength(4 ~/ perLine));
+      expect(
+        find.bySemanticsLabel('Qualified plays'),
+        isSemantics(value: '150'),
+      );
+    });
+  }
+}

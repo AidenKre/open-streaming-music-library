@@ -48,6 +48,9 @@ abstract interface class StatsCommands {
   /// when the sync does not end well.
   void pressRefresh();
 
+  /// Opens the settings, where a device whose server was restored can be reset.
+  void pressSettings();
+
   /// Reads the period that could not be read again.
   void retry();
 }

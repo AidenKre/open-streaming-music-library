@@ -29,6 +29,7 @@ void main() {
   _goneRowTests();
   _offlineTests();
   _seeAllTests();
+  _settingsTests();
 }
 
 const _anchor = Rect.fromLTWH(1, 2, 3, 4);
@@ -278,5 +279,14 @@ void _seeAllTests() {
       OpenRanking(ItemKind.album, LocalMonthRange(2026, 11)),
       const OpenRanking(ItemKind.artist, LocalAllTimeRange()),
     ]);
+  });
+}
+
+void _settingsTests() {
+  test('the settings open for the line of a restored server', () async {
+    final h = await StatsHarness.create([_december(1)]);
+    await h.open();
+    h.commands.pressSettings();
+    expect(h.destinations, [const OpenSettings()]);
   });
 }

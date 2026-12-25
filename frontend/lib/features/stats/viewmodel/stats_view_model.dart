@@ -245,6 +245,9 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   }
 
   @override
+  void pressSettings() => throw UnimplementedError();
+
+  @override
   void retry() {
     if (state.status is! ErrorStatus) return;
     unawaited(_takeSnapshot());
