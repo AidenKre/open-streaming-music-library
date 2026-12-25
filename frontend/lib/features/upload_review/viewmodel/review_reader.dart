@@ -164,10 +164,11 @@ class ReviewReader {
   void _watchTrack(UploadItem file) {
     final uuid = file.resultTrackUuid;
     if (uuid == null || _tracks.containsKey(uuid)) return;
-    _tracks[uuid] = null;
-    _ref.listen(libraryTrackProvider(uuid), (_, track) {
+    final held = _ref.listen(libraryTrackProvider(uuid), (_, track) {
       _tracks[uuid] = track.value;
       _onRead();
     });
+    // Another page can hold the track already, and then no change follows.
+    _tracks[uuid] = held.read().value;
   }
 }

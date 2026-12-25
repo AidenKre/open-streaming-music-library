@@ -104,6 +104,22 @@ void _keptTests() {
     expect(_editIn(h), {'title': 'Kept'});
     expect(h.review.drafts['u3']!.toPayload(), {'title': 'Still u3'});
   });
+
+  test('a move that ends late does not undo the one after it', () async {
+    final h = UploadReviewHarness(files: [file('u3'), file('u2'), file('u1')]);
+    await h.opens();
+    h.commands.pressNext();
+    await h.showsFile('u2');
+    final slow = h.review.draftGates['u1'] = Completer();
+    h.commands
+      ..pressNext()
+      ..pressPrevious();
+    await h.showsFile('u3');
+    slow.complete();
+    await slow.future;
+    await h.container.pump();
+    expect(h.fileOnScreen, 'u3');
+  });
 }
 
 void _droppedTests() {

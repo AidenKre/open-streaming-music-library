@@ -13,6 +13,7 @@ import 'upload_review_harness.dart';
 void main() {
   _pictureTests();
   _previewTests();
+  _pauseTests();
   _suggestionTests();
 }
 
@@ -112,6 +113,28 @@ void _previewTests() {
     await h.shows((state) => !state.preview.isOn);
     h.commands.pressPreview();
     expect(h.player.asked, isEmpty);
+  });
+}
+
+void _pauseTests() {
+  test('a preview that plays can be paused once the server cannot be '
+      'reached, but not begun again', () async {
+    final h = UploadReviewHarness(files: [file('u2'), file('u1')]);
+    await h.opens();
+    h.commands.pressPreview();
+    h.overview = uploadsOverview(
+      const [],
+      availability: UploadsAvailability.offline,
+    );
+    final state = await h.shows((state) => !state.file!.canConfirm);
+    expect((state.preview.isPlaying, state.preview.isOn), (true, true));
+    h.commands.pressPreview();
+    await h.shows((state) => !state.preview.isOn);
+    h.commands.pressPreview();
+    expect(h.player.asked, ['play file u2', 'pause']);
+    h.commands.pressNext();
+    await h.showsFile('u1');
+    expect(h.player.shown, isNull);
   });
 }
 

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/session_service.dart';
 
 import '../../helpers/activity_fakes.dart';
@@ -178,6 +179,19 @@ void _importedTests() {
     final state = await h.shows((state) => state.outcome?.trackUuid == 't-1');
     expect(state.outcome!.text, '“u1.flac” is already in your library');
     expect((state.file!.isDone, state.file!.trackUuid), (true, 't-1'));
+  });
+
+  test('a track that another page holds already can be viewed at '
+      'once', () async {
+    final h = UploadReviewHarness(files: [file('u1')]);
+    h.libraryTracks = [track('t-1')];
+    h.container.listen(libraryTrackProvider('t-1'), (_, _) {});
+    await h.container.read(libraryTrackProvider('t-1').future);
+    await h.opens();
+    h.change(file('u1', state: 'duplicate', track: 't-1'));
+    await h.shows((state) => state.outcome != null);
+    await h.container.pump();
+    expect(h.state.outcome!.trackUuid, 't-1');
   });
 
   test('an import of a file that is not on screen moves nothing', () async {

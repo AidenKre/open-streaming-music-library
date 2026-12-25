@@ -93,7 +93,8 @@ class ReviewFiles {
     if (!_reads.acceptSnapshot(read)) return false;
     _position = _placeIn(files);
     _order = [for (final file in files) file.itemUuid];
-    _files.removeWhere((uuid, _) => !_order.contains(uuid));
+    final taken = _order.toSet();
+    _files.removeWhere((uuid, _) => !taken.contains(uuid));
     for (final file in files) {
       if (_reads.accept(file.itemUuid, read)) {
         _files[file.itemUuid] = file;

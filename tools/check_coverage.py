@@ -63,6 +63,8 @@ DECLARATION_ONLY = (
     "frontend/lib/features/top_bar/top_bar.dart",
     "frontend/lib/features/top_bar/top_bar_viewmodel.dart",
     "frontend/lib/features/top_bar/viewmodel/top_bar_commands.dart",
+    "frontend/lib/features/upload_review/upload_review_viewmodel.dart",
+    "frontend/lib/features/upload_review/viewmodel/upload_review_commands.dart",
     "frontend/lib/features/uploads/uploads_viewmodel.dart",
     "frontend/lib/features/uploads/viewmodel/uploads_commands.dart",
     "frontend/lib/models/app/view_model.dart",
