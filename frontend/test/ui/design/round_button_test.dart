@@ -16,6 +16,7 @@ void main() {
 
   _labelTests();
   _onTests();
+  _openTests();
   _signTests();
   _ringTests();
 }
@@ -75,6 +76,39 @@ void _onTests() {
           isToggled: isOn ?? false,
           hasEnabledState: true,
           isEnabled: true,
+        ),
+      );
+    });
+  }
+}
+
+void _openTests() {
+  for (final (isOpen, ink) in [
+    (true, OsmlColor.firstInk),
+    (false, OsmlColor.text),
+  ]) {
+    testWidgets('a round button that opens something is drawn and spoken as '
+        '${isOpen ? 'open' : 'closed'}, and not as on or off', (tester) async {
+      await showPressables(tester, [
+        RoundButton(
+          sign: .speaker,
+          label: 'Volume',
+          isOpen: isOpen,
+          onTap: () {},
+        ),
+      ]);
+
+      expect(
+        textStylesIn(tester, _button).map((style) => style.color),
+        contains(OsmlTokens.dark.color(ink)),
+      );
+      expect(
+        spokenNode('Volume'),
+        isSemantics(
+          isButton: true,
+          hasExpandedState: true,
+          isExpanded: isOpen,
+          hasToggledState: false,
         ),
       );
     });

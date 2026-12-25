@@ -62,6 +62,7 @@ class RoundButton extends StatelessWidget {
     required this.label,
     this.size = RoundButtonSize.regular,
     this.isOn,
+    this.isOpen,
     this.enabled = true,
     this.isBusy = false,
     this.largestRingScale = double.infinity,
@@ -78,6 +79,11 @@ class RoundButton extends StatelessWidget {
   /// ring are in the first ink. A screen reader says which. Null for a button
   /// that turns nothing on.
   final bool? isOn;
+
+  /// Whether what it opens is open, such as a slider: then it is drawn as one
+  /// that is on. A screen reader says which. Null for a button that opens
+  /// nothing.
+  final bool? isOpen;
 
   /// Whether it can be pressed. One that cannot takes no press and no focus.
   final bool enabled;

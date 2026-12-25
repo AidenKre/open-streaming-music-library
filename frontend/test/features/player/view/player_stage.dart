@@ -46,6 +46,7 @@ PlayerState playerWith({
   NextTrack? next = sampleNext,
   bool canGoToAlbum = true,
   bool canGoToArtist = true,
+  double volume = 1,
 }) => _player(
   track: PlayerTrack(
     title: title,
@@ -64,6 +65,7 @@ PlayerState playerWith({
   loading: loading,
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
+  volume: volume,
 );
 
 /// The player without a track, saying [hint].
@@ -79,6 +81,7 @@ PlayerState _player({
   bool loading = false,
   bool shuffleOn = false,
   QueueRepeatMode repeatMode = .off,
+  double volume = 1,
 }) => PlayerState(
   track: track,
   source: source,
@@ -89,7 +92,7 @@ PlayerState _player({
   loading: loading,
   shuffleOn: shuffleOn,
   repeatMode: repeatMode,
-  volume: 1,
+  volume: volume,
   visualizerRuns: false,
 );
 
