@@ -4,6 +4,7 @@ import 'ink_marks.dart';
 import 'osml_theme.dart';
 import 'paper_grain.dart';
 import 'rough_cut.dart';
+import 'typed_frame.dart';
 import 'under_print.dart';
 
 enum _Look { loose, doubleLined, fromBottom, failure }
@@ -65,7 +66,9 @@ class TornSheet extends StatelessWidget {
         look: _look,
         paper: color(.panelAlt),
         edgeInk: color(.borderStrong),
+        innerLineInk: color(.border),
         hatchInk: color(_look == .failure ? .error : .firstInk),
+        furtherInk: color(.secondInk),
         shadow: color(.shadow),
       ),
       child: _look == .fromBottom ? PaperGrain(child: child) : child,
@@ -78,14 +81,18 @@ class _SheetPainter extends CustomPainter {
     required this.look,
     required this.paper,
     required this.edgeInk,
+    required this.innerLineInk,
     required this.hatchInk,
+    required this.furtherInk,
     required this.shadow,
   });
 
   final _Look look;
   final Color paper;
   final Color edgeInk;
+  final Color innerLineInk;
   final Color hatchInk;
+  final Color furtherInk;
   final Color shadow;
 
   @override
@@ -101,7 +108,14 @@ class _SheetPainter extends CustomPainter {
           hatchInk: hatchInk.withValues(alpha: 0.55),
         );
       case .doubleLined:
-        throw UnimplementedError();
+        paintUnderSheet(
+          canvas,
+          sheet,
+          lift: (drop: 10, blur: 28, slip: 10),
+          shadow: shadow,
+          hatchInk: hatchInk.withValues(alpha: 0.55),
+          furtherPrint: (slip: 16, ink: furtherInk.withValues(alpha: 0.45)),
+        );
       case .fromBottom:
         paintHatchUnder(
           canvas,
@@ -128,7 +142,25 @@ class _SheetPainter extends CustomPainter {
       ),
       Paint()..color = paper,
     );
+    if (look == .doubleLined) _paintLines(canvas, sheet);
     _paintTornEdges(canvas, sheet);
+  }
+
+  void _paintLines(Canvas canvas, Rect sheet) {
+    paintFrame(
+      canvas,
+      sheet.deflate(8),
+      marks: .closed,
+      ink: edgeInk,
+      seed: 27,
+    );
+    paintFrame(
+      canvas,
+      sheet.deflate(12),
+      marks: .closedThinly,
+      ink: innerLineInk,
+      seed: 28,
+    );
   }
 
   void _paintTornEdges(Canvas canvas, Rect sheet) {
@@ -166,6 +198,8 @@ class _SheetPainter extends CustomPainter {
       look != old.look ||
       paper != old.paper ||
       edgeInk != old.edgeInk ||
+      innerLineInk != old.innerLineInk ||
       hatchInk != old.hatchInk ||
+      furtherInk != old.furtherInk ||
       shadow != old.shadow;
 }

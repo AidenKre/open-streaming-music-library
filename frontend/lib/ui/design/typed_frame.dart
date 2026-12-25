@@ -4,7 +4,8 @@ import 'ink_marks.dart';
 
 /// The marks the edges of a typed frame are picked from.
 enum FrameMarks {
-  /// Closed, for a field that has the focus, and for a toast.
+  /// Closed, for a field that has the focus, for a toast, and for the outer one
+  /// of the two frames on a double lined sheet.
   closed(level: '=', upright: '|'),
 
   /// With wide gaps, for a field that waits to be typed in, and for the row
@@ -13,6 +14,10 @@ enum FrameMarks {
 
   /// [broken] without its heavier marks, for one of many fields in a form.
   brokenLightly(level: '- - - -', upright: ':'),
+
+  /// Closed, of thinner marks than [closed], for the inner one of the two
+  /// frames on a double lined sheet.
+  closedThinly(level: '-', upright: ':'),
 
   /// Nearly closed, for a frame that shows no state.
   plain(level: '------=--~-', upright: '||||:|!|'),

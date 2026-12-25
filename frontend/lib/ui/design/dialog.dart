@@ -52,14 +52,15 @@ class Dialog extends StatelessWidget {
   final bool isDestructive;
 
   /// The content, as high as it likes, inside the margins of the paper. It
-  /// begins 24 pixels below the [name] on a phone and 16 otherwise. Below it 18
-  /// pixels stay free, also while it scrolls, before the [buttons] or the 14
-  /// pixels with the dotted line. Content that needs more room there brings it
-  /// along.
+  /// begins 24 pixels below the [name] on a phone, 17 in a
+  /// [DialogKind.choiceList], and 16 otherwise. Below it 18 pixels stay free,
+  /// 14 in a [DialogKind.choiceList], also while it scrolls, before the
+  /// [buttons] or the 14 pixels with the dotted line. Content that needs more
+  /// room there brings it along.
   final Widget child;
 
   /// What must not be missed: it stays in view 16 pixels below [child], with
-  /// the 18 free pixels below it instead; null for none. Where it needs more
+  /// the free pixels below it instead; null for none. Where it needs more
   /// than a third of the height the dialog may have, it scrolls on its own.
   final Widget? remark;
 
@@ -67,41 +68,79 @@ class Dialog extends StatelessWidget {
   ///
   /// One alone stands in the middle, 180 pixels wide, or wider if it needs
   /// that. In a [DialogKind.choiceList] it is 160 pixels wide on a phone and
-  /// 210 otherwise, and stands 14 pixels below [child]. More of them stand side
-  /// by side, equally wide; if one needs more
-  /// than its share of the width, each has a line of its own, the last one on
-  /// top.
+  /// 210 otherwise. More of them stand side by side, equally wide; if one needs
+  /// more than its share of the width, each has a line of its own, the last one
+  /// on top.
   final List<Widget> buttons;
 
   @override
-  Widget build(BuildContext context) => switch (kind) {
-    .question => _question(context),
-    .choiceList => throw UnimplementedError(),
-  };
-
-  Widget _question(BuildContext context) => PanelBox(
+  Widget build(BuildContext context) => PanelBox(
     name: name,
     sizeIn: (layout, room) => Size(
-      layout.atLeast(.medium) ? 440 : room.width - 2 * 16,
+      layout.atLeast(.medium) ? _wideWidth : room.width - 2 * 16,
       math.max(0, room.height - 2 * 24),
     ),
-    builder: (layout) => LayoutBuilder(
-      builder: (_, room) => PanelPaper(
-        margins: layout.atLeast(.medium)
-            ? const PaperMargins.narrow(belowName: 16)
-            : const PaperMargins(
-                side: 18,
-                top: 20,
-                bottom: 22,
-                belowName: 24,
-                nameAlign: .center,
-              ),
-        name: name,
-        foot: _foot(context, layout, highestRemark: room.maxHeight / 3),
-        child: child,
+    builder: (layout) => Padding(
+      padding: EdgeInsets.only(right: _printBeside(layout)),
+      child: LayoutBuilder(
+        builder: (_, room) => PanelPaper(
+          margins: _marginsIn(layout),
+          isDoubleLined: kind == .choiceList,
+          name: name,
+          foot: _foot(context, layout, highestRemark: room.maxHeight / 3),
+          child: child,
+        ),
       ),
     ),
   );
+
+  double get _wideWidth => switch (kind) {
+    .question => 440,
+    .choiceList => 420,
+  };
+
+  /// The room that the print at the right of the paper takes from its width.
+  double _printBeside(OsmlLayout layout) => switch (kind) {
+    .question => 0,
+    .choiceList => layout.responsive(compact: 16, medium: 0),
+  };
+
+  PaperMargins _marginsIn(OsmlLayout layout) =>
+      switch ((kind, layout.atLeast(.medium))) {
+        (.question, true) => const PaperMargins.narrow(belowName: 16),
+        (.question, false) => const PaperMargins(
+          side: 18,
+          top: 20,
+          bottom: 22,
+          belowName: 24,
+          nameAlign: .center,
+        ),
+        (.choiceList, true) => const PaperMargins(
+          side: 36,
+          top: 11,
+          bottom: 22,
+          belowName: 16,
+          nameStep: .display,
+          nameAlign: .center,
+        ),
+        (.choiceList, false) => const PaperMargins(
+          side: 26,
+          top: 13,
+          bottom: 20,
+          belowName: 17,
+          nameAlign: .center,
+        ),
+      };
+
+  double get _aboveButtons => switch (kind) {
+    .question => 18,
+    .choiceList => 14,
+  };
+
+  double _loneButtonWidth(OsmlLayout layout) => switch (kind) {
+    .question => 180,
+    .choiceList => layout.responsive(compact: 160, medium: 210),
+  };
 
   Widget _foot(
     BuildContext context,
@@ -117,12 +156,15 @@ class Dialog extends StatelessWidget {
           child: ScrollingContent(child: remark),
         ),
       ],
-      const SizedBox(height: 18),
+      SizedBox(height: _aboveButtons),
       if (isDestructive) DottedLine(ink: context.osml.color(.borderStrong)),
       switch (buttons) {
         [final only] => Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 180, minHeight: 48),
+            constraints: BoxConstraints(
+              minWidth: _loneButtonWidth(layout),
+              minHeight: 48,
+            ),
             child: only,
           ),
         ),

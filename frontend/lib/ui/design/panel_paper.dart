@@ -75,7 +75,8 @@ class PaperMargins {
   final double side;
   final double besideFoot;
 
-  /// Below the [TornSheet.edgeRoom].
+  /// Below the [TornSheet.edgeRoom], or the [TornSheet.linedEdgeRoom] of a
+  /// double lined paper.
   final double top;
   final double bottom;
   final double belowName;
@@ -112,29 +113,44 @@ class PanelPaper extends StatelessWidget {
   /// What stays in view below [child]; null for nothing.
   final Widget? foot;
 
+  /// How far inside the sides of a [TornSheet.doubleLined] its inner line ends.
+  static const _insideLines = 13.0;
+
   @override
-  Widget build(BuildContext context) => Tape.onSheet(
-    child: TornSheet(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TornSheet.edgeRoom,
-          Flexible(
+  Widget build(BuildContext context) {
+    final besideScroll = isDoubleLined ? _insideLines : 0.0;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        isDoubleLined ? TornSheet.linedEdgeRoom : TornSheet.edgeRoom,
+        Flexible(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: besideScroll),
             child: _content(
-              EdgeInsets.fromLTRB(margins.side, margins.top, margins.side, 0),
+              EdgeInsets.fromLTRB(
+                margins.side - besideScroll,
+                margins.top,
+                margins.side - besideScroll,
+                0,
+              ),
             ),
           ),
-          if (foot case final foot?)
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: margins.besideFoot),
-              child: foot,
-            ),
-          SizedBox(height: margins.bottom),
-        ],
-      ),
-    ),
-  );
+        ),
+        if (foot case final foot?)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: margins.besideFoot),
+            child: foot,
+          ),
+        SizedBox(height: margins.bottom),
+      ],
+    );
+    return Tape.onSheet(
+      child: isDoubleLined
+          ? TornSheet.doubleLined(child: content)
+          : TornSheet(child: content),
+    );
+  }
 
   Widget _content(EdgeInsets padding) {
     final head = [
