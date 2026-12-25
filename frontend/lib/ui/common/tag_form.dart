@@ -124,16 +124,9 @@ class _TagFormState extends State<TagForm> {
             if (line.keys.any(fields.containsKey))
               Padding(
                 padding: .only(left: line.indent),
-                child: Row(
-                  // A label that takes two lines leaves the frames level.
-                  crossAxisAlignment: .end,
-                  spacing: layout.responsive(compact: 16, wide: 12),
-                  children: [
-                    for (final key in line.keys)
-                      if (fields[key] case final field?)
-                        Expanded(child: _buildField(field)),
-                  ],
-                ),
+                child: _buildLine([
+                  for (final key in line.keys) ?fields[key],
+                ], spacing: layout.responsive(compact: 16, wide: 12)),
               ),
         ],
       );
@@ -148,6 +141,20 @@ class _TagFormState extends State<TagForm> {
     ]);
   }
 
+  Widget _buildLine(List<FieldDescriptor> fields, {required double spacing}) =>
+      Row(
+        // The frames are level beside a long value, which wraps where it can
+        // only be read, and elsewhere beside a label of two lines.
+        crossAxisAlignment: fields.any(_isReadOnly) ? .start : .end,
+        spacing: spacing,
+        children: [
+          for (final field in fields) Expanded(child: _buildField(field)),
+        ],
+      );
+
+  bool _isReadOnly(FieldDescriptor field) =>
+      widget.isReadOnly || !field.editable;
+
   Widget _buildField(FieldDescriptor field) {
     final key = field.key;
     final suggestions = widget.suggestions;
@@ -161,7 +168,7 @@ class _TagFormState extends State<TagForm> {
           ? suggestions.texts
           : const [],
       enabled: field.editable || widget.isReadOnly,
-      isReadOnly: widget.isReadOnly || !field.editable,
+      isReadOnly: _isReadOnly(field),
       onChanged: (value) => widget.onChanged(key, value),
     );
   }
@@ -234,7 +241,11 @@ class _TagFieldState extends State<_TagField> {
       onChanged: _change,
       enabled: widget.enabled,
       isReadOnly: widget.isReadOnly,
-      keyboard: mostDigits == null ? .text : .number,
+      // The keyboard an iPhone shows for a number without a sign has no key that
+      // closes it.
+      keyboard: mostDigits == null
+          ? .text
+          : const .numberWithOptions(signed: true),
       inputFormatters: [
         if (mostDigits != null) ...[
           FilteringTextInputFormatter.digitsOnly,

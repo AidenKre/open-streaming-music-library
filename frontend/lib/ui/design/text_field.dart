@@ -236,9 +236,9 @@ class TextField extends StatefulWidget {
   /// A press chooses one. So does Enter for the marked one: the arrows down and
   /// up mark the next and the one before, and go round at the ends. None is
   /// marked at first, and Enter is then the [action] key. The marked one stays
-  /// marked for as long as it is among those given. The chosen one takes the
-  /// place of the whole text, with the caret at its end. While an input method
-  /// composes, all these keys are its own.
+  /// marked until something is typed again or it is no longer among those given.
+  /// The chosen one takes the place of the whole text, with the caret at its
+  /// end. While an input method composes, all these keys are its own.
   ///
   /// The focus stays in the field, and Tab passes the list by. A screen reader
   /// finds a button for each, the marked one selected, and says how many there
