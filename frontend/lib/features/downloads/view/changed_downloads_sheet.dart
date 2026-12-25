@@ -108,12 +108,16 @@ class ChangedDownloadsSheet extends ConsumerWidget {
 /// 'The server changed the audio. Yours: AAC, 192 kbps, 5.2 MB. Now: FLAC, 960
 /// kbps', without what is not known.
 String _sentenceOf(ChangedDownloadRow row, {required bool isWide}) {
-  final change = row.audioChange;
-  final whatChanged = switch ((change, isWide)) {
-    (null, true) => 'Tags or artwork changed',
-    (null, false) => 'The server changed the tags or artwork',
-    (_, true) => 'Server changed the audio',
-    (_, false) => 'The server changed the audio',
+  final whatChanged = switch ((row.change, isWide)) {
+    (UnknownChange(), _) => 'The track changed on the server',
+    (TagsOrArtworkChange(), true) => 'Tags or artwork changed',
+    (TagsOrArtworkChange(), false) => 'The server changed the tags or artwork',
+    (AudioChange(), true) => 'Server changed the audio',
+    (AudioChange(), false) => 'The server changed the audio',
+  };
+  final change = switch (row.change) {
+    final AudioChange change => change,
+    UnknownChange() || TagsOrArtworkChange() => null,
   };
   final here = [
     ?change?.downloadedCodec,

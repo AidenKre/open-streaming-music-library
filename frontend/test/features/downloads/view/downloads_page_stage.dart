@@ -30,6 +30,7 @@ ActiveDownloadRow activeRow(
   String id,
   String title, {
   String? artist = 'Lantern Coast',
+  String quality = '192 kbps',
   double? progress,
   int? bytes,
 }) => ActiveDownloadRow(
@@ -37,7 +38,7 @@ ActiveDownloadRow activeRow(
   title: title,
   artist: artist,
   coverArtId: 4,
-  quality: '192 kbps',
+  quality: quality,
   unplayableCodec: null,
   progress: progress,
   expectedBytes: bytes,
@@ -46,6 +47,7 @@ ActiveDownloadRow activeRow(
 QueuedTrackRow queuedRow(
   String id,
   String title, {
+  String quality = '192 kbps',
   String? codec,
   int? bytes,
 }) => QueuedTrackRow(
@@ -53,7 +55,7 @@ QueuedTrackRow queuedRow(
   title: title,
   artist: 'Lantern Coast',
   coverArtId: 4,
-  quality: '192 kbps',
+  quality: quality,
   unplayableCodec: codec,
   expectedBytes: bytes,
 );
@@ -102,6 +104,8 @@ final approvedQueued = <QueuedDownloadRow>[
     coverArtId: 1,
     queuedCount: 6,
     trackCount: 9,
+    quality: '192 kbps',
+    unplayableCodec: null,
     expectedBytes: 32088000,
   ),
   queuedRow('p5', 'Open Signal', bytes: 5928000),

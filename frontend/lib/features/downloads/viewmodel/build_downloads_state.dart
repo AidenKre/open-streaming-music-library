@@ -111,6 +111,8 @@ QueuedAlbumRow _queuedAlbumRow(
   coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
   queuedCount: jobs.length,
   trackCount: trackCount,
+  quality: null,
+  unplayableCodec: null,
   expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
 );
 
@@ -149,13 +151,13 @@ ChangedDownloadRow _changedRow(
   artist: track.artist,
   coverArtId: track.coverArtId,
   quality: qualityLabelOrNull(track.downloadedQuality),
-  audioChange: _audioChange(track),
+  change: _changeOf(track),
   isRedownloading: isRedownloading,
   offersRedownload: !isOffline && !isRedownloading,
 );
 
-AudioChange? _audioChange(TrackUI track) => isKeptAudioCurrent(track)
-    ? null
+TrackChange _changeOf(TrackUI track) => isKeptAudioCurrent(track)
+    ? const TagsOrArtworkChange()
     : AudioChange(
         downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
         downloadedKbps: track.downloadedBitrateKbps,

@@ -201,6 +201,8 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
     required this.coverArtId,
     required this.queuedCount,
     required this.trackCount,
+    required this.quality,
+    required this.unplayableCodec,
     required this.expectedBytes,
   });
 
@@ -216,6 +218,13 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
   /// How many tracks the album has in the library; null while not known.
   final int? trackCount;
 
+  /// The quality of all its waiting tracks; null when they differ.
+  final String? quality;
+
+  /// The codecs that keep some of them from coming as the Original that was
+  /// asked for ('ALAC', 'ALAC or APE'), else null.
+  final String? unplayableCodec;
+
   @override
   final int? expectedBytes;
 
@@ -226,6 +235,8 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
     coverArtId,
     queuedCount,
     trackCount,
+    quality,
+    unplayableCodec,
     expectedBytes,
   ];
 }
@@ -290,7 +301,7 @@ final class ChangedDownloadRow extends TrackDownloadRow {
     required super.artist,
     required super.coverArtId,
     required this.quality,
-    required this.audioChange,
+    required this.change,
     required this.isRedownloading,
     required this.offersRedownload,
   });
@@ -298,9 +309,7 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   /// The quality of the file here, as a person reads it.
   final String? quality;
 
-  /// Null when, as far as this device can tell, only tags or artwork changed
-  /// (`isKeptAudioCurrent`).
-  final AudioChange? audioChange;
+  final TrackChange change;
 
   /// Whether a new download of it waits or runs.
   final bool isRedownloading;
@@ -312,15 +321,36 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   List<Object?> get fields => [
     ...super.fields,
     quality,
-    audioChange,
+    change,
     isRedownloading,
     offersRedownload,
   ];
 }
 
+/// What this device can tell of the change of a track that it has downloaded.
+sealed class TrackChange extends ValueEqual {
+  const TrackChange();
+}
+
+/// Nothing but that there is one.
+final class UnknownChange extends TrackChange {
+  const UnknownChange();
+
+  @override
+  List<Object?> get fields => const [];
+}
+
+/// The audio is the same, so its tags or its artwork changed.
+final class TagsOrArtworkChange extends TrackChange {
+  const TagsOrArtworkChange();
+
+  @override
+  List<Object?> get fields => const [];
+}
+
 /// The audio of a download beside that of the track on the server, its codecs
 /// named as a person reads them ('FLAC'). What is not known is null.
-final class AudioChange extends ValueEqual {
+final class AudioChange extends TrackChange {
   const AudioChange({
     required this.downloadedCodec,
     required this.downloadedKbps,

@@ -1,4 +1,9 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/ui/design/touch_target.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
@@ -13,6 +18,7 @@ void main() {
   _sentenceTests();
   _commandTests();
   _offTests();
+  _focusTests();
 }
 
 Finder _buttonOf(String title, String label) =>
@@ -159,5 +165,42 @@ void _offTests() {
     expect(_buttonOf('Slow Light', 'Re-download'), findsNothing);
     expect(_buttonOf('Slow Light', 'Delete file'), findsOneWidget);
     expect(_buttonOf('Low Bridge', 'Re-download'), findsOneWidget);
+  });
+}
+
+void _focusTests() {
+  testWidgets('a button of a damaged download keeps the keyboard focus when a '
+      'row above it goes', (tester) async {
+    await showDownloads(
+      tester,
+      downloadsState(damaged: threeDamaged),
+      width: 390,
+    );
+    final focus = Focus.of(
+      tester.element(
+        find.descendant(
+          of: _buttonOf('Lantern Gate', 'Delete file'),
+          matching: find.byType(TouchTarget),
+        ),
+      ),
+    )..requestFocus();
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+
+    ProviderScope.containerOf(
+      tester.element(find.byType(DownloadsPage)),
+    ).read(downloadsStateProvider.notifier).state = downloadsState(
+      damaged: threeDamaged.skip(1).toList(),
+    );
+    await tester.pump();
+    expect(downloadRow('Slow Light'), findsNothing);
+    expect(focus.hasPrimaryFocus, isTrue);
+    expect(
+      find.ancestor(
+        of: find.byElementPredicate((element) => element == focus.context),
+        matching: downloadRow('Lantern Gate'),
+      ),
+      findsOneWidget,
+    );
   });
 }
