@@ -11,6 +11,7 @@ import 'package:frontend/services/duplicates/duplicates_decisions.dart';
 import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/settled_decisions.dart';
 import '../../helpers/test_container.dart';
 
 void main() {
@@ -38,16 +39,7 @@ class _Harness {
       container.read(duplicatesDecisionsProvider)[id];
 
   /// Waits until nothing is being sent.
-  Future<void> settled() => waitForEmission<Map<String, PairDecision>>(
-    subscribe: (onValue) => container
-        .listen(
-          duplicatesDecisionsProvider,
-          (_, now) => onValue(now),
-          fireImmediately: true,
-        )
-        .close,
-    matches: (now) => now.values.every((decision) => !decision.isBeingSent),
-  );
+  Future<void> settled() => decisionsSettled(container);
 
   List<ToastMessage> get toasts => queuedToasts(container);
 
@@ -223,6 +215,15 @@ void _lostAnswerTests() {
     await h.settled();
     expect(h.messages, ['Marked as not duplicates', _lost]);
     expect(h.decisionOn('m1|m2')!.isUnsure, isTrue);
+
+    // A new decision on it is judged by its own answer.
+    h.server.errors[DuplicatesCall.dismiss] = apiError(409, 'busy');
+    h.commands.setAside(h.server.pairs.first);
+    await h.settled();
+    expect(
+      h.messages.last,
+      "Couldn't mark these as not duplicates. Nothing changed.",
+    );
   });
 }
 

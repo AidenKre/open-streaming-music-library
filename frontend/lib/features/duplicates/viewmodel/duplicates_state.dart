@@ -96,7 +96,6 @@ final class DuplicatePair extends ValueEqual {
   const DuplicatePair({
     required this.id,
     required this.badge,
-    required this.isExact,
     required this.a,
     required this.b,
   });
@@ -106,14 +105,11 @@ final class DuplicatePair extends ValueEqual {
   /// How sure the match is: 'Very likely same recording'.
   final String badge;
 
-  /// Whether both have the same content for certain.
-  final bool isExact;
-
   final DuplicateCopy a;
   final DuplicateCopy b;
 
   @override
-  List<Object?> get fields => [id, badge, isExact, a, b];
+  List<Object?> get fields => [id, badge, a, b];
 }
 
 final class DuplicateCopy extends ValueEqual {

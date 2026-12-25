@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/app/destination.dart';
 
+import '../../helpers/run_async_until.dart';
 import 'duplicates_harness.dart';
 
 void main() {
@@ -15,14 +16,6 @@ void main() {
   _lostAnswerTests();
   _anyOrderTests();
 }
-
-/// Whether nothing is being sent and both counts are those of the server.
-Future<void> _agrees(DuplicatesHarness h) => h.shows(
-  (state) =>
-      state.openCount == h.server.idsOn('open').length &&
-      state.dismissedCount == h.server.idsOn('dismissed').length &&
-      state.pair?.id.isEmpty != true,
-);
 
 void _placeTests() {
   test('a pair that is set aside gives way to the one after it, and the last '
@@ -76,7 +69,7 @@ void _placeTests() {
     h.setAside();
     expect(h.state.summed, 'f 1 of 4, 1 dismissed');
     h.goOnline();
-    await _agrees(h);
+    await h.decided();
     expect(h.server.idsOn('dismissed'), ['m1|m2']);
   });
 }
@@ -111,11 +104,31 @@ void _undoTests() {
     expect(only.state.summed, 'm 1 of 1, 0 dismissed');
   });
 
+  test('Undo brings back a last pair that the list was read without', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('a');
+    h.setAside();
+    await h.decided();
+    h
+      ..coverWith(const OpenStats())
+      ..goBack();
+    await turnsUntil(
+      () => h.lists.length == 5,
+      reason: 'the list is read again',
+    );
+    await pumpEventQueue();
+    expect(h.state.summed, 'c 4 of 4, 1 dismissed');
+    h.pressUndo();
+    expect(h.state.summed, 'c 4 of 5, 0 dismissed');
+    await h.goTo('a');
+    expect(h.state.summed, 'a 5 of 5, 0 dismissed');
+  });
+
   test('Undo works after the page was left, and a refused one is told '
       'there', () async {
     final h = await DuplicatesHarness.opened();
     h.setAside();
-    await _agrees(h);
+    await h.decided();
     h.goBack();
     await h.container.pump();
     h.pressUndo();
@@ -123,7 +136,7 @@ void _undoTests() {
     await h.showsSummed('m 1 of 5, 0 dismissed');
 
     h.setAside();
-    await _agrees(h);
+    await h.decided();
     h.server.errors[DuplicatesCall.restore] = apiError(409, 'busy');
     h.pressUndo();
     expect(h.state.summed, 'm 1 of 5, 0 dismissed');
@@ -155,7 +168,7 @@ void _restoreTests() {
     await h.release(DuplicatesCall.list);
     expect(h.state.summed, 'f 1 of 3, 2 dismissed');
     await h.release(DuplicatesCall.restore);
-    await _agrees(h);
+    await h.decided();
     expect(h.state.summed, 'f 1 of 3, 2 dismissed');
     expect(h.server.idsOn('open'), ['f1|f2', 'c1|c2', 'a1|a2']);
   });
@@ -166,23 +179,47 @@ void _sendingTests() {
       'is read again', () async {
     final h = await DuplicatesHarness.opened();
     await h.goTo('f');
-    final before = [...h.server.pairs];
+    final before = h.server.pairs;
     h.server.held.add(DuplicatesCall.dismiss);
     h.commands.pressPrevious();
     h.setAside();
+    await turnsUntil(
+      () => h.server.waiting(DuplicatesCall.dismiss) == 1,
+      reason: 'the decision is sent',
+    );
     final after = h.server.pairs;
-    // The server has not carried it out when it lists the pairs.
+    // The server has not carried it out when it lists and counts the pairs.
     h.server.pairs = before;
     h
       ..coverWith(const OpenStats())
       ..goBack();
-    await h.shows((state) => h.lists.length == 2 && state.letter != null);
-    await h.container.pump();
+    await turnsUntil(
+      () => h.lists.length == 2 && h.summaries == 2,
+      reason: 'the page is read again',
+    );
+    await pumpEventQueue();
     expect(h.state.summed, 'f 1 of 4, 1 dismissed');
     h.server.pairs = after;
     await h.release(DuplicatesCall.dismiss);
-    await _agrees(h);
+    await pumpEventQueue();
     expect(h.state.summed, 'f 1 of 4, 1 dismissed');
+    expect(h.summaries, 3);
+  });
+
+  test('a summary that may or may not count it is not used', () async {
+    final h = await DuplicatesHarness.opened();
+    h.server.held.add(DuplicatesCall.dismiss);
+    h.setAside();
+    await turnsUntil(
+      () => h.server.waiting(DuplicatesCall.dismiss) == 1,
+      reason: 'the server has carried it out',
+    );
+    h.runSync();
+    await pumpEventQueue();
+    expect(h.summaries, 2);
+    expect(h.state.summed, 'f 1 of 4, 1 dismissed');
+    await h.release(DuplicatesCall.dismiss);
+    await h.showsSummed('f 1 of 4, 1 dismissed');
   });
 
   test('a refused one brings the pair back with its counts', () async {
@@ -232,6 +269,32 @@ void _lostAnswerTests() {
     });
   }
 
+  test('it is read from its first page, also where a further page had '
+      'failed', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('f');
+    h.server
+      ..errors[DuplicatesCall.list] = apiError(500, 'boom')
+      ..errors[DuplicatesCall.dismiss] = NetworkException(
+        'timeout',
+        attemptsMade: 1,
+      )
+      ..carriesOutFailed = true;
+    h.commands.pressNext();
+    await h.shows((state) => state.moreStatus is ErrorStatus);
+    h.commands.pressPrevious();
+    h.setAside();
+    h.goOffline();
+    await h.decided();
+    // Verified while offline, which reads nothing.
+    await pumpEventQueue();
+    expect(h.lists, hasLength(2));
+    h.server.errors.clear();
+    h.goOnline();
+    await h.showsSummed('f 1 of 4, 1 dismissed');
+    expect(h.lists.last, 'listDuplicates open null');
+  });
+
   test('without having been offline it is read again as soon as the server is '
       'verified', () async {
     final h = await DuplicatesHarness.opened();
@@ -273,7 +336,7 @@ void _anyOrderTests() {
         case 6:
           h.commands.setFilter(h.state.filter.other);
       }
-      expect(h.state.position ?? 1, lessThanOrEqualTo(h.state.count ?? 5));
+      expect(h.state.position ?? 0, lessThanOrEqualTo(h.state.count!));
       if (random.nextInt(3) == 0) await pumpEventQueue();
     }
     h.server.errors.clear();

@@ -4,6 +4,7 @@ import 'package:frontend/models/dto/library_tools_dtos.dart';
 
 import 'duplicate_fixtures.dart';
 import 'fake_library_tools_api.dart';
+import 'run_async_until.dart';
 
 export 'duplicate_fixtures.dart';
 export 'fake_library_tools_api.dart';
@@ -47,11 +48,13 @@ class FakeDuplicatesServer extends FakeLibraryToolsApi {
 
   int waiting(DuplicatesCall call) => _gates[call]?.length ?? 0;
 
-  /// Lets the oldest answer to [call] out and waits until it was heard.
-  Future<void> release(DuplicatesCall call) {
+  /// Lets the oldest answer to [call] out, once there is one, and waits until
+  /// it was heard.
+  Future<void> release(DuplicatesCall call) async {
+    await turnsUntil(() => waiting(call) > 0, reason: 'a ${call.name} is out');
     final answer = _answers[call]!.removeAt(0);
     _gates[call]!.removeAt(0).complete();
-    return answer.then((_) {}, onError: (Object _) {});
+    await answer.then((_) {}, onError: (Object _) {});
   }
 
   Future<T> _answer<T>(DuplicatesCall call, T Function() carryOut) async {

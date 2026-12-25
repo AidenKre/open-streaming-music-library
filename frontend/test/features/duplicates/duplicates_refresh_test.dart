@@ -121,6 +121,16 @@ void _returnTests() {
     expect((h.sync.syncs, h.sync.freshSyncs), (0, 0));
   });
 
+  test('the first pair stays on screen when another one comes before '
+      'it', () async {
+    final h = await DuplicatesHarness.opened();
+    h.server.pairs = [dupPair('b1', 'b2'), ...h.server.pairs];
+    h
+      ..coverWith(const OpenStats())
+      ..goBack();
+    await h.showsSummed('m 2 of 6, 0 dismissed');
+  });
+
   test('a late answer after the page was closed changes nothing', () async {
     final h = await DuplicatesHarness.opened();
     await h.goTo('x');
@@ -178,6 +188,20 @@ void _syncTests() {
     h.runSync(deleted: {'x1'});
     await h.release(DuplicatesCall.list);
     await h.showsSummed('c 3 of 4, 0 dismissed');
+  });
+
+  test('only the newest summary counts', () async {
+    final h = await DuplicatesHarness.opened();
+    h.server
+      ..held.add(DuplicatesCall.summary)
+      ..forget('a1');
+    h.runSync();
+    h.server.forget('c1');
+    h.runSync();
+    await h.release(DuplicatesCall.summary);
+    expect(h.state.summed, 'm 1 of 5, 0 dismissed');
+    await h.release(DuplicatesCall.summary);
+    expect(h.state.summed, 'm 1 of 3, 0 dismissed');
   });
 
   test('an end of a sync with nothing deleted reads only the summary, and one '

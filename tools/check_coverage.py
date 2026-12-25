@@ -31,6 +31,8 @@ DECLARATION_ONLY = (
     "frontend/lib/features/downloads/downloads.dart",
     "frontend/lib/features/downloads/downloads_viewmodel.dart",
     "frontend/lib/features/downloads/viewmodel/downloads_commands.dart",
+    "frontend/lib/features/duplicates/duplicates_viewmodel.dart",
+    "frontend/lib/features/duplicates/viewmodel/duplicates_commands.dart",
     "frontend/lib/features/get_info/get_info.dart",
     "frontend/lib/features/get_info/get_info_viewmodel.dart",
     "frontend/lib/features/get_info/viewmodel/get_info_commands.dart",

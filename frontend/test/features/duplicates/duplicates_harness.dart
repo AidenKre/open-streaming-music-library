@@ -17,6 +17,7 @@ import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/settled_decisions.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_offline.dart';
@@ -131,6 +132,12 @@ class DuplicatesHarness {
   /// of it.
   Future<void> release(DuplicatesCall call) async {
     await server.release(call);
+    await container.pump();
+  }
+
+  /// Waits until no decision is being sent and the page has heard of it.
+  Future<void> decided() async {
+    await decisionsSettled(container);
     await container.pump();
   }
 

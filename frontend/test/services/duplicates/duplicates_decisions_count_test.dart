@@ -16,6 +16,7 @@ import 'package:frontend/services/library_tools.dart';
 import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/settled_decisions.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 
@@ -78,16 +79,7 @@ class _Harness {
     matches: (shortcuts) => _number(shortcuts) == number,
   );
 
-  Future<void> settled() => waitForEmission<Map<String, PairDecision>>(
-    subscribe: (onValue) => container
-        .listen(
-          duplicatesDecisionsProvider,
-          (_, now) => onValue(now),
-          fireImmediately: true,
-        )
-        .close,
-    matches: (now) => now.values.every((decision) => !decision.isBeingSent),
-  );
+  Future<void> settled() => decisionsSettled(container);
 
   DuplicatesDecisionCommands get commands =>
       container.read(duplicatesDecisionCommandsProvider);

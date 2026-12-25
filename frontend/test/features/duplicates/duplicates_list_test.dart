@@ -42,7 +42,6 @@ void _pairTests() {
     final pair = h.state.pair!;
     expect(pair.id, 'z1|b2');
     expect(pair.badge, 'Very likely same recording');
-    expect(pair.isExact, isFalse);
     expect((pair.a.id, pair.a.title, pair.a.artist), ('z1', 'Ember', 'Band'));
     expect(
       (pair.b.title, pair.b.artist, pair.b.fileProblem),
@@ -293,7 +292,7 @@ void _unreachableTests() {
     expect(h.state.status, needsConnection);
     expect(h.state.summaryStatus, needsConnection);
     expect(h.state.canRefresh, isFalse);
-    expect((h.lists, h.summaries), (isEmpty, 0));
+    expect((h.lists.length, h.summaries), (0, 0));
     h.goOnline();
     await h.showsSummed('m 1 of 5, 0 dismissed');
     expect(h.state.canRefresh, isTrue);
