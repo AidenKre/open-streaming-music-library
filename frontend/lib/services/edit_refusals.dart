@@ -66,6 +66,7 @@ EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
         'The server did not accept this edit. Make it again.',
       ),
       (409, 'revision_conflict') => const EditInConflict(),
+      (409, 'unexpected_artist_merge') => const EditWouldMerge(),
       // A full disk may have room again without the person, but they have to
       // know meanwhile.
       (507, _) => EditWaits(e.serverSentence),

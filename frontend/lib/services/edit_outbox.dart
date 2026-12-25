@@ -14,6 +14,7 @@ import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/pending_edit_display.dart';
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -328,7 +329,20 @@ class EditOutbox implements LossReporter {
     String newName, {
     required ArtistScope? mergeWith,
     required EditWriteMode writeMode,
-  }) => throw UnimplementedError();
+  }) async {
+    final name = savedName(newName);
+    if (name == null) return null;
+    return _queueBatch(
+      (batchId) async => ArtistRename(
+        batchId: batchId,
+        target: artist,
+        newName: name,
+        mergeWith: mergeWith,
+        tracks: await db.tracksNamingArtist(artist.artistId),
+        writeMode: writeMode,
+      ),
+    );
+  }
 
   /// Shows and queues the batch that [make] gives for a new id; null when
   /// there was nothing to queue.
@@ -732,12 +746,12 @@ class EditOutbox implements LossReporter {
     db.pendingEdits,
   )..where((t) => t.status.equals(status))).watch();
 
-  /// The server's sentences the pending edits wait with, each once.
-  Stream<List<String>> watchWaitingSentences() {
+  /// The sentences kept with the edits in [status], each once.
+  Stream<List<String>> watchSentences(String status) {
     final query = db.selectOnly(db.pendingEdits)
       ..addColumns([db.pendingEdits.rejectionReason])
       ..where(
-        db.pendingEdits.status.equals(PendingEditStatus.pending) &
+        db.pendingEdits.status.equals(status) &
             db.pendingEdits.rejectionReason.isNotNull(),
       )
       ..orderBy([OrderingTerm.asc(db.pendingEdits.updatedAt)]);
@@ -775,13 +789,17 @@ final pendingEditCountsProvider =
 /// The server's sentences for the pending edits that wait on its admin (each
 /// once), shown under the pending-edits banner's count.
 final waitingEditSentencesProvider = StreamProvider<List<String>>((ref) {
-  return ref.watch(editOutboxProvider).watchWaitingSentences();
+  return ref
+      .watch(editOutboxProvider)
+      .watchSentences(PendingEditStatus.pending);
 });
 
 /// What the edits in conflict ask the person, each question once. One that met
 /// newer versions on the server has none.
 final editQuestionsProvider = StreamProvider<List<String>>(
-  (ref) => throw UnimplementedError(),
+  (ref) => ref
+      .watch(editOutboxProvider)
+      .watchSentences(PendingEditStatus.conflicted),
 );
 
 /// Live list of conflicted edits for the resolution sheet.

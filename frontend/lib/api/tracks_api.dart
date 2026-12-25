@@ -73,7 +73,10 @@ class TracksApi {
       body: {
         ...switch (edit) {
           BatchFieldsEdit(:final values) => values,
-          ArtistRename(:final newName) => {'new_artist_name': newName},
+          ArtistRename(:final newName, :final mergeWith) => {
+            'new_artist_name': newName,
+            'expected_merge_artist_id': mergeWith?.artistId,
+          },
         },
         'batch_id': edit.batchId,
         ...switch (edit.target) {

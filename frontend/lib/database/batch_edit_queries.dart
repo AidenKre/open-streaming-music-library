@@ -52,6 +52,9 @@ mixin _BatchEditQueries
   /// waits for every earlier batch that can change names: whether it merges two
   /// artists depends on them.
   ///
+  /// A rename whose new name belongs to another artist than the one the person
+  /// agreed to merge with is not taken, and asks them.
+  ///
   /// One that no earlier request may have saved is brought in line with its
   /// album or artist first; any other stays as it was sent. [syncedTo] is the
   /// revision up to which this device has read the server's changes, and
@@ -69,9 +72,30 @@ mixin _BatchEditQueries
     }
     final entry = first.sent ? first : await _alignTracks(first);
     if (entry == null) return EmptiedBatch(id);
+    if (!first.sent) {
+      if (await _unagreedMerge(entry) case final merge?) {
+        await askAboutMerge(id, merge);
+        return UnagreedMerge(id);
+      }
+    }
     await _writeEntry(id, const PendingEditsCompanion(sent: Value(true)));
     return ReadyBatch(id, await _batchOf(entry), sentBefore: first.sent);
   });
+
+  /// The artist who has the new name that [entry] gives its artist, unless the
+  /// person agreed to merge with that one.
+  Future<UnexpectedMerge?> _unagreedMerge(PendingEdit entry) async {
+    final newName = entry.newArtistName;
+    if (newName == null) return null;
+    // The rows show the queued renames, this one's own among them.
+    final merge = await withRowEditsLifted(
+      () => artistMergeOf(entry.artistId!, newName),
+    );
+    if (merge == null || merge.into.id == entry.agreedMergeArtistId) {
+      return null;
+    }
+    return (artistId: merge.into.id, artistName: savedName(merge.into.name)!);
+  }
 
   Future<PendingEdit?> _firstBatchToSend(Set<int> leavingOut) => _firstToSend(
     leavingOut,
@@ -485,11 +509,19 @@ mixin _BatchEditQueries
   /// The new name that batch [entryId] gives its artist belongs to the artist
   /// of [merge]: it is in conflict until the person agrees to merge the two
   /// ([rebaseBatch]) or gives the edit up ([markTakeServer]).
-  Future<void> askAboutMerge(int entryId, UnexpectedMerge merge) =>
-      throw UnimplementedError();
+  Future<void> askAboutMerge(int entryId, UnexpectedMerge merge) => _writeEntry(
+    entryId,
+    PendingEditsCompanion(
+      status: const Value(PendingEditStatus.conflicted),
+      askedMergeArtistId: Value(merge.artistId),
+      rejectionReason: Value(artistMergeQuestion(merge.artistName)),
+      sent: const Value(false),
+    ),
+  );
 
   /// "Keep mine": the batch in conflict waits to be sent again, now on the
-  /// revisions the server named, and shows on every track it has by now.
+  /// revisions the server named, and shows on every track it has by now. A
+  /// rename that asks whether to merge two artists is agreed to with it.
   /// Returns false when it is not in conflict any more.
   Future<bool> rebaseBatch(int entryId) => transaction(() async {
     final waiting =
@@ -500,8 +532,14 @@ mixin _BatchEditQueries
                   t.status.equals(PendingEditStatus.conflicted),
             ))
             .write(
-              const PendingEditsCompanion(
-                status: Value(PendingEditStatus.pending),
+              PendingEditsCompanion.custom(
+                status: const Constant(PendingEditStatus.pending),
+                agreedMergeArtistId: coalesce([
+                  pendingEdits.askedMergeArtistId,
+                  pendingEdits.agreedMergeArtistId,
+                ]),
+                askedMergeArtistId: const Constant(null),
+                rejectionReason: const Constant(null),
               ),
             );
     if (waiting == 0) return false;

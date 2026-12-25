@@ -315,7 +315,9 @@ void _refusalTests(_App app, _Server server) {
         final h = app();
         expect(await refuseWith(answer), ('pending', sentence));
         expect(await h.shown('b', 'genre'), 'Jazz');
-        expect(await h.outbox.watchWaitingSentences().first, [sentence]);
+        expect(await h.outbox.watchSentences(PendingEditStatus.pending).first, [
+          sentence,
+        ]);
         await h.outbox.flush();
         await h.sync();
         await h.outbox.flush();

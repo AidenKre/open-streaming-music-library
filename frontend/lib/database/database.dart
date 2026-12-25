@@ -17,6 +17,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;

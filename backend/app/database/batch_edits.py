@@ -224,13 +224,16 @@ def rename_fields(
 ) -> dict[str, dict]:
     """The fields that rename the batch's artist on each of these tracks, by uuid. When another
     artist has the name, the tracks get it as that artist's tracks spell it, and an album both
-    have gets the old name in parentheses. Raises ``AlbumNameInUse``; writes nothing."""
+    have gets the old name in parentheses. Raises ``UnexpectedArtistMerge`` when the request
+    does not expect that artist, and ``AlbumNameInUse``; writes nothing."""
     artist_id, new_name = request.renamed_artist()
     old_name = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()[0]
     other = other_artist_named(conn, new_name, artist_id=artist_id, owner_id=owner_id)
     albums: dict[int, str] = {}
     if other is not None:
         new_name = _name_on_tracks(conn, other["id"]) or other["name"]
+        if other["id"] != request.expected_merge_artist_id:
+            raise UnexpectedArtistMerge(other["id"], new_name)
         spelled = _name_on_tracks(conn, artist_id) or old_name
         albums = _names_of_shared_albums(conn, artist_id, spelled, other["id"])
     key = tag_match_key(old_name)

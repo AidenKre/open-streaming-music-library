@@ -241,8 +241,10 @@ class BatchEditSender {
     // either answer says that there is none.
     final isGone = refusal is EditTargetGone;
     final isUnsaved = isGone || e.errorCode == _trackPendingDeletion;
-    // Without the server's changes, a deleted track may still be listed here.
-    final knowsDeletions = !isGone || await _sync();
+    // Without the server's changes, a deleted track may still be listed here,
+    // and another artist may still have the new name.
+    final needsSync = isGone || refusal is EditWouldMerge;
+    final isUpToDate = !needsSync || await _sync();
     if (isUnsaved) {
       final goesAgain = await mutex.run(
         () => binding.runFenced(
@@ -252,7 +254,7 @@ class BatchEditSender {
       );
       if (goesAgain) return RefusedBatch.goesAgain;
     }
-    switch (knowsDeletions ? refusal : const EditWaits(null)) {
+    switch (isUpToDate ? refusal : const EditWaits(null)) {
       case EditRejected(:final reason):
         await _record(token, () => db.rejectEdit(batch.entryId, reason));
         // What may be edited can have changed on the server.
