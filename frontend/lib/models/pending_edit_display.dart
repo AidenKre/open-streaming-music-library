@@ -1,18 +1,20 @@
 import 'dart:convert';
 
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
-/// The unsent-edits banner's line: the parts that are not zero, in order,
-/// joined by ` • ` (for example `2 edits pending • 1 conflict`).
+/// How many unsent edits there are: the parts that are not zero, in order,
+/// joined by ` • ` (for example `2 edits pending • 1 edit in conflict`).
 String pendingEditsSummary({
   required int pending,
   required int conflicted,
   required int rejected,
 }) => [
-  if (pending > 0) pending == 1 ? '1 edit pending' : '$pending edits pending',
-  if (conflicted > 0) conflicted == 1 ? '1 conflict' : '$conflicted conflicts',
-  if (rejected > 0) '$rejected rejected',
+  if (pending > 0) countText(pending, '1 edit pending', 'edits pending'),
+  if (conflicted > 0)
+    countText(conflicted, '1 edit in conflict', 'edits in conflict'),
+  if (rejected > 0) countText(rejected, '1 edit rejected', 'edits rejected'),
 ].join(' • ');
 
 /// The server's sentences of the edits that wait on its admin, each once, in
@@ -37,6 +39,19 @@ String editTrackName({TrackUI? track, String? originalValuesJson}) {
     return _name(originalTitle, artist is String ? artist : null);
   }
   return unknownTrackName;
+}
+
+/// The name a person reads for an edit of a whole album (`Album — Artist`) or
+/// artist that is not saved yet: the one it had before the edit. An album
+/// without a name gathers an artist's singles.
+String editCollectionName({
+  required bool isAlbum,
+  required String? originalValuesJson,
+}) {
+  final original = _decodeObject(originalValuesJson);
+  final artist = original?['artist'] as String?;
+  if (!isAlbum) return artist ?? unknownArtistName;
+  return _name(original?['album'] as String? ?? 'Singles', artist);
 }
 
 String _name(String title, String? artist) =>

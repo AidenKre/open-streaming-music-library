@@ -2,9 +2,10 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The audio codecs the server can serve (`media_types.py`: mp3, aac, alac,
 /// flac and wav/pcm). Downloads and "original" streams pass the source codec
@@ -33,6 +34,17 @@ enum AudioCodecFamily {
     }
     return null;
   }
+
+  /// The user-facing name of a codec as the server reports it, also of one
+  /// outside the five; null when it is unknown.
+  static String? labelOf(String? codec) {
+    final name = codec?.trim();
+    if (name == null || name.isEmpty) return null;
+    return of(name)?.label ?? name.toUpperCase();
+  }
+
+  /// As [labelOf], for a [codec] that is known.
+  static String nameOf(String codec) => labelOf(codec) ?? codec;
 }
 
 /// Which codecs this device's playback engine can decode. just_audio bundles
@@ -56,8 +68,7 @@ class CodecSupport {
     : _decodable = decodable,
       hasEngine = true;
 
-  /// Every family (Apple: AVFoundation decodes all five on iOS 13+ and
-  /// macOS 10.13+).
+  /// Every family.
   static const all = CodecSupport({...AudioCodecFamily.values});
 
   final Set<AudioCodecFamily>? _decodable;
@@ -77,7 +88,7 @@ class CodecSupport {
   /// null.
   String? unsupportedLabel(String? codec) {
     if (canDecode(codec)) return null;
-    return AudioCodecFamily.of(codec)?.label ?? codec?.toUpperCase();
+    return AudioCodecFamily.labelOf(codec);
   }
 
   /// The codec of [track] this device can't decode, by its user-facing
@@ -92,21 +103,36 @@ class CodecSupport {
   bool playsDownload(TrackUI track) =>
       track.isDownloaded && canDecode(track.downloadedCodec);
 
+  /// Whether [tracks] can play now, and what of them can be downloaded. A
+  /// download this device can't decode is still a download, but does not play
+  /// offline.
+  PlaybackAvailability availabilityOf(
+    List<TrackUI> tracks, {
+    required bool offline,
+  }) {
+    final downloaded = tracks.where((track) => track.isDownloaded);
+    return PlaybackAvailability.of(
+      offline: offline,
+      downloaded: downloaded.length,
+      total: tracks.length,
+      undecodable: downloaded.where((track) => !playsDownload(track)).length,
+    );
+  }
+
   @visibleForTesting
   static const channel = MethodChannel('osml/codecs');
 
   /// Asks the platform once. Never throws: a failed question is unknown.
-  static Future<CodecSupport> probe({
-    bool isWeb = kIsWeb,
-    TargetPlatform? platform,
+  static Future<CodecSupport> probe(
+    Capabilities capabilities, {
     MethodChannel methodChannel = channel,
   }) async {
-    if (isWeb) return const CodecSupport.unknown();
-    switch (platform ?? defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-      case TargetPlatform.macOS:
+    switch (capabilities.codecDiscovery) {
+      case CodecDiscovery.unknown:
+        return const CodecSupport.unknown();
+      case CodecDiscovery.decodesAll:
         return all;
-      case TargetPlatform.android:
+      case CodecDiscovery.askDevice:
         try {
           final names = await methodChannel.invokeListMethod<String>(
             'decodableAudioCodecs',
@@ -123,11 +149,7 @@ class CodecSupport {
           );
           return const CodecSupport.unknown();
         }
-      case TargetPlatform.windows:
-      case TargetPlatform.linux:
-      case TargetPlatform.fuchsia:
-        // No just_audio implementation is bundled for these (desktop
-        // playback is a later task).
+      case CodecDiscovery.noEngine:
         return const CodecSupport.noEngine();
     }
   }

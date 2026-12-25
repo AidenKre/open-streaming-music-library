@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 
 import '../helpers/test_database.dart';
+import 'schema_indexes.dart';
 
 Future<List<Map<String, Object?>>> _rows(
   GeneratedDatabase db,
@@ -251,6 +252,7 @@ const _tables = {
   'queue_session_items',
   'queue_session_play_order',
   'pending_edits',
+  'pending_batch_tracks',
   'server_binding',
   'sync_cursors',
   'history_events',
@@ -266,51 +268,6 @@ const _tables = {
 };
 
 const _searchTables = {'fts_tracks', 'fts_artists', 'fts_albums'};
-
-const _indexes = {
-  'idx_albums_name_lower',
-  'idx_albums_artist_id',
-  'idx_albums_regular',
-  'idx_albums_singles',
-  'idx_title',
-  'idx_artist',
-  'idx_album',
-  'idx_album_artist',
-  'idx_tm_artist_id',
-  'idx_tm_album_id',
-  'idx_year',
-  'idx_date',
-  'idx_genre',
-  'idx_genre_nocase',
-  'idx_track_number',
-  'idx_disc_number',
-  'idx_codec',
-  'idx_duration',
-  'idx_bitrate_kbps',
-  'idx_sample_rate_hz',
-  'idx_channels',
-  'idx_has_album_art',
-  'idx_tm_library_queue_order',
-  'idx_tm_artist_queue_order',
-  'idx_tm_album_queue_order',
-  'idx_queue_session_items_session_position',
-  'idx_queue_session_items_session_uuid',
-  'idx_queue_session_play_order_session_position',
-  'idx_queue_session_play_order_session_item',
-  'idx_history_events_pending',
-  'idx_history_events_kind_occurred',
-  'idx_active_listens_accumulating',
-  'idx_durable_submissions_unresolved',
-  'idx_upload_intents_batch',
-  'idx_upload_intents_state',
-  'idx_upload_intents_digest',
-  'idx_upload_intents_path',
-  'idx_upload_intents_run',
-  'idx_upload_intents_order',
-  'idx_upload_intents_top_counts',
-  'idx_tracks_file_path',
-  'idx_tracks_damaged_file_path',
-};
 
 /// (trigger, table).
 const _triggers = {
@@ -354,6 +311,7 @@ const _intentColumns = [
   ('source_path', 0, 0),
   ('source_mtime_ms', 0, 0),
   ('last_error_retryable', 0, 0),
+  ('dismissed', 1, 0),
 ];
 
 const _runColumns = [
@@ -392,6 +350,14 @@ Future<List<(String, int, int)>> _columns(
 ) async => [
   for (final c in await _rows(db, 'PRAGMA table_info($table)'))
     (c['name']! as String, c['notnull']! as int, c['pk']! as int),
+];
+
+Future<List<String>> _indexColumns(GeneratedDatabase db, String name) async => [
+  for (final r in await _rows(
+    db,
+    "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
+  ))
+    r['name']! as String,
 ];
 
 Future<Map<String, int>> _notNull(GeneratedDatabase db, String table) async => {
@@ -1323,7 +1289,7 @@ void main() {
           reason: fts,
         );
       }
-      expect(named('index'), unorderedEquals(_indexes));
+      expect(named('index'), unorderedEquals(schemaIndexes));
       expect({
         for (final o in objects)
           if (o.$1 == 'trigger') (o.$2, o.$3),
@@ -1333,9 +1299,8 @@ void main() {
 
     // The tracked snapshot is the baseline the first upgrade step will be
     // generated against: while version 1 is edited directly, it must still
-    // describe today's tables (re-export it with `drift_dev schema dump`).
-    // Every property the file records is compared (see _snapshotDifferences;
-    // the group below proves each kind of difference is reported).
+    // describe today's tables. Every property the file records is compared (see
+    // _snapshotDifferences; the group below proves each kind is reported).
     test('matches the tracked version-1 schema snapshot', () async {
       final diffs = await _snapshotDifferences(db, _readSnapshot());
       expect(
@@ -1354,8 +1319,6 @@ void main() {
       );
     });
 
-    // The run table's CHECKs refuse a kind, a state or an auto_import that
-    // the contract does not list.
     test(
       'upload_runs refuses a kind, state or auto_import outside the lists',
       () async {
@@ -1452,14 +1415,7 @@ void main() {
     test(
       'upload_intents has its four indexes and no last_error_message',
       () async {
-        Future<List<String>> indexColumns(String name) async => [
-          for (final r in await _rows(
-            db,
-            "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
-          ))
-            r['name']! as String,
-        ];
-        expect(await indexColumns('idx_upload_intents_state'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_state'), [
           'local_binding_id',
           'last_state',
           'created_at',
@@ -1467,18 +1423,19 @@ void main() {
           'selection_index',
           'item_uuid',
         ]);
-        expect(await indexColumns('idx_upload_intents_digest'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_digest'), [
           'local_binding_id',
           'expected_sha256',
         ]);
-        expect(await indexColumns('idx_upload_intents_path'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_path'), [
           'local_binding_id',
           'source_path',
         ]);
-        expect(await indexColumns('idx_upload_intents_run'), [
+        expect(await _indexColumns(db, 'idx_upload_intents_run'), [
           'local_binding_id',
           'run_id',
           'last_state',
+          'batch_uuid',
         ]);
         final names = {
           for (final c in await _columns(db, 'upload_intents')) c.$1,
@@ -1495,43 +1452,27 @@ void main() {
     test(
       'upload_intents has an index that serves the Uploads list order',
       () async {
-        final columns = [
-          for (final r in await _rows(
-            db,
-            "SELECT name FROM pragma_index_info('idx_upload_intents_order') "
-            'ORDER BY seqno',
-          ))
-            r['name']! as String,
-        ];
-        expect(columns, [
-          'local_binding_id',
-          'parent_item_uuid',
-          'created_at',
-          'batch_uuid',
-          'selection_index',
-          'item_uuid',
+        expect(await _indexColumns(db, 'idx_upload_intents_order'), [
+          ...['local_binding_id', 'parent_item_uuid', 'dismissed'],
+          ...['created_at', 'batch_uuid', 'selection_index', 'item_uuid'],
+          ...['last_state', 'last_error_code', 'expected_sha256'],
         ]);
       },
     );
 
-    // name_lower has one unique index: the automatic one of its unique()
-    // constraint.
-    test('a second artist with the same lower-cased name is refused', () async {
-      await db.customStatement(
-        "INSERT INTO artists (id, name) VALUES (1, 'Abba')",
-      );
-      await expectLater(
-        db.customStatement("INSERT INTO artists (id, name) VALUES (2, 'ABBA')"),
-        throwsA(isA<SqliteException>()),
-      );
-      final unique = await db
-          .customSelect(
-            "SELECT il.name FROM pragma_index_list('artists') il "
-            "JOIN pragma_index_info(il.name) ii "
-            "WHERE il.\"unique\" = 1 AND ii.name = 'name_lower'",
-          )
-          .get();
-      expect(unique, hasLength(1));
+    // Between two pages of a sync the row that gives a name up can have it yet.
+    test('two artists or two albums of an artist can have one name', () async {
+      for (final sql in [
+        "INSERT INTO artists (id, name) VALUES (1, 'Abba'), (2, 'ABBA')",
+        'INSERT INTO albums (id, name, artist_id, year, is_single_grouping) '
+            "VALUES (3, 'Live', 1, 1990, 0), (4, 'live', 1, 1990, 0), "
+            '(5, NULL, 1, 1990, 1), (6, NULL, 1, 1990, 1), '
+            '(7, NULL, 1, NULL, 1), (8, NULL, 1, NULL, 1)',
+      ]) {
+        await db.customStatement(sql);
+      }
+      expect(await _rows(db, 'SELECT id FROM artists'), hasLength(2));
+      expect(await _rows(db, 'SELECT id FROM albums'), hasLength(6));
     });
 
     test('has the columns the upgrade tests pinned', () async {
@@ -1721,10 +1662,14 @@ void main() {
       ),
       (
         'an index made non-unique',
-        (s) =>
-            sql(s, 'idx_albums_regular', 'CREATE UNIQUE INDEX', 'CREATE INDEX'),
-        'CREATE statements: index idx_albums_regular, unique: snapshot `no`, '
-            'live `yes`',
+        (s) => sql(
+          s,
+          'idx_active_listens_accumulating',
+          'CREATE UNIQUE INDEX',
+          'CREATE INDEX',
+        ),
+        'CREATE statements: index idx_active_listens_accumulating, unique: '
+            'snapshot `no`, live `yes`',
       ),
       (
         "a SQL-declared index's WHERE",
@@ -2183,7 +2128,7 @@ void main() {
 
   group('a fresh install: submissions, upload intents '
       'and the cleanup queue', () {
-    test('durable_submissions.state accepts only the SC-14 states', () async {
+    test('durable_submissions.state accepts only the known states', () async {
       final db = testDatabase();
       for (final s in [
         'prepared',

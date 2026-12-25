@@ -1,3 +1,4 @@
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// Where an item plays from: its local download or the server's stream.
@@ -384,6 +385,13 @@ abstract interface class PlaybackEngine {
   /// Identifies this engine instance in its observations.
   int get runtimeId;
   Stream<PlaybackObservation> get observations;
+
+  /// The sound of the current item as last settled; null before the first one
+  /// and with an empty playlist.
+  PlayingSound? get playingSound;
+
+  /// Each change of [playingSound].
+  Stream<PlayingSound?> get playingSounds;
 
   void dispose();
 }

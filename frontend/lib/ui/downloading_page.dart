@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/track_names.dart';
+import 'package:frontend/services/download/download_queue.dart'
+    show downloadJobFailedMessage;
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/downloads_controller.dart';
@@ -78,10 +80,6 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-/// A failed download's line (a fixed sentence, never
-/// the failure's own text, which stays on the job's status).
-const downloadJobFailedMessage = "Couldn't download this track.";
-
 class _DownloadTile extends StatelessWidget {
   final DownloadJob job;
   final VoidCallback? onCancel;
@@ -91,7 +89,7 @@ class _DownloadTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final artistPart = job.artist ?? '';
+    final artistPart = job.track.artist ?? '';
     final status = job.status;
     final sizePart = status is Completed ? formatBytes(status.sizeBytes) : null;
     final refusalSentence = status is Failed ? status.serverSentence : null;
@@ -108,7 +106,7 @@ class _DownloadTile extends StatelessWidget {
         : '${job.quality} (this device can’t play ${job.unsupportedCodec})';
     return ListTile(
       title: Text(
-        trackTitleOrUnknown(job.title),
+        trackTitleOrUnknown(job.track.title),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
