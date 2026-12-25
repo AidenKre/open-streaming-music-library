@@ -113,21 +113,7 @@ List<Rule> layeringRules(SourceTree lib) {
           'an API client belongs to one signed-in scope, never to the '
           'process',
     ),
-    NamesRule(
-      Layer.anything(),
-      barred: const {'operator =='},
-      allowed: const {
-        'ValueEqual.operator ==',
-        // A picture extends ImageProvider, so it cannot extend ValueEqual.
-        'CoverArtImageProvider.operator ==',
-        'PrintedCover.operator ==',
-      },
-      because: 'a value class extends ValueEqual and lists its fields',
-    ),
-    const ListedFieldsRule(
-      'ValueEqual',
-      because: 'two values that differ in a field are not equal',
-    ),
+    ..._valueRules,
     LayerRule(
       _appModels,
       mayImport: [_models, _headlessPackages],
@@ -163,6 +149,24 @@ List<Rule> layeringRules(SourceTree lib) {
     ..._oldPageRules(lib),
   ];
 }
+
+final List<Rule> _valueRules = [
+  NamesRule(
+    Layer.anything(),
+    barred: const {'operator =='},
+    allowed: const {
+      'ValueEqual.operator ==',
+      // A picture extends ImageProvider, so it cannot extend ValueEqual.
+      'CoverArtImageProvider.operator ==',
+      'PrintedCover.operator ==',
+    },
+    because: 'a value class extends ValueEqual and lists its fields',
+  ),
+  const ListedFieldsRule(
+    'ValueEqual',
+    because: 'two values that differ in a field are not equal',
+  ),
+];
 
 /// The views and view models of `features/`. [lib] is needed first to find the
 /// view models, which are known by their class and not by where they are.
