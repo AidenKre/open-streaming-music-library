@@ -15,6 +15,7 @@ void main() {
   _notSoundedTests();
   _soundedTest();
   _outputRefusedTest();
+  _endedDuringInterruptionTests();
 }
 
 /// A library that plays, and holds the output, before any preview.
@@ -121,5 +122,21 @@ void _outputRefusedTest() {
     _interrupt(harness);
     expect(harness.playerState.status, PreviewStatus.failed);
     expect(harness.engines, isEmpty);
+  });
+}
+
+void _endedDuringInterruptionTests() {
+  test('a preview that fails to load during an interruption stays failed when '
+      'the interruption ends', () async {
+    final (harness, library) = await _musicPlays();
+    await _loadFirst(harness, library);
+    harness.player.onInterruptionBegan();
+    harness.engine.failLoad();
+    await harness.until(PreviewStatus.failed);
+
+    harness.player.onInterruptionEnded(shouldResume: true);
+    await pumpEventQueue();
+    expect(harness.playerState.status, PreviewStatus.failed);
+    expect(harness.engine.loads, hasLength(1));
   });
 }

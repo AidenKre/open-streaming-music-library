@@ -349,10 +349,12 @@ class PreviewPlayer extends Notifier<PreviewState>
     _endUnplayed(source, PreviewStatus.failed);
   }
 
-  /// [source] does not play, for the reason [status]. If nothing sounded since
-  /// the hand-over, the music that it paused plays on.
+  /// [source] does not play, for the reason [status], and the end of an
+  /// interruption does not start it. If nothing sounded since the hand-over,
+  /// the music that it paused plays on.
   void _endUnplayed(PreviewSource source, PreviewStatus status) {
     _wantPlaying = false;
+    _resumeAfterInterruption = false;
     _set(source, status);
     if (_handsBack) _focus.handBack(AudioOutput.preview);
   }
