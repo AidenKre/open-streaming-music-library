@@ -15,5 +15,8 @@ class UploadsNotice extends ValueEqual {
 }
 
 const noUploadsText = 'No uploads yet.';
+
+/// Under a chip other than All.
+const noUploadsInListText = 'No uploads in this list.';
 const uploadsUnreadableText =
     "Couldn't read the list of uploads on this device.";

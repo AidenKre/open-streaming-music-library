@@ -3,6 +3,9 @@ import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
+/// When the folder of an upload's file could not be opened.
+const folderNotOpenedText = "The file's folder couldn't be opened.";
+
 /// How many left-out files a notice lists by name.
 const _namedFiles = 20;
 

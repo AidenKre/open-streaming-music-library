@@ -25,7 +25,7 @@ void main() {
 /// A walk that found one file and left something of each kind out.
 FolderWalkResult _walk({int archives = 1}) => FolderWalkResult(
   audioFiles: [File('/music/Jazz/a.flac')],
-  bytesFound: 3000000,
+  bytesFound: 3145728,
   otherFiles: 1200,
   unreadableFolders: 1,
   unreadableAudioFiles: 2,

@@ -51,7 +51,9 @@ class UploadsHarness {
   final manager = FakeUploadManager();
   final picker = FakeUploadSourcePicker();
   final files = _RecordedFileLocation();
-  final usage = _Usage();
+
+  /// How often the storage used was read again.
+  int usageReads = 0;
   final _overview = testValue<UploadsOverview?>(uploadsOverview(const []));
   ProviderSubscription<Object?>? _page;
 
@@ -66,7 +68,9 @@ class UploadsHarness {
           uploadManagerProvider.overrideWithValue(manager),
           uploadSourcePickerProvider.overrideWithValue(picker),
           fileLocationProvider.overrideWithValue(files),
-          uploadUsageProvider.overrideWith(() => usage),
+          uploadUsageProvider.overrideWith(
+            () => _Usage(onRefresh: () => usageReads++),
+          ),
           uploadsOverviewProvider.overrideWith((ref) => ref.watch(_overview)),
           ...overrides,
         ],
@@ -232,11 +236,13 @@ class _RecordedFileLocation implements FileLocation {
 }
 
 class _Usage extends UploadUsageNotifier {
-  int refreshes = 0;
+  _Usage({required this.onRefresh});
+
+  final void Function() onRefresh;
 
   @override
   UploadUsage? build() => null;
 
   @override
-  Future<void> refresh() async => refreshes++;
+  Future<void> refresh() async => onRefresh();
 }

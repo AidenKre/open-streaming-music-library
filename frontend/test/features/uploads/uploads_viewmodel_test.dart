@@ -228,7 +228,7 @@ void _visibilityTests() {
     expect(h.isAskingServer, isFalse);
     h.commands.setPageVisible('home', isVisible: true);
     expect(h.isAskingServer, isTrue);
-    expect(h.usage.refreshes, 1);
+    expect(h.usageReads, 1);
 
     h.commands
       ..setPageVisible('search', isVisible: true)
@@ -242,7 +242,7 @@ void _visibilityTests() {
     expect(h.isAskingServer, isFalse);
     app.changed(AppLifecycleState.resumed);
     expect(h.isAskingServer, isTrue);
-    expect(h.usage.refreshes, 2);
+    expect(h.usageReads, 2);
 
     h.commands.setPageVisible('search', isVisible: false);
     expect(h.isAskingServer, isFalse);
