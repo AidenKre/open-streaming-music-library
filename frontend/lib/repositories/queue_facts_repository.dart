@@ -125,6 +125,19 @@ class QueueFactsRepository {
     return const LibraryOrigin();
   }
 
+  /// Whether the user added [itemId] to the queue by hand, so that it is not of
+  /// the source. Null while it is not in the queue.
+  Stream<bool?> watchAddedByHand(int sessionId, int itemId) =>
+      watchTables(_db, {_db.queueSessionItems}, () async {
+        final item =
+            await (_db.select(_db.queueSessionItems)..where(
+                  (i) =>
+                      i.sessionId.equals(sessionId) & i.itemId.equals(itemId),
+                ))
+                .getSingleOrNull();
+        return item == null ? null : item.queueType == QueueItemTypes.manual;
+      }).distinct();
+
   /// The track that Next plays when [itemId] is the current entry; null when
   /// nothing follows. With [playsOffline] it is the next download that passes.
   Stream<TrackUI?> watchNextTrack(

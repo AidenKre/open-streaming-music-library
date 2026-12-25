@@ -42,6 +42,7 @@ PlayerState playerWith({
   bool shuffleOn = false,
   QueueRepeatMode repeatMode = .off,
   QueueOrigin? source = sampleSource,
+  bool addedByHand = false,
   NextTrack? next = sampleNext,
   bool canGoToAlbum = true,
   bool canGoToArtist = true,
@@ -57,6 +58,7 @@ PlayerState playerWith({
     canGoToArtist: canGoToArtist,
   ),
   source: source,
+  addedByHand: addedByHand,
   next: next,
   playing: playing,
   loading: loading,
@@ -70,6 +72,7 @@ PlayerState nothingPlaying([NothingPlayingHint? hint]) => _player(hint: hint);
 PlayerState _player({
   PlayerTrack? track,
   QueueOrigin? source,
+  bool addedByHand = false,
   NextTrack? next,
   NothingPlayingHint? hint,
   bool playing = false,
@@ -79,6 +82,7 @@ PlayerState _player({
 }) => PlayerState(
   track: track,
   source: source,
+  addedByHand: addedByHand,
   next: next,
   nothingPlayingHint: hint,
   playing: playing,

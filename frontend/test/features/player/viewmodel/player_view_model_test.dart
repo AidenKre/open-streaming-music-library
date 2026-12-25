@@ -77,6 +77,7 @@ void _stateTests() {
           canGoToArtist: false,
         ),
         source: null,
+        addedByHand: false,
         next: null,
         nothingPlayingHint: null,
         playing: true,

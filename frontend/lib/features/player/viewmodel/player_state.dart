@@ -8,6 +8,7 @@ final class PlayerState extends ValueEqual {
   const PlayerState({
     required this.track,
     required this.source,
+    required this.addedByHand,
     required this.next,
     required this.nothingPlayingHint,
     required this.playing,
@@ -21,9 +22,13 @@ final class PlayerState extends ValueEqual {
   /// Null while nothing plays.
   final PlayerTrack? track;
 
-  /// Where the music comes from; null while it is not known and while nothing
-  /// plays.
+  /// Where the current track comes from; null while it is not known, for one
+  /// that is [addedByHand], and while nothing plays.
   final QueueOrigin? source;
+
+  /// Whether the user added the current track to the queue; false while it is
+  /// not known.
+  final bool addedByHand;
 
   /// What Next plays; null when nothing follows, while it is not known and
   /// while nothing plays.
@@ -52,6 +57,7 @@ final class PlayerState extends ValueEqual {
   List<Object?> get fields => [
     track,
     source,
+    addedByHand,
     next,
     nothingPlayingHint,
     playing,

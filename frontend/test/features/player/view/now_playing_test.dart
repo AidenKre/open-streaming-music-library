@@ -134,6 +134,16 @@ void _sourceTests() {
     }
   });
 
+  testWidgets('for a track that the user added it says so, and names no source '
+      'and no order', (tester) async {
+    for (final size in [phoneWindow, desktopWindow]) {
+      final added = playerWith(source: null, addedByHand: true);
+      await showNowPlaying(tester, added, size: size);
+      expect(_texts(tester), contains('Added by you'));
+      expect(_texts(tester).where((text) => text.contains('From')), isEmpty);
+    }
+  });
+
   testWidgets('while it is not known where the music comes from the line is '
       'left out, and nothing moves when it comes', (tester) async {
     for (final size in [phoneWindow, desktopWindow]) {

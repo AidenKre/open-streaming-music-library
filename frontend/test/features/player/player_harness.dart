@@ -43,6 +43,7 @@ class PlayerHarness {
         allowedMotionProvider.overrideWithValue(motion),
         codecSupportProvider.overrideWithValue(codecs),
         queueOriginProvider.overrideWithValue(null),
+        currentAddedByHandProvider.overrideWithValue(null),
         nextTrackProvider.overrideWith((ref) => ref.watch(_next)),
         trackSyncProvider.overrideWith(() => librarySync),
         libraryCatalogSyncedProvider.overrideWith(

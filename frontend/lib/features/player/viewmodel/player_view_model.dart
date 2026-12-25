@@ -31,9 +31,15 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
     final processing = ref.watch(
       queuePlayerProvider.select((player) => player.playback.processing),
     );
+    final addedByHand = track == null
+        ? null
+        : ref.watch(currentAddedByHandProvider);
+    // Followed for an added track too, so that it is known at the next skip.
+    final origin = track == null ? null : ref.watch(queueOriginProvider);
     return PlayerState(
       track: track == null ? null : _trackState(track),
-      source: track == null ? null : ref.watch(queueOriginProvider),
+      source: addedByHand == false ? origin : null,
+      addedByHand: addedByHand ?? false,
       next: track == null ? null : _nextTrack(),
       nothingPlayingHint: track == null ? _nothingPlayingHint() : null,
       playing: ref.watch(audioPlayWhenReadyProvider),

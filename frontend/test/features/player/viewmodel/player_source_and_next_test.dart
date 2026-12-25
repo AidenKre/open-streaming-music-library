@@ -18,6 +18,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   _sourceTests();
+  _addedTests();
   _nextTests();
   _goToTests();
 }
@@ -62,6 +63,35 @@ void _sourceTests() {
     await queue.syncedDeletionOf(['a', 'b']);
     final ended = await _becomes(queue, (state) => state.track == null);
     expect((ended.source, ended.next), (null, null));
+  });
+}
+
+void _addedTests() {
+  test('a track that the user added to the queue is not said to be of its '
+      'album, and the one after it is again', () async {
+    final queue = await RunningQueue.create(['a', 'b', 'x']);
+    final album = TrackScope(await queue.fixture.track('a')).album!;
+    await queue.submit(
+      PlayList(const ['a', 'b'], 0, CollectionSource.of(album)),
+    );
+    await _becomes(queue, (state) => state.source is AlbumOrigin);
+    await queue.playNext(['x']);
+
+    final states = <PlayerState>[];
+    queue.container.listen(playerStateProvider, (_, now) => states.add(now));
+    await queue.skipNext();
+    final added = await _becomes(queue, (state) => state.addedByHand);
+    expect((added.track!.title, added.source), ('Track x', null));
+
+    await queue.skipNext();
+    final after = await _becomes(queue, (state) => !state.addedByHand);
+    expect(after.track!.title, 'Track b');
+    expect(after.source, isA<AlbumOrigin>());
+    expect(
+      states.where((state) => !state.addedByHand && state.source == null),
+      isEmpty,
+      reason: 'the line does not go away for a moment at a skip',
+    );
   });
 }
 

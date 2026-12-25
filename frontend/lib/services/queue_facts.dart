@@ -23,6 +23,29 @@ final _originProvider = StreamProvider.autoDispose.family<QueueOrigin?, int>(
       ref.watch(queueFactsRepositoryProvider).watchOrigin(sessionId),
 );
 
+/// Whether the user added the current entry to the queue by hand, so that it is
+/// not of [queueOriginProvider]. Null without a queue, and until it is read.
+/// For a moment after a skip it is still that of the entry before.
+final currentAddedByHandProvider = Provider.autoDispose<bool?>((ref) {
+  final sessionId = ref.watch(_sessionIdProvider);
+  return sessionId == null
+      ? null
+      : ref.watch(_addedByHandProvider(sessionId)).value;
+});
+
+/// By the queue alone, so that a skip keeps the last value until the next.
+final _addedByHandProvider = StreamProvider.autoDispose.family<bool?, int>((
+  ref,
+  sessionId,
+) {
+  final itemId = ref.watch(queueCurrentItemIdProvider);
+  return itemId == null
+      ? Stream.value(null)
+      : ref
+            .watch(queueFactsRepositoryProvider)
+            .watchAddedByHand(sessionId, itemId);
+});
+
 /// The tracks after the current one. Null without a queue, and until they are
 /// read. For a moment after a skip they are still those of before it.
 final tracksToComeProvider = Provider.autoDispose<TracksToCome?>((ref) {

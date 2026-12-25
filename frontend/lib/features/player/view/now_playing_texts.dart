@@ -63,8 +63,8 @@ class NowPlayingArtist extends StatelessWidget {
 class NowPlayingDetail extends StatelessWidget {
   const NowPlayingDetail(this.words, {super.key});
 
-  /// Where the music of [state] comes from: 'From album: Salt and Signal  ·
-  /// shuffled'.
+  /// Where the track of [state] comes from: 'From album: Salt and Signal  ·
+  /// shuffled', or that the user added it.
   NowPlayingDetail.source(PlayerState state, {super.key})
     : words = _sourceWords(state);
 
@@ -84,6 +84,7 @@ class NowPlayingDetail extends StatelessWidget {
 
 /// Null while it is not known.
 String? _sourceWords(PlayerState state) {
+  if (state.addedByHand) return 'Added by you';
   final name = switch (state.source) {
     null => null,
     AlbumOrigin(:final name) => 'album: $name',
