@@ -3,8 +3,10 @@ import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/run_async_until.dart' show turnsUntil;
 
 extension on FakedActivityFeed {
   Future<List<ActivityItem>> withRuns(
@@ -169,8 +171,81 @@ void _removedTests() {
   });
 }
 
+void _progressTests() {
+  test('the progress stays at 0 while the server still counts a file as '
+      'queued that was refused at the storage limit', () async {
+    Future<double?> progressWith({required int serverNeeds}) async {
+      final feed = FakedActivityFeed();
+      final items = await feed.withRuns([
+        uploadRun(
+          'run',
+          filesFound: 3,
+          filesPrepared: 3,
+          notSentLimit: 1,
+          queued: 2,
+          serverNeeds: serverNeeds,
+        ),
+      ]);
+      return items.single.progress;
+    }
+
+    expect(await progressWith(serverNeeds: 3), 0);
+    expect(await progressWith(serverNeeds: 1), 0.5);
+  });
+}
+
+void _restartTests() {
+  test('after a restart an ended upload whose notice was closed is not told '
+      'again, whether it was closed before or after the end; any other '
+      'is', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final ended = [
+      for (final id in ['at-end', 'while-sending', 'before-limit', 'open'])
+        _stopped(runId: id, queued: 0),
+    ];
+
+    final before = FakedActivityFeed();
+    await before.withRuns([
+      _stopped(runId: 'at-end', queued: 0),
+      _stopped(runId: 'while-sending'),
+      _sending('before-limit'),
+      _stopped(runId: 'open', queued: 0),
+    ]);
+    await before.itemsWhere((items) => items.length == 4);
+    // Two at once, as one press closes all that wait behind the first.
+    before
+      ..closeBanner('upload:before-limit')
+      ..closeBanner('upload:at-end')
+      ..closeBanner('upload:while-sending');
+    await turnsUntil(
+      () => prefs.getKeys().isNotEmpty,
+      reason: 'the closed notices are kept',
+    );
+    expect(
+      [
+        for (final item in await before.withRuns(ended))
+          if (!item.dismissedFromBanner) item.id,
+      ],
+      ['upload:before-limit', 'upload:open'],
+    );
+
+    final after = FakedActivityFeed();
+    await after.withRuns(ended);
+    final items = await after.itemsWhere(
+      (items) => items.any((item) => item.id == 'upload:open'),
+    );
+    expect(
+      [for (final item in items) (item.id, item.dismissedFromBanner)],
+      [('upload:before-limit', false), ('upload:open', false)],
+    );
+  });
+}
+
 void main() {
   _stoppedTests();
   _refusedFileTests();
   _removedTests();
+  _progressTests();
+  _restartTests();
 }

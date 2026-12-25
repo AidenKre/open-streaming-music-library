@@ -43,6 +43,7 @@ final class ActivityItem extends ValueEqual {
     this.detail,
     this.progress,
     this.problemCount,
+    this.isOutcome = false,
     this.cleared = false,
     this.dismissedFromBanner = false,
   });
@@ -75,6 +76,11 @@ final class ActivityItem extends ValueEqual {
   /// item. A closed banner comes back when it rises.
   final int? problemCount;
 
+  /// It says that work did not do all it was asked to, where its earlier
+  /// reports only said how the work stood. A banner closed on one of those
+  /// comes back for it.
+  final bool isOutcome;
+
   /// It is over: its adapter no longer reports it.
   final bool cleared;
 
@@ -97,6 +103,7 @@ final class ActivityItem extends ValueEqual {
     destination: cleared ? null : destination,
     progress: cleared ? null : progress,
     problemCount: problemCount,
+    isOutcome: isOutcome,
     cleared: cleared,
     dismissedFromBanner: dismissedFromBanner,
   );
@@ -113,6 +120,7 @@ final class ActivityItem extends ValueEqual {
     destination,
     progress,
     problemCount,
+    isOutcome,
     cleared,
     dismissedFromBanner,
   ];

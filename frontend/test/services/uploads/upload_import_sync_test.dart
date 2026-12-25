@@ -6,6 +6,7 @@
 // bounded number of times; it never changes the import's row.
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,11 +22,13 @@ import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
 
+import '../../helpers/fake_clock.dart';
 import '../../helpers/query_probes.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
+import '../../helpers/upload_intent_record.dart' show newIntent, seedUploadRun;
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
 
 /// The grouped counts the sync is fed: the number of items in each state.
@@ -38,6 +41,8 @@ Map<UploadItemState, int> _counts(Map<String, String> states) {
 }
 
 void main() {
+  _neverSentTests();
+
   late int syncs;
   late Completer<void>? gate;
   late Exception? error;
@@ -427,6 +432,92 @@ void main() {
   });
 }
 
+/// Picked files that the library already has are never sent: no import.
+void _neverSentTests() {
+  test('files the library had when they were picked start no sync, and the '
+      'first import after them starts its own at once', () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db, reconciled: true);
+    final clock = FakeClock();
+    final store = _ForwardingStore(
+      db: db,
+      binding: ServerBindingRepository(db),
+      clock: clock,
+    );
+    await seedUploadRun(
+      db,
+      runId: 'r-1',
+      bindingToken: token,
+      state: 'sending',
+    );
+    var syncs = 0;
+    final synced = Completer<void>();
+    final container = testContainer(
+      db: db,
+      clock: clock,
+      overrides: [
+        uploadIntentStoreProvider.overrideWithValue(store),
+        uploadLibrarySyncProvider.overrideWithValue(() async {
+          syncs++;
+          if (!synced.isCompleted) synced.complete();
+          return true;
+        }),
+      ],
+      disposeAtEnd: false,
+    );
+    final sync = container.read(uploadImportSyncProvider);
+    addTearDown(() async {
+      container.dispose();
+      await sync.close();
+    });
+    await store.delivers({});
+
+    await store.insertAll(token, [
+      for (final i in [0, 1, 2]) newIntent('known-$i', index: i, runId: 'r-1'),
+    ], state: .duplicate);
+    await store.insertAll(token, [
+      newIntent('new', batch: 'b-2', runId: 'r-1'),
+    ], state: .allocated);
+    await store.deliversWhere(
+      (counts) => counts[UploadItemState.allocated] == 1,
+    );
+    expect((syncs, sync.owed), (0, false));
+
+    // No time has passed on the clock, so a sync before this one would hold it
+    // back for a minute.
+    await store.update(token, ['new'], lastState: const Value('imported'));
+    await store.deliversWhere(
+      (counts) => counts[UploadItemState.imported] == 1,
+    );
+    await synced.future;
+    expect(syncs, 1);
+  });
+
+  test('a file that was sent and one of a ZIP count as duplicates that '
+      'arrived, a picked file that was never sent does not', () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db, reconciled: true);
+    final store = _ForwardingStore(
+      db: db,
+      binding: ServerBindingRepository(db),
+      clock: FakeClock(),
+    );
+    await seedUploadRun(db, runId: 'r-1', bindingToken: token, state: 'done');
+    await store.insertAll(token, [
+      for (final i in [0, 1, 2]) newIntent('known-$i', index: i, runId: 'r-1'),
+      newIntent('sent', index: 3, runId: 'r-1'),
+      newIntent('of-a-zip', batch: 'b-2'),
+    ], state: .duplicate);
+    await store.update(token, [
+      'sent',
+    ], transferOperationUuid: const Value('op'));
+
+    expect(await store.watchStateCounts(token).first, {
+      UploadItemState.duplicate: 2,
+    });
+  });
+}
+
 /// The real store, recording each grouped count map as it is delivered to
 /// the import sync.
 class _ForwardingStore extends UploadIntentStore {
@@ -437,13 +528,21 @@ class _ForwardingStore extends UploadIntentStore {
   });
 
   final delivered = <Map<UploadItemState, int>>[];
-  final _waiters = <(Map<UploadItemState, int>, Completer<void>)>[];
+  final _waiters =
+      <(bool Function(Map<UploadItemState, int>), Completer<void>)>[];
 
   /// Completes once [counts] has been delivered (at once if it was).
-  Future<void> delivers(Map<UploadItemState, int> counts) {
-    if (delivered.any((d) => mapEquals(d, counts))) return Future.value();
+  Future<void> delivers(Map<UploadItemState, int> counts) =>
+      deliversWhere((delivered) => mapEquals(delivered, counts));
+
+  /// Completes once counts that [matches] were delivered (at once if they
+  /// were).
+  Future<void> deliversWhere(
+    bool Function(Map<UploadItemState, int> counts) matches,
+  ) {
+    if (delivered.any(matches)) return Future.value();
     final waiter = Completer<void>();
-    _waiters.add((counts, waiter));
+    _waiters.add((matches, waiter));
     return waiter.future;
   }
 
@@ -452,7 +551,7 @@ class _ForwardingStore extends UploadIntentStore {
       super.watchStateCounts(bindingToken).map((counts) {
         delivered.add(counts);
         for (final w in [..._waiters]) {
-          if (mapEquals(w.$1, counts)) {
+          if (w.$1(counts)) {
             _waiters.remove(w);
             w.$2.complete();
           }
