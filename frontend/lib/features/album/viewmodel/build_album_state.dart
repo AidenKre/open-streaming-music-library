@@ -5,9 +5,9 @@ import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
-import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:riverpod/riverpod.dart';
@@ -38,7 +38,9 @@ AlbumState buildAlbumState(
             _row(track, reading, isSelected: selected.contains(track.uuidId)),
           ),
     ],
-    moreStatus: _moreStatus(reading),
+    moreStatus: reading.isGone
+        ? const ReadyStatus()
+        : reading.tracks.moreStatus(failure: albumRowsFailedMessage),
     canPlay: summary != null && availability.canPlay,
     playOffReason: summary == null ? null : playOffReasonOf(availability),
     offersDownload:
@@ -70,14 +72,6 @@ LoadStatus _status(AlbumReading reading) {
 bool _hasFailed(AsyncValue<AlbumSummary?> summary) =>
     summary.hasError && !summary.hasValue;
 
-LoadStatus _moreStatus(AlbumReading reading) {
-  if (reading.isGone) return const ReadyStatus();
-  if (reading.tracks.failed) {
-    return const ErrorStatus(message: albumRowsFailedMessage, canRetry: true);
-  }
-  return reading.tracks.hasMore ? const LoadingStatus() : const ReadyStatus();
-}
-
 AlbumHeader _header(AlbumSummary summary) => AlbumHeader(
   title: albumDetailTitle(summary.album),
   artist: summary.album.artist,
@@ -89,7 +83,7 @@ AlbumHeader _header(AlbumSummary summary) => AlbumHeader(
   sampleRateHz: summary.sampleRateHz,
   downloadedCount: summary.downloadedCount,
   downloadedBytes: summary.downloadedBytes,
-  downloadedQuality: _qualityName(summary.downloadedQuality),
+  downloadedQuality: qualityLabelOrNull(summary.downloadedQuality),
 );
 
 AlbumTrackRow _row(
@@ -98,9 +92,7 @@ AlbumTrackRow _row(
   required bool isSelected,
 }) {
   final summary = reading.summary.value;
-  final offline = reading.availability.offline;
-  final download =
-      reading.downloads.byTrack[track.uuidId] ?? _downloadOf(track);
+  final marks = reading.marks[track.uuidId]!;
   return AlbumTrackRow(
     id: track.uuidId,
     number: track.trackNumber,
@@ -109,21 +101,12 @@ AlbumTrackRow _row(
     artist: summary == null || track.artist == summary.album.artist
         ? null
         : track.artist,
-    download: download,
-    offersDownload: !offline && download.canBeDownloaded,
-    unsupportedCodec: reading.codecs.unsupportedCodecOf(track),
-    canPlay: reading.codecs.availabilityOf([track], offline: offline).canPlay,
-    isPlaying: track.uuidId == reading.playing,
-    isConverting: reading.converting.contains(track.uuidId),
+    download: marks.download,
+    offersDownload: marks.offersDownload,
+    unsupportedCodec: marks.unsupportedCodec,
+    canPlay: marks.canPlay,
+    isPlaying: marks.isPlaying,
+    isConverting: marks.isConverting,
     isSelected: isSelected,
   );
 }
-
-RowDownload _downloadOf(TrackUI track) {
-  if (track.isDownloadDamaged) return const DownloadDamaged();
-  if (!track.isDownloaded) return const NotDownloaded();
-  return DownloadSaved(quality: _qualityName(track.downloadedQuality));
-}
-
-String? _qualityName(String? quality) =>
-    quality == null ? null : qualityLabel(quality);

@@ -349,6 +349,14 @@ String? playOffReasonOf(PlaybackAvailability availability) =>
     ? null
     : nothingPlaysOfflineMessage;
 
+/// Why playing a whole list is off, where [canPlay] is that of
+/// `canPlayListProvider`; null when it is on, when the list has no tracks
+/// online, or when that is not known yet.
+String? playOffReasonOfList({
+  required bool isOffline,
+  required bool? canPlay,
+}) => isOffline && canPlay == false ? nothingPlaysOfflineMessage : null;
+
 /// Why a playback request did not play; null when it was accepted or
 /// superseded. What an accepted request added to the queue is told by
 /// [playbackOutcomeToast].
