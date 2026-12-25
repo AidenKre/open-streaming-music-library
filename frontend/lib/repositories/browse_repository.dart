@@ -163,7 +163,9 @@ class BrowseRepository {
 
   /// The artist [id], live. Null while the library does not have them; one
   /// without a track is there.
-  Stream<ArtistUI?> watchArtist(int id) => throw UnimplementedError();
+  Stream<ArtistUI?> watchArtist(int id) => _db
+      .watchArtist(id)
+      .map((rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first));
 
   /// The live facts of each of [artistIds], by artist id, read in one
   /// statement however many there are. The numbers are those of [watchCount]

@@ -66,6 +66,12 @@ final libraryTrackProvider = StreamProvider.autoDispose
       (ref, uuid) => ref.watch(browseRepositoryProvider).watchTrack(uuid),
     );
 
+/// One artist as the library holds them now, by their id; null while the
+/// library does not have them.
+final libraryArtistProvider = StreamProvider.autoDispose.family<ArtistUI?, int>(
+  (ref, id) => ref.watch(browseRepositoryProvider).watchArtist(id),
+);
+
 /// The number of rows of a whole library list, live.
 final listCountProvider = StreamProvider.autoDispose.family<int, ListQuery>(
   (ref, query) => ref.watch(browseRepositoryProvider).watchCount(query),

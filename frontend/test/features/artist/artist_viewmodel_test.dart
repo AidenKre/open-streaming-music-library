@@ -23,11 +23,11 @@ const _loadFailed = ErrorStatus(
 const _gone = EmptyStatus(message: 'This artist is no longer in your library.');
 
 /// Ann's overview: seven albums and five singles do not all fit.
-const _overview = (
+const _overview = [
   ['Moth', 'Air', 'Bark', 'Fern', 'Elm', 'Dune'],
   ['Kite', 'Ivy', 'Jade', 'Hail'],
   ['Quill', 'Yarrow', 'Wren', 'Vine'],
-);
+];
 
 /// Every order of every full list of Ann's, the first one first.
 const _orders = {
@@ -164,9 +164,27 @@ void _overviewTests() {
 
 void _emptyTests() {
   for (final (name, artist, overview, counts) in const [
-    ('no albums', cy, (<String>[], ['Beam', 'Arch'], ['Arch', 'Beam']), (0, 2)),
-    ('no singles', bo, (['Xylo'], <String>[], ['Glow']), (1, 0)),
-    ('nothing at all', di, (<String>[], <String>[], <String>[]), (0, 0)),
+    (
+      'no albums',
+      cy,
+      [
+        <String>[],
+        ['Beam', 'Arch'],
+        ['Arch', 'Beam'],
+      ],
+      (0, 2),
+    ),
+    (
+      'no singles',
+      bo,
+      [
+        ['Xylo'],
+        <String>[],
+        ['Glow'],
+      ],
+      (1, 0),
+    ),
+    ('nothing at all', di, [<String>[], <String>[], <String>[]], (0, 0)),
   ]) {
     test('an artist with $name is read, and shows what there is', () async {
       final h = await ArtistHarness.create();
@@ -191,11 +209,11 @@ void _offlineTests() {
     h.goOffline();
     await h.shows((state) => state.isOffline);
     final offline = await h.showsRead();
-    expect(offline.overviewNames, (
+    expect(offline.overviewNames, [
       ['Air', 'Elm'],
       ['Jade'],
       ['Wren', 'Thorn', 'Jade'],
-    ));
+    ]);
     expect(
       [for (final s in ArtistSection.values) offline.header!.countOf(s)],
       [2, 1, 3],
@@ -232,7 +250,8 @@ void _orderTests() {
       for (final MapEntry(key: sort, value: names) in orders.entries) {
         h.commands().setSort(sort);
         final list = (await h.showsRead()).list;
-        expect((list.sort, list.names), (sort, names));
+        expect(list.sort, sort);
+        expect(list.names, names);
       }
 
       h.commands()
@@ -331,7 +350,11 @@ void _goneTests() {
         artist: cy,
       );
       expect(back.header!.name, 'Cy');
-      expect(back.overviewNames, (<String>[], ['Beam'], ['Beam']));
+      expect(back.overviewNames, [
+        <String>[],
+        ['Beam'],
+        ['Beam'],
+      ]);
     }),
   );
 

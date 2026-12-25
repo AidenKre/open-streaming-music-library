@@ -278,11 +278,11 @@ extension ShownParts on ArtistState {
   ArtistFullList get list => content as ArtistFullList;
 
   /// The names on the overview by section.
-  (List<String>, List<String>, List<String>) get overviewNames => (
+  List<List<String>> get overviewNames => [
     namesOf(overview.albums),
     namesOf(overview.singles),
     namesOf(overview.tracks),
-  );
+  ];
 
   LibraryAlbumRow album(String title) =>
       content.albums.singleWhere((album) => album.title == title);
