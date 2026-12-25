@@ -24,9 +24,33 @@ Future<List<String>> _stored(int sessionId) async => [
     '${e.playPosition} ${e.uuidId} ${e.queueType} ${e.canonicalPosition}',
 ];
 
-/// The UPDATE statements that were run as text.
+/// The UPDATE statements that were run as text, and the most values that one
+/// statement of any kind was given.
 class _UpdateRecorder extends QueryInterceptor {
   final statements = <({String sql, List<Object?> args})>[];
+  int mostValues = 0;
+
+  void _count(List<Object?> args) => mostValues = max(mostValues, args.length);
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _count(args);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _count(args);
+    return super.runDelete(executor, statement, args);
+  }
 
   @override
   Future<void> runCustom(
@@ -34,6 +58,7 @@ class _UpdateRecorder extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) {
+    _count(args);
     if (statement.contains('UPDATE queue_session_')) {
       statements.add((sql: statement, args: [...args]));
     }
@@ -150,6 +175,32 @@ void _rewriteTests() {
       [for (final e in left) e.itemId],
       [...before.take(4990), ...before.sublist(4991, 4999)],
     );
+  });
+
+  test('tracks that are deleted together leave the queue in statements that '
+      'do not grow with their number', () async {
+    final sessionId = await _session(['a', 'b', 'c', 'x']);
+    await _repo.activateSession(sessionId);
+    final before = await _repo.getPlaybackEntries(sessionId);
+    await _repo.updatePlaybackCursor(
+      sessionId: sessionId,
+      currentItemId: before[1].itemId,
+      positionMs: 5000,
+    );
+    _updates.mostValues = 0;
+
+    // Most tracks that a sync deletes are in no queue.
+    final removal = await _repo.removeTrackUuidsFromQueues([
+      for (var i = 0; i < 1200; i++) 'elsewhere-$i',
+      'b',
+      'c',
+    ]);
+
+    expect(_updates.mostValues, lessThan(10));
+    expect(removal.relandedSessionIds, {sessionId});
+    expect(await _stored(sessionId), ['0 a main 0', '1 x main 1']);
+    final session = await _repo.getSessionSnapshot(sessionId);
+    expect(session!.currentItem!.uuidId, 'x');
   });
 
   test('over many removals from a shuffled queue with added tracks, the places '

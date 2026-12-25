@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonEncode;
 import 'dart:developer' as developer;
 import 'dart:math' show Random;
 import 'package:collection/collection.dart';
@@ -428,8 +429,7 @@ class QueueRepository {
   }) async {
     final notRemoved = removedUuids.isEmpty
         ? ''
-        : ' AND qsi.uuid_id NOT IN '
-              '(${List.filled(removedUuids.length, '?').join(', ')})';
+        : ' AND qsi.uuid_id NOT $_amongIds';
     final row = await _db
         .customSelect(
           'SELECT po.item_id AS item_id '
@@ -441,7 +441,7 @@ class QueueRepository {
           variables: [
             Variable.withInt(sessionId),
             Variable.withInt(afterPlayPosition),
-            for (final u in removedUuids) Variable.withString(u),
+            if (removedUuids.isNotEmpty) _idsAsJson(removedUuids),
           ],
         )
         .getSingleOrNull();
@@ -462,13 +462,12 @@ class QueueRepository {
           'INNER JOIN queue_session_items AS qsi ON po.item_id = qsi.item_id '
           'INNER JOIN tracks AS t ON qsi.uuid_id = t.uuid_id '
           'WHERE po.session_id = ? AND po.play_position < ? '
-          'AND qsi.uuid_id NOT IN '
-          '(${List.filled(removedUuids.length, '?').join(', ')}) '
+          'AND qsi.uuid_id NOT $_amongIds '
           'ORDER BY po.play_position DESC LIMIT 1',
           variables: [
             Variable.withInt(sessionId),
             Variable.withInt(beforePlayPosition),
-            for (final u in removedUuids) Variable.withString(u),
+            _idsAsJson(removedUuids),
           ],
         )
         .getSingleOrNull();
@@ -913,10 +912,8 @@ class QueueRepository {
       return const QueueTrackRemovalResult(affectedSessionIds: {});
     }
 
-    final placeholders = List.filled(uuids.length, '?').join(', ');
-    final itemIdSubquery =
-        'SELECT item_id FROM queue_session_items WHERE '
-        'uuid_id IN ($placeholders)';
+    const itemIdSubquery =
+        'SELECT item_id FROM queue_session_items WHERE uuid_id $_amongIds';
 
     // Land each session whose current item is being removed, before the
     // play-order rows go (the removed current's play_position is needed).
@@ -928,7 +925,7 @@ class QueueRepository {
           'LEFT JOIN queue_session_play_order AS po '
           'ON po.session_id = s.id AND po.item_id = s.current_item_id '
           'WHERE s.current_item_id IN ($itemIdSubquery)',
-          variables: [for (final u in uuids) Variable.withString(u)],
+          variables: [_idsAsJson(uuids)],
         )
         .get();
     final landings = <int, int?>{};
@@ -965,7 +962,7 @@ class QueueRepository {
 
     await _db.customStatement(
       'DELETE FROM queue_session_play_order WHERE item_id IN ($itemIdSubquery)',
-      uuids,
+      [jsonEncode(uuids)],
     );
     // Sessions whose current item is not removed keep it; removed currents
     // were landed above (NULL when nothing survives).
@@ -976,9 +973,12 @@ class QueueRepository {
         [entry.value, entry.key],
       );
     }
-    await (_db.delete(
-      _db.queueSessionItems,
-    )..where((t) => t.uuidId.isIn(uuids))).go();
+    await _db.customUpdate(
+      'DELETE FROM queue_session_items WHERE uuid_id $_amongIds',
+      variables: [_idsAsJson(uuids)],
+      updates: {_db.queueSessionItems},
+      updateKind: UpdateKind.delete,
+    );
     await _closeGaps(affectedSessionIds.toList());
     await _touchSessions(affectedSessionIds);
 
@@ -1249,15 +1249,21 @@ class QueueRepository {
         .write(QueueSessionsCompanion(updatedAt: Value(_timestampSeconds())));
   }
 
+  /// One value for a list of any length: SQLite limits the values of a
+  /// statement.
+  static const _amongIds = 'IN (SELECT value FROM json_each(?))';
+
+  static Variable<String> _idsAsJson(List<String> ids) =>
+      Variable.withString(jsonEncode(ids));
+
   Future<Set<int>> _queueSessionsContainingTracks(List<String> uuids) async {
-    final placeholders = List.filled(uuids.length, '?').join(', ');
     final rows = await _db
         .customSelect(
           'SELECT DISTINCT session_id '
           'FROM queue_session_items '
-          'WHERE uuid_id IN ($placeholders) '
+          'WHERE uuid_id $_amongIds '
           'ORDER BY session_id',
-          variables: [for (final uuid in uuids) Variable.withString(uuid)],
+          variables: [_idsAsJson(uuids)],
         )
         .get();
 
