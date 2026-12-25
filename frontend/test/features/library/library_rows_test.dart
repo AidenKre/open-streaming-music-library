@@ -6,6 +6,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/models/ui/row_download.dart';
@@ -90,8 +91,8 @@ void _collectionRowTests() {
         21,
         const AlbumsCompanion(name: Value(null), year: Value(null)),
       );
-      final unnamed = await h.showsRows(['Unknown Album', 'Moth', 'Air']);
-      final row = unnamed.row('Unknown Album') as LibraryAlbumRow;
+      final unnamed = await h.showsRows([unknownAlbumName, 'Moth', 'Air']);
+      final row = unnamed.row(unknownAlbumName) as LibraryAlbumRow;
       expect((row.artist, row.year, row.coverArtId), ('Bo', null, null));
     }),
   );
