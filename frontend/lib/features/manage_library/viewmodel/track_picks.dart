@@ -111,7 +111,7 @@ class TrackPicks {
   void _onJobs() {
     final handedOver = {
       for (final job in _deletions.jobs.value.values)
-        // One that already has an answer came from the history.
+        // One that already has an answer was not handed over just now.
         if (_knownJobs.add(job.operationUuid) && job.phase.awaitsAnswer)
           for (final target in job.targets) target.uuidId,
     };

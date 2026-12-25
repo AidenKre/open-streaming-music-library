@@ -114,9 +114,7 @@ SearchReading watchSearchReading(
     filter: filter,
     lists: lists,
     tracks: watchTrackMarks(ref, [
-      for (final list in lists.values)
-        for (final item in list.rows.items)
-          if (item case TrackItem(:final track)) track,
+      for (final list in lists.values) ...tracksAmong(list.rows.items),
     ]),
     libraryCount: ref.watch(libraryTrackCountProvider).value,
     downloadedCount: ref.watch(downloadedTrackCountProvider).value,

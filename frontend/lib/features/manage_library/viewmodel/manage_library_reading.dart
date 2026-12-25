@@ -1,7 +1,6 @@
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
@@ -42,7 +41,7 @@ final manageLibraryReadingProvider = Provider.autoDispose
       final isOffline = ref.watch(offlineModeProvider);
       return (
         rows: rows,
-        marks: watchTrackMarks(ref, tracksIn(rows)),
+        marks: watchTrackMarks(ref, tracksAmong(rows.items)),
         libraryCount: ref.watch(libraryTrackCountProvider).value,
         hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
         syncLine: ref.watch(syncLineProvider),
@@ -54,11 +53,6 @@ final manageLibraryReadingProvider = Provider.autoDispose
         isOffline: isOffline,
       );
     });
-
-Iterable<TrackUI> tracksIn(PagedRows<LibraryItem> rows) => [
-  for (final item in rows.items)
-    if (item case TrackItem(:final track)) track,
-];
 
 final manageLibrarySearchTextProvider = Provider.autoDispose<SearchText>(
   startSearchText,

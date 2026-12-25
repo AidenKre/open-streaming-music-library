@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -66,8 +67,8 @@ class ManageLibraryViewModel extends ViewModel<ManageLibraryState>
 
   @override
   void tapRow(String id) {
-    final track = tracksIn(
-      _reading.rows,
+    final track = tracksAmong(
+      _reading.rows.items,
     ).where((track) => track.uuidId == id).firstOrNull;
     if (track != null) _picks.toggle(track);
   }

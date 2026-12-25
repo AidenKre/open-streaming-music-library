@@ -3,6 +3,7 @@ import 'package:frontend/features/manage_library/viewmodel/manage_library_state.
 import 'package:frontend/features/manage_library/viewmodel/track_picks.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/condition_texts.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/browse/library_rows.dart';
@@ -24,7 +25,7 @@ ManageLibraryState buildManageLibraryState(
   searchText: query.searchText,
   status: _status(reading, query.searchText),
   rows: [
-    for (final track in tracksIn(reading.rows))
+    for (final track in tracksAmong(reading.rows.items))
       ManagedTrackRow(
         libraryTrackRowOf(track, reading.marks[track.uuidId]!),
         serverBytes: track.masterSizeBytes,
@@ -44,7 +45,7 @@ bool canReviewDeletion(ManageLibraryReading reading, TrackPicks picks) =>
     reading.availability == ServerDeleteAvailability.enabled &&
     !picks.selection.isEmpty;
 
-/// Offline the server cannot be asked, and is by itself once it can.
+/// Not offline: the app asks by itself once it is online again.
 bool canCheckAgain(ManageLibraryReading reading) =>
     reading.availability == ServerDeleteAvailability.unreachable &&
     !reading.isOffline &&
