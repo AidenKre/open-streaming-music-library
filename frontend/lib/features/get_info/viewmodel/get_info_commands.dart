@@ -1,7 +1,6 @@
-/// What the user can do on the Get info page of a track, an album or
-/// an artist. A command that the
-/// state does not offer does nothing. While a save runs, that is every one of
-/// them but [pressConvert] and [pressBack].
+/// What the user can do on the Get info page of a track, an album or an artist.
+/// A command that the state does not offer does nothing. While a save runs,
+/// that is every one of them but [pressConvert] and [pressBack].
 abstract interface class GetInfoCommands {
   /// Starts editing, with nothing changed.
   void pressEdit();
@@ -18,9 +17,9 @@ abstract interface class GetInfoCommands {
   /// Whether the save is to rewrite the files on the server too.
   void setWritesFile({required bool writesFile});
 
-  /// Saves the changes, after a question where files are to be rewritten,
-  /// and one where two artists would be merged. The
-  /// page stays, and is view-only once they are stored on this device.
+  /// Saves the changes, after a question where files are to be rewritten, and
+  /// one where two artists would be merged. The page stays, and is view-only
+  /// once they are stored on this device.
   void pressSave();
 
   /// Opens the choice of a format for the tracks.

@@ -494,7 +494,7 @@ mixin _BatchEditQueries
       });
 
   /// The titles of the tracks of batch [entryId] that the server has newer
-  /// versions of, in their order; null for one without a title here.
+  /// versions of, by name; null for one without a title here, which is last.
   Future<List<String?>> titlesInConflict(int entryId) => customSelect(
     'SELECT tm.title FROM pending_batch_tracks b '
     'LEFT JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '

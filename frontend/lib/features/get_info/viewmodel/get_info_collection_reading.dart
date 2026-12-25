@@ -67,7 +67,15 @@ String _goneMessage(CollectionScope opened) => switch (opened) {
   ArtistScope() => artistGoneMessage,
 };
 
-const _albumTags = {'album', 'album_artist', 'genre', 'year', 'date'};
+/// The tags that an edit can give all tracks of an album, by key: what one
+/// value of the tag is called, and what several are.
+const albumTagNames = {
+  'album': ('an album', 'albums'),
+  'album_artist': ('an album artist', 'album artists'),
+  'genre': ('a genre', 'genres'),
+  'year': ('a year', 'years'),
+  'date': ('a release date', 'release dates'),
+};
 
 /// Those of [trackTags] that an edit of all tracks can give. An artist has
 /// their name alone.
@@ -77,7 +85,7 @@ List<FieldDescriptor> _tagsOf(
 ) => switch (opened) {
   AlbumScope() => [
     for (final tag in trackTags)
-      if (_albumTags.contains(tag.key)) tag,
+      if (albumTagNames.containsKey(tag.key)) tag,
   ],
   ArtistScope() => [
     for (final tag in trackTags)

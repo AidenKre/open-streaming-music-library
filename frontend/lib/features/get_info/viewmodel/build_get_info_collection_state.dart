@@ -92,17 +92,9 @@ Set<Object?> _valuesAmongTracks(String key, CollectionInfo info) =>
       },
     };
 
-const _tagNames = {
-  'album': ('an album', 'albums'),
-  'album_artist': ('an album artist', 'album artists'),
-  'genre': ('a genre', 'genres'),
-  'year': ('a year', 'years'),
-  'date': ('a release date', 'release dates'),
-};
-
 /// [values] are those of the tracks that have one.
 String _mixedText(String key, Iterable<Object> values) {
-  final (one, several) = _tagNames[key]!;
+  final (one, several) = albumTagNames[key]!;
   return values.length == 1
       ? 'Only some tracks have $one: ${values.single}'
       : 'Tracks have multiple $several: ${values.join(', ')}';

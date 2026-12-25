@@ -129,6 +129,18 @@ void _fileWriteTests() {
     expect(h.state.writesFile, isFalse);
   });
 
+  test('with the file switch alone, the tags the album has are written to its '
+      'files', () async {
+    final h = await GetInfoCollectionHarness.create(firstAlbum, offline: true);
+    await h.edit();
+    h.commands.setWritesFile(writesFile: true);
+    expect((await h.save())?.body, contains(' 2 files '));
+    await h.agree();
+    final edit = (await h.queued()).single;
+    expect(edit.writeMode, 'db_and_master');
+    expect(edit.values, isEmpty);
+  });
+
   test('an album of WAV files only is saved without that question', () async {
     final h = await GetInfoCollectionHarness.create(otherAlbum, offline: true);
     await h.writeMetadata(
@@ -353,4 +365,29 @@ void _backgroundTests() {
       expect(h.state.serverProgress, isNull);
     },
   );
+
+  test('the page of an artist says that the server saves their new name, not '
+      'that it saves an edit of one of their albums', () async {
+    final h = await GetInfoCollectionHarness.create(theBand);
+    final outbox = h.container.read(editOutboxProvider);
+    final albumEdit = h.server.acceptOnce();
+    final album = (await outbox.enqueueBatch(
+      target: otherAlbum,
+      tracks: const [BatchEditTrack(uuidId: 'c', baseRevision: 1)],
+      edit: const MetadataEdit.empty().set('genre', 'Jazz'),
+      writeMode: EditWriteMode.dbOnly,
+    ))!;
+    expect(await outbox.sendBatch(album), EditStanding.saving);
+    await h.open();
+    expect(await h.container.read(sentBatchEditsProvider.future), hasLength(1));
+    expect(h.state.isServerSaving, isFalse);
+
+    albumEdit.save();
+    await outbox.sendBatches();
+    h.server.acceptOnce();
+    h.commands.pressEdit();
+    h.type({'artist': 'Trio'});
+    await h.save();
+    await h.shows((state) => state.isServerSaving);
+  });
 }
