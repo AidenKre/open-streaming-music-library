@@ -41,7 +41,7 @@ DamagedDownloadRow damagedRow(
   String id,
   String title, {
   String? artist = 'Mira Velde',
-  String? album = 'Paper Hearts',
+  String? album = 'Night Ferry',
   bool isRedownloading = false,
   bool offersRedownload = true,
 }) => DamagedDownloadRow(

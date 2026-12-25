@@ -1,3 +1,5 @@
+import 'package:frontend/features/downloads/viewmodel/downloads_settings_rows.dart';
+import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -55,6 +57,14 @@ DownloadsReading watchDownloadsReading(Ref ref) {
     volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
   );
 }
+
+/// The rows that the feature adds to the Settings page.
+final downloadsSettingsRowsProvider = Provider.autoDispose<List<SettingsRow>>(
+  (ref) => downloadsSettingsRows(
+    ref.watch(downloadedStatsProvider).value,
+    volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
+  ),
+);
 
 /// The id of the album whose row [job] can be part of while it waits. Null
 /// without the name of an album: the singles of an artist share an album id and

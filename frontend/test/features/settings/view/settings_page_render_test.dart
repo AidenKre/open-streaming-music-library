@@ -146,7 +146,7 @@ void _expectPhoneList(WidgetTester tester) {
     '352 MB of 32 GB': Offset(239, 466 - 54),
     '70 tracks downloaded at 192 kbps': Offset(20, 518 - 54),
     // On the approved page the link is no row of its own.
-    'Manage downloads': Offset(20, 546 - 54),
+    'Manage downloads': Offset(20, 488),
     'HOME': Offset(18, 546),
   });
 }

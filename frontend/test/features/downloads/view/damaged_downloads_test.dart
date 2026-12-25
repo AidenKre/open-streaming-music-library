@@ -83,8 +83,8 @@ void _sentenceTests() {
     expect(
       spokenLabels(tester),
       containsAllInOrder([
-        'Slow Light, Mira Velde, Paper Hearts',
-        'Low Bridge, Paper Hearts',
+        'Slow Light, Mira Velde, Night Ferry',
+        'Low Bridge, Night Ferry',
         'Lantern Gate',
       ]),
     );
@@ -152,8 +152,8 @@ void _offTests() {
     expect(
       spokenLabels(tester),
       containsAllInOrder([
-        'Slow Light, Re-downloading…, Mira Velde, Paper Hearts',
-        'Low Bridge, Mira Velde, Paper Hearts',
+        'Slow Light, Re-downloading…, Mira Velde, Night Ferry',
+        'Low Bridge, Mira Velde, Night Ferry',
       ]),
     );
     expect(_buttonOf('Slow Light', 'Re-download'), findsNothing);

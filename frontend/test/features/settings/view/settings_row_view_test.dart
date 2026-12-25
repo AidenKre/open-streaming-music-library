@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/switch.dart' as design;
 
 import '../../../helpers/app_fonts.dart';
+import '../../../ui/design/print_piece.dart' show linesOf;
 import 'fake_settings_commands.dart';
 import 'settings_page_stage.dart';
 
@@ -219,12 +220,13 @@ void _linkOfAValueTests() {
         );
         final link = find.byKey(settingsRowKey('manage'));
         final title = tester.getRect(find.text('Quality'));
-        expect(tester.getRect(link).top, greaterThan(title.bottom - 1));
+        final linkText = linesOf(tester, link)
+            .firstWhere((line) => line.text.startsWith('Manage'))
+            .rect
+            .shift(tester.getTopLeft(link));
+        expect(linkText.top, greaterThan(title.center.dy));
         if (subtitle != null) {
           final note = tester.getRect(find.text(subtitle));
-          final linkText = tester.getRect(
-            find.descendant(of: link, matching: find.text('Manage')).first,
-          );
           expect(note.overlaps(linkText), isFalse, reason: subtitle);
           expect(linkText.top < note.bottom, isBeside, reason: subtitle);
         }

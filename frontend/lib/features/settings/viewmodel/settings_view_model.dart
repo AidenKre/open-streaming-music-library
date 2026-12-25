@@ -46,13 +46,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
           if (rows.where(_isShown).toList() case final shown
               when shown.isNotEmpty)
             SettingsSectionState(section, [
-              for (final row in shown)
-                SettingsRowState(
-                  id: row.id,
-                  title: row.title,
-                  subtitle: row.subtitle,
-                  control: _controlOf(row, settings),
-                ),
+              for (final row in shown) _rowOf(row, settings),
             ]),
       ],
     );
@@ -62,10 +56,26 @@ class SettingsViewModel extends ViewModel<SettingsState>
     final wanted = _searchText.trim().toLowerCase();
     return row.isAvailable &&
         [
-          row.title,
-          ...row.keywords,
+          for (final SettingsRow(:title, :keywords) in _withLink(row)) ...[
+            title,
+            ...keywords,
+          ],
         ].any((text) => text.toLowerCase().contains(wanted));
   }
+
+  /// [row] and the link that it carries.
+  static List<SettingsRow> _withLink(SettingsRow row) => [
+    row,
+    if (row case ValueRow(:final link?)) link,
+  ];
+
+  SettingsRowState _rowOf(SettingsRow row, AsyncValue<AppSettings> settings) =>
+      SettingsRowState(
+        id: row.id,
+        title: row.title,
+        subtitle: row.subtitle,
+        control: _controlOf(row, settings),
+      );
 
   RowControl _controlOf(SettingsRow row, AsyncValue<AppSettings> settings) =>
       switch (row) {
@@ -83,9 +93,10 @@ class SettingsViewModel extends ViewModel<SettingsState>
           value: value,
           isRunning: isRunning,
         ),
-        ValueRow(:final value, :final share) => ValueControl(
+        ValueRow(:final value, :final share, :final link) => ValueControl(
           value: value,
           share: share,
+          link: link == null ? null : _rowOf(link, settings),
         ),
       };
 
@@ -146,6 +157,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
       .read(settingsRowsProvider)
       .values
       .flattened
+      .expand(_withLink)
       .whereType<R>()
       .firstWhereOrNull((row) => row.id == id && row.isAvailable);
 

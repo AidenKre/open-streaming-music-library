@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
@@ -64,7 +62,9 @@ class ScenarioDownloads implements DownloadManager {
     downloadManagerProvider.overrideWithValue(this),
     streamsUnavailableNowProvider.overrideWithValue(isOffline),
     downloadQualityProvider.overrideWithValue(_quality),
-    databaseProvider.overrideWithValue(_DismissingDatabase(_changed)),
+    dismissStaleDownloadsProvider.overrideWithValue(
+      (uuidIds) async => _changed.remove({...uuidIds}),
+    ),
     staleDownloadsProvider.overrideWith((_) => _changed.watch()),
     damagedDownloadsProvider.overrideWith((_) => _damaged.watch()),
     downloadedStatsProvider.overrideWith((_) => _usage.watch()),
@@ -185,18 +185,4 @@ extension on _Told<List<TrackUI>> {
     for (final track in value)
       if (!ids.contains(track.uuidId)) track,
   ];
-}
-
-/// Knows of nothing but the changed downloads that are dismissed.
-class _DismissingDatabase implements AppDatabase {
-  _DismissingDatabase(this._changed);
-
-  final _Told<List<TrackUI>> _changed;
-
-  @override
-  Future<void> dismissStaleDownloads(Iterable<String> uuidIds) async =>
-      _changed.remove({...uuidIds});
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

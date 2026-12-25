@@ -56,7 +56,14 @@ final _states = {
       ),
       failedRow(message: longSentence),
     ],
-    damaged: [damagedRow('e', longTitle, artist: longArtist, album: longTitle)],
+    damaged: [
+      damagedRow(
+        'e',
+        longTitle,
+        artist: longArtist,
+        album: '$longTitle, Remastered',
+      ),
+    ],
     usage: const DownloadsUsage(
       trackCount: 123456,
       bytes: 1234567890123,

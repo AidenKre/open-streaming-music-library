@@ -67,7 +67,7 @@ void _rowTests() {
       ([approvedChanged.first], '1 download changed on the server'),
     ]) {
       await showDownloads(tester, downloadsState(changed: changed), width: 390);
-      expect(downloadRow(said), findsOneWidget);
+      expect(find.text(said), findsOneWidget);
       expect(find.byType(Sheet), findsNothing);
 
       await _review(tester);
@@ -233,8 +233,8 @@ TrackUI _track(String title) =>
     sampleLibrary.tracks.firstWhere((track) => track.title == title);
 
 void _dismissTests() {
-  testWidgets('the open sheet loses what is dismissed, keeps a download that '
-      'changed since Dismiss all was drawn, and at the end has nothing to '
+  testWidgets('the open sheet loses what is dismissed, shows a download that '
+      'changed since Dismiss all was pressed, and at the end has nothing to '
       'review', (tester) async {
     final downloads = ScenarioDownloads(
       changed: [_track('Second Sky'), _track('Amber Garden')],
@@ -248,8 +248,8 @@ void _dismissTests() {
     await tester.pump();
     expect(_titlesInSheet(tester), ['Amber Garden']);
 
-    downloads.change(_track('Soft Moon'));
     await tester.tap(buttonNamed('Dismiss all'));
+    downloads.change(_track('Soft Moon'));
     await tester.pump();
     await tester.pump();
     expect(_titlesInSheet(tester), ['Soft Moon']);

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/ui/design/sheet.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
@@ -49,8 +50,8 @@ Future<void> _drawSheet(
 );
 
 void _changedTests() {
-  testWidgets('the sheet of the changed downloads stands where the approved '
-      'pages have it', (tester) async {
+  testWidgets('the buttons of the changed downloads stand on the sheet where '
+      'the approved pages have them', (tester) async {
     await _drawSheet(
       tester,
       approvedChanged,
@@ -91,23 +92,37 @@ void _changedTests() {
   });
 }
 
-void _expectCompactSheet(WidgetTester tester) {
-  expectButtonsAt(tester, const {
-    'Re-download': Rect.fromLTWH(80, 262, 131.4, 44),
-    'Dismiss': Rect.fromLTWH(219.4, 262, 93.8, 44),
-    'Re-download all': Rect.fromLTWH(28, 596, 334, 48),
-    'Dismiss all': Rect.fromLTWH(28, 652, 334, 48),
+/// Checks that the buttons stand on the sheet where the approved page has them,
+/// whose sheet is at [approved]. In the app it is in the middle of the room
+/// above the bars and not of the window.
+void _expectOnSheet(
+  WidgetTester tester,
+  Map<String, Rect> buttons, {
+  required Rect approved,
+}) {
+  final sheet = tester.getRect(find.byType(Sheet));
+  expect(sheet.left, closeTo(approved.left, 1));
+  expect(sheet.width, closeTo(approved.width, 1));
+  expectButtonsAt(tester, {
+    for (final MapEntry(key: name, value: at) in buttons.entries)
+      name: at.shift(sheet.topLeft - approved.topLeft),
   });
 }
 
-void _expectWideSheet(WidgetTester tester) {
-  expectButtonsAt(tester, const {
-    'Re-download': Rect.fromLTWH(732.8, 254, 133.4, 44),
-    'Dismiss': Rect.fromLTWH(874.2, 254, 95.8, 44),
-    'Dismiss all': Rect.fromLTWH(627.6, 472, 147.4, 48),
-    'Re-download all': Rect.fromLTWH(789, 472, 185, 48),
-  });
-}
+void _expectCompactSheet(WidgetTester tester) => _expectOnSheet(tester, const {
+  'Re-download': Rect.fromLTWH(80, 262, 131.4, 44),
+  'Dismiss': Rect.fromLTWH(219.4, 262, 93.8, 44),
+  // The approved sheet is higher than the room above the bars allows.
+  'Re-download all': Rect.fromLTWH(28, 596 - 20, 334, 48),
+  'Dismiss all': Rect.fromLTWH(28, 652 - 20, 334, 48),
+}, approved: const Rect.fromLTWH(10, 80, 370, 640));
+
+void _expectWideSheet(WidgetTester tester) => _expectOnSheet(tester, const {
+  'Re-download': Rect.fromLTWH(732.8, 254, 133.4, 44),
+  'Dismiss': Rect.fromLTWH(874.2, 254, 95.8, 44),
+  'Dismiss all': Rect.fromLTWH(627.6, 472, 147.4, 48),
+  'Re-download all': Rect.fromLTWH(789, 472, 185, 48),
+}, approved: const Rect.fromLTWH(270, 150, 740, 410));
 
 void _damagedTests() {
   for (final isOffline in [false, true]) {
@@ -119,8 +134,10 @@ void _damagedTests() {
         tester,
         fullDownloads(isOffline: isOffline),
         name: 'damaged_$where',
-        expectDrawn: (_) =>
-            expect(downloadRow('Low Bridge').hitTestable(), findsOneWidget),
+        expectDrawn: (window) => expect(
+          tester.getRect(downloadRow('Slow Light')).bottom,
+          lessThan(window.height - 160),
+        ),
       );
     });
   }
