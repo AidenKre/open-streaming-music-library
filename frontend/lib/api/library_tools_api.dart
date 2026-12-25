@@ -45,6 +45,7 @@ abstract interface class DuplicatePairsApi {
   Future<DuplicatePairPageDto> listDuplicates({
     String? status,
     String? after,
+    int? limit,
     bool waitForBinding = true,
   });
 

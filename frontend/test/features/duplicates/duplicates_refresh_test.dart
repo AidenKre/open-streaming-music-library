@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
 
+import '../../helpers/run_async_until.dart';
 import 'duplicates_harness.dart';
 
 void main() {
@@ -209,6 +210,44 @@ void _syncTests() {
     expect(h.state.summed, 'm 1 of 5, 0 dismissed');
     await h.release(DuplicatesCall.summary);
     expect(h.state.summed, 'm 1 of 3, 0 dismissed');
+  });
+
+  test('pairs that the server found since are shown once those that were read '
+      'are decided', () async {
+    final all = fivePairs();
+    final h = await DuplicatesHarness.opened(
+      server: FakeDuplicatesServer([all.first]),
+    );
+    h.server.pairs = all;
+    h.setAside();
+    await h.showsSummed('f 1 of 4, 1 dismissed');
+  });
+
+  test('pairs that were decided elsewhere leave the list with the next '
+      'summary', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('a');
+    h.server
+      ..forget('m1')
+      ..forget('f1');
+    h.runSync();
+    await h.showsSummed('a 3 of 3, 0 dismissed');
+  });
+
+  test('a list read again asks for large pages when the pair on screen may be '
+      'far down', () async {
+    final h = await DuplicatesHarness.opened();
+    await h.goTo('a');
+    expect(h.server.limits, everyElement(isNull));
+    h.server.limits.clear();
+    h.commands.pressRefresh();
+    h.runSync();
+    h.sync.userSyncs.single.complete(const NoSyncLine());
+    await turnsUntil(
+      () => h.server.limits.length == 3,
+      reason: 'all three pages are read again',
+    );
+    expect(h.server.limits, everyElement(100));
   });
 
   test('an end of a sync with nothing deleted reads only the summary, and one '

@@ -20,8 +20,10 @@ enum DuplicatesCall { list, summary, dismiss, restore }
 /// answer to a call that is [held] is out until [release].
 class FakeDuplicatesServer extends FakeLibraryToolsApi {
   FakeDuplicatesServer(this.pairs, {this.pageSize = 2}) {
-    onListDuplicates = (status, after, _) =>
-        _answer(DuplicatesCall.list, () => _page(status!, after));
+    onListDuplicates = (status, after, limit) {
+      limits.add(limit);
+      return _answer(DuplicatesCall.list, () => _page(status!, after));
+    };
     onDuplicateSummary = () =>
         _answer(DuplicatesCall.summary, () => summary ?? _count());
     onDismissPair = (a, b) =>
@@ -35,6 +37,9 @@ class FakeDuplicatesServer extends FakeLibraryToolsApi {
 
   /// Null for one that counts [pairs].
   DuplicateSummaryDto? summary;
+
+  /// The page size each read of the list asked for, null for the server's own.
+  final limits = <int?>[];
 
   final errors = <DuplicatesCall, Object>{};
 

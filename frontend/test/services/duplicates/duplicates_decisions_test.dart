@@ -204,6 +204,27 @@ void _lostAnswerTests() {
     expect(h.messages, hasLength(3));
   });
 
+  test('an answer of a proxy that got none from the server is a lost one, and '
+      'one of the server itself is not', () async {
+    final h = _Harness();
+    final [m, f, ...] = h.server.pairs;
+    for (final status in [502, 504]) {
+      h.server.errors[DuplicatesCall.dismiss] = ApiException(status, '');
+      h.commands.setAside(m);
+      await h.settled();
+      expect(h.messages.last, _lost);
+      expect(h.decisionOn('m1|m2')!.isUnsure, isTrue);
+    }
+    h.server.errors[DuplicatesCall.dismiss] = ApiException(
+      504,
+      '',
+      servedBy: 'server',
+    );
+    h.commands.setAside(f);
+    await h.settled();
+    expect(h.decisionOn('f1|f2')!.isUnsure, isFalse);
+  });
+
   test('after a lost answer a refused Undo does not say where the pair '
       'is', () async {
     final h = _Harness();

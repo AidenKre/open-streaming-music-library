@@ -186,12 +186,24 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       _owesSummary = _isSending;
       if (_owesSummary && last != null) return;
       _summary = (summary: summary, decisions: _reading.decisions, error: null);
+      if (_missesPairs) unawaited(_readList(again: true));
     } catch (error) {
       if (!ref.mounted || number != _summaryReads) return;
       _summary = (summary: last, decisions: lastDecisions, error: error);
       if (error is BindingNotVerified) _reload.arm();
     }
     _show();
+  }
+
+  /// Whether the list was read to its end and the summary counts other pairs
+  /// than it has: the server found some since, or they were decided elsewhere.
+  bool get _missesPairs {
+    final listing = _listing;
+    if (listing == null || listing.hasMore || _isReading) return false;
+    final count = _stateNow().count;
+    return !_reading.isOffline &&
+        count != null &&
+        count != _shownOf(listing).length;
   }
 
   /// Reads the next page, or [again] the pages from the first one, and goes on
@@ -211,6 +223,8 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
             .listDuplicates(
               status: _filter.name,
               after: next.nextAfter,
+              // Many pages may lie before the pair on screen.
+              limit: again && _at != null ? 100 : null,
               waitForBinding: false,
             );
         if (!ref.mounted || number != _listReads) return;
