@@ -16,74 +16,20 @@ abstract interface class MediaCommands {
   Future<void> click(MediaButton button);
 }
 
-/// Function signatures for media button callbacks.
-/// `playbackWiringProvider` binds these (to `QueuePlayer`).
-typedef AsyncAction = Future<void> Function();
-typedef AsyncSeekAction = Future<void> Function(Duration position);
-typedef AsyncClickAction = Future<void> Function(MediaButton button);
-
 /// Bridge between audio_service and the app.
 /// Publishes now-playing/state to the OS (from the playback model) and
-/// forwards OS input to callbacks bound by `playbackWiringProvider` (which
-/// routes them to `QueuePlayer`). Callbacks that arrive before binding
-/// are intentional no-ops.
+/// forwards OS input to the connected [MediaCommands]. Input that arrives while
+/// none are connected does nothing.
 class AudioServiceBridge extends BaseAudioHandler {
-  AsyncAction? onPlay;
-  AsyncAction? onPause;
-  AsyncAction? onSkipToNext;
-  AsyncAction? onSkipToPrevious;
-  AsyncSeekAction? onSeek;
-  AsyncAction? onStop;
-  AsyncClickAction? onClick;
+  MediaCommands? _commands;
 
-  /// Identifies which wiring currently owns these callbacks. The wiring
-  /// passes a token when binding so a later `clearCallbacks` call from a
-  /// disposed scope only nulls out callbacks it itself installed — a newer
-  /// scope that bound after a reset is left untouched.
-  Object? _callbackOwner;
+  /// From now on OS input goes to [commands], and to no earlier ones.
+  void connect(MediaCommands commands) => _commands = commands;
 
-  /// Install media button callbacks and remember the owner. A queue player
-  /// must call this once with a stable token (typically `this`) when wiring
-  /// up the bridge.
-  void bindCallbacks({
-    required Object owner,
-    AsyncAction? onPlay,
-    AsyncAction? onPause,
-    AsyncAction? onSkipToNext,
-    AsyncAction? onSkipToPrevious,
-    AsyncSeekAction? onSeek,
-    AsyncAction? onStop,
-    AsyncClickAction? onClick,
-  }) {
-    _callbackOwner = owner;
-    this.onPlay = onPlay;
-    this.onPause = onPause;
-    this.onSkipToNext = onSkipToNext;
-    this.onSkipToPrevious = onSkipToPrevious;
-    this.onSeek = onSeek;
-    this.onStop = onStop;
-    this.onClick = onClick;
+  /// Does nothing once newer commands are connected.
+  void disconnect(MediaCommands commands) {
+    if (identical(_commands, commands)) _commands = null;
   }
-
-  /// Clear media button callbacks if [owner] still owns them. Called from a
-  /// queue player's dispose hook so OS notification taps don't invoke a
-  /// torn-down player. If a newer queue player has since rebound the bridge,
-  /// this is a no-op — its callbacks survive.
-  void clearCallbacks(Object owner) {
-    if (!identical(_callbackOwner, owner)) return;
-    _callbackOwner = null;
-    onPlay = null;
-    onPause = null;
-    onSkipToNext = null;
-    onSkipToPrevious = null;
-    onSeek = null;
-    onStop = null;
-    onClick = null;
-  }
-
-  void connect(MediaCommands commands) => throw UnimplementedError();
-
-  void disconnect(MediaCommands commands) => throw UnimplementedError();
 
   /// Publishes now-playing. [duration] is the best known duration (the
   /// engine-measured one, else the catalog's); null = unknown, so the OS
@@ -138,27 +84,27 @@ class AudioServiceBridge extends BaseAudioHandler {
   }
 
   @override
-  Future<void> play() async => await onPlay?.call();
+  Future<void> play() async => await _commands?.play();
 
   @override
-  Future<void> pause() async => await onPause?.call();
+  Future<void> pause() async => await _commands?.pause();
 
   @override
-  Future<void> skipToNext() async => await onSkipToNext?.call();
+  Future<void> skipToNext() async => await _commands?.skipToNext();
 
   @override
-  Future<void> skipToPrevious() async => await onSkipToPrevious?.call();
+  Future<void> skipToPrevious() async => await _commands?.skipToPrevious();
 
   @override
-  Future<void> seek(Duration position) async => await onSeek?.call(position);
+  Future<void> seek(Duration position) async => await _commands?.seek(position);
 
   @override
-  Future<void> stop() async => await onStop?.call();
+  Future<void> stop() async => await _commands?.stop();
 
   /// Headset/media-key click. The default implementation toggles from the
   /// published OS state; route it to the app instead (media toggles from app
   /// state, next/previous skip).
   @override
   Future<void> click([MediaButton button = MediaButton.media]) async =>
-      await onClick?.call(button);
+      await _commands?.click(button);
 }

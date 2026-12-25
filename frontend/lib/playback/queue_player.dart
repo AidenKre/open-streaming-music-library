@@ -34,8 +34,8 @@ import 'package:riverpod/riverpod.dart';
 /// The playback core. Invariants:
 ///  1. It alone writes playback state; each publication is coherent
 ///     (identity, position and duration belong to the same item).
-///  2. Lifecycle ([lifecycle]), desired transport and processing are
-///     independent axes (see [PlaybackSlice]).
+///  2. Desired transport and processing are independent axes (see
+///     [PlaybackSlice]).
 ///  3. The lane serializes command issuance only: engine commands return
 ///     once issued and loads complete as engine events, so pause, stop and
 ///     focus loss never wait behind a load.
@@ -54,7 +54,7 @@ import 'package:riverpod/riverpod.dart';
 ///  10. Observers ([NowPlayingPublisher], queue warm, the listen tracker
 ///     and recorder) never mutate it; listen accounting reads engine
 ///     observations only.
-///  12. Quiesce closes admission synchronously; quiesced is terminal.
+///  12. Quiesce closes admission synchronously, for good.
 ///  13. Every listener task has an error sink; recovery is bounded. A typed
 ///     engine command failure that diverged the engine is rebuilt from
 ///     queue data, at most 3 times per run.
@@ -87,8 +87,7 @@ import 'package:riverpod/riverpod.dart';
 ///  * [setVolume]: the volume and its preference, written together in one
 ///    synchronous step after its only await (the preferences), behind
 ///    `ref.mounted` plus `_admissionClosed` before and after that await.
-///  * `_restorePersistedVolume` (the volume) and the session-ready callback
-///    (`_lifecycle` none to active): behind `ref.mounted`.
+///  * `_restorePersistedVolume` (the volume): behind `ref.mounted`.
 ///  * The stream-quality listener hands the new preset to the engine
 ///    (`setStreamQuality`) outside the lane, no guard.
 ///  * Off-lane durable writes: the missing-download reconcile and the
@@ -181,7 +180,8 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Newest admitted replacement request.
   int _requestRevision = 0;
-  PlaybackLifecycle _lifecycle = PlaybackLifecycle.none;
+
+  /// The shutdown, from the moment it has begun. It is never undone.
   Future<void>? _quiescing;
   late Clock _clock;
   late PlaybackIssueBus _issues;
@@ -335,7 +335,6 @@ class QueuePlayer extends Notifier<AudioState>
       }
     });
 
-    unawaited(_activateWhenReady());
     unawaited(
       Future.microtask(
         () => _offLaneTask('startup restore', _restoreStartupState),
@@ -395,14 +394,6 @@ class QueuePlayer extends Notifier<AudioState>
       PlaybackTransitionCause.reconcileContinuation,
       wantPlay: state.playback.playWhenReady,
     );
-  }
-
-  /// Lifecycle none -> active with the session-ready signal, independent of
-  /// the volume restore.
-  Future<void> _activateWhenReady() async {
-    await ref.read(sessionReadinessProvider).ready;
-    if (!ref.mounted || _lifecycle != PlaybackLifecycle.none) return;
-    _lifecycle = PlaybackLifecycle.active;
   }
 
   /// Buffered tracks switch to the new quality: all of them, or for a temporary
@@ -712,7 +703,11 @@ class QueuePlayer extends Notifier<AudioState>
     final added = await _saved.add(sessionId, uuids, position);
     if (added == null) return const EnqueueSuperseded();
     try {
-      if (_lifecycle == PlaybackLifecycle.active) await _showSavedQueue();
+      if (ref.mounted &&
+          !_admissionClosed &&
+          ref.read(sessionReadinessProvider).isReady) {
+        await _showSavedQueue();
+      }
     } catch (error, stack) {
       _reportTaskFailure('saved queue', error, stack);
     }
@@ -1028,14 +1023,10 @@ class QueuePlayer extends Notifier<AudioState>
   /// lane once the engine reports not playing.
   @override
   Future<void> relinquishFocus() async {
-    if (_lifecycle == PlaybackLifecycle.quiesced) return;
-    if (_admissionClosed) {
-      final inFlight = _quiescing;
-      if (inFlight != null) {
-        try {
-          await inFlight;
-        } catch (_) {}
-      }
+    if (_quiescing case final quiescing?) {
+      try {
+        await quiescing;
+      } catch (_) {}
       return;
     }
     try {
@@ -1078,42 +1069,30 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  /// Whether the playback runtime accepts work (the lifecycle axis).
-  PlaybackLifecycle get lifecycle => _lifecycle;
+  /// Whether requests are refused: the shutdown has begun.
+  bool get _admissionClosed => _quiescing != null;
 
-  bool get _admissionClosed =>
-      _lifecycle == PlaybackLifecycle.stopping ||
-      _lifecycle == PlaybackLifecycle.quiesced;
+  /// Reset participant: closes admission synchronously, lets lane work
+  /// admitted before that settle, then stops audio and the OS media session.
+  /// No DB writes: the reset's fence already made durable writes no-ops and
+  /// the wipe follows. Every call gives the one shutdown.
+  Future<void> quiesce() => _quiescing ??= _shutDown();
 
-  /// Reset participant: closes admission synchronously (`stopping`),
-  /// lets lane work admitted before that settle, stops audio and the OS
-  /// media session, then reaches the terminal `quiesced`. No DB writes: the
-  /// reset's fence already made durable writes no-ops and the wipe follows.
-  /// Idempotent.
-  Future<void> quiesce() {
-    if (_lifecycle == PlaybackLifecycle.quiesced) return Future.value();
-    final inFlight = _quiescing;
-    if (inFlight != null) return inFlight;
-    _lifecycle = PlaybackLifecycle.stopping;
+  Future<void> _shutDown() {
     _requestRevision++;
     // Chained on the lane directly: _serialize no longer admits anything.
     final future = _mutationTail.then((_) async {
-      // Never cleared: quiesced is terminal, so late player events stay
-      // ignored.
+      // Never cleared, so late player events stay ignored.
       _stopInProgress = true;
-      try {
-        await _player.stop();
-        // Nothing plays any more: a coherent empty state (observers, such
-        // as the OS now-playing, clear); only the volume is kept.
-        state = AudioState(
-          playback: PlaybackSlice(volume: state.playback.volume),
-        );
-      } finally {
-        _lifecycle = PlaybackLifecycle.quiesced;
-      }
+      await _player.stop();
+      // Nothing plays any more: a coherent empty state (observers, such
+      // as the OS now-playing, clear); only the volume is kept.
+      state = AudioState(
+        playback: PlaybackSlice(volume: state.playback.volume),
+      );
     });
     _mutationTail = future.catchError((_) {});
-    return _quiescing = future;
+    return future;
   }
 
   /// Ends the sound and saves the place; the queue stays, and the next play
@@ -2497,7 +2476,7 @@ class QueuePlayer extends Notifier<AudioState>
       );
 
   /// Runs [action] on the playback lane. Once a quiesce has closed
-  /// admission (`stopping`/`quiesced`) nothing is admitted: the action is
+  /// admission nothing is admitted: the action is
   /// dropped and a completed future returned.
   Future<void> _serialize(Future<void> Function() action) {
     if (_admissionClosed) return Future.value();
