@@ -1,7 +1,6 @@
 // The runners of the iPhone and the Mac are plain text to Dart, so a renamed
 // channel or method there would only show on a device: as a storage without a
 // size, motion that is not reduced or a file that is not shown.
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/capabilities.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/file_location.dart';
 
 import '../helpers/apple_sources.dart';
+import '../helpers/asked_methods.dart';
 import '../helpers/devices.dart';
 
 void main() {
@@ -45,20 +45,21 @@ let e = FlutterMethodChannel(name: "till/bell", binaryMessenger: b)
   });
 
   test('the runners of the iPhone and the Mac answer what Dart asks', () async {
-    final storage = await _askedOf(
+    final storage = await askedOf(
       ChannelDeviceStorage.channel,
       () => ChannelDeviceStorage().volumeBytes('/downloads'),
     );
-    final motion = await _askedOf(SystemReduceMotion.channel, () async {
+    final motion = await askedOf(SystemReduceMotion.channel, () async {
       final scope = ProviderContainer.test(
         overrides: [capabilitiesProvider.overrideWithValue(macDevice)],
       );
       scope.read(systemReduceMotionProvider);
       return null;
     });
-    final files = await _askedOf(
+    final files = await askedOf(
       NativeFileLocation.channel,
       () => NativeFileLocation(capabilities: macDevice).show('/music/a.flac'),
+      answer: false,
     );
 
     expect(storage.values.single, hasLength(1));
@@ -71,22 +72,4 @@ let e = FlutterMethodChannel(name: "till/bell", binaryMessenger: b)
       ...files,
     });
   });
-}
-
-/// The methods that [ask] calls on [channel], which says no to each, by the
-/// name of the channel.
-Future<Map<String, Set<String>>> _askedOf(
-  MethodChannel channel,
-  Future<Object?> Function() ask,
-) async {
-  final asked = <String>{};
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  messenger.setMockMethodCallHandler(channel, (call) async {
-    asked.add(call.method);
-    return channel == NativeFileLocation.channel ? false : null;
-  });
-  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-  await ask();
-  return {channel.name: asked};
 }

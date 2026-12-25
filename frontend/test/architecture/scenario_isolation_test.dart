@@ -3,20 +3,9 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'layering_rules.dart';
-import 'source_tree.dart';
 
 const _viewModel = 'features/album/viewmodel/album_view_model.dart';
 const _public = 'features/album/album_viewmodel.dart';
-
-/// What the rules find in a lib/ of these files, as `<file> <what it does>`.
-List<String> _offences(Map<String, String> sources) {
-  final lib = SourceTree(sources, package: 'frontend');
-  return [
-    for (final rule in layeringRules(lib))
-      for (final offence in rule.offencesIn(lib))
-        '${offence.file} ${offence.does}',
-  ];
-}
 
 final _scenarioFiles = [
   for (final file in appSources.files.values)
@@ -84,7 +73,7 @@ void _standInTests() {
         'NavigationCommands of models/app/navigation.dart',
       ),
     ]) {
-      expect(_offences({...app, fake: '$imports class A $header {}'}), [
+      expect(layeringOffences({...app, fake: '$imports class A $header {}'}), [
         '$fake declares A, a stand-in for $original',
       ]);
     }
@@ -93,7 +82,7 @@ void _standInTests() {
   test('a scenario fakes the opener of screens and a service whole, without '
       'the code of the real one', () {
     expect(
-      _offences({
+      layeringOffences({
         ...app,
         fake:
             '$imports class A implements DestinationOpener {}'
@@ -102,7 +91,10 @@ void _standInTests() {
       isEmpty,
     );
     expect(
-      _offences({...app, fake: '$imports class B extends LibraryActions {}'}),
+      layeringOffences({
+        ...app,
+        fake: '$imports class B extends LibraryActions {}',
+      }),
       [
         '$fake declares B, which runs the code of LibraryActions of '
             'services/library_actions.dart',

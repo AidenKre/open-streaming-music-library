@@ -207,7 +207,15 @@ set j(int k) {}
 
   test('a number on either side of a sum is found, one that is compared is '
       'not', () {
-    for (final number in ['x + 1', 'x - 1', 'x * 1', 'x ~/ 1', 'x * (y + 1)']) {
+    for (final number in [
+      'x + 1',
+      'x - 1',
+      'x * 1',
+      'x ~/ 1',
+      'x * (y + 1)',
+      'x << 1',
+      'x ?? 1',
+    ]) {
       expect(values('final a = $number;'), {
         'a': {'int'},
       }, reason: number);
@@ -215,7 +223,7 @@ set j(int k) {}
     expect(values('final a = x / 1.5;'), {
       'a': {'double'},
     });
-    for (final other in ['x > 1', 'x == 1', 'x ?? y']) {
+    for (final other in ['x > 1', '1 < x', 'x == 1', 'x ?? y']) {
       expect(values('final a = $other;'), {'a': isEmpty}, reason: other);
     }
   });

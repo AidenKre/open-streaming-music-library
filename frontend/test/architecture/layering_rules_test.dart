@@ -64,15 +64,7 @@ void _expectNoIoPackages(String file) {
   }
 }
 
-/// What the rules find in a lib/ of these files, as `<file> <what it does>`.
-List<String> _offences(Map<String, String> sources) {
-  final lib = SourceTree(sources, package: 'frontend');
-  return [
-    for (final rule in layeringRules(lib))
-      for (final offence in rule.offencesIn(lib))
-        '${offence.file} ${offence.does}',
-  ];
-}
+const _offences = layeringOffences;
 
 void main() {
   _viewTests();

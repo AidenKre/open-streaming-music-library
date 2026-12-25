@@ -1,8 +1,9 @@
 // What the architecture tests know of a tree of Dart files: how long each one
-// is, which files it imports and exports, which types it declares, which values
-// and providers it offers and which names and numbers its code holds. Dart's
-// own parser reads them; nothing is resolved, so a type is known by its name
-// and, through [SourceTree.fileDeclaring], by the file that declares it.
+// is, which files it imports and exports, which types and methods it declares,
+// which values and providers it offers and which names and numbers its code
+// holds. Dart's own parser reads them; nothing is resolved, so a type is known
+// by its name and, through [SourceTree.fileDeclaring], by the file that
+// declares it.
 import 'dart:convert';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
@@ -377,7 +378,7 @@ class _CodeReader extends RecursiveAstVisitor<void> {
         case NamedExpression():
           argument = parent.name.label.name;
         case BinaryExpression(operator: Token(:final type))
-            when !type.isRelationalOperator && !type.isEqualityOperator:
+            when !_compares(type):
         case SwitchExpression() when node != parent.expression:
         case SwitchExpressionCase() || ConditionalExpression():
         case ParenthesizedExpression() || PrefixExpression():
@@ -394,6 +395,9 @@ class _CodeReader extends RecursiveAstVisitor<void> {
     return _nameAt(_typeArguments[last]?.previous ?? last) ?? '';
   }
 }
+
+bool _compares(TokenType operator) =>
+    operator.isRelationalOperator || operator.isEqualityOperator;
 
 CompilationUnit _parse(String text) =>
     parseString(content: text, throwIfDiagnostics: false).unit;
@@ -680,9 +684,9 @@ Set<String> _typesIn(AstNode? node) => switch (node) {
   DoubleLiteral() => {'double'},
   PrefixExpression() => _typesIn(node.operand),
   ParenthesizedExpression() => _typesIn(node.expression),
-  BinaryExpression(operator: Token(:final type)) => {
+  BinaryExpression(operator: Token(:final type)) when !_compares(type) => {
     ..._typesIn(node.leftOperand),
-    if (_arithmetic.contains(type)) ..._typesIn(node.rightOperand),
+    ..._typesIn(node.rightOperand),
   },
   NamedExpression() => _typesIn(node.expression),
   TypedLiteral() => {
@@ -695,15 +699,6 @@ Set<String> _typesIn(AstNode? node) => switch (node) {
   MapLiteralEntry() => {..._typesIn(node.key), ..._typesIn(node.value)},
   RecordLiteral() => _typesInAll(node.fields),
   _ => const {},
-};
-
-const _arithmetic = {
-  TokenType.PLUS,
-  TokenType.MINUS,
-  TokenType.STAR,
-  TokenType.SLASH,
-  TokenType.TILDE_SLASH,
-  TokenType.PERCENT,
 };
 
 Set<String> _typesInAll(Iterable<AstNode>? nodes) => {
