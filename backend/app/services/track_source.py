@@ -163,6 +163,12 @@ def _after_row_read(track: Track) -> None:
     """Test seam: runs right after the pre-open row read, before the encode / open."""
 
 
+def _source_audio(track: Track) -> SourceAudio:
+    # None = unknown; a real 0 is kept so the header can report it.
+    kbps = track.metadata.bitrate_kbps
+    return SourceAudio(track.metadata.codec, None if kbps is None else int(kbps))
+
+
 def _open_source(path: Path) -> BinaryIO:
     return Path(path).open("rb")
 
@@ -331,10 +337,6 @@ def _attempt(
     token = coordinator.capture_generation(uuid_id, quality, owner_id=library.owner_id)
     track = _read_live_row(library, uuid_id, version)
     _after_row_read(track)
-    # None = unknown; a real 0 is kept so the header can report it.
-    source_bitrate = (
-        int(track.metadata.bitrate_kbps) if track.metadata.bitrate_kbps is not None else None
-    )
 
     def failed(error: TrackSourceError) -> OpenedTrackSource | None:
         # Re-read first: a gone or pending track answers 404/410, not 500.
@@ -353,7 +355,7 @@ def _attempt(
         result = coordinator.encode_for_stream(
             uuid_id,
             quality,
-            source_bitrate_kbps=source_bitrate,
+            source_audio=_source_audio(track),
             source_path=track.file_path,
             owner_id=track.owner_id,
             generation=token,
@@ -442,10 +444,7 @@ def live_source_audio(database: Database, uuid_id: str) -> SourceAudio | None:
     """What the library knows of the file the encoder reads, answered only for a
     live track."""
     track = _live_track_any_owner(database, uuid_id)
-    if track is None:
-        return None
-    kbps = track.metadata.bitrate_kbps
-    return SourceAudio(track.metadata.codec, None if kbps is None else int(kbps))
+    return None if track is None else _source_audio(track)
 
 
 def live_source_path(database: Database, uuid_id: str) -> Path | None:
