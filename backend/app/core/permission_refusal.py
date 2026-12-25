@@ -1,7 +1,8 @@
 """The one sentence and the one operator line for a refusal of access by the
 file system on a path inside a user's library.
 
-A person always reads the same sentence, whatever was refused. The operator's
+A person reads the same sentence, whatever was refused, except of a batch edit:
+its own sentences name the track (``track_edit_errors``). The operator's
 line names exactly what failed: the user, the path inside the music folder
 (never an absolute path), what the server tried and the system's own words,
 once per path per server start."""

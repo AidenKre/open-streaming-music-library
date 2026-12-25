@@ -56,9 +56,9 @@ def batch_edit_tracks(
     batch id, before any check of its tracks; ``GET /tracks/batch-edit/{batch_id}``
     says where it stands. The same request again gets the same 202 until the batch
     has ended, and its result once it is saved. It takes a slot and one track's lock for
-    each of its files, and the lock of every listed track only for the save. It is never
-    refused with ``server_busy``: it waits for a track in use, and is planned again when
-    the merge's names changed.
+    each of its files, and the lock of every listed track for the save and to look again at
+    a new path where a file lies. It is never refused with ``server_busy``: it waits for a
+    track in use, and is planned again when the merge's names changed.
 
     Errors, each saving nothing:
 

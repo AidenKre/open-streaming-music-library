@@ -14,7 +14,7 @@ from app.services import audio_identity
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
     NOT_FOUND,
-    PASSING_FAILURES,
+    TRANSIENT_FAILURES,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
@@ -56,12 +56,12 @@ class TagWriteError(Exception):
     @property
     def may_pass(self) -> bool:
         """Whether the same write may end well another time. An unknown category may."""
-        return self.category is None or self.category in PASSING_FAILURES
+        return self.category is None or self.category in TRANSIENT_FAILURES
 
 
 class TagReadbackError(TagWriteError):
     """The tags were written, but the written copy could not be read back (the
-    re-probe found nothing). It says nothing about whether the tags are in it."""
+    re-probe refused it or could not run). It says nothing about whether the tags are in it."""
 
 
 def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:

@@ -68,8 +68,9 @@ def _exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
-# The failures of a tool that say nothing about the file it was given.
-PASSING_FAILURES = frozenset(
+# The failures of a tool that say nothing about the file it was given: the same call may
+# end well another time.
+TRANSIENT_FAILURES = frozenset(
     {
         NOT_FOUND,
         COULD_NOT_START,
