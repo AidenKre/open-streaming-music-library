@@ -216,9 +216,10 @@ class DeleteJobResponse(BaseModel):
 class PatchTrackResponse(BaseModel):
     uuid_id: str
     revision: int
-    # Whether the master file's tags were rewritten. False for a db_only edit
-    # and for the db_and_master degradations (WAV / missing master), so the
-    # client can tell the user the file on disk was left untouched.
+    # Whether the master file's tags were rewritten. False for a db_only edit,
+    # for the db_and_master degradations (WAV / missing master), so the client
+    # can tell the user the file on disk was left untouched, and while
+    # master_pending is true.
     master_written: bool = False
     # Whether the file is still to be rewritten: the edit is saved, but the new
     # file could not be put in place yet.

@@ -464,28 +464,36 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// write mode is a leftover from the edit it discards, and a `rejected` row's
   /// edit was already reverted, so neither should leak into a fresh save.
   Future<String?> pendingWriteMode(String uuidId) async {
-    final rows = await customSelect(
-      'SELECT DISTINCT write_mode FROM ($_editedTracks) WHERE uuid_id = ? '
-      "AND status IN ('${PendingEditStatus.unsettled.join("', '")}')",
-      variables: [Variable.withString(uuidId)],
-      readsFrom: {pendingEdits, pendingBatchTracks},
-    ).get();
-    final modes = [for (final row in rows) row.read<String>('write_mode')];
+    final modes = {
+      for (final edit in await _openEditsOf(uuidId)) edit.writeMode,
+    };
     final master = EditWriteMode.dbAndMaster.wire;
     return modes.contains(master) ? master : modes.firstOrNull;
   }
 
   /// The statuses of the edits of a track whose outcome is open, a batch with
   /// the track included; empty when there is none.
-  Future<Set<String>> openEditStatusesOf(String uuidId) async {
-    final rows = await customSelect(
-      'SELECT DISTINCT status FROM ($_editedTracks) WHERE uuid_id = ? '
-      "AND status IN ('${PendingEditStatus.unsettled.join("', '")}')",
-      variables: [Variable.withString(uuidId)],
-      readsFrom: {pendingEdits, pendingBatchTracks},
-    ).get();
-    return {for (final row in rows) row.read<String>('status')};
-  }
+  Future<Set<String>> openEditStatusesOf(String uuidId) async => {
+    for (final edit in await _openEditsOf(uuidId)) edit.status,
+  };
+
+  Future<List<({String status, String writeMode})>> _openEditsOf(
+    String uuidId,
+  ) =>
+      customSelect(
+            'SELECT DISTINCT status, write_mode FROM ($_editedTracks) '
+            'WHERE uuid_id = ? '
+            "AND status IN ('${PendingEditStatus.unsettled.join("', '")}')",
+            variables: [Variable.withString(uuidId)],
+            readsFrom: {pendingEdits, pendingBatchTracks},
+          )
+          .map(
+            (row) => (
+              status: row.read<String>('status'),
+              writeMode: row.read<String>('write_mode'),
+            ),
+          )
+          .get();
 
   /// Records the revision the user's OWN successful edit produced (raising
   /// `revision` exactly like [updateTrackRevision]) and, when the downloaded

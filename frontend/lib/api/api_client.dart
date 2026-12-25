@@ -139,9 +139,8 @@ class ApiClient {
   /// edit, listen batch, upload operation). A request sent once was not
   /// delivered, and the row is as it was before the send. One sent with retries
   /// can have reached the bound server in an earlier attempt, so its row stays
-  /// marked as sent. The caller sends nothing further in that pass, and reports
-  /// through
-  /// `ServerBindingGate.reportDifferentInstance(connection, e)` with the
+  /// marked as sent. The caller sends nothing further in that pass, and passes
+  /// the exception to `ServerBindingGate.reportDifferentInstance` with the
   /// connection captured together with its token (`awaitVerified()` then
   /// `verifiedConnection` in the same synchronous segment).
   ///

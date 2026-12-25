@@ -54,7 +54,7 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
   /// album the tracks are in: a single grouping, a name that is cleared or
   /// that another album of the artist has, another artist.
   Future<bool> _showOnAlbumRow(PendingEdit edit) async {
-    final values = edit.values;
+    final values = withYearAndDate(edit.values);
     if (!values.containsKey('album') && !values.containsKey('year')) {
       return false;
     }
