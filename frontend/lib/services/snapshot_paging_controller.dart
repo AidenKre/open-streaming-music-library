@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 
@@ -48,46 +51,264 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     Stream<SnapshotStaleness> Function(HistorySnapshotToken token)?
     watchFreshness,
     VoidCallback? onExpired,
-  });
+  }) : _pageSize = pageSize,
+       _captureSnapshot = capture,
+       _readPage = readPage,
+       _watchRows = watchRows,
+       _watchFreshness = watchFreshness,
+       _onExpired = onExpired;
+
+  final int _pageSize;
+  final CaptureSnapshot<R, K> _captureSnapshot;
+  final ReadSnapshotPage<R, K> _readPage;
+  final WatchSnapshotRows<R>? _watchRows;
+  final Stream<SnapshotStaleness> Function(HistorySnapshotToken token)?
+  _watchFreshness;
+  final VoidCallback? _onExpired;
+
+  /// Raised by every new snapshot: a request of an older one is out of date.
+  int _generation = 0;
+  int _epoch = 0;
+  bool _disposed = false;
+
+  HistorySnapshotToken? _token;
+  List<R>? _rows;
+  K? _cursor;
+  bool _hasMore = false;
+
+  bool _inFlight = false;
+  bool _failed = false;
+  VoidCallback? _again;
+
+  /// Whether a read found the snapshot expired and no new one is there yet.
+  bool _isSpent = false;
+  SnapshotStaleness _notice = SnapshotStaleness.fresh;
+
+  StreamSubscription<SnapshotStaleness>? _freshness;
+  StreamSubscription<List<R>>? _rowWatch;
 
   /// The snapshot that [rows] are of; null while these are.
-  HistorySnapshotToken? get token => throw UnimplementedError();
+  HistorySnapshotToken? get token => _token;
 
   /// The rows loaded so far, in the order of the snapshot. Null until its first
   /// page is there; empty when it has none, or had expired by then without an
   /// `onExpired`.
-  List<R>? get rows => throw UnimplementedError();
+  List<R>? get rows => _rows;
 
   /// Whether another page can be loaded.
-  bool get hasMore => throw UnimplementedError();
+  bool get hasMore => _hasMore && !expired;
 
   /// Whether the last request failed; [retry] repeats it.
-  bool get failed => throw UnimplementedError();
+  bool get failed => _failed;
 
   /// Whether paging has stopped because the snapshot expired.
-  bool get expired => throw UnimplementedError();
+  bool get expired => _isSpent && _onExpired == null;
 
   /// Which notice to show: [SnapshotStaleness.fresh] shows none.
-  SnapshotStaleness get notice => throw UnimplementedError();
+  SnapshotStaleness get notice => _notice;
 
   /// Raised by [refresh] and not by [renew]: the list then starts at its top.
-  int get snapshotEpoch => throw UnimplementedError();
+  int get snapshotEpoch => _epoch;
 
   /// Starts at the first page of [token], a snapshot taken elsewhere.
-  void startOn(HistorySnapshotToken token) => throw UnimplementedError();
+  void startOn(HistorySnapshotToken token) {
+    if (_disposed) return;
+    final generation = _supersede();
+    _forgetRows();
+    _follow(token);
+    _readFirst(generation, token, _pageSize);
+  }
 
   /// Loads the next page. Does nothing while a request is under way, after a
   /// failure or expiry, and when no page is left.
-  void loadMore() => throw UnimplementedError();
+  void loadMore() {
+    final token = _token;
+    if (_disposed || token == null || !_hasMore) return;
+    if (_inFlight || _failed || _isSpent) return;
+    final after = _cursor;
+    _request(
+      _generation,
+      () => _readPage(token, after, _pageSize),
+      (page) => _show(token, page, isFirst: false),
+    );
+  }
 
   /// Repeats the failed request once.
-  void retry() => throw UnimplementedError();
+  void retry() {
+    final again = _again;
+    if (_disposed || again == null) return;
+    _clearFailure();
+    notifyListeners();
+    again();
+  }
 
   /// Forgets the rows, takes a new snapshot and starts at its first page.
-  void refresh() => throw UnimplementedError();
+  void refresh() {
+    if (_disposed) return;
+    final generation = _supersede();
+    _epoch++;
+    _forgetRows();
+    notifyListeners();
+    _capture(generation, _pageSize);
+  }
 
   /// Takes a new snapshot and reads as many rows of it as were loaded, or a
   /// page when that is more. The old rows and their [token] stay until the new
   /// ones are there, and paging goes on after them.
-  void renew() => throw UnimplementedError();
+  void renew() {
+    if (_disposed) return;
+    final hadFailed = _failed;
+    final generation = _supersede();
+    if (hadFailed) notifyListeners();
+    _capture(generation, max(_pageSize, _rows?.length ?? 0));
+  }
+
+  /// Has the answer of every earlier request dropped.
+  int _supersede() {
+    _inFlight = false;
+    _clearFailure();
+    return ++_generation;
+  }
+
+  void _clearFailure() {
+    _failed = false;
+    _again = null;
+  }
+
+  void _forgetRows() {
+    _cancelWatches();
+    _token = null;
+    _rows = null;
+    _cursor = null;
+    _hasMore = false;
+    _isSpent = false;
+    _notice = SnapshotStaleness.fresh;
+  }
+
+  void _capture(int generation, int limit) =>
+      _request(generation, () => _captureSnapshot(limit), (captured) {
+        final (token, first) = captured;
+        _follow(token);
+        if (first == null) {
+          _readFirst(generation, token, limit);
+        } else {
+          _show(token, first, isFirst: true);
+        }
+      });
+
+  void _readFirst(int generation, HistorySnapshotToken token, int limit) =>
+      _request(
+        generation,
+        () => _readPage(token, null, limit),
+        (page) => _show(token, page, isFirst: true),
+      );
+
+  /// Hands the answer of [read] to [onAnswer] unless [generation] is over by
+  /// then. After a failure [retry] does the same again.
+  void _request<T>(
+    int generation,
+    Future<T> Function() read,
+    void Function(T answer) onAnswer,
+  ) {
+    bool isLate() => _disposed || generation != _generation;
+    // A listener told just before can have asked for a newer snapshot.
+    if (isLate()) return;
+    _inFlight = true;
+    unawaited(
+      read().then(
+        (answer) {
+          if (isLate()) return;
+          _inFlight = false;
+          onAnswer(answer);
+        },
+        onError: (Object _) {
+          if (isLate()) return;
+          _inFlight = false;
+          _failed = true;
+          _again = () => _request(generation, read, onAnswer);
+          notifyListeners();
+        },
+      ),
+    );
+  }
+
+  void _show(
+    HistorySnapshotToken token,
+    SnapshotPageResult<R, K> result, {
+    required bool isFirst,
+  }) {
+    switch (result) {
+      case SnapshotPage(:final items, :final nextCursor, :final hasMore):
+        _token = token;
+        _rows = List.unmodifiable([if (!isFirst) ...?_rows, ...items]);
+        _cursor = nextCursor;
+        _hasMore = hasMore;
+        _followRows(token);
+        notifyListeners();
+      case SnapshotExpired():
+        _isSpent = true;
+        if (_onExpired case final tell?) return tell();
+        _token ??= token;
+        _rows ??= const [];
+        _notice = SnapshotStaleness.historyChanged;
+        notifyListeners();
+    }
+  }
+
+  /// Lets [notice] be that of [token], the snapshot to read from now on.
+  void _follow(HistorySnapshotToken token) {
+    _isSpent = false;
+    _notice = SnapshotStaleness.fresh;
+    unawaited(_freshness?.cancel());
+    _freshness = null;
+    final changes = _watchFreshness?.call(token);
+    if (changes == null) return;
+    late final StreamSubscription<SnapshotStaleness> watch;
+    _freshness = watch = changes.listen(
+      (value) {
+        if (!identical(watch, _freshness) || expired || value == _notice) {
+          return;
+        }
+        _notice = value;
+        notifyListeners();
+      },
+      // A failed check leaves the notice as it was.
+      onError: (Object _) {},
+    );
+  }
+
+  void _followRows(HistorySnapshotToken token) {
+    unawaited(_rowWatch?.cancel());
+    _rowWatch = null;
+    final rows = _rows;
+    if (rows == null || rows.isEmpty) return;
+    final changes = _watchRows?.call(token, rows);
+    if (changes == null) return;
+    late final StreamSubscription<List<R>> watch;
+    _rowWatch = watch = changes.listen(
+      (rows) {
+        // What a replaced watch still gives is of fewer rows, or of others.
+        if (!identical(watch, _rowWatch)) return;
+        _rows = List.unmodifiable(rows);
+        notifyListeners();
+      },
+      // A failed read leaves the rows as they were.
+      onError: (Object _) {},
+    );
+  }
+
+  void _cancelWatches() {
+    unawaited(_freshness?.cancel());
+    _freshness = null;
+    unawaited(_rowWatch?.cancel());
+    _rowWatch = null;
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _cancelWatches();
+    super.dispose();
+  }
 }

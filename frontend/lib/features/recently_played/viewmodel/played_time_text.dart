@@ -7,4 +7,10 @@ String playedTimeText(
   int playedAtUtcMs, {
   required int nowUtcMs,
   ZoneOffsetAt offsetAt = deviceZoneOffset,
-}) => throw UnimplementedError();
+}) {
+  final day = localDateOf(playedAtUtcMs, offsetAt: offsetAt);
+  final today = localDateOf(nowUtcMs, offsetAt: offsetAt);
+  return day == today
+      ? DeviceTimeFormatter(offsetAt: offsetAt).time(playedAtUtcMs)
+      : howLongAgo(playedAtUtcMs, nowUtcMs: nowUtcMs, offsetAt: offsetAt);
+}

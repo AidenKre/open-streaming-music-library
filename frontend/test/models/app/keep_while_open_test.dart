@@ -24,6 +24,19 @@ class _Page extends Notifier<int> {
 
 final _pageProvider = NotifierProvider.autoDispose<_Page, int>(_Page.new);
 
+/// Kept for the session, whatever is open.
+class _Section extends Notifier<int> {
+  @override
+  int build() {
+    keepForSession(ref);
+    return ref.watch(_watched);
+  }
+}
+
+final _sectionProvider = NotifierProvider.autoDispose<_Section, int>(
+  _Section.new,
+);
+
 late ProviderContainer _container;
 late NavigationCommands _navigation;
 
@@ -49,6 +62,7 @@ void main() {
   _openTests();
   _notOpenTests();
   _buildTests();
+  _sessionTests();
 }
 
 void _openTests() {
@@ -177,5 +191,18 @@ void _buildTests() {
     closeTopPage(_container);
     await _container.pump();
     expect(view.read(), 1);
+  });
+}
+
+void _sessionTests() {
+  test('what is kept for the session is there without a listener, also after '
+      'what it watches has changed', () async {
+    _container.listen(_sectionProvider, (_, _) {}).close();
+    for (final value in [1, 2]) {
+      _container.read(_watched.notifier).set(value);
+      await _container.pump();
+      expect(_container.exists(_sectionProvider), isTrue);
+    }
+    expect(_container.read(_sectionProvider), 2);
   });
 }

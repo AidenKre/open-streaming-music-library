@@ -55,11 +55,17 @@ final class RecentlyPlayedState extends ValueEqual {
   /// That of [lists] as one: ready once any of them has rows. Else loading
   /// while one is, an [ErrorStatus] when one could not be read, and an
   /// [EmptyStatus] when all are empty.
-  LoadStatus get status => throw UnimplementedError();
+  LoadStatus get status {
+    final all = [for (final list in lists) list.status];
+    return all.whereType<ReadyStatus>().firstOrNull ??
+        all.whereType<LoadingStatus>().firstOrNull ??
+        all.whereType<ErrorStatus>().firstOrNull ??
+        all.first;
+  }
 
   /// What the place shows from its top. When it changes, the place goes to its
   /// top: with another filter, and not with a new snapshot.
-  Object get listValue => throw UnimplementedError();
+  Object get listValue => isDownloadedOnly;
 
   @override
   List<Object?> get fields => [

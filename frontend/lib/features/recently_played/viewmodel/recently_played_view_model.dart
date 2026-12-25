@@ -1,11 +1,27 @@
+import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:ui' show Rect;
 
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/recently_played/viewmodel/build_recently_played_state.dart';
+import 'package:frontend/features/recently_played/viewmodel/played_lists.dart';
 import 'package:frontend/features/recently_played/viewmodel/recently_played_commands.dart';
 import 'package:frontend/features/recently_played/viewmodel/recently_played_place.dart';
+import 'package:frontend/features/recently_played/viewmodel/recently_played_reading.dart';
 import 'package:frontend/features/recently_played/viewmodel/recently_played_state.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/models/ui/library_row.dart';
+import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/library_action_runner.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The lists of what was played, for one place.
@@ -15,57 +31,185 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
 
   final RecentlyPlayedPlace place;
 
-  @override
-  RecentlyPlayedState build() => throw UnimplementedError();
+  late final _runner = LibraryActionRunner(
+    () => ref,
+    onBusy: (_) => state = _currentState(),
+  );
+  late RecentlyPlayedReading _reading;
+  bool _isRefreshing = false;
+
+  PlayedLists get _lists => _reading.lists;
 
   @override
-  void takeSnapshot() => throw UnimplementedError();
+  RecentlyPlayedState build() {
+    switch (place) {
+      case RecentlyPlayedOnHome():
+        keepForSession(ref);
+      case RecentlyPlayedUnderSearch():
+        break;
+      case RecentlyPlayedPagePlace(:final destination):
+        keepWhileOpen(ref, destination);
+    }
+    _reading = ref.watch(recentlyPlayedReadingProvider(place));
+    return _currentState();
+  }
+
+  RecentlyPlayedState _currentState() =>
+      buildRecentlyPlayedState(place, _reading, isBusy: _runner.busy);
 
   @override
-  void setDownloadedOnly(bool value) => throw UnimplementedError();
+  void takeSnapshot() => _lists.renew();
 
   @override
-  void pressDownloaded() => throw UnimplementedError();
+  void setDownloadedOnly(bool value) {
+    if (place is! RecentlyPlayedSectionPlace) return;
+    if (value != _lists.isDownloadedOnly) _lists.setDownloadedOnly(value);
+  }
 
   @override
-  void pressRefresh() => throw UnimplementedError();
+  void pressDownloaded() {
+    if (place is! RecentlyPlayedPagePlace) return;
+    _lists.setDownloadedOnly(!_lists.isDownloadedOnly);
+  }
 
   @override
-  void pressSettings() => throw UnimplementedError();
+  void pressRefresh() {
+    if (state.canRefresh && !_isRefreshing) unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    _isRefreshing = true;
+    try {
+      // A sync that runs already can have missed what the user waits for.
+      await ref.read(trackSyncProvider.notifier).syncFreshForUserAction();
+    } catch (error) {
+      // The sync line tells the user.
+      developer.log(
+        'Library sync ended with ${error.runtimeType}',
+        name: 'RecentlyPlayedViewModel',
+      );
+    }
+    _isRefreshing = false;
+    if (ref.mounted) takeSnapshot();
+  }
+
+  void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
 
   @override
-  void pressPlay() => throw UnimplementedError();
+  void pressSettings() => _goTo(const OpenSettings());
 
   @override
-  void pressShuffle() => throw UnimplementedError();
+  void pressPlay() => _startAll((actions, list) => actions.playList(list));
 
   @override
-  void pressSeeAll(MediaKind kind) => throw UnimplementedError();
+  void pressShuffle() =>
+      _startAll((actions, list) => actions.shuffleList(list));
+
+  void _startAll(
+    Future<PlaybackOutcome> Function(LibraryActionControls, PlayableList) start,
+  ) {
+    if (!state.canPlay) return;
+    if (_reading.playable case final list?) {
+      unawaited(_startOrRenew((actions) => start(actions, list)));
+    }
+  }
+
+  Future<void> _startOrRenew(
+    Future<PlaybackOutcome> Function(LibraryActionControls) start,
+  ) async {
+    final outcome = await _runner.run(start);
+    if (outcome is RejectedExpiredSnapshot && ref.mounted) takeSnapshot();
+  }
 
   @override
-  void retry() => throw UnimplementedError();
+  void pressSeeAll(MediaKind kind) {
+    if (!place.kinds.contains(kind)) return;
+    final downloadedOnly = _lists.isDownloadedOnly;
+    final RecentlyPlayedPagePlace? next = switch (place) {
+      RecentlyPlayedSectionPlace() => RecentlyPlayedOverview(
+        downloadedOnly: downloadedOnly,
+      ),
+      RecentlyPlayedOverview() => RecentlyPlayedFullList(
+        kind,
+        downloadedOnly: downloadedOnly,
+      ),
+      RecentlyPlayedFullList() => null,
+    };
+    if (next != null) _goTo(next.destination);
+  }
 
   @override
-  void loadMore() => throw UnimplementedError();
+  void retry() => _lists.retry();
 
   @override
-  void tapRow(MediaKind kind, String id) => throw UnimplementedError();
+  void loadMore() {
+    if (place is! RecentlyPlayedOverview) _lists[place.kinds.single].loadMore();
+  }
+
+  /// The shown row [id] of the list of [kind] with its item; null when it has
+  /// no such row.
+  ({LibraryRow row, LibraryItem item})? _find(MediaKind kind, String id) {
+    final row = state.lists
+        .where((list) => list.kind == kind)
+        .expand((list) => list.rows)
+        .where((played) => played.item.id == id)
+        .firstOrNull
+        ?.item;
+    final item = _reading.pages[kind]?.items
+        ?.where((played) => played.item.id == id)
+        .firstOrNull
+        ?.item;
+    return row == null || item == null ? null : (row: row, item: item);
+  }
+
+  @override
+  void tapRow(MediaKind kind, String id) {
+    final found = _find(kind, id);
+    if (found == null) return;
+    switch (found.item) {
+      case ArtistItem(:final scope):
+        _goTo(OpenArtist(scope));
+      case AlbumItem(:final scope):
+        _goTo(OpenAlbum(scope));
+      case TrackItem(:final track):
+        if (!found.row.canPlay) return;
+        unawaited(_runner.run((actions) => actions.playRecentTrack(track)));
+    }
+  }
 
   @override
   void longPressRow(MediaKind kind, String id, Rect anchor) =>
-      throw UnimplementedError();
+      _openRowMenu(kind, id, anchor);
 
   @override
   void rightClickRow(MediaKind kind, String id, Rect anchor) =>
-      throw UnimplementedError();
+      _openRowMenu(kind, id, anchor);
 
   @override
   void pressRowMore(MediaKind kind, String id, Rect anchor) =>
-      throw UnimplementedError();
+      _openRowMenu(kind, id, anchor);
+
+  void _openRowMenu(MediaKind kind, String id, Rect anchor) {
+    if (_find(kind, id)?.item.scope case final scope?) {
+      _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
+    }
+  }
 
   @override
-  void pressRowAction(MediaKind kind, String id, ItemActionKind action) =>
-      throw UnimplementedError();
+  void pressRowAction(MediaKind kind, String id, ItemActionKind action) {
+    final found = _find(kind, id);
+    if (found == null || !found.row.canPlay) return;
+    final scope = found.item.scope;
+    final isDownloadedOnly = state.isDownloadedOnly;
+    if (action.enqueue case final enqueue?) {
+      unawaited(
+        _runner.run(
+          (actions) =>
+              enqueue(actions, scope, downloadedOnly: isDownloadedOnly),
+        ),
+      );
+    }
+  }
 }
 
 final recentlyPlayedStateProvider = NotifierProvider.autoDispose
