@@ -16,12 +16,15 @@ import pytest
 from app.database.batch_edit_jobs import BatchEditJob, UnendedBatch
 from app.database.batch_edits import SavedBatch
 from app.database.track_writes import JournalRow
+from app.library import permission_folder_error
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.track import Track
 from app.routers import batch_edit as batch_edit_router
 from app.routers import tracks as tracks_router
 from app.services import track_editor
-from app.services.batch_edit_worker import BatchEditWorker
+from app.services.batch_edit_worker import STOP_LOOK_S, BatchEditWorker, LibraryEditWorker
+from app.services.conversion import LibraryFolderUnusable
+from app.services.track_edit_errors import batch_file_unreadable
 from app.services.track_editor import TrackEditor
 from app.services.upload_publish import SimulatedCrash
 from tests.batch_edit_rig import URL, Body, FileRig
@@ -39,15 +42,21 @@ class JobRig(FileRig):
     def __init__(self, client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         super().__init__(client, tmp_path, monkeypatch)
         monkeypatch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 2)
-        state = client.app.state
-        self.worker = BatchEditWorker(
+        self.worker = self.make_worker()
+
+    def make_worker(
+        self, *, lock_wait_s: float = STOP_LOOK_S, library_only: bool = False
+    ) -> BatchEditWorker:
+        state = self.client.app.state
+        make = LibraryEditWorker if library_only else BatchEditWorker
+        return make(
             self.db,
             track_editor=state.track_editor,
             track_locks=state.track_locks,
             pool=state.work_pool,
             music_library_dir=self.music,
             boot_id=state.boot_id,
-            lock_wait_s=0.0,
+            lock_wait_s=lock_wait_s,
         )
 
     def album(self, album: str = "OK Computer") -> list[Track]:
@@ -74,6 +83,12 @@ class JobRig(FileRig):
         assert response.status_code == 200, response.text
         return response.json()
 
+    def refusal(self, body: Body) -> tuple[int, Any]:
+        """The code and the detail of the error a refused batch ended with."""
+        status = self.status(body)
+        assert (status["batch_id"], status["status"]) == (body["batch_id"], "refused")
+        return status["status_code"], status["detail"]
+
     def rows(self) -> int:
         [(count,)] = self.sql("SELECT COUNT(*) FROM batch_edit_jobs")
         return count
@@ -99,7 +114,10 @@ def jobs(app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
 
 def _error(response: httpx.Response) -> object:
-    detail = response.json()["detail"]
+    return error_of(response.json()["detail"])
+
+
+def error_of(detail: object) -> object:
     return detail["error"] if isinstance(detail, dict) else detail
 
 
@@ -293,23 +311,31 @@ def _no_room(jobs: JobRig, album: list[Track]) -> tuple[Body, object]:
     }
 
 
-def _busy_track(jobs: JobRig, album: list[Track]) -> tuple[Body, object]:
-    jobs.patch.setattr(batch_edit_router, "TAG_EDIT_WAIT_S", 0.0)
-    assert jobs.client.app.state.track_locks.lock_for(album[2].uuid_id).acquire(blocking=False)
-    return jobs.body(album, genre="Rock"), {
-        "error": "server_busy",
-        "message": "The server is busy. Nothing was changed.",
-        "retryable": True,
-        "retry_after_s": 5,
-    }
+def _no_access_to_a_file(jobs: JobRig, album: list[Track]) -> tuple[Body, object]:
+    jobs.patch.setattr(track_editor, "read_refusal", lambda _path: PermissionError(errno.EACCES))
+    stopped = batch_file_unreadable(album[0].uuid_id, album[0].metadata.title)
+    return jobs.file_body(album, genre="Rock"), stopped.to_http().detail
+
+
+def _no_library_folder(jobs: JobRig, album: list[Track]) -> tuple[Body, object]:
+    def refuse(*args: object, **kwargs: object) -> NoReturn:
+        raise LibraryFolderUnusable
+
+    jobs.patch.setattr(track_editor, "master_is_there", refuse)
+    return jobs.file_body(album, genre="Rock"), permission_folder_error().detail
 
 
 @pytest.mark.parametrize(
     ("refuse", "code"),
-    [(_stale, 409), (_no_room, 507), (_busy_track, 503)],
-    ids=["conflict", "full_disk", "busy"],
+    [
+        (_stale, 409),
+        (_no_access_to_a_file, 500),
+        (_no_library_folder, 503),
+        (_no_room, 507),
+    ],
+    ids=["conflict", "no_access", "folder", "full_disk"],
 )
-def test_a_refused_batch_is_answered_as_the_inline_route_answers_it(
+def test_the_status_of_a_refused_batch_has_the_reason_the_inline_route_gives(
     jobs: JobRig, refuse: Callable[[JobRig, list[Track]], tuple[Body, object]], code: int
 ) -> None:
     album = jobs.album()
@@ -323,9 +349,12 @@ def test_a_refused_batch_is_answered_as_the_inline_route_answers_it(
     jobs.accept(body)
     assert jobs.worker.process_one() == "done"
 
-    refused = jobs.ask(body)
-    assert (refused.status_code, refused.content) == (code, inline.content)
-    assert refused.headers.get("Retry-After") == inline.headers.get("Retry-After")
+    assert jobs.status(body) == {
+        "batch_id": body["batch_id"],
+        "status": "refused",
+        "status_code": code,
+        "detail": detail,
+    }
     assert jobs.state() == before
 
 
@@ -378,7 +407,7 @@ def test_a_refused_batch_leaves_its_id_free_for_new_base_revisions(
     repair = spoil(jobs, album)
     jobs.accept(body)
     jobs.worker.process_one()
-    assert _error(jobs.ask(body)) == error
+    assert error_of(jobs.refusal(body)[1]) == error
     receipt = f"SELECT * FROM operation_receipts WHERE operation_uuid = '{body['batch_id']}'"
     assert jobs.sql(receipt) == []
 
@@ -407,8 +436,7 @@ def test_an_error_no_one_expected_ends_the_batch_and_the_next_one_runs(jobs: Job
 
     assert [jobs.worker.process_one() for _ in range(2)] == ["done", "done"]
 
-    refused = jobs.ask(first)
-    assert (refused.status_code, refused.json()) == (500, {"detail": "Internal Server Error"})
+    assert jobs.refusal(first) == (500, "Internal Server Error")
     assert jobs.genres(broken) == [None] * 3
     assert jobs.status(second)["status"] == "saved"
 
@@ -461,7 +489,7 @@ def test_a_refusal_the_database_was_too_busy_for_is_kept_and_written_later(jobs:
 
     assert jobs.worker.process_one() == "done"
 
-    assert jobs.ask(body).status_code == 507
+    assert jobs.refusal(body)[0] == 507
     assert jobs.genres(album) == [None] * 3
 
 

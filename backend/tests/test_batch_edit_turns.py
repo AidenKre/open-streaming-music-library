@@ -20,7 +20,7 @@ from tests.conftest import AppClient, OpenAppClient, on_own_thread
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.pool_rig import spy_pool_condition
 from tests.rows import must
-from tests.test_batch_edit_jobs import WAIT_S, JobRig
+from tests.test_batch_edit_jobs import WAIT_S, JobRig, error_of
 
 ONE_SLOT = {"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_SLOTS": "1", "WORK_POOL_ADAPTIVE": "false"}
 
@@ -205,11 +205,6 @@ def _file_operation_unfinished(jobs: TurnRig, album: list[Track]) -> None:
         )
 
 
-def _busy(jobs: TurnRig, album: list[Track]) -> None:
-    # Another job's, so taken on a thread of its own; never given back.
-    on_own_thread(lambda: jobs.locks.lock_for(album[0].uuid_id).acquire(blocking=False))
-
-
 @pytest.mark.parametrize(
     ("change", "copies", "code", "error"),
     [
@@ -219,9 +214,8 @@ def _busy(jobs: TurnRig, album: list[Track]) -> None:
         (_moved_before_its_copy, 1, 409, "revision_conflict"),
         (_deleting_before_its_copy, 1, 409, "track_pending_deletion"),
         (_file_operation_unfinished, 3, 500, "master_write_failed"),
-        (_busy, 3, 503, "server_busy"),
     ],
-    ids=["edited", "same_path", "converted", "moved", "deleting", "unfinished", "busy"],
+    ids=["edited", "same_path", "converted", "moved", "deleting", "unfinished"],
 )
 def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route_does(
     jobs: TurnRig,
@@ -244,10 +238,8 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
 
     assert jobs.worker.process_one() == "done"
 
-    refused = jobs.ask(body)
-    detail = refused.json()["detail"]
-    assert refused.status_code == code, refused.text
-    assert (detail["error"] if isinstance(detail, dict) else detail) == error
+    refused_with, detail = jobs.refusal(body)
+    assert (refused_with, error_of(detail)) == (code, error)
     if error == "revision_conflict":
         changed = album[1] if change is _moved_before_its_copy else album[0]
         assert detail["conflicts"] == [
@@ -258,7 +250,7 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
     assert jobs.left_over() == NOTHING
     jobs.patch.setattr(batch_edit_router, "BATCH_EDIT_INLINE_LIMIT", 3)
     inline = jobs.post(body)
-    assert (inline.status_code, inline.content) == (code, refused.content)
+    assert (inline.status_code, inline.json()["detail"]) == (code, detail)
 
 
 def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_tags(
@@ -284,9 +276,8 @@ def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_ta
 
     jobs.worker.process_one()
 
-    refused = jobs.ask(body)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["error"] == "track_pending_deletion"
+    code, detail = jobs.refusal(body)
+    assert (code, detail["error"]) == (409, "track_pending_deletion")
     assert began == [album[0].file_path]
     assert jobs.genres(album) == [None] * 3
     assert (jobs.writer.sources, jobs.left_over()) == ([], NOTHING)
@@ -312,9 +303,9 @@ def test_a_track_edited_while_the_files_are_looked_at_refuses_the_batch_before_a
 
     assert jobs.worker.process_one() == "done"
 
-    refused = jobs.ask(body)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"] == {
+    code, detail = jobs.refusal(body)
+    assert code == 409
+    assert detail == {
         "error": "revision_conflict",
         "conflicts": [
             {
@@ -356,9 +347,9 @@ def test_a_changed_track_whose_new_path_was_taken_during_the_looks_is_a_conflict
 
     assert jobs.worker.process_one() == "done"
 
-    refused = jobs.ask(body)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"] == {
+    code, detail = jobs.refusal(body)
+    assert code == 409
+    assert detail == {
         "error": "revision_conflict",
         "conflicts": [
             {
@@ -392,9 +383,8 @@ def test_a_long_batch_looks_at_all_its_tracks_again_from_time_to_time(jobs: Turn
 
     jobs.worker.process_one()
 
-    refused = jobs.ask(body)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["error"] == "revision_conflict"
+    code, detail = jobs.refusal(body)
+    assert (code, detail["error"]) == (409, "revision_conflict")
     assert checked_after == [0, 0, 4]  # the plan itself, then the two checks
     assert jobs.writer.sources == [t.file_path for t in album[:4]]
     assert jobs.genres(album) == [None] * 7
@@ -428,12 +418,11 @@ def test_a_batch_is_saved_whole_unless_one_of_its_tracks_was_edited_meanwhile(
 
     assert answers and set(answers) == {200}
     conflicts = sorted(edited & {t.uuid_id for t in listed})
-    answer = jobs.ask(body)
     if conflicts:
-        assert [c["uuid_id"] for c in answer.json()["detail"]["conflicts"]] == conflicts
+        assert [c["uuid_id"] for c in jobs.refusal(body)[1]["conflicts"]] == conflicts
         genres |= {t.uuid_id: None for t in listed if t.uuid_id not in conflicts}
     else:
-        assert answer.json()["status"] == "saved"
+        assert jobs.status(body)["status"] == "saved"
     for track in [*listed, *others]:
         if track.uuid_id in genres:
             assert jobs.track(track.uuid_id).metadata.genre == genres[track.uuid_id]
