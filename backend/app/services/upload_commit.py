@@ -164,7 +164,7 @@ class _SourceMissing(Exception):
 
 def _copy_needs_no_decode(claimed: dict) -> bool:
     """An import that writes no tags, whose staged exact hash is current and
-    whose received SHA-256 is known: that hash has checked its byte copy."""
+    whose received SHA-256 is known: comparing its byte copy with that is enough."""
     staged_row = claimed["identity"]
     return (
         not (claimed["write_tags"] and json.loads(claimed["edits"]))
