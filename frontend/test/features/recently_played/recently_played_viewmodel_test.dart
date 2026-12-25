@@ -319,6 +319,26 @@ void _filterTests() {
 }
 
 void _offlineFilterTests() {
+  test('a page opened offline starts with the filter on until the device is '
+      'online again, and a section with it off', () async {
+    final h = await RecentlyPlayedHarness.create(offline: true);
+    await h.open(home);
+    final state = await h.open(overview);
+    expect(state.isDownloadedOnly, isTrue);
+    expect(state.allNames, playedOnDevice);
+    expect(
+      h.snapshots.asked,
+      unorderedEquals([
+        ...snapshotOfEach(home),
+        ...snapshotOfEach(overview, downloadedOnly: true),
+      ]),
+    );
+    expect(h.state(home).isDownloadedOnly, isFalse);
+
+    h.goOnline();
+    await h.shows(overview, (state) => !state.isDownloadedOnly);
+  });
+
   test('going offline turns the filter of a page on and not that of a section; '
       'switched off again it stays off', () async {
     final h = await RecentlyPlayedHarness.create();
