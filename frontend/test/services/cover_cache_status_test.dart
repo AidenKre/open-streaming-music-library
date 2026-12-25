@@ -125,7 +125,7 @@ void _failureTests() {
 
     final failed = rig.clear();
     covers.clearings.single.completeError(StateError('no index yet'));
-    await pumpEventQueue();
+    await expectLater(covers.clearings.single.future, throwsStateError);
     covers.sizes.last.complete(50);
     await failed;
     expect(rig.status, const CoverCacheStatus(bytes: 50, clearFailed: true));

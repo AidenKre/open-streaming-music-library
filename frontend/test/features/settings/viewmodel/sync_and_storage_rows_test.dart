@@ -170,9 +170,9 @@ void _coverTests() {
       const ActionControl(label: 'Clear', value: '48 MB', isRunning: true),
     );
     covers.clearings.single.completeError(StateError('no index yet'));
-    await pumpEventQueue();
+    await expectLater(covers.clearings.single.future, throwsStateError);
     covers.sizes.last.complete(1500000);
-    await pumpEventQueue();
+    await covers.sizes.last.future;
     expect(
       page.controlOf(_coversId),
       const ActionControl(
