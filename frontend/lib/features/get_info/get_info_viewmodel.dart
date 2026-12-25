@@ -1,3 +1,7 @@
+export 'package:frontend/features/get_info/viewmodel/edit_issues_commands.dart';
+export 'package:frontend/features/get_info/viewmodel/edit_issues_state.dart';
+export 'package:frontend/features/get_info/viewmodel/edit_issues_view_model.dart'
+    show editIssuesCommandsProvider, editIssuesStateProvider;
 export 'package:frontend/features/get_info/viewmodel/get_info_commands.dart'
     show GetInfoCommands;
 export 'package:frontend/features/get_info/viewmodel/get_info_state.dart';

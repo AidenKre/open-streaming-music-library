@@ -184,6 +184,28 @@ class EditOutboxHarness {
     ))!;
   }
 
+  /// Renames [theBand] to 'nonet', which is the name of another artist on
+  /// [server] by the time it is sent: the rename asks whether to merge the two.
+  /// The batch's id.
+  Future<String> renameThatAsks(EditServer server) async {
+    offline = true;
+    final id = await rename(theBand, 'nonet');
+    server.add(
+      const SeedTrack(
+        uuid: 'x',
+        title: 'Nine',
+        artistId: 3,
+        artist: 'Nonet',
+        albumId: 53,
+        album: 'morning',
+      ),
+    );
+    offline = false;
+    await sync();
+    await outbox.flush();
+    return id;
+  }
+
   /// A library sync that brings [tracks] as the server has them, in a change
   /// stream that has got to [revision].
   Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
