@@ -78,7 +78,10 @@ class EditServer {
   EditServer() {
     http
       ..stamp = null
-      ..onPatchTrack = _patch
+      ..onPatchTrack = ((uuid, body) {
+        patched.add((uuid, body['base_revision']));
+        return patches._answer(() => _patch(uuid, body));
+      })
       ..onGetTrack = ((uuid) => switch (tracks[uuid]) {
         null => (404, {'detail': 'Track not found'}),
         final track => (200, track.toJson()),
@@ -86,8 +89,7 @@ class EditServer {
       ..onChanges = _changesAfter
       ..onBatchEdit = (body) {
         batches.add(body);
-        ServerAnswer save() => _saveBatch(body);
-        return _next.isEmpty ? save() : _next.removeAt(0)(save);
+        return _batchAnswers._answer(() => _saveBatch(body));
       }
       ..onBatchEditStatus = _statusOf;
     for (final seed in outboxLibrary) {
@@ -113,36 +115,30 @@ class EditServer {
   /// How often an edit was answered with a revision conflict.
   int conflicts = 0;
 
-  /// What answers the next batch requests, each once and in this order; `save`
-  /// does what the server does with a request when nothing is set.
-  final _next =
-      <FutureOr<ServerAnswer> Function(ServerAnswer Function() save)>[];
+  /// Every request to edit one track, in order: the track and the revision the
+  /// edit builds on.
+  final patched = <(String, Object?)>[];
+
+  /// What answers the next requests to edit one track.
+  final patches = ScriptedAnswers._(attempts: 3);
+
+  final _batchAnswers = ScriptedAnswers._(attempts: 1);
 
   /// A batch request is answered with [answer], and nothing is saved.
-  void answerOnce(ServerAnswer answer) => _next.add((_) => answer);
+  void answerOnce(ServerAnswer answer) => _batchAnswers.answerOnce(answer);
 
   /// The answer to a batch request is lost, before or after the save.
-  void loseAnswerOnce({required bool saved}) => _next.add((save) {
-    if (saved) save();
-    throw httpDown;
-  });
+  void loseAnswerOnce({required bool saved}) =>
+      _batchAnswers.loseAnswerOnce(saved: saved);
 
-  /// Holds the answer to a batch request until it is released. The batch is
-  /// saved when it arrives with [savedFirst], else at the release.
-  HeldAnswer holdOnce({bool savedFirst = false}) {
-    final held = HeldAnswer._();
-    _next.add((save) async {
-      final early = savedFirst ? save() : null;
-      held._arrived.complete();
-      return await held._answer.future ?? early ?? save();
-    });
-    return held;
-  }
+  /// [ScriptedAnswers.holdOnce] for a batch request.
+  HeldAnswer holdOnce({bool savedFirst = false}) =>
+      _batchAnswers.holdOnce(savedFirst: savedFirst);
 
   /// A batch request is accepted: the batch runs in the background.
   BackgroundBatch acceptOnce() {
     final running = BackgroundBatch._(this);
-    _next.add((save) {
+    _batchAnswers._next.add((save) {
       final id = batches.last['batch_id'] as String;
       _background[id] = running.._save = save;
       return (202, {'batch_id': id});
@@ -432,7 +428,54 @@ class EditServer {
 /// A transport failure: nothing is known about the request.
 final httpDown = http.ClientException('connection lost');
 
-/// The answer to a batch request, given when the test says so.
+/// What answers the next requests of one kind, each once and in this order;
+/// with nothing set, a request is saved. The app makes up to [attempts] of one
+/// request before it gives up.
+class ScriptedAnswers {
+  ScriptedAnswers._({required this.attempts});
+
+  final int attempts;
+
+  /// `save` does what the server does with a request when nothing is set.
+  final _next =
+      <FutureOr<ServerAnswer> Function(ServerAnswer Function() save)>[];
+
+  FutureOr<ServerAnswer> _answer(ServerAnswer Function() save) =>
+      _next.isEmpty ? save() : _next.removeAt(0)(save);
+
+  /// A request is answered with [answer], also when the app tries it again, and
+  /// nothing is saved.
+  void answerOnce(ServerAnswer answer) {
+    for (var i = 0; i < (answer.$1 == 503 ? attempts : 1); i++) {
+      _next.add((_) => answer);
+    }
+  }
+
+  /// The connection fails for every attempt of a request, the first time before
+  /// or after the save.
+  void loseAnswerOnce({required bool saved}) {
+    for (var i = 0; i < attempts; i++) {
+      _next.add((save) {
+        if (saved && i == 0) save();
+        throw httpDown;
+      });
+    }
+  }
+
+  /// Holds the answer to a request until it is released. The edit is saved when
+  /// it arrives with [savedFirst], else at the release.
+  HeldAnswer holdOnce({bool savedFirst = false}) {
+    final held = HeldAnswer._();
+    _next.add((save) async {
+      final early = savedFirst ? save() : null;
+      held._arrived.complete();
+      return await held._answer.future ?? early ?? save();
+    });
+    return held;
+  }
+}
+
+/// The answer to a request, given when the test says so.
 class HeldAnswer {
   HeldAnswer._();
 
@@ -442,7 +485,7 @@ class HeldAnswer {
   /// The request has reached the server.
   Future<void> get arrived => _arrived.future;
 
-  /// Saves the batch and answers, or answers [instead] without saving.
+  /// Saves the edit and answers, or answers [instead] without saving.
   void release([ServerAnswer? instead]) => _answer.complete(instead);
 }
 
