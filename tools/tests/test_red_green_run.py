@@ -22,7 +22,11 @@ def py(**tests: str) -> str:
 
 
 def dart(**tests: str) -> str:
-    rows = "".join(f"  test('{name}', () => expect({body}, 1));\n" for name, body in tests.items())
+    """The unchanged test is a widget test, whose own line the runner reports apart."""
+    rows = "".join(
+        f"  {'testWidgets' if name == 'kept' else 'test'}('{name}', () => expect({body}, 1));\n"
+        for name, body in tests.items()
+    )
     return f"void main() {{\n{rows}}}\n"
 
 
@@ -139,6 +143,7 @@ def test_an_edited_file_counts_new_and_changed_tests_and_not_the_others(
     assert code == 0
     assert (rows(page)[FAILED], rows(page)[PASSED]) == ([1, 1], [0, 0])
     assert "kept" not in page
+    assert "not known" not in page
 
 
 @pytest.mark.parametrize("name", ["test_added", "test_reworded"])
@@ -247,6 +252,27 @@ def test_a_side_without_a_result_is_not_run_and_only_the_new_one_is_red(
     assert f"{name} code: not run" in page
     assert ("ran longer than" in page) is (answer is None)
     assert FAILED not in rows(page) or side == "new"
+
+
+@pytest.mark.parametrize(("side", "code"), [("old", 0), ("new", 1)])
+def test_an_app_run_that_died_half_way_is_not_counted(change: Change, side: str, code: int) -> None:
+    change.commit({"frontend/test/new_test.dart": dart(a="1")})
+    change.runs.cut_short = {side}
+    found, page = change.run()
+    assert found == code
+    assert f"{side.title()} code: not run" in page
+
+
+def test_tests_of_an_edited_file_are_not_counted_when_the_untouched_run_gives_nothing(
+    change: Change,
+) -> None:
+    change.commit(
+        {APP_TESTS: dart(kept="1", reworded="1"), "frontend/test/new_test.dart": dart(a="1")}
+    )
+    change.runs.cut_short = {"old"}
+    page = change.run()[1]
+    assert "not known whether they changed: 2 tests" in page
+    assert rows(page)[NEW_PASSED] == [1, 0]
 
 
 def test_helpers_the_old_code_cannot_load_leave_its_tests_unable_to_run(change: Change) -> None:

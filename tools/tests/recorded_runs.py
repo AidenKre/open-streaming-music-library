@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from xml.sax.saxutils import quoteattr
 
 from tools.red_green import Machine
@@ -20,7 +20,7 @@ SKIP = "skip"
 FAIL = "assert 1 == 2"
 
 PY_TEST = re.compile(r"^def (test_\w+)", re.MULTILINE)
-DART_TEST = re.compile(r"^ *test\('([^']+)'", re.MULTILINE)
+DART_TEST = re.compile(r"^ *(test|testWidgets)\('([^']+)'", re.MULTILINE)
 COMPILER_GONE = "Error: The Dart compiler exited unexpectedly."
 
 
@@ -41,6 +41,8 @@ class RecordedRuns:
         self.broken: set[tuple[str, str]] = set()
         # files that lose their results when another one next to them does not compile
         self.swept_along: set[str] = set()
+        # sides whose `flutter test` died before its last event
+        self.cut_short: set[str] = set()
         # (side, word of a command) -> exit code without a report; None: ran too long
         self.stops: dict[tuple[str, str], int | None] = {}
 
@@ -63,16 +65,20 @@ class RecordedRuns:
             cases = "".join(c for f in files for c in self._cases(side, folder, f))
             Path(report).write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>")
             return 1
-        report = next((a.split(":", 1)[1] for a in argv if a.startswith("json:")), None)
+        report = next(
+            (a.split(":", 1)[1] for a in argv if a.startswith("--file-reporter=json:")), None
+        )
         if report:
             files = [a for a in argv if a.endswith("_test.dart")]
-            events = [*self._events(side, folder, files), {"success": False, "type": "done"}]
+            events = [*self._events(side, folder, files)]
+            if side not in self.cut_short:
+                events.append({"success": False, "type": "done"})
             Path(report).write_text("".join(json.dumps(e) + "\n" for e in events))
             return 1
         return 0
 
     def test_runs(self, side: str) -> list[Call]:
-        reported = ("--junitxml=", "json:")
+        reported = ("--junitxml=", "--file-reporter=json:")
         return [
             c for c in self.calls if c.side == side and any(a.startswith(reported) for a in c.argv)
         ]
@@ -96,7 +102,7 @@ class RecordedRuns:
                 inner = f"<failure message={quoteattr(how)}>trace</failure>"
             yield f'<testcase classname="{module}" name="{test}">{inner}</testcase>'
 
-    def _events(self, side: str, folder: Path, files: Sequence[str]) -> Iterator[dict[str, object]]:
+    def _events(self, side: str, folder: Path, files: Sequence[str]) -> Iterator[dict[str, Any]]:
         broken = [f for f in files if (side, Path(f).name) in self.broken]
         number = 0
         for name in files:
@@ -114,9 +120,20 @@ class RecordedRuns:
             yield _done(number + 1, "success", hidden=True)
             text = (folder / name).read_text()
             for at, found in enumerate(DART_TEST.finditer(text)):
-                test, line = number + 3 + at, text.count("\n", 0, found.start(1)) + 1
-                how = self.outcomes.get((side, found.group(1)), FINE)
-                yield _start(number, test, f"rows {found.group(1)}", [number + 2], line, url)
+                call, title = found.groups()
+                test, line = number + 3 + at, text.count("\n", 0, found.start(2)) + 1
+                how = self.outcomes.get((side, title), FINE)
+                started = _start(number, test, f"rows {title}", [number + 2], line, url)
+                if call == "testWidgets":
+                    started["test"].update(
+                        line=174,
+                        column=5,
+                        url="package:flutter_test/src/widget_tester.dart",
+                        root_line=line,
+                        root_column=3,
+                        root_url=url,
+                    )
+                yield started
                 yield _done(
                     test, "success" if how in (FINE, SKIP) else "failure", skipped=how == SKIP
                 )
@@ -124,7 +141,7 @@ class RecordedRuns:
 
 def _start(
     suite: int, test: int, name: str, groups: list[int], line: int | None, url: str | None
-) -> dict[str, object]:
+) -> dict[str, Any]:
     return {
         "test": {
             "id": test,
