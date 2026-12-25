@@ -69,7 +69,7 @@ final class PreviewState extends ValueEqual {
   final Duration? duration;
 
   /// In whole seconds. Null while unknown: until [source] is loaded, and once
-  /// it no longer is.
+  /// it no longer is, unless it is to go on from there.
   final Duration? position;
 
   /// Why the preview cannot play. Null unless it cannot.
