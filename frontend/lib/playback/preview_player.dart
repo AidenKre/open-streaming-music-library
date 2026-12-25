@@ -138,8 +138,8 @@ final previewPlayerProvider = NotifierProvider<PreviewPlayer, PreviewState>(
 /// it holds focus: it acquires from the library first, which pauses and
 /// acknowledges, and it stops and acknowledges when the library takes the
 /// output back. Closing after it sounded leaves the library paused for the
-/// user to resume; closed or paused before it sounded, or failing to load,
-/// it hands the output back and the library plays on.
+/// user to resume; closed, paused or refused before it sounded, or failing to
+/// load, it hands the output back and the library plays on.
 class PreviewPlayer extends Notifier<PreviewState>
     implements AudioFocusOwner, FocusRelinquisher {
   late AudioFocus _focus;

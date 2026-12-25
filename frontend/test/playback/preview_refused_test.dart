@@ -1,4 +1,4 @@
-// A second preview that is refused after a first one took the output.
+// Previews that are refused: their source, or the output they ask for.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +14,7 @@ const _second = LibraryTrackPreview('t2');
 void main() {
   _notSoundedTests();
   _soundedTest();
+  _outputRefusedTest();
 }
 
 /// A library that plays, and holds the output, before any preview.
@@ -103,5 +104,22 @@ void _soundedTest() {
 
     await harness.startLoading(() => unawaited(harness.player.resume()));
     expect(harness.engine.loads.last.path, '/tracks/t2/stream');
+  });
+}
+
+void _outputRefusedTest() {
+  test('a preview for which the library could not stop has failed, and the '
+      'end of an interruption does not start it', () async {
+    final (harness, library) = await _musicPlays();
+    final preview = harness.player.play(_first);
+    await library.asked;
+    library.fail(StateError('the library could not stop'));
+    await preview;
+    expect(harness.playerState.status, PreviewStatus.failed);
+    expect(harness.focus.holder, AudioOutput.queue);
+
+    _interrupt(harness);
+    expect(harness.playerState.status, PreviewStatus.failed);
+    expect(harness.engines, isEmpty);
   });
 }

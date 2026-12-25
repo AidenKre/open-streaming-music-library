@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -24,9 +25,10 @@ class DrivenDownload {
 /// Downloads nothing: each download runs until the test ends it or its stream
 /// is cancelled.
 class DrivenDownloader extends TrackDownloader {
-  DrivenDownloader({this.hung = const {}})
+  /// A test that has a database passes it as [db].
+  DrivenDownloader({AppDatabase? db, this.hung = const {}})
     : super(
-        db: testDatabase(),
+        db: db ?? testDatabase(),
         coverArtStore: LocalCoverArtStore(_nowhere, noServerApi()),
         directoryProvider: () async => _nowhere,
         apiClient: noServerApi(),
