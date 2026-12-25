@@ -54,8 +54,12 @@ enum _Extent {
 /// The window of a provider that holds nothing else: it reads the first page at
 /// once, tells the listeners of the provider each time what it shows changes,
 /// and ends with the provider.
-PagedWindow<T> startPagedWindow<T>(Ref ref, WatchWindow<T> watch) {
-  final window = PagedWindow<T>(pageSize: 50, watch: watch);
+PagedWindow<T> startPagedWindow<T>(
+  Ref ref,
+  WatchWindow<T> watch, {
+  int pageSize = 50,
+}) {
+  final window = PagedWindow<T>(pageSize: pageSize, watch: watch);
   ref.onDispose(window.dispose);
   return window
     ..addListener(ref.notifyListeners)

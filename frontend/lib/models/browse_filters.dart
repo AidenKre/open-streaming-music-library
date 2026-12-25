@@ -73,6 +73,15 @@ class BrowseFilters extends ValueEqual {
       ? copyWith(downloaded: false, downloadedByOffline: false)
       : this;
 
+  /// The filters once the connection, last seen [wasOffline], is [isOffline].
+  BrowseFilters withConnection({
+    required bool wasOffline,
+    required bool isOffline,
+  }) {
+    if (isOffline == wasOffline) return this;
+    return isOffline ? wentOffline() : cameOnline();
+  }
+
   @override
   List<Object?> get fields => [downloaded, downloadedByOffline, policy];
 

@@ -11,6 +11,7 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -112,6 +113,11 @@ abstract class LibraryHarness {
     for (final queued in container.read(effectsQueueProvider))
       if (queued.effect case DestinationEffect(:final destination)) destination,
   ];
+
+  /// The tracks of the list that was started last, in its order.
+  Future<List<String>?> startedTracks() => container
+      .read(playableListRepositoryProvider)
+      .trackUuids(actions.lists.last, downloadedOnly: false);
 
   void goOffline() => _offline.set(true);
 

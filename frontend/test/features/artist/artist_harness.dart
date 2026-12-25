@@ -6,7 +6,6 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
-import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -236,11 +235,6 @@ class ArtistHarness extends SteeredLibraryHarness {
       reason: 'an action after ${actions.calls}',
     );
   }
-
-  /// The tracks of the list that was started last, in its order.
-  Future<List<String>?> startedTracks() => container
-      .read(playableListRepositoryProvider)
-      .trackUuids(actions.lists.last, downloadedOnly: false);
 
   List<String> get toasts => [
     for (final ToastMessage(:message) in queuedToasts(container)) message,

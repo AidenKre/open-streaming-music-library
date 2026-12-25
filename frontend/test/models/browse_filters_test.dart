@@ -51,6 +51,18 @@ void main() {
     );
   });
 
+  test('only a change of the connection changes them', () {
+    const off = BrowseFilters();
+    final offline = off.withConnection(wasOffline: false, isOffline: true);
+    expect(offline.downloaded, isTrue);
+    final turnedOff = offline.userSetDownloaded(false);
+    expect(
+      turnedOff.withConnection(wasOffline: true, isOffline: true),
+      turnedOff,
+    );
+    expect(offline.withConnection(wasOffline: true, isOffline: false), off);
+  });
+
   test('transitions are idempotent', () {
     final offline = const BrowseFilters().wentOffline();
     expect(offline.wentOffline(), offline);
