@@ -102,9 +102,9 @@ void _tapTests() {
     await h.run((commands) => commands.tapTrack(ArtistSection.singles, 's1'));
     expect(await h.startedTracks(), ['s3', 's1', 's5', 's2', 's4']);
 
-    h.commands().pressBack();
-    // Not on the overview, and not an item of that section.
+    // The last single, a single and an album: none is where it is tapped.
     h.commands()
+      ..pressBack()
       ..tapTrack(ArtistSection.singles, 's1')
       ..tapTrack(ArtistSection.tracks, 's5')
       ..tapTrack(ArtistSection.albums, '21');

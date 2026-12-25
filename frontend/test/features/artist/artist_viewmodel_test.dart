@@ -295,8 +295,10 @@ void _backTests() {
     await h.open();
     expect(h.commands().pressBack(), isFalse);
 
-    await h.openList(ArtistSection.albums);
-    final second = await h.openList(ArtistSection.singles);
+    h.commands()
+      ..setSection(ArtistSection.albums)
+      ..setSection(ArtistSection.singles);
+    final second = await h.showsRead();
     expect(second.list.section, ArtistSection.singles);
 
     expect(h.commands().pressBack(), isTrue);
