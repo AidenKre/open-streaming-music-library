@@ -505,6 +505,15 @@ final diskFull = refusal(
   retryable: true,
 );
 
+/// Every route of the person's library answers with it before it looks at the
+/// request, and so does a batch that ended because of it.
+final folderUnusable = refusal(
+  503,
+  'library_folder_unusable',
+  'The library folder cannot be used.',
+  retryable: false,
+);
+
 final batchNotFound = refusal(
   404,
   'batch_edit_not_found',

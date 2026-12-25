@@ -332,7 +332,7 @@ void _flushTests() {
 
     final gate = h.container.read(serverBindingGateProvider);
     final token = await gate.awaitVerified();
-    await h.outbox.mutex.run(() => h.outbox.flushLocked(bindingToken: token));
+    await h.outbox.flushTrackEditsThen(token, () async => true);
 
     expect(server.requests, ['PATCH /tracks/b', 'PATCH /tracks/c']);
     expect(
@@ -351,7 +351,7 @@ void _indexTests() {
     recorder.reset();
     await db.trackEditToJoin('a');
     await db.pendingWriteMode('a');
-    await db.trackEditsToSend();
+    await db.nextTrackEditToSend({});
 
     final lookups = [...recorder.statements];
     expect(lookups, hasLength(3));

@@ -58,7 +58,8 @@ class BatchEditSender {
   final Ref ref;
 
   /// Sends the edits of single tracks that wait for nothing; false when
-  /// nothing further may be sent. Called with the mutex held.
+  /// nothing further may be sent. Takes the mutex itself, for one edit at a
+  /// time.
   final Future<bool> Function(String bindingToken) sendTrackEdits;
 
   /// The server took a batch and saves it in the background.
@@ -130,10 +131,7 @@ class BatchEditSender {
                 break;
             }
         }
-        final goOn = await mutex.run(
-          () async => mayAsk(token) && await sendTrackEdits(token),
-        );
-        if (!goOn) return;
+        if (!mayAsk(token) || !await sendTrackEdits(token)) return;
       }
     } on ServerInstanceChangedException {
       rethrow;
@@ -149,7 +147,7 @@ class BatchEditSender {
     }
   }
 
-  /// Reads what changed on the server; false when that failed. Must not be
+  /// Reads what changed on the server; false when it did not. Must not be
   /// called with the mutex held.
   Future<bool> _sync() async =>
       ref.mounted &&
