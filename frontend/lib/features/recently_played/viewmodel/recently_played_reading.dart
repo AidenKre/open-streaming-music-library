@@ -110,10 +110,7 @@ PlayedPages _readPages(Ref ref, PlayedLists lists, MediaKind kind) {
     hasMore: pages.hasMore,
     failed: pages.failed,
     collections: watchCollectionMarks(ref, shown),
-    tracks: watchTrackMarks(ref, [
-      for (final item in shown)
-        if (item case TrackItem(:final track)) track,
-    ]),
+    tracks: watchTrackMarks(ref, tracksAmong(shown)),
   );
 }
 

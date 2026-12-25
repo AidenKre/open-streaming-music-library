@@ -199,14 +199,14 @@ void main() {
     );
   });
 
-  test('remove deletes the on-disk file', () async {
+  test('removeIfUnused deletes the on-disk file', () async {
     final store = await buildStore(
       client: MockClient((_) async => http.Response.bytes([1], 200)),
     );
 
     await store.download(3);
     expect(store.has(3), isTrue);
-    await store.remove(3);
+    await store.removeIfUnused(3, () async => false);
     expect(store.has(3), isFalse);
   });
 
@@ -322,7 +322,7 @@ void main() {
     addTearDown(() => completer.removeListener(listener));
 
     await store.download(8);
-    await store.remove(8);
+    await store.removeIfUnused(8, () async => false);
 
     // Ordinary use never blanks a cover on screen.
     expect(cache.containsKey(key), isTrue);

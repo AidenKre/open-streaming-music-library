@@ -361,6 +361,12 @@ REFUSED_TRACK = {
     "message": PERMISSION_SENTENCE,
     "retryable": False,
 }
+REFUSED_NEW_FOLDER = {
+    "error": "track_folder_not_writable",
+    "message": "The server doesn't have permission to write to the folder where this track's file"
+    " would go. The server's admin needs to fix it. Nothing was changed.",
+    "retryable": False,
+}
 REFUSED_FOLDER = {
     "error": "library_folder_unusable",
     "message": PERMISSION_SENTENCE,
@@ -795,7 +801,7 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
     assert after.metadata.title == "Song"
 
 
-def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sentence(
+def test_a_master_edit_whose_move_the_system_refuses_names_the_folder(
     world: _World,
     album_track: _AlbumTrack,
     tmp_path: Path,
@@ -833,7 +839,7 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
 
     assert len(refused) == 1
     assert response.status_code == 500, response.text
-    assert response.json() == {"detail": REFUSED_TRACK}
+    assert response.json() == {"detail": REFUSED_NEW_FOLDER}
     lines = _refused_lines(caplog)
     # The line names the album folder's path, never the staged copy.
     shown = refused[0].relative_to(tmp_path / "music").as_posix()

@@ -24,6 +24,7 @@ import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/announced_upload.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -41,17 +42,17 @@ const knownFilesRetryDelay = Duration(seconds: 30);
 
 /// The allocation body of one batch, the only builder of it: the
 /// preparation freezes it when the batch is stored, and the pass rebuilds it
-/// from the stored intents after a kill between the two, so the two never
+/// from the stored rows after a kill between the two, so the two never
 /// differ. The items are listed by their selection index. [run] may be
 /// absent (an intent with no run, or a run whose row is gone): the body is
 /// then that of an upload that is reviewed. [importDuplicates]: an upload of
 /// a file the library is known to have.
 AllocationRequest allocationRequestOf(
   UploadRun? run,
-  List<UploadIntentRecord> intents, {
+  List<AnnouncedUpload> files, {
   bool importDuplicates = false,
 }) {
-  final sorted = [...intents]
+  final sorted = [...files]
     ..sort((a, b) => a.selectionIndex.compareTo(b.selectionIndex));
   return AllocationRequest(
     batchUuid: sorted.first.batchUuid,
@@ -747,32 +748,11 @@ class UploadPreparation {
       intents,
       state: UploadItemState.allocating,
     );
-    final now = _clock.nowUtcMs();
-    final request = allocationRequestOf(_run, [
-      for (final i in intents)
-        UploadIntentRecord(
-          itemUuid: i.itemUuid,
-          batchUuid: i.batchUuid,
-          parentItemUuid: null,
-          selectionIndex: i.selectionIndex,
-          displayName: i.displayName,
-          lastState: UploadItemState.allocating.wireName,
-          lastErrorCode: null,
-          operationUuid: null,
-          transferOperationUuid: null,
-          reviewGeneration: null,
-          draftJson: null,
-          localBindingId: _token,
-          createdAtMs: now,
-          updatedAtMs: now,
-          expectedLength: i.descriptor.length,
-          expectedSha256: i.descriptor.sha256,
-          descriptor: i.descriptor,
-          runId: i.runId,
-          sourcePath: i.descriptor.path,
-        ),
-    ]);
-    await freezeAllocation(_submissions, _token, request);
+    await freezeAllocation(
+      _submissions,
+      _token,
+      allocationRequestOf(_run, intents),
+    );
     _prepared += batch.length;
     await _writeCounts();
     _onBatchUuid?.call(batchUuid);
