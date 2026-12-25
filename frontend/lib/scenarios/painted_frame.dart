@@ -11,7 +11,7 @@ const _longestPainting = Duration(seconds: 5);
 /// when the frame is only laid out, and a slow device paints a rich page for
 /// longer than a second after that. Without a report it completes after five
 /// seconds.
-Future<void> framePainted(int frame) async {
+Future<void> framePainted(int frame, {Future<void>? calledOff}) async {
   final binding = WidgetsBinding.instance;
   final painted = Completer<void>();
   void finish() {

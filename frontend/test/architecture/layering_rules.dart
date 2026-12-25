@@ -138,9 +138,9 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'what a view may import of models/ hands it nothing else',
     ),
     ..._playbackRules(lib),
-    for (final (:importer, :target, :because) in soleImporters)
+    for (final (:importers, :target, :because) in soleImporters)
       LayerRule(
-        Layer.anythingBut(Layer.files(importer, [importer])),
+        Layer.anythingBut(Layer.files('its importers', importers)),
         mayImport: [Layer.anythingBut(Layer.folder(target))],
         because: because,
       ),
@@ -516,31 +516,31 @@ List<Rule> _oldPageRules(SourceTree lib) {
 /// Answers which tracks, albums and artists the library holds.
 const libraryQueries = 'repositories/browse_repository.dart';
 
-/// What a single file of lib/ may import: a file, or everything whose URI
-/// starts with [target].
+/// What only the files `importers` of lib/ may import: a file, or everything
+/// whose URI starts with `target`.
 const soleImporters = [
   (
-    importer: 'playback/just_audio_engine.dart',
+    importers: {'playback/just_audio_engine.dart'},
     target: 'package:just_audio/',
     because: 'the app plays through PlaybackEngine',
   ),
   (
-    importer: 'playback/audio_session_port.dart',
+    importers: {'playback/audio_session_port.dart'},
     target: 'package:audio_session/',
     because: 'the app reaches the audio session through AudioSessionPort',
   ),
   (
-    importer: 'services/external_browser.dart',
+    importers: {'services/external_browser.dart'},
     target: 'package:url_launcher',
     because: 'the app opens links through ExternalBrowser',
   ),
   (
-    importer: 'services/lastfm/lastfm_links.dart',
+    importers: {'services/lastfm/lastfm_links.dart'},
     target: 'services/external_browser.dart',
     because: 'the only links the app opens are the checked Last.fm ones',
   ),
   (
-    importer: 'services/download_providers.dart',
+    importers: {'services/download_providers.dart'},
     target: 'package:flutter_riverpod/legacy.dart',
     because: 'the download manager is still a ChangeNotifier',
   ),

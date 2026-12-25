@@ -10,6 +10,7 @@ fails a test. This test never writes the file unless
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -25,7 +26,7 @@ from app.models.uploads import (
     UploadUsageOut,
 )
 from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit_errors import name_in_use
+from app.services.track_edit_errors import batch_revision_conflict, name_in_use
 from app.services.upload_errors import upload_storage_refused
 
 ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
@@ -114,6 +115,13 @@ def test_a_changed_key_list_fails() -> None:
     stale["database_busy"] = ["error", "message", "retry_after", "retryable"]
     assert len(differences(stale)) == 1
 
+    stale = expected_answer_keys()
+    stale["BatchEditedTrack"] = ["file_written", "revision", "uuid_id"]
+    assert differences(stale) == [
+        "BatchEditedTrack: file ['file_written', 'revision', 'uuid_id']"
+        " != tables ['master_written', 'revision', 'uuid_id']"
+    ]
+
 
 def test_the_busy_answer_has_the_listed_keys() -> None:
     assert sorted(database_busy_error().detail) == ANSWER_KEY_BODIES["database_busy"]
@@ -142,3 +150,11 @@ def test_the_name_in_use_body_has_the_keys_of_the_error_the_edit_builds() -> Non
 
 def test_the_server_busy_body_has_the_keys_of_the_error_the_edit_builds() -> None:
     assert sorted(server_busy().to_http().detail) == ANSWER_KEY_BODIES["server_busy"]
+
+
+def test_the_conflict_of_a_batch_edit_has_the_listed_keys_as_has_each_track_in_it() -> None:
+    detail: Any = batch_revision_conflict([("uuid-1", 5)]).detail
+
+    assert sorted(detail) == ANSWER_KEY_BODIES["batch_revision_conflict"]
+    [track] = detail["conflicts"]
+    assert sorted(track) == ANSWER_KEY_BODIES["batch_revision_conflict_track"]

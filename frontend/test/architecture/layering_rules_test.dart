@@ -51,16 +51,15 @@ const _ioPackages = [
   'package:sqlite3/sqlite3.dart',
 ];
 
+final _ioExports = [for (final uri in _ioPackages) "export '$uri';"].join();
+
 /// Expects one offence for each of [_ioPackages] that [file] imports, and for
 /// each that it exports.
 void _expectNoIoPackages(String file) {
-  for (final (word, does) in [('import', 'imports'), ('export', 'exports')]) {
-    expect(
-      _offences({
-        file: [for (final uri in _ioPackages) "$word '$uri';"].join(),
-      }),
-      [for (final uri in _ioPackages) '$file $does $uri'],
-    );
+  for (final word in ['import', 'export']) {
+    expect(_offences({file: _ioExports.replaceAll('export', word)}), [
+      for (final uri in _ioPackages) '$file ${word}s $uri',
+    ]);
   }
 }
 
@@ -204,6 +203,8 @@ void _viewModelTests() {
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:url_launcher/link.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/main.dart';
@@ -219,6 +220,8 @@ $declaration
         '$_viewModel imports ui/session_controller.dart',
         '$_viewModel imports main.dart',
         '$_viewModel imports features/search/search.dart',
+        '$_viewModel imports package:audio_service/audio_service.dart',
+        '$_viewModel imports package:url_launcher/link.dart',
       ],
     );
   });
@@ -279,6 +282,7 @@ export 'album_state.dart';
 export 'package:frontend/models/app/toast.dart';
 export 'package:frontend/providers/a.dart';
 export 'package:frontend/repositories/b.dart';
+$_ioExports
 $declaration
 ''',
         'features/album/viewmodel/album_state.dart': '',
@@ -286,6 +290,7 @@ $declaration
       [
         '$_viewModel exports providers/a.dart',
         '$_viewModel exports repositories/b.dart',
+        for (final uri in _ioPackages) '$_viewModel exports $uri',
       ],
     );
   });
@@ -390,6 +395,9 @@ void _viewModelElsewhereTests() {
       }),
       ['$viewModel imports package:flutter/widgets.dart'],
     );
+    expect(_offences({viewModel: "$_ioExports ${_viewModelOf('Dock')}"}), [
+      for (final uri in _ioPackages) '$viewModel exports $uri',
+    ]);
     expect(
       _offences({
         viewModel:
@@ -1042,7 +1050,7 @@ void _lowerLayerTests() {
     expect(
       _offences({
         track:
-            "export 'package:frontend/services/a.dart';"
+            "$_ioExports export 'package:frontend/services/a.dart';"
             "export 'app/navigation.dart';"
             "export 'track_names.dart';"
             "export 'dart:ui';",
@@ -1051,6 +1059,7 @@ void _lowerLayerTests() {
         'models/track_names.dart': '',
       }),
       [
+        for (final uri in _ioPackages) '$track exports $uri',
         '$track exports services/a.dart',
         '$track exports models/app/navigation.dart',
       ],
@@ -1256,34 +1265,30 @@ final j = Listen(at: .now());
 }
 
 void _soleImporterTests() {
-  const imports =
-      "import 'package:just_audio/just_audio.dart';"
-      "import 'package:audio_session/audio_session.dart';"
-      "import 'package:url_launcher/url_launcher.dart';"
-      "import 'package:frontend/services/external_browser.dart';"
-      "import 'package:flutter_riverpod/legacy.dart';";
+  const kept = [
+    'package:just_audio/just_audio.dart',
+    'package:audio_session/audio_session.dart',
+    'package:audio_service/audio_service.dart',
+    'package:url_launcher/url_launcher.dart',
+    'services/external_browser.dart',
+    'package:flutter_riverpod/legacy.dart',
+  ];
+  final imports = [
+    for (final target in kept)
+      "import '${target.contains(':') ? '' : 'package:frontend/'}$target';",
+  ].join();
 
   test('the audio plugins, the browser and old providers keep to one file', () {
     for (final file in [
-      'main.dart',
       'playback/queue_player.dart',
       'services/lastfm/lastfm_service.dart',
       'ui/integrations/integrations_controller.dart',
     ]) {
-      expect(_offences({file: imports}), [
-        '$file imports package:just_audio/just_audio.dart',
-        '$file imports package:audio_session/audio_session.dart',
-        '$file imports package:url_launcher/url_launcher.dart',
-        '$file imports services/external_browser.dart',
-        '$file imports package:flutter_riverpod/legacy.dart',
-      ]);
-      expect(_offences({file: imports.replaceAll('import', 'export')}), [
-        '$file exports package:just_audio/just_audio.dart',
-        '$file exports package:audio_session/audio_session.dart',
-        '$file exports package:url_launcher/url_launcher.dart',
-        '$file exports services/external_browser.dart',
-        '$file exports package:flutter_riverpod/legacy.dart',
-      ]);
+      for (final word in ['import', 'export']) {
+        expect(_offences({file: imports.replaceAll('import', word)}), [
+          for (final target in kept) '$file ${word}s $target',
+        ]);
+      }
     }
   });
 
@@ -1316,18 +1321,22 @@ void _soleImporterTests() {
   });
 
   test('that file may import its own and none of the others', () {
-    for (final (:importer, target: _, because: _) in soleImporters) {
-      expect(_offences({importer: imports}), hasLength(4));
+    for (final (:importers, target: _, because: _) in soleImporters) {
+      for (final importer in importers) {
+        expect(_offences({importer: imports}), hasLength(kept.length - 1));
+      }
     }
   });
 
   test('each of those files imports what is kept to it', () {
-    for (final (:importer, :target, because: _) in soleImporters) {
-      expect(
-        appSources.files[importer]?.imports,
-        contains(startsWith(target)),
-        reason: importer,
-      );
+    for (final (:importers, :target, because: _) in soleImporters) {
+      for (final importer in importers) {
+        expect(
+          appSources.files[importer]?.imports,
+          contains(startsWith(target)),
+          reason: importer,
+        );
+      }
     }
   });
 }

@@ -1319,6 +1319,14 @@ def chmod_denies() -> bool:
     return probe_chmod_denial()
 
 
+@contextlib.contextmanager
+def without_access(path: Path) -> Iterator[None]:
+    """``path`` at mode 000, and its old mode again afterwards. Skips the test
+    where chmod does not deny."""
+    raise NotImplementedError
+    yield
+
+
 # Registered markers for process-backed tests. A test
 # marked ``requires_ffmpeg`` needs both ``ffmpeg`` and ``ffprobe`` on PATH; one
 # marked ``requires_fpcalc`` needs ``fpcalc``. The collection hook skips them
