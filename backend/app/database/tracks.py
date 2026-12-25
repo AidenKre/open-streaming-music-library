@@ -684,7 +684,7 @@ class TracksPart(DatabaseCore):
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "
+                "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "
                 "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AS live "
                 "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "

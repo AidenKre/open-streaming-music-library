@@ -106,7 +106,6 @@ from app.services.lastfm_state import start_lastfm
 from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.matching_helper import MatchingHelper
 from app.services.metadata import tool_options
-from app.services.organizer import name_attempts
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import SettleCheck, make_settle_refresh
 from app.services.size_pass import SizePass
@@ -835,7 +834,7 @@ def _start_import_watchers(
         identity_registry=app.state.identity_registry,
         fingerprinter_present=app.state.fingerprinter is not None,
         pool=app.state.work_pool,
-        name_attempts=name_attempts(app.state.work_pool.hard_maximum),
+        track_locks=app.state.track_locks,
     )
     dispatcher = ImportDispatcher(
         user_import_dir=settings.user_import_dir,

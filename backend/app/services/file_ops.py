@@ -249,6 +249,33 @@ FALLBACK_ERRNOS = (errno.EXDEV, errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, er
 COPY_BLOCK_BYTES = 1024 * 1024
 
 
+def same_bytes(a: Path, b: Path) -> bool:
+    """True when both files hold the same bytes (size first, then SHA-256);
+    False when either is gone. Any other read error (``OSError``) propagates."""
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        return _sha256(a) == _sha256(b)
+    except FileNotFoundError:
+        return False
+
+
+def same_file(a: Path, b: Path) -> bool:
+    """True when ``a`` and ``b`` name one existing file; False when either cannot be examined."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(COPY_BLOCK_BYTES):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def temp_name_for(destination: Path) -> Path:
     """The hidden name next to ``destination`` a copy is written under: derived
     from the final name, a fixed 43 bytes, so it fits wherever the final does."""

@@ -1850,7 +1850,6 @@ class TestStartUpGivesTheWatchersThePool:
                 music_library_dir=tmp_path / "music",
                 workspace_root=tmp_path / "workspace",
                 pool=pool,
-                name_attempts=name_attempts(hard_max),
             ),
         )
 
