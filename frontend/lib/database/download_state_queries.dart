@@ -183,6 +183,15 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   // ── Download status aggregates ────────────────────────────────────────
 
+  /// The counts of album [albumId]; null when the library has no track of it.
+  Future<DownloadCounts?> albumDownloadCounts(int albumId) =>
+      throw UnimplementedError();
+
+  /// The counts of artist [artistId]; null when the library has no track of
+  /// theirs.
+  Future<DownloadCounts?> artistDownloadCounts(int artistId) =>
+      throw UnimplementedError();
+
   /// Download counts for every album in one grouped query, by album id; an
   /// album is "fully downloaded" iff `downloaded == total && total > 0`. Lets
   /// the UI batch all visible album cards into a single read instead of one

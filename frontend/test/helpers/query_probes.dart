@@ -56,6 +56,29 @@ class GatedSelects extends QueryInterceptor {
 /// One SELECT as the database received it.
 typedef RecordedSelect = ({String sql, List<Object?> args});
 
+/// The steps of a query plan in their order, each with the texts of the steps
+/// it is part of, outermost first.
+typedef PlanStep = ({String detail, List<String> within});
+
+extension QueryPlans on GeneratedDatabase {
+  /// SQLite's plan for [statement].
+  Future<List<PlanStep>> planOf(RecordedSelect statement) async {
+    final rows = await customSelect(
+      'EXPLAIN QUERY PLAN ${statement.sql}',
+      variables: [for (final arg in statement.args) Variable(arg)],
+    ).get();
+    final steps = <int, PlanStep>{};
+    for (final row in rows) {
+      final parent = steps[row.read<int>('parent')];
+      steps[row.read<int>('id')] = (
+        detail: row.read<String>('detail'),
+        within: [...?parent?.within, ?parent?.detail],
+      );
+    }
+    return [...steps.values];
+  }
+}
+
 /// Counts the SELECTs that reach SQLite and, when asked, keeps each one's
 /// statement and arguments in the order they arrived.
 class SelectRecorder extends QueryInterceptor {
@@ -146,6 +169,73 @@ class CustomStatementCounter extends QueryInterceptor {
   ) {
     if (where(statement)) count++;
     return super.runCustom(executor, statement, args);
+  }
+}
+
+/// Keeps the text of every statement SQLite runs, of any kind. A batch runs one
+/// for each row it is given.
+class StatementLog extends QueryInterceptor {
+  final statements = <String>[];
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runDelete(executor, statement, args);
+  }
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runCustom(executor, statement, args);
+  }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    for (final run in statements.arguments) {
+      this.statements.add(statements.statements[run.statementIndex]);
+    }
+    return super.runBatched(executor, statements);
   }
 }
 
