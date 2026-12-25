@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/features/settings/viewmodel/sync_and_storage_rows.dart';
 import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/test_container.dart';
+import 'sync_and_storage_sources.dart';
 
 /// One call of [SettingsNotifier.set] that is out until the test ends it.
 class SettingWrite {
@@ -45,12 +47,15 @@ class HeldSettings extends SettingsNotifier {
 }
 
 /// The Settings page's view model over [HeldSettings] and the rows of a
-/// made-up feature. The server offers no library tool unless [tools] says so.
+/// made-up feature. The server offers no library tool unless [tools] says so,
+/// and the page has its own rows of Sync & storage only with [sync], which they
+/// are made from.
 class SettingsHarness {
   SettingsHarness({
     Map<SettingsSection, List<SettingsRow>> rows = const {},
     List<LibraryTool> tools = const [],
     FutureOr<AppSettings> settings = const AppSettings(),
+    SyncAndStorageSources? sync,
     List<Override> overrides = const [],
   }) : settings = HeldSettings(settings) {
     container = testContainer(
@@ -58,6 +63,11 @@ class SettingsHarness {
         settingsProvider.overrideWith(() => this.settings),
         libraryToolsProvider.overrideWithValue(tools),
         contributedSettingsRowsProvider.overrideWith((ref) => ref.watch(_rows)),
+        if (sync == null)
+          syncAndStorageRowsProvider.overrideWith(
+            (ref) => ref.watch(_rows)[SettingsSection.syncAndStorage] ?? [],
+          ),
+        ...?sync?.overrides,
         ...overrides,
       ],
     );

@@ -252,6 +252,47 @@ final rowKinds = <String, Map<SettingsSection, List<SettingsRowState>>>{
       ),
     ],
   },
+  'actions_with_a_label': {
+    SettingsSection.playback: [
+      settingsRow(
+        'labelled',
+        const ActionControl(label: 'Clear', value: '48 MB'),
+        title: 'Cover cache',
+        subtitle: 'Downloaded covers stay',
+      ),
+      settingsRow(
+        'labelled running',
+        const ActionControl(label: 'Clear', value: '48 MB', isRunning: true),
+        title: 'Cover cache, running',
+      ),
+      settingsRow(
+        'labelled failed',
+        const ActionControl(
+          label: 'Clear',
+          value: '48 MB',
+          failure: "Couldn't clear the cover cache.",
+        ),
+        title: 'Cover cache, failed',
+      ),
+    ],
+    SettingsSection.appearance: [
+      settingsRow(
+        'labelled locked',
+        const ActionControl(label: 'Sync now', lockedReason: _locked),
+        title: 'Locked',
+      ),
+      settingsRow(
+        'locked action',
+        const ActionControl(lockedReason: _locked),
+        title: 'Clear covers',
+      ),
+      settingsRow(
+        'failed action',
+        const ActionControl(failure: "Couldn't clear the cover cache."),
+        title: 'Clear covers',
+      ),
+    ],
+  },
   'values': {
     SettingsSection.playback: [
       settingsRow(

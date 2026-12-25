@@ -90,9 +90,12 @@ class SettingsViewModel extends ViewModel<SettingsState>
           lockedReason: _lockedReasonOf(row, settings),
         ),
         LinkRow(:final label) => LinkControl(label: label),
-        ActionRow(:final value, :final isRunning) => ActionControl(
-          value: value,
-          isRunning: isRunning,
+        ActionRow() => ActionControl(
+          label: row.label,
+          value: row.value,
+          isRunning: row.isRunning,
+          lockedReason: row.lockedReason,
+          failure: row.failure,
         ),
         ValueRow(:final value, :final share, :final link) => ValueControl(
           value: value,
@@ -147,7 +150,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
     switch (_rowOf<SettingsRow>(rowId)) {
       case LinkRow(:final destination):
         ref.read(effectsCommandsProvider).open(destination);
-      case ActionRow(isRunning: false, :final onPressed):
+      case ActionRow(isRunning: false, lockedReason: null, :final onPressed):
         onPressed();
       case ActionRow() || DeviceSettingRow() || ValueRow() || null:
         break;
