@@ -182,7 +182,7 @@ class SyncService {
   }
 
   /// Reconcile a single track to current server truth: refetch it and upsert
-  /// locally, or delete it locally if the server reports it gone (404/410).
+  /// locally, or delete it locally if the music server itself reports it gone.
   /// Unlike [syncChanges] this does not consult the watermark, so it can
   /// recover a track even after the watermark has advanced past the change
   /// that needs re-applying (the conflict "take server" case). Does not move
@@ -200,8 +200,8 @@ class SyncService {
     try {
       dto = await _api.getTrack(uuidId);
     } on ApiException catch (e) {
-      // 404/410: gone on the server -> delete locally (dto stays null).
-      if (e.statusCode != 404 && e.statusCode != 410) rethrow;
+      // Gone on the server: deleted here too (dto stays null).
+      if (!e.isGoneOnServer) rethrow;
     }
     await _binding.runFenced(_bindingToken, () async {
       final before = await _readSearchBefore(

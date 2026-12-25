@@ -102,7 +102,8 @@ def patch_track(
     rejected by ``TrackPatchRequest`` (422). ``db_only`` writes the DB; the
     confirmation-gated ``db_and_master`` also rewrites the file tags and
     relocates the master when artist/album change (WAV / missing master degrade
-    to DB-only with ``master_written=False``). Per-uuid serialized: 503
+    to DB-only with ``master_written=False``; ``master_pending=True`` when the file
+    is written later). Per-uuid serialized: 503
     ``server_busy`` when another edit, a batch or a conversion holds the track for
     longer than ``TAG_EDIT_WAIT_S``. ``tag_edit_answers`` has the answer to each
     refusal. A track pending deletion is refused with 409
@@ -125,7 +126,7 @@ def patch_track(
                 )
         # Saved; the kept journal row finishes the file write later.
         except MasterSwapPending as e:
-            return PatchTrackResponse(uuid_id=track_uuid, revision=e.revision, master_written=False)
+            return PatchTrackResponse(uuid_id=track_uuid, revision=e.revision, master_pending=True)
 
     return PatchTrackResponse(
         uuid_id=track_uuid, revision=new_revision, master_written=master_written

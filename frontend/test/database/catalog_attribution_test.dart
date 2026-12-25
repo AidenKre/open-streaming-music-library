@@ -131,7 +131,7 @@ void main() {
         }
         if (segs.first == 'tracks' && segs.length == 2) {
           final t = serverTracks[segs[1]];
-          return t == null ? http.Response('gone', 404) : _json(t);
+          return t == null ? trackNotFound() : _json(t);
         }
         return http.Response('not found', 404);
       }),

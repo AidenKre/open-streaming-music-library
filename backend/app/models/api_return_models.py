@@ -220,6 +220,9 @@ class PatchTrackResponse(BaseModel):
     # and for the db_and_master degradations (WAV / missing master), so the
     # client can tell the user the file on disk was left untouched.
     master_written: bool = False
+    # Whether the file is still to be rewritten: the edit is saved, but the new
+    # file could not be put in place yet.
+    master_pending: bool = False
 
 
 class QualitySettingResponse(BaseModel):

@@ -54,9 +54,10 @@ class ApiException implements Exception {
       statusCode != 429 &&
       retryable != true;
 
-  /// Whether the music server itself said that it does not have what the request
-  /// was about.
-  bool get isGoneOnServer => throw UnimplementedError();
+  /// Whether the music server itself said that it does not have what was asked
+  /// for.
+  bool get isGoneOnServer =>
+      servedBy != null && (statusCode == 404 || statusCode == 410);
 
   /// How long the server asked to wait: the body's `retry_after_s` (a
   /// positive whole number of seconds), else the header wait the client kept

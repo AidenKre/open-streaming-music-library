@@ -25,8 +25,8 @@ const _editedTracks =
     'b.original_values_json FROM pending_batch_tracks b '
     'JOIN pending_edits e ON e.id = b.edit_id';
 
-/// What one entry of the outbox did to one track; [before] is empty when it is
-/// not shown on it.
+/// What one entry of the outbox did to one track, the year or date that goes
+/// with an edited one included; [before] is empty when it is not shown on it.
 typedef _TrackEdit = ({
   int entryId,
   bool inBatch,
@@ -40,7 +40,7 @@ _TrackEdit _trackEditOf(QueryRow row) => (
   entryId: row.read<int>('id'),
   inBatch: row.read<bool>('in_batch'),
   uuidId: row.read<String>('uuid_id'),
-  values: _decodeFields(row.read<String>('values_json')),
+  values: withYearAndDate(_decodeFields(row.read<String>('values_json'))),
   before: _decodeFields(row.read<String?>('original_values_json') ?? '{}'),
 );
 
@@ -198,7 +198,8 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
           id,
         );
         for (final (shown, uuids) in _byValues({
-          for (final uuid in before.keys) uuid: renamed?[uuid] ?? values,
+          for (final uuid in before.keys)
+            uuid: renamed?[uuid] ?? withYearAndDate(values),
         })) {
           await applyOptimisticTrackEdits(uuids, shown);
         }
@@ -472,6 +473,18 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     final modes = [for (final row in rows) row.read<String>('write_mode')];
     final master = EditWriteMode.dbAndMaster.wire;
     return modes.contains(master) ? master : modes.firstOrNull;
+  }
+
+  /// The statuses of the edits of a track whose outcome is open, a batch with
+  /// the track included; empty when there is none.
+  Future<Set<String>> openEditStatusesOf(String uuidId) async {
+    final rows = await customSelect(
+      'SELECT DISTINCT status FROM ($_editedTracks) WHERE uuid_id = ? '
+      "AND status IN ('${PendingEditStatus.unsettled.join("', '")}')",
+      variables: [Variable.withString(uuidId)],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).get();
+    return {for (final row in rows) row.read<String>('status')};
   }
 
   /// Records the revision the user's OWN successful edit produced (raising
