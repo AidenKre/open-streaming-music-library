@@ -22,8 +22,6 @@ class DownloadsUsageSection extends StatelessWidget {
   /// Whether it is a block with a bar, or else one line.
   final bool isWide;
 
-  static const _title = 'On this device';
-
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
@@ -37,9 +35,9 @@ class DownloadsUsageSection extends StatelessWidget {
       );
     }
     return ValueWithBar(
-      name: _title,
+      name: DownloadsUsage.title,
       title: Text(
-        _title,
+        DownloadsUsage.title,
         style: osml
             .type(.title)
             .copyWith(color: osml.color(.text), fontWeight: FontWeight.w600),

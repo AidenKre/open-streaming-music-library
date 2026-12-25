@@ -109,13 +109,18 @@ void _expectOnSheet(
   });
 }
 
-void _expectCompactSheet(WidgetTester tester) => _expectOnSheet(tester, const {
-  'Re-download': Rect.fromLTWH(80, 262, 131.4, 44),
-  'Dismiss': Rect.fromLTWH(219.4, 262, 93.8, 44),
-  // The approved sheet is higher than the room above the bars allows.
-  'Re-download all': Rect.fromLTWH(28, 596 - 20, 334, 48),
-  'Dismiss all': Rect.fromLTWH(28, 652 - 20, 334, 48),
-}, approved: const Rect.fromLTWH(10, 80, 370, 640));
+void _expectCompactSheet(WidgetTester tester) {
+  for (final line in ['DOWNLOADS CHANGED', 'ON\u00A0THE\u00A0SERVER']) {
+    expect(linesReading(tester, line), hasLength(1));
+  }
+  _expectOnSheet(tester, const {
+    'Re-download': Rect.fromLTWH(80, 262, 131.4, 44),
+    'Dismiss': Rect.fromLTWH(219.4, 262, 93.8, 44),
+    // The approved sheet is higher than the room above the bars allows.
+    'Re-download all': Rect.fromLTWH(28, 596 - 20, 334, 48),
+    'Dismiss all': Rect.fromLTWH(28, 652 - 20, 334, 48),
+  }, approved: const Rect.fromLTWH(10, 80, 370, 640));
+}
 
 void _expectWideSheet(WidgetTester tester) => _expectOnSheet(tester, const {
   'Re-download': Rect.fromLTWH(732.8, 254, 133.4, 44),

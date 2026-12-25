@@ -63,10 +63,10 @@ class SettingsViewModel extends ViewModel<SettingsState>
         ].any((text) => text.toLowerCase().contains(wanted));
   }
 
-  /// [row] and the link that it carries.
+  /// [row] and the link that it carries, if that is available.
   static List<SettingsRow> _withLink(SettingsRow row) => [
     row,
-    if (row case ValueRow(:final link?)) link,
+    if (row case ValueRow(:final link?) when link.isAvailable) link,
   ];
 
   SettingsRowState _rowOf(SettingsRow row, AsyncValue<AppSettings> settings) =>
@@ -96,7 +96,9 @@ class SettingsViewModel extends ViewModel<SettingsState>
         ValueRow(:final value, :final share, :final link) => ValueControl(
           value: value,
           share: share,
-          link: link == null ? null : _rowOf(link, settings),
+          link: link == null || !link.isAvailable
+              ? null
+              : _rowOf(link, settings),
         ),
       };
 

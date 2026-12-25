@@ -91,6 +91,7 @@ class PanelPaper extends StatelessWidget {
     required this.margins,
     required this.name,
     required this.child,
+    this.isSliver = false,
     required this.foot,
   });
 
@@ -99,6 +100,9 @@ class PanelPaper extends StatelessWidget {
   /// Printed at the head, where it scrolls with [child]; null for none.
   final String? name;
   final Widget child;
+
+  /// Whether [child] is a sliver.
+  final bool isSliver;
 
   /// What stays in view below [child]; null for nothing.
   final Widget? foot;
@@ -112,27 +116,8 @@ class PanelPaper extends StatelessWidget {
         children: [
           TornSheet.edgeRoom,
           Flexible(
-            child: ScrollingContent(
-              padding: EdgeInsets.fromLTRB(
-                margins.side,
-                margins.top,
-                margins.side,
-                0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (name case final name?) ...[
-                    Display(
-                      name,
-                      step: margins.nameStep,
-                      textAlign: margins.nameAlign,
-                    ),
-                    SizedBox(height: margins.belowName),
-                  ],
-                  child,
-                ],
-              ),
+            child: _content(
+              EdgeInsets.fromLTRB(margins.side, margins.top, margins.side, 0),
             ),
           ),
           if (foot case final foot?)
@@ -145,4 +130,29 @@ class PanelPaper extends StatelessWidget {
       ),
     ),
   );
+
+  Widget _content(EdgeInsets padding) {
+    final head = [
+      if (name case final name?) ...[
+        Display(name, step: margins.nameStep, textAlign: margins.nameAlign),
+        SizedBox(height: margins.belowName),
+      ],
+    ];
+    if (isSliver) {
+      return ScrollingContent.slivers(
+        padding: padding,
+        slivers: [
+          SliverList.list(children: head),
+          child,
+        ],
+      );
+    }
+    return ScrollingContent(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [...head, child],
+      ),
+    );
+  }
 }

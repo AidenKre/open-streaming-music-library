@@ -1,10 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
+import 'package:frontend/features/downloads/view/redownload_row.dart';
 import 'package:frontend/features/downloads/view/text_beside_button.dart';
 import 'package:frontend/models/count_text.dart';
-import 'package:frontend/ui/common/cover.dart';
-import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
@@ -92,28 +91,16 @@ class DamagedDownloadsSection extends StatelessWidget {
         : '$what. $they $stream until you re-download $them.';
   }
 
-  JobRow _rowOf(DamagedDownloadRow row) => JobRow(
-    key: ValueKey(row.id),
-    cover: Cover(row.coverArtId),
-    title: row.title,
-    details: [
-      if (row.isRedownloading) 'Re-downloading…',
-      ?row.artist,
-      ?row.album,
-    ],
-    buttons: [
-      if (!row.isRedownloading)
-        Button(
-          label: 'Re-download',
-          size: .low,
-          enabled: row.offersRedownload,
-          onTap: () => commands.pressRedownloadDamaged(row.id),
-        ),
-      Button(
-        label: 'Delete file',
-        size: .low,
-        onTap: () => commands.pressDeleteDamaged(row.id),
-      ),
-    ],
+  Widget _rowOf(DamagedDownloadRow row) => redownloadRow(
+    row,
+    isRedownloading: row.isRedownloading,
+    offersRedownload: row.offersRedownload,
+    details: [?row.artist, ?row.album],
+    onRedownload: () => commands.pressRedownloadDamaged(row.id),
+    other: Button(
+      label: 'Delete file',
+      size: .low,
+      onTap: () => commands.pressDeleteDamaged(row.id),
+    ),
   );
 }

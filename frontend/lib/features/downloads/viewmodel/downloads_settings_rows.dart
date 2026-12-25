@@ -21,7 +21,7 @@ List<SettingsRow> downloadsSettingsRows(
   else
     ValueRow(
       id: 'downloads.usage',
-      title: 'On this device',
+      title: DownloadsUsage.title,
       subtitle: usage.tracksText,
       keywords: const ['storage', 'space', 'room', 'size'],
       value: usage.roomText(volumeBytes: volumeBytes),

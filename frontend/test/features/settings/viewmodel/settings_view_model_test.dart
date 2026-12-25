@@ -442,4 +442,25 @@ void _linkOfAValueTests() {
       expect(page.shownTitles, found, reason: text);
     }
   });
+
+  test('a value leaves out a link that is not available, also in a '
+      'search', () {
+    final page = _pageWith([
+      const ValueRow(
+        id: 'room',
+        title: 'On this device',
+        value: '8 GB',
+        link: LinkRow(
+          id: 'manage',
+          title: 'Manage downloads',
+          isAvailable: false,
+          destination: OpenDownloads(),
+        ),
+      ),
+    ]);
+    expect(page.controlOf('room'), const ValueControl(value: '8 GB'));
+
+    page.commands.search('manage');
+    expect(page.shownTitles, isEmpty);
+  });
 }

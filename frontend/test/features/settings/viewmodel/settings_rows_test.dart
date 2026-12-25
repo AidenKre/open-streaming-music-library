@@ -4,6 +4,7 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/viewmodel/settings_rows.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
+import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
@@ -81,7 +82,11 @@ void _sectionTests() {
     final container = testContainer(
       overrides: [
         settingsRowsOverride,
-        downloadedStatsProvider.overrideWithValue(const AsyncLoading()),
+        downloadedStatsProvider.overrideWithValue(
+          const AsyncData(
+            DownloadsUsage(trackCount: 1, bytes: 900, quality: null),
+          ),
+        ),
         downloadsVolumeBytesProvider.overrideWithValue(const AsyncData(null)),
         libraryToolsAdvertisedProvider.overrideWithValue(true),
         duplicateReviewAdvertisedProvider.overrideWithValue(true),
@@ -93,9 +98,10 @@ void _sectionTests() {
         .read()
         .values
         .expand((rows) => rows)
+        .expand((row) => [row, if (row case ValueRow(:final link?)) link])
         .toList();
 
-    expect(rows, isNotEmpty);
+    expect([for (final row in rows) row.title], contains('Manage downloads'));
     expect({for (final row in rows) row.id}, hasLength(rows.length));
     expect([
       for (final row in rows)

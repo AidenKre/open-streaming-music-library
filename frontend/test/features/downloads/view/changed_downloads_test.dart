@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -19,6 +20,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _rowTests();
+  _longListTests();
   _sentenceTests();
   _commandTests();
   _offTests();
@@ -113,6 +115,25 @@ Future<(String, String)> _sentencesOf(
     );
   }
   return (said.first, said.last);
+}
+
+void _longListTests() {
+  testWidgets('the sheet builds only the rows in view of a long list, and '
+      'scrolls to the last one', (tester) async {
+    await _showSheet(tester, [
+      for (var i = 1; i <= 500; i++) changedRow('c$i', 'Track $i'),
+    ]);
+    expect(_titlesInSheet(tester).first, 'Track 1');
+    expect(_titlesInSheet(tester).length, lessThan(30));
+
+    tester
+        .state<ScrollableState>(_inSheet(find.byType(Scrollable)))
+        .position
+        .jumpTo(1e6);
+    await tester.pumpAndSettle();
+    expect(_buttonOf('Track 500', 'Dismiss').hitTestable(), findsOneWidget);
+    expect(buttonNamed('Dismiss all').hitTestable(), findsOneWidget);
+  });
 }
 
 void _sentenceTests() {
