@@ -285,7 +285,7 @@ Future<void> _scrollUntil(
 void _moreRowsTests() {
   for (final kind in [MediaKind.albums, MediaKind.tracks]) {
     testWidgets('more ${kind.name} are asked for before the last one is '
-        'reached, again once those are there and after a retry, but not when '
+        'built, again once those are there and after a retry, but not when '
         'the page opens', (tester) async {
       const more = LoadingStatus();
       for (final window in _windows) {
@@ -301,7 +301,10 @@ void _moreRowsTests() {
         for (final count in [100, 200]) {
           await changePlayed(tester, place, _holding(kind, count, more));
           commands.calls.clear();
-          final last = playedRowOf(kind, 'row $count').hitTestable();
+          final last = find.byKey(
+            RecentlyPlayedPage.rowKey(kind, 'row $count'),
+            skipOffstage: false,
+          );
           await _scrollUntil(
             tester,
             () => last.evaluate().isNotEmpty || commands.calls.isNotEmpty,

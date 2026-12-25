@@ -31,12 +31,13 @@ class PlayedOverview extends StatelessWidget {
   static const _leftOnWide = 42.0;
   static const _rightOnWide = 58.0;
 
-  /// Beside the docked queue, which leaves the page less than any wide window.
-  static const _rightBesideQueue = 44.0;
-  static const _wideWindow = 1000.0;
+  /// A narrower page has closer columns and smaller covers. That is the case
+  /// beside the docked queue in a window of 1280 pixels.
+  static const _leastRoomy = 1000.0;
+  static const _rightInLessRoom = 44.0;
 
   static const _columnGap = 32.0;
-  static const _columnGapBesideQueue = 17.0;
+  static const _columnGapInLessRoom = 17.0;
 
   /// The part of both columns that the one with the covers has.
   static const _coversShare = 484 / 1148;
@@ -49,9 +50,9 @@ class PlayedOverview extends StatelessWidget {
     if (!isWide) return _column(state.lists);
     return LayoutBuilder(
       builder: (_, page) {
-        final hasWholeWindow = page.maxWidth >= _wideWindow;
-        final right = hasWholeWindow ? _rightOnWide : _rightBesideQueue;
-        final gap = hasWholeWindow ? _columnGap : _columnGapBesideQueue;
+        final isRoomy = page.maxWidth >= _leastRoomy;
+        final right = isRoomy ? _rightOnWide : _rightInLessRoom;
+        final gap = isRoomy ? _columnGap : _columnGapInLessRoom;
         // A window may have no width yet.
         final room = math.max(0.0, page.maxWidth - _leftOnWide - right - gap);
         return Padding(
@@ -69,12 +70,12 @@ class PlayedOverview extends StatelessWidget {
               SizedBox(
                 width: math.max(
                   _coversShare * room,
-                  hasWholeWindow ? _leastCovers : 0,
+                  isRoomy ? _leastCovers : 0,
                 ),
                 child: _column([
                   for (final list in state.lists)
                     if (list.kind != .tracks) list,
-                ], hasWholeWindow: hasWholeWindow),
+                ], isRoomy: isRoomy),
               ),
             ],
           ),
@@ -83,7 +84,7 @@ class PlayedOverview extends StatelessWidget {
     );
   }
 
-  Widget _column(List<PlayedList> lists, {bool hasWholeWindow = true}) {
+  Widget _column(List<PlayedList> lists, {bool isRoomy = true}) {
     final sections = [
       for (final list in lists)
         _ShortSection(
@@ -91,7 +92,7 @@ class PlayedOverview extends StatelessWidget {
           state,
           commands,
           isWide: isWide,
-          hasWholeWindow: hasWholeWindow,
+          isRoomy: isRoomy,
           keyOf: keyOf,
         ),
     ];
@@ -110,7 +111,7 @@ class _ShortSection extends StatelessWidget {
     this.state,
     this.commands, {
     required this.isWide,
-    required this.hasWholeWindow,
+    required this.isRoomy,
     required this.keyOf,
   });
 
@@ -119,8 +120,10 @@ class _ShortSection extends StatelessWidget {
   final RecentlyPlayedCommands commands;
   final bool isWide;
 
-  /// Whether a wide page has no docked queue beside it.
-  final bool hasWholeWindow;
+  /// Whether the page is at least 1000 pixels wide. A narrower one, as beside
+  /// the docked queue in a window of 1280 pixels, has closer columns and
+  /// smaller covers.
+  final bool isRoomy;
   final PlayedRowKey keyOf;
 
   static const _mostTracksOnCompact = 5;
@@ -137,13 +140,13 @@ class _ShortSection extends StatelessWidget {
   /// has empty room above it.
   static const _coversOverNext = 6.0;
   static const _coversOverNextOnWide = 20.0;
-  static const _coversOverNextBesideQueue = 12.0;
+  static const _coversOverNextInLessRoom = 12.0;
   static const _artistsOverNextOnWide = 4.0;
 
   static const _leastArtist = 76.0;
 
   static const _widestCover = 118.0;
-  static const _widestCoverBesideQueue = 76.0;
+  static const _widestCoverInLessRoom = 76.0;
 
   /// What the line of the artists leaves free at the right.
   static const _afterArtistsOnCompact = 8.0;
@@ -153,8 +156,8 @@ class _ShortSection extends StatelessWidget {
     _ when list.status is! ReadyStatus => 0,
     .artists => isWide ? _artistsOverNextOnWide : 0,
     .albums || .singles when !isWide => _coversOverNext,
-    .albums || .singles =>
-      hasWholeWindow ? _coversOverNextOnWide : _coversOverNextBesideQueue,
+    .albums ||
+    .singles => isRoomy ? _coversOverNextOnWide : _coversOverNextInLessRoom,
     .tracks => 0,
   };
 
@@ -236,7 +239,7 @@ class _ShortSection extends StatelessWidget {
       least: 79.6,
       gap: gap,
       most: most,
-      widest: hasWholeWindow ? _widestCover : _widestCoverBesideQueue,
+      widest: isRoomy ? _widestCover : _widestCoverInLessRoom,
     );
   }
 

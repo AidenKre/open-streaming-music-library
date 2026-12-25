@@ -255,7 +255,7 @@ void main() {
       await start(
         overrides: [
           browseFilterControllerFactoryProvider.overrideWithValue(
-            ({policy = OfflineFilterPolicy.autoApply, initial}) =>
+            ({policy = OfflineFilterPolicy.autoApply}) =>
                 _FakeFilterControls(policy)..also(made.add),
           ),
         ],

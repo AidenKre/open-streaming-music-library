@@ -124,12 +124,8 @@ void main() {
           ),
           browseFilterControllerFactoryProvider.overrideWith(
             (ref) =>
-                ({policy = OfflineFilterPolicy.autoApply, initial}) =>
-                    filterControls = BrowseFilterController(
-                      ref,
-                      policy: policy,
-                      initial: initial,
-                    ),
+                ({policy = OfflineFilterPolicy.autoApply}) => filterControls =
+                    BrowseFilterController(ref, policy: policy),
           ),
           librarySearchControllerFactoryProvider.overrideWithValue(
             ({

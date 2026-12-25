@@ -1,11 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/track_row.dart';
-import 'package:frontend/ui/design/told_when_built.dart';
+import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 
 /// The rows of an album's tracks as a sliver, each as wide as its room.
 ///
@@ -30,9 +28,6 @@ class AlbumTracks extends StatelessWidget {
 
   final AlbumCommands commands;
 
-  /// So many rows before the end of the list more tracks are asked for.
-  static const _rowsAhead = 10;
-
   @override
   Widget build(BuildContext context) {
     final rows = state.rows;
@@ -40,16 +35,11 @@ class AlbumTracks extends StatelessWidget {
       if (rows.any((row) => row.artist != null)) TrackColumn.artist,
       TrackColumn.state,
     };
-    final asking = state.moreStatus is LoadingStatus
-        ? math.max(0, rows.length - _rowsAhead)
-        : null;
-    return SliverList.builder(
-      itemCount: rows.length,
-      itemBuilder: (_, index) => ToldWhenBuilt(
-        key: keyOf(rows[index].id),
-        onBuilt: index == asking ? commands.loadMore : null,
-        child: SizedBox(height: rowHeight, child: _row(rows[index], columns)),
-      ),
+    return rowsWithKeptFocus(
+      rows,
+      keyOf: (row) => keyOf(row.id),
+      rowOf: (row) => SizedBox(height: rowHeight, child: _row(row, columns)),
+      onNearEnd: state.moreStatus is LoadingStatus ? commands.loadMore : null,
     );
   }
 

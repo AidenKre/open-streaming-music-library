@@ -36,9 +36,9 @@ void main() {
     Scaffold(body: page),
     overrides: [
       browseFilterControllerFactoryProvider.overrideWith(
-        (ref) => ({policy = OfflineFilterPolicy.autoApply, initial}) {
+        (ref) => ({policy = OfflineFilterPolicy.autoApply}) {
           final controls = _RecordingFilterControls(
-            BrowseFilterController(ref, policy: policy, initial: initial),
+            BrowseFilterController(ref, policy: policy),
           );
           created.add(controls);
           return controls;
