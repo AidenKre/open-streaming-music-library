@@ -388,8 +388,10 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   /// Live form of [getArtistsByIds] for one artist.
-  Stream<List<QueryRow>> watchArtist(int id) =>
-      _selectArtists([id], downloadedArtOnly: false).watch();
+  Stream<List<QueryRow>> watchArtist(
+    int id, {
+    bool downloadedArtFirst = false,
+  }) => _selectArtists([id], downloadedArtOnly: false).watch();
 
   Selectable<QueryRow> _selectArtists(
     List<int> ids, {
@@ -613,7 +615,10 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// Reactive row of one album with the facts of its tracks, for
   /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
-  Stream<List<QueryRow>> watchAlbumSummary(int albumId) {
+  Stream<List<QueryRow>> watchAlbumSummary(
+    int albumId, {
+    bool downloadedArtFirst = false,
+  }) {
     const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
     return customSelect(
       'SELECT listed.*, facts.* FROM ('

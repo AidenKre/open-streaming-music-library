@@ -129,16 +129,24 @@ class SteeredReads extends BrowseRepository {
       });
 
   @override
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+  Stream<AlbumSummary?> watchAlbumSummary(
+    AlbumScope album, {
+    bool downloadedArtFirst = false,
+  }) {
     summaryReads++;
     return isSummaryFailing
         ? Stream.error(_diskError())
-        : super.watchAlbumSummary(album);
+        : super.watchAlbumSummary(
+            album,
+            downloadedArtFirst: downloadedArtFirst,
+          );
   }
 
   @override
-  Stream<ArtistUI?> watchArtist(int id) =>
-      isArtistFailing ? Stream.error(_diskError()) : super.watchArtist(id);
+  Stream<ArtistUI?> watchArtist(int id, {bool downloadedArtFirst = false}) =>
+      isArtistFailing
+      ? Stream.error(_diskError())
+      : super.watchArtist(id, downloadedArtFirst: downloadedArtFirst);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(

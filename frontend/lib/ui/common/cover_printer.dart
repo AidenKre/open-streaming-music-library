@@ -75,6 +75,12 @@ class CoverPrinter {
   void _forget(ImageProvider cover) =>
       PaintingBinding.instance.imageCache.evict(cover);
 
+  /// Notes that one more of the widgets that show [cover] is in sight.
+  void comeIntoSight(ImageProvider cover) => throw UnimplementedError();
+
+  /// Notes that one of them less is in sight.
+  void goOutOfSight(ImageProvider cover) => throw UnimplementedError();
+
   bool isShown(ImageProvider cover) => _shown.containsKey(cover);
 
   /// Prints [cover] in its turn, or gives null when nothing shows it by then.

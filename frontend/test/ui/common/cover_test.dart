@@ -295,19 +295,23 @@ void _reconnectTests() {
     expect(lookOf(tester, coverOf(1)), {CoverLook.picture});
     expect(lookOf(tester, coverOf(3)), {CoverLook.shimmer});
 
-    // Its second load is still open.
+    // Its second load is still open, and fails after this return.
     await stage.reconnect();
     expect(stage.covers.loadedIds, [1, 2, 3, 3]);
+    await stage.fail(3);
+    expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
+    expect(lookOf(tester, coverOf(3)), {CoverLook.shimmer});
 
     await stage.fail(3);
+    expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
     expect(lookOf(tester, coverOf(3)), {CoverLook.placeholder});
     await stage.reconnect();
-    expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
+    expect(stage.covers.loadedIds, [1, 2, 3, 3, 3, 3]);
 
     await stage.arrive(3, picture);
     expect(lookOf(tester, coverOf(3)), {CoverLook.picture});
     await stage.reconnect();
-    expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
+    expect(stage.covers.loadedIds, [1, 2, 3, 3, 3, 3]);
   });
 
   testWidgets('a cover that fails after the connection returned waits for the '

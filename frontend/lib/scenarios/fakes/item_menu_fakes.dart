@@ -264,7 +264,8 @@ class _ScenarioLibrary implements BrowseRepository {
   }) => _items.watchTracks(album!, limit: limit!);
 
   @override
-  Stream<ArtistUI?> watchArtist(int id) => _items.watchArtist(id);
+  Stream<ArtistUI?> watchArtist(int id, {bool downloadedArtFirst = false}) =>
+      _items.watchArtist(id);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(
