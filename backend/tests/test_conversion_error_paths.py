@@ -275,9 +275,8 @@ def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(
 ) -> None:
     db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
-    def refuse(library: Library, uuid_id: str, *, dest: Path, **k: object) -> NoReturn:
-        dest.write_bytes(b"someone else")
-        raise master_replace.MoveRefused(master_replace.MoveRefused.NOT_PLACED)
+    def refuse(*a: object, **k: object) -> NoReturn:
+        raise master_replace.MoveRefused(master_replace.MoveRefused.OCCUPIED)
 
     monkeypatch.setattr(conv_mod, "move_to_new_path", refuse)
 

@@ -30,6 +30,7 @@ class Slab extends StatelessWidget {
     this.ink = .first,
     this.fine = false,
     this.nearSecondPrint = false,
+    this.isFaint = false,
     this.seed = 0,
     required this.child,
   });
@@ -44,6 +45,10 @@ class Slab extends StatelessWidget {
   /// small slab, and not 5, for one as large as a button.
   final bool nearSecondPrint;
 
+  /// Whether it stands back a little towards the page, for one of many that lie
+  /// on covers. A [SlabLabel] is not made for it.
+  final bool isFaint;
+
   /// Wears the edges in another way, so that slabs side by side differ.
   final int seed;
 
@@ -52,7 +57,9 @@ class Slab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
-    final paper = osml.color(.text);
+    final paper = isFaint
+        ? Color.lerp(osml.color(.text), osml.color(.background), 0.2)!
+        : osml.color(.text);
     final label = osml.color(.textInverse);
     final second = switch (ink) {
       .first => osml.color(.firstInk),
@@ -81,7 +88,7 @@ class Slab extends StatelessWidget {
       child: DefaultTextStyle.merge(
         style: TextStyle(
           color: label,
-          shadows: _rim(context, osml.type(.body)),
+          shadows: _rim(context, osml.type(.body), paper: paper),
         ),
         child: child,
       ),
@@ -118,16 +125,23 @@ class SlabLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = DefaultTextStyle.of(context).style.merge(this.style);
-    return Text(text, style: style.copyWith(shadows: _rim(context, style)));
+    return Text(
+      text,
+      style: style.copyWith(
+        shadows: _rim(context, style, paper: context.osml.color(.text)),
+      ),
+    );
   }
 }
 
-/// Flat paper round each letter of a text in [style], on ground that is calmed
-/// a little further out.
-List<Shadow> _rim(BuildContext context, TextStyle style) {
-  final osml = context.osml;
-  final paper = osml.color(.text);
-  final bodySize = osml.type(.body).fontSize!;
+/// Flat [paper] round each letter of a text in [style], on ground that is
+/// calmed a little further out.
+List<Shadow> _rim(
+  BuildContext context,
+  TextStyle style, {
+  required Color paper,
+}) {
+  final bodySize = context.osml.type(.body).fontSize!;
   final size = MediaQuery.textScalerOf(
     context,
   ).scale(style.fontSize ?? bodySize);

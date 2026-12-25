@@ -214,39 +214,65 @@ void _currentEntryTests() {
   });
 }
 
+/// Waits until the menu of [subject] has the head [expected].
+Future<void> _expectHead(
+  ItemMenuHarness h,
+  ItemMenuSubject subject,
+  ItemMenuHead expected,
+) async {
+  final heads = <ItemMenuHead?>{};
+  await h.shows(subject, (state) {
+    heads.add(state.head);
+    return state.head == expected;
+  });
+  expect(
+    heads.where((head) => head?.subtitle?.contains(' 0 ') ?? false),
+    isEmpty,
+    reason: 'a number that is not read yet is left out',
+  );
+}
+
 void _headTests() {
   group('the head of', () {
-    for (final (name, subject, title, subtitle, art) in [
-      ('an album', air, 'Air', 'Ann · 1999 · 12 tracks', 31),
-      ('an album without a year', moth, 'Moth', 'Ann · 1 track', null),
-      ('singles', singles, 'Ann - Singles', 'Ann · 2021 · 2 tracks', null),
+    for (final (name, subject, title, inSheet, atRow, art) in [
+      ('an album', air, 'Air', 'Ann · 1999', 'Ann · 1999 · 12 tracks', 31),
+      ('an album without a year', moth, 'Moth', 'Ann', 'Ann · 1 track', null),
+      (
+        'singles',
+        singles,
+        'Ann - Singles',
+        'Ann · 2021',
+        'Ann · 2021 · 2 tracks',
+        null,
+      ),
       (
         'an artist with singles',
         ann,
         'Ann',
+        'Artist · 2 albums · 2 singles',
         'Artist · 2 albums · 2 singles · 15 tracks',
         31,
       ),
-      ('an artist without', bo, 'Bo', 'Artist · 1 album · 1 track', null),
+      (
+        'an artist without',
+        bo,
+        'Bo',
+        'Artist · 1 album',
+        'Artist · 1 album · 1 track',
+        null,
+      ),
     ]) {
       test(name, () async {
-        final h = await ItemMenuHarness.create();
-        final heads = <ItemMenuHead?>{};
-        final expected = ItemMenuHead(
-          title: title,
-          subtitle: subtitle,
-          coverArtId: art,
-        );
-
-        await h.shows(LibraryItemSubject(subject), (state) {
-          heads.add(state.head);
-          return state.head == expected;
-        });
-        expect(
-          heads.where((head) => head?.subtitle?.contains(' 0 ') ?? false),
-          isEmpty,
-          reason: 'a number that is not read yet is left out',
-        );
+        for (final (platform, subtitle) in [
+          (TargetPlatform.iOS, inSheet),
+          (TargetPlatform.macOS, atRow),
+        ]) {
+          await _expectHead(
+            await ItemMenuHarness.create(platform: platform),
+            LibraryItemSubject(subject),
+            ItemMenuHead(title: title, subtitle: subtitle, coverArtId: art),
+          );
+        }
       });
     }
 
@@ -260,7 +286,7 @@ void _headTests() {
         subject,
         (state) =>
             state.head ==
-            ItemMenuHead(title: name, subtitle: 'Artist · 1 album · 1 track'),
+            ItemMenuHead(title: name, subtitle: 'Artist · 1 album'),
       );
       await showsName('Bo');
 

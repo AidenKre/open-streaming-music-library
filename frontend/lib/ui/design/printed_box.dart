@@ -123,10 +123,10 @@ class RenderPrintedBox extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (!size.isEmpty) {
-      for (final (index, plate) in _plates(size).indexed) {
-        _lay(context.canvas, offset, index, plate);
-      }
+    final plates = size.isEmpty ? const <Plate>[] : _plates(size);
+    if (plates.isEmpty) _prints.dispose();
+    for (final (index, plate) in plates.indexed) {
+      _lay(context.canvas, offset, index, plate);
     }
     super.paint(context, offset);
   }

@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 
 import 'below_page_head.dart';
+import 'goes_to_top.dart';
 import 'layout.dart';
 import 'page_frame_scope.dart';
 import 'page_head.dart';
@@ -48,13 +49,11 @@ class PageTemplate extends StatefulWidget {
   State<PageTemplate> createState() => _PageTemplateState();
 }
 
-class _PageTemplateState extends State<PageTemplate> {
+class _PageTemplateState extends State<PageTemplate> with GoesToTop {
   /// Null until the scope above is read for the first time.
   PageScrollController? _scroll;
   final _headerKeys = PageHeaderKeys();
   final _isSlim = ValueNotifier(false);
-
-  int? _toTopCount;
 
   /// The offset at which the page last had each list value.
   final _offsets = <Object?, double>{};
@@ -67,17 +66,15 @@ class _PageTemplateState extends State<PageTemplate> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final before = _toTopCount;
-    final count = _toTopCount = PageFrameScope.toTopCountOf(context);
-    if (_scroll case final scroll?) {
-      if (before != null && count != null && count > before) scroll.land(_top);
-    } else {
-      final kept = PageFrameScope.startOffsetOf(context);
-      _scroll = PageScrollController(
-        start: widget.spec.start ?? StartAtOffset(kept ?? 0),
-      );
-    }
+    if (_scroll != null) return;
+    final kept = PageFrameScope.startOffsetOf(context);
+    _scroll = PageScrollController(
+      start: widget.spec.start ?? StartAtOffset(kept ?? 0),
+    );
   }
+
+  @override
+  void scrollToTop() => _scroll!.land(_top);
 
   @override
   void didUpdateWidget(PageTemplate oldWidget) {

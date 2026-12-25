@@ -98,7 +98,13 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// still published on [state]). Used where a stale local revision would be
   /// sent to the server (e.g. the convert flow's `base_revision`) and after a
   /// server-side change the client must pick up (a finished conversion).
-  Future<bool> syncFresh() async {
+  Future<bool> syncFresh() => _syncFresh(sendsBatches: true);
+
+  /// [syncFresh] for the sender of the batches, which goes on by itself: a
+  /// failed pull must not start it again.
+  Future<bool> syncFreshBetweenBatches() => _syncFresh(sendsBatches: false);
+
+  Future<bool> _syncFresh({required bool sendsBatches}) async {
     // No verified connection: fail now rather than wait on the gate (or on a
     // run that waits on it) -- this is a user-facing, bounded call.
     if (ref.read(serverBindingGateProvider).state is! BindingVerified) {
@@ -114,7 +120,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
         continue;
       }
       if (ref.read(offlineModeProvider)) return false;
-      return _syncOnce();
+      return _syncOnce(sendsBatches: sendsBatches);
     }
     return false;
   }
@@ -138,7 +144,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return SyncFreshOutcome.notRun;
   }
 
-  Future<bool> _syncOnce() async {
+  Future<bool> _syncOnce({bool sendsBatches = true}) async {
     // Null while the server's changes were not asked for.
     SyncRun? pull;
     // Flush pending edits, then pull, in one mutex-guarded critical section:
@@ -167,7 +173,9 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
     // Not awaited: a batch can take minutes.
-    if (ref.mounted) unawaited(ref.read(editOutboxProvider).sendBatches());
+    if (sendsBatches && ref.mounted) {
+      unawaited(ref.read(editOutboxProvider).sendBatches());
+    }
     return ran;
   }
 

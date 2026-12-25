@@ -539,6 +539,18 @@ UPLOAD_ROWS = [
         None,
     ),
     (
+        "cover_unread",
+        "upload_cover_unread",
+        upload_errors.upload_cover_unread,
+        503,
+        _env(
+            "upload_cover_unread",
+            "The server could not read the picture in this file. Try again.",
+            True,
+        ),
+        None,
+    ),
+    (
         "commit_failed",
         "upload_commit_failed",
         upload_errors.upload_commit_failed,
