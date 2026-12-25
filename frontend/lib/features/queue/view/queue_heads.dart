@@ -24,7 +24,7 @@ List<String> _toComeFacts(QueueState state) {
   return [
     countText(queuedCount, '1 track', 'tracks'),
     if (queuedLength != null)
-      formatInMinutes(
+      formatListeningTime(
         queuedLength.inMilliseconds / Duration.millisecondsPerSecond,
       ),
   ];

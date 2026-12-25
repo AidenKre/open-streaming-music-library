@@ -8,6 +8,7 @@ import 'queue_stage.dart';
 void main() {
   _openingTests();
   _reportTests();
+  _toTopTests();
   _loadTests();
   _movingTests();
   _playerTests();
@@ -140,6 +141,24 @@ void _reportTests() {
     await tester.pump();
     expect(stage.commands.reports, reports);
     expect(stage.topOf('Song 50'), closeTo(-7, 0.1));
+  });
+}
+
+void _toTopTests() {
+  testWidgets('a press on its own tab shows the top, tells the first row and '
+      'asks for the rows before it', (tester) async {
+    final stage = QueueStage(
+      tester,
+      _long(33, 12, beforeStatus: const LoadingStatus()),
+    );
+    await stage.show();
+    expect(stage.commands.calls, isNot(contains('load before')));
+
+    stage.pressShownTab();
+    await tester.pumpAndSettle();
+    expect(stage.scroll.pixels, 0);
+    expect(stage.commands.reports.last.entryId, entryAt(0));
+    expect(stage.commands.calls, contains('load before'));
   });
 }
 

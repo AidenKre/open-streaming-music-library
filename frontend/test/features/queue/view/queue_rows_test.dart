@@ -58,6 +58,7 @@ void _wordTests() {
   for (final (count, length, line) in const [
     (5, Duration(minutes: 28), '5 tracks · 28 min'),
     (1, Duration(seconds: 61), '1 track · 1 min'),
+    (300, Duration(minutes: 1205), '300 tracks · 20 h 5 min'),
     (5, null, '5 tracks'),
     (0, Duration.zero, null),
   ]) {

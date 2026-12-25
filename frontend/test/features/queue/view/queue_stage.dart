@@ -127,6 +127,7 @@ class QueueStage {
   final NotifierProvider<TestValue<QueueState>, QueueState> _state;
   final NotifierProvider<TestValue<Duration>, Duration> _position;
   final commands = FakeQueueCommands();
+  final _toTopCount = ValueNotifier(0);
 
   /// Fakes the state and the commands of the queue alone.
   List<Override> get stateOverrides => [
@@ -150,7 +151,15 @@ class QueueStage {
     double? startOffset,
   }) async {
     final child = placement == .tab
-        ? PageFrameScope(startOffset: startOffset, child: const QueuePage())
+        ? ValueListenableBuilder(
+            valueListenable: _toTopCount,
+            builder: (_, count, page) => PageFrameScope(
+              startOffset: startOffset,
+              toTopCount: count,
+              child: page!,
+            ),
+            child: const QueuePage(),
+          )
         : OsmlLayoutBuilder(
             builder: (_, _) => CustomScrollView(
               slivers: [
@@ -181,6 +190,9 @@ class QueueStage {
 
   /// The view model hands out [state], which the next frame draws.
   void hand(QueueState state) => _container.read(_state.notifier).set(state);
+
+  /// The tab of the queue is pressed while its page is shown.
+  void pressShownTab() => _toTopCount.value++;
 
   /// The track has played to [position].
   void playTo(Duration position) =>

@@ -82,8 +82,11 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
   }
 
   void _onScrolled() {
-    // What moves the list within a frame is told after it.
-    if (SchedulerBinding.instance.schedulerPhase != .persistentCallbacks) {
+    // What moves the list within a frame, as a press on the shown tab does, is
+    // told after it.
+    if (SchedulerBinding.instance.schedulerPhase == .persistentCallbacks) {
+      _finishAfterFrame();
+    } else {
       _report();
     }
   }
