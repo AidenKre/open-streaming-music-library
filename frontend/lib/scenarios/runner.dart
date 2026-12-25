@@ -22,6 +22,9 @@ const scenarioHold = Duration(seconds: 2);
 // A screen that never stops animating, such as a spinner, is captured anyway.
 const _settleCap = Duration(seconds: 2);
 
+// A phone whose screen is locked draws no frame, so a wait for one never ends.
+const _longestWait = Duration(seconds: 10);
+
 /// The scenario name in the launch arguments. Throws [FormatException] unless
 /// [args] holds exactly one name that is not blank.
 String scenarioNameFrom(List<String> args) {
@@ -151,10 +154,12 @@ class _NoOpener implements DestinationOpener {
 /// failed line, and nothing after it.
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
-/// step that throws, a destination without an opener, or an error reported to
-/// `FlutterError.onError` while the run lasts. It never completes with an
-/// error, and it puts `FlutterError.onError` back before completing. Outside a
-/// debug build nothing is opened or started.
+/// step that throws, a destination without an opener, a step or a frame that
+/// takes longer than ten seconds, as in a paused app, or an error that reaches
+/// `FlutterError.onError` or `PlatformDispatcher.onError` while the run lasts.
+/// Such an error ends the run at once, also in the middle of a step. It never
+/// completes with an error, and it puts both handlers back before completing.
+/// Outside a debug build nothing is opened or started.
 Future<void> runScenario(
   List<String> args, {
   required List<Scenario> scenarios,
@@ -162,23 +167,30 @@ Future<void> runScenario(
   Future<void> Function(int frame) painted = framePainted,
   bool debug = kDebugMode,
 }) async {
-  final errors = <String>[];
+  final waits = _Waits();
+  final dispatcher = PlatformDispatcher.instance;
   final previous = FlutterError.onError;
+  final previousUncaught = dispatcher.onError;
   FlutterError.onError = (details) {
-    errors.add(details.exceptionAsString());
+    waits.fail(details.exceptionAsString());
     previous?.call(details);
+  };
+  dispatcher.onError = (error, stack) {
+    waits.fail('$error');
+    return previousUncaught?.call(error, stack) ?? false;
   };
   String? failure;
   try {
     if (!debug) throw const _Failure('Scenarios run in a debug build only');
     final scenario = scenarioNamed(scenarios, scenarioNameFrom(args));
-    await _play(scenario, start, painted, errors);
+    await _play(scenario, start, painted, waits);
   } on FormatException catch (e) {
     failure = e.message;
   } on Object catch (e) {
     failure = '$e';
   } finally {
     FlutterError.onError = previous;
+    dispatcher.onError = previousUncaught;
   }
   _log(failure == null ? scenarioDoneLine : scenarioFailedLine(failure));
 }
@@ -187,47 +199,74 @@ Future<void> _play(
   Scenario scenario,
   void Function(Widget app) start,
   Future<void> Function(int frame) painted,
-  List<String> errors,
+  _Waits waits,
 ) async {
   final screen = scenario.open();
   if (screen.steps.isEmpty) {
     throw _Failure("Scenario '${scenario.name}' has no steps");
   }
   start(scenarioApp(screen));
-  await _drawn(painted, errors);
+  await _drawn(painted, waits);
   for (final step in screen.steps) {
-    try {
-      await step.run?.call();
-    } on Object catch (e) {
-      throw _Failure("'${step.action}' failed: $e");
-    }
-    await _drawn(painted, errors);
+    await waits.until(
+      _act(step),
+      ifLate: "'${step.action}' did not end in time",
+    );
+    await _drawn(painted, waits);
     _log(scenarioShotLine(label: step.label, action: step.action));
-    await Future<void>.delayed(scenarioHold);
-    _check(errors);
+    await waits.hold();
+  }
+}
+
+Future<void> _act(ScenarioStep step) async {
+  try {
+    await step.run?.call();
+  } on Object catch (e) {
+    throw _Failure("'${step.action}' failed: $e");
   }
 }
 
 Future<void> _drawn(
   Future<void> Function(int frame) painted,
-  List<String> errors,
+  _Waits waits,
 ) async {
   final binding = WidgetsBinding.instance;
   var capped = false;
   final cap = Timer(_settleCap, () => capped = true);
   try {
     do {
-      await binding.endOfFrame;
-      _check(errors);
+      await waits.until(binding.endOfFrame, ifLate: 'No frame was drawn');
     } while (binding.hasScheduledFrame && !capped);
-    await painted(binding.platformDispatcher.frameData.frameNumber);
+    await waits.until(
+      painted(binding.platformDispatcher.frameData.frameNumber),
+      ifLate: 'No frame was painted',
+    );
   } finally {
     cap.cancel();
   }
 }
 
-void _check(List<String> errors) {
-  if (errors.isNotEmpty) throw _Failure(errors.first);
+/// What a run waits for. The first error that is told to [fail] ends the wait
+/// that is on, and each later one, with a [_Failure].
+class _Waits {
+  _Waits() {
+    // An error may come while nothing waits.
+    _error.future.ignore();
+  }
+
+  final _error = Completer<void>();
+
+  void fail(String reason) {
+    if (!_error.isCompleted) _error.completeError(_Failure(reason));
+  }
+
+  /// Waits for [work], which fails with [ifLate] after [_longestWait].
+  Future<void> until(Future<void> work, {required String ifLate}) => Future.any(
+    [_error.future, work],
+  ).timeout(_longestWait, onTimeout: () => throw _Failure(ifLate));
+
+  /// Waits for [scenarioHold].
+  Future<void> hold() => _error.future.timeout(scenarioHold, onTimeout: () {});
 }
 
 void _log(String line) {
