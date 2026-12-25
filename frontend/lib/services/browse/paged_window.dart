@@ -17,6 +17,9 @@ typedef PagedRows<T> = ({
 });
 
 extension PagedRowsStatus on PagedRows<Object?> {
+  /// Whether the first rows are there, or the list is known to have none.
+  bool get hasFirstRows => items.isNotEmpty || loadedEmpty;
+
   /// What stands after the rows: an [ErrorStatus] that says [failure] after a
   /// failed read, a [LoadingStatus] while more may follow, else a
   /// [ReadyStatus].

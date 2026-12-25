@@ -7,6 +7,7 @@ import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -60,19 +61,13 @@ AlbumTrackRow _sameOr(AlbumTrackRow? shown, AlbumTrackRow row) =>
 LoadStatus _status(AlbumReading reading) {
   final AlbumReading(:summary, :tracks) = reading;
   if (reading.isGone) return const EmptyStatus(message: albumGoneMessage);
-  if (tracks.failedEmpty || _hasFailed(summary)) {
+  if (tracks.failedEmpty || summary.hasOnlyFailed) {
     return const ErrorStatus(message: albumLoadFailedMessage, canRetry: true);
   }
-  final hasRows = tracks.items.isNotEmpty || tracks.loadedEmpty;
-  return summary.hasValue && hasRows
+  return summary.hasValue && tracks.hasFirstRows
       ? const ReadyStatus()
       : const LoadingStatus();
 }
-
-/// Whether the last read failed and nothing was read before. It stays so while
-/// it is read again.
-bool _hasFailed(AsyncValue<AlbumSummary?> summary) =>
-    summary.hasError && !summary.hasValue;
 
 AlbumHeader _header(AlbumSummary summary) => AlbumHeader(
   title: albumDetailTitle(summary.album),

@@ -376,18 +376,32 @@ mixin _BrowseQueries on _$AppDatabase {
     bool downloadedArtOnly = false,
   }) async {
     if (ids.isEmpty) return [];
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final rows = await customSelect(
-      '${_artistProjection(downloadedOnly: downloadedArtOnly)} '
-      'WHERE id IN ($placeholders)',
-      variables: ids.map(Variable.withInt).toList(),
-      readsFrom: {artists, trackmetadata, tracks},
+    final rows = await _selectArtists(
+      ids,
+      downloadedArtOnly: downloadedArtOnly,
     ).get();
     final byId = {for (final row in rows) row.read<int>('id'): row};
     return [
       for (final id in ids)
         if (byId.containsKey(id)) byId[id]!,
     ];
+  }
+
+  /// Live form of [getArtistsByIds] for one artist.
+  Stream<List<QueryRow>> watchArtist(int id) =>
+      _selectArtists([id], downloadedArtOnly: false).watch();
+
+  Selectable<QueryRow> _selectArtists(
+    List<int> ids, {
+    required bool downloadedArtOnly,
+  }) {
+    final placeholders = List.filled(ids.length, '?').join(', ');
+    return customSelect(
+      '${_artistProjection(downloadedOnly: downloadedArtOnly)} '
+      'WHERE id IN ($placeholders)',
+      variables: ids.map(Variable.withInt).toList(),
+      readsFrom: {artists, trackmetadata, tracks},
+    );
   }
 
   Future<List<QueryRow>> getTracksByUuids(List<String> uuids) async {

@@ -3,15 +3,13 @@ import 'package:frontend/features/library/viewmodel/library_sorts.dart';
 import 'package:frontend/features/library/viewmodel/library_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/condition_texts.dart';
-import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
-import 'package:frontend/models/track_names.dart';
-import 'package:frontend/models/ui/album_ui.dart';
-import 'package:frontend/models/ui/collection_download.dart';
-import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/ui/library_row.dart';
+import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
+import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/services/track_marks.dart';
 
 /// The state of the Library page from what the model says ([reading]).
 /// [isBusy] is whether anything is being started, [isShufflingLibrary] whether
@@ -55,8 +53,11 @@ LoadStatus _status(PagedRows<LibraryItem> rows) {
 
 LibraryRow _row(LibraryItem item, LibraryReading reading) => switch (item) {
   ArtistItem() => _artistRow(item, reading),
-  AlbumItem() => _albumRow(item, reading.collections[item.id]!),
-  TrackItem(:final id, :final track) => _trackRow(track, reading.tracks[id]!),
+  AlbumItem() => libraryAlbumRowOf(item.album, reading.collections[item.id]!),
+  TrackItem(:final id, :final track) => libraryTrackRowOf(
+    track,
+    reading.tracks[id]!,
+  ),
 };
 
 LibraryArtistRow _artistRow(ArtistItem item, LibraryReading reading) {
@@ -67,49 +68,9 @@ LibraryArtistRow _artistRow(ArtistItem item, LibraryReading reading) {
     coverArtId: artist.coverArtId,
     canPlay: marks.canPlay,
     isPlaying: marks.isPlaying,
-    download: _downloadOf(marks),
+    download: marks.download,
     savedCounts: marks.savedCounts,
     name: artist.name,
     facts: reading.artistFacts[artist.id],
   );
 }
-
-LibraryAlbumRow _albumRow(AlbumItem item, CollectionMarks marks) {
-  final album = item.album;
-  return LibraryAlbumRow(
-    id: item.id,
-    coverArtId: album.coverArtId,
-    canPlay: marks.canPlay,
-    isPlaying: marks.isPlaying,
-    download: _downloadOf(marks),
-    savedCounts: marks.savedCounts,
-    title: albumDetailTitle(album),
-    artist: album.artist,
-    year: album.year,
-  );
-}
-
-CollectionDownload? _downloadOf(CollectionMarks marks) {
-  final counts = marks.savedCounts;
-  if (marks.isDownloading) return CollectionDownloading(counts: counts);
-  if (counts == null) return null;
-  return counts.total > 0 && counts.saved == counts.total
-      ? const CollectionDownloaded()
-      : const CollectionNotDownloaded();
-}
-
-LibraryTrackRow _trackRow(TrackUI track, TrackMarks marks) => LibraryTrackRow(
-  id: track.uuidId,
-  coverArtId: track.coverArtId,
-  canPlay: marks.canPlay,
-  isPlaying: marks.isPlaying,
-  title: trackTitleOrUnknown(track.title),
-  artist: track.artist,
-  album: track.album,
-  year: track.year,
-  length: durationOfSeconds(track.duration),
-  download: marks.download,
-  offersDownload: marks.offersDownload,
-  unsupportedCodec: marks.unsupportedCodec,
-  isConverting: marks.isConverting,
-);

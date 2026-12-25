@@ -4,20 +4,14 @@ import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
-import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/services/session_service.dart';
-import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
-import '../../helpers/activity_fakes.dart';
-import '../../helpers/fake_session_service.dart';
-import '../../helpers/library_harness.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
-import '../../helpers/steered_reads.dart';
+import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
 /// How many artists [LibraryPageHarness.create] adds with `hasMany`: more than
@@ -35,17 +29,16 @@ const manyCount = 150;
 /// | Di 1   | single grouping 11 | s3 'Coral'                   | 600   |
 ///
 /// 'Ember' was played last and 'Fog' before it; nothing else was ever played.
-class LibraryPageHarness extends LibraryHarness {
+class LibraryPageHarness extends SteeredLibraryHarness {
   LibraryPageHarness._({
     required super.offline,
     required Set<String> onDevice,
     required bool isEmpty,
     required bool hasMany,
-    required CodecSupport codecs,
+    required super.codecs,
   }) : _onDevice = onDevice,
        _isEmpty = isEmpty,
-       _hasMany = hasMany,
-       _codecs = codecs;
+       _hasMany = hasMany;
 
   /// Not listened to yet. The tracks [onDevice] are downloaded. With [hasMany]
   /// there are [manyCount] more artists, 'Many 001' and so on, each with one
@@ -71,22 +64,10 @@ class LibraryPageHarness extends LibraryHarness {
   final Set<String> _onDevice;
   final bool _isEmpty;
   final bool _hasMany;
-  final CodecSupport _codecs;
-  final downloads = FakeDownloadManager();
-  final session = FakeSessionService();
-  late final reads = SteeredReads(db);
   ProviderSubscription<LibraryState>? _page;
 
   /// Every state the page was in while it was listened to, oldest first.
   final states = <LibraryState>[];
-
-  @override
-  List<Override> get overrides => [
-    downloadManagerProvider.overrideWithValue(downloads),
-    sessionServiceProvider.overrideWithValue(session),
-    browseRepositoryProvider.overrideWithValue(reads),
-    codecSupportProvider.overrideWithValue(_codecs),
-  ];
 
   @override
   Future<void> seed(CatalogSeed seed) async {
