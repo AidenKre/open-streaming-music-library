@@ -14,11 +14,10 @@ final playbackSettings = SettingsSection(
   rows: [SettingsRow(build: (_) => const _StreamQualityRow())],
 );
 
-/// Only setting a stream-quality default calls the backend (the PUT
-/// pre-transcodes server-side); offline the PUT would retry and fail, so the
-/// stream choice sheet's "Set as default" is disabled with an explanation.
-/// Download quality (saved on this device) and the session-only stream
-/// quality (kept in memory) stay usable offline.
+/// Only a stream-quality default is kept on the server; offline the PUT would
+/// retry and fail, so the stream choice sheet's "Set as default" is disabled
+/// with an explanation. Download quality (saved on this device) and the
+/// session-only stream quality (kept in memory) stay usable offline.
 Widget _offlineTooltip({required bool canChange, required Widget child}) {
   if (canChange) return child;
   return Tooltip(message: unavailableOfflineMessage, child: child);

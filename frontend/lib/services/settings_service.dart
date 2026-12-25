@@ -164,17 +164,14 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   /// Current settings, or the default fallback when state hasn't loaded yet.
   AppSettings get _current => state.value ?? const AppSettings();
 
-  /// The last [set], done or failed.
-  Future<void> _lastWrite = Future.value();
+  /// Changes of the settings kept on this device, stored one after another.
+  final _deviceChanges = AsyncMutex();
 
   /// Stores [value] on this device, then shows it. Calls run one after
   /// another, so the last one made is the one kept. Throws when the value was
   /// not saved; the old one then stays.
-  Future<void> set<T extends Object>(Setting<T> setting, T value) {
-    final write = _lastWrite.then((_) => _set(setting, value));
-    _lastWrite = write.then((_) {}, onError: (_) {});
-    return write;
-  }
+  Future<void> set<T extends Object>(Setting<T> setting, T value) =>
+      _deviceChanges.run(() => _set(setting, value));
 
   Future<void> _set<T extends Object>(Setting<T> setting, T value) async {
     // Before the others are read, they would be shown at their defaults.
@@ -280,11 +277,10 @@ extension SettingOrDefault on AsyncValue<AppSettings> {
 }
 
 /// Whether a stream-quality default can be set now: the only quality setting
-/// whose change calls the server (its PUT pre-transcodes); offline the PUT
-/// would retry and fail. Download quality is saved on this device only, and
-/// the session-only stream quality is kept in memory only, so both stay
-/// usable offline. The rule lives here; the stream choice sheet only shows
-/// it.
+/// kept on the server; offline the PUT would retry and fail. Download quality
+/// is saved on this device only, and the session-only stream quality is kept in
+/// memory only, so both stay usable offline. The rule lives here; the stream
+/// choice sheet only shows it.
 final canChangeServerQualityProvider = Provider<bool>(
   (ref) => !ref.watch(offlineModeProvider),
 );
