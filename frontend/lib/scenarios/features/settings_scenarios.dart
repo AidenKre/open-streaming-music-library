@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
@@ -66,16 +67,22 @@ ScenarioScreen _settings() {
 
 ScenarioScreen _settingsAppearance() {
   late WidgetRef ref;
+  final stored = ValueNotifier(const AppSettings());
   ScenarioStep turnOver(String label, Setting<bool> setting) => ScenarioStep(
     label: label,
     action: 'turn over ${setting.name}',
-    run: () async => ref.read(settingsCommandsProvider).toggle(setting.key),
+    run: () async {
+      ref.read(settingsCommandsProvider).toggle(setting.key);
+      final settings = stored.value;
+      stored.value = settings.withValue(setting, !settings.get(setting));
+    },
   );
 
   return ScenarioScreen(
     home: openSettings(),
     overrides: settingsOverrides(
       rows: contributedSettingsRowsProvider.overrideWithValue(const {}),
+      stored: stored,
     ),
     opener: (context, openerRef) {
       ref = openerRef;
@@ -86,9 +93,13 @@ ScenarioScreen _settingsAppearance() {
       ScenarioStep(
         label: 'Light',
         action: 'choose the light theme',
-        run: () async => ref
-            .read(settingsCommandsProvider)
-            .choose(Setting.theme.key, AppThemeChoice.light.index),
+        run: () async {
+          const light = AppThemeChoice.light;
+          ref
+              .read(settingsCommandsProvider)
+              .choose(Setting.theme.key, light.index);
+          stored.value = stored.value.withValue(Setting.theme, light);
+        },
       ),
       turnOver('Rain off', Setting.rain),
       turnOver('Reduced', Setting.reduceMotion),
