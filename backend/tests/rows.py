@@ -2,8 +2,7 @@
 And what an owner's library holds, read back: ``stored_tracks``, ``stored_artists``,
 ``stored_albums``.
 
-``must`` unwraps a read that a test expects to find. Every other name is a function:
-no resource is held between calls.
+``must`` unwraps a read that a test expects to find. No resource is held between calls.
 """
 
 from pathlib import Path
