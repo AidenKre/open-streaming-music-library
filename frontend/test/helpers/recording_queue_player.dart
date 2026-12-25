@@ -42,6 +42,7 @@ class RecordingQueuePlayer extends QueuePlayer {
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
+    required bool followsShuffle,
   }) async {
     activated.add(sessionId);
     return ActivationResult.accepted;
