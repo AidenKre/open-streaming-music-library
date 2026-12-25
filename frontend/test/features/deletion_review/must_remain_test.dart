@@ -9,6 +9,7 @@ import 'deletion_review_harness.dart';
 
 void main() {
   _libraryTests();
+  _serverTests();
   _deletionTests();
   _pressTests();
   _refreshTests();
@@ -88,6 +89,78 @@ void _libraryTests() {
       expect((after.isOpen, after.canDelete), (true, false));
       expect(await h.sent(), isEmpty);
     });
+  });
+}
+
+const _noFile =
+    "The server can't find or read the file of the other copy. Nothing was "
+    'deleted.';
+
+/// What the server can say of the copy that must remain, and why nothing can be
+/// deleted then.
+final _answers = <(String, Map<String, dynamic> Function(int sent), String?)>[
+  (
+    'is deleted already',
+    (sent) => previewTargetJson('k', sent, revision: 5, alreadyDeleted: true),
+    _pairChanged,
+  ),
+  (
+    'is unknown',
+    (sent) => previewTargetJson('k', sent, unknown: true),
+    _pairChanged,
+  ),
+  (
+    'has changed',
+    (sent) => previewTargetJson('k', sent, revision: 9),
+    _pairChanged,
+  ),
+  (
+    'is being worked on, as by a deletion of another device',
+    (sent) => previewTargetJson('k', sent, busy: true),
+    _pairChanged,
+  ),
+  (
+    'has no file',
+    (sent) => previewTargetJson('k', sent, missingMaster: true),
+    _noFile,
+  ),
+  ('is there', (sent) => previewTargetJson('k', sent), null),
+];
+
+void _serverTests() {
+  group('the server says that the copy that must remain', () {
+    for (final (name, answer, problem) in _answers) {
+      test('$name: what the review then says', () async {
+        final h = await DeletionReviewHarness.create();
+        h.serverSays({'k': answer});
+        final review = await h.openReady(_oneCopy);
+        expect(review.state.problem, problem);
+        expect(review.state.canDelete, problem == null);
+        expect(review.state.ids, ['a']);
+      });
+
+      test('$name: what the press then does', () async {
+        final h = await DeletionReviewHarness.create();
+        final review = await h.openReady(_oneCopy);
+        h.serverSays({'k': answer});
+        review.commands.pressDelete();
+        final after = await review.sent();
+        expect((after.isOpen, after.problem), (problem != null, problem));
+        expect(await h.sent(), hasLength(problem == null ? 1 : 0));
+      });
+    }
+  });
+
+  test('nothing is deleted when the server cannot be asked about the other '
+      'copy at the press', () async {
+    final h = await DeletionReviewHarness.create();
+    final review = await h.openReady(_oneCopy);
+    h.deletions.api.onPreview = (_) => Future.error(Exception('no route'));
+    review.commands.pressDelete();
+    final after = await review.sent();
+    expect(after.error, "Couldn't reach the server. Nothing was deleted.");
+    expect((after.isOpen, after.offersNewReview), (true, true));
+    expect(await h.sent(), isEmpty);
   });
 }
 
@@ -187,7 +260,7 @@ void _refreshTests() {
       ..pressRefresh('a')
       ..pressDelete();
     await h.deletions.pump();
-    expect(h.previews, ['preview a']);
+    expect(h.previews, ['preview a', 'preview k']);
     expect(await h.sent(), isEmpty);
   });
 

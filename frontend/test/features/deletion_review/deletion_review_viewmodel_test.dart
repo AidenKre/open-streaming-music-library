@@ -158,6 +158,27 @@ void _trackTests() {
       ]);
     });
 
+    test('is named with its artist and album while another one of the review '
+        'has the same title', () async {
+      final h = await DeletionReviewHarness.create();
+      h.serverSays({
+        for (final (uuid, album) in const [('a', 'Air'), ('b', 'Tide')])
+          uuid: (sent) => previewTargetJson(uuid, sent)
+            ..['title'] = 'Intro'
+            ..['album'] = album,
+      });
+      final review = await h.openReady(requestOf(['a', 'b', 'c']));
+      List<String> lines() => [
+        for (final it in review.state.tracks) it.details.join(),
+      ];
+      expect(lines(), ['Artist · Air', 'Artist · Tide', '']);
+
+      review.commands.pressRemove('a');
+      await review.shows((it) => it.count == 2 && it.canDelete == false);
+      expect(review.state.tracks.map((it) => it.id), ['b', 'c']);
+      expect(lines(), ['', '']);
+    });
+
     test('without a title anywhere is called unknown, and one that only the '
         'library knows has that title', () async {
       final h = await DeletionReviewHarness.create();

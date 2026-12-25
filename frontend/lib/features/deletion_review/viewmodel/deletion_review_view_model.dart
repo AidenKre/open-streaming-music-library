@@ -12,6 +12,7 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/deletion_review_text.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/providers/providers.dart';
@@ -37,6 +38,10 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   /// Without a preview and a reason the server is being asked.
   DeletionPreview? _preview;
   ErrorStatus? _whyNoPreview;
+
+  /// What the server last said of the copy that must remain. It knows of
+  /// deletions that this device does not. Null where there is no such copy.
+  PreviewedTarget? _otherCopy;
 
   /// Why the last press handed nothing over, with the preview still there.
   String? _refusal;
@@ -164,9 +169,12 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
           DeletionCandidate(uuid, baseRevision),
       ]);
       if (!isAwaited()) return;
+      final otherCopy = await _askAboutOtherCopy();
+      if (!isAwaited()) return;
       await _readLibrary();
       if (!isAwaited()) return;
       _preview = preview;
+      _otherCopy = otherCopy;
       _lastKnown.addAll({for (final it in preview.targets) it.uuid: it});
       _dropIfOutdated();
     } catch (error) {
@@ -174,6 +182,15 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
       _dropPreview(why: _messageOf(error));
     }
     _show();
+  }
+
+  Future<PreviewedTarget?> _askAboutOtherCopy() async {
+    final copy = request.mustRemain;
+    if (copy == null) return null;
+    final answer = await _manager.preview([
+      DeletionCandidate(copy.uuid, copy.baseRevision),
+    ]);
+    return answer.targets.single;
   }
 
   static String _messageOf(Object error) => switch (error) {
@@ -228,6 +245,12 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     _isSending = true;
     _refusal = null;
     _show();
+    try {
+      _otherCopy = await _askAboutOtherCopy();
+    } catch (error) {
+      if (ref.mounted) _dropPreview(why: _messageOf(error));
+    }
+    if (!ref.mounted) return;
     await _readLibrary();
     if (!ref.mounted) return;
     _dropIfOutdated();
@@ -288,6 +311,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     final preview = _preview;
     if (preview == null) return null;
     if (_isPairChanged(preview)) return pairChangedText;
+    if (!(_otherCopy?.verdict.hasItsFile ?? true)) return otherCopyNoFileText;
     if (!preview.confirmable) {
       return notConfirmableText(
         needsRefresh: preview.targets.any(
@@ -307,17 +331,8 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     return _library[copy.uuid] == null ||
         _library.isAheadOf(copy.uuid, copy.baseRevision) ||
         _mayBeDeleted(copy.uuid) ||
-        preview.targets.any(
-          (it) => switch (it.verdict) {
-            .conflict || .alreadyDeleted || .unknownTrack => true,
-            .revisionUnknown ||
-            .busy ||
-            .missingMaster ||
-            .fileStatusUnknown ||
-            .filePermissionDenied ||
-            .ready => false,
-          },
-        );
+        !(_otherCopy?.verdict.isUntouched ?? false) ||
+        preview.targets.any((it) => it.verdict.isOtherThanSelected);
   }
 
   bool _mayBeDeleted(String uuid) => _manager.jobs.value.values.any(
@@ -360,14 +375,25 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     ],
   };
 
+  String _titleOf(PreviewedTarget target) =>
+      trackTitleOrUnknown(target.title ?? _library[target.uuid]?.title);
+
   ReviewedTrack _trackOf(PreviewedTarget target, {required bool isChecked}) {
     final track = _library[target.uuid];
     final offersRefresh = isChecked && _offersRefresh(target);
+    final title = _titleOf(target);
+    final sameTitle = _lastKnown.values.where(
+      (it) => _selection.contains(it.uuid) && _titleOf(it) == title,
+    );
     return ReviewedTrack(
       id: target.uuid,
-      title: trackTitleOrUnknown(target.title ?? track?.title),
+      title: title,
       length: durationOfSeconds(track?.duration),
-      details: request.details[target.uuid] ?? const [],
+      details: [
+        if (sameTitle.length > 1)
+          ?joinKnownFacts([target.artist, target.album]),
+        ...?request.details[target.uuid],
+      ],
       bytes: isChecked ? target.masterSize : null,
       verdict: isChecked
           ? previewVerdictText(target.verdict, offersRefresh: offersRefresh)
@@ -376,6 +402,44 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
       offersRefresh: offersRefresh,
     );
   }
+}
+
+extension on PreviewVerdict {
+  /// Whether the track is no longer the one that was selected.
+  bool get isOtherThanSelected => switch (this) {
+    .conflict || .alreadyDeleted || .unknownTrack => true,
+    .revisionUnknown ||
+    .busy ||
+    .missingMaster ||
+    .fileStatusUnknown ||
+    .filePermissionDenied ||
+    .ready => false,
+  };
+
+  /// Whether the track is as it was selected, with nothing under way on the
+  /// server that may change or delete it.
+  bool get isUntouched => switch (this) {
+    .conflict ||
+    .alreadyDeleted ||
+    .unknownTrack ||
+    .revisionUnknown ||
+    .busy => false,
+    .missingMaster ||
+    .fileStatusUnknown ||
+    .filePermissionDenied ||
+    .ready => true,
+  };
+
+  /// False for a track whose file is missing or cannot be read.
+  bool get hasItsFile => switch (this) {
+    .missingMaster || .fileStatusUnknown || .filePermissionDenied => false,
+    .conflict ||
+    .alreadyDeleted ||
+    .unknownTrack ||
+    .revisionUnknown ||
+    .busy ||
+    .ready => true,
+  };
 }
 
 final deletionReviewStateProvider = NotifierProvider.autoDispose

@@ -48,3 +48,9 @@ const pairChangedText =
 const otherCopyNotReadText =
     "Couldn't check the other copy in the library on this device. Nothing was "
     'deleted.';
+
+/// The file of the copy that must remain is missing on the server or cannot be
+/// read there.
+const otherCopyNoFileText =
+    "The server can't find or read the file of the other copy. Nothing was "
+    'deleted.';
