@@ -18,6 +18,8 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
 import '../../helpers/test_database.dart';
 
+const _twoInConflict = '2 edits pending • 2 edits in conflict';
+
 void main() {
   testWidgets('rejected edit is visible with its reason and dismissible', (
     tester,
@@ -53,7 +55,7 @@ void main() {
     await tester.pump(); // first stream emission
 
     // A rejection is not silent: the banner surfaces it and invites review.
-    expect(find.textContaining('1 rejected'), findsOneWidget);
+    expect(find.textContaining('1 edit rejected'), findsOneWidget);
     expect(find.text('Review'), findsOneWidget);
 
     await tester.tap(find.byType(InkWell));
@@ -141,7 +143,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('Dismiss goes through EditControls (SC-26)', (tester) async {
+  testWidgets('Dismiss goes through EditControls', (tester) async {
     final db = testDatabase();
     await seedTestBinding(db); // queue/outbox writes are fenced
     await db.customStatement(
@@ -165,7 +167,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dismiss'));
     await tester.pump();
-    expect(calls, ['dismiss u1']);
+    expect(calls, ['dismiss 1']);
     // Unmount inside the test so drift's stream-close timer is flushed.
     await teardownTree(tester);
   });
@@ -173,7 +175,7 @@ void main() {
   // Counts in words; a track is named for a person (Title — Artist, else
   // the edit's original values, else Unknown track), never by its internal
   // ID.
-  group('D4', () {
+  group('the words of the banner and its conflicts', () {
     const id = '3f2c9a00-0000-4000-8000-000000000001';
 
     Future<AppDatabase> openDb() async {
@@ -234,20 +236,20 @@ void main() {
       await insertEdit(db, 'p2', status: 'pending');
       await insertEdit(db, 'c1', status: 'conflicted');
       await pumpBanner(tester, db);
-      expect(find.text('2 edits pending • 1 conflict'), findsOneWidget);
+      expect(find.text('2 edits pending • 1 edit in conflict'), findsOneWidget);
 
       await insertEdit(db, 'c2', status: 'conflicted');
       // customStatement does not notify drift's streams; a real write does.
       db.markTablesUpdated({db.pendingEdits});
       await tester.runAsync(pumpEventQueue);
       await tester.pump();
-      expect(find.text('2 edits pending • 2 conflicts'), findsOneWidget);
+      expect(find.text(_twoInConflict), findsOneWidget);
       await teardownTree(tester);
     });
 
     for (final (button, expected) in [
-      ('Keep mine', ['keep $id']),
-      ('Take server', ['take $id']),
+      ('Keep mine', ['keep 1']),
+      ('Take server', ['take 1']),
       ('Decide later', <String>[]),
     ]) {
       testWidgets(
@@ -303,8 +305,8 @@ void main() {
     // (the edit's original values, else "Unknown track") and every button
     // still works.
     for (final (button, expected) in [
-      ('Keep mine', ['keep $id']),
-      ('Take server', ['take $id']),
+      ('Keep mine', ['keep 1']),
+      ('Take server', ['take 1']),
       ('Decide later', <String>[]),
     ]) {
       testWidgets('a failed track lookup still lists the conflict; $button', (
@@ -398,14 +400,13 @@ class _RecordingEdits implements EditControls {
     EditWriteMode m,
   ) async => EditSubmitted.online;
   @override
-  Future<void> resolveKeepMine(String uuidId) async =>
-      calls.add('keep $uuidId');
+  Future<void> resolveKeepMine(int entryId) async => calls.add('keep $entryId');
   @override
-  Future<void> resolveTakeServer(String uuidId) async =>
-      calls.add('take $uuidId');
+  Future<void> resolveTakeServer(int entryId) async =>
+      calls.add('take $entryId');
   @override
-  Future<void> dismissRejected(String uuidId) async =>
-      calls.add('dismiss $uuidId');
+  Future<void> dismissRejected(int entryId) async =>
+      calls.add('dismiss $entryId');
 }
 
 /// The local track read fails (a database error).
