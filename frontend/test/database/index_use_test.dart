@@ -29,9 +29,8 @@ void main() {
 }
 
 /// The steps of the plan of the only statement since the last reset.
-Future<List<String>> _onlyPlan() async => [
-  for (final step in await _db.planOf(_recorder.statements.single)) step.detail,
-];
+Future<List<String>> _onlyPlan() =>
+    _db.planTextsOf(_recorder.statements.single);
 
 final _fullScan = startsWith('SCAN');
 

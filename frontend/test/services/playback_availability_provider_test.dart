@@ -308,7 +308,7 @@ void _shownTests() {
 
     final count = _statements.statements.single;
     expect(count.args, [2]);
-    final steps = [for (final step in await _db.planOf(count)) step.detail];
+    final steps = await _db.planTextsOf(count);
     expect(steps, contains(contains('(album_id=?)')));
     expect(steps, isNot(contains(startsWith('SCAN'))));
     expect(_container.read(albumDownloadCountsProvider(2)).value, (

@@ -95,7 +95,7 @@ Future<List<String>> _planOf(String text) async {
   final statement = _recorder.statements.singleWhere(
     (s) => s.sql.contains(text),
   );
-  return [for (final step in await _db.planOf(statement)) step.detail];
+  return _db.planTextsOf(statement);
 }
 
 /// Expects that the one recorded statement with [text] reads the tracks in

@@ -86,10 +86,12 @@ void _revisionTests() {
       {'genre': 'Rock'},
       revisions: {'b': 20},
     );
+    await _db.recordOwnEditRevision('s', 2, currentAsOf: 1);
     final entry = await _h.batchEntry(saved);
     _log.statements.clear();
 
-    await _db.settleSavedBatch(entry.id, {'b': 7, 'a': 5, 'c': 9});
+    // The edit does not know on which version of s it was made.
+    await _db.settleSavedBatch(entry.id, {'b': 7, 'a': 5, 'c': 9, 's': 4});
 
     expect(
       _log.statements.where((sql) => sql.startsWith('UPDATE tracks SET')),
@@ -99,6 +101,11 @@ void _revisionTests() {
     // It was out of date before the edit.
     expect(await _h.track('b'), (revision: 7, staleDownload: true));
     expect(await _h.track('c'), (revision: 9, staleDownload: false));
+    final unknownStart = await (_db.select(
+      _db.tracks,
+    )..where((t) => t.uuidId.equals('s'))).getSingle();
+    expect(unknownStart.revision, 4);
+    expect((unknownStart.ownEditsFrom, unknownStart.ownEditsTo), (1, 2));
     final later = (await _h.entries()).singleWhere((e) => e.uuidId == 'c');
     expect(later.baseRevision, 9);
     expect(await _h.revisionsOf(behind), {'b': (20, null), 'a': (5, null)});
