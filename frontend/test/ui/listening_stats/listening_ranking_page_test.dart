@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -269,7 +270,8 @@ void main() {
     expect(find.text('Top artists'), findsOneWidget);
     await tester.tap(inCard('artist:1', 'Ann'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Ann'), findsOneWidget);
+    final page = tester.widget<ArtistPage>(find.byType(ArtistPage));
+    expect(page.artist.artistId, 1);
     await teardownTree(tester);
   });
 
