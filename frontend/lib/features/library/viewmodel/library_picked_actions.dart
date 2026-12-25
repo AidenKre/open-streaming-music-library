@@ -85,7 +85,7 @@ class LibraryPickedActions {
     unawaited(
       _runner.runOrTell((_) async {
         final scope = TracksScope(await picks.read());
-        if (!picks.areCurrent()) return;
+        if (scope.tracks.isEmpty || !picks.areCurrent()) return;
         final answer = await quality.askQuality(DownloadInQuality(scope));
         if (answer == QualityAnswer.done) _endIfCurrent(picks);
       }, failure: downloadFailedMessage(const TracksScope([]))),

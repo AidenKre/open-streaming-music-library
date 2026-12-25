@@ -24,8 +24,7 @@ import 'package:frontend/services/quality_presets.dart';
 
 /// The state of the Library page from what the model says ([reading]).
 /// [isBusy] is whether anything is being started, [isShufflingLibrary] whether
-/// that is the shuffled library, and [openings] how often the page was opened
-/// with another list. [selection] is empty while rows are not picked.
+/// that is the shuffled library. [selection] is empty while a tap picks no row.
 LibraryState buildLibraryState(
   LibraryReading reading, {
   required bool isBusy,
