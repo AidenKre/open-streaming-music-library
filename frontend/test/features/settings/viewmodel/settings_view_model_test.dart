@@ -41,6 +41,7 @@ const _saver = SwitchRow(Setting.batterySaver, title: 'Battery saver');
 
 void main() {
   _shownTests();
+  _compactSubtitleTests();
   _unreadSettingsTests();
   _changeTests();
   _refusedTests();
@@ -142,6 +143,59 @@ void _shownTests() {
       expect(page.chosenIndex(Setting.coverStyle), isNull);
     },
   );
+}
+
+void _compactSubtitleTests() {
+  test('each kind of row hands on its shorter subtitle', () {
+    const long = 'Longer words';
+    const short = 'Words';
+    final page = _pageWith([
+      const SwitchRow(
+        Setting.rain,
+        title: 'Rain',
+        subtitle: long,
+        compactSubtitle: short,
+      ),
+      ChoiceRow(
+        Setting.theme,
+        title: 'Theme',
+        subtitle: long,
+        compactSubtitle: short,
+        values: AppThemeChoice.values,
+        labelOf: _themeLabel,
+      ),
+      const LinkRow(
+        id: 'more',
+        title: 'More',
+        subtitle: long,
+        compactSubtitle: short,
+        destination: OpenSyncDiagnostics(),
+      ),
+      ActionRow(
+        id: 'quality',
+        title: 'Quality',
+        subtitle: long,
+        compactSubtitle: short,
+        onPressed: () {},
+      ),
+      const ValueRow(
+        id: 'server',
+        title: 'Server',
+        subtitle: long,
+        compactSubtitle: short,
+        value: null,
+      ),
+    ]);
+
+    expect(page.shownRows, hasLength(5));
+    for (final row in page.shownRows) {
+      expect(
+        (row.subtitle, row.compactSubtitle),
+        (long, short),
+        reason: row.title,
+      );
+    }
+  });
 }
 
 void _unreadSettingsTests() {

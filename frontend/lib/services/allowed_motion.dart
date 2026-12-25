@@ -12,6 +12,9 @@ enum ReduceMotion {
   forcedBySystem,
 }
 
+/// What stops all motion. Where several do, the first of them is told.
+enum MotionStop { reduceMotion, batterySaver }
+
 /// What may move in the app right now.
 final class AllowedMotion extends ValueEqual {
   const AllowedMotion({
@@ -19,6 +22,7 @@ final class AllowedMotion extends ValueEqual {
     required this.animations,
     required this.visualizer,
     required this.reduceMotion,
+    this.stoppedBy,
   });
 
   final bool rain;
@@ -26,23 +30,47 @@ final class AllowedMotion extends ValueEqual {
   final bool visualizer;
   final ReduceMotion reduceMotion;
 
+  /// Null while things may move.
+  final MotionStop? stoppedBy;
+
   @override
-  List<Object?> get fields => [rain, animations, visualizer, reduceMotion];
+  List<Object?> get fields => [
+    rain,
+    animations,
+    visualizer,
+    reduceMotion,
+    stoppedBy,
+  ];
 }
 
-final allowedMotionProvider = Provider<AllowedMotion>((ref) {
-  final settings = ref.watch(settingsProvider);
-  final reduceMotion = ref.watch(systemReduceMotionProvider)
+final allowedMotionProvider = Provider<AllowedMotion>(
+  (ref) => allowedMotionBy(
+    ref.watch(settingsProvider),
+    systemReducesMotion: ref.watch(systemReduceMotionProvider),
+  ),
+);
+
+/// What [settings] and the operating system's setting let move together.
+AllowedMotion allowedMotionBy(
+  AsyncValue<AppSettings> settings, {
+  required bool systemReducesMotion,
+}) {
+  final reduceMotion = systemReducesMotion
       ? ReduceMotion.forcedBySystem
       : settings.get(Setting.reduceMotion)
       ? ReduceMotion.chosenByUser
       : ReduceMotion.off;
-  final mayMove =
-      reduceMotion == ReduceMotion.off && !settings.get(Setting.batterySaver);
+  final stoppedBy = reduceMotion != ReduceMotion.off
+      ? MotionStop.reduceMotion
+      : settings.get(Setting.batterySaver)
+      ? MotionStop.batterySaver
+      : null;
+  final mayMove = stoppedBy == null;
   return AllowedMotion(
     rain: mayMove && settings.get(Setting.rain),
     animations: mayMove,
     visualizer: mayMove,
     reduceMotion: reduceMotion,
+    stoppedBy: stoppedBy,
   );
-});
+}
