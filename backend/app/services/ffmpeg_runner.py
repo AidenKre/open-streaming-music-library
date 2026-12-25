@@ -68,6 +68,19 @@ def _exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
+# The failures of a tool that say nothing about the file it was given.
+PASSING_FAILURES = frozenset(
+    {
+        NOT_FOUND,
+        COULD_NOT_START,
+        TIMED_OUT,
+        KILLED,
+        DISK_FULL_CATEGORY,
+        *map(_exit_category, TOOL_CANNOT_RUN_EXITS),
+    }
+)
+
+
 def describe_tool_error(error: BaseException) -> str:
     """For a log line: the error's type, with the runner's category when it
     has one (``"FfmpegError (exit 1)"``). Never a path or tool output."""

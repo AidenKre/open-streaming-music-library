@@ -14,6 +14,7 @@ from app.services import audio_identity
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
     NOT_FOUND,
+    PASSING_FAILURES,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
@@ -38,10 +39,15 @@ COVER_ART_MAX_BYTES = 16 * 1024 * 1024
 COVER_ART_MAX_PIXELS = 36_000_000
 
 
+# The category of a written copy that ffprobe refuses to read.
+COPY_REFUSED = "copy refused"
+
+
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
     timeout, or the re-probe verification did not confirm the change).
-    ``category`` is the tool's own, when it was the tool that failed."""
+    ``category`` is the tool's own, when it was the tool that failed, or
+    ``COPY_REFUSED``."""
 
     def __init__(self, message: str, *, category: str | None = None) -> None:
         super().__init__(message)
@@ -50,7 +56,7 @@ class TagWriteError(Exception):
     @property
     def may_pass(self) -> bool:
         """Whether the same write may end well another time. An unknown category may."""
-        raise NotImplementedError
+        return self.category is None or self.category in PASSING_FAILURES
 
 
 class TagReadbackError(TagWriteError):
@@ -141,11 +147,15 @@ def write_metadata_tags(
     # Verify the output is still a probe-able audio file (catches a silently
     # corrupt remux). Field-level verification is intentionally light — ffmpeg
     # normalizes some tag spellings, so we confirm probe-ability, not equality.
-    with tool_options(options):
-        reprobed = ffprobe_for_metadata(dest, options.input_format)
+    try:
+        with tool_options(options), probe_unavailable_raises():
+            reprobed = ffprobe_for_metadata(dest, options.input_format)
+    except ProbeUnavailable as e:
+        dest.unlink(missing_ok=True)
+        raise TagReadbackError("re-probe of written file failed") from e
     if reprobed is None:
         dest.unlink(missing_ok=True)
-        raise TagReadbackError("re-probe of written file failed")
+        raise TagReadbackError("re-probe of written file failed", category=COPY_REFUSED)
 
 
 # TODO: Handle non printable characters in metadata (remember the

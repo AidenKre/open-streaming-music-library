@@ -23,6 +23,15 @@ class TagEditDiskFull(Exception):
     from the error that met the full disk."""
 
 
+class MasterFileRefused(Exception):
+    """The track's file could not be examined: permission refused; nothing was written."""
+
+
+class NewFolderRefused(Exception):
+    """The track's file could not be placed at its new path: permission refused; nothing
+    was changed."""
+
+
 def tag_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
     return TrackEditError(507, exc.code, exc.message, retryable=True, needed=exc.needed)
 
@@ -100,6 +109,28 @@ def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
         "track_file_unreadable",
         f"The server doesn't have permission to read the file of {_named(title)}. "
         "The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "track_folder_not_writable",
+        "The server doesn't have permission to write to the folder where the file of "
+        f"{_named(title)} would go. The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_file_never_written(uuid_id: str, title: str | None) -> TrackEditError:
+    """A 422, with which a client gives the edit up: its file never takes the tags."""
+    return TrackEditError(
+        422,
+        "master_write_failed",
+        f"The new tags can't be written to the file of {_named(title)}. Nothing was changed.",
         retryable=False,
         uuid_id=uuid_id,
     )
