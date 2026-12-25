@@ -6,8 +6,8 @@
 //    an empty page), final page -> last entry revision, empty final page ->
 //    unchanged;
 //  * a leftover `lastRevision` pref is ignored;
-//  * best-effort restore detection compares latestRevision with the `after`
-//    the client REQUESTED.
+//  * restore detection compares latestRevision with the `after` the client
+//    REQUESTED.
 //  * refetchAndApplyTrack (take-server) is fenced too.
 import 'dart:async';
 import 'dart:convert';
@@ -256,7 +256,7 @@ void main() {
     });
   });
 
-  group('restore detection (best effort)', () {
+  group('restore detection', () {
     test('latestRevision below the requested after is reported', () async {
       await binding.runFenced(
         token,

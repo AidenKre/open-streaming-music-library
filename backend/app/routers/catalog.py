@@ -36,6 +36,8 @@ from app.models import (
     GetSearchResponse,
     GetTracksResponse,
 )
+from app.models.change_stream import ChangeStreamAnswer
+from app.routers.start_marks import compare_start_mark
 from app.services import normalize_quality
 from app.services.track_source import TrackSourceError, open_track_source
 
@@ -175,12 +177,14 @@ def get_changes(
     after_revision: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(500, ge=1, le=1000),
     library: Library = Depends(current_library),
+    server: ChangeStreamAnswer = Depends(compare_start_mark),
 ) -> GetChangesResponse | PlainTextResponse:
     """Revision-based incremental sync. Returns ordered upsert/delete entries
     with ``revision > after_revision``; the client persists the last applied
     entry's revision and pages until ``nextCursor`` is null. ``after_revision=0``
     is a full resync. An entry's revision is its place in the stream, not the
-    revision of the track inside it (see ``ChangeEntry``)."""
+    revision of the track inside it (see ``ChangeEntry``). A server restored
+    since the client's last question answers with ``restored`` and no entries."""
     try:
         changes, latest_revision, next_cursor = library.get_changes(
             after_revision=after_revision, limit=limit
@@ -210,9 +214,11 @@ def get_changes(
     ]
 
     return GetChangesResponse(
-        changes=entries,
-        nextCursor=next_cursor,
+        changes=[] if server.restored else entries,
+        nextCursor=None if server.restored else next_cursor,
         latestRevision=latest_revision,
+        startMark=server.startMark,
+        restored=server.restored,
     )
 
 

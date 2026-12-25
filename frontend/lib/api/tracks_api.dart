@@ -41,6 +41,7 @@ class TracksApi {
     final query = <String, String>{
       'after_revision': afterRevision.toString(),
       'limit': limit.toString(),
+      'start_mark': ?startMark,
     };
 
     final response = await _apiClient.getJsonResponse([

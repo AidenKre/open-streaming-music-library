@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 
 /// The server was restored from an older backup: it does not know the start
@@ -34,15 +35,15 @@ class SyncCursorStore {
   final AppDatabase _db;
 
   /// The stream's place; 0 without a mark when none has been stored.
-  Future<SyncPlace> place(SyncStream stream) => throw UnimplementedError();
-
-  /// The stream's cursor; 0 when none has been stored.
-  Future<int> read(SyncStream stream) async {
+  Future<SyncPlace> place(SyncStream stream) async {
     final row = await (_db.select(
       _db.syncCursors,
     )..where((c) => c.stream.equals(stream.name))).getSingleOrNull();
-    return row?.value ?? 0;
+    return (value: row?.value ?? 0, startMark: row?.startMark);
   }
+
+  /// The stream's cursor; 0 when none has been stored.
+  Future<int> read(SyncStream stream) async => (await place(stream)).value;
 
   /// Must run inside the caller's Drift transaction (page apply + cursor).
   /// [startMark] replaces the stored mark, also when it is null.
@@ -50,7 +51,11 @@ class SyncCursorStore {
     await _db
         .into(_db.syncCursors)
         .insertOnConflictUpdate(
-          SyncCursorsCompanion.insert(stream: stream.name, value: value),
+          SyncCursorsCompanion.insert(
+            stream: stream.name,
+            value: value,
+            startMark: Value(startMark),
+          ),
         );
   }
 }

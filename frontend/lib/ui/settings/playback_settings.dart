@@ -82,17 +82,14 @@ class _StreamQualityChoiceSheet extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),
-            ..._choice(
-              'Set as default:',
-              'Persists across restarts and tells the server to '
-                  'pre-transcode all tracks. Playback may experience brief '
-                  'startup delays until the server finishes.',
-            ),
+            ..._choice('Set as default:', 'Kept after a restart.'),
             const SizedBox(height: 12),
-            ..._choice(
-              'This session only:',
-              'Reverts when the app is restarted. No server-side '
-                  'transcoding is triggered.',
+            ..._choice('This session only:', 'Ends when the app is closed.'),
+            const SizedBox(height: 12),
+            const Text(
+              'At any quality but Original, a track may take a moment to '
+              'start, because the server converts it.',
+              style: TextStyle(fontSize: 12),
             ),
             const SizedBox(height: 16),
             Wrap(

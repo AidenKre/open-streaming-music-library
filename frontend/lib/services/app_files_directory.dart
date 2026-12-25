@@ -18,4 +18,4 @@ Future<Directory> Function() privateTemporaryDirectoryFor(
   Capabilities capabilities, {
   Future<Directory> Function() temporary = getTemporaryDirectory,
   Future<Directory> Function() applicationCache = getApplicationCacheDirectory,
-}) => throw UnimplementedError();
+}) => capabilities.temporaryFolderIsPrivate ? temporary : applicationCache;

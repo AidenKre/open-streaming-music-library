@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/instance_stamp.dart';
 
@@ -33,7 +34,7 @@ class HistoryApi {
   }) async {
     final response = await _api.getJsonResponse(
       ['history', 'changes'],
-      query: {'after': '$after', 'limit': '$limit'},
+      query: {'after': '$after', 'limit': '$limit', 'start_mark': ?startMark},
     );
     final json = response.body;
     final events = json['events'];
@@ -53,6 +54,8 @@ class HistoryApi {
       events: [for (final e in events) HistoryServerEvent.fromJson(e)],
       nextCursor: nextCursor as int?,
       latestRevision: latestRevision,
+      startMark: jsonStringOrNull(json, 'startMark'),
+      isRestored: jsonBoolOrNull(json, 'restored') ?? false,
       servedBy: instanceStampFrom(response.headers),
     );
   }

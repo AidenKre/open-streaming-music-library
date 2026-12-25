@@ -44,6 +44,8 @@ class GetChangesResponseDto {
       ],
       nextCursor: jsonWholeIntOrNull(json, 'nextCursor'),
       latestRevision: jsonWholeInt(json, 'latestRevision'),
+      startMark: jsonStringOrNull(json, 'startMark'),
+      isRestored: jsonBoolOrNull(json, 'restored') ?? false,
       servedBy: servedBy,
     );
   }
