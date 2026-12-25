@@ -644,7 +644,7 @@ void _freshManagerTests() {
           music.path,
           stopped: () => ++asks > walkAsks + 1,
         ),
-        isFalse,
+        isNull,
       );
       await h.pump();
 

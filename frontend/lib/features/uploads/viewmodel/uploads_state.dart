@@ -12,7 +12,6 @@ class UploadsState extends ValueEqual {
     List<UploadChip> chips = const [],
     this.rowCount,
     this.offReason,
-    this.usageText,
     this.storage,
   }) : chips = List.unmodifiable(chips);
 
@@ -31,9 +30,6 @@ class UploadsState extends ValueEqual {
   /// Why what needs the server is off now; null when it is on.
   final String? offReason;
 
-  /// The storage used; null while unknown.
-  final String? usageText;
-
   /// The storage-limit card; null while it has no line.
   final UploadStorageState? storage;
 
@@ -44,7 +40,6 @@ class UploadsState extends ValueEqual {
     chips,
     rowCount,
     offReason,
-    usageText,
     storage,
   ];
 }

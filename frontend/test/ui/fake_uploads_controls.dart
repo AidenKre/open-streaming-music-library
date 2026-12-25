@@ -106,7 +106,7 @@ class FakeUploadManager implements UploadManager {
     return addResult;
   }
 
-  /// Continue a run waiting for its folder: what it answers, and each call.
+  /// Continue a run waiting for its folder: whether it goes on, and each call.
   bool continueAnswer = false;
   final continued = <({String runId, String path})>[];
 
@@ -118,7 +118,7 @@ class FakeUploadManager implements UploadManager {
   void Function(int audioFound)? continueProgress;
 
   @override
-  Future<bool> continueFolderRun(
+  Future<FolderWalkResult?> continueFolderRun(
     String runId,
     String pickedPath, {
     bool Function()? stopped,
@@ -129,7 +129,7 @@ class FakeUploadManager implements UploadManager {
     continueStopped = stopped;
     continueProgress = onProgress;
     await onContinue?.call();
-    return continueAnswer;
+    return continueAnswer ? walkResult : null;
   }
 
   @override

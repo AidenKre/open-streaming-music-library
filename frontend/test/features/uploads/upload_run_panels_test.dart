@@ -188,4 +188,30 @@ void _ignoredTests() {
       [null, null, '1,200 other files ignored'],
     );
   });
+
+  test('a folder that is chosen again gives its upload the count of that '
+      'read, and one that is not its folder does not', () async {
+    final h = await _open([
+      uploadRun('waits', state: UploadRunState.needsFolder),
+      uploadRun('other', state: UploadRunState.needsFolder),
+    ]);
+    List<String?> ignored() => [
+      for (final run in h.runsState.runs) run.ignoredText,
+    ];
+    h.manager.walkResult = const FolderWalkResult(
+      audioFiles: [],
+      bytesFound: 0,
+      otherFiles: 3,
+    );
+    for (final (isItsFolder, expected) in [
+      (false, null),
+      (true, '3 other files ignored'),
+    ]) {
+      h.picker.enqueueFolder('/music/Jazz');
+      h.manager.continueAnswer = isItsFolder;
+      h.adding.pressChooseFolder('waits');
+      await h.shows(uploadAddingStateProvider, (s) => !s.isAdding);
+      expect(ignored(), [expected, null]);
+    }
+  });
 }

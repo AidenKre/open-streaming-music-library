@@ -185,18 +185,21 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
   /// Offers the folder at [path] to the upload [runId]; true when it was the
   /// one it waits for. Only Stop ends it: the upload goes on when the page is
   /// closed. Null when the folder could not be read.
-  Future<bool?> _continueRun(String runId, String path, _Add add) => _read(
-    path,
-    add,
-    (onProgress) => ref
-        .read(uploadManagerProvider)
-        .continueFolderRun(
-          runId,
-          path,
-          stopped: () => add.isStopped,
-          onProgress: onProgress,
-        ),
-  );
+  Future<bool?> _continueRun(String runId, String path, _Add add) =>
+      _read(path, add, (onProgress) async {
+        final ignored = ref.read(ignoredFilesProvider.notifier);
+        final walk = await ref
+            .read(uploadManagerProvider)
+            .continueFolderRun(
+              runId,
+              path,
+              stopped: () => add.isStopped,
+              onProgress: onProgress,
+            );
+        if (walk == null) return false;
+        ignored.remember(runId, walk.otherFiles);
+        return true;
+      });
 
   Future<UploadsNotice?> _addNewFolder(
     String path,

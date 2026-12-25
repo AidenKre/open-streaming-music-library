@@ -19,9 +19,6 @@ typedef UploadsReading = ({
   /// Whether something the list needs could not be read.
   bool isUnreadable,
 
-  /// Null while unknown.
-  String? usageText,
-
   /// Null while it has no line.
   UploadStorageState? storage,
 
@@ -37,7 +34,6 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
       ref.watch(uploadStateCountsProvider),
       ref.watch(uploadRunCountsProvider),
     ].any((read) => read.hasError && !read.hasValue),
-    usageText: usageLineText(ref.watch(uploadUsageProvider)),
     storage: uploadStorageOf(ref.watch(uploadUsageProvider)),
     ignoredFiles: ref.watch(ignoredFilesProvider),
   ),

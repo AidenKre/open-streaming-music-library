@@ -668,7 +668,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
               _notify();
             },
           );
-      return continued || !current();
+      return continued != null || !current();
     } on UploadSourceUnavailable {
       if (!_disposed && current()) {
         _notice = UploadsNotice(folderUnreadableText(name));
