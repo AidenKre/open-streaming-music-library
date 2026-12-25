@@ -865,7 +865,6 @@ void main() {
         revision: 1,
         title: 'Art Track',
         artist: 'Artist',
-        album: 'Album',
         duration: 180,
         bitrateKbps: 320,
         sampleRateHz: 44100,

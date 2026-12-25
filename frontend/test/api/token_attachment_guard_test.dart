@@ -481,7 +481,6 @@ void main() {
             lastUpdated: 0,
             revision: 1,
             title: 't',
-            artist: 'a',
             duration: 120,
             bitrateKbps: 320,
             sampleRateHz: 44100,

@@ -67,6 +67,28 @@ Future<void> _insertTrack(
   );
 }
 
+TrackUI _downloadedTrack({
+  String? downloadedCodec,
+  int? downloadedBitrateKbps,
+  int? fileSizeBytes,
+  String codec = 'aac',
+  double? bitrateKbps = 192,
+}) => TrackUI(
+  uuidId: 'x',
+  createdAt: 0,
+  lastUpdated: 0,
+  revision: 1,
+  codec: codec,
+  duration: 1,
+  bitrateKbps: bitrateKbps,
+  sampleRateHz: 44100,
+  channels: 2,
+  hasAlbumArt: false,
+  downloadedCodec: downloadedCodec,
+  downloadedBitrateKbps: downloadedBitrateKbps,
+  fileSizeBytes: fileSizeBytes,
+);
+
 void main() {
   late AppDatabase db;
   late Directory tempDir;
@@ -320,32 +342,10 @@ void main() {
   });
 
   group('staleDownloadDiffLabel', () {
-    TrackUI track({
-      String? downloadedCodec,
-      int? downloadedBitrateKbps,
-      int? fileSizeBytes,
-      String codec = 'aac',
-      double? bitrateKbps = 192,
-    }) => TrackUI(
-      uuidId: 'x',
-      createdAt: 0,
-      lastUpdated: 0,
-      revision: 1,
-      codec: codec,
-      duration: 1,
-      bitrateKbps: bitrateKbps,
-      sampleRateHz: 44100,
-      channels: 2,
-      hasAlbumArt: false,
-      downloadedCodec: downloadedCodec,
-      downloadedBitrateKbps: downloadedBitrateKbps,
-      fileSizeBytes: fileSizeBytes,
-    );
-
     test('includes each known downloaded field, skipping unknown ones', () {
       expect(
         staleDownloadDiffLabel(
-          track(
+          _downloadedTrack(
             downloadedCodec: 'flac',
             downloadedBitrateKbps: 1000,
             fileSizeBytes: 1536 * 1024,
@@ -355,12 +355,12 @@ void main() {
       );
       expect(
         staleDownloadDiffLabel(
-          track(downloadedCodec: 'flac', fileSizeBytes: 512 * 1024),
+          _downloadedTrack(downloadedCodec: 'flac', fileSizeBytes: 512 * 1024),
         ),
         'Your download: flac, 512.0 KB  →  Server: aac, 192 kbps',
       );
       expect(
-        staleDownloadDiffLabel(track()),
+        staleDownloadDiffLabel(_downloadedTrack()),
         'Your download: ?  →  Server: aac, 192 kbps',
       );
     });
@@ -368,7 +368,7 @@ void main() {
     test('an unknown (null) bitrate is omitted; a real 0 is shown', () {
       expect(
         staleDownloadDiffLabel(
-          track(
+          _downloadedTrack(
             downloadedCodec: 'mp3',
             downloadedBitrateKbps: 320,
             codec: 'flac',
@@ -379,7 +379,7 @@ void main() {
       );
       expect(
         staleDownloadDiffLabel(
-          track(
+          _downloadedTrack(
             downloadedCodec: 'flac',
             downloadedBitrateKbps: 0,
             fileSizeBytes: 1536 * 1024,
@@ -394,13 +394,21 @@ void main() {
       () {
         expect(
           staleDownloadDiffLabel(
-            track(downloadedCodec: 'flac', codec: 'flac', bitrateKbps: null),
+            _downloadedTrack(
+              downloadedCodec: 'flac',
+              codec: 'flac',
+              bitrateKbps: null,
+            ),
           ),
           'Audio unchanged — tags or artwork updated',
         );
         expect(
           staleDownloadDiffLabel(
-            track(downloadedCodec: 'flac', codec: 'flac', bitrateKbps: 912.4),
+            _downloadedTrack(
+              downloadedCodec: 'flac',
+              codec: 'flac',
+              bitrateKbps: 912.4,
+            ),
           ),
           'Audio unchanged — tags or artwork updated',
         );
@@ -412,7 +420,7 @@ void main() {
       () {
         expect(
           staleDownloadDiffLabel(
-            track(
+            _downloadedTrack(
               downloadedCodec: 'aac',
               downloadedBitrateKbps: 191,
               bitrateKbps: 191.8,
@@ -422,13 +430,16 @@ void main() {
         );
         expect(
           staleDownloadDiffLabel(
-            track(downloadedCodec: 'aac', downloadedBitrateKbps: 256),
+            _downloadedTrack(
+              downloadedCodec: 'aac',
+              downloadedBitrateKbps: 256,
+            ),
           ),
           'Your download: aac, 256 kbps  →  Server: aac, 192 kbps',
         );
         // Unknown lossy bitrate: can't claim the audio is unchanged.
         expect(
-          staleDownloadDiffLabel(track(downloadedCodec: 'aac')),
+          staleDownloadDiffLabel(_downloadedTrack(downloadedCodec: 'aac')),
           'Your download: aac  →  Server: aac, 192 kbps',
         );
       },

@@ -696,9 +696,7 @@ void main() {
       await expectNeverSent();
 
       await binding.fence(); // reset, then a different server is bound
-      await ServerBindingRepository(
-        db,
-      ).ensureBinding('http://other', userId: testUserId, instanceId: 'inst-2');
+      await ServerBindingRepository(db).bind('http://other');
       await expectNeverSent();
     });
 
