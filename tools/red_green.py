@@ -13,8 +13,9 @@ or changed test does not pass on the new code. --page is appended to, in Markdow
 Each suite runs up to three times: the edited test files as they were on the old code,
 to know which tests are new or changed; all changed test files on the old code, with
 the pull request's test folders laid over it; and the same files on the new code. A
-test counts as changed when its own code differs, not when only a helper does. Test
-and file names are the pull request's own text: they never pass through a shell.
+test counts as changed when its own code differs, not when only a helper or, in Python,
+a decorator does. Test and file names are the pull request's own text: they never pass
+through a shell.
 """
 
 from __future__ import annotations
@@ -52,8 +53,11 @@ UNTOLD = "untold"  # in an edited file, and whether it changed is not known
 MISSING_CODE = re.compile(
     r"(?:ModuleNotFoundError|ImportError|NameError): "
     r"|AttributeError: (?!'NoneType' object )"
-    r"|TypeError: .*(?:got an unexpected keyword argument|takes \d+ positional arguments? but) "
+    r"|TypeError: .*(?:got an unexpected keyword argument"
+    r"|takes (?:from \d+ to )?\d+ positional arguments? but"
+    r"|missing \d+ required (?:positional|keyword-only) arguments?:) "
 )
+PYTEST_FINISHED = (0, 1)  # all passed, some failed
 PYTEST_USAGE_ERROR = 4  # also a conftest.py that cannot be imported
 PYTEST_NO_TESTS = 5
 
@@ -100,7 +104,7 @@ class Machine(NamedTuple):
 
 class Test(NamedTuple):
     file: str  # from the repository root
-    name: str
+    name: str  # empty for a file that is skipped as a whole
 
 
 class Report(NamedTuple):
@@ -135,6 +139,9 @@ class Row(NamedTuple):
     old: str
     new: str
 
+    def fails(self) -> bool:
+        return self.new not in (PASSED, SKIPPED)
+
 
 class Result(NamedTuple):
     """One suite's answer."""
@@ -148,7 +155,7 @@ class Result(NamedTuple):
 
     def not_passing(self) -> list[str]:
         """What is not shown to pass on the new code, by name."""
-        failed = [shown(r.test) for r in self.rows if r.new not in (PASSED, SKIPPED)]
+        failed = [shown(r.test) for r in self.rows if r.fails()]
         return [*sorted(self.new.unloaded), *failed]
 
     def red(self) -> bool:
@@ -247,6 +254,9 @@ def pytest_kind(outcome: Outcome) -> str:
 def read_pytest(suite: Suite, path: Path, code: int, files: Sequence[str]) -> Report:
     if code == PYTEST_USAGE_ERROR:
         return Report(unloaded=frozenset(files))
+    # a run that was interrupted leaves a report of the tests that had finished
+    if code not in (*PYTEST_FINISHED, PYTEST_NO_TESTS):
+        return no_result(code)
     try:
         found = parse_junit(str(path))
     except ReportError:
@@ -256,8 +266,11 @@ def read_pytest(suite: Suite, path: Path, code: int, files: Sequence[str]) -> Re
     unloaded = set()
     for name, outcome in found.items():
         classname, _, test = name.partition("::")
-        if not classname:  # a file that failed while it was collected
-            unloaded.update(f for module, f in modules.items() if module == test)
+        if not classname:  # a file that failed or was skipped while it was collected
+            if test in modules and outcome.kind == SKIPPED:
+                tests[Test(modules[test], "")] = SKIPPED
+            elif test in modules:
+                unloaded.add(modules[test])
             continue
         module = next((m for m in modules if f"{classname}.".startswith(f"{m}.")), None)
         if module is not None:
@@ -330,7 +343,7 @@ SUITES = (
         lang="dart",
         prepare=(
             ("flutter", "pub", "get", "--enforce-lockfile"),
-            ("dart", "run", "build_runner", "build", "--delete-conflicting-outputs"),
+            ("make", "-C", "..", "codegen"),
         ),
         command=("flutter", "test", "--concurrency=4", "--timeout", "15s"),
         report_option="--file-reporter=json:",
@@ -571,7 +584,7 @@ def quoted(text: str) -> str:
 
 
 def shown(test: Test) -> str:
-    return f"{test.file}::{test.name}"
+    return f"{test.file}::{test.name}" if test.name else test.file
 
 
 def listed(title: str, names: Sequence[str]) -> list[str]:
@@ -583,26 +596,26 @@ def listed(title: str, names: Sequence[str]) -> list[str]:
 
 
 def counts(result: Result) -> list[str]:
-    old = [
-        ("Old code: ran and failed", "old", FAILED),
-        ("Old code: could not run, the code they use did not exist", "old", COULD_NOT_RUN),
-        ("Old code: passed", "old", PASSED),
-        ("Old code: skipped", "old", SKIPPED),
+    old: list[tuple[str, Callable[[Row], bool]]] = [
+        ("Old code: ran and failed", lambda r: r.old == FAILED),
+        (
+            "Old code: could not run, the code they use did not exist",
+            lambda r: r.old == COULD_NOT_RUN,
+        ),
+        ("Old code: passed", lambda r: r.old == PASSED),
     ]
-    new = [
-        ("New code: passed", "new", PASSED),
-        ("New code: did not pass", "new", ""),
-        ("New code: skipped", "new", SKIPPED),
+    new: list[tuple[str, Callable[[Row], bool]]] = [
+        ("New code: passed", lambda r: r.new == PASSED),
+        ("New code: did not pass", Row.fails),
     ]
+    if any(r.old == SKIPPED for r in result.rows):
+        old.append(("Old code: skipped", lambda r: r.old == SKIPPED))
+    if any(r.new == SKIPPED for r in result.rows):
+        new.append(("New code: skipped", lambda r: r.new == SKIPPED))
     lines = ["| | New tests | Changed tests |", "| --- | --- | --- |"]
-    for label, side, kind in [*([] if result.old.problem else old), *new]:
-        cells = []
-        for change in (NEW, CHANGED):
-            found = [getattr(r, side) for r in result.rows if r.change == change]
-            wanted = [k for k in found if k == kind or (not kind and k not in (PASSED, SKIPPED))]
-            cells.append(len(wanted))
-        if kind != SKIPPED or any(cells):
-            lines.append(f"| {label} | {cells[0]} | {cells[1]} |")
+    for label, holds in [*([] if result.old.problem else old), *new]:
+        cells = (sum(r.change == c and holds(r) for r in result.rows) for c in (NEW, CHANGED))
+        lines.append(f"| {label} | {' | '.join(map(str, cells))} |")
     return [*lines, ""]
 
 

@@ -4,11 +4,14 @@ with recorded output of the two test runners."""
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from tools import red_green
 from tools.red_green import main
 from tools.tests.recorded_runs import FAIL, SKIP, RecordedRuns
 from tools.tests.small_repository import SmallRepository
@@ -117,6 +120,9 @@ def test_failed_unloadable_and_passed_on_the_old_code_are_three_counts(
         ("AttributeError: module 'app.rows' has no attribute 'new'", COULD_NOT),
         ("AttributeError: 'Rows' object has no attribute 'new'", COULD_NOT),
         ("TypeError: read() got an unexpected keyword argument 'new'", COULD_NOT),
+        ("TypeError: read() takes 1 positional argument but 2 were given", COULD_NOT),
+        ("TypeError: read() takes from 1 to 2 positional arguments but 3 were given", COULD_NOT),
+        ("TypeError: read() missing 1 required positional argument: 'old'", COULD_NOT),
         ('failed on setup with "ValueError: x"', COULD_NOT),
         ("AttributeError: 'NoneType' object has no attribute 'id'", FAILED),
         ("TypeError: unsupported operand type(s) for +: 'int' and 'str'", FAILED),
@@ -127,9 +133,12 @@ def test_code_missing_only_at_run_time_is_told_from_a_failure(
     change: Change, message: str, label: str
 ) -> None:
     change.commit({"backend/tests/test_new.py": py(a="1")})
-    change.runs.outcomes = {("old", "test_a"): message}
-    found = rows(change.run()[1])
+    change.runs.outcomes = {("old", "test_a"): message, ("new", "test_a"): message}
+    code, page = change.run()
+    found = rows(page)
     assert found[label] == [1, 0]
+    # on the new code neither is a pass
+    assert (code, found[NEW_NOT]) == (1, [1, 0])
     assert found[FAILED][0] + found[COULD_NOT][0] + found[PASSED][0] == 1
 
 
@@ -183,6 +192,17 @@ def test_a_test_skipped_on_the_new_code_is_named_and_not_red(change: Change) -> 
     found = rows(page)
     assert (found[PASSED], found[NEW_PASSED], found[NEW_NOT]) == ([0, 0], [0, 0], [0, 0])
     assert "`backend/tests/test_new.py::test_a`" in page
+
+
+def test_a_file_skipped_as_a_whole_is_named_and_not_red(change: Change) -> None:
+    names = ["backend/tests/test_mac.py", "backend/tests/test_new.py"]
+    change.commit({names[0]: py(a="1"), names[1]: py(b="1")})
+    change.runs.skipped_files = {"test_mac.py"}
+    change.runs.outcomes = {("old", "test_b"): FAIL}
+    code, page = change.run()
+    assert code == 0
+    assert (rows(page)["New code: skipped"], rows(page)[NEW_PASSED]) == ([1, 0], [1, 0])
+    assert f"- `{names[0]}`" in page.splitlines()
 
 
 def test_a_file_that_lost_its_results_to_another_ones_compile_error_runs_alone(
@@ -267,9 +287,12 @@ def test_a_side_without_a_result_is_not_run_and_only_the_new_one_is_red(
     assert FAILED not in rows(page) or side == "new"
 
 
+@pytest.mark.parametrize("path", ["backend/tests/test_new.py", "frontend/test/new_test.dart"])
 @pytest.mark.parametrize(("side", "code"), [("old", 0), ("new", 1)])
-def test_an_app_run_that_died_half_way_is_not_counted(change: Change, side: str, code: int) -> None:
-    change.commit({"frontend/test/new_test.dart": dart(a="1")})
+def test_a_run_that_died_half_way_is_not_counted(
+    change: Change, side: str, code: int, path: str
+) -> None:
+    change.commit({path: (py if path.endswith(".py") else dart)(a="1", b="1")})
     change.runs.cut_short = {side}
     found, page = change.run()
     assert found == code
@@ -321,4 +344,47 @@ def test_a_run_of_every_suite_has_its_own_counts(change: Change) -> None:
     assert [t for t in page.splitlines() if t.startswith(f"| {FAILED}")] == [
         f"| {FAILED} | 1 | 0 |"
     ] * 3
+    assert [c.side for c in change.runs.calls if "codegen" in c.argv] == ["old", "new"]
     assert [c.folder for c in change.runs.test_runs("new")] == ["backend", "frontend", "osml"]
+
+
+class Process:
+    """Stands in for a started command, which runs until it is stopped when code is None."""
+
+    pid = 4321
+
+    def __init__(self, code: int | None) -> None:
+        self.code = code
+
+    def wait(self, timeout: float) -> int:
+        if self.code is None:
+            raise subprocess.TimeoutExpired("tool", timeout)
+        return self.code
+
+    def communicate(self, timeout: float) -> tuple[None, None]:
+        return None, None
+
+
+@pytest.mark.parametrize(("code", "stopped"), [(3, []), (None, [Process.pid])])
+def test_a_command_is_kept_from_the_steps_files_and_stopped_at_the_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int | None, stopped: list[int]
+) -> None:
+    seen: dict[str, str] = {}
+    signalled: list[int] = []
+
+    def start(_argv: Sequence[str], *, env: dict[str, str], **_: object) -> Process:
+        seen.update(env)
+        return Process(code)
+
+    fake = SimpleNamespace(
+        Popen=start, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired
+    )
+    monkeypatch.setattr(red_green, "subprocess", fake)
+    monkeypatch.setattr("tools.check_session.os.killpg", lambda pid, _signum: signalled.append(pid))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", "page")
+    monkeypatch.setenv("GITHUB_OUTPUT", "outputs")
+    monkeypatch.setenv("KEPT", "1")
+    assert red_green.run_command(["tool"], tmp_path) == code
+    assert signalled == stopped
+    assert seen["KEPT"] == "1"
+    assert not {"GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT"} & set(seen)

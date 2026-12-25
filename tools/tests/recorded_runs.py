@@ -1,6 +1,5 @@
 """Stands in for the two test runners: it reads the test files that are on disk when
-it is called and writes the report pytest or `flutter test` writes for them, line for
-line as recorded from real runs."""
+it is called and writes a report for them in the form of pytest's or `flutter test`'s."""
 
 from __future__ import annotations
 
@@ -41,7 +40,9 @@ class RecordedRuns:
         self.broken: set[tuple[str, str]] = set()
         # files that lose their results when another one next to them does not compile
         self.swept_along: set[str] = set()
-        # sides whose `flutter test` died before its last event
+        # files that skip themselves as a whole
+        self.skipped_files: set[str] = set()
+        # sides whose test run died before its end
         self.cut_short: set[str] = set()
         # (side, word of a command) -> exit code without a report; None: ran too long
         self.stops: dict[tuple[str, str], int | None] = {}
@@ -62,9 +63,11 @@ class RecordedRuns:
         report = next((a.split("=", 1)[1] for a in argv if a.startswith("--junitxml=")), None)
         if report:
             files = [a for a in argv if a.endswith(".py")]
-            cases = "".join(c for f in files for c in self._cases(side, folder, f))
-            Path(report).write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>")
-            return 1
+            cases = [c for f in files for c in self._cases(side, folder, f)]
+            died = side in self.cut_short
+            text = "".join(cases[:-1] if died else cases)
+            Path(report).write_text(f"<testsuites><testsuite>{text}</testsuite></testsuites>")
+            return 2 if died else 1
         report = next(
             (a.split(":", 1)[1] for a in argv if a.startswith("--file-reporter=json:")), None
         )
@@ -91,6 +94,12 @@ class RecordedRuns:
             yield (
                 f'<testcase classname="" name="{module}">'
                 '<error message="collection failure">ImportError</error></testcase>'
+            )
+            return
+        if Path(name).name in self.skipped_files:
+            yield (
+                f'<testcase classname="" name="{module}">'
+                '<skipped message="collection skipped">needs a Mac</skipped></testcase>'
             )
             return
         for test in PY_TEST.findall((folder / name).read_text()):
