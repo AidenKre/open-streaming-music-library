@@ -570,7 +570,7 @@ class BrowseRepository {
     // SQLite reads a negative LIMIT as "no limit".
     assert(
       limitPerType > 0 && limitPerType <= idsPerStatement,
-      'limitPerType must be in 1..998, got $limitPerType',
+      'limitPerType must be in 1..$idsPerStatement, got $limitPerType',
     );
     if (types.isEmpty) return emptySearchResults;
     final results = await _db.getSearchResults(

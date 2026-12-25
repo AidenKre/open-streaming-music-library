@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -243,8 +244,10 @@ void main() {
 
     test('a limitPerType that is no number of ids for one statement is a '
         'programming error', () async {
+      final most = await repo.search('Blue', limitPerType: idsPerStatement);
+      expect(most.tracks.map((t) => t.uuidId), ['b1']);
       // SQLite reads a negative LIMIT as "no limit".
-      for (final limit in [-1, 0, 501]) {
+      for (final limit in [-1, 0, idsPerStatement + 1]) {
         expect(
           () => repo.search('Blue', limitPerType: limit),
           throwsA(isA<AssertionError>()),
