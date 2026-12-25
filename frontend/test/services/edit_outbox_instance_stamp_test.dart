@@ -225,12 +225,7 @@ void main() {
 
     final sent = server.requestsMatching('PATCH');
     expect(sent.toSet(), hasLength(1), reason: 'only the first edit tried');
-    expect(await catalogAndOutboxSnapshot(db), [
-      for (final row in before)
-        row is PendingEdit && row.uuidId == 'u1'
-            ? row.copyWith(sent: true) // the server may have saved it
-            : row,
-    ]);
+    expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
   });
 
   test('the bound instance (any case) flushes every edit and pulls', () async {
@@ -255,3 +250,9 @@ void main() {
     expect(controlled.gate.state, isA<BindingVerified>());
   });
 }
+
+/// [snapshot] with the edit of [uuid] marked as one the server may have saved.
+List<Object> _maybeSaved(List<Object> snapshot, String uuid) => [
+  for (final row in snapshot)
+    row is PendingEdit && row.uuidId == uuid ? row.copyWith(sent: true) : row,
+];
