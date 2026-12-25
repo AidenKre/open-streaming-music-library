@@ -31,8 +31,8 @@ void _oldPageTests() {
   testWidgets('Licences in Settings leads to the licence text of each '
       'typeface', (tester) async {
     addTearDown(LicenseRegistry.reset);
-    // A text that an earlier test began to read belongs to that test's clock and
-    // would never arrive here.
+    // A text that an earlier test began to read belongs to the clock of that
+    // test and would never arrive here.
     rootBundle.clear();
     addFontLicences();
     SharedPreferences.setMockInitialValues({});
