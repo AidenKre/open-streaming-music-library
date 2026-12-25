@@ -163,12 +163,14 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 | Imported | Moved into the library. An archive is deleted once every audio file in it is imported. | |
 | Refused for its content (a duplicate, a failed audio check) | `.imported/` in its import folder | `<file> of user <id> was not imported (<reason>) and was moved to .imported/.` |
 | An archive with a refused track, with no audio, or with audio the server does not import | `.imported/` | a WARNING for audio the server does not import |
+| An audio file that fails the check less than a minute after its last change (its copy may be paused) | Stays; tried again when it changes, after 10 minutes, or at the next start | `import failed: <file> of user <id> (still_arriving)` |
 | Could not be moved to `.imported/` | Stays; tried again at the next start | `import failed: <file> of user <id> (<reason>)` |
 | A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
 
 - Moving a file back out of `.imported/` imports it again.
 - The "stays" lines are logged when the file first waits and when it changes, not at every try.
 - An archive still being copied waits until it is complete. A finished archive is unpacked once.
+- An archive that stays because of one song is unpacked again at each try, but its other songs are not imported a second time, even if they were edited or deleted in the app. The server forgets this when it restarts: the archive is then read anew.
 - A RAR written without its end block (RAR before 3.0, or `-en`) is never imported.
 - The audio check trusts the `.flac` extension: a text file named `.flac` is imported as a track with empty tags that cannot play.
 
