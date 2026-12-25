@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/session_service.dart'
     show ServerBlockedReason;
 import 'package:frontend/ui/browse/browse_pages.dart';
@@ -63,7 +62,7 @@ void _pagePlaceTests() {
       'and the root has its place again when it leaves', (tester) async {
     await _stage.show(tester);
     final place = tester.getRect(_home);
-    navigationOf(tester).open(const OpenRecentlyAdded());
+    navigationOf(tester).open(oldPageOnTab);
     await tester.pumpAndSettle();
     expect(frameTopBar, findsNothing);
     expect(tester.getRect(find.byType(TracksBrowsePage)).top, 0);

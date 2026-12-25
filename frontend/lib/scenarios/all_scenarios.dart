@@ -6,6 +6,7 @@ import 'package:frontend/scenarios/features/integrations_scenarios.dart';
 import 'package:frontend/scenarios/features/item_menu_scenarios.dart';
 import 'package:frontend/scenarios/features/library_scenarios.dart';
 import 'package:frontend/scenarios/features/queue_scenarios.dart';
+import 'package:frontend/scenarios/features/recently_added_scenarios.dart';
 import 'package:frontend/scenarios/features/settings_scenarios.dart';
 import 'package:frontend/scenarios/scenario.dart';
 
@@ -19,5 +20,6 @@ List<Scenario> allScenarios() => [
   ...itemMenuScenarios(),
   ...libraryScenarios(),
   ...queueScenarios(),
+  ...recentlyAddedScenarios(),
   ...settingsScenarios(),
 ];

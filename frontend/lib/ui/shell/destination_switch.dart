@@ -7,6 +7,7 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/features/recently_added/recently_added.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -58,9 +59,11 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
     SeeAllRecentsPage(initialDownloaded: downloadedOnly),
   ),
-  OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
+  OpenRecentlyAdded(:final downloadedOnly) => OpensPage(
+    RecentlyAddedPage(downloadedOnly: downloadedOnly),
+  ),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
-  OpenSeeAll() => _oldPage(_seeAllPage(destination)),
+  OpenSeeAll() => _seeAllPage(destination),
   OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
   OpenQueue() => const ShowsTabRoot(ShellTab.queue),
   OpenPlayer() => _above(
@@ -207,14 +210,18 @@ DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
 
 OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
 
-Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
-  RecentlyPlayedSeeAll() => SeeAllRecentsPage(
-    initialDownloaded: seeAll.downloadedOnly,
+OpensPage _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
+  RecentlyPlayedSeeAll() => _oldPage(
+    SeeAllRecentsPage(initialDownloaded: seeAll.downloadedOnly),
   ),
-  RecentlyAddedSeeAll() => const TracksBrowsePage(),
-  SearchSeeAll() => Scaffold(
-    appBar: AppBar(title: const Text('Search')),
-    body: const SearchPage(underAppBar: true),
+  RecentlyAddedSeeAll(:final media) => OpensPage(
+    RecentlyAddedPage(tab: media, downloadedOnly: seeAll.downloadedOnly),
+  ),
+  SearchSeeAll() => _oldPage(
+    Scaffold(
+      appBar: AppBar(title: const Text('Search')),
+      body: const SearchPage(underAppBar: true),
+    ),
   ),
 };
 

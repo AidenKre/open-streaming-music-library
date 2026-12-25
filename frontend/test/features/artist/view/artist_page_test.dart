@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
-import 'package:frontend/features/artist/view/single_card.dart';
 import 'package:frontend/features/artist/view/singles_shelf.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/ui/common/crossed_cover_place.dart';
+import 'package:frontend/ui/common/single_card.dart';
 import 'package:frontend/ui/design/slab.dart';
 import 'package:frontend/ui/design/tape.dart';
 

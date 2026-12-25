@@ -88,7 +88,7 @@ RecentlyAddedContent _content(RecentlyAddedReading reading, int nowUtcMs) {
   List<RecentlyAddedRow<R>> rowsOf<R extends LibraryRow>(MediaKind kind) => [
     for (final item in reading.lists[kind]!.rows.items)
       if (_row(item, reading) case final R row)
-        RecentlyAddedRow(row, added: _added(item, nowUtcMs)),
+        RecentlyAddedRow(row, when: _when(item, nowUtcMs)),
   ];
   if (tab != null) {
     return RecentlyAddedList(kind: tab, sort: sort, rows: rowsOf(tab));
@@ -102,8 +102,8 @@ RecentlyAddedContent _content(RecentlyAddedReading reading, int nowUtcMs) {
 }
 
 /// The library has the times in seconds.
-String _added(RecentlyAddedItem item, int nowUtcMs) =>
-    'Added ${howLongAgo(item.addedAt * 1000, nowUtcMs: nowUtcMs)}';
+String _when(RecentlyAddedItem item, int nowUtcMs) =>
+    howLongAgo(item.addedAt * 1000, nowUtcMs: nowUtcMs);
 
 LibraryRow _row(RecentlyAddedItem added, RecentlyAddedReading reading) {
   final id = added.item.id;

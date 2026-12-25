@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
-import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -140,7 +139,7 @@ void _statusBarTests() {
       await _choose(tester, theme);
       expectIcons(icons);
 
-      effectsOf(tester).open(const OpenRecentlyAdded());
+      effectsOf(tester).open(oldPageOnTab);
       await tester.pumpAndSettle();
       expect(find.byType(TracksBrowsePage), findsOneWidget);
       expectIcons(Brightness.dark);

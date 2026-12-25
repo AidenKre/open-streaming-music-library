@@ -144,6 +144,9 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
   }
 
   @override
+  void pressSettings() => _goTo(const OpenSettings());
+
+  @override
   void retry() {
     for (final list in _reading.lists.values) {
       if (list.rows.failed) {

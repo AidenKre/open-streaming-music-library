@@ -4,11 +4,7 @@ import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/library_row.dart';
-
-/// Stands where a track without an album would name that.
-const _single = 'Single';
 
 /// What the page calls a section.
 extension ArtistSectionWords on ArtistSection {
@@ -87,8 +83,3 @@ String? _orderText(LibrarySort sort) => switch (sort) {
   .album => 'album by album',
   .artist || .recentlyPlayed || .bestMatch => null,
 };
-
-extension ArtistTrackWords on LibraryTrackRow {
-  /// The name of its album, or 'Single' where it has none.
-  String get albumText => namesAlbum(album) ? album! : _single;
-}

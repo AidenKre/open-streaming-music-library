@@ -39,6 +39,9 @@ abstract interface class RecentlyAddedCommands {
   /// Syncs the library.
   void pressRefresh();
 
+  /// Opens Settings, where a device whose server was restored can be reset.
+  void pressSettings();
+
   /// Reads again what could not be read. The rows stay meanwhile.
   void retry();
 

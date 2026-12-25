@@ -26,6 +26,9 @@ class ArtistRowFace extends StatelessWidget {
 
   static const _pictureSize = 38.0;
 
+  /// The room that a detail leaves to the name in its line.
+  static const _leastName = 48.0;
+
   /// Between two lines of words.
   static const _lineGap = 1.5;
 
@@ -89,22 +92,18 @@ class ArtistRowFace extends StatelessWidget {
       0.0,
       width - textsLeft - _right - (_hasMore ? ArtistRowPlaces.moreWidth : 0),
     );
+    final beside = _besideName(context, nameWidth);
     final name = typedLines(
       context,
       _nameSpan(context),
-      maxWidth: nameWidth,
+      maxWidth: nameWidth - (beside?.widthAt(context) ?? 0),
       maxLines: 2,
     );
     final buttons = _playButtons;
-    final facts = _factLines;
-    final places = ArtistRowPlaces(
+    final facts = _factLines(hasDetail: beside == null);
+    final places = _placesOf(
       nameHeight: name.height,
       factsHeight: _factsHeight(context, facts.length),
-      isWide: input.isWide,
-      isRuled: row.ruled,
-      hasMore: _hasMore,
-      hasButtons: buttons.isNotEmpty,
-      hasActions: _hasActions,
     );
 
     return SizedBox(
@@ -130,7 +129,13 @@ class ArtistRowFace extends StatelessWidget {
             left: textsLeft,
             top: places.nameLine,
             width: nameWidth,
-            child: _nameLine(context, places, nameWidth, lines: name.count),
+            child: _nameLine(
+              context,
+              places,
+              nameWidth,
+              lines: name.count,
+              beside: beside,
+            ),
           ),
           if (buttons.isNotEmpty)
             Positioned(
@@ -142,6 +147,32 @@ class ArtistRowFace extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  ArtistRowPlaces _placesOf({
+    required double nameHeight,
+    required double factsHeight,
+  }) => ArtistRowPlaces(
+    nameHeight: nameHeight,
+    factsHeight: factsHeight,
+    isWide: input.isWide,
+    isRuled: row.ruled,
+    hasMore: _hasMore,
+    hasButtons: _playButtons.isNotEmpty,
+    hasActions: _hasActions,
+  );
+
+  /// The detail, where it stands in the line of the name, which is [width]
+  /// pixels wide. The actions count as shown, so that it stays in its line when
+  /// they come.
+  BesideLines? _besideName(BuildContext context, double width) {
+    final detail = row.detail;
+    if (detail == null || !input.isWide) return null;
+    final beside = BesideLines([RowWord(detail)], hasBars: false);
+    final open = _hasActions
+        ? (1 - LinesBesideActions.actionsShare) * width
+        : width;
+    return beside.widthAt(context) + _leastName <= open ? beside : null;
   }
 
   /// The width of the facts beside so many play buttons, in [room] up to the
@@ -190,6 +221,7 @@ class ArtistRowFace extends StatelessWidget {
     ArtistRowPlaces places,
     double width, {
     required int lines,
+    required BesideLines? beside,
   }) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -205,6 +237,11 @@ class ArtistRowFace extends StatelessWidget {
           ),
         ),
       ),
+      if (beside != null)
+        Padding(
+          padding: EdgeInsets.only(top: places.name - places.nameLine),
+          child: _part(beside),
+        ),
       if (_hasActions)
         Padding(
           padding: EdgeInsets.only(top: places.actions - places.nameLine),
@@ -237,8 +274,8 @@ class ArtistRowFace extends StatelessWidget {
     );
   }
 
-  List<Widget> get _factLines => factLinesWithState(
-    row.factLines,
+  List<Widget> _factLines({required bool hasDetail}) => factLinesWithState(
+    [...row.factLines, if (hasDetail) ?row.detail],
     row.download.stateOn(isWide: input.isWide),
     ink: row.isPlaying && !input.isWide ? .firstInk : .textMuted,
   );

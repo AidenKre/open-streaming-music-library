@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/recently_added/recently_added.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -33,6 +34,14 @@ void main() {
   _messageTests();
 }
 
+const _newPages = [
+  null,
+  AlbumPage,
+  ArtistPage,
+  DownloadsPage,
+  RecentlyAddedPage,
+];
+
 void _oneTopBarTests() {
   for (final size in [phoneWindow, desktopWindow]) {
     testWidgets('at ${size.width} px exactly one top bar is on screen: that of '
@@ -50,9 +59,7 @@ void _oneTopBarTests() {
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
         // The new pages have no AppBar.
-        if (const [null, AlbumPage, ArtistPage, DownloadsPage].contains(page)) {
-          continue;
-        }
+        if (_newPages.contains(page)) continue;
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
         await drawMotion(tester);
@@ -225,7 +232,7 @@ void _messageTests() {
         (TracksBrowsePage, 'a message of the tracks'),
       ]) {
         if (page == TracksBrowsePage) {
-          effectsOf(tester).open(const OpenRecentlyAdded());
+          effectsOf(tester).open(oldPageOnTab);
           await tester.pumpAndSettle();
         }
         final messenger = ScaffoldMessenger.of(

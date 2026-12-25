@@ -8,6 +8,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
@@ -293,6 +294,15 @@ class _ScenarioLibrary implements BrowseRepository {
     int offset = 0,
   }) => _items.watchLists(
     (lists) => lists.songs(query).skip(offset).take(limit!).toList(),
+  );
+
+  @override
+  Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) => _items.watchLists(
+    (lists) => lists.recentlyAdded(query).skip(offset).take(limit!).toList(),
   );
 
   @override

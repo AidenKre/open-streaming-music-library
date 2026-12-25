@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
+import 'package:frontend/features/recently_added/recently_added.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -15,6 +16,7 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 
 import '../../architecture/layering_rules.dart';
@@ -110,12 +112,20 @@ void _listPages() {
       expect(downloaded(const OpenSeeAll(kind, downloadedOnly: true)), isTrue);
     });
 
-    test('recently added, which has no old page, opens the tracks', () {
-      for (final destination in const [
-        OpenRecentlyAdded(),
-        OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
+    test('recently added opens its page, a kind of it at its tab, with the '
+        'Downloaded filter as asked', () {
+      const albums = RecentlyAddedSeeAll(MediaKind.albums);
+      for (final (destination, tab, isDownloadedOnly) in const [
+        (OpenRecentlyAdded(), null, false),
+        (OpenRecentlyAdded(downloadedOnly: true), null, true),
+        (OpenSeeAll(albums), MediaKind.albums, false),
+        (OpenSeeAll(albums, downloadedOnly: true), MediaKind.albums, true),
       ]) {
-        expect(pageOf(destination), isA<TracksBrowsePage>());
+        final answer = answerTo(destination) as OpensPage;
+        final page = answer.page as RecentlyAddedPage;
+        expect((page.tab, page.downloadedOnly), (tab, isDownloadedOnly));
+        // The page has no bar of its own.
+        expect(answer.topBar, FrameTopBar.wideOnly);
       }
     });
 

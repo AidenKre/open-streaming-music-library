@@ -1,6 +1,8 @@
+import 'package:collection/collection.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -46,6 +48,38 @@ final class SampleLists {
           if (_holds(query, [track.title, track.artist, track.album], [track]))
             track,
   ];
+
+  /// The items of [query] with the time that each was added: an artist or album
+  /// that of its newest track. By [LibrarySort.dateAdded] the newest is first,
+  /// also of the tracks.
+  List<RecentlyAddedItem> recentlyAdded(ListQuery query) {
+    int newestOf(Iterable<TrackUI> tracks) =>
+        tracks.map((track) => track.createdAt).max;
+    final items = <RecentlyAddedItem>[
+      ...switch (query.kind) {
+        MediaKind.artists => [
+          for (final artist in artists(query))
+            RecentlyAddedArtist(
+              artist,
+              addedAt: newestOf(tracks.where((it) => it.artistId == artist.id)),
+            ),
+        ],
+        MediaKind.albums => [
+          for (final album in albums(query))
+            RecentlyAddedAlbum(
+              album,
+              addedAt: newestOf(tracks.where((it) => it.albumId == album.id)),
+            ),
+        ],
+        MediaKind.singles ||
+        MediaKind.tracks => songs(query).map(RecentlyAddedTrack.new),
+      },
+    ];
+    if (query.sort != LibrarySort.dateAdded) return items;
+    // Those of one album were added at once, and stay in its order.
+    mergeSort(items, compare: (a, b) => b.addedAt.compareTo(a.addedAt));
+    return items;
+  }
 
   /// Whether [query] asks for what the artist [id] made too.
   static bool _isBy(ListQuery query, int? id) =>

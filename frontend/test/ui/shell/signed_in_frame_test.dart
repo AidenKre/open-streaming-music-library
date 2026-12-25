@@ -36,7 +36,7 @@ Future<void> openArtistOnHome(WidgetTester tester) async {
 
 /// An old page, with an `AppBar` of its own, on top of the shown tab.
 Future<void> openOldPage(WidgetTester tester) async {
-  navigationOf(tester).open(const OpenRecentlyAdded());
+  navigationOf(tester).open(oldPageOnTab);
   await tester.pumpAndSettle();
 }
 
@@ -247,7 +247,7 @@ void _barFrameTests() {
       final header = find.byType(FeedHeader);
       final headerTop = topOf(header);
 
-      navigationOf(tester).open(const OpenRecentlyAdded());
+      navigationOf(tester).open(oldPageOnTab);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(topOf(page), 0);

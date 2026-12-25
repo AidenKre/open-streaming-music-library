@@ -48,6 +48,7 @@ DECLARATION_ONLY = (
     "frontend/lib/features/queue/queue.dart",
     "frontend/lib/features/queue/queue_viewmodel.dart",
     "frontend/lib/features/queue/viewmodel/queue_commands.dart",
+    "frontend/lib/features/recently_added/recently_added.dart",
     "frontend/lib/features/recently_added/recently_added_viewmodel.dart",
     "frontend/lib/features/recently_added/viewmodel/recently_added_commands.dart",
     "frontend/lib/features/recently_played/recently_played_viewmodel.dart",

@@ -20,6 +20,7 @@ void main() {
   _busyTests();
   _offTests();
   _openTests();
+  _settingsTests();
   _filteredMenuTests();
   _rowActionTests();
   _unplayableRowTests();
@@ -206,6 +207,15 @@ void _openTests() {
       OpenItemMenu(LibraryItemSubject(await h.track('x1')), at(300)),
     ]);
     expect(h.actions.calls, isEmpty);
+  });
+}
+
+void _settingsTests() {
+  test('the button of a restored server opens Settings', () async {
+    final h = await RecentlyAddedHarness.create();
+    await h.open();
+    h.commands().pressSettings();
+    expect(h.destinations, const [OpenSettings()]);
   });
 }
 

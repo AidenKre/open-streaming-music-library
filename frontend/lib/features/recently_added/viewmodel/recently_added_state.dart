@@ -127,13 +127,17 @@ final class RecentlyAddedList extends RecentlyAddedContent {
 
 /// A row and when it was added. Of an artist, the library row has no facts.
 final class RecentlyAddedRow<R extends LibraryRow> extends ValueEqual {
-  const RecentlyAddedRow(this.row, {required this.added});
+  const RecentlyAddedRow(this.row, {required this.when});
 
   final R row;
 
-  /// 'Added last week'; for an artist or album, when its newest track was.
-  final String added;
+  /// How long ago it was added, 'last week'; for an artist or album, when its
+  /// newest track was.
+  final String when;
+
+  /// 'Added last week'.
+  String get added => 'Added $when';
 
   @override
-  List<Object?> get fields => [row, added];
+  List<Object?> get fields => [row, when];
 }

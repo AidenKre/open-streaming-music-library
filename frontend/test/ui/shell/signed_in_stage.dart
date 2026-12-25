@@ -5,10 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/browse_controller.dart';
@@ -157,6 +159,10 @@ class SignedInStage {
   Future<TrackUI> song(WidgetTester tester, String uuid) async =>
       (await tester.runAsync(() => BrowseRepository(_db).getTrack(uuid)))!;
 }
+
+/// Opens a page with an `AppBar` of its own, that of the tracks, on the shown
+/// tab.
+const oldPageOnTab = OpenGetInfo(TracksScope([]));
 
 /// Draws what has changed, and the end of the motion to it, also on a page
 /// that never stops moving.

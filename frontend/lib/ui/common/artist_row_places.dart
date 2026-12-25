@@ -65,7 +65,14 @@ class ArtistRowPlaces {
   double get picture =>
       _above + 7 + (_hasMoreOverButtons ? name - _above - _leastAboveName : 0);
 
-  double get actions => _hasMoreOverButtons ? _above + 7 : _above - 4;
+  double get actions {
+    if (_hasMoreOverButtons) return _above + 7;
+    // The name alone is in the middle of the row.
+    if (factsHeight == 0 && !hasButtons) {
+      return name + (nameHeight - _actionsHeight) / 2;
+    }
+    return _above - 4;
+  }
 
   /// Where the line begins that holds the name and the actions.
   double get nameLine => hasActions ? math.min(name, actions) : name;

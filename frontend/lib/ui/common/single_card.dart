@@ -1,5 +1,4 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
@@ -12,16 +11,17 @@ import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
 /// A single in a frame, 68 pixels high: its cover, and beside that its title
-/// and another artist, its year and its length, where these are known.
+/// and its [facts].
 ///
 /// While a pointer or the keyboard focus is on it, on a layout that is not
-/// compact, its [actions] stand in the place of the year, and '...' at the
+/// compact, its [actions] stand in the place of the facts, and '...' at the
 /// right. It has no play button: a press plays it.
 class SingleCard extends StatelessWidget {
   const SingleCard(
     this.single, {
     super.key,
-    this.otherArtist,
+    required this.facts,
+    this.hasLinesApart = false,
     required this.actions,
     required this.alwaysShowsMore,
     required this.onTap,
@@ -32,9 +32,11 @@ class SingleCard extends StatelessWidget {
 
   final LibraryTrackRow single;
 
-  /// Stands before the year. Null where the single is by the artist of the
-  /// page.
-  final String? otherArtist;
+  /// What is known of it, on one line: its artist, its year.
+  final List<String> facts;
+
+  /// Whether there is more room between the title and the facts.
+  final bool hasLinesApart;
   final List<RowAction> actions;
 
   /// Whether '...' does not wait for a pointer.
@@ -50,16 +52,18 @@ class SingleCard extends StatelessWidget {
   static const _height = 68.0;
   static const _aroundCover = 6.0;
   static const _afterCover = 14.0;
-  static const _atEnd = 10.0;
+  static const _atEnd = 8.0;
   static const _aboveWords = 14.0;
   static const _betweenLines = 3.0;
+  static const _aboveWordsApart = 8.5;
+  static const _betweenLinesApart = 5.0;
 
   @override
   Widget build(BuildContext context) => RowPress(
     id: single.id,
     spokenText: [
       single.title,
-      for (final fact in _facts) fact.text,
+      for (final word in _words) word.text,
       if (!single.canPlay) spokenCannotPlay,
     ].join(', '),
     tickBox: null,
@@ -84,15 +88,8 @@ class SingleCard extends StatelessWidget {
     ),
   );
 
-  List<RowWord> get _facts => [
-    if (otherArtist case final name?) RowWord(name),
-    if (single.year case final year?) RowWord('$year'),
-    if (single.length case final length?)
-      RowWord(
-        formatTrackDuration(
-          length.inMilliseconds / Duration.millisecondsPerSecond,
-        ),
-      ),
+  List<RowWord> get _words => [
+    for (final fact in facts) RowWord(fact),
     if (single.isPlaying) RowWord.playing,
   ];
 
@@ -114,7 +111,7 @@ class SingleCard extends StatelessWidget {
         ),
       ),
       const SizedBox(width: _afterCover),
-      Expanded(child: _words(context, input)),
+      Expanded(child: _lines(context, input)),
       if (onMore != null &&
           input.showsMore(always: alwaysShowsMore, isPicking: false))
         SizedBox(
@@ -132,14 +129,16 @@ class SingleCard extends StatelessWidget {
       RowPart(canPlay: single.canPlay, tickBox: null, child: child);
 
   /// The actions lie over the second line, so that the title stays.
-  Widget _words(BuildContext context, RowInput input) {
+  Widget _lines(BuildContext context, RowInput input) {
     final hasActions = input.isWide && input.isActive && actions.isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.only(top: _aboveWords),
+      padding: EdgeInsets.only(
+        top: hasLinesApart ? _aboveWordsApart : _aboveWords,
+      ),
       child: Column(
         mainAxisSize: .min,
         crossAxisAlignment: .stretch,
-        spacing: _betweenLines,
+        spacing: hasLinesApart ? _betweenLinesApart : _betweenLines,
         children: [
           _part(
             Text(
@@ -164,7 +163,7 @@ class SingleCard extends StatelessWidget {
                     heightFactor: 1,
                     child: RowActionButtons.onCover(actions, isShown: true),
                   )
-                : _part(RowWords(_facts, step: .detail)),
+                : _part(RowWords(_words, step: .detail)),
           ),
         ],
       ),

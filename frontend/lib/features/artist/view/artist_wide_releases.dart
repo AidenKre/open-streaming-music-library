@@ -1,10 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
 import 'package:frontend/features/artist/view/artist_rows.dart';
 import 'package:frontend/features/artist/view/artist_section_heading.dart';
 import 'package:frontend/features/artist/view/artist_wide_measures.dart';
+import 'package:frontend/ui/common/cards_on_one_line.dart';
 
 /// The lower part of the overview on a wide layout: one line of albums and one
 /// of singles, each with as many as fit on it.
@@ -90,7 +89,7 @@ class ArtistWideReleases extends StatelessWidget {
             : 'Tracks with no album tag are under Singles.',
       )
     else
-      _OneLine(
+      CardsOnOneLine(
         cardWidth: _albumWidth,
         gap: _albumGap,
         cards: [
@@ -119,7 +118,7 @@ class ArtistWideReleases extends StatelessWidget {
           left: ArtistSectionHeading.reach,
           top: _aboveSingles,
         ),
-        child: _OneLine(
+        child: CardsOnOneLine(
           cardWidth: measures.singleWidth,
           gap: _singleGap,
           cards: [
@@ -132,32 +131,4 @@ class ArtistWideReleases extends StatelessWidget {
         ),
       ),
   ];
-}
-
-/// The first of the [cards], as many as fit beside each other, one at least.
-class _OneLine extends StatelessWidget {
-  const _OneLine({
-    required this.cardWidth,
-    required this.gap,
-    required this.cards,
-  });
-
-  final double cardWidth;
-  final double gap;
-  final List<Widget> cards;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (_, room) {
-      final fitting = (room.maxWidth + gap) ~/ (cardWidth + gap);
-      return Row(
-        crossAxisAlignment: .start,
-        spacing: gap,
-        children: [
-          for (final card in cards.take(math.max(1, fitting)))
-            SizedBox(width: cardWidth, child: card),
-        ],
-      );
-    },
-  );
 }

@@ -9,6 +9,9 @@ final sampleLibrary = SampleLibrary._();
 /// Every name, year, length and number is as drawn, and the same each time. The
 /// ids are made up.
 ///
+/// The albums and the singles were added one after the other, the last of each
+/// at [nowUtcMs] or a day before.
+///
 /// The tracks are FLAC files of 16 bit and 44.1 kHz. Some are on the device, in
 /// AAC at 192 kbps, so that most albums are there in part.
 final class SampleLibrary {
@@ -16,6 +19,10 @@ final class SampleLibrary {
 
   /// The Last.fm account of the listener.
   static const lastfmAccount = 'mira_listens';
+
+  /// A minute after the newest album was added, in UTC milliseconds since 1970:
+  /// the same day in every time zone.
+  static const nowUtcMs = (_newestAddedAt + 60) * 1000;
 
   /// The 6 artists, in the order of the drawing.
   List<ArtistUI> get artists => _artists;
@@ -66,7 +73,7 @@ final class SampleLibrary {
     artist: _Artist.values.firstWhere((it) => it.id == track.artistId),
     album: _albums.where((it) => it.id == track.albumId).firstOrNull,
     number: track.trackNumber,
-    year: track.year!,
+    times: (year: track.year!, addedAt: track.createdAt),
     isDamaged: isDamaged,
   );
 
@@ -94,7 +101,10 @@ final class SampleLibrary {
         (title: title, seconds: seconds, isDownloaded: false),
         uuid: 'sample-single-${index + 1}',
         artist: _Artist.miraVelde,
-        year: year,
+        times: (
+          year: year,
+          addedAt: _addedAt(daysAgo: _square(_drawnSingles.length - index)),
+        ),
       ),
   ]);
 
@@ -156,7 +166,12 @@ Map<int, List<TrackUI>> _tracksOfAlbums(List<AlbumUI> albums) {
           artist: artist,
           album: album,
           number: place + 1,
-          year: year,
+          times: (
+            year: year,
+            addedAt: _addedAt(
+              daysAgo: _square(_drawnAlbums.length - 1 - index),
+            ),
+          ),
         ),
     ]);
   }
@@ -173,7 +188,7 @@ TrackUI _track(
   required _Artist artist,
   AlbumUI? album,
   int? number,
-  required int year,
+  required ({int year, int addedAt}) times,
   bool isDamaged = false,
 }) {
   final (:title, :seconds, :isDownloaded) = drawn;
@@ -182,8 +197,8 @@ TrackUI _track(
   int bytesAt(int kbps) => kbps * 1000 ~/ 8 * seconds;
   return TrackUI(
     uuidId: uuid,
-    createdAt: _addedAt,
-    lastUpdated: _addedAt,
+    createdAt: times.addedAt,
+    lastUpdated: times.addedAt,
     revision: 1,
     title: title,
     artist: artist.name,
@@ -191,7 +206,7 @@ TrackUI _track(
     albumArtist: artist.name,
     artistId: artist.id,
     albumId: album?.id,
-    year: year,
+    year: times.year,
     trackNumber: number,
     codec: 'flac',
     duration: seconds.toDouble(),
@@ -215,7 +230,12 @@ const _flacKbps = 960;
 const _downloadKbps = 192;
 
 /// In seconds since 1970.
-const _addedAt = 1760000000;
+const _newestAddedAt = 1760000000;
+
+int _addedAt({required int daysAgo}) => _newestAddedAt - daysAgo * 24 * 3600;
+
+/// The older an item is, the more days lie between it and the next.
+int _square(int place) => place * place;
 
 enum _Artist {
   miraVelde('Mira Velde'),

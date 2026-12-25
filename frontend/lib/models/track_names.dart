@@ -15,6 +15,9 @@ String trackTitleOrUnknown(String? title) =>
 /// spaces does not: its track is a single.
 bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
 
+/// The name of the album of a track, or 'Single' where [album] names none.
+String albumOrSingle(String? album) => namesAlbum(album) ? album! : 'Single';
+
 /// The names a deleted track is shown with: the first non-empty one of the
 /// name this device remembered, the local track's, and the server's copy;
 /// the title falls back to [trackTitleOrUnknown], the artist to null (no

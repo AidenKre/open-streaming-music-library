@@ -16,6 +16,7 @@ class OrderButton extends StatelessWidget {
     required this.chosen,
     required this.isWide,
     this.saysSort = false,
+    this.isRoomy = false,
     required this.onChosen,
   });
 
@@ -30,22 +31,32 @@ class OrderButton extends StatelessWidget {
   /// longer order stands alone, so that the label stays on one line.
   final bool saysSort;
 
+  /// Whether there is room for 'Sort: Date added', at every width.
+  final bool isRoomy;
+
   final ValueChanged<LibrarySort> onChosen;
 
   static const _menuName = 'Sort by';
 
   /// There is room for 'Recently added'.
   static const _mostLetters = 14;
+  static const _mostLettersIfRoomy = 16;
+
+  double get _width {
+    if (isRoomy) return 192;
+    return isWide ? 196 : 168;
+  }
 
   @override
   Widget build(BuildContext context) {
     final order = sorts.firstWhere((option) => option.sort == chosen).label;
     final named = 'Sort: $order';
+    final most = isRoomy ? _mostLettersIfRoomy : _mostLetters;
     return SizedBox(
-      width: (isWide ? 196 : 168) * textScaleOf(context),
+      width: _width * textScaleOf(context),
       child: Builder(
         builder: (context) => Button(
-          label: saysSort && named.length <= _mostLetters ? named : order,
+          label: saysSort && named.length <= most ? named : order,
           opensMenu: true,
           onTap: () => showMenu(
             context,

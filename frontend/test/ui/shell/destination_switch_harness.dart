@@ -6,6 +6,7 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/recently_added/recently_added.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -125,7 +126,7 @@ final destinationRows = <DestinationRow>[
   _page(const OpenAlbum(albumScope), AlbumPage),
   _page(const OpenArtist(artistScope), ArtistPage),
   _page(const OpenRecentlyPlayed(), SeeAllRecentsPage),
-  _page(const OpenRecentlyAdded(), TracksBrowsePage),
+  _page(const OpenRecentlyAdded(), RecentlyAddedPage),
   _root(const OpenSearch(), .search),
   _page(
     const OpenSeeAll(RecentlyPlayedSeeAll(MediaKind.tracks)),
@@ -133,7 +134,7 @@ final destinationRows = <DestinationRow>[
   ),
   _page(
     const OpenSeeAll(RecentlyAddedSeeAll(MediaKind.albums)),
-    TracksBrowsePage,
+    RecentlyAddedPage,
   ),
   _page(
     const OpenSeeAll(SearchSeeAll(MediaKind.artists, query: 'a')),
