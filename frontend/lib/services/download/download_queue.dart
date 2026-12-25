@@ -100,6 +100,7 @@ class DownloadJob {
     quality: quality,
     duration: track.duration,
     masterSizeBytes: track.masterSizeBytes,
+    masterCodec: track.codec,
     masterBitrateKbps: track.bitrateKbps,
   );
 

@@ -44,6 +44,7 @@ from app.database.track_writes import (
     ConversionJobActive,
     ConversionJobNotRunning,
     JournalRow,
+    StagedMaster,
     _SizeUnchanged,
 )
 from app.models.batch_edit import TrackBatchEditRequest
@@ -560,20 +561,20 @@ class TracksPart(DatabaseCore):
                 is not None
             )
 
-    def staged_master_copy(self, uuid_id: str, *, owner_id: Owner) -> str | None:
+    def staged_master_copy(self, uuid_id: str, *, owner_id: Owner) -> StagedMaster | None:
         """The file that the row already describes but that is not in the master's
         place yet: the copy a same-path replace has still to move there."""
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             row = conn.execute(
                 # Reason: only the fixed owner suffix is spliced; values are bound.
-                "SELECT temp_path FROM edit_journal WHERE uuid_id = ? "  # noqa: S608
+                "SELECT temp_path, intent FROM edit_journal WHERE uuid_id = ? "  # noqa: S608
                 "AND new_path IS NULL AND temp_path IS NOT NULL"
                 + suffix
                 + " ORDER BY id DESC LIMIT 1",
                 (uuid_id, *params),
             ).fetchone()
-        return None if row is None else row["temp_path"]
+        return None if row is None else StagedMaster(row[0], converted=row[1] == "convert")
 
     def delete_journal_entry(self, entry_id: int, *, owner_id: int) -> None:
         _require_owner(owner_id)

@@ -34,7 +34,7 @@ import uuid as uuid_lib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -143,6 +143,13 @@ class EncodeResult:
     # ffprobe reported no bitrate for).
     bitrate_kbps: int | None
     transcoded: bool
+
+
+class SourceAudio(NamedTuple):
+    """What the library knows of a track's own file; None: unknown."""
+
+    codec: str | None
+    bitrate_kbps: int | None
 
 
 @dataclass(frozen=True)

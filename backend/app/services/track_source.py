@@ -29,6 +29,7 @@ from app.services.encoder_coordinator import (
     EncoderCoordinator,
     EncodeResult,
     GenerationToken,
+    SourceAudio,
     SourceRefused,
     SourceUnavailable,
 )
@@ -141,7 +142,7 @@ def _open_result(
         staged = library.staged_master_copy(track.uuid_id)
         if staged is not None:
             try:
-                return _open_source(Path(staged))
+                return _open_source(Path(staged.path))
             except FileNotFoundError:
                 pass  # Moved into the master's place since.
     return _open_source(result.path)
@@ -349,6 +350,12 @@ def live_track_owner(database: Database, uuid_id: str) -> int | None:
     start; there is no cancel API."""
     track = _live_track_any_owner(database, uuid_id)
     return track.owner_id if track is not None else None
+
+
+def live_source_audio(database: Database, uuid_id: str) -> SourceAudio | None:
+    """What the library knows of the file the background encoder reads, answered
+    only for a live track."""
+    raise NotImplementedError
 
 
 def live_source_path(database: Database, uuid_id: str) -> Path | None:

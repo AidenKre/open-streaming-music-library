@@ -82,6 +82,7 @@ int? expectedDownloadBytes({
   required String quality,
   required double? duration,
   required int? masterSizeBytes,
+  required String? masterCodec,
   required double? masterBitrateKbps,
 }) {
   if (sendsMasterFile(quality: quality, masterBitrateKbps: masterBitrateKbps)) {

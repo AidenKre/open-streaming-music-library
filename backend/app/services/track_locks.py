@@ -5,6 +5,10 @@ from app.services.keyed_locks import KeyedLocks
 # limit per attempt (10 s); then the answer is server_busy.
 TAG_EDIT_WAIT_S = 5.0
 
+# Longest wait of a request for a track's file for the edit or conversion that is
+# saved and is about to put its new file into place.
+FILE_SWAP_WAIT_S = 2.0
+
 
 class TrackLocks(KeyedLocks[str]):
     """Per-uuid mutual exclusion for track mutations.

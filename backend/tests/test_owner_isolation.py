@@ -498,7 +498,7 @@ def test_a_staged_file_is_told_to_its_owner_only(users: Users) -> None:
     track = users.tracks["alex"][0]
     users.alex.insert_journal_entries([JournalRow("inplace", track, temp_path="/staged/a.flac")])
 
-    assert users.alex.staged_master_copy(track) == "/staged/a.flac"
+    assert users.alex.staged_master_copy(track) == ("/staged/a.flac", False)
     assert users.sam.staged_master_copy(track) is None
 
 
