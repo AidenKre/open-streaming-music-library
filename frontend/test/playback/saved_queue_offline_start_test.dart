@@ -15,6 +15,7 @@ void main() {
   _otherTrackShownTests();
   _pressTests();
   _editTests();
+  _nothingLeftToShowTest();
   _additionTests();
   _additionFailureTests();
   _manyChangesOfNetworkTest();
@@ -173,6 +174,23 @@ void _editTests() {
     expect(queue.shown, ('c', Duration.zero, false));
     await queue.goOnline();
     expect(queue.shown, ('b', Duration.zero, false));
+  });
+}
+
+void _nothingLeftToShowTest() {
+  test('a sync that deletes the only track that could be shown leaves none, '
+      'and the saved place comes back', () async {
+    final queue = await _offline(at: 'a', downloaded: ['c']);
+    await queue.repo.removeTrackUuidsFromQueues(['c']);
+    await queue.fixture.remove(['c']);
+    await queue.player.reconcileAfterSyncQueueMutation({
+      queue.state.queue.sessionId!,
+    });
+    expect(queue.shown, (null, Duration.zero, false));
+    expect(queue.state.queue.sessionId, isNull);
+    await queue.goOnline();
+    expect(queue.shown, ('a', _place, false));
+    expect(await queue.uuids(), ['a', 'b']);
   });
 }
 

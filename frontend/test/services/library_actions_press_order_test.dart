@@ -100,7 +100,7 @@ void _newerRequestTests() {
         final queue = await _playingQueue();
         final older = await queue.whileRead(action, _album, queue.player.stop);
         expect(older, isA<Superseded>());
-        expect(await queue.now(), ('', null));
+        expect(await queue.now(), ('ce', 'e'));
         expect(queue.engine.wantsPlaying, isFalse);
       });
 

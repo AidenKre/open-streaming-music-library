@@ -886,7 +886,7 @@ class QueueRepository {
                   .go();
         }
         if (removed == 0) return;
-        await _compactQueueSessionPositions([sessionId]);
+        await _closeGaps([sessionId]);
         await _touchSession(sessionId);
       });
 
@@ -979,7 +979,7 @@ class QueueRepository {
     await (_db.delete(
       _db.queueSessionItems,
     )..where((t) => t.uuidId.isIn(uuids))).go();
-    await _compactQueueSessionPositions(affectedSessionIds.toList());
+    await _closeGaps(affectedSessionIds.toList());
     await _touchSessions(affectedSessionIds);
 
     return QueueTrackRemovalResult(
@@ -1093,8 +1093,9 @@ class QueueRepository {
     }),
   );
 
-  /// Deletes a prepared session that was never activated (a rejected or
-  /// superseded request). The active session is never discarded.
+  /// Deletes a session that is not in use: a prepared one that was never
+  /// activated (a rejected or superseded request) or one that was replaced.
+  /// The active session is never discarded.
   Future<bool> discardSession(int sessionId) => _fenced(() async {
     return _db.transaction(() async {
       final session =
@@ -1109,8 +1110,8 @@ class QueueRepository {
     });
   });
 
-  /// Deletes every inactive session (at startup: prepared sessions of a
-  /// previous run and queues the user replaced). Returns how many.
+  /// Deletes every inactive session (at startup: what a previous run left
+  /// behind of prepared and replaced ones). Returns how many.
   Future<int> pruneInactiveSessions() => _fenced(() async {
     return _db.transaction(() async {
       final ids =
@@ -1263,53 +1264,46 @@ class QueueRepository {
     return rows.map((row) => row.read<int>('session_id')).toSet();
   }
 
-  Future<void> _compactQueueSessionPositions(List<int> sessionIds) async {
+  /// Closes the gaps that removed entries left in the places of
+  /// [sessionIds]. Only entries behind a gap are rewritten.
+  Future<void> _closeGaps(List<int> sessionIds) async {
     if (sessionIds.isEmpty) return;
-
-    final placeholders = List.filled(sessionIds.length, '?').join(', ');
-
-    await _db.customStatement(
-      'UPDATE queue_session_play_order '
-      'SET play_position = -(play_position + 1) '
-      'WHERE session_id IN ($placeholders)',
-      sessionIds,
+    await _closeGapsIn(
+      'queue_session_play_order',
+      place: 'play_position',
+      countedPer: 'session_id',
+      sessionIds: sessionIds,
     );
+    await _closeGapsIn(
+      'queue_session_items',
+      place: 'position',
+      countedPer: 'session_id, queue_type',
+      sessionIds: sessionIds,
+    );
+  }
+
+  /// Every entry that has to move goes to its new place through a negative
+  /// one: a place is unique while the rows are written.
+  Future<void> _closeGapsIn(
+    String table, {
+    required String place,
+    required String countedPer,
+    required List<int> sessionIds,
+  }) async {
+    final sessions = 'IN (${List.filled(sessionIds.length, '?').join(', ')})';
     await _db.customStatement(
       'WITH ranked AS ('
-      'SELECT session_id, item_id, '
-      'ROW_NUMBER() OVER ('
-      'PARTITION BY session_id '
-      'ORDER BY -play_position ASC, item_id ASC'
-      ') - 1 AS new_position '
-      'FROM queue_session_play_order '
-      'WHERE session_id IN ($placeholders)'
-      ') '
-      'UPDATE queue_session_play_order '
-      'SET play_position = ranked.new_position FROM ranked '
-      'WHERE ranked.session_id = queue_session_play_order.session_id '
-      'AND ranked.item_id = queue_session_play_order.item_id',
-      sessionIds,
-    );
-
-    await _db.customStatement(
-      'UPDATE queue_session_items '
-      'SET position = -(position + 1) '
-      'WHERE session_id IN ($placeholders)',
+      'SELECT item_id, $place AS old_place, ROW_NUMBER() OVER ('
+      'PARTITION BY $countedPer ORDER BY $place) - 1 AS new_place '
+      'FROM $table WHERE session_id $sessions) '
+      'UPDATE $table SET $place = -(ranked.new_place + 1) FROM ranked '
+      'WHERE ranked.item_id = $table.item_id '
+      'AND ranked.new_place != ranked.old_place',
       sessionIds,
     );
     await _db.customStatement(
-      'WITH ranked AS ('
-      'SELECT item_id, '
-      'ROW_NUMBER() OVER ('
-      'PARTITION BY session_id, queue_type '
-      'ORDER BY -position ASC, item_id ASC'
-      ') - 1 AS new_position '
-      'FROM queue_session_items '
-      'WHERE session_id IN ($placeholders)'
-      ') '
-      'UPDATE queue_session_items '
-      'SET position = ranked.new_position FROM ranked '
-      'WHERE ranked.item_id = queue_session_items.item_id',
+      'UPDATE $table SET $place = -($place + 1) '
+      'WHERE session_id $sessions AND $place < 0',
       sessionIds,
     );
   }

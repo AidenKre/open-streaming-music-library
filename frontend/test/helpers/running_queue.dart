@@ -155,7 +155,7 @@ class _QueueStore extends QueueRepository {
   }
 }
 
-/// Deletions of whole queues that wait for [release].
+/// Deletions of whole queues that wait for [release] or [fail].
 class HeldDeletions {
   final _asked = Completer<void>();
   final _released = Completer<void>();
@@ -165,6 +165,7 @@ class HeldDeletions {
   bool get wasAsked => _asked.isCompleted;
 
   void release() => _released.complete();
+  void fail() => _released.completeError(StateError('refused'));
 
   Future<void> _wait() {
     if (!_asked.isCompleted) _asked.complete();

@@ -201,6 +201,7 @@ class SyncService {
         await _upsertTracks([dto]);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
       } else {
+        await _removeFromQueues([uuidId], effects);
         await _deleteTracks([uuidId], effects);
       }
       // Targeted FTS maintenance: exactly one track row changed, so apply a
@@ -269,11 +270,17 @@ class SyncService {
 
   /// Applies an ordered change page, grouping consecutive runs of the same
   /// type so upserts and deletes are batched without reordering across a
-  /// type boundary (preserving revision order between them).
+  /// type boundary (preserving revision order between them). The queues lose
+  /// all deleted tracks of the page first, in one step: a deleted track has
+  /// left them for good, also when a later entry brings it back.
   Future<void> _applyChanges(
     List<ChangeEntryDto> changes,
     _SyncEffects effects,
   ) async {
+    await _removeFromQueues([
+      for (final e in changes)
+        if (e.type == ChangeEntryType.delete) e.uuidId,
+    ], effects);
     var i = 0;
     while (i < changes.length) {
       final type = changes[i].type;
@@ -379,6 +386,22 @@ class SyncService {
     return albumsRemoved + artistsRemoved;
   }
 
+  /// Must run inside the caller's fenced transaction, before the tracks are
+  /// deleted.
+  Future<void> _removeFromQueues(
+    List<String> uuids,
+    _SyncEffects effects,
+  ) async {
+    final removal = await _queueRepo.removeTrackUuidsFromQueuesInTransaction(
+      uuids,
+    );
+    effects.affectedQueueSessionIds.addAll(removal.affectedSessionIds);
+    effects.land(
+      ended: removal.endedSessionIds,
+      relanded: removal.relandedSessionIds,
+    );
+  }
+
   /// Must run inside the caller's fenced transaction. Adds the deleted
   /// tracks' downloaded files to the durable cleanup queue (same transaction,
   /// before the references are lost) and adds the row ids to the effects'
@@ -399,13 +422,6 @@ class SyncService {
       );
       effects.deletedTrackUuids.addAll(chunk);
       await _db.transaction(() async {
-        final queueRemoval = await _queueRepo
-            .removeTrackUuidsFromQueuesInTransaction(chunk);
-        effects.affectedQueueSessionIds.addAll(queueRemoval.affectedSessionIds);
-        effects.land(
-          ended: queueRemoval.endedSessionIds,
-          relanded: queueRemoval.relandedSessionIds,
-        );
         effects.cleanupIds.addAll(
           await _ownedCleanup.enqueueInTransaction(
             await _localFilePathsForTracks(chunk),

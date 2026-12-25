@@ -7,6 +7,7 @@ import 'package:frontend/playback/now_playing_publisher.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
+import '../helpers/fake_audio_focus.dart';
 import '../helpers/running_queue.dart';
 
 const _place = Duration(seconds: 40);
@@ -14,6 +15,7 @@ const _place = Duration(seconds: 40);
 void main() {
   _stopTests();
   _afterStopTests();
+  _undoTests();
   _reportTests();
   _resumeByItselfTests();
 }
@@ -119,6 +121,30 @@ void _afterStopTests() {
   });
 }
 
+void _undoTests() {
+  test('an Undo of Play next and of Clear work on a stopped queue', () async {
+    final queue = await _playingB();
+    final receipt = await queue.playNext(['x']);
+    await queue.player.stop();
+    await queue.player.undoPlayNext(receipt);
+    expect(await queue.uuids(), ['a', 'b', 'c']);
+
+    await queue.player.resume();
+    await queue.playNext(['d', 'x']);
+    final cleared = await queue.player.clearManual();
+    await queue.player.stop();
+    await queue.player.restoreCleared(cleared!);
+    await queue.settled();
+    expect(await queue.uuids(), ['a', 'b', 'd', 'x', 'c']);
+    expect(queue.shown, ('b', _place, false));
+
+    final loads = queue.engine.seedCalls.length;
+    await queue.player.resume();
+    _expectPlaysOn(queue, loads: loads);
+    await queue.expectLoadedAsStored();
+  });
+}
+
 void _reportTests() {
   test('what a stopped engine reports does not move the place', () async {
     final queue = await _playingB();
@@ -174,6 +200,7 @@ void _resumeByItselfTests() {
     await queue.player.resume();
     final focus = queue.container.read(audioFocusProvider);
     expect(await focus.beforePlay(AudioOutput.queue), isTrue);
+    focus.bind(AudioOutput.preview, RelinquishingOwner('preview'));
     expect(await focus.acquire(AudioOutput.preview), isTrue);
     await queue.player.stop();
     final playsBefore = queue.engine.playCalls;

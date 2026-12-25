@@ -300,8 +300,8 @@ void main() {
           null,
         ]);
         expect(bridge.mediaItemEvents.last, isNull);
-        expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
-        expect(await repo.getActiveSession(), isNull);
+        final shown = c.read(queuePlayerProvider).queue.sessionId;
+        expect((await repo.getActiveSession())!.id, shown);
       },
     );
 
@@ -564,9 +564,9 @@ void main() {
         repo.hydrationGate = null;
         // A stop holds the lane; the chunk read finishes meanwhile, so its
         // application queues behind the stop.
-        final stopGate = repo.deactivateGate = Completer<void>();
+        final stopGate = repo.stopGate = Completer<void>();
         final stopping = notifier.stop();
-        await repo.deactivateEntered.future;
+        await repo.stopEntered.future;
         final added = fakePlayer.addedBatches.length;
         read.complete();
         await pumpEventQueue();
@@ -581,7 +581,7 @@ void main() {
         expect(
           fakePlayer.addedBatches,
           hasLength(added),
-          reason: 'no session remains for the queued chunk',
+          reason: 'a stopped engine takes no chunk',
         );
       },
     );
@@ -3302,9 +3302,9 @@ void main() {
         sourceType: 'test',
       );
       await pumpEventQueue();
-      final gate = repo.deactivateGate = Completer<void>();
+      final gate = repo.stopGate = Completer<void>();
       final stopping = notifier.stop();
-      await repo.deactivateEntered.future;
+      await repo.stopEntered.future;
       c.read(_testQuality.notifier).set('low');
       await pumpEventQueue();
       expect(
@@ -3318,7 +3318,7 @@ void main() {
       expect(
         fakePlayer.rebuilds,
         isEmpty,
-        reason: 'it ran after the stop, when no session is left',
+        reason: 'it ran after the stop, when nothing is loaded',
       );
     });
   });
@@ -3336,9 +3336,9 @@ void main() {
       );
       await pumpEventQueue();
       repo.cursorSaves.clear();
-      final gate = repo.deactivateGate = Completer<void>();
+      final gate = repo.stopGate = Completer<void>();
       final stopping = notifier.stop();
-      await repo.deactivateEntered.future;
+      await repo.stopEntered.future;
       fakePlayer.emitPosition(const Duration(seconds: 30));
       await pumpEventQueue();
       expect(
@@ -3351,8 +3351,8 @@ void main() {
       await pumpEventQueue();
       expect(
         repo.cursorSaves,
-        isEmpty,
-        reason: 'after the stop there is no session to save',
+        [0],
+        reason: 'after the stop only its own save, of where it stopped',
       );
     });
   });
@@ -4820,7 +4820,7 @@ void main() {
     expect(fakePlayer.lastLoopMode, EngineLoopMode.off);
   });
 
-  test('stop resets state and deactivates session', () async {
+  test('stop is idle and keeps the session active', () async {
     await fixture.insertSingles(['a', 'b']);
     final startTrack = await fixture.track('a');
 
@@ -4836,13 +4836,13 @@ void main() {
 
     await notifier.stop();
 
-    expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
+    final sessionId = c.read(queuePlayerProvider).queue.sessionId;
     expect(c.read(queuePlayerProvider).playback.status, PlayerStatus.idle);
-    expect(c.read(currentTrackProvider), isNull);
+    expect(c.read(currentTrackProvider)?.uuidId, 'a');
     expect(fakePlayer.stopCalls, 1);
 
     final snapshot = await repo.getActiveSessionSnapshot();
-    expect(snapshot, isNull);
+    expect(snapshot!.session.id, sessionId);
   });
 
   test('addToQueue with existing session appends manual items', () async {
@@ -8448,7 +8448,7 @@ void main() {
         focus.handBack(AudioOutput.preview);
         await pumpEventQueue();
         expect(fakePlayer.playCalls, plays);
-        expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
+        expect(c.read(audioPlayWhenReadyProvider), isFalse);
       });
     });
 
@@ -10620,8 +10620,8 @@ void main() {
         await pumpEventQueue();
 
         final state = c.read(queuePlayerProvider);
-        expect(state.queue.sessionId, isNull, reason: 'precondition: stopped');
-        expect(state.playback.currentTrack, isNull);
+        expect(fakePlayer.stopCalls, 1, reason: 'precondition: stopped');
+        expect(state.playback.status, PlayerStatus.idle);
         expect(state.playback.volume, 0.3);
         expect(c.read(audioVolumeProvider), 0.3);
         expect(fakePlayer.lastVolume, 0.3);
@@ -10946,9 +10946,9 @@ void main() {
       );
       fakePlayer.emitPosition(const Duration(seconds: 10));
       await pumpEventQueue();
-      final gate = repo.deactivateGate = Completer<void>();
+      final gate = repo.stopGate = Completer<void>();
       final stopping = notifier.stop();
-      await repo.deactivateEntered.future; // the engine is stopped
+      await repo.stopEntered.future; // the engine is stopped
       fakePlayer.emitPosition(const Duration(seconds: 42));
       await pumpEventQueue();
       expect(
@@ -10960,10 +10960,10 @@ void main() {
         c.read(queuePlayerProvider).playback.position,
         const Duration(seconds: 10),
       );
-      repo.deactivateGate = null;
+      repo.stopGate = null;
       gate.complete();
       await stopping;
-      expect(c.read(queuePlayerProvider).playback.position, Duration.zero);
+      expect(repo.cursorSaves.last, 10000);
     });
 
     test('after a quiesce a position report changes nothing', () async {
@@ -11911,7 +11911,7 @@ class _ObservedStartupRepository extends QueueRepository {
     return super.getSessionSnapshot(sessionId);
   }
 
-  Completer<void>? deactivateGate;
+  Completer<void>? stopGate;
   Completer<void>? removeGate;
   final removeEntered = Completer<void>();
 
@@ -11960,17 +11960,8 @@ class _ObservedStartupRepository extends QueueRepository {
     );
   }
 
-  final deactivateEntered = Completer<void>();
-
-  @override
-  Future<void> deactivateAll() async {
-    final gate = deactivateGate;
-    if (gate != null) {
-      if (!deactivateEntered.isCompleted) deactivateEntered.complete();
-      await gate.future;
-    }
-    return super.deactivateAll();
-  }
+  /// The cursor save of a Stop waits for [stopGate]: it holds the lane.
+  final stopEntered = Completer<void>();
 
   /// When set, the next cursor save fails with it (a database write that
   /// fails).
@@ -11981,11 +11972,16 @@ class _ObservedStartupRepository extends QueueRepository {
     required int sessionId,
     required int currentItemId,
     required int positionMs,
-  }) {
+  }) async {
+    final gate = stopGate;
+    if (gate != null) {
+      if (!stopEntered.isCompleted) stopEntered.complete();
+      await gate.future;
+    }
     final error = cursorSaveError;
     if (error != null) {
       cursorSaveError = null;
-      return Future.error(error);
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     cursorSaves.add(positionMs);
     return super.updatePlaybackCursor(

@@ -332,7 +332,6 @@ void _staleTests() {
           'another queue of the same tracks was started',
           (queue, _) => queue.start(['a', 'b'], at: 'a'),
         ),
-        ('a stop', (queue, _) => queue.player.stop()),
         ('a first Undo', _restore),
         (
           'a first Undo whose tracks were removed again',

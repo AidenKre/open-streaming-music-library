@@ -138,7 +138,8 @@ final class NothingToPlay implements Exception {
   final PlaybackOutcome outcome;
 }
 
-/// Play next / add to queue. With no session it starts one (a replacement).
+/// Play next / add to queue. With no session, shown or saved from the last
+/// run, it starts one (a replacement).
 /// Offline, only the tracks that play from a local file are enqueued; none
 /// playable is [RejectedUnplayableOffline].
 final class Enqueue extends PlaybackRequest {
@@ -496,8 +497,8 @@ class PlaybackRequests {
     // A replacement (or stop) admitted since the submission wins, whether or
     // not it has activated yet; an earlier Enqueue's own start is not newer.
     if (_supersededSince(admittedAt)) return const Superseded();
-    // Whether a queue existed when the Enqueue was admitted: one that
-    // vanished during the read or the offline filter was stopped.
+    // Whether a queue was shown when the Enqueue was admitted: one that
+    // vanished during the read or the offline filter lost all its tracks.
     final hadSession = _ref.read(queuePlayerProvider).queue.sessionId != null;
     final Enqueue request;
     try {
@@ -526,9 +527,12 @@ class PlaybackRequests {
       if (filtered.playable.isEmpty) return const RejectedUnplayableOffline();
       uuids = filtered.playable;
     }
-    final sessionId = _ref.read(queuePlayerProvider).queue.sessionId;
-    // A stopped queue is not a reason to start one.
+    var sessionId = _ref.read(queuePlayerProvider).queue.sessionId;
+    // A queue that is gone is not a reason to start one.
     if (sessionId == null && hadSession) return const Superseded();
+    // The queue of the last run may not be shown yet.
+    sessionId ??= await _savedSessionId();
+    if (_supersededSince(admittedAt)) return const Superseded();
     if (sessionId == null) {
       // No queue to add to: start one; a replacement like any other.
       return _replace(
@@ -549,6 +553,11 @@ class PlaybackRequests {
       ),
       EnqueueSuperseded() => const Superseded(),
     };
+  }
+
+  Future<int?> _savedSessionId() async {
+    final saved = await _queue.getActiveSessionSnapshot();
+    return saved?.currentItem == null ? null : saved!.session.id;
   }
 
   Future<PlaybackOutcome> _replace(

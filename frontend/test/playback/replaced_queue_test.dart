@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../helpers/running_queue.dart';
@@ -18,7 +19,7 @@ void main() {
     );
     expect(outcome, isA<Failed>());
     expect(await queue.storedQueues(), ['cd']);
-    expect(await queue.storedPlace(), ('d', 0));
+    expect(await queue.storedPlace(), ('d', 9000));
     expect(queue.shown, ('d', const Duration(seconds: 9), true));
   });
 
@@ -37,5 +38,24 @@ void main() {
     deletion.release();
     await started;
     expect(await queue.storedQueues(), ['b']);
+  });
+
+  test('a replaced queue that cannot be deleted is reported and leaves the new '
+      'one playing', () async {
+    final queue = await RunningQueue.create(['a', 'b']);
+    await queue.start(['a'], at: 'a');
+    final issues = <PlaybackIssue>[];
+    queue.container.read(playbackIssueBusProvider).issues.listen(issues.add);
+    final deletion = queue.holdDeletions();
+    final started = queue.start(['b'], at: 'b');
+    await Future.any([deletion.asked, started]);
+    expect(deletion.wasAsked, isTrue);
+    deletion.fail();
+    await started;
+    await pumpEventQueue();
+    final reported = issues.whereType<PlaybackTaskFailed>().single;
+    expect(reported.task, 'replaced queue');
+    expect(queue.shown, ('b', Duration.zero, true));
+    expect(await queue.storedPlace(), ('b', 0));
   });
 }
