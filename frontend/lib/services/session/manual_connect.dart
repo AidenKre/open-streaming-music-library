@@ -69,7 +69,9 @@ class _ManualConnect {
 
   /// The identity probe of the healthy server at [url], and the save.
   Future<ConnectOutcome> _saveAfterIdentity(String url) async {
-    final api = _ref.read(unauthenticatedApiClientProvider)(url);
+    final api = _ref
+        .read(unauthenticatedApiClientProvider)(url)
+        .withTransport(SameHostRedirects.new);
     final ServerIdentity identity;
     try {
       identity = await ServerIdentityApi(api: api).fetch(reportOffline: false);

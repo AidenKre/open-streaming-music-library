@@ -280,5 +280,23 @@ void _redirectElsewhere() {
         expect(await _savedAddress(), isNull);
       });
     }
+
+    test('another host only for its identity is not followed '
+        'either', () async {
+      final network = _Network({
+        'http://nas': (request) => request.url.path == '/app/info'
+            ? _redirectTo('https://nas.example.net/app/info')(request)
+            : _osml()(request),
+        'https://nas.example.net': _osml(),
+      });
+      final session = await _session(network);
+
+      expect(
+        await session.connect('http://nas'),
+        _failedWith("Could not read the server's identity."),
+      );
+      expect(network.asked, everyElement(startsWith('GET http://nas')));
+      expect(await _savedAddress(), isNull);
+    });
   });
 }
