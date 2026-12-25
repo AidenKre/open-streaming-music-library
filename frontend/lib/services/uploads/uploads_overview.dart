@@ -743,8 +743,6 @@ class UploadsOverview {
   /// are read a page at a time and worded by [rowFor].
   factory UploadsOverview.of({
     required UploadsAvailability availability,
-
-    /// The batches another device is sending (the upload manager's).
     Set<String> otherDeviceSending = const {},
 
     /// Nothing can move now although the page is available (e.g. the server
@@ -882,9 +880,7 @@ class UploadsOverview {
     intent.lastErrorRetryable,
     online: availability == UploadsAvailability.available && !transfersPaused,
     otherDeviceSending: otherDeviceSending,
-    waitsForFolder: runs.any(
-      (r) => r.runId == intent.runId && r.state == UploadRunState.needsFolder,
-    ),
+    waitsForFolder: waitsForFolder(intent.runId),
   );
 
   static UploadRow _row(
@@ -983,6 +979,9 @@ class UploadsOverview {
   /// The batches of no run of this device, newest first; empty while the
   /// tally reads are not there.
   final List<UploadBatchSummary> otherBatches;
+
+  bool waitsForFolder(String? runId) =>
+      runs.any((r) => r.runId == runId && r.offersFolderPick);
 
   bool get canAddFiles => networkActionsEnabled;
 

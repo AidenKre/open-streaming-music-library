@@ -42,7 +42,7 @@ List<UploadRowButton> uploadRowButtons(
                 upload.lastErrorCode,
                 sourcePath: upload.sourcePath,
                 hasFileManager: hasFileManager,
-                waitsForFolder: _waitsForFolder(upload, overview),
+                waitsForFolder: overview.waitsForFolder(upload.runId),
               ),
               true,
             ),
@@ -56,8 +56,3 @@ List<UploadRowButton> uploadRowButtons(
         UploadRowButton(action, isOn: isOn),
   ];
 }
-
-bool _waitsForFolder(UploadIntentRecord upload, UploadsOverview overview) =>
-    overview.runs.any(
-      (run) => run.runId == upload.runId && run.offersFolderPick,
-    );

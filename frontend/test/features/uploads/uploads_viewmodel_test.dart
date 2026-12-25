@@ -6,7 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/providers/providers.dart'
+    show serverBindingRepositoryProvider;
 import 'package:frontend/services/app_lifecycle_service.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -39,6 +43,7 @@ void _chipTests() {
       h.openPage();
       final empty = await h.showsList((s) => s.status is EmptyStatus);
       expect(_chips(empty), [(UploadFilter.all, 0, true)]);
+      expect(empty.status, const EmptyStatus(message: 'No uploads yet.'));
 
       await h.store('a', 'imported');
       await h.store('b', 'failed', index: 1);
@@ -58,7 +63,10 @@ void _chipTests() {
         (UploadFilter.failed, 0, true),
         (UploadFilter.done, 2, false),
       ]);
-      expect(left.status, isA<EmptyStatus>());
+      expect(
+        left.status,
+        const EmptyStatus(message: 'No uploads in this list.'),
+      );
 
       h.commands.chooseFilter(UploadFilter.all);
       expect(_chips(await h.showsList((s) => s.rowCount == 3)), [
@@ -200,6 +208,36 @@ void _rowTests() {
     }),
   );
 
+  test('a row that could not be read says so, and is read again at Try '
+      'again', () async {
+    final h = await UploadsHarness.create();
+    await h.store('a', 'imported');
+    final container = h.newContainer(
+      overrides: [
+        uploadsListReadsProvider.overrideWith(
+          (ref) => _FailingOnce(
+            ref.read(uploadIntentStoreProvider),
+            ref.read(serverBindingRepositoryProvider),
+          ),
+        ),
+      ],
+    );
+    container.listen(uploadsStateProvider, (_, _) {});
+    final row = container.listen(
+      uploadRowProvider((filter: UploadFilter.all, index: 0)),
+      (_, _) {},
+    );
+    await turnsUntil(
+      () => row.read() is UploadRowUnreadable,
+      reason: 'a row that could not be read',
+    );
+    container.read(uploadsCommandsProvider).pressTryAgain();
+    await turnsUntil(
+      () => row.read() is UploadRowReady,
+      reason: 'the row after Try again',
+    );
+  });
+
   test(
     'a place whose row is not read yet is loading, never another row',
     () async {
@@ -218,6 +256,22 @@ void _rowTests() {
       expect(slot.read(), const UploadRowLoading());
     },
   );
+}
+
+/// The rows of the list, whose first read fails.
+class _FailingOnce extends UploadsListReads {
+  _FailingOnce(super.store, super.binding);
+
+  int _reads = 0;
+
+  @override
+  Stream<List<UploadIntentRecord>> watchPage({
+    required int offset,
+    required int limit,
+    UploadFilter filter = UploadFilter.all,
+  }) => _reads++ == 0
+      ? Stream.error(StateError('disk I/O error'))
+      : super.watchPage(offset: offset, limit: limit, filter: filter);
 }
 
 void _visibilityTests() {

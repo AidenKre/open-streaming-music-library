@@ -322,6 +322,30 @@ void _readingTests() {
     expect((await _asked(h)).foundText, endsWith('in Rock'));
   });
 
+  test('the folder of a waiting upload that is stopped while it is read is not '
+      'read as a new one', () async {
+    final h = await _open(folders: ['/music/Jazz', '/music/Jazz']);
+    h.overview = _waitingFor(['run']);
+    for (final press in [
+      h.adding.pressAddFolder,
+      () => h.adding.pressChooseFolder('run'),
+    ]) {
+      final read = Completer<void>();
+      h.manager
+        ..calls.clear()
+        ..onContinue = () => read.future;
+      press();
+      await h.called('continueFolderRun');
+      h.adding.pressStopReading();
+      expect(h.manager.continueStopped!(), isTrue);
+      expect(h.addingState.canAdd, isTrue);
+      read.complete();
+      await h.container.pump();
+      expect(h.manager.calls, ['continueFolderRun']);
+      expect(h.noticeTitle, isNull);
+    }
+  });
+
   test('a folder that cannot be read after Stop is not told', () async {
     final h = await _open(folders: ['/music/Jazz', '/music/Rock']);
     for (final error in const [
@@ -421,4 +445,29 @@ void _switchTests() {
         .set(Setting.importWithoutReview, false);
     expect(h.addingState.importWithoutReview, isFalse);
   });
+  test('a switch that could not be stored goes back, and the page says '
+      'so', () async {
+    final h = await UploadsHarness.create();
+    final container = h.newContainer(
+      overrides: [settingsProvider.overrideWith(_FullSettings.new)],
+    );
+    final adding = container.listen(uploadAddingStateProvider, (_, _) {});
+    container
+        .read(uploadAddingCommandsProvider)
+        .setImportWithoutReview(isOn: true);
+    expect(adding.read().importWithoutReview, isTrue);
+    await container.pump();
+    expect(adding.read().importWithoutReview, isFalse);
+    expect(
+      container.read(uploadsNoticeProvider)!.title,
+      'Something went wrong. Try again.',
+    );
+  });
+}
+
+/// The settings of a device that stores nothing.
+class _FullSettings extends SettingsNotifier {
+  @override
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
+      throw StateError('not saved');
 }

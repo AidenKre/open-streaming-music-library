@@ -13,6 +13,7 @@ import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_list_text.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/file_location.dart';
@@ -55,11 +56,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
         null when _reading.counts.hasError && !_reading.counts.hasValue =>
           const ErrorStatus(message: uploadsUnreadableText, canRetry: true),
         null => const LoadingStatus(),
-        0 => EmptyStatus(
-          message: _filter == UploadFilter.all
-              ? noUploadsText
-              : noUploadsInListText,
-        ),
+        0 => EmptyStatus(message: noUploadsText(_filter)),
         _ => const ReadyStatus(),
       },
       filter: _filter,

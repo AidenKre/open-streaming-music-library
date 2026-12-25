@@ -253,6 +253,29 @@ void _sendingTests() {
     expect(h.manager.calls, hasLength(1));
   });
 
+  test('one file panel is open at a time, and another row can open it after it '
+      'closed', () async {
+    final h = await UploadsHarness.create();
+    await h.store('a', 'needs_reselect');
+    await h.store('b', 'needs_reselect', index: 1);
+    await h.store('c', 'allocated', index: 2);
+    h.openPage();
+    final gate = h.picker.gate = Completer();
+    h.commands.pressRowAction('a', UploadRowAction.reselectFile);
+    await h.panelOpened();
+    h.commands
+      ..pressRowAction('b', UploadRowAction.reselectFile)
+      ..pressRowAction('c', UploadRowAction.cancel);
+    await h.called('cancel c');
+    expect(h.picker.picks, 1);
+
+    gate.complete();
+    await h.container.pump();
+    h.picker.enqueueSelection([pickedFile('b.flac')]);
+    h.commands.pressRowAction('b', UploadRowAction.reselectFile);
+    await h.called('reselect b b.flac');
+  });
+
   test('a file picked after the page was closed is not sent', () async {
     final h = await UploadsHarness.create();
     await h.store('a', 'needs_reselect');

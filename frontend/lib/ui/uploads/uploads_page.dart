@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_list_text.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/upload_cancel_text.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
@@ -286,9 +288,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
               );
             }
             if (count == 0) {
-              return const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: Text(noUploadsText)),
+              return Padding(
+                padding: const EdgeInsets.all(32),
+                child: Center(child: Text(noUploadsText(UploadFilter.all))),
               );
             }
             return _RowSlot(

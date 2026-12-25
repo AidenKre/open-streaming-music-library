@@ -80,10 +80,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
   }
 
   bool _waitsForFolder(String runId) =>
-      _overview?.runs.any(
-        (run) => run.runId == runId && run.offersFolderPick,
-      ) ??
-      false;
+      _overview?.waitsForFolder(runId) ?? false;
 
   @override
   void pressStopReading() {

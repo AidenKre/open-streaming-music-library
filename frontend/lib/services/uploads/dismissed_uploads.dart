@@ -1,6 +1,8 @@
 import 'dart:developer' as developer;
 
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/remembered_ids.dart';
+import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:riverpod/riverpod.dart';
@@ -35,22 +37,22 @@ class DismissedUploads extends AsyncNotifier<Set<String>> {
 final dismissedUploadsProvider =
     AsyncNotifierProvider<DismissedUploads, Set<String>>(DismissedUploads.new);
 
-/// [overview] without the dismissed runs. While those are not read yet, no run
-/// is in it that may be one of them.
-UploadsOverview watchWithoutDismissed(Ref ref, UploadsOverview overview) {
-  if (!overview.runs.any(offersDismissRun)) return overview;
+/// Those of [runs] that were not dismissed. While the dismissals are not read
+/// yet, no run is among them that may be one of those. [counts]: the files of
+/// each run by state.
+List<UploadRun> watchNotDismissed(
+  Ref ref,
+  List<UploadRun> runs,
+  Map<String, Map<UploadItemState, int>>? counts,
+) {
+  bool canBeDismissed(UploadRun run) =>
+      offersDismissRun(UploadRunSummary(run, counts?[run.runId] ?? const {}));
+  if (!runs.any(canBeDismissed)) return runs;
   final dismissed = ref.watch(dismissedUploadsProvider).value;
-  return UploadsOverview(
-    availability: overview.availability,
-    counts: overview.counts,
-    runs: [
-      for (final run in overview.runs)
-        if (!offersDismissRun(run) ||
-            (dismissed != null && !dismissed.contains(run.runId)))
-          run,
-    ],
-    otherBatches: overview.otherBatches,
-    otherDeviceSending: overview.otherDeviceSending,
-    transfersPaused: overview.transfersPaused,
-  );
+  return [
+    for (final run in runs)
+      if (!canBeDismissed(run) ||
+          (dismissed != null && !dismissed.contains(run.runId)))
+        run,
+  ];
 }

@@ -13,10 +13,3 @@ class UploadsNotice extends ValueEqual {
   @override
   List<Object?> get fields => [title, lines];
 }
-
-const noUploadsText = 'No uploads yet.';
-
-/// Under a chip other than All.
-const noUploadsInListText = 'No uploads in this list.';
-const uploadsUnreadableText =
-    "Couldn't read the list of uploads on this device.";

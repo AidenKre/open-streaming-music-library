@@ -219,10 +219,14 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // about the server yet, so the page waits for it rather than saying the
   // server doesn't offer uploads.
   final feature = featureAsync.value;
-  final overview = UploadsOverview.of(
+  return UploadsOverview.of(
     topLevelCounts: stateCounts.value ?? const {},
     runCounts: runCounts,
-    runs: ref.watch(uploadRunsProvider).value ?? const [],
+    runs: watchNotDismissed(
+      ref,
+      ref.watch(uploadRunsProvider).value ?? const [],
+      runCounts,
+    ),
     batches: ref.watch(uploadBatchesProvider),
     tallyReads: ref.watch(uploadTallyReadsProvider).value,
     otherDeviceSending: ref.watch(uploadOtherDeviceSendingProvider),
@@ -238,7 +242,6 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
     ),
     transfersPaused: ref.watch(streamsUnavailableNowProvider),
   );
-  return watchWithoutDismissed(ref, overview);
 });
 
 /// How often the usage figures are read again while an item is in progress.
