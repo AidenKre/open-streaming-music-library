@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
-import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/services/session_service.dart'
     show ServerBlockedReason;
 import 'package:frontend/ui/home/home_page.dart';
@@ -64,10 +64,13 @@ void _pagePlaceTests() {
       'and the root has its place again when it leaves', (tester) async {
     await _stage.show(tester);
     final place = tester.getRect(_home);
-    openAlbumDetail(tester.element(_home), const AlbumUI(id: 10, artistId: 1));
+    openArtistDetail(
+      tester.element(_home),
+      const ArtistUI(id: 1, name: 'Downloaded Artist'),
+    );
     await tester.pumpAndSettle();
     expect(frameTopBar, findsNothing);
-    expect(tester.getRect(find.byType(AlbumDetailPage)).top, 0);
+    expect(tester.getRect(find.byType(ArtistDetailPage)).top, 0);
     expect(_homeInsets(tester), EdgeInsets.zero);
 
     await tester.pageBack();

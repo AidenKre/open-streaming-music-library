@@ -6,7 +6,9 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:frontend/ui/shell/shown_toast.dart';
 
 import '../../../helpers/mouse.dart';
 import '../../../helpers/osml_app.dart';
@@ -25,15 +27,21 @@ import '../../top_bar/fake_top_bar.dart';
 import 'album_page_stage.dart';
 
 /// Draws the page in the frame of the app, as the approved pages have it, in
-/// each of [windows], as `album_<name>_<width>w_1x.png`. Once the covers are
-/// there and [prepare] is done, [time] goes by and [expectDrawn] looks at it.
+/// each of [windows], as `album_<name>_<width>w_<textScale>x.png`. Once the
+/// covers are there and [prepare] is done, [time] goes by and [expectDrawn]
+/// looks at it. [toast] is shown over the frame where the app shows one, and
+/// [connection] names the sample of the top bar.
 Future<void> drawAlbum(
   WidgetTester tester,
   AlbumState state, {
   required String name,
   List<Size> windows = const [compactWindow, wideWindow],
   String theme = 'dark',
+  double textScale = 1,
   PlayerState? player,
+  int queueCount = 7,
+  ToastMessage? toast,
+  String connection = 'online',
   bool isQueueOpen = false,
   bool motion = false,
   Duration time = Duration.zero,
@@ -48,18 +56,29 @@ Future<void> drawAlbum(
       state: name,
       widths: [window.width],
       height: window.height,
+      textScales: [textScale],
       builder: (_) => ProviderScope(
         overrides: [
           ...albumFakes(state),
           ...playerOverrides(player ?? _nightDrive),
-          ...topBarFakes(topBarSamples['online']!),
+          ...topBarFakes(topBarSamples[connection]!),
         ],
         child: CoverScope(
           covers: covers,
           offline: TestOffline(false),
           style: .asciiFullColor,
           motion: motion,
-          child: osmlApp(osmlThemes[theme]!, _Frame(isQueueOpen: isQueueOpen)),
+          child: osmlApp(
+            osmlThemes[theme]!,
+            _UnderToast(
+              toast,
+              frame: (onHeight) => _Frame(
+                isQueueOpen: isQueueOpen,
+                queueCount: queueCount,
+                onBottomHeightChanged: onHeight,
+              ),
+            ),
+          ),
         ),
       ),
       beforeCapture: (tester) async {
@@ -80,12 +99,50 @@ final _nightDrive = playerWith(
   repeatMode: .all,
 );
 
+/// Shows [toast], if any, over a frame, which is given what takes the height of
+/// its bars.
+class _UnderToast extends StatefulWidget {
+  const _UnderToast(this.toast, {required this.frame});
+
+  final ToastMessage? toast;
+  final Widget Function(ValueChanged<double> onHeight) frame;
+
+  @override
+  State<_UnderToast> createState() => _UnderToastState();
+}
+
+class _UnderToastState extends State<_UnderToast> {
+  double _frameHeight = 0;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(
+        child: widget.frame((height) => setState(() => _frameHeight = height)),
+      ),
+      if (widget.toast case final message?)
+        ShownToast(
+          id: 1,
+          message: message,
+          frameHeight: _frameHeight,
+          onEnd: () {},
+        ),
+    ],
+  );
+}
+
 /// The frame of the app around the page, with the sample content of the
 /// approved pages.
 class _Frame extends StatelessWidget {
-  const _Frame({required this.isQueueOpen});
+  const _Frame({
+    required this.isQueueOpen,
+    required this.queueCount,
+    required this.onBottomHeightChanged,
+  });
 
   final bool isQueueOpen;
+  final int queueCount;
+  final ValueChanged<double> onBottomHeightChanged;
 
   static void _ignore() {}
 
@@ -93,7 +150,7 @@ class _Frame extends StatelessWidget {
   Widget build(BuildContext context) => AppFrame(
     tab: .library,
     onSelectTab: (_) {},
-    queueCount: 7,
+    queueCount: queueCount,
     markLettering: 'aiden music',
     markLabel: 'Aiden Music',
     bell: const SampleBell(count: 3),
@@ -109,9 +166,19 @@ class _Frame extends StatelessWidget {
     dockedQueue: const SampleDockedQueue(),
     onAskForQueue: _ignore,
     onQueuePlaceChanged: (_) {},
-    onBottomHeightChanged: (_) {},
+    onBottomHeightChanged: onBottomHeightChanged,
     child: const AlbumPage(album: shownAlbum),
   );
+}
+
+/// Scrolls until the slim head has just come, which alone has the title of the
+/// album in small letters.
+Future<void> scrollToSlimHead(WidgetTester tester) async {
+  for (var offset = 380.0; offset <= 700; offset += 4) {
+    await scrollAlbumTo(tester, offset);
+    if (linesReading(tester, 'Salt and Signal').isNotEmpty) return;
+  }
+  fail('The slim head has not come.');
 }
 
 /// Puts a mouse over the row of the track [id], until the end of the test.

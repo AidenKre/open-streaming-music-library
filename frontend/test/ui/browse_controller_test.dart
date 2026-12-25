@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/albums_page.dart';
@@ -69,13 +68,6 @@ void main() {
     (
       'artist detail (albums)',
       const Scaffold(body: AlbumsPage(artistId: 1)),
-      0,
-    ),
-    (
-      'album detail',
-      const Scaffold(
-        body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      ),
       0,
     ),
   ]) {

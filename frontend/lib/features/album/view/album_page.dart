@@ -10,6 +10,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/page_state.dart';
+import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_spec.dart';
@@ -21,6 +22,14 @@ import 'package:frontend/ui/design/toner_patch.dart';
 ///
 /// On a wide layout the column with the cover stays while the rest scrolls. A
 /// fact, a number, a length or an artist that is not known is left out.
+///
+/// The buttons for the downloads follow how many of the tracks are on the
+/// device: Download album while one is missing and the device is online, Delete
+/// downloads while one is there.
+///
+/// In select mode the buttons of the header that play or download are gone,
+/// each row has a tick box, and a [SelectBar] stands in the bottom slot of the
+/// page.
 class AlbumPage extends ConsumerWidget {
   const AlbumPage({super.key, required this.album});
 

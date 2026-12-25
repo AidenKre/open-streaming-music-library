@@ -17,10 +17,21 @@ import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/reduced_motion.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../design/buttons.dart' show buttonNamed;
 import '../fake_session_controls.dart';
+
+void _expectBackAboveTheBars(WidgetTester tester) {
+  final back = buttonNamed('Back').hitTestable();
+  expect(back, findsOneWidget);
+  expect(
+    topOfFrameBottom(tester),
+    greaterThanOrEqualTo(tester.getRect(back).bottom - 0.5),
+  );
+}
 
 /// Short viewport: the banner region is capped at 30% of the body, scrolls,
 /// and says how many notifications it holds; the player and navigation stay
@@ -200,15 +211,14 @@ void main() {
   testWidgets('small window, page opened: its back button stays reachable', (
     tester,
   ) async {
+    reduceMotion(tester);
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     openAlbumDetail(
       tester.element(find.byType(HomePage)),
       const AlbumUI(id: 10, artistId: 1),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(BackButton).hitTestable(), findsOneWidget);
-    final appBar = tester.getRect(find.byType(AppBar));
-    expect(topOfFrameBottom(tester), greaterThanOrEqualTo(appBar.bottom - 0.5));
+    _expectBackAboveTheBars(tester);
     await teardownTree(tester);
   });
 }

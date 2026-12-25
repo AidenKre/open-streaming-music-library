@@ -176,6 +176,7 @@ void _offerTests() {
     bool rowDownload = false,
     bool refresh = false,
   }) => albumState(
+    header: withSaved(0),
     canPlay: play,
     playOffReason: because,
     offersDownload: download,
@@ -229,7 +230,7 @@ void _offerTests() {
         );
       }
       final spoken = spokenLabels(tester).join('\n');
-      expect(spoken, contains('4 of 11 on this device'));
+      expect(spoken, contains('0 of 11 on this device'));
       expect(
         spoken.contains('Nothing here plays offline.'),
         state.playOffReason != null,

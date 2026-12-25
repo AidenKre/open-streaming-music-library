@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -136,7 +137,7 @@ void _scopePages() {
         const OpenGetInfo(albumScope),
         const OpenConvert(albumScope),
       ]) {
-        expect((pageOf(destination) as AlbumDetailPage).album, albumScope);
+        expect((pageOf(destination) as AlbumPage).album, albumScope);
       }
       for (final destination in <Destination>[
         const OpenArtist(artistScope),

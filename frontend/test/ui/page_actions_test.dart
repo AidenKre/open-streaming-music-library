@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
@@ -61,18 +60,6 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
-
-  testWidgets('album detail row tap plays the album query', (tester) async {
-    await pump(
-      tester,
-      const Scaffold(
-        body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      ),
-    );
-    await tester.tap(find.text('Kite Two'));
-    expect(actions.calls, ['playQuery k2 album(1,2) downloadedOnly=false']);
-    await teardownTree(tester);
-  });
 
   testWidgets('root Tracks row tap plays the library query with the chip', (
     tester,

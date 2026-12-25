@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -9,12 +10,12 @@ import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/tracks_page.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../design/buttons.dart' show buttonNamed;
 import '../fake_session_controls.dart';
 
 late BrowseHarness _harness;
@@ -38,6 +39,12 @@ Future<BuildContext> _pumpHost(WidgetTester tester) async {
   );
   return hostContext;
 }
+
+/// The title of the page of an album, which is [name].
+Finder _albumTitle(String name) => find.descendant(
+  of: find.byType(AlbumPage),
+  matching: find.bySemanticsLabel(name),
+);
 
 void main() {
   late AppDatabase db;
@@ -76,11 +83,10 @@ void main() {
       const AlbumUI(id: 9, artistId: 4, artist: 'Ann', isSingleGrouping: true),
     );
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Ann - Singles'), findsOneWidget);
-    final page = tester.widget<TracksPage>(find.byType(TracksPage));
+    expect(_albumTitle('Ann - Singles'), findsOneWidget);
     expect(
-      (page.album, page.browseAll),
-      (const AlbumScope(artistId: 4, albumId: 9), false),
+      tester.widget<AlbumPage>(find.byType(AlbumPage)).album,
+      const AlbumScope(artistId: 4, albumId: 9),
     );
     await teardownTree(tester);
   });
@@ -89,7 +95,7 @@ void main() {
     final context = await _pumpHost(tester);
     openAlbumDetail(context, const AlbumUI(id: 10, artistId: 4, name: 'Blue'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Blue'), findsOneWidget);
+    expect(_albumTitle('Blue'), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -124,25 +130,30 @@ void _libraryNow() {
   testWidgets('a page has the name that the library holds, not the one its '
       'opener had', (tester) async {
     final host = await _pumpHost(tester);
-    for (final (open, name) in <(void Function(BuildContext), String)>[
-      (
-        (context) => openAlbumDetail(
-          context,
-          const AlbumUI(id: 10, artistId: 4, name: 'Old name'),
-        ),
-        'Blue',
-      ),
-      (
-        (context) =>
-            openArtistDetail(context, const ArtistUI(id: 4, name: 'Old name')),
-        'Ann',
-      ),
-    ]) {
+    for (final (open, name, shown)
+        in <(void Function(BuildContext), String, Finder)>[
+          (
+            (context) => openAlbumDetail(
+              context,
+              const AlbumUI(id: 10, artistId: 4, name: 'Old name'),
+            ),
+            'Blue',
+            _albumTitle('Blue'),
+          ),
+          (
+            (context) => openArtistDetail(
+              context,
+              const ArtistUI(id: 4, name: 'Old name'),
+            ),
+            'Ann',
+            find.widgetWithText(AppBar, 'Ann'),
+          ),
+        ]) {
       open(host);
       await tester.pump();
       expect(find.text('Old name'), findsNothing, reason: '$name: at first');
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, name), findsOneWidget);
+      expect(shown, findsOneWidget, reason: name);
       expect(find.text('Old name'), findsNothing, reason: name);
       Navigator.of(host).pop();
       await tester.pumpAndSettle();
@@ -153,24 +164,27 @@ void _libraryNow() {
   testWidgets('an album or artist that has left the library gives way to a '
       'sentence', (tester) async {
     final host = await _pumpHost(tester);
-    for (final (open, message) in <(void Function(BuildContext), String)>[
-      (
-        (context) => openAlbumDetail(
-          context,
-          const AlbumUI(id: 11, artistId: 4, name: 'Gone'),
-        ),
-        'This album is no longer in your library.',
-      ),
-      (
-        (context) =>
-            openArtistDetail(context, const ArtistUI(id: 5, name: 'Gone')),
-        'This artist is no longer in your library.',
-      ),
-    ]) {
+    for (final (open, message, back)
+        in <(void Function(BuildContext), String, Finder)>[
+          (
+            (context) => openAlbumDetail(
+              context,
+              const AlbumUI(id: 11, artistId: 4, name: 'Gone'),
+            ),
+            'This album is no longer in your library.',
+            buttonNamed('Back'),
+          ),
+          (
+            (context) =>
+                openArtistDetail(context, const ArtistUI(id: 5, name: 'Gone')),
+            'This artist is no longer in your library.',
+            find.byType(BackButton),
+          ),
+        ]) {
       open(host);
       await tester.pumpAndSettle();
       expect(find.text(message), findsOneWidget);
-      expect(find.byType(BackButton), findsOneWidget, reason: message);
+      expect(back, findsOneWidget, reason: message);
       Navigator.of(host).pop();
       await tester.pumpAndSettle();
     }
