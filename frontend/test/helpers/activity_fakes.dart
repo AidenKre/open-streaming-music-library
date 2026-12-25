@@ -204,10 +204,13 @@ class ActivityFakes {
   /// The batches that run in the background on the server.
   set sentBatches(List<PendingEdit> batches) => _sentBatches.add(batches);
 
-  ProviderContainer container() {
+  /// With [uploads], what these say of the uploads, in place of [overview].
+  ProviderContainer container({List<Override>? uploads}) {
     final container = ProviderContainer.test(
       overrides: [
-        uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
+        ...?uploads,
+        if (uploads == null)
+          uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
         deleteJobsManagerProvider.overrideWithValue(deletions),
         conversionJobsProvider.overrideWith(() => conversions),
         downloadManagerProvider.overrideWithValue(downloads),
@@ -292,7 +295,8 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
 
 /// A run whose files still to send are those it has not prepared plus the
 /// [queued] ones, which wait for the server to get their bytes, or
-/// [serverNeeds] of them, when the server's last list says that.
+/// [serverNeeds] of them, when the server's last list says that. [serverKeeps]
+/// are those a cancel keeps.
 UploadRunSummary uploadRun(
   String runId, {
   String label = 'Album',
@@ -303,6 +307,9 @@ UploadRunSummary uploadRun(
   int queued = 0,
   int imported = 0,
   int? serverNeeds,
+  int? serverKeeps,
+  int? importFailed,
+  List<String> reviewBatches = const [],
 }) => UploadRunSummary(
   UploadRun(
     runId: runId,
@@ -326,6 +333,10 @@ UploadRunSummary uploadRun(
     if (imported > 0) UploadItemState.imported: imported,
   },
   tallyNeedBytes: serverNeeds,
+  tallyKept: serverKeeps,
+  importFailed: importFailed,
+  reviewBatchUuid: reviewBatches.firstOrNull,
+  reviewBatchUuids: reviewBatches,
 );
 
 /// A job of [targets] tracks, with one item per entry of [items].
