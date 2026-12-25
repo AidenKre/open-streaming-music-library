@@ -21,12 +21,6 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
-typedef _ScopeAction =
-    Future<PlaybackOutcome> Function(
-      LibraryActionControls actions,
-      LibraryScope scope,
-    );
-
 /// The page of one album. It lives as long as the page is open on some tab.
 class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   AlbumViewModel(this.album);
@@ -75,28 +69,37 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   void _show() => state = _currentState();
 
   @override
-  void pressPlay() => _start((actions, scope) => actions.play(scope));
+  void pressPlay() => _start(PickedStart.play);
 
   @override
   void pressShuffle() {
-    if (state.isSelecting) return;
-    _start((actions, _) => actions.shuffle(_albumNow));
+    final AlbumState(:canPlay, :isSelecting) = state;
+    if (!canPlay || isSelecting) return;
+    final album = _albumNow;
+    unawaited(_runner.run((actions) => actions.shuffle(album)));
   }
 
   @override
-  void pressPlayNext() => _start((actions, scope) => actions.playNext(scope));
+  void pressPlayNext() => _start(PickedStart.playNext);
 
   @override
-  void pressAddToQueue() =>
-      _start((actions, scope) => actions.addToQueue(scope));
+  void pressAddToQueue() => _start(PickedStart.addToQueue);
 
-  /// Runs [action] on the album or, in select mode, on the selected tracks.
-  void _start(_ScopeAction action) {
+  /// Starts the album or, in select mode, the selected tracks.
+  void _start(PickedStart start) {
     final AlbumState(:canPlay, :isSelecting) = state;
     if (!canPlay) return;
     final album = _albumNow;
     if (!isSelecting) {
-      unawaited(_runner.run((actions) => action(actions, album)));
+      unawaited(
+        _runner.run(
+          (actions) => switch (start) {
+            PickedStart.play => actions.play(album),
+            PickedStart.playNext => actions.playNext(album),
+            PickedStart.addToQueue => actions.addToQueue(album),
+          },
+        ),
+      );
       return;
     }
     if (_selected.isEmpty) return;
@@ -105,13 +108,13 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     final library = ref.read(browseRepositoryProvider);
     unawaited(
       _runner.run((actions) async {
-        final all = await library.getTracksForScope(album, offline: false);
-        final tracks = [
-          for (final track in all)
-            if (selected.contains(track.uuidId)) track,
-        ];
-        if (tracks.isEmpty) return const RejectedEmpty();
-        final outcome = await action(actions, TracksScope(tracks));
+        final outcome = await actions.startPicked(start, () async {
+          final all = await library.getTracksForScope(album, offline: false);
+          return [
+            for (final track in all)
+              if (selected.contains(track.uuidId)) track,
+          ];
+        });
         final isUnchanged = ref.mounted && changes == _selectionChanges;
         if (outcome is Accepted && isUnchanged) _setSelecting(false);
         return outcome;
