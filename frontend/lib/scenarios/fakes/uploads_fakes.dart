@@ -12,10 +12,12 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/scenarios/fakes/told.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/file_location.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/uploads/dismissed_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -52,7 +54,7 @@ UploadIntentRecord _file(
   required String? runId,
 }) => UploadIntentRecord(
   itemUuid: name,
-  batchUuid: 'batch of $name',
+  batchUuid: 'batch of ${runId ?? name}',
   parentItemUuid: null,
   selectionIndex: 0,
   displayName: name,
@@ -72,8 +74,13 @@ UploadIntentRecord _file(
   sourcePath: isPickedHere ? '/music/$name' : null,
 );
 
-/// The folder [label], which was added at once. Its files name [runId].
-UploadRun uploadedFolder(String runId, {required String label}) => UploadRun(
+/// The folder [label] of [count] files, which was added at once. Its files name
+/// [runId].
+UploadRun uploadedFolder(
+  String runId, {
+  required String label,
+  required int count,
+}) => UploadRun(
   runId: runId,
   localBindingId: 'scenario',
   kind: UploadRunKind.folder,
@@ -81,11 +88,11 @@ UploadRun uploadedFolder(String runId, {required String label}) => UploadRun(
   rootPath: null,
   autoImport: false,
   state: UploadRunState.sending,
-  filesFound: null,
+  filesFound: count,
   bytesFound: null,
-  filesPrepared: null,
-  alreadyOnServer: null,
-  leftOut: null,
+  filesPrepared: count,
+  alreadyOnServer: 0,
+  leftOut: 0,
   notSentLimit: null,
   createdAt: 0,
   updatedAt: 0,
@@ -103,7 +110,7 @@ class ScenarioUploads implements UploadManager {
     this.usage = const UploadUsage(limit: SizeLimitUnknown()),
     Set<String> sendingElsewhere = const {},
   }) : _files = Told(files),
-       _runs = Told(runs),
+       _runs = runs,
        otherDeviceSending = ValueNotifier({
          for (final name in sendingElsewhere) 'batch of $name',
        }) {
@@ -111,7 +118,7 @@ class ScenarioUploads implements UploadManager {
   }
 
   final Told<List<UploadIntentRecord>> _files;
-  final Told<List<UploadRun>> _runs;
+  final List<UploadRun> _runs;
   final _sent = <String, ValueNotifier<int?>>{};
 
   final bool isOffline;
@@ -139,7 +146,7 @@ class ScenarioUploads implements UploadManager {
     uploadRunCountsProvider.overrideWith(
       (_) => _files.watch().map(
         (files) => {
-          for (final run in _runs.value)
+          for (final run in _runs)
             run.runId: _counted(
               files.where((file) => file.runId == run.runId),
               (file) => file.state,
@@ -147,12 +154,15 @@ class ScenarioUploads implements UploadManager {
         },
       ),
     ),
-    uploadRunsProvider.overrideWith((_) => _runs.watch()),
+    uploadRunsProvider.overrideWith((_) => Stream.value(_runs)),
+    dismissedUploadsProvider.overrideWithBuild((_, _) => const {}),
     uploadTallyReadsProvider.overrideWith(
-      (_) async => const UploadTallyReads(
-        batchRuns: {},
-        selfCancelled: {},
-        batchesRead: {},
+      (_) async => UploadTallyReads(
+        batchRuns: {
+          for (final run in _runs) 'batch of ${run.runId}': run.runId,
+        },
+        selfCancelled: const {},
+        batchesRead: batches.value.keys.toSet(),
       ),
     ),
     uploadsListReadsProvider.overrideWithValue(_ListReads(this)),
@@ -163,6 +173,7 @@ class ScenarioUploads implements UploadManager {
       (_) async =>
           const AdvertisedFeature(UploadsFeature(version: 1), fromCache: false),
     ),
+    appIsInFrontProvider.overrideWithBuild((_, _) => true),
     offlineModeProvider.overrideWithBuild((_, _) => isOffline),
     streamsUnavailableNowProvider.overrideWithValue(
       isOffline || isServerSilent,
@@ -202,7 +213,7 @@ class ScenarioUploads implements UploadManager {
 
   /// The file [name] is in another [state] from here on.
   void move(String name, UploadItemState state, {String? errorCode}) =>
-      _files.value = [
+      _setFiles([
         for (final file in _files.value)
           file.itemUuid == name
               ? _file(
@@ -214,7 +225,12 @@ class ScenarioUploads implements UploadManager {
                   runId: file.runId,
                 )
               : file,
-      ];
+      ]);
+
+  void _setFiles(List<UploadIntentRecord> files) {
+    _files.value = files;
+    batches.value = _batchesNow;
+  }
 
   @override
   final ValueNotifier<Set<String>> otherDeviceSending;
@@ -224,9 +240,46 @@ class ScenarioUploads implements UploadManager {
       ValueNotifier(const {});
 
   @override
-  final ValueListenable<Map<String, UploadBatch>> batches = ValueNotifier(
-    const {},
+  late final ValueNotifier<Map<String, UploadBatch>> batches = ValueNotifier(
+    _batchesNow,
   );
+
+  Map<String, UploadBatch> get _batchesNow => {
+    for (final run in _runs) 'batch of ${run.runId}': _batchOf(run),
+  };
+
+  UploadBatch _batchOf(UploadRun run) {
+    final counts = _counted(
+      _files.value.where((file) => file.runId == run.runId),
+      (file) => file.state,
+    );
+    int count(List<UploadItemState> states) =>
+        states.fold(0, (sum, state) => sum + (counts[state] ?? 0));
+    return UploadBatch(
+      batchUuid: 'batch of ${run.runId}',
+      label: run.label,
+      createdAt: 0,
+      updatedAt: 0,
+      itemCount: count(UploadItemState.values),
+      stateCounts: {
+        for (final MapEntry(key: state, value: n) in counts.entries)
+          state.wireName: n,
+      },
+      itemsPath: '',
+      tally: UploadTally(
+        imported: count([.imported]),
+        skipped: count([.duplicate]),
+        needReview: count([.reviewReady, .duplicateConflict]),
+        failed: count([.failed]),
+        waitingToCheck: count([.validating]),
+        queued: count([.allocated]),
+        uploading: count([.transferring, .receiving]),
+        importing: count([.committing]),
+        cancelled: count([.cancelled]),
+        expired: count([.expired]),
+      ),
+    );
+  }
 
   @override
   ValueNotifier<int?> progressOf(String itemUuid) =>
@@ -240,7 +293,7 @@ class ScenarioUploads implements UploadManager {
     List<FileUploadSource> sources, {
     void Function()? onRunStored,
   }) async {
-    _files.value = [
+    _setFiles([
       for (final source in sources)
         _file(
           source.displayName,
@@ -250,7 +303,7 @@ class ScenarioUploads implements UploadManager {
           runId: null,
         ),
       ..._files.value,
-    ];
+    ]);
     onRunStored?.call();
     return const AddFilesResult(batchUuids: [], leftOut: []);
   }
@@ -269,10 +322,10 @@ class ScenarioUploads implements UploadManager {
   }
 
   @override
-  Future<void> dismiss(String itemUuid) async => _files.value = [
+  Future<void> dismiss(String itemUuid) async => _setFiles([
     for (final file in _files.value)
       if (file.itemUuid != itemUuid) file,
-  ];
+  ]);
 
   @override
   Future<RetryOutcome> retry(String itemUuid) async {

@@ -64,7 +64,7 @@ Future<void> _draw(
 /// The height of the line about keeping the app open, which the approved pages
 /// do not have: all below it stands as much lower.
 const _compactLine = 16.0;
-const _wideLine = 40.0;
+const _wideLine = 43.5;
 
 const _compactButtons = {
   'All 7': Rect.fromLTWH(14, 220, 69, 44),

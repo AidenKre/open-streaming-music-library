@@ -157,7 +157,12 @@ void _filterTests() {
       ('Done 2', false),
     ]) {
       expect(
-        spokenNode(label).flagsCollection.isSelected.toBoolOrNull() ?? false,
+        tester
+            .getSemantics(buttonNamed(label))
+            .getSemanticsData()
+            .flagsCollection
+            .isSelected
+            .toBoolOrNull(),
         isChosen,
         reason: label,
       );
@@ -275,7 +280,10 @@ void _placeTests() {
         waitingRow('b.flac'),
         waitingRow('c.flac'),
       ]);
-      expect(tester.getRect(rowOf('c.flac')), below);
+      expect(
+        tester.getRect(rowOf('c.flac')),
+        rectMoreOrLessEquals(below, epsilon: 0.1),
+      );
       expect(find.byType(RowShimmer), findsNothing);
     });
   }

@@ -17,13 +17,9 @@ void main() {
 }
 
 /// Whether the page of one file that is in [state] says that files upload.
-Future<bool> _isUploading(
-  String state, {
-  bool isPickedHere = true,
-  String? runId,
-}) async {
+Future<bool> _isUploading(String state, {bool isPickedHere = true}) async {
   final h = await UploadsHarness.create();
-  await h.store('a', state, isPickedHere: isPickedHere, runId: runId);
+  await h.store('a', state, isPickedHere: isPickedHere);
   h.openPage();
   return (await h.showsList((list) => list.rowCount == 1)).isUploading;
 }
@@ -49,7 +45,11 @@ void _stateTests() {
 
   test('a file that the server receives needs the app open when it comes from '
       'this device, not when another one sends it', () async {
-    expect(await _isUploading('receiving', runId: 'mine'), isTrue);
+    final h = await UploadsHarness.create();
+    await h.store('a', 'receiving', runId: 'mine');
+    h.openPage();
+    await h.showsList((list) => list.isUploading);
+
     expect(await _isUploading('receiving', isPickedHere: false), isFalse);
     expect(await _isUploading('on_other_device', isPickedHere: false), isFalse);
   });

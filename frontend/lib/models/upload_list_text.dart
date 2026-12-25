@@ -10,7 +10,14 @@ const uploadsUnreadableText =
 const uploadRowsUnreadableText = "Couldn't read these uploads.";
 
 /// What the chip of [filter] reads before its count.
-String uploadFilterLabel(UploadFilter filter) => throw UnimplementedError();
+String uploadFilterLabel(UploadFilter filter) => switch (filter) {
+  .all => 'All',
+  .uploading => 'Uploading',
+  .waiting => 'Waiting',
+  .toReview => 'To review',
+  .failed => 'Failed',
+  .done => 'Done',
+};
 
 /// An app that is closed uploads nothing.
 const keepAppOpenText = 'Keep the app open while files upload.';

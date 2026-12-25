@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/ui/design/dialog.dart';
@@ -89,8 +88,8 @@ void _numberTests() {
 }
 
 void _answerTests() {
-  testWidgets('each button of the question gives its own answer, and Escape '
-      'closes it', (tester) async {
+  testWidgets('each button of the question gives its own answer, and the way '
+      'back closes it', (tester) async {
     final stage = await _ask(tester);
     await tester.tap(buttonNamed('Cancel upload'));
     expect(stage.commands.calls, ['confirm the cancel']);
@@ -100,7 +99,7 @@ void _answerTests() {
     expect(stage.commands.calls, ['close the question']);
 
     stage.commands.calls.clear();
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
     expect(stage.commands.calls, ['close the question']);

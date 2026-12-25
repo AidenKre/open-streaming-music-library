@@ -157,7 +157,7 @@ ScenarioScreen _cancel() {
           runId: 'folder',
         ),
     ],
-    runs: [uploadedFolder('folder', label: 'New Music')],
+    runs: [uploadedFolder('folder', label: 'New Music', count: 7)],
     sentMegabytes: _sent,
   );
   return _screen(
