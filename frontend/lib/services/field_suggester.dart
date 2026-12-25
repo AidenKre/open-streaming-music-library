@@ -9,12 +9,7 @@ import 'package:riverpod/riverpod.dart';
 /// there is nothing. The library is asked once the typing has paused, and an
 /// answer for a text that has changed since is dropped.
 class FieldSuggester extends Notifier<TagSuggestions?> {
-  FieldSuggester(this.subject);
-
   static const _pause = Duration(milliseconds: 250);
-
-  /// What the tags are of: each form has its own suggestions.
-  final Object subject;
 
   Timer? _question;
 
@@ -67,5 +62,6 @@ class FieldSuggester extends Notifier<TagSuggestions?> {
   }
 }
 
+/// Each form has its own suggestions, by what its tags are of.
 final fieldSuggesterProvider = NotifierProvider.autoDispose
-    .family<FieldSuggester, TagSuggestions?, Object>(FieldSuggester.new);
+    .family<FieldSuggester, TagSuggestions?, Object>((_) => FieldSuggester());

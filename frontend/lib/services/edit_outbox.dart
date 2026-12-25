@@ -304,18 +304,31 @@ class EditOutbox implements LossReporter {
   });
 
   /// Tries to send what waits, and tells where the newest edit of the track
-  /// [uuidId] stands after that. Where the server could not be verified, which
-  /// can last, the edit is said to wait.
+  /// [uuidId] stands after that. It waits for the batches, which can take
+  /// minutes, only while that edit may be behind one. Where the server could
+  /// not be verified, which can last, the edit is said to wait.
   Future<TrackEditStanding> sendTrackEdit(String uuidId) async {
     if (!ref.mounted) return TrackEditStanding.waiting;
-    final sending = flush();
+    final settled = Completer<TrackEditStanding>();
+    final sending = _onVerifiedConnection((token) async {
+      if (!await _flushTrackEdits(token)) return;
+      final standing = await _standingOf(uuidId);
+      if (standing != TrackEditStanding.waiting) settled.complete(standing);
+      await _batches.send(token);
+    });
     final gate = ref.read(serverBindingGateProvider);
     await gate.verdictSettled();
     if (!gate.isVerifiedNow) {
       unawaited(sending);
       return TrackEditStanding.waiting;
     }
-    await sending;
+    return Future.any([
+      settled.future,
+      sending.then((_) => _standingOf(uuidId)),
+    ]);
+  }
+
+  Future<TrackEditStanding> _standingOf(String uuidId) async {
     final newest =
         await (db.select(db.pendingEdits)
               ..where((t) => t.uuidId.equals(uuidId))

@@ -50,6 +50,23 @@ void _standingTests() {
     expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
   });
 
+  test('an edit is told as saved while the edit of an album is still being '
+      'sent, and one behind that edit once both are saved', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    final album = server.holdOnce();
+    await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
+    await h.editTrack('a', {'title': 'One'});
+    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.saved);
+
+    await album.arrived;
+    await h.editTrack('c', {'title': 'Two'});
+    final behind = h.outbox.sendTrackEdit('c');
+    album.release();
+    expect(await behind, TrackEditStanding.saved);
+    expect(server.valuesOf('title')['c'], 'Two');
+  });
+
   test('an edit waits while the app is offline, and while the server is not '
       'known to be the right one', () async {
     final server = EditServer();

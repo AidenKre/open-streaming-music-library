@@ -145,6 +145,10 @@ void _answerTests() {
     expect(form.shown, isNull);
 
     await suggestFor('genre', 'a');
+    form.suggester.typed('artist', 'a');
+    expect(form.shown, isNull);
+
+    await suggestFor('genre', 'a');
     form.suggester.stop();
     expect(form.shown, isNull);
   });

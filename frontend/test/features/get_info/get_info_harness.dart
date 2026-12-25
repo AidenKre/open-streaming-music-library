@@ -4,8 +4,8 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -18,6 +18,7 @@ import '../../helpers/edit_outbox_harness.dart' show outboxLibrary;
 import '../../helpers/edit_server.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/library_seed.dart';
+import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/steered_reads.dart';
@@ -122,8 +123,7 @@ class GetInfoHarness extends LibraryHarness {
 
   /// The messages shown so far.
   List<String> get messages => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case ToastEffect(:final toast)) toast.message,
+    for (final ToastMessage(:message) in queuedToasts(container)) message,
   ];
 
   /// Waits until [count] messages were shown.
