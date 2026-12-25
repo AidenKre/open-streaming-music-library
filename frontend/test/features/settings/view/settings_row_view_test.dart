@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/switch.dart' as design;
@@ -16,6 +17,7 @@ void main() {
   _choiceTests();
   _pressTests();
   _valueTests();
+  _linkOfAValueTests();
 }
 
 const _reason = 'The owner of the server has turned this off.';
@@ -188,4 +190,48 @@ void _valueTests() {
     expect(find.text('70 tracks downloaded'), findsOneWidget);
     expect(find.textContaining('null'), findsNothing);
   });
+}
+
+void _linkOfAValueTests() {
+  const longNote = '123,456 tracks downloaded in original quality on this one';
+
+  for (final (name, window, isBeside) in const [
+    ('compact', compactWindow, false),
+    ('wide', wideWindow, true),
+  ]) {
+    testWidgets('the link of a value is pressed by its own id, and never '
+        'stands on the text beside it, $name', (tester) async {
+      for (final (subtitle, share) in const [
+        ('70 tracks', 0.5),
+        (longNote, 0.5),
+        (longNote, null),
+        (null, null),
+      ]) {
+        final commands = await _show(
+          tester,
+          ValueControl(
+            value: '8 GB',
+            share: share,
+            link: settingsRow('manage', const LinkControl(), title: 'Manage'),
+          ),
+          subtitle: subtitle,
+          window: window,
+        );
+        final link = find.byKey(settingsRowKey('manage'));
+        final title = tester.getRect(find.text('Quality'));
+        expect(tester.getRect(link).top, greaterThan(title.bottom - 1));
+        if (subtitle != null) {
+          final note = tester.getRect(find.text(subtitle));
+          final linkText = tester.getRect(
+            find.descendant(of: link, matching: find.text('Manage')).first,
+          );
+          expect(note.overlaps(linkText), isFalse, reason: subtitle);
+          expect(linkText.top < note.bottom, isBeside, reason: subtitle);
+        }
+
+        await tester.tap(spokenPart(isBeside ? 'Manage' : 'Open Manage'));
+        expect(commands.calls, ['press manage']);
+      }
+    });
+  }
 }

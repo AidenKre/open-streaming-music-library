@@ -4,9 +4,12 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/viewmodel/settings_rows.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
+import 'package:frontend/services/device_storage.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
+import 'package:riverpod/riverpod.dart';
 
 import '../../../helpers/activity_fakes.dart';
 import '../../../helpers/test_container.dart';
@@ -78,6 +81,8 @@ void _sectionTests() {
     final container = testContainer(
       overrides: [
         settingsRowsOverride,
+        downloadedStatsProvider.overrideWithValue(const AsyncLoading()),
+        downloadsVolumeBytesProvider.overrideWithValue(const AsyncData(null)),
         libraryToolsAdvertisedProvider.overrideWithValue(true),
         duplicateReviewAdvertisedProvider.overrideWithValue(true),
         uploadsAdvertisedProvider.overrideWithValue(true),

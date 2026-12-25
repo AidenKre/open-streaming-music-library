@@ -3,6 +3,7 @@ import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
+import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -27,6 +28,9 @@ typedef DownloadsReading = ({
 
   /// Null until it has been read.
   DownloadsUsage? usage,
+
+  /// Null when it is not known.
+  int? volumeBytes,
 });
 
 /// Reads the downloads, and has the caller of [ref] built again when any of it
@@ -48,6 +52,7 @@ DownloadsReading watchDownloadsReading(Ref ref) {
     changed: ref.watch(staleDownloadsProvider).value ?? const [],
     damaged: ref.watch(damagedDownloadsProvider).value,
     usage: ref.watch(downloadedStatsProvider).value,
+    volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
   );
 }
 

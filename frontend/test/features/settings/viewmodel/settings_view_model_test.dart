@@ -45,6 +45,7 @@ void main() {
   _changeTests();
   _refusedTests();
   _pressTests();
+  _linkOfAValueTests();
   _manyChangesTest();
 }
 
@@ -388,5 +389,57 @@ void _manyChangesTest() {
     }
     expect(queuedToasts(page.container), hasLength(refused));
     expect(refused, greaterThan(10));
+  });
+}
+
+void _linkOfAValueTests() {
+  const room = ValueRow(
+    id: 'room',
+    title: 'On this device',
+    value: '8 GB',
+    link: LinkRow(
+      id: 'manage',
+      title: 'Manage downloads',
+      keywords: ['delete'],
+      destination: OpenDownloads(),
+    ),
+  );
+
+  test('the link of a value is shown with it and followed by its own id', () {
+    final page = _pageWith([room]);
+    expect(
+      page.controlOf('room'),
+      const ValueControl(
+        value: '8 GB',
+        link: SettingsRowState(
+          id: 'manage',
+          title: 'Manage downloads',
+          control: LinkControl(),
+        ),
+      ),
+    );
+
+    page.commands
+      ..press('room')
+      ..press('manage');
+    expect(
+      [
+        for (final queued in page.container.read(effectsQueueProvider))
+          queued.effect,
+      ],
+      const [DestinationEffect(OpenDownloads())],
+    );
+  });
+
+  test('a search finds a value by the title and the keywords of its link', () {
+    final page = _pageWith([room]);
+    for (final (text, found) in const [
+      ('manage', ['On this device']),
+      ('delete', ['On this device']),
+      ('room', <String>[]),
+    ]) {
+      page.commands.search(text);
+      expect(page.shownTitles, found, reason: text);
+    }
   });
 }

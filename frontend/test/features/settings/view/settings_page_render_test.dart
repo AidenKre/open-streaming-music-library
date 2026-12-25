@@ -110,6 +110,7 @@ void _listTests() {
         _expectWideColumn(tester);
         expectButtonsAt(tester, const {
           'Change Stream quality': Rect.fromLTWH(698, 120, 118, 44),
+          'Manage downloads': Rect.fromLTWH(645, 421 - 54, 171, 44),
         });
         expectTextsAt(tester, const {
           'Stream quality': Offset(308, 122),
@@ -144,7 +145,9 @@ void _expectPhoneList(WidgetTester tester) {
     'On this device': Offset(20, 464 - 54),
     '352 MB of 32 GB': Offset(239, 466 - 54),
     '70 tracks downloaded at 192 kbps': Offset(20, 518 - 54),
-    'HOME': Offset(18, 546 - 54),
+    // On the approved page the link is no row of its own.
+    'Manage downloads': Offset(20, 546 - 54),
+    'HOME': Offset(18, 546),
   });
 }
 
@@ -169,6 +172,8 @@ void _expectTwoColumns(WidgetTester tester) {
     'Change Cover style': Rect.fromLTWH(1122, 120, 118, 44),
     'Details History sync': Rect.fromLTWH(1150, 268, 90, 44),
     'Open Notifications': Rect.fromLTWH(1177, 322, 63, 44),
+    // The approved page has one row more above this.
+    'Manage downloads': Rect.fromLTWH(573, 421 - 54, 171, 44),
   });
   expectTextsAt(tester, const {
     'PLAYBACK': Offset(306, 86),
@@ -299,6 +304,9 @@ void _rowTests() {
 void _expectRows(Iterable<SettingsRowState> rows) {
   for (final row in rows) {
     expect(find.byKey(settingsRowKey(row.id)), findsOneWidget);
+    if (row.control case ValueControl(:final link?)) {
+      expect(find.byKey(settingsRowKey(link.id)), findsOneWidget);
+    }
   }
 }
 
