@@ -328,12 +328,12 @@ class RunningQueue {
     }
   }
 
-  /// Records a download of [uuid] whose file is there.
-  Future<void> download(String uuid) async {
+  /// Records a download of [uuid] in [codec] whose file is there.
+  Future<void> download(String uuid, {String? codec}) async {
     final path = '/downloads/$uuid';
     _downloaded.add(path);
     await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-      TracksCompanion(filePath: Value(path)),
+      TracksCompanion(filePath: Value(path), downloadedCodec: Value(codec)),
     );
   }
 

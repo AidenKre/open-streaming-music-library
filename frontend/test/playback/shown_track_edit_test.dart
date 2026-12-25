@@ -104,13 +104,18 @@ void _renameTests() {
 }
 
 void _downloadTest() {
-  test('a download of the playing track is shown, and the track plays '
-      'on', () async {
+  test('a download of the playing track is shown, and so is one in another '
+      'codec, and the track plays on', () async {
     final queue = await _playingOne();
     await queue.download('a');
     await turnsUntil(
       () => queue.state.playback.currentTrack?.isDownloaded ?? false,
       reason: 'the download',
+    );
+    await queue.download('a', codec: 'opus');
+    await turnsUntil(
+      () => queue.state.playback.currentTrack?.downloadedCodec == 'opus',
+      reason: 'the codec of the download',
     );
     expect(queue.shown, ('a', _place, true));
     expect(queue.engine.seedCalls, hasLength(1));
