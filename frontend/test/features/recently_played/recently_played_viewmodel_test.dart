@@ -283,22 +283,26 @@ void _failureTests() {
   test('a short section that could not be renewed keeps its rows and says that '
       'they are not up to date', () async {
     final h = await RecentlyPlayedHarness.create();
-    await h.open(overview);
-    h.snapshots.isFailing = (key) =>
-        (key as RecentsFilterKey).kind == MediaKind.albums;
-    h.commands(overview).takeSnapshot();
-    final state = await h.shows(
-      overview,
-      (state) => state.list(MediaKind.albums).moreStatus is ErrorStatus,
-    );
-    expect(state.names(MediaKind.albums), _sections[MediaKind.albums]);
-    expect(
-      state.list(MediaKind.albums).moreStatus,
-      const ErrorStatus(
-        message: "Couldn't update recently played.",
-        canRetry: true,
-      ),
-    );
+    for (final place in const <RecentlyPlayedPlace>[overview, home]) {
+      h.snapshots.isFailing = (_) => false;
+      final before = (await h.open(place)).names(MediaKind.albums);
+      expect(before, containsAllInOrder(_sections[MediaKind.albums]!));
+      h.snapshots.isFailing = (key) =>
+          (key as RecentsFilterKey).kind == MediaKind.albums;
+      h.commands(place).takeSnapshot();
+      final state = await h.shows(
+        place,
+        (state) => state.list(MediaKind.albums).moreStatus is ErrorStatus,
+      );
+      expect(state.names(MediaKind.albums), before);
+      expect(
+        state.list(MediaKind.albums).moreStatus,
+        const ErrorStatus(
+          message: "Couldn't update recently played.",
+          canRetry: true,
+        ),
+      );
+    }
   });
 }
 

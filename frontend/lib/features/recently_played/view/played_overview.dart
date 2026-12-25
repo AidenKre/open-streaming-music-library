@@ -8,7 +8,7 @@ import 'package:frontend/features/recently_played/view/played_list_status.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/card_face.dart';
 import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/pulled_up.dart';
+import 'package:frontend/ui/design/overlapping_column.dart';
 import 'package:frontend/ui/design/section.dart';
 
 /// The short sections of all kinds, each with as many as have room: under each
@@ -32,10 +32,11 @@ class PlayedOverview extends StatelessWidget {
   static const _rightOnWide = 58.0;
 
   /// Beside the docked queue, which leaves the page less than any wide window.
-  static const _rightBesideQueue = 18.0;
+  static const _rightBesideQueue = 44.0;
   static const _wideWindow = 1000.0;
 
   static const _columnGap = 32.0;
+  static const _columnGapBesideQueue = 17.0;
 
   /// The part of both columns that the one with the covers has.
   static const _coversShare = 484 / 1148;
@@ -50,16 +51,14 @@ class PlayedOverview extends StatelessWidget {
       builder: (_, page) {
         final hasWholeWindow = page.maxWidth >= _wideWindow;
         final right = hasWholeWindow ? _rightOnWide : _rightBesideQueue;
+        final gap = hasWholeWindow ? _columnGap : _columnGapBesideQueue;
         // A window may have no width yet.
-        final room = math.max(
-          0.0,
-          page.maxWidth - _leftOnWide - right - _columnGap,
-        );
+        final room = math.max(0.0, page.maxWidth - _leftOnWide - right - gap);
         return Padding(
           padding: EdgeInsets.only(left: _leftOnWide, right: right),
           child: Row(
             crossAxisAlignment: .start,
-            spacing: _columnGap,
+            spacing: gap,
             children: [
               Expanded(
                 child: _column([
@@ -75,7 +74,7 @@ class PlayedOverview extends StatelessWidget {
                 child: _column([
                   for (final list in state.lists)
                     if (list.kind != .tracks) list,
-                ]),
+                ], hasWholeWindow: hasWholeWindow),
               ),
             ],
           ),
@@ -84,20 +83,23 @@ class PlayedOverview extends StatelessWidget {
     );
   }
 
-  Widget _column(List<PlayedList> lists) => Column(
-    crossAxisAlignment: .stretch,
-    children: [
+  Widget _column(List<PlayedList> lists, {bool hasWholeWindow = true}) {
+    final sections = [
       for (final list in lists)
         _ShortSection(
           list,
           state,
           commands,
           isWide: isWide,
-          isLast: list == lists.last,
+          hasWholeWindow: hasWholeWindow,
           keyOf: keyOf,
         ),
-    ],
-  );
+    ];
+    return OverlappingColumn(
+      overlaps: [for (final section in sections) section.overNext],
+      children: sections,
+    );
+  }
 }
 
 /// The heading of [list] and its first items. It has margins of its own, which
@@ -108,7 +110,7 @@ class _ShortSection extends StatelessWidget {
     this.state,
     this.commands, {
     required this.isWide,
-    required this.isLast,
+    required this.hasWholeWindow,
     required this.keyOf,
   });
 
@@ -116,7 +118,9 @@ class _ShortSection extends StatelessWidget {
   final RecentlyPlayedState state;
   final RecentlyPlayedCommands commands;
   final bool isWide;
-  final bool isLast;
+
+  /// Whether a wide page has no docked queue beside it.
+  final bool hasWholeWindow;
   final PlayedRowKey keyOf;
 
   static const _mostTracksOnCompact = 5;
@@ -133,12 +137,26 @@ class _ShortSection extends StatelessWidget {
   /// has empty room above it.
   static const _coversOverNext = 6.0;
   static const _coversOverNextOnWide = 20.0;
+  static const _coversOverNextBesideQueue = 12.0;
   static const _artistsOverNextOnWide = 4.0;
 
-  static const _leastArtist = 80.0;
+  static const _leastArtist = 76.0;
+
+  static const _widestCover = 118.0;
+  static const _widestCoverBesideQueue = 76.0;
 
   /// What the line of the artists leaves free at the right.
   static const _afterArtistsOnCompact = 8.0;
+
+  /// How far it reaches into the section below it.
+  double get overNext => switch (list.kind) {
+    _ when list.status is! ReadyStatus => 0,
+    .artists => isWide ? _artistsOverNextOnWide : 0,
+    .albums || .singles when !isWide => _coversOverNext,
+    .albums || .singles =>
+      hasWholeWindow ? _coversOverNextOnWide : _coversOverNextBesideQueue,
+    .tracks => 0,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -183,9 +201,6 @@ class _ShortSection extends StatelessWidget {
     child: part,
   );
 
-  Widget _overNext(double by, Widget line) =>
-      isLast ? line : FootOverNext(by: by, child: line);
-
   Widget _artists(double width) {
     final line = CoverLine.filling(
       isWide ? width : width - _afterArtistsOnCompact,
@@ -195,19 +210,16 @@ class _ShortSection extends StatelessWidget {
     );
     return Padding(
       padding: EdgeInsets.only(top: isWide ? 0 : _aboveArtistsOnCompact),
-      child: _overNext(
-        isWide ? _artistsOverNextOnWide : 0,
-        PlayedLine(
-          tileWidth: line.cover,
-          step: line.step,
-          tiles: [
-            for (final played in list.rows.take(line.count))
-              KeyedSubtree(
-                key: keyOf(.artists, played.item.id),
-                child: state.playedArtist(played, commands),
-              ),
-          ],
-        ),
+      child: PlayedLine(
+        tileWidth: line.cover,
+        step: line.step,
+        tiles: [
+          for (final played in list.rows.take(line.count))
+            KeyedSubtree(
+              key: keyOf(.artists, played.item.id),
+              child: state.playedArtist(played, commands),
+            ),
+        ],
       ),
     );
   }
@@ -224,22 +236,19 @@ class _ShortSection extends StatelessWidget {
       least: 79.6,
       gap: gap,
       most: most,
-      widest: 118,
+      widest: hasWholeWindow ? _widestCover : _widestCoverBesideQueue,
     );
   }
 
   Widget _covers(double width) => OsmlLayoutBuilder(
     builder: (_, layout) => Padding(
       padding: EdgeInsets.only(top: isWide ? 0 : _aboveCoversOnCompact),
-      child: _overNext(
-        isWide ? _coversOverNextOnWide : _coversOverNext,
-        state.playedCovers(
-          list,
-          commands,
-          line: _coverLine(width),
-          inset: CardFace.besideSquareCover(isWide: layout.atLeast(.medium)),
-          keyOf: keyOf,
-        ),
+      child: state.playedCovers(
+        list,
+        commands,
+        line: _coverLine(width),
+        inset: CardFace.besideSquareCover(isWide: layout.atLeast(.medium)),
+        keyOf: keyOf,
       ),
     ),
   );

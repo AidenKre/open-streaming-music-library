@@ -205,7 +205,7 @@ Offset onPlayedRow(WidgetTester tester, MediaKind kind, String id) {
 Finder spokenPart(String label) =>
     find.bySemanticsLabel(label).hitTestable().first;
 
-/// Brings [part] onto the screen and presses it.
+/// Brings the part called [label] onto the screen and presses it.
 Future<void> pressPart(WidgetTester tester, String label) async {
   await tester.ensureVisible(find.bySemanticsLabel(label).first);
   await tester.pump();

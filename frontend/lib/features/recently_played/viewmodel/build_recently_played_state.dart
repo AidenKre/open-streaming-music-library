@@ -74,9 +74,9 @@ LoadStatus _moreStatusOf(RecentlyPlayedPlace place, PlayedPages pages) {
   if (pages.failed) {
     return ErrorStatus(
       message: switch (place) {
-        // It never asks for more rows, only for new snapshots.
-        RecentlyPlayedOverview() => recentlyPlayedUpdateFailedMessage,
-        RecentlyPlayedSectionPlace() ||
+        // They never ask for more rows, only for new snapshots.
+        RecentlyPlayedOverview() ||
+        RecentlyPlayedSectionPlace() => recentlyPlayedUpdateFailedMessage,
         RecentlyPlayedFullList() => recentlyPlayedRowsFailedMessage,
       },
       canRetry: true,

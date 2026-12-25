@@ -26,7 +26,8 @@ import 'package:frontend/ui/design/section.dart';
 ///
 /// While there is no album, a line under the heading says that they load, that
 /// there are none, or that they could not be read, there with 'Try again'.
-/// 'See all >' is only there with albums.
+/// 'See all >' is only there with albums. When the albums could not be renewed,
+/// that line stands above the covers, which stay.
 ///
 /// The page around it hands over its Downloaded filter with
 /// `RecentlyPlayedCommands.setDownloadedOnly`, and shows the line of the sync.
@@ -46,6 +47,7 @@ class RecentlyPlayedSection extends ConsumerWidget {
     final commands = ref.watch(recentlyPlayedCommandsProvider(place));
     final list = state.lists.single;
     final hasRows = list.status is ReadyStatus;
+    final hasFailedUpdate = hasRows && list.moreStatus is ErrorStatus;
     return Column(
       mainAxisSize: .min,
       crossAxisAlignment: .stretch,
@@ -61,10 +63,13 @@ class RecentlyPlayedSection extends ConsumerWidget {
               : null,
           ruled: false,
         ),
+        if (!hasRows || hasFailedUpdate)
+          PlayedListStatus(
+            hasFailedUpdate ? list.moreStatus : list.status,
+            onTryAgain: commands.retry,
+          ),
         if (hasRows)
-          _covers(list, state, commands)
-        else
-          PlayedListStatus(list.status, onTryAgain: commands.retry),
+          _covers(list, state, commands, isBelowHeading: !hasFailedUpdate),
       ],
     );
   }
@@ -72,8 +77,9 @@ class RecentlyPlayedSection extends ConsumerWidget {
   Widget _covers(
     PlayedList list,
     RecentlyPlayedState state,
-    RecentlyPlayedCommands commands,
-  ) => OsmlLayoutBuilder(
+    RecentlyPlayedCommands commands, {
+    required bool isBelowHeading,
+  }) => OsmlLayoutBuilder(
     builder: (_, layout) => LayoutBuilder(
       builder: (_, room) {
         final isWide = layout.atLeast(.wide);
@@ -91,7 +97,10 @@ class RecentlyPlayedSection extends ConsumerWidget {
               );
         return PulledUp(
           // The heading has empty room below it, as a card has above its cover.
-          by: isWide ? 3 : 10,
+          by: switch (isBelowHeading) {
+            true => isWide ? 3 : 10,
+            false => 0,
+          },
           child: state.playedCovers(
             list,
             commands,

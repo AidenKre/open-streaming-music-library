@@ -17,7 +17,8 @@ const recentlyPlayedLoadFailedMessage = "Couldn't load recently played.";
 const recentlyPlayedRowsFailedMessage =
     "Couldn't load more of recently played.";
 
-/// Shown after the rows of a short section when they could not be renewed.
+/// Shown once above the short sections when rows of any of them could not be
+/// renewed, and below the heading of a section on a page of something else.
 const recentlyPlayedUpdateFailedMessage = "Couldn't update recently played.";
 
 final class RecentlyPlayedState extends ValueEqual {

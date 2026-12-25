@@ -96,7 +96,7 @@ void _libraryPages() {
 }
 
 void _listPages() {
-  group('old list pages', () {
+  group('list pages', () {
     test('recently played and its See all of each kind carry the Downloaded '
         'value', () {
       RecentlyPlayedPagePlace place(Destination destination) =>

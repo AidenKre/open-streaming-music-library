@@ -1,7 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/design/pulled_up.dart';
+import 'package:frontend/ui/design/overlapping_column.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 
 Widget _list(int count, {VoidCallback? onNearEnd}) => Directionality(
@@ -58,24 +58,27 @@ void _nearEndTests() {
 }
 
 void _overlapTests() {
-  testWidgets('the foot of a part reaches into the next one, and the part '
-      'stays in its place', (tester) async {
+  testWidgets('the foot of a part reaches into the next one and takes the '
+      'press there, and the part stays in its place', (tester) async {
     const part = ValueKey('part');
     const next = ValueKey('next');
+    final pressed = <Key>[];
+    Widget pressable(Key key, double height) => GestureDetector(
+      behavior: .opaque,
+      onTap: () => pressed.add(key),
+      child: SizedBox(key: key, height: height),
+    );
     await tester.pumpWidget(
-      const Directionality(
+      Directionality(
         textDirection: .ltr,
         child: Align(
           alignment: .topLeft,
-          child: Column(
-            mainAxisSize: .min,
-            children: [
-              FootOverNext(
-                by: 20,
-                child: SizedBox(key: part, width: 100, height: 80),
-              ),
-              SizedBox(key: next, width: 100, height: 40),
-            ],
+          child: SizedBox(
+            width: 100,
+            child: OverlappingColumn(
+              overlaps: const [20, 7],
+              children: [pressable(part, 80), pressable(next, 40)],
+            ),
           ),
         ),
       ),
@@ -85,6 +88,12 @@ void _overlapTests() {
       const Rect.fromLTWH(0, 0, 100, 80),
     );
     expect(tester.getTopLeft(find.byKey(next)).dy, 60);
+    // The last part reaches into nothing.
+    expect(tester.getSize(find.byType(OverlappingColumn)).height, 100);
+
+    await tester.tapAt(const Offset(50, 75));
+    await tester.tapAt(const Offset(50, 85));
+    expect(pressed, [part, next]);
   });
 }
 

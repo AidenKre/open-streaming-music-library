@@ -6,6 +6,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
+import 'package:frontend/ui/common/row_buttons.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
@@ -20,6 +21,7 @@ void main() {
   _placeTests();
   _rowTests();
   _hoverTests();
+  _footTests();
   _menuButtonTests();
   _playRowTests();
   _wordTests();
@@ -250,6 +252,46 @@ void _hoverTests() {
       expect(commands.calls, isNot(contains(contains('row action'))));
     });
   }
+}
+
+void _footTests() {
+  testWidgets('the foot of an album takes the pointer and presses down to its '
+      'edge on a wide page, also where the next section begins', (
+    tester,
+  ) async {
+    final commands = await showPlayed(
+      tester,
+      overview,
+      playedState(fourLists([playedList(.albums, rows: manyRows(.albums, 5))])),
+      window: wideWindow,
+    );
+    final mouse = await mouseAt(tester, Offset.zero);
+    addTearDown(mouse.removePointer);
+    Future<void> pressAt(Offset place) async {
+      commands.calls.clear();
+      await mouse.moveTo(place);
+      await tester.pump();
+      await mouse.down(place);
+      await mouse.up();
+      await tester.pump();
+    }
+
+    for (final id in ['row 1', 'row 5']) {
+      await mouse.moveTo(onPlayedRow(tester, .albums, id));
+      await tester.pump();
+      final more = tester.getRect(
+        inPlayedRow(.albums, id, find.byType(RowMoreButton)),
+      );
+      await pressAt(more.bottomCenter - const Offset(0, 4));
+      expect(sentBy(commands), ['row more albums $id']);
+
+      final artist = tester.getRect(
+        inPlayedRow(.albums, id, find.text('Mira Velde')),
+      );
+      await pressAt(artist.centerLeft + const Offset(8, 0));
+      expect(sentBy(commands), ['tap row albums $id']);
+    }
+  });
 }
 
 void _menuButtonTests() {

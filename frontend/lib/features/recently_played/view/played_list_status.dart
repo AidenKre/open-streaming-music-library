@@ -3,8 +3,8 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
-/// What stands below the heading of a list that has no rows: that they load,
-/// that there are none, or that they could not be read, with 'Try again'.
+/// What a list says below its heading: that its rows load, that there are none,
+/// or that they could not be read or renewed, with 'Try again'.
 class PlayedListStatus extends StatelessWidget {
   const PlayedListStatus(this.status, {super.key, required this.onTryAgain});
 

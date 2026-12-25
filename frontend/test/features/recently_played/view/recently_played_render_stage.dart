@@ -133,6 +133,7 @@ Future<void> drawPlayed(
   List<Size> windows = const [compactWindow, wideWindow],
   double textScale = 1,
   bool isOffline = false,
+  bool isQueueOpen = false,
   Future<void> Function(Size window)? prepare,
   required void Function(Size window) expectDrawn,
 }) => _draw(
@@ -144,6 +145,7 @@ Future<void> drawPlayed(
   windows: windows,
   textScale: textScale,
   isOffline: isOffline,
+  isQueueOpen: isQueueOpen,
   prepare: prepare,
   expectDrawn: expectDrawn,
 );
@@ -191,6 +193,7 @@ Future<void> _draw(
   required List<Size> windows,
   double textScale = 1,
   bool isOffline = false,
+  bool isQueueOpen = false,
   Future<void> Function(Size window)? prepare,
   required void Function(Size window) expectDrawn,
 }) async {
@@ -205,6 +208,7 @@ Future<void> _draw(
       windows: [window],
       textScale: textScale,
       isOffline: isOffline,
+      isQueueOpen: isQueueOpen,
       covers: _coversOf(state),
       prepare: (window) async {
         await prepare?.call(window);

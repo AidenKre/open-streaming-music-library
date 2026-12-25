@@ -21,6 +21,7 @@ void main() {
 
   _compactTests();
   _wideTests();
+  _besideQueueTests();
   _scrolledTests();
   _hoveredTests();
   _fullListTests();
@@ -271,6 +272,65 @@ void _wideTests() {
             );
           }
         }
+      },
+    );
+  });
+}
+
+void _besideQueueTests() {
+  testWidgets('beside the docked queue four artists, three albums and three '
+      'singles stand on their lines, as large as drawn', (tester) async {
+    await drawPlayed(
+      tester,
+      _page,
+      name: 'beside_queue',
+      windows: const [wideWindow],
+      isQueueOpen: true,
+      expectDrawn: (_) {
+        final tracks = _headingOf(tester, 'TRACKS');
+        expect(tracks.dx, _near(50));
+        final artists = _headingOf(tester, 'ARTISTS');
+        expect(artists.dx, _near(507.6));
+        expect(artists.dy, _near(tracks.dy));
+        for (var index = 0; index < 4; index++) {
+          _expectTile(
+            tester,
+            .artists,
+            '${index + 1}',
+            heading: artists,
+            cover: Offset(8.8 + 77.6 * index, 38),
+            size: 56,
+            title: 104,
+          );
+        }
+        expect(playedRowOf(.artists, '5'), findsNothing);
+
+        final albums = _headingOf(tester, 'ALBUMS');
+        expect(albums.dy - artists.dy, _near(150));
+        final singles = _headingOf(tester, 'SINGLES');
+        expect(singles.dy - albums.dy, _near(172));
+        for (final (kind, ids, heading) in [
+          (MediaKind.albums, const ['1', '23', '22'], albums),
+          (
+            MediaKind.singles,
+            const ['single 1', 'single 2', 'single 3'],
+            singles,
+          ),
+        ]) {
+          for (final (index, id) in ids.indexed) {
+            _expectTile(
+              tester,
+              kind,
+              id,
+              heading: heading,
+              cover: Offset(-2 + 103.5 * index, 40),
+              size: 76,
+              title: 128,
+            );
+          }
+        }
+        expect(playedRowOf(.albums, '21'), findsNothing);
+        expect(playedRowOf(.singles, 'single 4'), findsNothing);
       },
     );
   });

@@ -18,6 +18,7 @@ void main() {
   _pressTests();
   _roomTests();
   _statusTests();
+  _failedUpdateTests();
 }
 
 const _home = RecentlyPlayedOnHome();
@@ -154,6 +155,42 @@ void _statusTests() {
         await tester.tap(spokenPart('Try again'));
         expect(commands.calls, ['retry']);
       }
+    }
+  });
+}
+
+void _failedUpdateTests() {
+  testWidgets('where the albums could not be renewed a line below the heading '
+      'says so and tries again, and the covers stay', (tester) async {
+    for (final (place, window) in [
+      for (final place in const [_home, _underSearch])
+        for (final window in [compactWindow, wideWindow]) (place, window),
+    ]) {
+      final commands = await _show(
+        tester,
+        playedState([
+          playedList(
+            .albums,
+            moreStatus: const ErrorStatus(
+              message: recentlyPlayedUpdateFailedMessage,
+              canRetry: true,
+            ),
+          ),
+        ]),
+        place: place,
+        window: window,
+      );
+      final line = tester.getRect(find.text(recentlyPlayedUpdateFailedMessage));
+      final seeAll = tester.getRect(spokenPart('See all recently played'));
+      expect(line.top, greaterThanOrEqualTo(seeAll.bottom));
+      for (final id in ['b', 'a']) {
+        final cover = inPlayedRow(.albums, id, find.byType(ItemCover));
+        expect(line.bottom, lessThan(tester.getRect(cover).top));
+      }
+
+      await tester.tap(spokenPart('Try again'));
+      await tester.tapAt(onPlayedRow(tester, .albums, 'a'));
+      expect(commands.calls, ['retry', 'tap row albums a']);
     }
   });
 }
