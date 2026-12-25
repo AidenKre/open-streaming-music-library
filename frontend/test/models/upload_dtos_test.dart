@@ -116,12 +116,12 @@ void _unreadFieldTests() {
         'batch_uuid': 'b-1',
         'label': 'Friday',
         'created_at': 1762800000,
+        'updated_at': 1762800001,
+        'item_count': 2,
         'state_counts': {'receiving': 2},
         'failed_imports': 1,
       };
       const unread = {
-        'updated_at': 1762800001,
-        'item_count': 2,
         'items_path': '/tracks/uploads/b-1/items',
         'auto_import': true,
       };
@@ -133,6 +133,8 @@ void _unreadFieldTests() {
         expect(batch.batchUuid, 'b-1');
         expect(batch.label, 'Friday');
         expect(batch.createdAt, 1762800000);
+        expect(batch.updatedAt, 1762800001);
+        expect(batch.itemCount, 2);
         expect(batch.stateCounts, {'receiving': 2});
         expect(batch.importFailed, 1);
       }
@@ -408,7 +410,7 @@ void main() {
 
       expect(batch.batchUuid, '22222222-2222-4222-8222-222222222222');
       expect(batch.label, 'Friday');
-      expect(batch.createdAt, 1762800000);
+      expect(batch.itemCount, 2);
       expect(batch.stateCounts, {'allocated': 1, 'receiving': 1});
     });
 
@@ -438,10 +440,10 @@ void main() {
       );
     });
 
-    test('null label stays null; missing created_at is a FormatException', () {
+    test('null label stays null; missing item_count is a FormatException', () {
       expect(UploadBatch.fromJson(_batchJson()).label, isNull);
       expect(
-        () => UploadBatch.fromJson(_batchJson()..remove('created_at')),
+        () => UploadBatch.fromJson(_batchJson()..remove('item_count')),
         throwsFormatException,
       );
     });
@@ -622,7 +624,7 @@ void main() {
     test('the allocation answer carries its batch, and needs no more', () {
       final result = AllocationResult.fromJson({'batch': _batchJson()});
 
-      expect(result.batch.batchUuid, '22222222-2222-4222-8222-222222222222');
+      expect(result.batch.itemCount, 2);
       expect(
         () => AllocationResult.fromJson({
           'items': [_itemJson()],
