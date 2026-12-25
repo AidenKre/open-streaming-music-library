@@ -504,8 +504,7 @@ const _probes = [
 
 void main() {
   late _Harness h;
-  _refetchTests();
-  _unspacedScriptTests();
+  _singleSyncTests();
   group('hand-written syncs', () {
     setUp(() async {
       h = _Harness.recorded();
@@ -1204,6 +1203,11 @@ void main() {
       expect(await _trackHits(h.db, 'blue'), ['t1']);
     });
   });
+}
+
+void _singleSyncTests() {
+  _refetchTests();
+  _unspacedScriptTests();
 }
 
 void _refetchTests() {
