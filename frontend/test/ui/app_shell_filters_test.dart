@@ -12,6 +12,7 @@ import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/signed_in_app.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
+import 'design/page_stage.dart' show exitButton;
 import 'fake_home_suggestions_controls.dart';
 import 'fake_session_controls.dart';
 
@@ -93,7 +94,7 @@ void main() {
   }
 
   Future<void> back(WidgetTester tester) async {
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(exitButton());
     await tester.pumpAndSettle();
   }
 
@@ -151,9 +152,8 @@ void main() {
     await tester.tap(find.text('Downloaded Artist'));
     await tester.pumpAndSettle();
     expect(find.byType(FilterBar), findsNothing);
-    expect(find.text('Kept Album'), findsOneWidget);
-
-    await tester.tap(find.text('Kept Album'));
+    // The card of the album; the track below names it too.
+    await tester.tap(find.text('Kept Album').first);
     await tester.pumpAndSettle();
     expect(find.byType(AlbumPage), findsOneWidget);
     expect(find.byType(FilterBar), findsNothing);

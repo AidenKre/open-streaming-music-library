@@ -62,17 +62,26 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   }
 
   void _perform(ItemActionKind kind, LibraryScope scope) {
+    final downloadedOnly = subject.downloadedOnly;
     switch (kind) {
       case ItemActionKind.play:
         _play(scope);
       case ItemActionKind.shuffle:
         if (scope case final CollectionScope collection) {
-          _start((actions) => actions.shuffle(collection));
+          _start(
+            (actions) =>
+                actions.shuffle(collection, downloadedOnly: downloadedOnly),
+          );
         }
       case ItemActionKind.playNext:
-        _start((actions) => actions.playNext(scope));
+        _start(
+          (actions) => actions.playNext(scope, downloadedOnly: downloadedOnly),
+        );
       case ItemActionKind.addToQueue:
-        _start((actions) => actions.addToQueue(scope));
+        _start(
+          (actions) =>
+              actions.addToQueue(scope, downloadedOnly: downloadedOnly),
+        );
       case ItemActionKind.goToAlbum:
         if (scope.album case final album?) _goTo(OpenAlbum(album));
       case ItemActionKind.goToArtist:
@@ -104,8 +113,10 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
 
   void _play(LibraryScope scope) {
     switch (subject) {
-      case LibraryItemSubject():
-        _start((actions) => actions.play(scope));
+      case LibraryItemSubject(:final downloadedOnly):
+        _start(
+          (actions) => actions.play(scope, downloadedOnly: downloadedOnly),
+        );
       case QueueEntrySubject(:final entryId):
         final player = ref.read(queuePlayerProvider.notifier);
         _start((_) async {

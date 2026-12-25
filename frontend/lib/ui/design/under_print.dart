@@ -8,12 +8,14 @@ typedef SheetLift = ({double drop, double blur, double slip});
 
 /// Paints what shows of a loose [sheet] past its edges, before the paper
 /// itself: a soft [shadow], and a hatched print in [hatchInk] out of register.
+/// Between the two lies the [furtherPrint], of '\', where there is one.
 void paintUnderSheet(
   Canvas canvas,
   Rect sheet, {
   required SheetLift lift,
   required Color shadow,
   required Color hatchInk,
+  ({double slip, Color ink})? furtherPrint,
 }) {
   canvas.drawRect(
     sheet.inflate(4).translate(0, lift.drop),
@@ -21,6 +23,15 @@ void paintUnderSheet(
       ..color = shadow
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, lift.blur),
   );
+  if (furtherPrint case (:final slip, :final ink)?) {
+    paintHatchUnder(
+      canvas,
+      sheet,
+      slip: Offset(slip, slip),
+      ink: ink,
+      character: r'\',
+    );
+  }
   paintHatchUnder(
     canvas,
     sheet,

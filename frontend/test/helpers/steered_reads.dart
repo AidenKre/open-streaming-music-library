@@ -13,7 +13,9 @@ import 'package:frontend/repositories/browse_repository.dart';
 /// The product's reads of the library, which a test can hold up or have fail.
 /// A read takes the gate that is set when it starts.
 class SteeredReads extends BrowseRepository {
-  SteeredReads(super._db);
+  SteeredReads(super.db) : _library = BrowseRepository(db);
+
+  final BrowseRepository _library;
 
   /// What every read of tracks waits for before it gives anything.
   Future<void>? tracksGate;
@@ -50,11 +52,29 @@ class SteeredReads extends BrowseRepository {
   /// Whether reads of the tracks of a scope fail.
   bool areMembersFailing = false;
 
-  /// What every read of tracks by their ids waits for.
+  /// What every followed read of picked items waits for before it gives
+  /// anything.
+  Future<void>? pickedGate;
+
+  /// Whether the followed reads of picked items fail, also those that an open
+  /// one makes after a change of the library.
+  bool arePicksFailing = false;
+
+  /// How many answers the followed reads of picked items gave, failures too.
+  int pickAnswers = 0;
+
+  /// How many picks of items are followed now.
+  int openPicks = 0;
+
+  /// What every read of tracks by their ids waits for. A watch on them does
+  /// not: it reads in a transaction, which would hold up every other read.
   Future<void>? tracksByIdGate;
 
   /// Whether reads of tracks by their ids fail.
   bool areTracksByIdFailing = false;
+
+  /// The ids of every such read, oldest first.
+  final tracksByIdReads = <List<String>>[];
 
   /// How many reads of the rows of a library list were started.
   int listReads = 0;
@@ -71,6 +91,19 @@ class SteeredReads extends BrowseRepository {
   /// The artists each read of facts asked for, without those that asked for
   /// none.
   final factReads = <Set<int>>[];
+
+  /// How many lists of tracks are watched by their uuids now.
+  int openUuidWatches = 0;
+
+  @override
+  Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) async* {
+    openUuidWatches++;
+    try {
+      yield* _library.watchTracksByUuids(uuids);
+    } finally {
+      openUuidWatches--;
+    }
+  }
 
   @override
   Stream<List<TrackUI>> watchTracks({
@@ -165,7 +198,29 @@ class SteeredReads extends BrowseRepository {
   }
 
   @override
+  Stream<PickedTracks> watchPickedTracks(PickedIds picked) async* {
+    openPicks++;
+    try {
+      await pickedGate;
+      yield* super.watchPickedTracks(picked).map((read) {
+        pickAnswers++;
+        return arePicksFailing ? throw _diskError() : read;
+      });
+    } finally {
+      openPicks--;
+    }
+  }
+
+  @override
+  Future<PickedTracks> getPickedTracks(PickedIds picked) async {
+    await membersGate;
+    if (areMembersFailing) throw _diskError();
+    return super.getPickedTracks(picked);
+  }
+
+  @override
   Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
+    tracksByIdReads.add(uuids);
     await tracksByIdGate;
     if (areTracksByIdFailing) throw _diskError();
     return super.getTracksByUuids(uuids);

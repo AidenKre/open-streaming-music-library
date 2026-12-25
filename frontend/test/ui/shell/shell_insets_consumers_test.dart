@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
@@ -46,7 +47,7 @@ void main() {
 }
 
 final _tracks = [
-  // Artist 1: 20 single-track albums (artist detail grid).
+  // Artist 1: 20 single-track albums (the full list of an artist's page).
   for (var i = 1; i <= 20; i++)
     SeedTrack(
       uuid: 'a$i',
@@ -203,18 +204,23 @@ void _browseTests() {
 }
 
 void _detailTests() {
-  testWidgets('artist detail grid and album detail list', (tester) async {
+  testWidgets('the albums of an artist and the tracks of an album', (
+    tester,
+  ) async {
     await _pumpShell(tester);
     await _openEntry(tester, 'Artists');
     await tester.tap(find.text('Ann'));
     await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('See all 20 albums'));
+    await tester.pumpAndSettle();
     await _expectLastAboveChrome(
       tester,
-      find.byType(AlbumsPage).last,
-      find.byType(LibraryCard),
-      pager: find.byType(AlbumsPage).last,
+      find.byType(ArtistPage),
+      find.textContaining('Album '),
     );
-    await tester.pageBack();
+    await tester.binding.handlePopRoute(); // back to the overview
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     // 'Bo' sorts after 'Artist 1..40': reach it through the in-page search.
     await tester.enterText(
@@ -227,7 +233,7 @@ void _detailTests() {
       find.descendant(of: find.byType(LibraryCard), matching: find.text('Bo')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Big'));
+    await tester.tap(find.text('Big').first);
     await tester.pumpAndSettle();
     final album = find.byType(AlbumPage);
     // The list of the page, and no other, is what is scrolled.

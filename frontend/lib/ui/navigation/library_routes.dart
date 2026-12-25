@@ -15,7 +15,7 @@ import 'package:frontend/ui/session/session_host.dart';
 /// Its page goes on the shown tab, through the shared navigation. For a caller
 /// that itself lies above the frame it is put on top of that caller instead.
 
-/// An artist's album grid.
+/// The page of an artist.
 void openArtistDetail(BuildContext context, ArtistUI artist) =>
     _open(context, OpenArtist(ArtistScope(artistId: artist.id)));
 

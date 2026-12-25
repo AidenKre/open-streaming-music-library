@@ -77,37 +77,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  void expectEnabled(WidgetTester tester, String label, bool enabled) {
-    final button = find.bySemanticsLabel(label);
-    expect(button, findsOneWidget);
-    expect(
-      tester.getSemantics(button),
-      isSemantics(isButton: true, isEnabled: enabled, hasTapAction: enabled),
-    );
-  }
-
-  group('detail modes show the header', () {
-    testWidgets('an artist album grid: Play and Shuffle the artist', (
-      tester,
-    ) async {
-      await pump(tester, const AlbumsPage(artistId: 1));
-      expectEnabled(tester, 'Play artist', true);
-      expectEnabled(tester, 'Shuffle artist', true);
-      await tester.tap(find.bySemanticsLabel('Shuffle artist'));
-      await tester.pumpAndSettle();
-      expect(actions.calls, ['shuffle artist(1)']);
-      await teardownTree(tester);
-    });
-
-    testWidgets('the header is above the artist grid', (tester) async {
-      await pump(tester, const AlbumsPage(artistId: 1));
-      final header = tester.getRect(find.byType(CollectionActionHeader));
-      final firstCard = tester.getRect(find.text('Air').first);
-      expect(header.bottom, lessThanOrEqualTo(firstCard.top));
-      await teardownTree(tester);
-    });
-  });
-
   group('browse-all modes never show it', () {
     for (final (label, page) in <(String, Widget)>[
       ('Tracks browse page', const TracksBrowsePage()),
@@ -127,16 +96,5 @@ void main() {
         await teardownTree(tester);
       });
     }
-  });
-
-  group('states from the real availability', () {
-    testWidgets('an artist with no albums is empty and disabled', (
-      tester,
-    ) async {
-      await pump(tester, const AlbumsPage(artistId: 42));
-      expectEnabled(tester, 'Play artist', false);
-      expect(find.text('No tracks to play.'), findsOneWidget);
-      await teardownTree(tester);
-    });
   });
 }

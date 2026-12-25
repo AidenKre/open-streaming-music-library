@@ -13,9 +13,6 @@ import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The two Home suggestion rails.
-enum SuggestionRail { rediscover, moreFromArtists }
-
 /// One rail's hydrated picks.
 class RailPicks {
   const RailPicks({required this.tracks, required this.emptiedByFilter});
@@ -50,15 +47,29 @@ class SuggestionView {
 
 /// A frozen history snapshot and its pools, with the tracks hydrated so far.
 class SuggestionSnapshot {
-  SuggestionSnapshot({required this.token, required this.pools});
+  SuggestionSnapshot({required this.token, required this.pools})
+    : _hydrated = {},
+      _missing = {};
+
+  SuggestionSnapshot._reduced(SuggestionSnapshot whole, this.pools)
+    : token = whole.token,
+      _hydrated = whole._hydrated,
+      _missing = whole._missing;
 
   final HistorySnapshotToken token;
   final SuggestionPools pools;
 
-  final Map<String, TrackUI> _hydrated = {};
+  final Map<String, TrackUI> _hydrated;
 
   /// Uuids `getTracksByUuids` dropped: gone from the catalog.
-  final Set<String> _missing = {};
+  final Set<String> _missing;
+
+  SuggestionPools get _existing =>
+      _missing.isEmpty ? pools : pools.without(_missing);
+
+  /// This snapshot, but it never suggests the tracks [uuids].
+  SuggestionSnapshot without(Set<String> uuids) =>
+      SuggestionSnapshot._reduced(this, pools.without(uuids));
 }
 
 class HomeSuggestionsService {
@@ -98,13 +109,13 @@ class HomeSuggestionsService {
     required BrowseFilters filter,
   }) {
     final picked = selectSuggestions(
-      snapshot.pools,
+      snapshot._existing,
       currentUuid: currentUuid,
       filter: filter,
     );
     final unfiltered = filter.downloaded
         ? selectSuggestions(
-            snapshot.pools,
+            snapshot._existing,
             currentUuid: currentUuid,
             filter: filter.userSetDownloaded(false),
           )
@@ -117,10 +128,10 @@ class HomeSuggestionsService {
       final tracks = <TrackUI>[];
       for (final c in picks) {
         final t = snapshot._hydrated[c.uuid];
-        if (t != null) {
-          tracks.add(t);
-        } else if (!snapshot._missing.contains(c.uuid)) {
+        if (t == null) {
           complete = false;
+        } else {
+          tracks.add(t);
         }
       }
       return RailPicks(
@@ -142,28 +153,24 @@ class HomeSuggestionsService {
     String? currentUuid,
     required BrowseFilters filter,
   }) async {
-    final picked = selectSuggestions(
-      snapshot.pools,
-      currentUuid: currentUuid,
-      filter: filter,
-    );
-    final need = <String>[];
-    final seen = <String>{};
-    for (final c in [...picked.rediscover, ...picked.moreFromArtists]) {
-      if (!snapshot._hydrated.containsKey(c.uuid) &&
-          !snapshot._missing.contains(c.uuid) &&
-          seen.add(c.uuid)) {
-        need.add(c.uuid);
+    // Tracks that turn out to be gone make room for the next ones.
+    while (true) {
+      final picked = selectSuggestions(
+        snapshot._existing,
+        currentUuid: currentUuid,
+        filter: filter,
+      );
+      final need = {
+        for (final c in [...picked.rediscover, ...picked.moreFromArtists])
+          if (!snapshot._hydrated.containsKey(c.uuid)) c.uuid,
+      };
+      if (need.isEmpty) break;
+      for (final track in await _browse.getTracksByUuids([...need])) {
+        snapshot._hydrated[track.uuidId] = track;
       }
-    }
-    if (need.isNotEmpty) {
-      final tracks = await _browse.getTracksByUuids(need);
-      for (final t in tracks) {
-        snapshot._hydrated[t.uuidId] = t;
-      }
-      for (final u in need) {
-        if (!snapshot._hydrated.containsKey(u)) snapshot._missing.add(u);
-      }
+      final gone = need.difference(snapshot._hydrated.keys.toSet());
+      if (gone.isEmpty) break;
+      snapshot._missing.addAll(gone);
     }
     return pickNow(snapshot, currentUuid: currentUuid, filter: filter);
   }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/history_intent.dart';
@@ -33,6 +34,10 @@ import '../helpers/test_offline.dart';
 import 'fake_session_controls.dart';
 
 export '../helpers/pump_app.dart' show teardownTree;
+
+/// The id of the artist whose page is shown.
+int shownArtistId(WidgetTester tester) =>
+    tester.widget<ArtistPage>(find.byType(ArtistPage)).artist.artistId;
 
 /// Shared fixtures for the root browse-page (filter chip + in-page search)
 /// widget tests. Everything runs against a real in-memory drift DB with FTS

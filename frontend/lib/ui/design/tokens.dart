@@ -134,8 +134,11 @@ enum OsmlType {
   /// The title of a page on compact.
   displayCompact(OsmlTypeface.headline, 32, FontWeight.w700),
 
-  /// The title of a page, a dialog or a narrow sheet on wide, and of the
-  /// playing track on compact.
+  /// The title of a dialog with a list to pick from on medium and wide.
+  displayChoiceList(OsmlTypeface.headline, 36, FontWeight.w700),
+
+  /// The title of a page, any other dialog or a narrow sheet on wide, and of
+  /// the playing track on compact.
   display(OsmlTypeface.headline, 38, FontWeight.w700),
 
   /// The headline of an empty page on medium and wide.
