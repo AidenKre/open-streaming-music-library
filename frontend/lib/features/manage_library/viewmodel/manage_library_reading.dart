@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -45,14 +46,26 @@ final manageLibraryReadingProvider = Provider.autoDispose
         libraryCount: ref.watch(libraryTrackCountProvider).value,
         hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
         syncLine: ref.watch(syncLineProvider),
-        availability: serverDeleteAvailabilityOf(
+        availability: _availability(
           ref.watch(libraryToolsFeatureProvider),
-          offline: isOffline,
+          isOffline: isOffline,
         ),
         blocked: ref.watch(serverBlockedProvider),
         isOffline: isOffline,
       );
     });
+
+/// Being asked again counts as checking, unless deletion is possible already.
+ServerDeleteAvailability _availability(
+  AsyncValue<AdvertisedFeature<LibraryToolsFeature>?> feature, {
+  required bool isOffline,
+}) {
+  final known = serverDeleteAvailabilityOf(feature, offline: isOffline);
+  final isAskedAgain = feature.isLoading && !isOffline;
+  return isAskedAgain && known != ServerDeleteAvailability.enabled
+      ? ServerDeleteAvailability.checking
+      : known;
+}
 
 final manageLibrarySearchTextProvider = Provider.autoDispose<SearchText>(
   startSearchText,

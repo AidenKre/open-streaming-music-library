@@ -219,11 +219,19 @@ final _table = <String, (_Server, _Says)>{
     (
       text: "This server doesn't offer library tools.",
       canReview: false,
-      canCheckAgain: false,
+      canCheckAgain: true,
     ),
   ),
   'turned off': (
     _server(serverInfo(serverDelete: false)),
+    (
+      text: 'Server deletion is turned off on this server.',
+      canReview: false,
+      canCheckAgain: true,
+    ),
+  ),
+  'turned off, offline': (
+    _server(serverInfo(serverDelete: false), isOffline: true),
     (
       text: 'Server deletion is turned off on this server.',
       canReview: false,
@@ -309,6 +317,32 @@ void _availabilityTests() => group('deletion', () {
       }),
     );
   }
+
+  test(
+    'says that it is checking while the server is asked again, and asks it '
+    'only once',
+    withoutShortWaits(() async {
+      final h = await ManageLibraryHarness.create(
+        info: serverInfo(serverDelete: false).asCached(),
+      );
+      await h.open();
+      await h.shows((state) => state.canCheckAgain);
+
+      final answer = Completer<AppInfo>();
+      h.info = answer.future;
+      final reads = h.infoReads;
+      h.commands.pressCheckAgain();
+      final checking = await h.shows((state) => !state.canCheckAgain);
+      expect(checking.deletionText, 'Checking what this server allows…');
+      h.commands.pressCheckAgain();
+      await h.container.pump();
+      expect(h.infoReads - reads, 1);
+
+      answer.complete(serverInfo().asCached());
+      final after = await h.shows((state) => state.canCheckAgain);
+      expect(after.deletionText, _unreachable);
+    }),
+  );
 
   test(
     'is ready once the server, asked again, answers that it is',

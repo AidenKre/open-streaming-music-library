@@ -47,7 +47,8 @@ bool canReviewDeletion(ManageLibraryReading reading, TrackPicks picks) =>
 
 /// Not offline: the app asks by itself once it is online again.
 bool canCheckAgain(ManageLibraryReading reading) =>
-    reading.availability == ServerDeleteAvailability.unreachable &&
+    reading.availability != ServerDeleteAvailability.checking &&
+    reading.availability != ServerDeleteAvailability.enabled &&
     !reading.isOffline &&
     libraryToolsRetryHelps(reading.blocked);
 

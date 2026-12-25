@@ -1,12 +1,10 @@
-import 'dart:async';
-import 'dart:developer' as developer;
-
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/services/browse/library_follower.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:riverpod/riverpod.dart';
@@ -19,10 +17,8 @@ final trackPicksProvider = Provider.autoDispose<TrackPicks>((ref) {
     ref.watch(deleteJobsManagerProvider),
     onChanged: ref.notifyListeners,
   );
-  ref
-    ..onCancel(picks.pause)
-    ..onResume(picks.resume)
-    ..onDispose(picks.dispose);
+  picks._follower.restWith(ref);
+  ref.onDispose(picks.dispose);
   return picks;
 });
 
@@ -48,8 +44,7 @@ class TrackPicks {
 
   /// Of every picked track at least, by its uuid.
   Map<String, TrackUI> _tracks = {};
-  StreamSubscription<List<TrackUI>>? _following;
-  bool _isPaused = false;
+  late final _follower = LibraryFollower<List<TrackUI>>(_onTracks);
 
   /// The deletions seen so far, by their id.
   final _knownJobs = <String>{};
@@ -84,15 +79,13 @@ class TrackPicks {
   /// for the ones before no longer comes.
   void _change(TrackSelection selection) {
     _selection = selection;
-    unawaited(_following?.cancel());
-    _following = selection.isEmpty
-        ? null
-        : _library
-              .watchTracksByUuids([
-                for (final entry in selection.entries) entry.uuid,
-              ])
-              .listen(_onTracks, onError: _onFailure);
-    if (_isPaused) _following?.pause();
+    _follower.follow(
+      selection.isEmpty
+          ? null
+          : _library.watchTracksByUuids([
+              for (final entry in selection.entries) entry.uuid,
+            ]),
+    );
     _onChanged();
   }
 
@@ -100,12 +93,6 @@ class TrackPicks {
     _tracks = {for (final track in tracks) track.uuidId: track};
     _selection = _without((uuid) => !_tracks.containsKey(uuid));
     _onChanged();
-  }
-
-  /// What was known stays. The next change of the library is read again.
-  void _onFailure(Object error, StackTrace stack) {
-    // Only the type: an error's text can carry paths or SQL.
-    developer.log('${error.runtimeType}', name: 'TrackPicks');
   }
 
   void _onJobs() {
@@ -126,21 +113,8 @@ class TrackPicks {
       .where(isGone)
       .fold(_selection, (rest, uuid) => rest.without(uuid));
 
-  /// Follows the library no more until [resume].
-  void pause() {
-    if (_isPaused) return;
-    _isPaused = true;
-    _following?.pause();
-  }
-
-  void resume() {
-    if (!_isPaused) return;
-    _isPaused = false;
-    _following?.resume();
-  }
-
   void dispose() {
     _deletions.jobs.removeListener(_onJobs);
-    unawaited(_following?.cancel());
+    _follower.dispose();
   }
 }
