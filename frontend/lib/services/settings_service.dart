@@ -188,9 +188,9 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   int _sessionChoices = 0;
 
   /// Sends [quality] to the backend as the new default. On success, persists to
-  /// SharedPreferences and updates state; a quality for this session chosen
-  /// before this call ends, a later one stays. Calls run one after another, so
-  /// the last one made is the one kept.
+  /// SharedPreferences and updates state, and clears the quality for this
+  /// session unless that was chosen after this call was made. Calls run one
+  /// after another, so the last one made is the one kept.
   /// On PUT failure, leaves state and prefs unchanged (the old default stays
   /// the default) and rethrows: a refused default is not shown as the
   /// default.

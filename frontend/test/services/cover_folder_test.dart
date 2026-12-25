@@ -10,14 +10,29 @@ import 'package:frontend/services/cover_cache.dart';
 import '../helpers/devices.dart';
 
 void main() {
-  for (final (name, device, folder) in [
-    ('linux', linuxDevice, '/home/me/.cache/app/libCachedImageData'),
-    ('macOS', macDevice, '/tmp/libCachedImageData'),
-    ('windows', windowsDevice, '/tmp/libCachedImageData'),
-    ('iOS', iPhoneDevice, '/tmp/libCachedImageData'),
-    ('android', androidDevice, '/tmp/libCachedImageData'),
+  for (final (name, device, folder, place) in [
+    (
+      'linux',
+      linuxDevice,
+      '/home/me/.cache/app/libCachedImageData',
+      'the folder of the app',
+    ),
+    ('macOS', macDevice, '/tmp/libCachedImageData', 'the temporary folder'),
+    (
+      'windows',
+      windowsDevice,
+      '/tmp/libCachedImageData',
+      'the temporary folder',
+    ),
+    ('iOS', iPhoneDevice, '/tmp/libCachedImageData', 'the temporary folder'),
+    (
+      'android',
+      androidDevice,
+      '/tmp/libCachedImageData',
+      'the temporary folder',
+    ),
   ]) {
-    test('on $name the covers are cached in $folder', () async {
+    test('on $name the covers are cached in $place', () async {
       final disk = MemoryFileSystem();
       final covers = CoverFolder(
         privateTemporaryDirectoryFor(
