@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:ui' show Rect;
-
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/library/viewmodel/build_library_state.dart';
 import 'package:frontend/features/library/viewmodel/library_commands.dart';
@@ -13,13 +12,16 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_shuffle.dart';
