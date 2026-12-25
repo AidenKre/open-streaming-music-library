@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'lib_sources.dart';
+
 /// The Android app's main manifest without its comments.
 String readAndroidManifest() => File(
   'android/app/src/main/AndroidManifest.xml',
@@ -14,10 +16,16 @@ String? androidAttribute(String tag, String name) => RegExp(
   'android:${RegExp.escape(name)}\\s*=\\s*"([^"]*)"',
 ).firstMatch(tag)?.group(1);
 
-/// The texts of the Android app's Kotlin files.
+/// The texts of the Android app's Kotlin files without their comments.
 List<String> readKotlinSources() => [
   for (final file in Directory(
     'android/app/src/main/kotlin',
   ).listSync(recursive: true).whereType<File>())
-    if (file.path.endsWith('.kt')) file.readAsStringSync(),
+    if (file.path.endsWith('.kt'))
+      sourceWithoutLineComments(
+        file.readAsStringSync().replaceAll(
+          RegExp(r'/\*.*?\*/', dotAll: true),
+          '',
+        ),
+      ),
 ];

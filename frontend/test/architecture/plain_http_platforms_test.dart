@@ -16,7 +16,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../helpers/android_manifest.dart';
+import '../helpers/android_sources.dart';
 
 /// Every source set's manifest except the main one (debug, profile, and any
 /// build type or flavor added later).
