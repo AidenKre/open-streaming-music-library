@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -15,16 +13,7 @@ class FakeLibraryActions implements LibraryActionControls {
   /// The lists of `playList`, `shuffleList` and `playFrom`, in order.
   final lists = <PlayableList>[];
 
-  bool? _canPlay = true;
-  final _canPlayChanges = StreamController<bool>.broadcast();
-
-  /// What [watchCanPlay] answers for every list, live. Null: not known yet.
-  set canPlay(bool? canPlay) {
-    _canPlay = canPlay;
-    if (canPlay != null) _canPlayChanges.add(canPlay);
-  }
-
-  /// What [playFromList], [playQuery] and [playFrom] (the row taps) answer.
+  /// What [playFromList] and [playFrom] (the row taps) answer.
   PlaybackOutcome playOutcome = const Accepted(1);
 
   /// What [play], [shuffle], [playList], [shuffleList], [playNext] and
@@ -63,11 +52,11 @@ class FakeLibraryActions implements LibraryActionControls {
   );
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) =>
-      _start('play ${describe(collection)}', scopeOutcome);
+  Future<PlaybackOutcome> play(LibraryScope scope) =>
+      _start('play ${describe(scope)}', scopeOutcome);
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) =>
+  Future<PlaybackOutcome> shuffle(CollectionScope collection) =>
       _start('shuffle ${describe(collection)}', scopeOutcome);
 
   @override
@@ -78,17 +67,6 @@ class FakeLibraryActions implements LibraryActionControls {
   }) => _start(
     'playFromList ${tracks.map((t) => t.uuidId).join(',')} '
     '@$startIndex $source',
-    playOutcome,
-  );
-
-  @override
-  Future<PlaybackOutcome> playQuery(
-    TrackUI track, {
-    AlbumScope? album,
-    required bool downloadedOnly,
-  }) => _start(
-    'playQuery ${track.uuidId} ${album == null ? 'library' : describe(album)}'
-    ' downloadedOnly=$downloadedOnly',
     playOutcome,
   );
 
@@ -109,13 +87,6 @@ class FakeLibraryActions implements LibraryActionControls {
     lists.add(QueryList(query));
     return _start('playFrom ${track.uuidId}', playOutcome);
   }
-
-  @override
-  Stream<bool> watchCanPlay(PlayableList list) => Stream.multi((answers) {
-    if (_canPlay case final canPlay?) answers.add(canPlay);
-    final changes = _canPlayChanges.stream.listen(answers.add);
-    answers.onCancel = changes.cancel;
-  });
 
   @override
   Future<void> download(LibraryScope scope) =>

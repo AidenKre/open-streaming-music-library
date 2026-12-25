@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -54,6 +57,13 @@ class _TracksPageState extends ConsumerState<TracksPage>
   /// uses: the chip. Whenever a list shows tracks that can't play offline, it
   /// dims and disables them.
   bool get _downloadedOnly => filters.downloaded;
+
+  /// The list as it is filtered now: what a tap queues.
+  ListQuery get _shownList => ListQuery(
+    kind: MediaKind.tracks,
+    sort: LibrarySort.album,
+    filter: LibraryFilter.ofDownloadedOnly(_downloadedOnly),
+  );
 
   @override
   void initState() {
@@ -168,13 +178,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
           rows,
           onTap: () => showPlaybackOutcome(
             context,
-            ref
-                .read(libraryActionsProvider)
-                .playQuery(
-                  track,
-                  // Queue exactly what the filtered list shows.
-                  downloadedOnly: _downloadedOnly,
-                ),
+            ref.read(libraryActionsProvider).playFrom(_shownList, track),
           ),
         );
       },

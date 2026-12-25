@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
@@ -12,6 +16,14 @@ import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
+
+final _downloads = QueryList(
+  ListQuery(
+    kind: MediaKind.tracks,
+    sort: LibrarySort.album,
+    filter: LibraryFilter.downloaded,
+  ),
+);
 
 /// Every row tap on today's pages goes to LibraryActionControls
 /// (never to the queue player), with the right scope, list and filter.
@@ -68,7 +80,8 @@ void main() {
     await tester.tap(find.text('Downloaded'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kite One'));
-    expect(actions.calls, ['playQuery k1 library downloadedOnly=true']);
+    expect(actions.calls, ['playFrom k1']);
+    expect(actions.lists, [_downloads]);
     await teardownTree(tester);
   });
 
@@ -95,7 +108,8 @@ void main() {
   ) async {
     await pump(tester, const DownloadedTracksPage());
     await tester.tap(find.text('Kite Two'));
-    expect(actions.calls, ['playQuery k2 library downloadedOnly=true']);
+    expect(actions.calls, ['playFrom k2']);
+    expect(actions.lists, [_downloads]);
     await teardownTree(tester);
   });
 
@@ -109,7 +123,8 @@ void main() {
     expect(find.text('Nothing here plays offline.'), findsNothing);
     await tester.tap(find.text('Kite Two'));
     await tester.pumpAndSettle();
-    expect(actions.calls, ['playQuery k2 library downloadedOnly=true']);
+    expect(actions.calls, ['playFrom k2']);
+    expect(actions.lists, [_downloads]);
     expect(find.text('Nothing here plays offline.'), findsOneWidget);
     await teardownTree(tester);
   });

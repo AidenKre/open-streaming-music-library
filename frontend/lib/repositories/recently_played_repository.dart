@@ -413,8 +413,9 @@ class RecentlyPlayedRepository {
 /// the See all freshness scope both use it).
 const recentsEventKind = HistoryKind.clicked;
 
-/// A boundary no local id of history reaches.
-const _afterEveryEvent = 9007199254740991;
+/// Stands in for "no boundary", as the shared play filter always reads one: the
+/// largest whole number a double holds exactly, which no local id reaches.
+const _afterEveryEvent = (1 << 53) - 1;
 
 /// The deduped, eligible recents query. Dedupe ranks clicked
 /// events per `(entity_type, entity_ref)` after the optional snapshot

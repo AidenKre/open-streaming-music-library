@@ -301,8 +301,10 @@ class PreviewPlayer extends Notifier<PreviewState>
     if (_quiesced) return;
     _resumeAfterInterruption = false;
     _wantPlaying = false;
-    unawaited(_engine?.pause());
     final status = state.status;
+    // A finished engine is silent. Paused, it would report its end once more
+    // when a seek back plays it again.
+    if (status != PreviewStatus.completed) unawaited(_engine?.pause());
     if (status == PreviewStatus.playing || status == PreviewStatus.loading) {
       _update(status: PreviewStatus.paused);
     }

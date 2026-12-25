@@ -167,6 +167,7 @@ class _TrackFilter {
   _TrackFilter.of(ListQuery query)
     : this(
         artistId: query.artistId,
+        albumId: query.albumId,
         filters: query.filters,
         singlesOnly: query.kind == MediaKind.singles,
         text: query.searchText,
@@ -201,14 +202,14 @@ String aliasMap(String column) {
 String _nameSortKey(String ref) =>
     "CASE WHEN $ref LIKE 'the _%' THEN substr($ref, 5) ELSE $ref END";
 
-/// The one ORDER BY body for track queries (browse windows and the queue
-/// insert), so every list orders a given [OrderParameter] list the
-/// same way. An artist or album is compared by its [_nameSortKey].
+/// The one ORDER BY body for track queries, so every list orders a given
+/// [OrderParameter] list the same way. An artist or album is compared by its
+/// [_nameSortKey].
 /// [OrderParameter.nullsAs] sorts NULL as that value (COALESCE);
 /// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
 /// [OrderParameter.nullsLast] puts NULL after every value in either direction;
 /// [OrderParameter.whereKnown] makes the rows without that value equal.
-String trackOrderClause(List<OrderParameter> orderBy) {
+String _trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
@@ -270,7 +271,7 @@ List<String> _trackOrderTerms(
     'a.artist_id IS NOT tm.artist_id',
     for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
   ],
-  if (orderBy.isNotEmpty) trackOrderClause(orderBy),
+  if (orderBy.isNotEmpty) _trackOrderClause(orderBy),
 ];
 
 /// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as

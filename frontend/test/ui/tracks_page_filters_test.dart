@@ -138,13 +138,13 @@ void main() {
 
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
-      expect(h.audio.calls.last, containsPair('downloadedOnly', false));
+      expect(h.audio.calls.last, containsPair('uuids', ['d1', 's1']));
 
       await tapChip(tester);
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
-      expect(h.audio.calls.last, containsPair('method', 'playFromQueue'));
-      expect(h.audio.calls.last, containsPair('downloadedOnly', true));
+      expect(h.audio.calls.last, containsPair('method', 'playFromTrackList'));
+      expect(h.audio.calls.last, containsPair('uuids', ['d1']));
       await teardownTree(tester);
     });
 
