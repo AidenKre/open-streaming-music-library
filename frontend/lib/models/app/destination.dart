@@ -78,15 +78,26 @@ final class OpenSearch extends Destination {
 }
 
 final class OpenSeeAll extends Destination {
-  const OpenSeeAll(this.kind, {this.downloadedOnly = false});
+  const OpenSeeAll(
+    this.kind, {
+    this.downloadedOnly = false,
+    this.isFilteredByOffline = false,
+  }) : assert(
+         downloadedOnly || !isFilteredByOffline,
+         'only an ON can have been applied by offline',
+       );
 
   final SeeAllKind kind;
 
   /// Where the page's own Downloaded filter starts.
   final bool downloadedOnly;
 
+  /// Whether only being offline turned [downloadedOnly] on, so that it goes off
+  /// again with the connection.
+  final bool isFilteredByOffline;
+
   @override
-  List<Object?> get fields => [kind, downloadedOnly];
+  List<Object?> get fields => [kind, downloadedOnly, isFilteredByOffline];
 }
 
 final class OpenGetInfo extends Destination {
