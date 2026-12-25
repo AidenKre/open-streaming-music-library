@@ -35,6 +35,9 @@ class FakePlaybackEngine implements PlaybackEngine {
   final List<int> seekedItems = [];
   final List<PlaybackTransitionCause> seekCauses = [];
   int playCalls = 0;
+
+  /// Where the current track stood at each play, seeds that play left out.
+  final playedFrom = <Duration>[];
   int pauseCalls = 0;
   int stopCalls = 0;
 
@@ -495,6 +498,7 @@ class FakePlaybackEngine implements PlaybackEngine {
       playError = null;
       Error.throwWithStackTrace(error, StackTrace.current);
     }
+    playedFrom.add(_position);
     wantsPlaying = true;
     _lastTransport = EngineTransportState(true, _processing);
   }

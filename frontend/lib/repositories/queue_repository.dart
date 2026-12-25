@@ -655,6 +655,11 @@ class QueueRepository {
     return _trackEntryFromRow(rows.first);
   }
 
+  /// The entry [itemId] of [sessionId], again after each change of what is
+  /// stored of it; null while it is not in the queue.
+  Stream<QueueTrackEntry?> watchTrackForItem(int sessionId, int itemId) =>
+      throw UnimplementedError();
+
   Future<List<QueueTrackEntry>> getSessionTracksInPlayOrder(
     int sessionId,
   ) async {
