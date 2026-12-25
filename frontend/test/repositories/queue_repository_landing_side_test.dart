@@ -3,6 +3,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/library_fixture.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -31,7 +32,7 @@ void main() {
 
     expect(await current(), ('c', false));
 
-    await repo.removeTrackUuidsFromQueues(const ['c']);
+    await repo.removeTracksAsSyncDoes(const ['c']);
     expect(await current(), ('b', true));
 
     final first = (await repo.getPlaybackEntries(id)).first;
@@ -40,7 +41,7 @@ void main() {
       currentItemId: first.itemId,
       positionMs: 0,
     );
-    await repo.removeTrackUuidsFromQueues(const ['a']);
+    await repo.removeTracksAsSyncDoes(const ['a']);
     expect(await current(), ('b', false));
   });
 }

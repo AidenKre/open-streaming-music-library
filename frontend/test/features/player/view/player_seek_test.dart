@@ -28,14 +28,13 @@ void main() {
   _heldKeyTests();
 }
 
-final _track = playerTrack('night', title: 'Night Drive');
+final _track = playerTrack('night', title: 'Night Drive', length: sampleLength);
 
 /// The track of 4:12 at [seconds].
 AudioState _playingAt(int seconds, {int itemId = 1}) => playingAt(
   Duration(seconds: seconds),
   track: _track,
   itemId: itemId,
-  length: sampleLength,
 );
 
 /// Shows the wide bar at 1:48 of the track.

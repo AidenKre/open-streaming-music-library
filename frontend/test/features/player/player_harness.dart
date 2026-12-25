@@ -107,7 +107,8 @@ class PlayerHarness {
       );
 }
 
-/// A track of which only what is given is known.
+/// A track, [length] long as the library says, of which only what is given is
+/// known.
 TrackUI playerTrack(
   String uuid, {
   String? title,
@@ -116,6 +117,7 @@ TrackUI playerTrack(
   bool hasAlbumArt = false,
   int? coverArtId,
   String? codec,
+  Duration? length = const Duration(minutes: 3),
 }) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
@@ -124,7 +126,7 @@ TrackUI playerTrack(
   artist: artist,
   album: album,
   codec: codec,
-  duration: null,
+  duration: length == null ? null : length.inMilliseconds / 1000,
   bitrateKbps: null,
   sampleRateHz: null,
   channels: null,
@@ -132,13 +134,13 @@ TrackUI playerTrack(
   coverArtId: coverArtId,
 );
 
-/// The player with [track] as the queue entry [itemId], [length] long as the
-/// library says.
+/// The player with [track] as the queue entry [itemId], [measured] long as the
+/// engine says.
 AudioState playingAt(
   Duration position, {
   TrackUI? track,
   int itemId = 1,
-  Duration? length = const Duration(minutes: 3),
+  Duration? measured,
   bool playWhenReady = true,
   EngineProcessingState processing = EngineProcessingState.ready,
 }) => AudioState(
@@ -148,7 +150,7 @@ AudioState playingAt(
     playWhenReady: playWhenReady,
     processing: processing,
     position: position,
-    catalogDuration: length,
+    measuredDuration: measured,
   ),
   queue: QueueSlice(sessionId: 1, currentItemId: itemId, totalCount: 2),
 );
