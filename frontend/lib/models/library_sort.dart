@@ -29,3 +29,14 @@ enum LibrarySort {
   /// Only with a search text: by how well it matches, best first.
   bestMatch,
 }
+
+/// An order that a list offers, and what its menu calls it.
+typedef LibrarySortOption = ({LibrarySort sort, String label});
+
+const recentlyAddedOption = (
+  sort: LibrarySort.dateAdded,
+  label: 'Recently added',
+);
+const titleOption = (sort: LibrarySort.title, label: 'Title');
+const yearOption = (sort: LibrarySort.year, label: 'Year');
+const albumOption = (sort: LibrarySort.album, label: 'Album');

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/api/token_permit.dart';
+import 'package:frontend/playback/load_again.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -117,6 +118,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// disposed: whoever waits on its native work stops waiting.
   Completer<void> _generationEnded = Completer<void>();
   bool _wantPlaying = false;
+
+  /// The generation whose load may be made again; null once a stop ended it.
+  int? _wantedLoad;
   bool _isDisposed = false;
 
   /// Resolves the global offline-mode flag. When `true`, advances onto an
@@ -401,6 +405,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     }
 
     final seedSource = sources[localIndex].identity;
+    _wantedLoad = generation;
     final seed = () async {
       var handed = sources;
       try {
@@ -412,25 +417,20 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           try {
             await _mediaTokenPermit?.verdictSettled();
           } catch (_) {}
-          if (generation != _generation) {
-            _emitLoad(
-              revision,
-              EngineLoadOutcome.superseded,
-              source: seedSource,
-            );
-            return;
-          }
+          if (_superseded(generation, revision, seedSource)) return;
           handed = _withPermittedTokens(sources);
         }
-        final duration = await _player.setAudioSources(
-          handed.map((source) => source.audio).toList(growable: false),
-          initialIndex: localIndex,
-          initialPosition: initialPosition,
-        );
-        if (generation != _generation) {
-          _emitLoad(revision, EngineLoadOutcome.superseded, source: seedSource);
-          return;
-        }
+        final duration =
+            await loadAgainAfter<ja.PlayerInterruptedException, Duration?>(
+              () => _player.setAudioSources(
+                handed.map((source) => source.audio).toList(growable: false),
+                initialIndex: localIndex,
+                initialPosition: initialPosition,
+              ),
+              reset: _player.stop,
+              stillWanted: () => _wantedLoad == generation,
+            );
+        if (_superseded(generation, revision, seedSource)) return;
         _applied = _seeded(handed);
         _emitLoad(
           revision,
@@ -439,18 +439,12 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           source: seedSource,
         );
       } on ja.PlayerInterruptedException {
-        if (generation != _generation) {
-          _emitLoad(revision, EngineLoadOutcome.superseded, source: seedSource);
-          return;
-        }
+        if (_superseded(generation, revision, seedSource)) return;
         // A stop cut the load short; the playlist itself was set.
         _applied = _seeded(handed);
         _emitLoad(revision, EngineLoadOutcome.interrupted, source: seedSource);
       } on ja.PlayerException catch (error) {
-        if (generation != _generation) {
-          _emitLoad(revision, EngineLoadOutcome.superseded, source: seedSource);
-          return;
-        }
+        if (_superseded(generation, revision, seedSource)) return;
         // The playlist itself was set before the load failed.
         _applied = _seeded(handed);
         // The load event is this failure's report; the copy the plugin also
@@ -467,18 +461,15 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         );
       } catch (error) {
         _logError('Load failed', error);
-        if (generation == _generation) {
-          _applied = _seeded(handed);
-          _heldFailure = null; // reported by the load event
-          _emitLoad(
-            revision,
-            EngineLoadOutcome.failed,
-            errorMessage: _redacted('$error'),
-            source: seedSource,
-          );
-        } else {
-          _emitLoad(revision, EngineLoadOutcome.superseded, source: seedSource);
-        }
+        if (_superseded(generation, revision, seedSource)) return;
+        _applied = _seeded(handed);
+        _heldFailure = null; // reported by the load event
+        _emitLoad(
+          revision,
+          EngineLoadOutcome.failed,
+          errorMessage: _redacted('$error'),
+          source: seedSource,
+        );
       } finally {
         if (generation == _generation) _transitionDone(cause);
       }
@@ -929,6 +920,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   @override
   Future<void> stop() async {
     if (_isDisposed) return;
+    _wantedLoad = null;
     _wantPlaying = false;
     _playIssued = false;
     _heldFailure = null; // stopped: nothing left to recover
@@ -1005,6 +997,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (_isDisposed) return;
     _isDisposed = true;
     _generation++;
+    _wantedLoad = null;
     _generationEnded.complete();
     unawaited(_currentIndexSubscription?.cancel());
     for (final sub in _pluginSubscriptions) {
@@ -1658,6 +1651,13 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   String? _redacted(String? message) =>
       message == null ? null : _scrub(message);
+
+  /// Whether a newer seed has taken over, told of the one of [revision].
+  bool _superseded(int generation, int revision, EngineSourceIdentity source) {
+    if (generation == _generation) return false;
+    _emitLoad(revision, EngineLoadOutcome.superseded, source: source);
+    return true;
+  }
 
   void _emitLoad(
     int revision,

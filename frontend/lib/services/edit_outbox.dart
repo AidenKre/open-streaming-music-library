@@ -376,8 +376,8 @@ class EditOutbox implements LossReporter {
     try {
       await _flushOne(row, bindingToken);
     } on ServerInstanceChangedException {
-      // Not delivered to the bound server, and nothing more is sent.
-      await _putBack(row, bindingToken);
+      // Nothing more is sent. The edit stays marked as sent: an earlier attempt
+      // of the same request can have reached the bound server.
       rethrow;
     } on NetworkException catch (e) {
       // The rest would only repeat the retries.
@@ -393,8 +393,8 @@ class EditOutbox implements LossReporter {
         : _FlushStep.triedOne;
   }
 
-  /// The bound server did not get the edit [row], which waits as it did before
-  /// it was taken.
+  /// The edit [row] was not sent after all, and waits as it did before it was
+  /// taken.
   Future<void> _putBack(PendingEdit row, String bindingToken) async {
     try {
       await binding.runFenced(

@@ -6,6 +6,7 @@ import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
@@ -76,6 +77,9 @@ sealed class PlaybackRequest {
 /// A request that replaces the queue.
 sealed class ReplaceQueue extends PlaybackRequest {
   const ReplaceQueue({super.intent});
+
+  /// Whether the player's shuffle switch decides the order.
+  bool get followsShuffle;
 }
 
 /// Play an explicit ordered list from [startIndex].
@@ -84,6 +88,8 @@ final class PlayList extends ReplaceQueue {
   final List<String> uuids;
   final int startIndex;
   final QueueSource source;
+  @override
+  bool get followsShuffle => true;
 }
 
 /// How a collection request starts: in canonical order, or from a uniformly
@@ -97,6 +103,8 @@ sealed class PlayMembers extends ReplaceQueue {
   final List<String> uuids;
   QueueSource get source;
   ShuffleStart get shuffle;
+  @override
+  bool get followsShuffle => false;
 }
 
 /// Play an album or artist: [uuids] is its canonically ordered,
@@ -569,16 +577,14 @@ class PlaybackRequests {
     int? prepared;
     try {
       await _pruneBeforePreparing();
-      final state = _ref.read(queuePlayerProvider);
+      final ReplaceQueue request;
       try {
-        final request = await read();
+        request = await read();
         // Nothing is written that a newer request would have to wait for.
         if (!player.isCurrentRequest(revision)) return const Superseded();
-        prepared = await _prepare(
-          request,
-          state.shuffle.shuffleOn,
-          state.queue.repeatMode.name,
-        );
+        final AudioState(:shuffle, :queue) = _ref.read(queuePlayerProvider);
+        final repeat = queue.repeatMode.name;
+        prepared = await _prepare(request, shuffle.shuffleOn, repeat);
       } catch (error) {
         if (!player.isCurrentRequest(revision)) return const Superseded();
         if (_rejectionOf(error) case final rejection?) return rejection;
@@ -618,6 +624,7 @@ class PlaybackRequests {
           target,
           autoPlay: true,
           requestRevision: revision,
+          followsShuffle: request.followsShuffle,
         );
         if (result == ActivationResult.accepted) return Accepted(sessionId);
         if (result == ActivationResult.stale) continue;
