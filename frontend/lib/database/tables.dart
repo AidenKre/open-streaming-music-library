@@ -90,7 +90,7 @@ class Tracks extends Table {
   // not the file's tags, so a self-edit doesn't make the copy outdated.
   IntColumn get downloadedAtRevision => integer().nullable()();
   // The codec actually written to disk. Read off the stream response's
-  // `X-Audio-Codec` header (the server passes the source through unchanged
+  // `X-Audio-Codec` header (the server passes a lossy source through unchanged
   // when its bitrate is already <= the requested preset, so a non-original
   // download is NOT always AAC). See `TrackDownloader.resolveDownloadedCodec`
   // for the fallback used against servers that don't send it.

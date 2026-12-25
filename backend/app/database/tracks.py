@@ -576,9 +576,15 @@ class TracksPart(DatabaseCore):
             ).fetchone()
         return None if row is None else StagedMaster(row[0], converted=row[1] == "convert")
 
-    def delete_journal_entry(self, entry_id: int, *, owner_id: int) -> None:
+    def delete_journal_entry(
+        self, entry_id: int, *, owner_id: int, late_file: bool = False
+    ) -> None:
+        """``late_file``: the row's new file came into place after requests may have
+        got the old one under its version, so its version goes up in the same commit."""
         _require_owner(owner_id)
         with self._connection(commit=True) as conn:
+            if late_file:
+                self._count_late_file_in(conn, entry_id, owner_id=owner_id)
             conn.execute(
                 "DELETE FROM edit_journal WHERE id = ? AND owner_id = ?",
                 (entry_id, owner_id),

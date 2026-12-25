@@ -505,9 +505,10 @@ def test_a_staged_file_is_told_to_its_owner_only(users: Users) -> None:
 def test_deleting_another_owners_journal_entry_changes_nothing(users: Users) -> None:
     sam_entry, alex_entry = _journal(users)
 
-    users.sam.delete_journal_entry(alex_entry)
+    users.sam.delete_journal_entry(alex_entry, late_file=True)
 
     assert _journal_ids(users) == sorted([sam_entry, alex_entry])
+    assert must(users.alex.get_track_by_uuid(users.tracks["alex"][0])).file_version == 1
 
 
 def test_startup_reconcile_finishes_every_owners_journal_rows(users: Users, tmp_path: Path) -> None:

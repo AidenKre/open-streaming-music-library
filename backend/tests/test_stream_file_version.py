@@ -146,7 +146,7 @@ def test_a_saved_retag_whose_file_is_not_in_place_streams_the_old_file_as_an_old
 def test_a_retagged_file_put_in_place_later_is_another_version(rig: FileRig, recovery: str) -> None:
     track = _long_track(rig)
     _retitle_without_the_file(rig, track)
-    assert _stream(rig, track, 2, start=0).status_code == 206
+    old = _stream(rig, track, 2, start=0).content
     with rig.patch.context() as patch:
         patch.setattr(os, "replace", _refuse)
         rig.recover()
@@ -160,9 +160,8 @@ def test_a_retagged_file_put_in_place_later_is_another_version(rig: FileRig, rec
 
     assert _version(rig, track) == 3
     _assert_refused(_stream(rig, track, 2))
-    response = _stream(rig, track, 3, start=0)
-    assert response.content == rig.path(track).read_bytes()
-    assert rig.tags(track)["title"] == "A longer title than before"
+    assert b"A longer title than before" not in old
+    assert b"A longer title than before" in _stream(rig, track, 3, start=0).content
     [entry] = rig.client.get("/changes", params={"after_revision": known}).json()["changes"]
     assert entry["track"]["file_version"] == 3
 

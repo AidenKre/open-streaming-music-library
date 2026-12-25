@@ -1,7 +1,9 @@
 """The single way to open a track's audio."""
 
 import logging
+import os
 import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal, overload
@@ -21,6 +23,7 @@ from app.core.permission_refusal import (
 )
 from app.database import ANY_OWNER
 from app.database.database import Database
+from app.database.track_writes import StagedMaster
 from app.library import Library, folder_entry_refusal, permission_folder_error
 from app.models import Track
 from app.services.deletion_errors import track_pending_deletion_error
@@ -34,6 +37,8 @@ from app.services.encoder_coordinator import (
     SourceUnavailable,
 )
 from app.services.ffmpeg_runner import ToolLane
+from app.services.keyed_locks import LocksBusy
+from app.services.track_locks import FILE_SWAP_WAIT_S, TrackLocks
 
 logger = logging.getLogger(__name__)
 
@@ -118,11 +123,27 @@ class StreamFileChanged(TrackSourceError):
         return api_error(self.status, "track_file_changed", self.detail, retryable=False)
 
 
+class StreamFileChanging(TrackSourceError):
+    """A conversion is saved and its new file is not in place yet."""
+
+    def __init__(self) -> None:
+        super().__init__(503, "The track's file is changing on the server. Try again in a moment.")
+
+    def http(self) -> HTTPException:
+        exc = api_error(
+            self.status, "track_file_changing", self.detail, retryable=True, retry_after_s=1
+        )
+        exc.headers = {"Retry-After": "1"}
+        return exc
+
+
 @dataclass(frozen=True)
 class OpenedTrackSource:
     file: BinaryIO
     encode: EncodeResult
-    track: Track  # the pre-open row; response headers come from it
+    # The pre-open row, with an earlier revision when the file is from before its
+    # last edit; response headers come from it.
+    track: Track
 
 
 def _after_row_read(track: Track) -> None:
@@ -133,19 +154,37 @@ def _open_source(path: Path) -> BinaryIO:
     return Path(path).open("rb")
 
 
+def _waiting_file(library: Library, uuid_id: str) -> StagedMaster | None:
+    """The new file the row already describes, while the old one is in its place."""
+    staged = library.staged_master_copy(uuid_id)
+    return staged if staged is not None and os.path.lexists(staged.path) else None
+
+
 def _open_result(
-    library: Library, track: Track, result: EncodeResult, version: int | None
-) -> BinaryIO:
-    """The file to serve. The row can be a step ahead of the master's place: who
-    asks for a version gets the file of that version, still in its staged copy."""
-    if version is not None and not result.transcoded:
-        staged = library.staged_master_copy(track.uuid_id)
-        if staged is not None:
-            try:
-                return _open_source(Path(staged.path))
-            except FileNotFoundError:
-                pass  # Moved into the master's place since.
-    return _open_source(result.path)
+    library: Library,
+    track: Track,
+    result: EncodeResult,
+    version: int | None,
+    track_locks: TrackLocks,
+) -> tuple[BinaryIO, Track]:
+    """The file to serve, and the row that describes it.
+
+    The master itself is waited for while a new one is about to replace it: the
+    writer holds the track's lock from its save until then. A converted file that
+    is still not there is ``StreamFileChanging``, also for an encode that is asked
+    for by version. Anything else goes out as older than the row's revision."""
+    waiting = _waiting_file(library, track.uuid_id)
+    if waiting is not None and not result.transcoded:
+        with suppress(LocksBusy), track_locks.lock_all((track.uuid_id,), FILE_SWAP_WAIT_S):
+            pass
+        waiting = _waiting_file(library, track.uuid_id)
+    if waiting is not None:
+        if waiting.converted and (version is not None or not result.transcoded):
+            raise StreamFileChanging()
+        if waiting.converted or not result.transcoded:
+            # Revisions only go up, so the one below is from before the saved change.
+            track = track.model_copy(update={"revision": track.revision - 1})
+    return _open_source(result.path), track
 
 
 def _read_live_row(library: Library, uuid_id: str, version: int | None) -> Track:
@@ -220,6 +259,7 @@ def _attempt(
     uuid_id: str,
     quality: str,
     coordinator: EncoderCoordinator,
+    track_locks: TrackLocks,
     *,
     version: int | None,
     final: Literal[True],
@@ -230,6 +270,7 @@ def _attempt(
     uuid_id: str,
     quality: str,
     coordinator: EncoderCoordinator,
+    track_locks: TrackLocks,
     *,
     version: int | None,
     final: Literal[False],
@@ -239,13 +280,13 @@ def _attempt(
     uuid_id: str,
     quality: str,
     coordinator: EncoderCoordinator,
+    track_locks: TrackLocks,
     *,
     version: int | None,
     final: bool,
 ) -> OpenedTrackSource | None:
     """One full open. None means the master changed underneath it: retry."""
-    # Captured before the row is read: an eviction after this point
-    # makes the encode's insert drop instead of caching a replaced master.
+    # Before the row is read: an eviction after this drops the encode of a replaced master.
     token = coordinator.capture_generation(uuid_id, quality, owner_id=library.owner_id)
     track = _read_live_row(library, uuid_id, version)
     _after_row_read(track)
@@ -290,13 +331,12 @@ def _attempt(
         unable = f"Unable to encode track {uuid_id} at quality {quality}"
         return failed(TrackSourceError(500, unable))
 
-    # Open eagerly (before the response starts) so the file descriptor pins the
-    # inode. EncodedCache pruning and default-quality changes may unlink the
-    # path after we validate it but before a lazy generator would open it; on
-    # Unix the open handle keeps the data readable even after unlink, so
-    # streaming survives concurrent cache eviction.
+    # Opened before the response starts: the encoded cache may unlink the path at any
+    # time, and on Unix the open file stays readable.
     try:
-        f = _open_result(library, track, result, version)
+        f, described = _open_result(library, track, result, version, track_locks)
+    except StreamFileChanging as exc:
+        return failed(exc)
     except OSError as exc:
         return failed(_error_after_failed_open(library, track, result, exc))
 
@@ -313,7 +353,7 @@ def _attempt(
                 503, "The track's file changed while it was being opened. Try again."
             )
         return None
-    return OpenedTrackSource(file=f, encode=result, track=track)
+    return OpenedTrackSource(file=f, encode=result, track=described)
 
 
 def open_track_source(
@@ -322,14 +362,19 @@ def open_track_source(
     quality: str,
     *,
     coordinator: EncoderCoordinator,
+    track_locks: TrackLocks,
     version: int | None = None,
 ) -> OpenedTrackSource:
     """The opened file of a track; with ``version``, only of that file version.
     Raises a ``TrackSourceError``."""
     # At most two attempts: one retry when the master changed mid-open.
-    opened = _attempt(library, uuid_id, quality, coordinator, version=version, final=False)
+    opened = _attempt(
+        library, uuid_id, quality, coordinator, track_locks, version=version, final=False
+    )
     if opened is None:
-        opened = _attempt(library, uuid_id, quality, coordinator, version=version, final=True)
+        opened = _attempt(
+            library, uuid_id, quality, coordinator, track_locks, version=version, final=True
+        )
     return opened
 
 
@@ -353,9 +398,13 @@ def live_track_owner(database: Database, uuid_id: str) -> int | None:
 
 
 def live_source_audio(database: Database, uuid_id: str) -> SourceAudio | None:
-    """What the library knows of the file the background encoder reads, answered
-    only for a live track."""
-    raise NotImplementedError
+    """What the library knows of the file the encoder reads, answered only for a
+    live track."""
+    track = _live_track_any_owner(database, uuid_id)
+    if track is None:
+        return None
+    kbps = track.metadata.bitrate_kbps
+    return SourceAudio(track.metadata.codec, None if kbps is None else int(kbps))
 
 
 def live_source_path(database: Database, uuid_id: str) -> Path | None:
