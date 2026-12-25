@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/collection_ref.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/list_query.dart';
@@ -131,7 +132,7 @@ class PlayableListRepository {
     required bool downloadedOnly,
   }) async {
     for (final snapshot in snapshots) {
-      for (final rows in snapshot.rows.slices(_rowsPerLook)) {
+      for (final rows in snapshot.rows.slices(idsPerStatement)) {
         final (:artistIds, :albumIds, :uuids) = _keysOf(rows);
         final hasTrack = await _browse.hasTrackAmong(
           artistIds: artistIds,
@@ -146,9 +147,6 @@ class PlayableListRepository {
     }
     return false;
   }
-
-  /// How many rows are searched at once for a track that can play.
-  static const _rowsPerLook = 500;
 
   Future<List<String>> _queryTracks(ListQuery query) async {
     switch (query.kind) {
