@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'key_press.dart';
@@ -14,6 +15,10 @@ class FieldSuggestions extends ChangeNotifier {
 
   /// Since something was typed, and until the list is closed.
   bool _isWanted = false;
+
+  /// The key that chose one, for as long as it is held. The list is closed by
+  /// then, so its repeats would go on to the field.
+  PhysicalKeyboardKey? _choosingKey;
 
   /// Those in the list, from the top; empty while it is closed.
   List<String> get open => _isWanted ? _given : const [];
@@ -43,8 +48,13 @@ class FieldSuggestions extends ChangeNotifier {
     onChosen(suggestion);
   }
 
-  /// Uses the keys of an open list and leaves all others.
+  /// Uses the keys of an open list, and the repeats of the one that has chosen.
+  /// It leaves all others.
   KeyEventResult pressKey(KeyEvent event) {
+    if (event is KeyRepeatEvent && event.physicalKey == _choosingKey) {
+      return .handled;
+    }
+    _choosingKey = null;
     if (open.isEmpty) return .ignored;
     final marked = _marked;
     if (event.isPressOf(.arrowDown)) {
@@ -55,6 +65,7 @@ class FieldSuggestions extends ChangeNotifier {
       close();
     } else if (marked != null &&
         (event.isPressOf(.enter) || event.isPressOf(.numpadEnter))) {
+      _choosingKey = event.physicalKey;
       choose(marked);
     } else {
       return .ignored;

@@ -73,10 +73,10 @@ void _connectionTests() {
       'gives this device nothing', () async {
     final h = await DownloadsHarness.create();
     expect((await h.open()).isOffline, isFalse);
-    h.isUnserved = true;
+    h.isServerBlocked = true;
     await h.container.pump();
     expect(h.state.isOffline, isTrue);
-    h.isUnserved = false;
+    h.isServerBlocked = false;
     await h.container.pump();
     expect(h.state.isOffline, isFalse);
     h.goOffline();
@@ -243,7 +243,7 @@ void _failedRowTests() {
     expect(_failedRow(await h.open()).offersTryAgain, isTrue);
     for (final (lose, regain) in <(void Function(), void Function())>[
       (h.goOffline, h.goOnline),
-      (() => h.isUnserved = true, () => h.isUnserved = false),
+      (() => h.isServerBlocked = true, () => h.isServerBlocked = false),
     ]) {
       lose();
       await h.container.pump();
@@ -396,7 +396,7 @@ void _redownloadTests() {
     expect(h.state.offersRedownloadAllChanged, isFalse);
 
     h.downloads.put([]);
-    h.isUnserved = true;
+    h.isServerBlocked = true;
     await h.container.pump();
     expect(rows(), [('t6', false, false), ('t5', false, false)]);
     expect(h.state.offersRedownloadAllChanged, isFalse);

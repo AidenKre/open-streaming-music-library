@@ -305,15 +305,25 @@ mixin _BatchEditQueries
   }
 
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
-  /// that a sync has brought in a still newer version since shows that one.
+  /// that a sync has brought at that revision or a newer one shows what the
+  /// server has: the names a rename gets there can differ from those worked out
+  /// here. A merge of two artists stays on the rows of the library while a sync
+  /// has brought only some of the tracks: the others are not the old artist's
+  /// any more either.
   Future<void> settleSavedBatch(int entryId, Map<String, int> revisions) =>
       transaction(() async {
         final entry = await (select(
           pendingEdits,
         )..where((t) => t.id.equals(entryId))).getSingleOrNull();
         if (entry == null) return;
-        final newer = await _newerOnThisDevice(revisions);
-        if (newer.isNotEmpty) await takeBackEdit(entry, only: newer);
+        final synced = await _syncedSince(revisions);
+        if (synced.isNotEmpty) {
+          if (synced.length < revisions.length && _showsMerge(entry)) {
+            await _takeBackOnTracks(entryId, only: synced);
+          } else {
+            await takeBackEdit(entry, only: synced);
+          }
+        }
         final sentAt = {
           for (final track in await _tracksOfBatch(entryId))
             track.uuidId: track.baseRevision,
@@ -330,18 +340,19 @@ mixin _BatchEditQueries
         await deleteEdit(entryId);
       });
 
-  /// Those of [revisions] this device already has a later revision of.
-  Future<Set<String>> _newerOnThisDevice(Map<String, int> revisions) async {
-    final newer = <String>{};
+  /// Those of [revisions] this device has at that revision or a later one.
+  /// Before the answer is recorded, only the server's version can bring that.
+  Future<Set<String>> _syncedSince(Map<String, int> revisions) async {
+    final synced = <String>{};
     for (final chunk in _chunked(revisions.keys.toSet())) {
       final rows = await (select(
         tracks,
       )..where((t) => t.uuidId.isIn(chunk))).get();
       for (final row in rows) {
-        if (row.revision > revisions[row.uuidId]!) newer.add(row.uuidId);
+        if (row.revision >= revisions[row.uuidId]!) synced.add(row.uuidId);
       }
     }
-    return newer;
+    return synced;
   }
 
   /// The server saved a track's edit or has its values already. [revision] is

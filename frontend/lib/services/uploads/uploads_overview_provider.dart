@@ -4,7 +4,6 @@
 // [UploadsOverview]. Model code: nothing from ui/.
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
@@ -18,6 +17,7 @@ import 'package:frontend/providers/providers.dart'
 import 'package:frontend/repositories/server_binding_repository.dart'
     show ServerBindingRepository;
 import 'package:frontend/services/feature_providers.dart';
+import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentRecord, UploadIntentStore;
@@ -26,34 +26,28 @@ import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// [listenable]'s value, re-read whenever it changes.
-T _live<T>(Ref ref, ValueListenable<T> listenable) {
-  void onChange() => ref.invalidateSelf();
-  listenable.addListener(onChange);
-  ref.onDispose(() => listenable.removeListener(onChange));
-  return listenable.value;
-}
-
 /// Bytes sent per running transfer (the upload manager's progress), live.
 final uploadProgressProvider = Provider<Map<String, int>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).progress),
+  (ref) => liveValue(ref, ref.watch(uploadManagerProvider).progress),
 );
 
 /// The batches another device is sending (the upload manager's), live.
 final uploadOtherDeviceSendingProvider = Provider<Set<String>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).otherDeviceSending),
+  (ref) => liveValue(ref, ref.watch(uploadManagerProvider).otherDeviceSending),
 );
 
 /// The runs whose files wait for the server to answer (the upload
 /// manager's), live.
 final uploadRunsWaitingForServerProvider = Provider<Set<String>>(
-  (ref) =>
-      _live(ref, ref.watch(uploadManagerProvider).preparationsWaitingForServer),
+  (ref) => liveValue(
+    ref,
+    ref.watch(uploadManagerProvider).preparationsWaitingForServer,
+  ),
 );
 
 /// Why the session's network features are paused, live.
 final uploadsServerBlockedProvider = Provider<ServerBlockedReason>(
-  (ref) => _live(ref, ref.watch(sessionServiceProvider).serverBlocked),
+  (ref) => liveValue(ref, ref.watch(sessionServiceProvider).serverBlocked),
 );
 
 /// The current binding's intent counts per run and state, live: one grouped
@@ -157,7 +151,7 @@ final uploadRunsProvider = StreamProvider<List<UploadRun>>((ref) {
 
 /// The server's latest summary per batch (the upload manager's polling), live.
 final uploadBatchesProvider = Provider<Map<String, UploadBatch>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).batches),
+  (ref) => liveValue(ref, ref.watch(uploadManagerProvider).batches),
 );
 
 /// What the tally lines read besides the batches: the run each batch belongs

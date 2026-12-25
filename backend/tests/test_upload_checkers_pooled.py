@@ -35,6 +35,7 @@ from tests.conftest import ConfigureApp, acquire_on_own_thread, on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -427,7 +428,7 @@ def recorded_waits(worker: _WorkerRig) -> list[float | None]:
 
 
 def busy() -> sqlite3.OperationalError:
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 def test_a_held_write_lock_during_the_finish_leaves_the_item_validating_and_it_is_checked_again(

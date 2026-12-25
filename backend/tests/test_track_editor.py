@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
+from fastapi import HTTPException
 
 from app.library import Library
 from app.models.track import Track
@@ -1260,7 +1261,7 @@ class TestMasterWriteErrorsCarryNoPaths:
     def test_a_relocation_onto_an_occupied_path_is_refused_without_paths(
         self, tmp_path: Path
     ) -> None:
-        from app.services.track_editor import MasterWriteError
+        from app.services.track_editor import NewPathOccupied
 
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
@@ -1272,7 +1273,7 @@ class TestMasterWriteErrorsCarryNoPaths:
         track = _add_track(db, audio, "T", "Old")
         editor = TrackEditor(library, library / ".staging")
 
-        with pytest.raises(MasterWriteError) as raised:
+        with pytest.raises(NewPathOccupied) as raised:
             editor.apply_edit(
                 _lib(db),
                 track.uuid_id,
@@ -1367,10 +1368,11 @@ class TestRelocationOntoAnotherTracksName:
         self._assert_untouched(library, audio, taken, db, track)
         assert not (library / "owner" / "New").exists()
 
-    def test_an_unrelated_file_at_the_new_path_stays_a_master_write_error(
+    def test_an_unrelated_file_at_the_new_path_is_answered_as_a_file_in_the_way(
         self, tmp_path: Path
     ) -> None:
-        from app.services.track_editor import MasterWriteError, NameInUse
+        from app.services.tag_edit_answers import single_edit_errors
+        from app.services.track_edit_errors import new_path_occupied
 
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
@@ -1381,7 +1383,7 @@ class TestRelocationOntoAnotherTracksName:
         db = _db(tmp_path)
         track = _add_track(db, audio, "T", "Old")
 
-        with pytest.raises(MasterWriteError) as raised:
+        with pytest.raises(HTTPException) as raised, single_edit_errors():
             TrackEditor(library, library / ".staging").apply_edit(
                 _lib(db),
                 track.uuid_id,
@@ -1390,7 +1392,7 @@ class TestRelocationOntoAnotherTracksName:
                 WriteMode.db_and_master,
             )
 
-        assert not isinstance(raised.value, NameInUse)
+        assert raised.value.detail == new_path_occupied().to_http().detail
         assert occupied.read_bytes() == b"someone else's file"
         assert db.list_journal_entries() == []
 

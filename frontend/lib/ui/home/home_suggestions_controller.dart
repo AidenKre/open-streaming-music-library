@@ -55,7 +55,7 @@ final class SuggestionRailReady extends SuggestionRailState {
 abstract interface class HomeSuggestionsControls implements Listenable {
   SuggestionRailState stateOf(SuggestionRail rail);
 
-  /// The shell: Home's root is (or is no longer) what the user sees.
+  /// The frame: Home's root is (or is no longer) what the user sees.
   void setHomeVisible(bool visible);
 
   /// The rail view: where the user is in the rail and whether a pointer is

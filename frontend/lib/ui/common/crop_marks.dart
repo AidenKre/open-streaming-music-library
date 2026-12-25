@@ -14,7 +14,7 @@ class CropMarks extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _CropMarksPainter(
+    foregroundPainter: _CropMarksPainter(
       outside: outside,
       ink: context.osml.color(.borderStrong),
     ),
@@ -30,7 +30,7 @@ class _CropMarksPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final marks = InkMarks(canvas, weight: FontWeight.w500);
+    final marks = InkMarks.kept(canvas, weight: FontWeight.w500);
     final edges = (Offset.zero & size).inflate(outside);
     for (final (x, side) in [(edges.left, -1), (edges.right, 1)]) {
       for (final (y, end) in [(edges.top, -1), (edges.bottom, 1)]) {

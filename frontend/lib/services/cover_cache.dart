@@ -1,22 +1,51 @@
+import 'dart:async';
 import 'dart:io' show FileSystemException;
 import 'dart:typed_data';
 
 import 'package:file/file.dart' show File;
+import 'package:file/memory.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// The disk-cache key of the picture at [url] drawn in [style]. A plain
-/// picture's key is the URL it is fetched from.
-String coverCacheKey(String url, {CoverStyle style = CoverStyle.plain}) =>
-    style == CoverStyle.plain ? url : '$url#${style.name}';
+/// The width of a drawn picture in pixels and the characters in a row of it.
+typedef DrawnCoverSize = ({int width, int columns});
+
+/// The disk-cache key of the picture at [url] drawn in [style], [size] large. A
+/// plain picture's key is the URL it is fetched from.
+String coverCacheKey(
+  String url, {
+  CoverStyle style = CoverStyle.plain,
+  DrawnCoverSize? size,
+}) {
+  if (style == CoverStyle.plain) return url;
+  final drawn = '$url#${style.name}';
+  return size == null ? drawn : '$drawn@${size.width}/${size.columns}';
+}
 
 /// One cached picture: its index row, its file's path and the bytes it takes.
 typedef _Entry = ({CacheObject object, String path, int bytes});
+
+/// A picture on its way into the cache under [key].
+class _Arrival {
+  _Arrival(this.key);
+
+  final String key;
+  final _ended = Completer<void>();
+
+  /// Whether the cache was cleared since this began.
+  bool isOutdated = false;
+
+  Future<void> get ended => _ended.future;
+  void end() => _ended.complete();
+}
 
 /// The process-wide cover disk cache. Over [limitBytes], the least recently
 /// used pictures go first, their files included; reading a picture (a fetch
 /// served from disk, [getFileFromCache]) is a use. Entries of earlier runs
 /// count. Size and limit hold once the event queue has drained after a call.
+///
+/// A picture still on its way when the cache is cleared is not kept. Who waits
+/// for it gets it as a file in memory, and nobody who asks later gets it.
 class CoverDiskCache extends CacheManager {
   /// The app gives only [fileService]; [repo] and [fileSystem] are the
   /// package's own for the platform unless given.
@@ -56,6 +85,12 @@ class CoverDiskCache extends CacheManager {
   final int limitBytes;
 
   late final _ledger = _Ledger(this);
+  final _arrivals = <_Arrival>{};
+
+  /// How often the cache was cleared. Who makes a picture from a cached one
+  /// sees by it whether that one has been cleared since.
+  int get clears => _clears;
+  int _clears = 0;
 
   /// The bytes of the cached pictures.
   Future<int> sizeInBytes() => _ledger.sizeInBytes();
@@ -69,10 +104,12 @@ class CoverDiskCache extends CacheManager {
     String url, {
     String? key,
     Map<String, String>? headers,
-  }) async {
-    final file = await super.getSingleFile(url, key: key, headers: headers);
-    _ledger.settle(file).ignore();
-    return file;
+  }) {
+    final cacheKey = key ?? coverCacheKey(url);
+    return _arrive(
+      cacheKey,
+      () => super.getSingleFile(url, key: cacheKey, headers: headers),
+    );
   }
 
   /// Always reads the index, so a read counts as a use even for a picture the
@@ -81,7 +118,9 @@ class CoverDiskCache extends CacheManager {
   Future<FileInfo?> getFileFromCache(
     String key, {
     bool ignoreMemCache = false,
-  }) => super.getFileFromCache(key, ignoreMemCache: true);
+  }) async => _outdatedArrival(key) == null
+      ? super.getFileFromCache(key, ignoreMemCache: true)
+      : null;
 
   @override
   Future<File> putFile(
@@ -92,20 +131,70 @@ class CoverDiskCache extends CacheManager {
     Duration maxAge = const Duration(days: 30),
     String fileExtension = 'file',
   }) async {
-    final file = await super.putFile(
-      url,
-      fileBytes,
-      key: key,
-      eTag: eTag,
-      maxAge: maxAge,
-      fileExtension: fileExtension,
+    final cacheKey = key ?? coverCacheKey(url);
+    final file = await _arrive(
+      cacheKey,
+      () => super.putFile(
+        url,
+        fileBytes,
+        key: cacheKey,
+        eTag: eTag,
+        maxAge: maxAge,
+        fileExtension: fileExtension,
+      ),
     );
-    await _ledger.settle(file);
+    await _ledger.settled;
     return file;
   }
 
   @override
-  Future<void> emptyCache() => _ledger.empty();
+  Future<void> emptyCache() {
+    _clears++;
+    for (final arrival in _arrivals) {
+      arrival.isOutdated = true;
+    }
+    return _ledger.empty();
+  }
+
+  _Arrival? _outdatedArrival(String key) => _arrivals
+      .where((arrival) => arrival.isOutdated && arrival.key == key)
+      .firstOrNull;
+
+  /// Runs [store], which puts the picture of [key] in the cache and gives its
+  /// file. The package would let it share a download of the same key that began
+  /// before a Clear, so it waits for the end of that one.
+  Future<File> _arrive(String key, Future<File> Function() store) async {
+    var outdated = _outdatedArrival(key);
+    while (outdated != null) {
+      await outdated.ended;
+      outdated = _outdatedArrival(key);
+    }
+    final arrival = _Arrival(key);
+    _arrivals.add(arrival);
+    try {
+      final file = await store();
+      if (!arrival.isOutdated) {
+        _ledger.settle(file).ignore();
+        return file;
+      }
+      final copy = await _inMemory(file);
+      await _ledger.remove(key, file);
+      return copy;
+    } finally {
+      _arrivals.remove(arrival);
+      arrival.end();
+    }
+  }
+
+  /// A copy of [file]; [file] itself when Clear has already deleted it.
+  static Future<File> _inMemory(File file) async {
+    try {
+      final bytes = await file.readAsBytes();
+      return MemoryFileSystem().file(file.basename)..writeAsBytesSync(bytes);
+    } on FileSystemException {
+      return file;
+    }
+  }
 }
 
 /// The state of one [CoverDiskCache]: the running total of its pictures and
@@ -132,17 +221,30 @@ class _Ledger {
   /// True from the moment an eviction pass is queued until it starts.
   bool _evictQueued = false;
 
+  /// What a pass goes down to, so that it makes room for many more pictures.
+  int get _lowMark => _cache.limitBytes * 9 ~/ 10;
+
+  /// Ends when all that is queued now has run.
+  Future<void> get settled => _queue;
+
   Future<int> sizeInBytes() => _queued(() async {
     await _rescan();
     return _total;
   });
 
   Future<void> empty() => _queued(() async {
-    for (final object in await _cache.config.repo.getAllObjects()) {
-      await _drop(object);
-    }
+    await _drop(await _cache.config.repo.getAllObjects());
     _sizes = {};
     _total = 0;
+  });
+
+  /// Removes the picture [key], just stored in [file].
+  Future<void> remove(String key, File file) => _queued(() async {
+    await _untilIndexed();
+    final object = await _cache.config.repo.get(key);
+    if (object != null) await _drop([object]);
+    // Clear may have removed the row that the store meant to change.
+    await _delete(file);
   });
 
   /// Records the picture [file] just served or stored, then queues an eviction
@@ -176,19 +278,26 @@ class _Ledger {
     _queued(_evictIfOver).ignore();
   }
 
+  /// The index is written after the store's future completes; the first turn of
+  /// the event queue lets that land.
+  Future<void> _untilIndexed() => Future<void>.delayed(Duration.zero);
+
   /// Only over the limit does a pass list and sort every picture. Never throws.
   Future<void> _evictIfOver() async {
     _evictQueued = false;
     try {
       if (_total <= _cache.limitBytes) return;
-      // The index is written after the store's future completes, so the first
-      // turn of the event queue lets that land before the entries are listed.
-      await Future<void>.delayed(Duration.zero);
+      await _untilIndexed();
       final entries = await _rescan();
+      if (_total <= _cache.limitBytes) return;
+      var kept = _total;
+      final dropped = <CacheObject>[];
       for (final entry in entries) {
-        if (_total <= _cache.limitBytes) return;
-        await _drop(entry.object);
+        if (kept <= _lowMark) break;
+        dropped.add(entry.object);
+        kept -= entry.bytes;
       }
+      await _drop(dropped);
     } catch (_) {
       _sizes = null;
     }
@@ -240,17 +349,30 @@ class _Ledger {
     }
   }
 
-  /// The inherited store deletes files from the real disk, not from this
-  /// cache's file system, so the file is deleted here. A file that is already
-  /// gone is not an error: only its index row is left to remove.
-  Future<void> _drop(CacheObject object) async {
-    final file = await _cache.config.fileSystem.createFile(object.relativePath);
+  /// Deletes the files side by side and then their rows with one write. The
+  /// inherited store would look for the files on the real disk, not in this
+  /// cache's file system.
+  Future<void> _drop(List<CacheObject> objects) async {
+    if (objects.isEmpty) return;
+    final files = _cache.config.fileSystem;
+    await Future.wait([
+      for (final object in objects)
+        files.createFile(object.relativePath).then(_delete),
+    ]);
+    await _cache.config.repo.deleteAll([
+      for (final object in objects) object.id!,
+    ]);
+    _cache.store.emptyMemoryCache();
+  }
+
+  /// A file that is already gone is not an error: only its index row is left to
+  /// remove.
+  Future<void> _delete(File file) async {
     try {
       await file.delete();
     } on FileSystemException {
       // Already gone.
     }
-    await _cache.store.removeCachedFile(object);
     final bytes = _sizes?.remove(file.path);
     if (bytes != null) _total -= bytes;
   }

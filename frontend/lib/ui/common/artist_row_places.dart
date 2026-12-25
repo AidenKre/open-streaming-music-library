@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'row_buttons.dart';
+
 /// How far below the top of an artist's row each of its parts begins.
 ///
 /// '...' stands in the middle of the row, or in the line of the name where
@@ -20,11 +22,12 @@ class ArtistRowPlaces {
   /// The side of Play and of Shuffle.
   static const buttonSize = 48.0;
 
-  static const _moreHeight = 44.0;
+  static const moreLook = RowMoreLook.framed;
+  static final double _moreHeight = moreLook.target.height;
   static const moreGap = 4.0;
 
   /// The room that '...' takes, with the gap before it.
-  static const moreWidth = 44 + moreGap;
+  static final double moreWidth = moreLook.target.width + moreGap;
 
   static const _actionsHeight = 30.0;
   static const _leastHeight = 52.0;

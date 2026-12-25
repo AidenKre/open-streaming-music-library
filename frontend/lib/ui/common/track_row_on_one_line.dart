@@ -8,16 +8,16 @@ import 'package:frontend/ui/design/typed_width.dart';
 
 import 'playing_bars.dart';
 import 'row_buttons.dart';
-import 'row_lines.dart';
 import 'row_words.dart';
 import 'track_row.dart';
+import 'track_row_cells.dart';
 import 'track_row_parts.dart';
 import 'track_row_words.dart';
 
 /// All that [row] says from its title on, in columns on one line.
 ///
-/// The actions lie over the columns, so nothing moves when they come. The title
-/// alone makes room for them.
+/// The actions lie over the columns, so nothing moves when they come. Download
+/// they never cover: see [TrackRowCells].
 class TrackRowOnOneLine extends StatelessWidget {
   const TrackRowOnOneLine(this.row, {super.key, required this.isActive});
 
@@ -26,8 +26,10 @@ class TrackRowOnOneLine extends StatelessWidget {
   /// Whether a pointer or the focus is on the row.
   final bool isActive;
 
-  bool get _hasStates =>
-      row.isPlaying || row.offersDownload || row.states().isNotEmpty;
+  List<TrackColumn> get _columns => [
+    for (final column in TrackColumn.values)
+      if (row.columns.contains(column)) column,
+  ];
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -35,7 +37,7 @@ class TrackRowOnOneLine extends StatelessWidget {
       children: [
         Expanded(
           child: LayoutBuilder(
-            builder: (context, whole) => _underActions(whole.maxWidth),
+            builder: (context, whole) => _cells(context, whole.maxWidth),
           ),
         ),
         ConstrainedBox(
@@ -56,80 +58,51 @@ class TrackRowOnOneLine extends StatelessWidget {
     ),
   );
 
-  Widget _underActions(double width) => Row(
-    children: [
-      Expanded(
-        child: LayoutBuilder(
-          builder: (context, open) => _columns(context, width, open.maxWidth),
-        ),
+  /// The columns in [width] pixels, and the actions over them.
+  Widget _cells(BuildContext context, double width) {
+    final columns = _columns;
+    final hasNames = columns.any((column) => column != .state);
+    return CustomMultiChildLayout(
+      delegate: TrackRowCells(
+        columnWidth: hasNames
+            ? math.min(250, width / (1 + columns.length))
+            : math.min(164 * textScaleOf(context), 0.6 * width),
+        columns: columns,
+        titleGap: row.isPlaying ? 0 : 10,
+        holdsState: columns.contains(TrackColumn.state) && row.offersDownload,
       ),
-      if (row.hasActions)
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: LinesBesideActions.actionsShare * width,
-          ),
-          child: Padding(
-            // They stand 2 pixels above the middle of the row.
-            padding: const EdgeInsets.only(bottom: 4),
+      children: [
+        _cell(.title, TrackRowTitle(row, scrolls: isActive || row.isPlaying)),
+        for (final column in columns)
+          _cell(.of(column), switch (column) {
+            .artist => _name(row.artist),
+            .album => _name(row.album),
+            .state => _States(row),
+          }),
+        if (row.hasActions)
+          LayoutId(
+            id: TrackRowCell.actions,
             child: RowActionButtons(
               row.actions,
               isShown: isActive,
               isSmall: true,
+              gapBefore: 0,
             ),
           ),
-        ),
-    ],
-  );
-
-  /// The columns in [width] pixels, of which [open] are not under the actions.
-  Widget _columns(BuildContext context, double width, double open) {
-    final names = [?row.artist, ?row.album];
-    final scale = textScaleOf(context);
-    final column = names.isEmpty
-        ? math.min(164 * scale, 0.6 * width)
-        : math.min(250.0, width / (1 + names.length + (_hasStates ? 1 : 0)));
-    final isAlone = names.isEmpty && !_hasStates;
-    final gap = row.isPlaying ? 0 : 10;
-    final statesLeft = (1 + names.length) * column;
-
-    return SizedBox(
-      width: open,
-      height: 44,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          _place(
-            left: 0,
-            width: isAlone ? open : math.min(column - gap, open),
-            child: TrackRowTitle(row, scrolls: isActive || row.isPlaying),
-          ),
-          for (final (index, name) in names.indexed)
-            _place(
-              left: (1 + index) * column,
-              width: column - 10,
-              child: TrackRowPart(row, child: RowWords([RowWord(name)])),
-            ),
-          if (_hasStates)
-            _place(
-              left: statesLeft,
-              width: math.max(0, width - statesLeft),
-              child: _States(row),
-            ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _place({
-    required double left,
-    required double width,
-    required Widget child,
-  }) => Positioned(
-    left: left,
-    width: width,
-    top: 0,
-    bottom: 0,
-    child: Align(alignment: Alignment.centerLeft, child: child),
+  Widget _name(String? name) => name == null
+      ? const SizedBox.shrink()
+      : TrackRowPart(row, child: RowWords([RowWord(name)]));
+
+  /// Shows nothing of [child] where it is given no width.
+  Widget _cell(TrackRowCell cell, Widget child) => LayoutId(
+    id: cell,
+    child: LayoutBuilder(
+      builder: (_, room) => room.maxWidth > 0 ? child : const SizedBox.shrink(),
+    ),
   );
 }
 
@@ -200,6 +173,7 @@ class _States extends StatelessWidget {
   /// Beside [words] the [download] takes its whole width, so there has to be
   /// room for both.
   Widget _row(List<RowWord> words, {Widget? download}) => Row(
+    mainAxisSize: MainAxisSize.min,
     children: [
       if (_hasBars) TrackRowPart(row, child: const PlayingBars()),
       if (row.isPlaying) SizedBox(width: _playingGap),

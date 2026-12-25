@@ -1,6 +1,8 @@
 import 'package:frontend/models/app/value_equal.dart';
 
-/// How an album or an artist stands with this device.
+/// How an album or an artist stands with this device, or a single track on a
+/// card. For such a track read 'its tracks' as the track itself; it is
+/// downloading with unknown counts.
 sealed class CollectionDownload extends ValueEqual {
   const CollectionDownload();
 

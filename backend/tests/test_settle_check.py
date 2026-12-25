@@ -13,7 +13,6 @@ injected clock, is stopped by the stop flag and holds no lock while waiting.
 import errno
 import logging
 import os
-import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -48,6 +47,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.pool_rig import spy_pool_condition
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.track_editor_fixtures import _add_track, _db
 
@@ -202,7 +202,7 @@ def test_refresh_exception_keeps_the_entry_and_retries(
     nothing: the entry stays with its scheduled signature and is tried again
     after a back-off, so the track does not keep its half-written size."""
     check, refresh, clock, tmp = setup
-    refresh.side_effect = [sqlite3.OperationalError("database is locked"), Refresh.DONE]
+    refresh.side_effect = [sqlite_error("database is locked"), Refresh.DONE]
     path = _file(tmp)
     check.schedule("u1", 7, path, file_signature(path))
     _grow(path)
@@ -237,7 +237,7 @@ def test_a_refresh_that_always_raises_is_dropped_after_a_bounded_number_of_tries
 
 
 # SQLite's own answer when the disk of the database is full.
-_FULL = sqlite3.OperationalError("database or disk is full")
+_FULL = sqlite_error("database or disk is full")
 _FULL_LINE = (
     "A track whose file changed after its import was not refreshed now"
     " (the disk is full); it is tried again later."

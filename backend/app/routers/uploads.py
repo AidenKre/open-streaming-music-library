@@ -31,8 +31,7 @@ from app.models.uploads import (
 )
 from app.routers.request_slot import request_slot
 from app.services import uploads as upload_rules
-from app.services.track_locks import TAG_EDIT_WAIT_S
-from app.services.upload_cover import read_upload_cover
+from app.services.upload_cover import UPLOAD_COVER_WAIT_S, has_no_cover, read_upload_cover
 from app.services.upload_errors import UploadError, range_not_satisfiable
 from app.services.upload_limits import effective_upload_limits
 from app.services.upload_receipt import ClientGone, receive_content
@@ -210,9 +209,10 @@ def get_upload_item_cover(
     state = request.app.state
     uploads_root = state.upload_receipt.uploads_root
     with _api_errors():
-        # An item that is not there is answered at once, not after a wait for a slot.
-        upload_rules.open_review_source(library, str(item_uuid), uploads_root)[0].close()
-        with request_slot(state, WorkSource.UPLOAD_COVER, wait_s=TAG_EDIT_WAIT_S) as slot:
+        # An item or a picture that is not there is answered at once, not after a wait for a slot.
+        if has_no_cover(library, str(item_uuid), uploads_root):
+            raise cover_art_not_found()
+        with request_slot(state, WorkSource.UPLOAD_COVER, wait_s=UPLOAD_COVER_WAIT_S) as slot:
             # It looks at the item again: the review may have ended during the wait.
             cover = read_upload_cover(library, str(item_uuid), uploads_root, slot)
     if cover is None:

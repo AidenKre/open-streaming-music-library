@@ -35,6 +35,7 @@ from tests.conftest import ConfigureApp
 from tests.cover_art_manager_fixtures import files_under, stored_paths
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sql_rows, sqlite_error
 
 EXTRACT = "app.services.cover_art_manager.extract_cover_art_bytes"
 
@@ -68,13 +69,10 @@ def _setup(tmp_path: Path, name: str = "a.mp3") -> tuple[OwnedTestDatabase, Cove
 
 
 def _unusable(db: OwnedTestDatabase, uuid_id: str) -> int:
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    [(mark,)] = sql_rows(
+        db, "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+    )
+    return mark
 
 
 def _counting(monkeypatch: pytest.MonkeyPatch, answer: bytes | Exception | None) -> list[Path]:
@@ -137,7 +135,7 @@ def _mark_answering(stored: bool | None) -> Callable[..., bool]:
 
     def mark(*args: object, **kwargs: object) -> bool:
         if stored is None:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
         return stored
 
     return mark
@@ -267,7 +265,7 @@ def test_a_failed_read_of_the_waiting_tracks_starts_with_nothing_and_says_so(
     calls = _counting(monkeypatch, _png())
 
     def refused(*, owner_id: int) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "get_tracks_missing_cover_art", refused)
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -593,7 +591,7 @@ class TestAFailedWriteForLackOfRoom:
         def refused(
             conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
         ) -> NoReturn:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
 
         monkeypatch.setattr(db, "_bump_track_revision", refused)
         with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -617,7 +615,7 @@ class TestAFailedWriteForLackOfRoom:
         _counting(monkeypatch, _png())
 
         def refused(*args: object, **kwargs: object) -> NoReturn:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
 
         monkeypatch.setattr(db, "_bump_track_revision", refused)
         monkeypatch.setattr(db, "delete_cover_art", refused)
@@ -974,7 +972,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1024,7 +1022,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.free[0] = 10**9
 
             def refused(row: object) -> NoReturn:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
 
             monkeypatch.setattr(cover_art_part, "_row_to_track", refused)
             with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1135,7 +1133,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1161,7 +1159,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             w.manager.backfill_cover_art()
@@ -1185,7 +1183,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             def broken_release(cover_art_id: int, **kwargs: bool) -> NoReturn:
                 raise RuntimeError("a broken release")
@@ -1538,7 +1536,7 @@ def test_a_mark_the_database_could_not_store_raises(
     db, _manager, track = _setup(tmp_path)
 
     def refused(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "_connection", refused)
 
@@ -1866,7 +1864,7 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(
     monkeypatch.setattr(db, "update_track_cover_art_id", lambda *a, **k: False)
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(manager, "release_if_unreferenced", locked)
 

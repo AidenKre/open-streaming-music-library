@@ -32,6 +32,7 @@ from tests.conversion_fixtures import _FakeCoordinator
 from tests.identity_editor_fixtures import _world
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.test_journal_settle import (
     C_TEMP,
     INITIAL,
@@ -47,7 +48,7 @@ from tests.track_editor_fixtures import _db, _lib
 
 OPERATOR = "uvicorn.error"
 type Failure = bool | sqlite3.OperationalError
-FAILURES: list[Failure] = [False, sqlite3.OperationalError("database is locked")]
+FAILURES: list[Failure] = [False, sqlite_error("database is locked")]
 FAILURE_IDS = ["answers-false", "raises"]
 
 

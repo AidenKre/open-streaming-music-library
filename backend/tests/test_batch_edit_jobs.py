@@ -4,7 +4,6 @@ of it itself, but for the one test of the running server."""
 
 import errno
 import os
-import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
@@ -28,6 +27,7 @@ from tests.batch_edit_rig import URL, Body, FileRig
 from tests.conftest import AppClient, OpenAppClient
 from tests.owned_database import add_test_user
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
+from tests.sqlite_helpers import sqlite_error
 
 WAIT_S = 10.0  # Only bounds a failure.
 
@@ -429,7 +429,7 @@ def test_an_error_after_the_save_leaves_the_batch_saved(jobs: JobRig) -> None:
 
 
 def _locked(*args: object, **kwargs: object) -> NoReturn:
-    raise sqlite3.OperationalError("database is locked")
+    raise sqlite_error("database is locked")
 
 
 def test_a_busy_database_makes_the_batch_wait_and_never_refuses_it(jobs: JobRig) -> None:

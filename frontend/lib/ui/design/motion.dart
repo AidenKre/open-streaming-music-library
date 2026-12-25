@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// Whether things may move below it. A part that moves reads it by itself.
-class OsmlMotion extends InheritedWidget {
+/// Whether things may move below it. A part that moves reads it by itself. A
+/// route that captures the themes of the place it is opened from takes this
+/// along.
+class OsmlMotion extends InheritedTheme {
   const OsmlMotion({super.key, required this.allowed, required super.child});
 
   final bool allowed;
@@ -15,6 +17,10 @@ class OsmlMotion extends InheritedWidget {
   static bool allowedOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<OsmlMotion>()?.allowed ??
       false;
+
+  @override
+  Widget wrap(BuildContext context, Widget child) =>
+      OsmlMotion(allowed: allowed, child: child);
 
   @override
   bool updateShouldNotify(OsmlMotion oldWidget) => allowed != oldWidget.allowed;

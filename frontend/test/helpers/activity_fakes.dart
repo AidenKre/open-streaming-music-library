@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/database/database.dart' show PendingEdit;
+import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/downloads_usage.dart';
@@ -13,6 +14,7 @@ import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
@@ -53,6 +55,9 @@ class FakeDeleteJobsManager implements DeleteJobsManager {
 
   @override
   ValueListenable<Map<String, DeleteJob>> get jobs => _jobs;
+
+  @override
+  final acknowledged = ValueNotifier<Set<String>>(const {});
 
   void put(List<DeleteJob> jobs) =>
       _jobs.value = {for (final j in jobs) j.operationUuid: j};
@@ -213,6 +218,33 @@ class ActivityFakes {
   }
 }
 
+/// The feed over the real adapters, with what they read for a test to steer.
+class FakedActivityFeed {
+  FakedActivityFeed() {
+    _container.listen(activityFeedProvider, (_, _) {});
+  }
+
+  final _fakes = ActivityFakes();
+  late final ProviderContainer _container = _fakes.container();
+
+  ConditionFakes get conditions => _fakes.conditions;
+
+  set uploads(UploadsOverview overview) =>
+      _container.read(_fakes.overview.notifier).set(overview);
+
+  Future<List<ActivityItem>> items() async {
+    await _container.pump();
+    return _container.read(activityFeedProvider);
+  }
+
+  Future<List<String>> titles() async => [
+    for (final item in await items()) item.title,
+  ];
+
+  void closeBanner(String id) =>
+      _container.read(activityFeedCommandsProvider).dismissFromBanner(id);
+}
+
 UploadsOverview uploadsOverview(
   List<UploadRunSummary> runs, {
   int needsAttention = 0,
@@ -249,6 +281,7 @@ UploadRunSummary uploadRun(
   String state = UploadRunState.sending,
   int? filesFound,
   int? filesPrepared,
+  int? notSentLimit,
   int queued = 0,
   int imported = 0,
 }) => UploadRunSummary(
@@ -265,7 +298,7 @@ UploadRunSummary uploadRun(
     filesPrepared: filesPrepared,
     alreadyOnServer: null,
     leftOut: null,
-    notSentLimit: null,
+    notSentLimit: notSentLimit,
     createdAt: 0,
     updatedAt: 0,
   ),

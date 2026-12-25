@@ -9,32 +9,6 @@ import '../design/print_piece.dart';
 import 'collection_row_samples.dart';
 import 'track_row_stage.dart';
 
-/// A name of short words that fills any two lines.
-final _endless = List.filled(80, 'a').join(' ');
-
-/// The lines of the endless name, where they stand on the screen.
-List<Rect> _linesOfName(WidgetTester tester) => [
-  for (final (:text, :rect) in linesOf(tester, shownRow))
-    if (RegExp(r'^[a ]+$').hasMatch(text)) rect.shift(rowPlace(tester).topLeft),
-];
-
-/// Checks that each button is on the row and that no two take the same press.
-void _expectApart(WidgetTester tester, {required int count, String? reason}) {
-  final places = buttonPlaces(tester);
-  expect(places, hasLength(count), reason: reason);
-  final row = rowPlace(tester).inflate(0.1);
-  for (final (index, place) in places.indexed) {
-    expect(row.expandToInclude(place), row, reason: reason);
-    for (final other in places.skip(index + 1)) {
-      expect(
-        place.deflate(0.05).overlaps(other.deflate(0.05)),
-        isFalse,
-        reason: '$place and $other, $reason',
-      );
-    }
-  }
-}
-
 void main() {
   setUpAll(loadAppFonts);
 
@@ -61,7 +35,7 @@ void _nameTests() {
         sampleRow(
           .artist,
           RowReports(),
-          name: _endless,
+          name: endlessName,
           hasMore: hasMore,
           hasPlay: hasButtons,
           hasShuffle: hasButtons,
@@ -70,7 +44,7 @@ void _nameTests() {
         screenWidth: 320,
       );
 
-      final lines = _linesOfName(tester);
+      final lines = linesOfEndlessName(tester);
       expect(lines, hasLength(2));
       final end = hasMore ? placeOf(tester, '...').left : 320.0;
       // Room for a gap or a margin, and for a word that did not fit.
@@ -85,13 +59,16 @@ void _nameTests() {
         if (hasButtons) ...['Play', 'Shuffle'],
       ]) {
         expect(
-          tester.getRect(roundButton('$label $_endless')).top,
+          tester.getRect(roundButton('$label $endlessName')).top,
           // The ring stands further inside its target than that.
           greaterThan(lines.last.bottom - 4),
           reason: label,
         );
       }
-      _expectApart(tester, count: (hasMore ? 1 : 0) + (hasButtons ? 2 : 0));
+      expectButtonsApart(
+        tester,
+        count: (hasMore ? 1 : 0) + (hasButtons ? 2 : 0),
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -129,7 +106,7 @@ void _factTests() {
         reason: 'at $textScale',
       );
       expectLinesFit(tester, shownRow, name: 'the row at $textScale');
-      _expectApart(tester, count: 3, reason: 'at $textScale');
+      expectButtonsApart(tester, count: 3, reason: 'at $textScale');
     }
   });
 }
@@ -197,7 +174,7 @@ void _hoveredNameTests() {
   testWidgets('a name of an artist on one line stays on it when the actions '
       'come beside it, and the facts stay where they are', (tester) async {
     const name = 'The Quiet Engines';
-    final mouse = await mouseAt(tester, const Offset(0, 399));
+    final mouse = await mouseAt(tester, belowRow);
     addTearDown(mouse.removePointer);
     await showRowIn(
       tester,
@@ -238,7 +215,7 @@ void _hoveredTests() {
   for (final kind in RowKind.values) {
     testWidgets('no two buttons of a hovered ${kind.name} row overlap, in a '
         'narrow place of a wide page too, at both text sizes', (tester) async {
-      final mouse = await mouseAt(tester, const Offset(0, 399));
+      final mouse = await mouseAt(tester, belowRow);
       addTearDown(mouse.removePointer);
       for (final textScale in [1.0, 1.3]) {
         setTextScale(tester, textScale);
@@ -252,13 +229,13 @@ void _hoveredTests() {
           await mouse.moveTo(rowPlace(tester).center);
           await tester.pump();
 
-          _expectApart(
+          expectButtonsApart(
             tester,
             count: kind == .artist ? 5 : 3,
             reason: '$width pixels wide at $textScale',
           );
           expect(tester.takeException(), isNull);
-          await mouse.moveTo(const Offset(0, 399));
+          await mouse.moveTo(belowRow);
           await tester.pump();
         }
       }

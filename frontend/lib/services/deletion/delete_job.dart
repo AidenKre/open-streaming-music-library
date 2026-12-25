@@ -34,6 +34,17 @@ enum DeleteJobPhase {
   /// polled again; not finished, so it still holds a duplicate's other copy.
   unknown;
 
+  /// The phase of a job whose [status] is the server's; one this app does not
+  /// know counts as running.
+  factory DeleteJobPhase.fromStatus(String status) => switch (status) {
+    'pending' => accepted,
+    'running' => running,
+    'succeeded' => completed,
+    'partial' => partial,
+    'failed' => failed,
+    _ => running,
+  };
+
   bool get isTerminal =>
       this == rejected ||
       this == completed ||
@@ -134,6 +145,20 @@ class DeleteJob {
     this.createdAt,
     this.submittedAtMs,
   });
+
+  /// The job as the server's [dto] has it, with the [targets] this app knows.
+  factory DeleteJob.fromDto(
+    DeletionJobDto dto,
+    List<DeletionTargetDto> targets,
+  ) => DeleteJob(
+    operationUuid: dto.operationUuid,
+    phase: DeleteJobPhase.fromStatus(dto.status),
+    targets: targets,
+    items: List.unmodifiable([
+      for (final i in dto.items) DeleteJobItem.fromDto(i),
+    ]),
+    createdAt: dto.createdAt,
+  );
 
   final String operationUuid;
   final DeleteJobPhase phase;

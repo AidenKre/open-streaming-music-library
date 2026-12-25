@@ -30,6 +30,7 @@ from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.owned_database import OwnedTestDatabase
 from tests.replace_matrix_rig import master
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -37,7 +38,7 @@ from tests.track_editor_fixtures import _add_track, _db, _lib
 OPERATOR = "uvicorn.error"
 WAIT = 1  # the ordinary wait of a durable point, in seconds (the contract: "up to one second")
 NO_WAIT = 0
-FAILURES = [False, sqlite3.OperationalError("database is locked")]
+FAILURES = [False, sqlite_error("database is locked")]
 FAILURE_IDS = ["answers-false", "raises"]
 NOT_GIVEN = object()
 

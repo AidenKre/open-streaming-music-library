@@ -10,10 +10,35 @@ import 'row_action.dart';
 import 'row_buttons.dart';
 import 'row_words.dart';
 
-/// How wide the room of the lines of a row is: [now], and [besideActions] while
-/// its actions are shown. What has to stay in its place when they come is laid
-/// out for the second.
-typedef LinesRoom = ({double now, double besideActions});
+/// How wide the room of the lines of a row is. What has to stay in its place
+/// when the actions come is laid out for the room beside them.
+class LinesRoom {
+  LinesRoom._({
+    required this.now,
+    required this.atRest,
+    required double leastBesideActions,
+    required double Function() besideActions,
+  }) : _leastBesideActions = leastBesideActions,
+       _measured = besideActions;
+
+  final double now;
+
+  /// While no actions are shown.
+  final double atRest;
+
+  /// What is left beside the widest actions that a row can have.
+  final double _leastBesideActions;
+
+  final double Function() _measured;
+
+  late final double _besideActions = _measured();
+
+  /// Whether something [fits] into the room that is left while the actions of
+  /// the row are shown; what fits has to fit into any wider room too. The texts
+  /// of the actions are only laid out where it depends on how wide they are.
+  bool besideActions(bool Function(double width) fits) =>
+      fits(_leastBesideActions) || fits(_besideActions);
+}
 
 /// The lines of a row, with its actions at their right. The actions take room
 /// from the lines only while they are shown.
@@ -51,20 +76,24 @@ class LinesBesideActions extends StatelessWidget {
       actionsShare * width,
       math.max(0.0, width - leastLinesWidth),
     );
-    final besideActions =
-        width -
-        math.min(
-          mostForActions,
-          RowActionButtons.widthAt(context, layout, actions),
-        );
     return Row(
       children: [
         Expanded(
           child: LayoutBuilder(
-            builder: (context, open) => lines(context, (
-              now: open.maxWidth,
-              besideActions: besideActions,
-            )),
+            builder: (context, open) => lines(
+              context,
+              LinesRoom._(
+                now: open.maxWidth,
+                atRest: width,
+                leastBesideActions: width - mostForActions,
+                besideActions: () =>
+                    width -
+                    math.min(
+                      mostForActions,
+                      RowActionButtons.widthAt(context, layout, actions),
+                    ),
+              ),
+            ),
           ),
         ),
         if (actions.isNotEmpty)
