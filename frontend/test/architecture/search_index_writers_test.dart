@@ -71,6 +71,8 @@ const _known = {
   'lib/database/artist_rename_queries.dart: delete(artists': 'parent rebuild',
   'lib/database/artist_rename_queries.dart: into(albums': 'parent rebuild',
   'lib/database/artist_rename_queries.dart: into(artists': 'parent rebuild',
+  // The codec of a file the server has told of outside a sync.
+  'lib/database/database.dart: update(trackmetadata': 'no indexed column',
   // Reset: resetLocalData empties every search table ('delete-all') in the
   // transaction that deletes every table.
   r'lib/database/database.dart: DELETE FROM ${':

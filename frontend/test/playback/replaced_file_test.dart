@@ -5,8 +5,15 @@ import 'dart:math';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/playback/just_audio_engine.dart';
+import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/quality_presets.dart';
+import 'package:just_audio/just_audio.dart' as ja;
 
+import '../helpers/resting_audio_plugin.dart';
 import '../helpers/running_queue.dart';
 import '../helpers/server_binding.dart';
 
@@ -17,6 +24,7 @@ void main() {
   _nothingToLoadTests();
   _meanwhileTests();
   _refusalTests();
+  _codecTests();
   _eitherOrderTests();
   _movedOnTests();
   _manyStepsTests();
@@ -229,6 +237,68 @@ void _refusalTests() {
     final stream = queue.engine.refreshedSources.single.entry!;
     expect((stream.filePath, stream.fileVersion), (null, 1));
   });
+}
+
+void _codecTests() {
+  test('a new file in a codec the device cannot play is streamed '
+      'converted', () async {
+    final queue = await _playing();
+    for (final uuid in ['a', 'b']) {
+      await queue.saveMetadata(
+        uuid,
+        const TrackmetadataCompanion(codec: Value('flac')),
+      );
+    }
+    queue.server.fileVersions['a'] = 2;
+    queue.server.codecs['a'] = 'alac';
+
+    await _refused(queue);
+
+    final loaded = queue.engine.seedCalls.last.entries;
+    final [a, b] = await _addressesWithoutAlac(loaded.take(2).toList());
+    expect(a.queryParameters, {'quality': transcodedFallbackQuality, 'v': '2'});
+    expect(b.queryParameters, {'v': '1'});
+    expect(queue.shown, ('a', _place, true));
+  });
+}
+
+/// The addresses of [entries] at the original quality, on a device that plays
+/// every codec but ALAC.
+Future<List<Uri>> _addressesWithoutAlac(
+  List<QueuePlaybackEntry> entries,
+) async {
+  final plugin = _AddressPlugin();
+  final engine = JustAudioEngine(
+    plugin,
+    streamBaseUrl: 'http://server',
+    localSources: LocalSourcePolicy(
+      codecs: CodecSupport(
+        {...AudioCodecFamily.values}..remove(AudioCodecFamily.alac),
+      ),
+    ),
+  );
+  addTearDown(engine.dispose);
+  await engine.setSeed(entries, currentItemId: entries.first.itemId);
+  await pumpEventQueue();
+  return plugin.addresses;
+}
+
+class _AddressPlugin extends RestingAudioPlugin {
+  List<Uri> addresses = const [];
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<ja.AudioSource> audioSources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ja.ShuffleOrder? shuffleOrder,
+  }) async {
+    addresses = [
+      for (final source in audioSources) (source as ja.UriAudioSource).uri,
+    ];
+    return null;
+  }
 }
 
 void _eitherOrderTests() {

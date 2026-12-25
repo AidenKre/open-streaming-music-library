@@ -32,7 +32,7 @@ void main() {
       trackKnownLocally: (uuid) async => known.contains(uuid),
       askTrack: (uuid) async {
         probes++;
-        return (status: statuses[uuid], fileVersion: null);
+        return (status: statuses[uuid], file: null);
       },
       isOffline: () => offline,
     );
@@ -172,17 +172,17 @@ Future<SourceFailureVerdict> _verdictOn(int? streamed, {required int? now}) =>
     );
 
 void _versionTests() {
-  test('a stream of a file the server has replaced is told with the new '
-      'version', () async {
+  test('a stream of a file the server has replaced is told with the version '
+      'and the codec of the new one', () async {
     expect(await _verdictOn(3, now: 5), (
       kind: SourceFailureKind.replacedOnServer,
-      newVersion: 5,
+      newFile: (version: 5, codec: 'alac'),
     ));
     // The file is the same, or nothing is known of one of the two.
     for (final (streamed, now) in [(5, 5), (5, 4), (null, 5), (5, null)]) {
       expect(await _verdictOn(streamed, now: now), (
         kind: SourceFailureKind.unknown,
-        newVersion: null,
+        newFile: null,
       ), reason: '$streamed, $now');
     }
   });
@@ -194,7 +194,7 @@ ClientTrackDto _dto([int? fileVersion]) => ClientTrackDto.fromJson({
   'created_at': 1,
   'last_updated': 1,
   'revision': 1,
-  'metadata': {'title': 'T'},
+  'metadata': {'title': 'T', 'codec': 'alac'},
 });
 
 class _Api extends TracksApi {
