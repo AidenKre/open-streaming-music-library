@@ -1,6 +1,7 @@
 // The licences of the typefaces can be read in the app.
 import 'package:flutter/foundation.dart' show LicenseRegistry;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart'
@@ -30,6 +31,9 @@ void _oldPageTests() {
   testWidgets('Licences in Settings leads to the licence text of each '
       'typeface', (tester) async {
     addTearDown(LicenseRegistry.reset);
+    // A text that an earlier test began to read belongs to that test's clock and
+    // would never arrive here.
+    rootBundle.clear();
     addFontLicences();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
