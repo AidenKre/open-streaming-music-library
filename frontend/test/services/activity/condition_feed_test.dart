@@ -83,7 +83,7 @@ void _staleDownloadTests() {
     feed.conditions.staleDownloads = 1;
     await feed.items();
     feed.conditions.staleDownloads = 0;
-    expect(await feed.titles(), ['No changed downloads left']);
+    expect(await feed.titles(), ['No changed downloads to review']);
     await feed.conditions.notifyOfStaleDownloads(false);
     expect(await feed.titles(), isEmpty);
   });
@@ -113,6 +113,27 @@ void _editTests() {
     edits(const []);
     expect((await feed.items()).last.detail, isNull);
     expect((await feed.items()).last.destination, isNull);
+  });
+}
+
+void _stuckEditTests() {
+  test('the closed banner of a waiting edit is shown again once the server '
+      'says what the edit waits for, and only then', () async {
+    final feed = _Feed();
+    Future<bool> closed() async =>
+        (await feed.items()).single.dismissedFromBanner;
+
+    feed.conditions.edits(pending: 1);
+    feed.dismiss((await feed.items()).single.id);
+    feed.conditions.edits(pending: 2);
+    expect(await closed(), isTrue);
+
+    feed.conditions.edits(pending: 2, waitingFor: ['The disk is full.']);
+    expect(await closed(), isFalse);
+
+    feed.dismiss((await feed.items()).single.id);
+    feed.conditions.edits(pending: 3, waitingFor: ['The disk is full.']);
+    expect(await closed(), isTrue);
   });
 }
 
@@ -188,10 +209,58 @@ void _librarySyncTests() {
   });
 }
 
+void _restoredServerTests() {
+  const refusal = 'The library of this server is being repaired.';
+  const restored =
+      "The server's library looks restored from an older backup. This device "
+      "can't sync with it until it is reset.";
+
+  test('a server restored after a refusal has a banner of its own, though '
+      'the one of the refusal was closed', () async {
+    final feed = _Feed();
+    feed.conditions.sync(LibrarySyncStatus.failed, refusal: refusal);
+    feed.dismiss((await feed.items()).single.id);
+    feed.conditions.sync(LibrarySyncStatus.syncing);
+    await feed.items();
+
+    feed.conditions.sync(LibrarySyncStatus.serverRestored);
+    final item = (await feed.items()).single;
+    expect(item.detail, restored);
+    expect(item.dismissedFromBanner, isFalse);
+  });
+
+  test('a refusal and a restored server never stand as over while the other '
+      'one or another failure keeps the library from syncing', () async {
+    final feed = _Feed();
+    Future<List<(String, bool)>> entries() async => [
+      for (final item in await feed.items()) (item.id, item.cleared),
+    ];
+    const refused = [('library:sync', false)];
+    const restoredServer = [('library:restored', false)];
+
+    feed.conditions.sync(LibrarySyncStatus.failed, refusal: refusal);
+    expect(await entries(), refused);
+    feed.conditions.sync(LibrarySyncStatus.serverRestored);
+    expect(await entries(), restoredServer);
+    feed.conditions.sync(LibrarySyncStatus.failed, refusal: refusal);
+    expect(await entries(), refused);
+
+    feed.conditions.sync(LibrarySyncStatus.idle);
+    expect(await feed.titles(), ['The library syncs again']);
+    feed.conditions.sync(LibrarySyncStatus.serverRestored);
+    expect(await entries(), restoredServer);
+
+    feed.conditions.sync(LibrarySyncStatus.failed);
+    expect(await entries(), isEmpty);
+  });
+}
+
 void main() {
   _blockedTests();
   _staleDownloadTests();
   _editTests();
+  _stuckEditTests();
   _uploadTests();
   _librarySyncTests();
+  _restoredServerTests();
 }

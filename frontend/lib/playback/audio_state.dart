@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_engine.dart';
@@ -100,6 +102,10 @@ class QueueSlice {
     this.repeatMode = QueueRepeatMode.off,
     this.queueVersion = 0,
   });
+
+  /// How many tracks come after the current one; null without a queue.
+  int? get followingCount =>
+      sessionId == null ? null : max(0, totalCount - currentPlayPosition - 1);
 
   QueueSlice copyWith({
     int? sessionId,

@@ -22,6 +22,7 @@ DECLARATION_ONLY = (
     "frontend/lib/features/album/viewmodel/album_commands.dart",
     "frontend/lib/features/downloads/downloads_viewmodel.dart",
     "frontend/lib/features/downloads/viewmodel/downloads_commands.dart",
+    "frontend/lib/features/item_menu/item_menu.dart",
     "frontend/lib/features/item_menu/item_menu_viewmodel.dart",
     "frontend/lib/features/item_menu/viewmodel/item_menu_commands.dart",
     "frontend/lib/features/notifications/notifications_viewmodel.dart",
@@ -37,7 +38,7 @@ DECLARATION_ONLY = (
     "frontend/lib/models/upload_filter.dart",
     "frontend/lib/services/local_resettable.dart",
     "frontend/lib/ui/design/line_look.dart",
-    "frontend/lib/ui/shell/shell_tab.dart",
+    "frontend/lib/ui/design/tick_box.dart",
 )
 
 

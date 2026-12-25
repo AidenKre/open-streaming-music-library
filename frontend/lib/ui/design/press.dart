@@ -16,7 +16,13 @@ enum ToneCharacters {
   level('-~=+xX%#'),
   upright('|!1lI]H#'),
   slanted(r'/(){}&$@'),
-  starry('^*+=%&@M');
+  starry('^*+=%&@M'),
+  round('.,coO08@'),
+  lined('.-~+==##'),
+  ticked("'`^\"*+%#"),
+  hatched("'\"//(X%&"),
+  hatchedBack(r'`,\\)Y$&'),
+  posts(".'!|][H#");
 
   const ToneCharacters(this._lightToHeavy);
 
@@ -39,10 +45,19 @@ enum ToneCharacters {
   final String _lightToHeavy;
 
   /// The character for [tone], from 0 to 1, with its weight.
-  (String, double) at(double tone) {
-    final step = (tone.clamp(0.0, 0.999) * _weights.length).floor();
-    return (_lightToHeavy[step], _weights[step]);
-  }
+  (String, double) at(double tone) =>
+      lightToHeavy()[(tone.clamp(0.0, 0.999) * _weights.length).floor()];
+
+  /// Every character with its weight.
+  List<(String, double)> lightToHeavy() => _all[this]!;
+
+  static final _all = {
+    for (final characters in values)
+      characters: [
+        for (final (step, weight) in _weights.indexed)
+          (characters._lightToHeavy[step], weight),
+      ],
+  };
 }
 
 /// How a second ink is laid over what is printed on [paper]: it adds light to

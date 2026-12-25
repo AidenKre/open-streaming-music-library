@@ -88,6 +88,8 @@ class _FileByFile:
     should_stop: Callable[[], bool]
 
     def planning(self, uuid_id: str) -> AbstractContextManager[None]:
+        if self.should_stop():
+            raise _Stopped
         return self.track_locks.lock_all((uuid_id,), self.lock_wait_s)
 
     @contextlib.contextmanager

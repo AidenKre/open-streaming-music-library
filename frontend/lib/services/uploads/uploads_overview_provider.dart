@@ -162,9 +162,10 @@ final uploadBatchesProvider = Provider<Map<String, UploadBatch>>(
 );
 
 /// What the tally lines read besides the batches: the run each batch belongs
-/// to and, per run with a `failed` row, the rows the app cancelled itself. Read
-/// again whenever the run counts or the batches change. With no batch and no
-/// run holding a `failed` row nothing is read at all.
+/// to; per run with a `failed` row, the rows the app cancelled itself; and,
+/// when a run has a `duplicate` row, those never sent. Read again whenever the
+/// run counts or the batches change. With no batch and no such row nothing is
+/// read at all.
 final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
   final runCounts = ref.watch(uploadRunCountsProvider).value ?? const {};
   final batches = ref.watch(uploadBatchesProvider);
@@ -172,12 +173,15 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
     for (final e in runCounts.entries)
       if ((e.value[ServerItemState.failed] ?? 0) > 0) e.key,
   ];
+  final skipped = runCounts.values.any(
+    (byState) => (byState[ServerItemState.duplicate] ?? 0) > 0,
+  );
   const none = UploadTallyReads(
     batchRuns: {},
     selfCancelled: {},
     batchesRead: {},
   );
-  if (batches.isEmpty && failedRuns.isEmpty) return none;
+  if (batches.isEmpty && failedRuns.isEmpty && !skipped) return none;
   final token = (await ref.read(serverBindingRepositoryProvider).current())
       ?.localBindingId;
   if (token == null) return none;
@@ -191,6 +195,7 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
       for (final run in failedRuns)
         run: await store.selfCancelledCounts(token, run),
     },
+    skippedUnsent: skipped ? await store.skippedUnsentCounts(token) : const {},
   );
 });
 

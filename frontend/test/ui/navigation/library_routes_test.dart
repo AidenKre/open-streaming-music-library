@@ -8,11 +8,14 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../fake_session_controls.dart';
 
 late BrowseHarness _harness;
 
@@ -20,12 +23,17 @@ Future<BuildContext> _pumpHost(WidgetTester tester) async {
   late BuildContext hostContext;
   await tester.pumpWidget(
     _harness.wrap(
-      Builder(
-        builder: (context) {
-          hostContext = context;
-          return const Scaffold(body: Text('host'));
-        },
+      signedInAppWith(
+        Builder(
+          builder: (context) {
+            hostContext = context;
+            return const Scaffold(body: Text('host'));
+          },
+        ),
       ),
+      overrides: [
+        sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+      ],
     ),
   );
   return hostContext;

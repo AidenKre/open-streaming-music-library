@@ -2,17 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/conversion_available_provider.dart';
-import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/convert_flow.dart';
@@ -29,14 +25,14 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
-import 'package:frontend/ui/widgets/track_tile.dart';
 
 /// Answers every [Destination]: the one place that knows its page. Where there
 /// is no new page yet, the answer is the old one.
@@ -46,43 +42,43 @@ typedef DestinationSwitch = DestinationAnswer Function(Destination destination);
 /// nothing up.
 DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLibrary() => _answerToLibrary(destination),
-  OpenAlbum(:final album) => OpensPage(AlbumDetailPage(album)),
-  OpenArtist(:final artist) => OpensPage(ArtistDetailPage(artist)),
-  OpenGetInfo(subject: TrackScope(:final track)) => OpensPage(
+  OpenAlbum(:final album) => _oldPage(AlbumDetailPage(album)),
+  OpenArtist(:final artist) => _oldPage(ArtistDetailPage(artist)),
+  OpenGetInfo(subject: TrackScope(:final track)) => _oldPage(
     GetInfoPage(track: track),
   ),
-  OpenGetInfo(:final subject) => OpensPage(_scopePage(subject)),
+  OpenGetInfo(:final subject) => _oldPage(_scopePage(subject)),
   OpenConvert(scope: TrackScope(:final track)) => _above(
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
   ),
-  OpenConvert(:final scope) => OpensPage(_scopePage(scope)),
-  OpenRecentlyPlayed(:final downloadedOnly) => OpensPage(
+  OpenConvert(:final scope) => _oldPage(_scopePage(scope)),
+  OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
     SeeAllRecentsPage(initialDownloaded: downloadedOnly),
   ),
-  OpenRecentlyAdded() => const OpensPage(TracksBrowsePage()),
+  OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
-  OpenSeeAll() => OpensPage(_seeAllPage(destination)),
-  OpenStats() || OpenRanking() => const OpensPage(ListeningStatsPage()),
+  OpenSeeAll() => _oldPage(_seeAllPage(destination)),
+  OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
   OpenPlayer() || OpenQueue() => _above(
     (above, _) => showFullPlayer(above),
     takesPlaceOfScreen: true,
   ),
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
-  OpenSettings() || OpenChangeServer() => const OpensPage(SettingsPage()),
-  OpenSyncDiagnostics() => const OpensPage(SyncDiagnosticsPage()),
-  OpenIntegrations() => const OpensPage(IntegrationsPage()),
-  OpenUploads() || OpenUploadChildren() => const OpensPage(UploadsPage()),
-  OpenUploadReview() => OpensPage(_uploadReview(destination)),
+  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSyncDiagnostics() => const OpensAboveFrame(SyncDiagnosticsPage()),
+  OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
+  OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
+  OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
-  OpenDeletionJobs() => const OpensPage(ManageLibraryPage()),
+  OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
   OpenDeletionReview(:final request) => _above(
     (above, ref) => openDeletionReview(above, ref, request),
   ),
-  OpenDuplicates() => const OpensPage(DuplicatesPage()),
-  OpenDownloads() => const OpensPage(DownloadingPage()),
-  OpenConversions() => const OpensPage(ConversionsPage()),
-  OpenItemMenu(:final subject) => RunsAction(
-    (context, ref) => _openItemMenu(context, ref, subject.scope),
+  OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
+  OpenDownloads() => const OpensAboveFrame(DownloadingPage()),
+  OpenConversions() => const OpensAboveFrame(ConversionsPage()),
+  OpenItemMenu(:final subject, :final anchor) => RunsAction(
+    openItemMenu(subject, anchor),
     takesPlaceOfScreen: false,
   ),
   OpenExternalLink(:final link) => RunsAction(
@@ -97,9 +93,12 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 );
 
 /// Does at once what the switch answers to [destination]: opens a page through
-/// the shared navigation, shows a tab at its root, or runs an action.
+/// the shared navigation, shows a tab at its root, puts an old page on top of
+/// all that is on the session host, or runs an action. Before a page or the
+/// root of a tab is shown, all that lies above the frame is closed.
 ///
-/// [context] is below the session host, and [ref] outlives the actions started
+/// [context] is below the session host and below the frame's `PageFrameScope`,
+/// whose panel area the item menu opens in. [ref] outlives the actions started
 /// here.
 void openDestination(
   BuildContext context,
@@ -109,8 +108,12 @@ void openDestination(
   final navigation = ref.read(navigationCommandsProvider);
   switch (ref.read(destinationSwitchProvider)(destination)) {
     case OpensPage(:final tab):
+      SessionHost.closeAboveRoot(context);
       navigation.open(destination, tab: tab);
+    case OpensAboveFrame(:final page):
+      SessionHost.push(context, page);
     case ShowsTabRoot(:final tab):
+      SessionHost.closeAboveRoot(context);
       navigation
         ..popToRoot(tab)
         ..selectTab(tab);
@@ -119,24 +122,45 @@ void openDestination(
   }
 }
 
-/// The page of [destination] for a navigator that has no tabs of its own: the
-/// tab the switch names does not matter, and the Library tab at its root is the
-/// page of the list it starts with. Any other answer throws a [StateError].
+/// Opens destinations as the app's [DestinationSwitch] answers them. Its
+/// [context] and [ref] are passed on to [openDestination]: the context is below
+/// the session host and below the frame's `PageFrameScope`.
+class SwitchOpener implements DestinationOpener {
+  const SwitchOpener(this.context, this.ref);
+
+  final BuildContext context;
+  final WidgetRef ref;
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) =>
+      ref.read(destinationSwitchProvider)(destination).takesPlaceOfScreen;
+
+  @override
+  void open(Destination destination) =>
+      openDestination(context, ref, destination);
+}
+
+/// The page of [destination], for a caller above the frame that puts it on top
+/// of itself: whether the switch names a tab does not matter. An answer that is
+/// no page throws a [StateError].
 Widget pageToPush(BuildContext context, Destination destination) {
   final answerOf = ProviderScope.containerOf(
     context,
     listen: false,
   ).read(destinationSwitchProvider);
   return switch (answerOf(destination)) {
-    OpensPage(:final page) => page,
-    ShowsTabRoot(tab: ShellTab.library) => _libraryPage(const OpenLibrary()),
+    OpensPage(:final page) || OpensAboveFrame(:final page) => page,
     ShowsTabRoot() || RunsAction() => throw StateError(
       '${destination.runtimeType} is no page and cannot be pushed.',
     ),
   };
 }
 
-/// An action whose sheets and dialogs open above the shell, on the session's
+/// A page with an `AppBar` of its own, in a tab.
+OpensPage _oldPage(Widget page, {ShellTab? tab}) =>
+    OpensPage(page, tab: tab, topBar: FrameTopBar.never);
+
+/// An action whose sheets and dialogs open above the frame, on the session's
 /// navigator.
 RunsAction _above(
   void Function(BuildContext above, WidgetRef ref) run, {
@@ -146,23 +170,20 @@ RunsAction _above(
   takesPlaceOfScreen: takesPlaceOfScreen,
 );
 
-/// The list that the Library tab starts with is the tab's root, so it stacks no
-/// page.
-DestinationAnswer _answerToLibrary(OpenLibrary library) =>
-    library == const OpenLibrary()
-    ? const ShowsTabRoot(ShellTab.library)
-    : OpensPage(_libraryPage(library), tab: ShellTab.library);
-
 /// Picking goes to the tracks, where the old per-track actions are.
-Widget _libraryPage(OpenLibrary library) => switch (library) {
-  OpenLibrary(pick: PickPurpose()) => const TracksBrowsePage(),
-  OpenLibrary(downloadedOnly: true) => const DownloadedTracksPage(),
-  OpenLibrary(tab: MediaKind.artists) => const ArtistsBrowsePage(),
+DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
+  OpenLibrary(pick: PickPurpose()) => _inLibrary(const TracksBrowsePage()),
+  OpenLibrary(downloadedOnly: true) => _inLibrary(const DownloadedTracksPage()),
+  // The tab starts with this list, so it stacks no page.
+  OpenLibrary(tab: MediaKind.artists) => const ShowsTabRoot(ShellTab.library),
   // The old albums grid is where singles are listed.
-  OpenLibrary(tab: MediaKind.albums || MediaKind.singles) =>
+  OpenLibrary(tab: MediaKind.albums || MediaKind.singles) => _inLibrary(
     const AlbumsBrowsePage(),
-  OpenLibrary(tab: MediaKind.tracks) => const TracksBrowsePage(),
+  ),
+  OpenLibrary(tab: MediaKind.tracks) => _inLibrary(const TracksBrowsePage()),
 };
+
+OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
 
 Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
   RecentlyPlayedSeeAll() => SeeAllRecentsPage(
@@ -188,56 +209,3 @@ UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(
   startAt: review.startAt,
   moreBatches: review.moreBatches,
 );
-
-void _openItemMenu(BuildContext context, WidgetRef ref, LibraryScope scope) {
-  final detail = switch (scope) {
-    AlbumScope() => OpenAlbum(scope),
-    ArtistScope() => OpenArtist(scope),
-    TrackScope() || TracksScope() => null,
-  };
-  // Live: an album's or artist's download counts may still be loading.
-  unawaited(
-    showLiveLibraryActionMenu(
-      context,
-      (menu) => buildLibraryActionMenu(
-        scope,
-        menu.watch(playbackAvailabilityProvider(scope)),
-        actions: ref.read(libraryActionsProvider),
-        onOpenDetail: detail == null
-            ? null
-            : () => openDestination(context, ref, detail),
-        onGetInfo: scope is TrackScope
-            ? () => openDestination(context, ref, OpenGetInfo(scope))
-            : null,
-        extraActions: scope is TrackScope
-            ? _conversionEntries(context, ref, menu, scope.track)
-            : const [],
-      ),
-    ),
-  );
-}
-
-/// The track list's conversion rows, by its rules. [menu] is the sheet's ref;
-/// the flows run on [ref] and above the shell, which outlive it.
-List<LibraryMenuEntry> _conversionEntries(
-  BuildContext context,
-  WidgetRef ref,
-  WidgetRef menu,
-  TrackUI track,
-) {
-  final job = menu
-      .watch(conversionJobsProvider)
-      .where((j) => j.uuidId == track.uuidId && j.isActive)
-      .firstOrNull;
-  final convertible = menu.watch(conversionAvailableProvider(track.codec));
-  BuildContext above() => SessionHost.sheetContext(context);
-  return conversionMenuEntries(
-    conversionJob: job,
-    onConvert: convertible
-        ? () => unawaited(startConversion(above(), ref, track.uuidId))
-        : null,
-    onCancelConvert: job == null
-        ? null
-        : () => unawaited(cancelConversion(above(), ref, job.jobId)),
-  );
-}

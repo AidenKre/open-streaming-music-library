@@ -85,18 +85,20 @@ Future<void> _pumpMiniPlayer(
       container: container,
       child: MaterialApp(
         home: Scaffold(
-          // inColumn: as in the shell's bottom stack (loose height).
+          // inColumn: as in the bar of the frame (loose height).
           body: inColumn
               ? const Column(
                   mainAxisAlignment: MainAxisAlignment.end,
-                  children: [MiniPlayer()],
+                  children: [MiniPlayer(onOpenPlayer: _ignore)],
                 )
-              : const MiniPlayer(),
+              : const MiniPlayer(onOpenPlayer: _ignore),
         ),
       ),
     ),
   );
 }
+
+void _ignore() {}
 
 void main() {
   setUpAll(() {});

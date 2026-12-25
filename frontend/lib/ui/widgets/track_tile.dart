@@ -68,7 +68,7 @@ class TrackTile extends StatelessWidget {
             color: isHighlighted
                 ? colors.primaryContainer.withValues(alpha: 0.3)
                 : null,
-            height: 64,
+            constraints: const BoxConstraints(minHeight: 64),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
