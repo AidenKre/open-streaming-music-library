@@ -47,6 +47,11 @@ class TagWriteError(Exception):
         super().__init__(message)
         self.category = category
 
+    @property
+    def may_pass(self) -> bool:
+        """Whether the same write may end well another time. An unknown category may."""
+        raise NotImplementedError
+
 
 class TagReadbackError(TagWriteError):
     """The tags were written, but the written copy could not be read back (the
