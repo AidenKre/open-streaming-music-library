@@ -11,6 +11,7 @@ const _place = Duration(seconds: 30);
 
 void main() {
   _renameTests();
+  _downloadTest();
   _otherTrackTests();
 }
 
@@ -47,9 +48,15 @@ void _renameTests() {
   test('a new title is shown by the player and the media controls, and the '
       'track plays on', () async {
     final queue = await _playingOne();
+    const measured = Duration(seconds: 100);
+    await queue.shownAfter(
+      () => queue.engine.emitDuration(measured),
+      (state) => state.playback.duration == measured,
+    );
     final sound = queue.sound();
     await _save(queue, 'a', _titled('Two'), shown: 'Two');
     expect(queue.mediaSession.mediaItem.value?.title, 'Two');
+    expect(queue.mediaSession.mediaItem.value?.duration, measured);
     expect(queue.shown, ('a', _place, true));
     expect(queue.sound(), sound);
   });
@@ -73,6 +80,11 @@ void _renameTests() {
       12,
       (queue) => queue.state.playback.currentTrack?.coverArtId,
     ),
+    'codec': (
+      const TrackmetadataCompanion(codec: Value('wmav2')),
+      'wmav2',
+      (queue) => queue.state.playback.currentTrack?.codec,
+    ),
     'length': (
       const TrackmetadataCompanion(duration: Value(75.5)),
       const Duration(seconds: 75, milliseconds: 500),
@@ -89,6 +101,20 @@ void _renameTests() {
       expect(queue.engine.seedCalls, hasLength(1));
     });
   }
+}
+
+void _downloadTest() {
+  test('a download of the playing track is shown, and the track plays '
+      'on', () async {
+    final queue = await _playingOne();
+    await queue.download('a');
+    await turnsUntil(
+      () => queue.state.playback.currentTrack?.isDownloaded ?? false,
+      reason: 'the download',
+    );
+    expect(queue.shown, ('a', _place, true));
+    expect(queue.engine.seedCalls, hasLength(1));
+  });
 }
 
 typedef _Shown = Object? Function(RunningQueue queue);

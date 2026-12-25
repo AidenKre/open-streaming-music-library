@@ -160,9 +160,9 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// The queue's real end, recorded by [_onEngineEnded] when no next item
   /// was found (no wrap). [since] started when the engine reported the end.
-  /// The record only counts while [_queueHasEnded] holds. A ready report or
-  /// a newly accepted end clears it, so only the end being handled now can
-  /// set it.
+  /// The record only counts while [_queueHasEnded] holds. A ready report, a
+  /// newly accepted end or a seek back into the track clears it, so only the
+  /// end being handled now can set it.
   ({int sessionId, int itemId, MonotonicStopwatch since})? _queueEnd;
 
   /// Whether the recorded end still stands: same session, same current item,
@@ -408,7 +408,7 @@ class QueuePlayer extends Notifier<AudioState>
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
-    bool followsShuffle = false,
+    required bool followsShuffle,
   }) async {
     var result = ActivationResult.superseded;
     await _serialize(() async {

@@ -77,6 +77,9 @@ sealed class PlaybackRequest {
 /// A request that replaces the queue.
 sealed class ReplaceQueue extends PlaybackRequest {
   const ReplaceQueue({super.intent});
+
+  /// Whether the player's shuffle switch decides the order.
+  bool get followsShuffle;
 }
 
 /// Play an explicit ordered list from [startIndex].
@@ -85,6 +88,8 @@ final class PlayList extends ReplaceQueue {
   final List<String> uuids;
   final int startIndex;
   final QueueSource source;
+  @override
+  bool get followsShuffle => true;
 }
 
 /// How a collection request starts: in canonical order, or from a uniformly
@@ -98,6 +103,8 @@ sealed class PlayMembers extends ReplaceQueue {
   final List<String> uuids;
   QueueSource get source;
   ShuffleStart get shuffle;
+  @override
+  bool get followsShuffle => false;
 }
 
 /// Play an album or artist: [uuids] is its canonically ordered,
@@ -617,7 +624,7 @@ class PlaybackRequests {
           target,
           autoPlay: true,
           requestRevision: revision,
-          followsShuffle: request is PlayList,
+          followsShuffle: request.followsShuffle,
         );
         if (result == ActivationResult.accepted) return Accepted(sessionId);
         if (result == ActivationResult.stale) continue;

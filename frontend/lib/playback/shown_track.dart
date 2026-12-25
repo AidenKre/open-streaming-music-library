@@ -58,6 +58,9 @@ Object? _shownOf(TrackUI? track) => track == null
         track.hasAlbumArt,
         track.coverArtId,
         track.duration,
+        track.codec,
+        track.isDownloaded,
+        track.downloadedCodec,
       );
 
 extension ShownEntry on AudioState {

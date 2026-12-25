@@ -2624,6 +2624,7 @@ void main() {
             PlaybackTarget(entry, PlaybackSourceKind.remote),
             autoPlay: true,
             requestRevision: stale,
+            followsShuffle: false,
           );
           expect(result, ActivationResult.superseded);
           expect(fakePlayer.seedCalls, hasLength(seeds));
@@ -2644,6 +2645,7 @@ void main() {
             PlaybackTarget(entry, PlaybackSourceKind.remote),
             autoPlay: true,
             requestRevision: notifier.admitReplacement(),
+            followsShuffle: false,
           );
           expect(result, ActivationResult.stale);
           expect(fakePlayer.seedCalls, hasLength(seeds));
@@ -12021,7 +12023,7 @@ class _ActivationQueuedPlayer extends QueuePlayer {
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
-    bool followsShuffle = false,
+    required bool followsShuffle,
   }) {
     final activation = super.activatePreparedSession(
       sessionId,

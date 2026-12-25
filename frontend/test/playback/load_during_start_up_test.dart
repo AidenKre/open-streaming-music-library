@@ -21,6 +21,9 @@ class _StartingPlugin extends Fake implements ja.AudioPlayer {
   int _loadRequest = 0;
   int loadCalls = 0;
 
+  /// When set, a stop ends only once this does.
+  Completer<void>? heldStop;
+
   /// The ids of the tracks the native player holds, once it has any.
   List<String>? held;
   bool _playing = false;
@@ -69,6 +72,7 @@ class _StartingPlugin extends Fake implements ja.AudioPlayer {
     final start = _start;
     _start = null;
     if (start != null && !start.isCompleted) start.complete();
+    await heldStop?.future;
   }
 
   @override
@@ -173,5 +177,18 @@ void _stopTests() {
     expect(plugin.loadCalls, 4, reason: 'the load a Stop ended is over');
     expect(plugin.held, isNull);
     expect(plugin.sounds, isFalse);
+
+    await _tap(engine, 4);
+    await pumpEventQueue();
+    await _tap(engine, 5);
+    await pumpEventQueue();
+    final reset = plugin.heldStop = Completer<void>();
+    await plugin.startUp();
+    await engine.stop();
+    reset.complete();
+    await pumpEventQueue();
+    expect(plugin.loadCalls, 6, reason: 'stopped before it was tried again');
+    expect(plugin.sounds, isFalse);
+    expect(outcomes.last, EngineLoadOutcome.interrupted);
   });
 }
