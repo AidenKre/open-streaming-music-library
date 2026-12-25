@@ -126,13 +126,13 @@ def _tags_to_write(
     return {
         tag: _with_total(value, in_file.get(tag)) if value and tag in _NUMBER_TAGS else value
         for tag, value in tags.items()
-        if tag not in unedited or _nfc(value) != _nfc(as_read.get(tag))
+        if tag not in unedited or nfc_text(value) != nfc_text(as_read.get(tag))
     }
 
 
-def _nfc(text: str | None) -> str | None:
-    """``text`` in the Unicode form the library stores names in."""
-    return None if text is None else unicodedata.normalize("NFC", text)
+def nfc_text[T](value: T) -> T | str:
+    """``value`` NFC-normalised when it is a string; anything else unchanged."""
+    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
 def write_metadata_tags(

@@ -319,21 +319,23 @@ def _bound_plain(real: Callable[..., object]) -> BindsTo:
     return wrap
 
 
+_probe = _bound_plain(metadata.ffprobe_for_metadata)(
+    lambda file_path, input_format=None, timeout=None: probe_master(file_path)
+)
+
+
 def _no_real_tool(*args: object, **kwargs: object) -> NoReturn:
     raise AssertionError("a real media tool was started in a test with the tool stand-ins")
 
 
 def install_media_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stand-ins at the modules' names for this test (undone with ``monkeypatch``)."""
-    probe = _bound_plain(metadata.ffprobe_for_metadata)(
-        lambda file_path, input_format=None, timeout=None: probe_master(file_path)
-    )
     tags = bound_to(metadata.write_metadata_tags)(_write_tags)
     monkeypatch.setattr(conversion, "transcode", bound_to(transcoder.transcode)(_transcode))
     monkeypatch.setattr(conversion, "write_metadata_tags", tags)
-    monkeypatch.setattr(conversion, "ffprobe_for_metadata", probe)
+    monkeypatch.setattr(conversion, "ffprobe_for_metadata", _probe)
     monkeypatch.setattr(track_editor, "write_metadata_tags", tags)
-    monkeypatch.setattr(recovery_audio, "ffprobe_for_metadata", probe)
+    monkeypatch.setattr(recovery_audio, "ffprobe_for_metadata", _probe)
     monkeypatch.setattr(
         audio_identity, "compute_exact", bound_to(audio_identity.compute_exact)(_exact)
     )
@@ -352,12 +354,9 @@ def _run_tag_write(cmd: list[str], output_path: Path, *args: object, **kwargs: o
 
 def install_real_tag_writer(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real tag writer for an edit and a conversion, its tools on marker files."""
-    probe = _bound_plain(metadata.ffprobe_for_metadata)(
-        lambda file_path, input_format=None, timeout=None: probe_master(file_path)
-    )
     run = bound_to(ffmpeg_runner.run_ffmpeg)(_run_tag_write)
     monkeypatch.setattr(metadata, "run_ffmpeg", run)
-    monkeypatch.setattr(metadata, "ffprobe_for_metadata", probe)
+    monkeypatch.setattr(metadata, "ffprobe_for_metadata", _probe)
     for module in (conversion, track_editor):
         monkeypatch.setattr(module, "write_metadata_tags", metadata.write_metadata_tags)
 
