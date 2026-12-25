@@ -1,13 +1,34 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/cover_size.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
 import 'package:frontend/ui/design/page_template.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
 
+import '../helpers/fake_covers.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
+import 'design/print_stage.dart' show useScreen;
+
+const _track = TrackUI(
+  uuidId: 'a1',
+  createdAt: 1,
+  lastUpdated: 1,
+  title: 'One',
+  artist: 'Ann',
+  album: 'Echoes',
+  duration: 180,
+  bitrateKbps: 320,
+  sampleRateHz: 44100,
+  channels: 2,
+  hasAlbumArt: true,
+  coverArtId: 70,
+);
 
 void main() {
   late AppDatabase db;
@@ -45,4 +66,40 @@ void main() {
       await teardownTree(tester);
     });
   }
+
+  testWidgets('on a phone 393 wide with 3 pixels to one the grid of albums '
+      'loads the large thumbnail, the full player the original', (
+    tester,
+  ) async {
+    useScreen(tester, size: const Size(393, 852), pixelRatio: 3);
+    await db
+        .update(db.trackmetadata)
+        .write(
+          const TrackmetadataCompanion(
+            hasAlbumArt: Value(true),
+            coverArtId: Value(70),
+          ),
+        );
+
+    final inGrid = FakeCovers();
+    await tester.pumpWidget(harness.wrap(const AlbumsPage(), covers: inGrid));
+    await tester.pumpAndSettle();
+    expect(
+      [for (final load in inGrid.loads) (load.id, load.size)],
+      [(70, CoverSize.large)],
+    );
+    await teardownTree(tester);
+
+    final inPlayer = FakeCovers();
+    await tester.pumpWidget(
+      harness.wrap(const Scaffold(body: FullPlayer()), covers: inPlayer),
+    );
+    harness.audio.showTrack(_track);
+    await tester.pump();
+    expect(
+      [for (final load in inPlayer.loads) (load.id, load.size)],
+      [(70, null)],
+    );
+    await teardownTree(tester);
+  });
 }

@@ -83,9 +83,10 @@ class CoverArtCacheManager implements LocalResettable {
   /// fetch is needed does the token go out, and only when the permit says yes
   /// right now; otherwise nothing touches the network -- a stale file on disk
   /// is served, else this throws (callers already treat a failure as "no art").
+  /// A stale file is also served when the fetch fails.
   Future<File> _fetch(BaseCacheManager cache, String url) async {
     final headers = _authHeaders;
-    if (headers == null || headers.isEmpty) return cache.getSingleFile(url);
+    if (headers == null || headers.isEmpty) return _fetchOrStale(cache, url);
     final cached = await cache.getFileFromCache(coverCacheKey(url));
     if (cached != null && cached.validTill.isAfter(DateTime.now())) {
       return cached.file;
@@ -94,9 +95,23 @@ class CoverArtCacheManager implements LocalResettable {
     try {
       may = await (_mayAttachToken?.call() ?? Future.value(false));
     } catch (_) {}
-    if (may) return cache.getSingleFile(url, headers: headers);
+    if (may) return _fetchOrStale(cache, url, headers: headers);
     if (cached != null) return cached.file;
     throw StateError('cover art not available without the token');
+  }
+
+  Future<File> _fetchOrStale(
+    BaseCacheManager cache,
+    String url, {
+    Map<String, String> headers = const {},
+  }) async {
+    try {
+      return await cache.getSingleFile(url, headers: headers);
+    } catch (_) {
+      final stale = await cache.getFileFromCache(coverCacheKey(url));
+      if (stale == null) rethrow;
+      return stale.file;
+    }
   }
 
   String _url(int coverArtId, {CoverSize? size}) =>

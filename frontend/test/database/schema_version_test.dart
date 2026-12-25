@@ -1684,9 +1684,9 @@ void main() {
       ),
       (
         "a SQL-declared index's columns",
-        (s) => sql(s, 'idx_albums_singles', 'COALESCE(year, -1)', 'year'),
-        'CREATE statements: index idx_albums_singles, columns: snapshot '
-            '`artist_id, year`, live `artist_id, COALESCE(year, -1)`',
+        (s) => sql(s, 'idx_genre_nocase', 'genre COLLATE NOCASE', 'genre'),
+        'CREATE statements: index idx_genre_nocase, columns: snapshot '
+            '`genre`, live `genre COLLATE NOCASE`',
       ),
       (
         'an index added to the tables',

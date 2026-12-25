@@ -8,6 +8,7 @@ import 'package:frontend/ui/design/text_field.dart';
 /// A page with a [TagForm]: it keeps the edit and gives it back.
 class TagFormPage extends ChangeNotifier {
   TagFormPage({
+    this.subject = 't1',
     required this.fields,
     this.stored = const {},
     this.compact = const TagLayout([]),
@@ -17,6 +18,7 @@ class TagFormPage extends ChangeNotifier {
     this.isReadOnly = false,
   });
 
+  Object subject;
   List<FieldDescriptor> fields;
   Map<String, Object?> stored;
   TagLayout compact;
@@ -36,6 +38,7 @@ class TagFormPage extends ChangeNotifier {
   late final Widget form = ListenableBuilder(
     listenable: this,
     builder: (_, _) => TagForm(
+      subject: subject,
       fields: fields,
       stored: stored,
       edit: edit,

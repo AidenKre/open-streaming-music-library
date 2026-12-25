@@ -29,6 +29,7 @@ void main() {
   _stage = SignedInStage();
   _settingTests();
   _sheetTests();
+  _dialogTests();
   _groundTests();
   _oldPageTests();
 }
@@ -140,6 +141,31 @@ void _sheetTests() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayer), findsNothing);
+    await expectBothFall(tester);
+    await teardownTree(tester);
+  });
+}
+
+void _dialogTests() {
+  testWidgets('neither the rain nor a drip is painted behind an old dialog, '
+      'which lies over the whole app; after it has closed both go on', (
+    tester,
+  ) async {
+    await _stage.show(tester);
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.byType(HomePage)),
+        builder: (_) => const Text('an old question'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final dialog = find.text('an old question');
+    expect(dialog, findsOneWidget);
+    expect(await paintsOfRain(tester), (rain: 0, drips: 0));
+
+    Navigator.pop(tester.element(dialog));
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
     await expectBothFall(tester);
     await teardownTree(tester);
   });

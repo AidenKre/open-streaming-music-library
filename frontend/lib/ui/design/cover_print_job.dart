@@ -44,6 +44,7 @@ CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) {
 
 /// Each is about an eighth larger than the one before.
 const _widths = [
+  36, 40, 45, 50, 57, //
   64, 72, 80, 90, 100, 114, 128, 144, 160, 180, 200, 228, 256, 288, 320, 360, //
   400, 456, 512, 576, 640, 720, 800, 912, 1024, 1152, 1280, 1440, 1600, 1824, //
   2048,

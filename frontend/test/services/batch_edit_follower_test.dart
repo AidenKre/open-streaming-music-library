@@ -25,7 +25,9 @@ void main() {
   _savedTests(() => rig);
   _refusedTests(() => rig);
   _unreadTests(() => rig);
+  _openAnswerTest(() => rig);
   _filesTests(() => rig);
+  _filesIntervalTests(() => rig);
   _propertyTests(() => rig);
 }
 
@@ -341,18 +343,92 @@ void _unreadTests(_GetRig get) {
         'asked about again', () async {
       final rig = get();
       final (id, background) = await rig.sendAccepted();
-      // The request is tried up to three times.
-      rig.server.statusAnswers.addAll([answer, answer, answer]);
+      rig.server.statusAnswers.add(answer);
       await rig.askAgain();
       expect((await rig.app.batchEntry(id)).status, 'sent');
 
-      rig.server.statusAnswers.clear();
       background.save();
       await rig.askToTheEnd();
       expect(rig.server.batches, hasLength(1));
       expect(await rig.app.entries(), isEmpty);
     });
   }
+}
+
+void _openAnswerTest(_GetRig get) {
+  test('an unusable library folder leaves open whether the batch was saved: it '
+      'waits with the sentence, and a retry sends it as it was, also after one '
+      'of its tracks was deleted', () async {
+    final rig = get();
+    final (id, background) = await rig.sendAccepted();
+    rig.server.statusAnswers.add(folderUnusable);
+    await rig.askToTheEnd();
+    final entry = await rig.app.batchEntry(id);
+    expect(
+      (entry.status, entry.rejectionReason),
+      ('pending', 'The library folder cannot be used.'),
+    );
+
+    background.save();
+    rig.server.delete('b');
+    await rig.app.sync();
+    await rig.app.outbox.retry(entry.id);
+    expect(rig.server.batches, hasLength(2));
+    expect(rig.server.batches.last, rig.server.batches.first);
+    expect(await rig.app.entries(), isEmpty);
+    expect(await rig.app.shown('a', 'genre'), 'Jazz');
+  });
+}
+
+void _filesIntervalTests(_GetRig get) {
+  /// A batch that is saved, with [filesLeft] files still to write.
+  Future<String> saveWithFiles(_Rig rig, int filesLeft) async {
+    final (id, background) = await rig.sendAccepted();
+    background.save(filesLeft: filesLeft);
+    await rig.askAgain();
+    return id;
+  }
+
+  test('files that stay unwritten are asked about later and later, up to half '
+      'an hour, and soon again once one was written', () async {
+    final rig = get();
+    final id = await saveWithFiles(rig, 3);
+    Duration wait() => rig.timers.active.single.duration;
+    final first = wait();
+    for (var i = 0; i < 5; i++) {
+      final before = wait();
+      await rig.askAgain();
+      expect(wait(), greaterThan(before));
+    }
+    for (var i = 0; i < 10; i++) {
+      await rig.askAgain();
+    }
+    expect(wait(), const Duration(minutes: 30));
+
+    rig.server.filesLeft[id] = 2;
+    await rig.askAgain();
+    expect(wait(), first);
+    expect(rig.told.filesLeft, {id: 2});
+  });
+
+  test('the questions about a running batch leave out a saved one with files '
+      'left until its own time has come', () async {
+    final rig = get();
+    final saved = await saveWithFiles(rig, 1);
+    final running = await rig.app.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
+    rig.server.acceptOnce();
+    final before = rig.server.asked.length;
+    final started = rig.timers.nextStart;
+    await rig.app.outbox.flush();
+    await started;
+    for (var i = 0; i < 5; i++) {
+      await rig.askAgain();
+    }
+    expect(rig.server.asked.skip(before), List.filled(6, running));
+
+    await rig.askAgain();
+    expect(rig.server.asked.skip(before + 6), [running, saved]);
+  });
 }
 
 void _filesTests(_GetRig get) {

@@ -13,7 +13,10 @@ import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
 import 'package:frontend/models/library_permission_text.dart'
-    show libraryPermissionDeniedCode, libraryPermissionText;
+    show
+        libraryFolderUnusableCode,
+        libraryPermissionDeniedCode,
+        libraryPermissionText;
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
@@ -365,7 +368,7 @@ String? _reviewReadyText(String? errorCode, bool fromArchive) =>
         "This file could not be imported: the server's library folder was "
             "changed outside the server. After the server's admin fixes "
             'it, cancel this upload and add the file again.',
-      'library_folder_unusable' =>
+      libraryFolderUnusableCode =>
         "This account's music folder on the server is not usable. The "
             "server's admin needs to fix it.",
       _ =>

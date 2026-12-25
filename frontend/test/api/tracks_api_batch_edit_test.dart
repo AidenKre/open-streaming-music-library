@@ -14,6 +14,7 @@ import 'package:http/testing.dart';
 void main() {
   _batchEditTests();
   _backgroundTests();
+  _slowStatusTests();
 }
 
 TracksApi _tracksApi(String url, Client client) =>
@@ -97,6 +98,49 @@ void _backgroundTests() {
       expect(requests, ['GET /tracks/batch-edit/batch-1']);
     });
   }
+}
+
+void _slowStatusTests() {
+  // Virtual time: the request's limit is a Dart timer.
+  testWidgets('the question where a batch stands waits two minutes for the '
+      'answer, gives up in the end after one attempt, and does not report the '
+      'app offline', (tester) async {
+    var calls = 0;
+    var offline = 0;
+    var answer = Completer<Response>();
+    final client = testApiClient(
+      'http://localhost:8000',
+      MockClient((_) {
+        calls++;
+        return answer.future;
+      }),
+    )..addNetworkFailureListener(() => offline++);
+    final api = TracksApi(api: client);
+
+    final slow = expectLater(
+      api.batchEditStatus('batch-1'),
+      completion(_saved(filesLeft: 3)),
+    );
+    await tester.pump(const Duration(minutes: 2));
+    final status = _status(
+      'saved',
+      prepared: 400,
+      filesPending: 3,
+      result: _result,
+    );
+    answer.complete(Response(jsonEncode(status), 200));
+    await slow;
+
+    answer = Completer();
+    final lost = expectLater(
+      api.batchEditStatus('batch-1'),
+      throwsA(isA<NetworkException>()),
+    );
+    await tester.pump(const Duration(hours: 1));
+    await lost;
+    expect(calls, 2);
+    expect(offline, 0);
+  });
 }
 
 void _batchEditTests() {
