@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/deletion_review/view/deletion_review_sheet.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/toast.dart';
-import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 
@@ -15,17 +15,20 @@ import 'destination_switch_harness.dart';
 void main() {
   _sheets();
   _itemMenu();
+  _deletionReview();
   _opener();
   _flows();
 }
 
 void _sheets() {
   group('old sheets', () {
-    testWidgets('the player and the queue open the full player above the '
-        'shell', (tester) async {
+    testWidgets('the player opens the full player above the shell, and the '
+        'queue closes it', (tester) async {
       final h = await SwitchHarness.pump(tester);
       expect(await h.onSession(const OpenPlayer()), isA<FullPlayer>());
-      expect(await h.onSession(const OpenQueue()), isA<FullPlayer>());
+      await h.open(const OpenQueue());
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayer), findsNothing);
       await teardownTree(tester);
     });
 
@@ -35,25 +38,6 @@ void _sheets() {
       expect(h.top, isA<ModalBottomSheetRoute<dynamic>>());
       await tester.pumpAndSettle();
       expect(find.text('Nothing to review'), findsOneWidget);
-      await teardownTree(tester);
-    });
-
-    testWidgets('a deletion review previews the requested tracks and is '
-        'disposed when its sheet closes', (tester) async {
-      final h = await SwitchHarness.pump(tester);
-      final sheet =
-          await h.onSession(OpenDeletionReview(deletion))
-              as DeletionReviewSheet;
-      expect(sheet.review, same(h.review));
-      expect(sheet.details, deletion.details);
-      expect(h.reviewedSelection, same(h.selection));
-      expect(h.selection.calls, ['select u1 3']);
-      expect(h.review.calls, ['requestPreview']);
-
-      h.closeAll();
-      await tester.idle();
-      expect(h.review.calls, ['requestPreview', 'dispose']);
-      expect(h.selection.calls, ['select u1 3', 'dispose']);
       await teardownTree(tester);
     });
   });
@@ -85,6 +69,22 @@ void _itemMenu() {
       expect(h.menus, subjects);
       await teardownTree(tester);
     });
+  });
+}
+
+void _deletionReview() {
+  testWidgets('a deletion review opens in the frame for the request it was '
+      'asked for', (tester) async {
+    final h = await SwitchHarness.pump(tester);
+    await h.open(OpenDeletionReview(deletion));
+    await tester.pumpAndSettle();
+    expect(h.reviews, [deletion]);
+    expect(find.byType(DeletionReviewSheet), findsOneWidget);
+
+    expect(h.area.close(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(DeletionReviewSheet), findsNothing);
+    await teardownTree(tester);
   });
 }
 

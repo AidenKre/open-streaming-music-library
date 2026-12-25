@@ -66,13 +66,8 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
   /// Does what a press on [tab] in the bar does. Another tab than the shown
   /// one is shown as it was left. The shown one goes to its root, without
   /// asking its pages; at its root already, the [PageFrameScope.toTopCount] of
-  /// the root rises. The queue's tab does what [openDestination] does for the
-  /// queue, whichever tab is shown.
+  /// the root rises.
   void pressTab(ShellTab tab) {
-    if (tab == ShellTab.queue) {
-      openDestination(context, ref, const OpenQueue());
-      return;
-    }
     final commands = ref.read(navigationCommandsProvider);
     final state = ref.read(navigationProvider);
     if (tab != state.tab) {

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/shell/frame_bottom_bar.dart';
@@ -23,26 +25,41 @@ const longTitle = 'Symphony No. 5 in C Minor, Op. 67 (Live, 1977)';
 const longArtist = 'The Philharmonic Orchestra of the North';
 const samplePosition = Duration(minutes: 1, seconds: 48);
 const sampleLength = Duration(minutes: 4, seconds: 12);
+const sampleSource = AlbumOrigin(
+  AlbumUI(id: 1, name: 'Salt and Signal', artistId: 1, year: 2019),
+);
+const NextTrack sampleNext = (title: 'Glass Harbour', artist: 'Halcyon Pier');
 
 /// The player with a track that has no cover unless it is given.
 PlayerState playerWith({
   String title = 'Night Drive',
   String? artist = 'Mira Velde',
+  String? album = 'Salt and Signal',
   int? coverArtId,
   Duration? length = sampleLength,
   bool playing = true,
   bool loading = false,
   bool shuffleOn = false,
   QueueRepeatMode repeatMode = .off,
+  QueueOrigin? source = sampleSource,
+  bool addedByHand = false,
+  NextTrack? next = sampleNext,
+  bool canGoToAlbum = true,
+  bool canGoToArtist = true,
 }) => _player(
   track: PlayerTrack(
     title: title,
     artist: artist,
-    album: 'Salt and Signal',
+    album: album,
     coverArtId: coverArtId,
     length: length,
     unsupportedCodec: null,
+    canGoToAlbum: canGoToAlbum,
+    canGoToArtist: canGoToArtist,
   ),
+  source: source,
+  addedByHand: addedByHand,
+  next: next,
   playing: playing,
   loading: loading,
   shuffleOn: shuffleOn,
@@ -54,6 +71,9 @@ PlayerState nothingPlaying([NothingPlayingHint? hint]) => _player(hint: hint);
 
 PlayerState _player({
   PlayerTrack? track,
+  QueueOrigin? source,
+  bool addedByHand = false,
+  NextTrack? next,
   NothingPlayingHint? hint,
   bool playing = false,
   bool loading = false,
@@ -61,6 +81,9 @@ PlayerState _player({
   QueueRepeatMode repeatMode = .off,
 }) => PlayerState(
   track: track,
+  source: source,
+  addedByHand: addedByHand,
+  next: next,
   nothingPlayingHint: hint,
   playing: playing,
   loading: loading,

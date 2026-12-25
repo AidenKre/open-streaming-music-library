@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -26,10 +27,8 @@ import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
-import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/selection/track_selection_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -39,12 +38,13 @@ import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
+import '../../features/deletion_review/view/deletion_review_samples.dart';
+import '../../helpers/fake_deletion_review_commands.dart';
 import '../../helpers/fake_external_browser.dart';
 import '../../helpers/fake_item_menu_commands.dart';
 import '../../helpers/signed_in_app.dart';
 import '../fake_conversion_controls.dart';
 import '../fake_session_controls.dart';
-import '../fake_track_selection_controls.dart';
 
 const albumScope = AlbumScope(artistId: 4, albumId: 9);
 const artistScope = ArtistScope(artistId: 4);
@@ -143,7 +143,7 @@ final destinationRows = <DestinationRow>[
   _page(const OpenGetInfo(albumScope), AlbumPage),
   _action(const OpenEditConflict(), takesPlace: false),
   _action(const OpenPlayer(), takesPlace: true),
-  _action(const OpenQueue(), takesPlace: true),
+  _root(const OpenQueue(), .queue),
   _above(const OpenSettings(), SettingsPage),
   _above(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
   _above(const OpenIntegrations(), IntegrationsPage),
@@ -182,25 +182,6 @@ Widget pageOf(Destination destination) => switch (answerTo(destination)) {
   ShowsTabRoot() || RunsAction() => fail('$destination opens no page'),
 };
 
-class RecordingSelection extends FakeTrackSelectionControls {
-  @override
-  void dispose() {
-    calls.add('dispose');
-    super.dispose();
-  }
-}
-
-/// A review that stays previewing; records what the switch does with it.
-class FakeReview extends Fake implements DeletionReviewControls {
-  final calls = <String>[];
-
-  @override
-  Future<void> requestPreview() async => calls.add('requestPreview');
-
-  @override
-  void dispose() => calls.add('dispose');
-}
-
 /// Runs the switch below the session host and the frame's scope, with every
 /// model behind the sheets faked. No sheet is built unless a test pumps:
 /// [onSession] reads what an opened one would build. Pages are only in the
@@ -211,8 +192,6 @@ class SwitchHarness {
   final WidgetTester tester;
   final browser = FakeExternalBrowser();
   final conversions = FakeConversionControls();
-  final selection = RecordingSelection();
-  final review = FakeReview();
 
   /// Where the panels of the frame are open.
   final area = PanelArea();
@@ -220,7 +199,9 @@ class SwitchHarness {
   /// What the item menus that were opened are about. Each is anchored and has
   /// the action Play.
   final menus = <ItemMenuSubject>{};
-  TrackSelectionControls? reviewedSelection;
+
+  /// The deletions whose reviews were opened. Each stays open.
+  final reviews = <DeletionRequest>[];
 
   late BuildContext context;
   late WidgetRef ref;
@@ -243,13 +224,6 @@ class SwitchHarness {
       sessionControlsProvider.overrideWithValue(FakeSessionControls()),
       externalBrowserProvider.overrideWithValue(browser),
       conversionControlsProvider.overrideWithValue(conversions),
-      trackSelectionControllerFactoryProvider.overrideWithValue(
-        () => selection,
-      ),
-      deletionReviewControllerFactoryProvider.overrideWithValue((picked) {
-        reviewedSelection = picked;
-        return review;
-      }),
       conflictedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
       rejectedEditIssuesProvider.overrideWith((ref) async => <EditIssue>[]),
       itemMenuStateProvider.overrideWithBuild((_, menu) {
@@ -262,6 +236,13 @@ class SwitchHarness {
         );
       }),
       itemMenuCommandsProvider.overrideWith((_, _) => FakeItemMenuCommands()),
+      deletionReviewStateProvider.overrideWithBuild((_, review) {
+        reviews.add(review.request);
+        return reviewSamples['one']!;
+      }),
+      deletionReviewCommandsProvider.overrideWith(
+        (_, _) => FakeDeletionReviewCommands(),
+      ),
     ],
     child: MaterialApp(
       builder: (_, navigator) => OsmlTheme(tokens: .dark, child: navigator!),

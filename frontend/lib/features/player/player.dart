@@ -1,4 +1,6 @@
 export 'package:frontend/features/player/view/mini_player_section.dart'
     show MiniPlayerSection;
+export 'package:frontend/features/player/view/now_playing_section.dart'
+    show NowPlayingSection;
 export 'package:frontend/features/player/view/player_bar_section.dart'
     show PlayerBarSection;
