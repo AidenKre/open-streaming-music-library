@@ -210,9 +210,10 @@ final libraryRowsProvider = Provider.autoDispose
 /// While those of more artists are read, it has the ones from before.
 final _artistFactsProvider = StreamProvider.autoDispose
     .family<Map<int, ArtistFacts>, ListQuery>((ref, query) {
-      final artists = ref.watch(
+      final artistIds = ref.watch(
         libraryRowsProvider(query).select(
-          (window) => _ArtistIds({
+          // A set: other places in the list need no other facts.
+          (window) => ByContent({
             for (final item in window.items)
               if (item case ArtistItem(:final artist)) artist.id,
           }),
@@ -221,20 +222,10 @@ final _artistFactsProvider = StreamProvider.autoDispose
       return ref
           .watch(browseRepositoryProvider)
           .watchArtistFacts(
-            artists.ids,
+            artistIds.value,
             downloadedOnly: query.filter == LibraryFilter.downloaded,
           );
     });
-
-/// In no order: other places in the list need no other facts.
-final class _ArtistIds extends ValueEqual {
-  const _ArtistIds(this.ids);
-
-  final Set<int> ids;
-
-  @override
-  List<Object?> get fields => [ids];
-}
 
 /// The search text of the page. It tells its listeners each time the text
 /// became another one.

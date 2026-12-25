@@ -41,7 +41,7 @@ Map<String, TrackMarks> watchTrackMarks(Ref ref, Iterable<TrackUI> tracks) {
   final downloads = ref
       .watch(
         downloadManagerListenableProvider.select(
-          (manager) => _ByContent({
+          (manager) => ByContent({
             for (final job in manager.state.jobs)
               if (uuids.contains(job.uuidId)) job.uuidId: ?_underWay(job),
           }),
@@ -51,7 +51,7 @@ Map<String, TrackMarks> watchTrackMarks(Ref ref, Iterable<TrackUI> tracks) {
   final converting = ref
       .watch(
         conversionJobsProvider.select(
-          (jobs) => _ByContent({
+          (jobs) => ByContent({
             for (final job in jobs)
               if (job.isActive && uuids.contains(job.uuidId)) job.uuidId,
           }),
@@ -72,16 +72,6 @@ Map<String, TrackMarks> watchTrackMarks(Ref ref, Iterable<TrackUI> tracks) {
   }
 
   return {for (final track in tracks) track.uuidId: marksOf(track)};
-}
-
-/// A map or set that a `select` compares by what it holds.
-final class _ByContent<T> extends ValueEqual {
-  const _ByContent(this.value);
-
-  final T value;
-
-  @override
-  List<Object?> get fields => [value];
 }
 
 /// Null for a download that has ended: its track says how.

@@ -22,3 +22,13 @@ abstract class ValueEqual {
   @override
   int get hashCode => Object.hash(runtimeType, _content.hash(fields));
 }
+
+/// A list, set or map that is compared by what it holds, for a `select`.
+final class ByContent<T> extends ValueEqual {
+  const ByContent(this.value);
+
+  final T value;
+
+  @override
+  List<Object?> get fields => [value];
+}
