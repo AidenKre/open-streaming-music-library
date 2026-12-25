@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -12,12 +14,11 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
@@ -27,14 +28,23 @@ import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
-import 'fake_library_actions.dart';
 import 'fake_library_search_controls.dart';
+
+/// The title of the page of an album, which is [name].
+Finder _albumTitle(String name) => find.descendant(
+  of: find.byType(AlbumPage),
+  matching: find.bySemanticsLabel(name),
+);
+
+AlbumScope _shownAlbum(WidgetTester tester) =>
+    tester.widget<AlbumPage>(find.byType(AlbumPage)).album;
 
 void main() {
   testWidgets(
@@ -317,7 +327,7 @@ void main() {
           album: 'Nebula',
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Quasar');
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
@@ -344,13 +354,12 @@ void main() {
 
     testWidgets('an album result opens its tracks', (tester) async {
       await seedNebula(singles: false);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Nebula');
       await tester.tap(find.byType(AlbumCard));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Nebula'), findsOneWidget);
-      final page = tester.widget<TracksPage>(find.byType(TracksPage));
-      expect((page.album?.artistId, page.album?.albumId), (60, 60));
+      expect(_albumTitle('Nebula'), findsOneWidget);
+      expect(_shownAlbum(tester), const AlbumScope(artistId: 60, albumId: 60));
       await teardownTree(tester);
     });
 
@@ -358,11 +367,11 @@ void main() {
       tester,
     ) async {
       await seedNebula(singles: true);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Nebula');
       await tester.tap(find.byType(AlbumCard));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Nova - Singles'), findsOneWidget);
+      expect(_albumTitle('Nova - Singles'), findsOneWidget);
       await teardownTree(tester);
     });
 
@@ -460,7 +469,7 @@ void main() {
           downloaded: true,
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpWidget(_offlineSearch(h));
       await search(tester, 'Nebula');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -475,10 +484,7 @@ void main() {
       await tester.ensureVisible(albumCard(60));
       await tester.tap(albumCard(60));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<TracksPage>(find.byType(TracksPage)).album?.albumId,
-        60,
-      );
+      expect(_shownAlbum(tester).albumId, 60);
       await teardownTree(tester);
     });
 
@@ -494,7 +500,7 @@ void main() {
           album: 'Far',
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpWidget(_offlineSearch(h));
       await search(tester, 'Quasar');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -1006,3 +1012,6 @@ class _FlakySearchRepo extends BrowseRepository {
     );
   }
 }
+
+Widget _offlineSearch(BrowseHarness harness) =>
+    harness.wrapSignedIn(const SearchPage(), offline: true);

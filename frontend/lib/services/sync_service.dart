@@ -6,15 +6,11 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
-
-// Moved (B.13); re-exported so importers keep working.
-export 'package:frontend/repositories/sync_cursor_store.dart'
-    show ServerRegressedException;
 
 class SyncResult {
   final Set<int> affectedQueueSessionIds;
@@ -61,7 +57,7 @@ class SyncService {
     required TracksApi api,
     required QueueRepository queueRepository,
     required String bindingToken,
-    OwnedFileCleanup? ownedFileCleanup,
+    required OwnedFileCleanup ownedFileCleanup,
     Future<void> Function(
       Iterable<int> ids,
       Future<bool> Function(int id) inUse,
@@ -74,9 +70,7 @@ class SyncService {
        _binding = ServerBindingRepository(db),
        _cursors = SyncCursorStore(db),
        _removeUnusedCovers = removeUnusedCovers,
-       _ownedCleanup =
-           ownedFileCleanup ??
-           OwnedFileCleanup(db: db, documentsDirectory: appFilesDirectory);
+       _ownedCleanup = ownedFileCleanup;
 
   /// The binding token this run's writes are fenced by, for work sharing the
   /// run's critical section (the edit outbox flush).
@@ -205,6 +199,7 @@ class SyncService {
       final before = await _db.readTrackFtsEntry(uuidId);
       if (dto != null) {
         await _upsertTracks([dto]);
+        await _db.buildOnTakenServerVersion(uuidId, dto.revision);
       } else {
         await _deleteTracks([uuidId], effects);
       }
@@ -301,9 +296,10 @@ class SyncService {
 
   /// Returns how many artist and album rows the orphan prune removed.
   Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
-    return _db.transaction(() async {
+    // A name a queued edit shows may be another album's or artist's by now.
+    return _db.withRowEditsLifted(() async {
       await _db.batch((batch) {
-        // Upsert artists first (parent table)
+        // Artists first (parent table).
         for (final dto in tracks) {
           final meta = dto.metadata;
           final effectiveArtist = meta.albumArtist ?? meta.artist;
@@ -315,9 +311,7 @@ class SyncService {
             batch.insert(
               _db.artists,
               artistRow,
-              onConflict: DoUpdate(
-                (_) => ArtistsCompanion(name: Value(effectiveArtist)),
-              ),
+              mode: InsertMode.insertOrReplace,
             );
           }
         }
@@ -326,7 +320,7 @@ class SyncService {
         for (final dto in tracks) {
           final meta = dto.metadata;
           if (meta.albumId != null && meta.artistId != null) {
-            final hasAlbumName = meta.album != null && meta.album!.isNotEmpty;
+            final hasAlbumName = namesAlbum(meta.album);
             final albumRow = AlbumsCompanion(
               id: Value(meta.albumId!),
               name: hasAlbumName ? Value(meta.album) : const Value(null),
@@ -337,14 +331,7 @@ class SyncService {
             batch.insert(
               _db.albums,
               albumRow,
-              onConflict: DoUpdate(
-                (_) => AlbumsCompanion(
-                  name: hasAlbumName ? Value(meta.album) : const Value(null),
-                  artistId: Value(meta.artistId!),
-                  year: Value(meta.year),
-                  isSingleGrouping: Value(!hasAlbumName),
-                ),
-              ),
+              mode: InsertMode.insertOrReplace,
             );
           }
         }
@@ -365,6 +352,7 @@ class SyncService {
           );
         }
       });
+      await _db.showWaitingEditsAgain({for (final dto in tracks) dto.uuidId});
       return _pruneOrphanParents();
     });
   }
