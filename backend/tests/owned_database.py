@@ -19,6 +19,7 @@ from typing import Any, cast
 
 from app.database.browse import SearchResults, TrackChange
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.database.tracks import EditApplied
 from app.models.album import Album
 from app.models.artist import Artist
@@ -47,7 +48,6 @@ class OwnedTestDatabase(Database):
     # method that requires ``owner_id`` (most are called with an explicit one).
     add_track: Callable[..., bool] = _with_default_owner(Database.add_track)
     insert_conversion_job: Callable[..., int] = _with_default_owner(Database.insert_conversion_job)
-    insert_journal_entry: Callable[..., int] = _with_default_owner(Database.insert_journal_entry)
     insert_history_events: Callable[..., list[str]] = _with_default_owner(
         Database.insert_history_events
     )
@@ -182,6 +182,23 @@ class OwnedTestDatabase(Database):
         deletes a track only through a deletion job): see
         ``tests.track_removal.delete_track``."""
         return delete_track(self, uuid_id, owner_id=owner_id, timeout=timeout)
+
+    def insert_journal_entry(
+        self,
+        intent: str,
+        uuid_id: str,
+        old_path: str | None = None,
+        new_path: str | None = None,
+        temp_path: str | None = None,
+        conversion_job_id: int | None = None,
+        *,
+        owner_id: int | None = None,
+    ) -> int:
+        """Test set-up, not a method of the product's ``Database``: one journal row
+        by its columns."""
+        row = JournalRow(intent, uuid_id, old_path, new_path, temp_path, conversion_job_id)
+        owner = self.owner_id if owner_id is None else owner_id
+        return self.insert_journal_entries([row], owner_id=owner)[0]
 
     def _seed_test_owner(self) -> int:
         conn = sqlite3.connect(self.context.database_path)

@@ -9,9 +9,9 @@ import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/create_account_page.dart';
 import 'package:frontend/ui/login_page.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/startup_gate.dart';
 
 import '../helpers/fake_session_service.dart';
+import '../helpers/signed_in_app.dart';
 import 'browse_harness.dart' show teardownTree;
 import 'fake_session_controls.dart';
 
@@ -25,7 +25,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [sessionControlsProvider.overrideWithValue(fake)],
-        child: const MaterialApp(home: StartupGate()),
+        child: MaterialApp(home: signInGate()),
       ),
     );
     await tester.pump();

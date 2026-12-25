@@ -1,14 +1,14 @@
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// The history event kinds this app writes and reads, as stored and sent
 /// (`history_events.kind`, the wire `kind`). Strings, not an enum: a kind
 /// from a newer server stays a valid event.
 abstract final class HistoryKind {
-  /// A listen: the listening statistics and suggestions read it.
+  /// A listen of a track.
   static const play = 'play';
 
-  /// An accepted play request for a track, album or artist (the click
-  /// recorder writes it): Recently played reads it.
+  /// An accepted play request for a track, album or artist; not a listen.
   static const clicked = 'clicked';
 }
 
@@ -26,8 +26,7 @@ abstract final class HistoryFailureReason {
 
 /// The immutable history event payload. `occurredAt` is Unix milliseconds
 /// UTC; measures are seconds, null when unknown (never 0).
-@immutable
-class HistoryEventPayload {
+class HistoryEventPayload extends ValueEqual {
   const HistoryEventPayload({
     required this.eventUuid,
     required this.kind,
@@ -75,22 +74,8 @@ class HistoryEventPayload {
     );
   }
 
-  /// Typed payload equality (server metadata excluded).
-  bool samePayload(HistoryEventPayload other) =>
-      eventUuid == other.eventUuid &&
-      kind == other.kind &&
-      entityType == other.entityType &&
-      entityRef == other.entityRef &&
-      occurredAt == other.occurredAt &&
-      secondsPlayed == other.secondsPlayed &&
-      trackLength == other.trackLength;
-
   @override
-  bool operator ==(Object other) =>
-      other is HistoryEventPayload && samePayload(other);
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     eventUuid,
     kind,
     entityType,
@@ -98,7 +83,7 @@ class HistoryEventPayload {
     occurredAt,
     secondsPlayed,
     trackLength,
-  );
+  ];
 
   @override
   String toString() => 'HistoryEventPayload(${toJson()})';
