@@ -52,7 +52,7 @@ void _playbackProblemTests() {
     }
 
     await fail();
-    const words = "Kept Song didn't play. The reason is not known.";
+    const words = 'Playback of Kept Song failed. The reason is not known.';
     expect(told.values, [words]);
     expect(find.widgetWithText(Toast, words), findsOneWidget);
 
