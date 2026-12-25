@@ -64,6 +64,12 @@ class SteeredReads extends BrowseRepository {
   /// How many picks of items are followed now.
   int openPicks = 0;
 
+  /// What every read of tracks by their ids waits for.
+  Future<void>? tracksByIdGate;
+
+  /// Whether reads of tracks by their ids fail.
+  bool areTracksByIdFailing = false;
+
   /// How many reads of the rows of a library list were started.
   int listReads = 0;
 
@@ -191,6 +197,13 @@ class SteeredReads extends BrowseRepository {
     await membersGate;
     if (areMembersFailing) throw _diskError();
     return super.getPickedTracks(picked);
+  }
+
+  @override
+  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
+    await tracksByIdGate;
+    if (areTracksByIdFailing) throw _diskError();
+    return super.getTracksByUuids(uuids);
   }
 
   @override

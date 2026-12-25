@@ -78,23 +78,38 @@ final class QueueEntrySubject extends ItemMenuSubject {
 }
 
 /// The tracks a deletion review is asked about, in selection order.
+///
+/// Throws an [ArgumentError] when [mustRemain] is one of them.
 final class DeletionRequest extends ValueEqual {
   DeletionRequest(
     List<SelectedTrack> tracks, {
     Map<String, List<String>> details = const {},
+    this.mustRemain,
   }) : tracks = List.unmodifiable(tracks),
        details = Map.unmodifiable({
          for (final entry in details.entries)
            entry.key: List<String>.unmodifiable(entry.value),
-       });
+       }) {
+    if (tracks.any((track) => track.uuid == mustRemain?.uuid)) {
+      throw ArgumentError.value(
+        mustRemain?.uuid,
+        'mustRemain',
+        'the copy that must remain is to be deleted',
+      );
+    }
+  }
 
   final List<SelectedTrack> tracks;
 
   /// Extra lines that name a track, by uuid.
   final Map<String, List<String>> details;
 
+  /// For one copy of a duplicate pair, the other copy as it was compared:
+  /// nothing is deleted unless it stays. Null when there is none.
+  final SelectedTrack? mustRemain;
+
   @override
-  List<Object?> get fields => [tracks, details];
+  List<Object?> get fields => [tracks, details, mustRemain];
 }
 
 /// A page of Last.fm, by what it is; the service that opens it knows the

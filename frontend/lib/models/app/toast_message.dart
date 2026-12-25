@@ -3,7 +3,8 @@ import 'package:frontend/models/app/value_equal.dart';
 /// What the button on a toast does.
 enum ToastActionKind {
   undo('Undo'),
-  tryAgain('Try again');
+  tryAgain('Try again'),
+  openDeletionHistory('Deletion history');
 
   const ToastActionKind(this.label);
 
