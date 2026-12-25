@@ -5,8 +5,6 @@ extension StoredEdit on PendingEdit {
   /// The touched fields and their values (a null value is an explicit clear).
   Map<String, Object?> get values => _decodeFields(valuesJson);
 
-  bool get isUnsettled => PendingEditStatus.unsettled.contains(status);
-
   /// Whether it changes rows of artists and albums too, not only the tags of
   /// its tracks.
   bool get showsOnRows => albumId != null || newArtistName != null;

@@ -27,6 +27,7 @@ class ServerTrack {
         'album_artist': seed.artist,
         'genre': null,
         'year': null,
+        'date': null,
       },
       artistId = seed.artistId,
       albumId = seed.albumId!;
@@ -76,6 +77,8 @@ class ServerTrack {
 /// was saved is answered with its first result. A track is listed under the
 /// artist and album its tags name. A merge of two artists that the request does
 /// not expect is refused, and one it expects gives no album another name here.
+/// An edit of the year alone makes it the date, and one of the date sets the
+/// year.
 class EditServer {
   EditServer() {
     http
@@ -198,7 +201,7 @@ class EditServer {
       final track = tracks[uuid]!;
       final before = track._place;
       track
-        ..fields.addAll(fields)
+        ..fields.addAll(_withYearAndDate(fields))
         ..revision = ++_latest;
       if (track._place != before) placeBefore[track] = before;
     }
@@ -231,6 +234,14 @@ class EditServer {
       }
     }
   }
+
+  static Map<String, Object?> _withYearAndDate(Map<String, Object?> fields) => {
+    ...fields,
+    if (fields.containsKey('date'))
+      'year': int.tryParse('${fields['date']}'.split('-').first)
+    else if (fields.containsKey('year'))
+      'date': fields['year']?.toString(),
+  };
 
   void add(SeedTrack seed) =>
       tracks[seed.uuid] = ServerTrack(seed)..revision = ++_latest;
