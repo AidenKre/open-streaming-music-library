@@ -31,6 +31,7 @@ import 'no_server_api.dart';
 import 'queue_fixtures.dart';
 import 'run_async_until.dart';
 import 'server_binding.dart';
+import 'sync_tombstone.dart';
 import 'test_container.dart';
 import 'test_database.dart';
 import 'test_offline.dart';
@@ -47,6 +48,7 @@ class _QueueStore extends QueueRepository {
   bool failOrderWrite = false;
   void Function()? asNextWriteBegins;
   void Function()? asNextEntryIsRead;
+  void Function()? asNextQueueIsWritten;
 
   /// The tracks of every queue that was written, oldest first.
   final createdQueues = <String>[];
@@ -86,9 +88,9 @@ class _QueueStore extends QueueRepository {
     bool shuffleEnabled = false,
     bool activate = true,
     List<int>? playOrder,
-  }) {
+  }) async {
     createdQueues.add(trackUuids.join());
-    return super.createSessionFromExplicitList(
+    final sessionId = await super.createSessionFromExplicitList(
       sourceType: sourceType,
       sourceArtistId: sourceArtistId,
       sourceAlbumId: sourceAlbumId,
@@ -99,6 +101,9 @@ class _QueueStore extends QueueRepository {
       activate: activate,
       playOrder: playOrder,
     );
+    asNextQueueIsWritten?.call();
+    asNextQueueIsWritten = null;
+    return sessionId;
   }
 
   @override
@@ -323,12 +328,12 @@ class RunningQueue {
     }
   }
 
-  /// Records a download of [uuid] whose file is there.
-  Future<void> download(String uuid) async {
+  /// Records a download of [uuid] in [codec] whose file is there.
+  Future<void> download(String uuid, {String? codec}) async {
     final path = '/downloads/$uuid';
     _downloaded.add(path);
     await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-      TracksCompanion(filePath: Value(path)),
+      TracksCompanion(filePath: Value(path), downloadedCodec: Value(codec)),
     );
   }
 
@@ -409,12 +414,36 @@ class RunningQueue {
       EngineTransportState(true, EngineProcessingState.ready),
       EngineTransportState(false, EngineProcessingState.completed),
     ]) {
+      if (state.playback.processing == report.processingState) continue;
       await shownAfter(
         () => engine.emitPlayerState(report),
         (state) => state.playback.processing == report.processingState,
       );
     }
   }
+
+  /// A sync takes [uuids] out of the library and the stored queues. The player
+  /// has not heard of it yet. Returns the queues it changed.
+  Future<Set<int>> syncDeletes(List<String> uuids) async {
+    final result = await applySyncTombstone(db, uuids, queueRepository: repo);
+    return result.affectedQueueSessionIds;
+  }
+
+  /// A sync has taken [uuids] out, and has told the player.
+  Future<void> syncedDeletionOf(List<String> uuids) async {
+    await player.reconcileAfterSyncQueueMutation(await syncDeletes(uuids));
+    await settled();
+  }
+
+  /// [change] is saved for the track [uuid], as by an edit or a sync.
+  Future<void> saveMetadata(String uuid, TrackmetadataCompanion change) =>
+      (db.update(
+        db.trackmetadata,
+      )..where((t) => t.uuidId.equals(uuid))).write(change);
+
+  /// Runs [press] once the next queue is written and before it starts.
+  void pressAsNextQueueIsWritten(void Function() press) =>
+      _store.asNextQueueIsWritten = press;
 
   /// The engine plays on to the entry [itemId] while the store begins the next
   /// queue edit. The player has not heard of it yet.
