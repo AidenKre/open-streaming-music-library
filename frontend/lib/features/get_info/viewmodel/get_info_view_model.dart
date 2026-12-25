@@ -148,10 +148,10 @@ class GetInfoViewModel extends ViewModel<GetInfoState>
     }
     if (!isStored) return;
     final message = switch (await outbox.sendTrackEdit(uuid)) {
-      TrackEditStanding.saved => 'Saved',
-      TrackEditStanding.waiting => 'Saved — will sync when online',
-      TrackEditStanding.held => 'Saved on this device. Not on the server yet.',
-      TrackEditStanding.unresolved => null,
+      EditStanding.saved => 'Saved',
+      EditStanding.waiting => 'Saved — will sync when online',
+      EditStanding.held => 'Saved on this device. Not on the server yet.',
+      EditStanding.saving || EditStanding.unresolved => null,
     };
     if (message != null) effects.showToast(ToastMessage(message));
   }

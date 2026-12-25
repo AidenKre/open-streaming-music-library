@@ -31,19 +31,22 @@ import 'package:uuid/uuid.dart';
 /// What a Get info save needs before it may be submitted.
 enum EditSavePlan { noChanges, confirmMasterWrite, ready }
 
-/// Where the newest edit of a track stands once it was tried.
-enum TrackEditStanding {
+/// Where an edit stands once it was tried.
+enum EditStanding {
   /// The server has it.
   saved,
+
+  /// The server took it and saves it in the background; a batch only.
+  saving,
 
   /// It is sent once the app is connected to the server again.
   waiting,
 
-  /// It is sent later although the app is connected: an older edit of the track
-  /// needs an answer first, or the server could not take it now.
+  /// It is sent later although the app is connected: an older edit needs an
+  /// answer first, or the server could not take it now.
   held,
 
-  /// The server has a newer version of the track, or refused the edit. It is
+  /// The server has a newer version of what it changes, or refused it. It is
   /// listed with the edits that need an answer.
   unresolved,
 }
@@ -295,22 +298,21 @@ class EditOutbox implements LossReporter {
   /// [uuidId] stands as soon as it no longer waits, or once all was tried:
   /// batches it is not behind can take minutes more. Where the server could not
   /// be verified, which can last, the edit is said to wait.
-  Future<TrackEditStanding> sendTrackEdit(String uuidId) async {
-    if (!ref.mounted) return TrackEditStanding.waiting;
+  Future<EditStanding> sendTrackEdit(String uuidId) async {
+    if (!ref.mounted) return EditStanding.waiting;
     final sending = flush();
     await ref.read(serverBindingGateProvider).verdictSettled();
     if (!_isConnected) {
       unawaited(sending);
-      return TrackEditStanding.waiting;
+      return EditStanding.waiting;
     }
     final newest = db.select(db.pendingEdits)
       ..where((t) => t.uuidId.equals(uuidId))
       ..orderBy([(t) => OrderingTerm.desc(t.id)])
       ..limit(1);
-    final settled = Completer<TrackEditStanding>();
+    final settled = Completer<EditStanding>();
     final watch = newest.watchSingleOrNull().map(_standingOf).listen((now) {
-      final isOpen =
-          now == TrackEditStanding.waiting || now == TrackEditStanding.held;
+      final isOpen = now == EditStanding.waiting || now == EditStanding.held;
       if (!isOpen && !settled.isCompleted) settled.complete(now);
     });
     try {
@@ -323,13 +325,21 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  TrackEditStanding _standingOf(PendingEdit? newest) =>
-      switch (newest?.status) {
-        null => TrackEditStanding.saved,
-        PendingEditStatus.pending when _isConnected => TrackEditStanding.held,
-        PendingEditStatus.pending => TrackEditStanding.waiting,
-        _ => TrackEditStanding.unresolved,
-      };
+  /// [sendTrackEdit] for the batch [batchId].
+  Future<EditStanding> sendBatch(String batchId) => throw UnimplementedError();
+
+  /// What a person reads of the batch [batchId] that is unresolved: why the
+  /// server refused it, or which tracks it has newer versions of. Null once the
+  /// batch is gone.
+  Future<String?> unresolvedSentence(String batchId) =>
+      throw UnimplementedError();
+
+  EditStanding _standingOf(PendingEdit? newest) => switch (newest?.status) {
+    null => EditStanding.saved,
+    PendingEditStatus.pending when _isConnected => EditStanding.held,
+    PendingEditStatus.pending => EditStanding.waiting,
+    _ => EditStanding.unresolved,
+  };
 
   bool get _isConnected =>
       ref.mounted &&
