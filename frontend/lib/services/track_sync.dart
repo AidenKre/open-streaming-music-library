@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/server_file.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -77,17 +78,12 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   Future<bool> syncFreshBetweenBatches() async =>
       await _syncFresh(sendsBatches: false) is NoSyncLine;
 
-  /// The server has said, outside a sync, that its file of [uuidId] is the one
-  /// with the number [version], in [codec]. When that is news a sync is
-  /// started, for what else has changed with the file; it is not waited for.
-  Future<void> storeFileVersion(
-    String uuidId,
-    int version, {
-    required String? codec,
-  }) async {
+  /// The server has said, outside a sync, that its file of [uuidId] is [file].
+  /// When that is news a sync is started, for what else has changed with the
+  /// file; it is not waited for.
+  Future<void> storeServerFile(String uuidId, ServerFile file) async {
     final db = ref.read(databaseProvider);
-    if (await db.raiseFileVersion(uuidId, version, codec: codec) &&
-        ref.mounted) {
+    if (await db.raiseServerFile(uuidId, file) && ref.mounted) {
       unawaited(syncFresh());
     }
   }

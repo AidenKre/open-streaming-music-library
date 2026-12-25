@@ -20,6 +20,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/pending_edit_display.dart';
+import 'package:frontend/models/server_file.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
@@ -290,29 +291,43 @@ class AppDatabase extends _$AppDatabase
     }),
   );
 
-  /// The version and the codec of the server's file of [uuidId], as far as they
-  /// are known here. Null for a track that is not in the library.
-  Future<({int? version, String? codec})?> serverFileOf(String uuidId) =>
-      throw UnimplementedError();
-
-  /// The server has said, outside a sync, that its file of [uuidId] is the one
-  /// with the number [version], in [codec]. Whether that is news here: a sync
-  /// may have brought it already, or a newer one.
-  Future<bool> raiseFileVersion(
-    String uuidId,
-    int version, {
-    required String? codec,
-  }) async {
-    final raised =
-        await (update(tracks)..where(
-              (t) =>
-                  t.uuidId.equals(uuidId) &
-                  (t.fileVersion.isNull() |
-                      t.fileVersion.isSmallerThanValue(version)),
-            ))
-            .write(TracksCompanion(fileVersion: Value(version)));
-    return raised > 0;
+  /// What is known here of the server's file of [uuidId]; null for a track that
+  /// is not in the library.
+  Future<ServerFile?> serverFileOf(String uuidId) async {
+    final read = select(tracks).join([
+      leftOuterJoin(
+        trackmetadata,
+        trackmetadata.uuidId.equalsExp(tracks.uuidId),
+      ),
+    ])..where(tracks.uuidId.equals(uuidId));
+    final row = await read.getSingleOrNull();
+    if (row == null) return null;
+    return (
+      version: row.readTable(tracks).fileVersion,
+      codec: row.readTableOrNull(trackmetadata)?.codec,
+    );
   }
+
+  /// The server has said, outside a sync, that its file of [uuidId] is [file].
+  /// Whether that is news here: a sync may have brought it already, or a newer
+  /// one.
+  Future<bool> raiseServerFile(String uuidId, ServerFile file) =>
+      transaction(() async {
+        final (:version, :codec) = file;
+        if (version == null) return false;
+        final raised =
+            await (update(tracks)..where(
+                  (t) =>
+                      t.uuidId.equals(uuidId) &
+                      (t.fileVersion.isNull() |
+                          t.fileVersion.isSmallerThanValue(version)),
+                ))
+                .write(TracksCompanion(fileVersion: Value(version)));
+        if (raised == 0) return false;
+        await (update(trackmetadata)..where((t) => t.uuidId.equals(uuidId)))
+            .write(TrackmetadataCompanion(codec: Value(codec)));
+        return true;
+      });
 
   /// The upgrade from a stored version to [schemaVersion]; run only through
   /// [migration]'s transaction. Version 1 has no step, so a database stamped

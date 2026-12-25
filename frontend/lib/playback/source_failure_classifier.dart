@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
+import 'package:frontend/models/server_file.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -11,16 +12,12 @@ import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What the server says of a track: the HTTP status, null when there was no
-/// answer, and the version and codec of the track's file, null when not told.
-typedef TrackAnswer = ({int? status, int? fileVersion, String? codec});
+/// answer, and the track's file, only with a track.
+typedef TrackAnswer = ({int? status, ServerFile? file});
 
-/// What a source failure means. [newVersion] and [newCodec] are of the file
-/// that the server has now, only with [SourceFailureKind.replacedOnServer].
-typedef SourceFailureVerdict = ({
-  SourceFailureKind kind,
-  int? newVersion,
-  String? newCodec,
-});
+/// What a source failure means. [newFile] is the file that the server has now,
+/// only with [SourceFailureKind.replacedOnServer].
+typedef SourceFailureVerdict = ({SourceFailureKind kind, ServerFile? newFile});
 
 /// Decides what a source failure means (decide-only, like the
 /// target resolver). The plugin's error carries no HTTP status, so:
@@ -75,12 +72,8 @@ class SourceFailureClassifier {
     final answer = await askTrack(trackUuid);
     // Only a newer file explains the failure: loading the same one again would
     // fail again, without an end.
-    if (isOlderFile(streamedVersion, answer.fileVersion)) {
-      return (
-        kind: SourceFailureKind.replacedOnServer,
-        newVersion: answer.fileVersion,
-        newCodec: null,
-      );
+    if (isOlderFile(streamedVersion, answer.file?.version)) {
+      return (kind: SourceFailureKind.replacedOnServer, newFile: answer.file);
     }
     return _verdict(switch (answer.status) {
       404 || 410 => SourceFailureKind.gone,
@@ -90,7 +83,7 @@ class SourceFailureClassifier {
   }
 
   static SourceFailureVerdict _verdict(SourceFailureKind kind) =>
-      (kind: kind, newVersion: null, newCodec: null);
+      (kind: kind, newFile: null);
 }
 
 /// The bounded authoritative check (5 s), through the existing
@@ -103,12 +96,15 @@ Future<TrackAnswer> askTrackVia(
 }) async {
   try {
     final track = await api.getTrack(trackUuid).timeout(timeout);
-    return (status: 200, fileVersion: track.fileVersion, codec: null);
+    return (
+      status: 200,
+      file: (version: track.fileVersion, codec: track.metadata.codec),
+    );
   } on ApiException catch (error) {
-    return (status: error.statusCode, fileVersion: null, codec: null);
+    return (status: error.statusCode, file: null);
   } catch (_) {
     // Timeout, network failure: no answer.
-    return (status: null, fileVersion: null, codec: null);
+    return (status: null, file: null);
   }
 }
 

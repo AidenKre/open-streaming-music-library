@@ -32,7 +32,7 @@ void main() {
       trackKnownLocally: (uuid) async => known.contains(uuid),
       askTrack: (uuid) async {
         probes++;
-        return (status: statuses[uuid], fileVersion: null, codec: null);
+        return (status: statuses[uuid], file: null);
       },
       isOffline: () => offline,
     );
@@ -176,15 +176,13 @@ void _versionTests() {
       'and the codec of the new one', () async {
     expect(await _verdictOn(3, now: 5), (
       kind: SourceFailureKind.replacedOnServer,
-      newVersion: 5,
-      newCodec: 'alac',
+      newFile: (version: 5, codec: 'alac'),
     ));
     // The file is the same, or nothing is known of one of the two.
     for (final (streamed, now) in [(5, 5), (5, 4), (null, 5), (5, null)]) {
       expect(await _verdictOn(streamed, now: now), (
         kind: SourceFailureKind.unknown,
-        newVersion: null,
-        newCodec: null,
+        newFile: null,
       ), reason: '$streamed, $now');
     }
   });

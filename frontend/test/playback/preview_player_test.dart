@@ -1113,8 +1113,8 @@ void _libraryFileTests() {
       'follows its codec', () async {
     final db = testDatabase();
     await LibraryFixture(db).insertSingles(['t2', 't1']);
-    await db.raiseFileVersion('t1', 2, codec: 'flac');
-    await db.raiseFileVersion('t2', 7, codec: 'mp3');
+    await db.raiseServerFile('t1', (version: 2, codec: 'flac'));
+    await db.raiseServerFile('t2', (version: 7, codec: 'mp3'));
     final uris = testContainer(
       db: db,
       api: testApiClient(

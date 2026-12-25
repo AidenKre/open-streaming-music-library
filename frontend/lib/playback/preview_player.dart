@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/seekable_length.dart';
+import 'package:frontend/models/server_file.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
@@ -12,7 +13,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/stream_uris.dart';
-import 'package:frontend/providers/providers.dart';
+import 'package:frontend/providers/track_server_file_lookup_provider.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:riverpod/riverpod.dart';
@@ -29,7 +30,7 @@ class PreviewUriResolution {
 /// gate allows the token to go to this server. Never logs it.
 /// A library preview prefers original but follows the device codec rule
 /// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a
-/// codec.
+/// file.
 class PreviewSourceUris {
   PreviewSourceUris({
     required String baseUrl,
@@ -37,8 +38,7 @@ class PreviewSourceUris {
     required Future<bool> Function() mayAttachToken,
     required bool Function() isOffline,
     LocalSourcePolicy? localSources,
-    Future<({int? version, String? codec})?> Function(String trackUuid)?
-    serverFileOf,
+    Future<ServerFile?> Function(String trackUuid)? serverFileOf,
   }) : _baseUrl = baseUrl,
        _mediaToken = mediaToken,
        _mayAttachToken = mayAttachToken,
@@ -47,8 +47,7 @@ class PreviewSourceUris {
        _serverFileOf = serverFileOf ?? ((_) async => null);
 
   final LocalSourcePolicy _localSources;
-  final Future<({int? version, String? codec})?> Function(String trackUuid)
-  _serverFileOf;
+  final Future<ServerFile?> Function(String trackUuid) _serverFileOf;
   final String _baseUrl;
   final String? _mediaToken;
   final Future<bool> Function() _mayAttachToken;
@@ -65,6 +64,10 @@ class PreviewSourceUris {
     if (!await _mayAttachToken()) {
       return const PreviewUriResolution.refused(PreviewStatus.unavailable);
     }
+    final file = switch (source) {
+      LibraryTrackPreview(:final trackUuid) => await _fileOf(trackUuid),
+      StagedUploadPreview() => null,
+    };
     return PreviewUriResolution.playable(switch (source) {
       StagedUploadPreview(:final itemUuid) => buildStagedPreviewUri(
         _baseUrl,
@@ -75,21 +78,23 @@ class PreviewSourceUris {
         _baseUrl,
         trackUuid,
         mediaToken: token,
+        // The server refuses the address once the track has another file.
+        fileVersion: file?.version,
         quality: _localSources.streamQualityForCodec(
-          await _codecOf(trackUuid),
+          file?.codec,
           originalQuality,
         ),
       ),
     });
   }
 
-  /// The track's source codec; a failed lookup is an unknown codec (the
-  /// original plays), never a failed preview.
-  Future<String?> _codecOf(String trackUuid) async {
+  /// What is known of the track's file; a failed lookup is an unknown file
+  /// (the original plays, whichever it is), never a failed preview.
+  Future<ServerFile?> _fileOf(String trackUuid) async {
     try {
-      return (await _serverFileOf(trackUuid))?.codec;
+      return await _serverFileOf(trackUuid);
     } catch (error) {
-      developer.log('Codec lookup failed: $error', name: 'PreviewSourceUris');
+      developer.log('File lookup failed: $error', name: 'PreviewSourceUris');
       return null;
     }
   }
@@ -105,7 +110,7 @@ final previewSourceUrisProvider = Provider<PreviewSourceUris>((ref) {
     // Offline, or the server check failed (as playback).
     isOffline: () => ref.read(streamsUnavailableProvider)(),
     localSources: ref.read(localSourcePolicyProvider),
-    serverFileOf: (uuid) => ref.read(databaseProvider).serverFileOf(uuid),
+    serverFileOf: ref.read(trackServerFileLookupProvider),
   );
 });
 
@@ -213,6 +218,18 @@ class PreviewPlayer extends Notifier<PreviewState>
     _engineSub = engine.transportStates.listen((report) {
       if (_disposed) return;
       _engineReportsPlaying = report.playing;
+      // A loaded engine goes idle by itself only when it cannot read on, as
+      // when the server has replaced the file.
+      if (report.processingState == EngineProcessingState.idle &&
+          _loaded &&
+          (state.status == PreviewStatus.playing ||
+              state.status == PreviewStatus.paused)) {
+        _loaded = false;
+        _wantPlaying = false;
+        _resumeAfterInterruption = false;
+        _set(state.source, PreviewStatus.failed);
+        return;
+      }
       // A stale completed report (an earlier track's end) is ignored unless
       // this preview is playing.
       if (report.processingState == EngineProcessingState.completed &&
