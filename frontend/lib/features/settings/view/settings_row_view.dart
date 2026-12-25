@@ -2,13 +2,13 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/view/settings_choices.dart';
 import 'package:frontend/features/settings/view/settings_row_texts.dart';
+import 'package:frontend/features/settings/view/settings_switch.dart';
 import 'package:frontend/features/settings/view/settings_value_row.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/reason_line.dart';
-import 'package:frontend/ui/design/switch.dart';
 
 /// The key of the row [id], which its first button is found by.
 Key settingsRowKey(String id) => ValueKey('settings.row.$id');
@@ -46,20 +46,8 @@ class SettingsRowView extends StatelessWidget {
   Widget _rowIn({required bool isWide}) {
     final SettingsRowState(:id, :title, :subtitle, :control) = row;
     switch (control) {
-      case SwitchControl(:final isOn, :final lockedReason):
-        return _beside(
-          _texts([?subtitle], isWide: isWide, lockedReason: lockedReason),
-          isOn == null
-              ? null
-              : _InSwitchPlace(
-                  child: Switch(
-                    label: title,
-                    isOn: isOn,
-                    enabled: lockedReason == null,
-                    onChanged: (_) => commands.toggle(id),
-                  ),
-                ),
-        );
+      case SwitchControl():
+        return _switch(control, isWide: isWide);
       case ChoiceControl():
         return _choice(control, isWide: isWide);
       case LinkControl(:final label):
@@ -88,6 +76,29 @@ class SettingsRowView extends StatelessWidget {
       case ValueControl():
         return _value(control, isWide: isWide);
     }
+  }
+
+  Widget _switch(SwitchControl control, {required bool isWide}) {
+    final SwitchControl(:isOn, :lockedReason, :compactSubtitle) = control;
+    final subtitle = isWide ? null : compactSubtitle;
+    return SwitchRowGround(
+      control,
+      row: _beside(
+        _texts(
+          [?(subtitle ?? row.subtitle)],
+          isWide: isWide,
+          lockedReason: lockedReason,
+        ),
+        isOn == null
+            ? null
+            : SettingsSwitch(
+                title: row.title,
+                isOn: isOn,
+                enabled: lockedReason == null,
+                onToggle: () => commands.toggle(row.id),
+              ),
+      ),
+    );
   }
 
   Widget _choice(ChoiceControl control, {required bool isWide}) {
@@ -203,27 +214,6 @@ class SettingsRowView extends StatelessWidget {
 }
 
 const _aboveTitle = 2.0;
-
-/// Holds a switch as far from the right end of a row as the others. Its target
-/// is a little higher than a button beside the texts of a row.
-class _InSwitchPlace extends StatelessWidget {
-  const _InSwitchPlace({required this.child});
-
-  final Widget child;
-
-  static const _right = 11.0;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: _right),
-    child: OverflowBox(
-      fit: .deferToChild,
-      minHeight: 0,
-      maxHeight: double.infinity,
-      child: child,
-    ),
-  );
-}
 
 /// 'Change', on a wide layout in a frame.
 class _ChangeButton extends StatelessWidget {

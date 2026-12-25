@@ -7,20 +7,29 @@ import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Made-up settings of this device, and the rows that features would add to the
 /// Settings page for them.
 ///
-/// Storing a setting never ends here, and until it does the page shows the new
-/// value. [rows] stands for the made-up rows where it is given.
+/// A setting that is changed holds, and nothing is stored on the device. [rows]
+/// stands for the made-up rows where it is given.
 List<Override> settingsOverrides({Override? rows}) => [
-  settingsProvider.overrideWithBuild(
-    (_, _) => const AppSettings().withValue(Setting.downloadQuality, '192'),
-  ),
+  settingsProvider.overrideWith(_SettingsInMemory.new),
   sharedPreferencesProvider.overrideWith((_) => Completer<Never>().future),
   libraryToolsProvider.overrideWithValue(LibraryTool.values),
   rows ?? contributedSettingsRowsProvider.overrideWithValue(_rows),
 ];
+
+class _SettingsInMemory extends SettingsNotifier {
+  @override
+  Future<AppSettings> build() async =>
+      const AppSettings().withValue(Setting.downloadQuality, '192');
+
+  @override
+  Future<void> set<T extends Object>(Setting<T> setting, T value) async =>
+      state = AsyncData(state.requireValue.withValue(setting, value));
+}
 
 void _ignore() {}
 
@@ -58,13 +67,6 @@ final Map<SettingsSection, List<SettingsRow>> _rows = {
       Setting.showRediscover,
       title: 'Rediscover',
       subtitle: 'Albums not played for a while',
-    ),
-  ],
-  SettingsSection.appearance: const [
-    SwitchRow(
-      Setting.batterySaver,
-      title: 'Battery saver',
-      lockedReason: 'The battery saver of this phone is on.',
     ),
   ],
   SettingsSection.syncAndStorage: const [

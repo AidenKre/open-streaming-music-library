@@ -12,8 +12,14 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// changed downloads are turned off. 'Found' and 'Nothing found' are searches,
 /// and 'All again' is the page with its field emptied. For 'Choices' the
 /// qualities of downloads are opened.
+///
+/// `settings_appearance`: the page with the rows of Appearance at its top. 'As
+/// set' is how it opens. The light theme is chosen for 'Light'; then rain is
+/// turned off for 'Rain off', reduce motion on for 'Reduced', and battery saver
+/// on for 'Saving', which also holds rain. For 'Themes' the themes are opened.
 List<Scenario> settingsScenarios() => const [
   Scenario(name: 'settings', open: _settings),
+  Scenario(name: 'settings_appearance', open: _settingsAppearance),
 ];
 
 ScenarioScreen _settings() {
@@ -53,6 +59,44 @@ ScenarioScreen _settings() {
         'Choices',
         'open the choices',
         (_) => pressButton(settingsRowKey(Setting.downloadQuality.key)),
+      ),
+    ],
+  );
+}
+
+ScenarioScreen _settingsAppearance() {
+  late WidgetRef ref;
+  ScenarioStep turnOver(String label, Setting<bool> setting) => ScenarioStep(
+    label: label,
+    action: 'turn over ${setting.name}',
+    run: () async => ref.read(settingsCommandsProvider).toggle(setting.key),
+  );
+
+  return ScenarioScreen(
+    home: openSettings(),
+    overrides: settingsOverrides(
+      rows: contributedSettingsRowsProvider.overrideWithValue(const {}),
+    ),
+    opener: (context, openerRef) {
+      ref = openerRef;
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      const ScenarioStep(label: 'As set', action: 'open'),
+      ScenarioStep(
+        label: 'Light',
+        action: 'choose the light theme',
+        run: () async => ref
+            .read(settingsCommandsProvider)
+            .choose(Setting.theme.key, AppThemeChoice.light.index),
+      ),
+      turnOver('Rain off', Setting.rain),
+      turnOver('Reduced', Setting.reduceMotion),
+      turnOver('Saving', Setting.batterySaver),
+      ScenarioStep(
+        label: 'Themes',
+        action: 'open the themes',
+        run: () async => pressButton(settingsRowKey(Setting.theme.key)),
       ),
     ],
   );

@@ -24,6 +24,9 @@ LinkRow _link(String title, {List<String> keywords = const []}) => LinkRow(
 );
 
 void main() {
+  // What may move is asked of the platform.
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   _sectionTests();
   _toolTests();
   _contributedRowTests();
