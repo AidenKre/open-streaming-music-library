@@ -14,10 +14,10 @@ String? androidAttribute(String tag, String name) => RegExp(
   'android:${RegExp.escape(name)}\\s*=\\s*"([^"]*)"',
 ).firstMatch(tag)?.group(1);
 
-/// The Android app's Kotlin files, each path with its text.
-Map<String, String> readKotlinSources() => {
+/// The texts of the Android app's Kotlin files.
+List<String> readKotlinSources() => [
   for (final file in Directory(
     'android/app/src/main/kotlin',
   ).listSync(recursive: true).whereType<File>())
-    if (file.path.endsWith('.kt')) file.path: file.readAsStringSync(),
-};
+    if (file.path.endsWith('.kt')) file.readAsStringSync(),
+];

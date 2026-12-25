@@ -40,7 +40,7 @@ void _startWithoutScreen() {
     final declaration = RegExp(
       'class ${RegExp.escape(className)}\\s*:\\s*Application\\(\\)',
     );
-    final sources = readKotlinSources().values.where(declaration.hasMatch);
+    final sources = readKotlinSources().where(declaration.hasMatch);
     expect(sources, hasLength(1), reason: 'the manifest names $name');
     final source = sources.single;
     expect(source, contains('"${CodecSupport.channel.name}"'));

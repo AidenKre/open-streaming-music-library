@@ -14,7 +14,7 @@ const _channels = [CodecSupport.channel, ChannelDeviceStorage.channel];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final kotlin = readKotlinSources().values.join('\n');
+  final kotlin = readKotlinSources().join('\n');
 
   test('the Kotlin channels are those Dart asks', () {
     final names = RegExp(
