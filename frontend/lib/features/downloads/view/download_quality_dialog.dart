@@ -28,11 +28,12 @@ class _DownloadQualityDialogState extends ConsumerState<DownloadQualityDialog> {
     if (prompt == null) return const SizedBox.shrink();
     final commands = ref.watch(downloadQualityCommandsProvider);
     return OsmlLayoutBuilder(
-      builder: (_, layout) => _dialog(prompt, commands, layout),
+      builder: (context, layout) => _dialog(context, prompt, commands, layout),
     );
   }
 
   static Widget _dialog(
+    BuildContext context,
     DownloadQualityPrompt prompt,
     DownloadQualityCommands commands,
     OsmlLayout layout,
@@ -52,7 +53,9 @@ class _DownloadQualityDialogState extends ConsumerState<DownloadQualityDialog> {
           _Words(prompt.purpose),
           const SizedBox(height: 10),
           Padding(
-            padding: .symmetric(horizontal: isCompact ? 8 : 0),
+            padding: isCompact
+                ? EdgeInsets.symmetric(horizontal: context.osml.space(.sm))
+                : EdgeInsets.zero,
             child: ChoiceList(
               choices: [
                 for (final choice in prompt.choices)
