@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/common/artist_row_places.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -14,6 +15,7 @@ void main() {
 
   _nameTests();
   _factTests();
+  _ringTests();
   _barsTests();
   _hoveredTests();
   _hoveredNameTests();
@@ -107,6 +109,34 @@ void _factTests() {
       );
       expectLinesFit(tester, shownRow, name: 'the row at $textScale');
       expectButtonsApart(tester, count: 3, reason: 'at $textScale');
+    }
+  });
+}
+
+void _ringTests() {
+  testWidgets('the ring of Play of an artist stays on its button when the text '
+      'grows', (tester) async {
+    for (final textScale in [1.3, 2.0]) {
+      await pumpPiece(
+        tester,
+        sampleRow(.artist, RowReports()),
+        width: 390,
+        textScale: textScale,
+        tokens: plainInks,
+      );
+
+      final button = tester
+          .getRect(roundButton('Play ${RowKind.artist.sampleName}'))
+          .shift(const Offset(-pieceMargin, -pieceMargin));
+      expect(button.size, const Size.square(ArtistRowPlaces.buttonSize));
+      // Only Play and its ring are in this ink here.
+      final ring = (await paintingOf(
+        tester,
+      )).boundsOf(greenInk, within: button.inflate(6))!;
+      expect(ring.width, greaterThan(40), reason: 'at $textScale');
+      // A pixel that a mark covers in part counts as a whole one.
+      final room = button.inflate(0.5);
+      expect(room.expandToInclude(ring), room, reason: 'at $textScale');
     }
   });
 }

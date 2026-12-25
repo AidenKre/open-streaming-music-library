@@ -11,6 +11,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_shuffle.dart';
@@ -42,6 +43,9 @@ typedef LibraryReading = ({
 
   /// Offline, or the server gives this device nothing.
   bool onlyDownloadsPlay,
+
+  /// Whether people use touch here, where nothing can hover over a row.
+  bool alwaysShowsRowMenu,
   LibraryShuffle? shuffle,
   SyncLine syncLine,
 });
@@ -77,6 +81,9 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query) {
     canPlay: ref.watch(canPlayListProvider(QueryList(counted[query.kind]!))),
     isOffline: ref.watch(offlineModeProvider),
     onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
+    alwaysShowsRowMenu: ref
+        .watch(capabilitiesProvider)
+        .showsRowMenuButtonAlways,
     shuffle: ref.watch(libraryShuffleProvider),
     syncLine: ref.watch(syncLineProvider),
   );

@@ -45,19 +45,23 @@ class RecordingDownloads extends DownloadManager {
   final calls = <String>[];
 
   @override
-  Future<void> enqueueTracks(
+  Future<DownloadResult> enqueueTracks(
     List<TrackUI> tracks, {
     required String quality,
-  }) async =>
-      calls.add('enqueue:${tracks.map((t) => t.uuidId).join(',')}:$quality');
+  }) async {
+    calls.add('enqueue:${tracks.map((t) => t.uuidId).join(',')}:$quality');
+    return (queued: 1, underWay: 1);
+  }
 
   @override
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     bool force = false,
-  }) async =>
-      calls.add('atQuality:${tracks.map((t) => t.uuidId).join(',')}:$quality');
+  }) async {
+    calls.add('atQuality:${tracks.map((t) => t.uuidId).join(',')}:$quality');
+    return (queued: 3, underWay: 0);
+  }
 
   @override
   Future<void> deleteDownloadsForUuids(Iterable<String> uuids) async =>
@@ -237,6 +241,13 @@ void _collectionQueueTests() {
     },
   );
 
+  test('a download of what has no track asks for none and says so', () async {
+    const gone = AlbumScope(artistId: 1, albumId: 99);
+    expect(await actions().download(gone), isNull);
+    expect(await actions().downloadAtQuality(gone, '128'), isNull);
+    expect(downloads.calls, isEmpty);
+  });
+
   test('a scope with no members submits nothing', () async {
     await actions().playNext(const AlbumScope(artistId: 1, albumId: 99));
     await actions().addToQueue(const ArtistScope(artistId: 42));
@@ -357,8 +368,17 @@ void _rowTapTests() {
   test(
     'Download uses the default quality; Download at quality overrides it',
     () async {
-      await actions().download(const AlbumScope(artistId: 1, albumId: 2));
-      await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
+      expect(
+        await actions().download(const AlbumScope(artistId: 1, albumId: 2)),
+        (queued: 1, underWay: 1),
+      );
+      expect(
+        await actions().downloadAtQuality(
+          const ArtistScope(artistId: 1),
+          '128',
+        ),
+        (queued: 3, underWay: 0),
+      );
       expect(downloads.calls, ['enqueue:n1,n2:320', 'atQuality:a1,n1,n2:128']);
     },
   );

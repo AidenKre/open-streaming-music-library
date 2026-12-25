@@ -37,6 +37,8 @@ const recentlyAddedOption = (
   sort: LibrarySort.dateAdded,
   label: 'Recently added',
 );
+const nameOption = (sort: LibrarySort.title, label: 'Name A–Z');
 const titleOption = (sort: LibrarySort.title, label: 'Title');
+const artistOption = (sort: LibrarySort.artist, label: 'Artist');
 const yearOption = (sort: LibrarySort.year, label: 'Year');
 const albumOption = (sort: LibrarySort.album, label: 'Album');

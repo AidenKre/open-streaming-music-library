@@ -7,6 +7,7 @@ void main() {
   _expectedBytesTests();
   _keptAudioTests();
   _losslessTests();
+  _usageTests();
 
   group('isValidQuality', () {
     test('accepts every preset', () {
@@ -199,5 +200,26 @@ void _keptAudioTests() {
         reason: '$quality: $file here, $master on the server',
       );
     }
+  });
+}
+
+void _usageTests() {
+  test('each quality says what it uses in an hour, in round megabytes', () {
+    expect(
+      {
+        for (final quality in qualityPresets)
+          quality: (
+            qualityUsage(quality),
+            qualityUsage(quality, isBrief: true),
+          ),
+      },
+      const {
+        'original': ('As is · about 430 MB an hour', 'As is · 430 MB an hour'),
+        '320': ('AAC · about 144 MB an hour', 'AAC · 144 MB an hour'),
+        '256': ('AAC · about 115 MB an hour', 'AAC · 115 MB an hour'),
+        '192': ('AAC · about 86 MB an hour', 'AAC · 86 MB an hour'),
+        '128': ('AAC · about 58 MB an hour', 'AAC · 58 MB an hour'),
+      },
+    );
   });
 }

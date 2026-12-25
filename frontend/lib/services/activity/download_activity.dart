@@ -1,6 +1,7 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -15,7 +16,7 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
       if (job.isPending) job,
   ];
   final failed = jobs.where((job) => job.isFailed).length;
-  final count = countText(pending.length, '1 track', 'tracks');
+  final count = MediaKind.tracks.countLine(pending.length);
   return [
     if (pending.isNotEmpty)
       ActivityItem(

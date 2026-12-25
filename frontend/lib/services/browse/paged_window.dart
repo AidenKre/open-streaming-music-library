@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/repositories/table_watch.dart' show burstQuietTime;
 import 'package:riverpod/riverpod.dart';
 
 /// Opens a reactive window of the first [limit] rows in display order.
@@ -54,8 +55,12 @@ enum _Extent {
 /// The window of a provider that holds nothing else: it reads the first page at
 /// once, tells the listeners of the provider each time what it shows changes,
 /// and ends with the provider.
-PagedWindow<T> startPagedWindow<T>(Ref ref, WatchWindow<T> watch) {
-  final window = PagedWindow<T>(pageSize: 50, watch: watch);
+PagedWindow<T> startPagedWindow<T>(
+  Ref ref,
+  WatchWindow<T> watch, {
+  int pageSize = 50,
+}) {
+  final window = PagedWindow<T>(pageSize: pageSize, watch: watch);
   ref.onDispose(window.dispose);
   return window
     ..addListener(ref.notifyListeners)
@@ -273,7 +278,7 @@ class PagedWindow<T> extends ChangeNotifier {
       return;
     }
     _deliver(items);
-    _quietTimer = Timer(const Duration(milliseconds: 150), () {
+    _quietTimer = Timer(burstQuietTime, () {
       _quietTimer = null;
       final pending = _pendingItems;
       _pendingItems = null;

@@ -13,6 +13,7 @@ import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 
@@ -43,6 +44,7 @@ class ScenarioDownloads implements DownloadManager {
   }
 
   static const _quality = '192';
+  final _default = ValueNotifier(_quality);
 
   final bool isOffline;
 
@@ -52,6 +54,9 @@ class ScenarioDownloads implements DownloadManager {
   final _Told<List<TrackUI>> _changed;
   final _Told<List<TrackUI>> _damaged;
   final _Told<DownloadsUsage> _usage;
+
+  /// The quality that is set for new downloads from here on.
+  set defaultQuality(String value) => _default.value = value;
 
   /// What the downloads take from here on.
   set usage(DownloadsUsage value) => _usage.value = value;
@@ -63,7 +68,7 @@ class ScenarioDownloads implements DownloadManager {
     downloadManagerProvider.overrideWithValue(this),
     if (isOffline) offlineModeProvider.overrideWithBuild((_, _) => true),
     streamsUnavailableNowProvider.overrideWithValue(isOffline),
-    downloadQualityProvider.overrideWithValue(_quality),
+    downloadQualityProvider.overrideWith((ref) => liveValue(ref, _default)),
     dismissStaleDownloadsProvider.overrideWithValue(
       (uuidIds) async => _changed.remove({...uuidIds}),
     ),

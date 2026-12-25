@@ -64,7 +64,13 @@ final class OpenRecentlyPlayed extends Destination {
 }
 
 final class OpenRecentlyAdded extends Destination {
-  const OpenRecentlyAdded();
+  const OpenRecentlyAdded({this.downloadedOnly = false});
+
+  /// Where the page's own Downloaded filter starts.
+  final bool downloadedOnly;
+
+  @override
+  List<Object?> get fields => [downloadedOnly];
 }
 
 final class OpenSearch extends Destination {

@@ -26,9 +26,10 @@ LibraryState buildLibraryState(
     searchText: searchText,
     isDownloadedOnly: filter == LibraryFilter.downloaded,
     counts: reading.counts,
-    status: _status(reading.rows),
+    status: _status(reading.rows, searchText: searchText),
     rows: [for (final item in reading.rows.items) _row(item, reading)],
     moreStatus: reading.rows.moreStatus(failure: libraryRowsFailedMessage),
+    alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
     canPlay: reading.canPlay ?? false,
     playOffReason: playOffReasonOfList(
       isOffline: reading.isOffline,
@@ -42,18 +43,21 @@ LibraryState buildLibraryState(
   );
 }
 
-LoadStatus _status(PagedRows<LibraryItem> rows) {
+LoadStatus _status(PagedRows<LibraryItem> rows, {required String searchText}) {
   if (rows.items.isNotEmpty) return const ReadyStatus();
   if (rows.hasOnlyFailed) {
     return const ErrorStatus(message: libraryLoadFailedMessage, canRetry: true);
   }
-  return rows.isSettledEmpty ? const EmptyStatus() : const LoadingStatus();
+  if (!rows.isSettledEmpty) return const LoadingStatus();
+  return EmptyStatus(
+    message: searchText.isEmpty ? null : 'No results for “$searchText”.',
+  );
 }
 
 LibraryRow _row(LibraryItem item, LibraryReading reading) => switch (item) {
-  ArtistItem(:final artist) => libraryArtistRowOf(
+  ArtistItem(:final id, :final artist) => libraryArtistRowOf(
     artist,
-    reading.collections[item.id]!,
+    reading.collections[id]!,
     facts: reading.artistFacts[artist.id],
   ),
   AlbumItem() => libraryAlbumRowOf(item.album, reading.collections[item.id]!),

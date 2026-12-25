@@ -7,6 +7,7 @@ import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/navigation.dart' show ShellTab;
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/services/settings_service.dart' show CoverStyle;
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/shown_toast.dart';
 
@@ -30,7 +31,8 @@ import 'app_frame_wide_samples.dart' show SampleDockedQueue;
 /// each of [windows], as `<page>_<name>_<width>w_<textScale>x.png`. Once the
 /// covers are there and [prepare] is done, [time] goes by and [expectDrawn]
 /// looks at it. Where it [rains], nothing waits for the page to stand still.
-/// [toast] is shown over the frame where the app shows one.
+/// [toast] is shown over the frame where the app shows one. Without [hasBell]
+/// the frame has no bell, as on some approved pages.
 Future<void> drawInSampleFrame(
   WidgetTester tester,
   Widget child, {
@@ -46,7 +48,9 @@ Future<void> drawInSampleFrame(
   ToastMessage? toast,
   bool isQueueOpen = false,
   bool isOffline = false,
+  bool hasBell = true,
   Set<int> covers = const {0},
+  CoverStyle coverStyle = .asciiFullColor,
   bool motion = false,
   bool rains = false,
   Duration time = Duration.zero,
@@ -71,7 +75,7 @@ Future<void> drawInSampleFrame(
         child: CoverScope(
           covers: pictures,
           offline: TestOffline(isOffline),
-          style: .asciiFullColor,
+          style: coverStyle,
           motion: motion,
           rains: rains,
           child: osmlApp(
@@ -82,6 +86,7 @@ Future<void> drawInSampleFrame(
                 tab: tab,
                 queueCount: queueCount,
                 isQueueOpen: isQueueOpen,
+                hasBell: hasBell,
                 onBottomHeightChanged: onHeight,
                 child: child,
               ),
@@ -146,6 +151,7 @@ class _SampleFrame extends StatelessWidget {
     required this.tab,
     required this.queueCount,
     required this.isQueueOpen,
+    required this.hasBell,
     required this.onBottomHeightChanged,
     required this.child,
   });
@@ -153,6 +159,7 @@ class _SampleFrame extends StatelessWidget {
   final ShellTab tab;
   final int queueCount;
   final bool isQueueOpen;
+  final bool hasBell;
   final ValueChanged<double> onBottomHeightChanged;
   final Widget child;
 
@@ -165,7 +172,7 @@ class _SampleFrame extends StatelessWidget {
     queueCount: queueCount,
     markLettering: 'aiden music',
     markLabel: 'Aiden Music',
-    bell: const SampleBell(count: 3),
+    bell: hasBell ? const SampleBell(count: 3) : null,
     shuffleButton: const ShuffleLibraryButton(),
     connection: const ConnectionText(),
     miniPlayer: (_, openPlayer) => MiniPlayerSection(onOpenPlayer: openPlayer),

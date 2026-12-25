@@ -34,6 +34,11 @@ export 'package:frontend/services/download/download_queue.dart'
         Failed,
         DownloadQueueState;
 
+/// What a request for downloads did: how many tracks it queued, or changed the
+/// quality of while they waited, and how many it left alone because they wait
+/// or load already. The others are on this device.
+typedef DownloadResult = ({int queued, int underWay});
+
 /// Coordinates concurrent track + cover-art downloads.
 ///
 /// Façade over four single-responsibility collaborators:
@@ -205,33 +210,53 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// at any quality are skipped — the default-quality download path does NOT
   /// redownload existing files. Callers wanting "give me this at quality X
   /// even if I already have it at Y" should use [enqueueTracksAtQuality].
-  Future<void> enqueueTracks(
+  Future<DownloadResult> enqueueTracks(
     List<TrackUI> tracks, {
     required String quality,
   }) async {
     if (!isValidQuality(quality)) {
       throw ArgumentError('invalid download quality: $quality');
     }
-    return _enqueueInternal(tracks, quality: quality, replacements: const {});
+    final queued = await _enqueueInternal(
+      tracks,
+      quality: quality,
+      replacements: const {},
+    );
+    return _resultOf(tracks, queued);
   }
 
-  Future<void> _enqueueInternal(
+  /// What a request for [tracks] did that added or changed [queued] jobs just
+  /// now.
+  DownloadResult _resultOf(List<TrackUI> tracks, int queued) {
+    final pending = _pendingJobs();
+    final uuids = {for (final track in tracks) track.uuidId};
+    return (
+      queued: queued,
+      underWay: uuids.where(pending.containsKey).length - queued,
+    );
+  }
+
+  /// Returns how many jobs it added or changed.
+  Future<int> _enqueueInternal(
     List<TrackUI> tracks, {
     required String quality,
     required Map<String, String> replacements,
     bool explicitQuality = false,
+    bool replacesWaiting = false,
   }) async {
-    // Tracks both pre-existing queued/active jobs AND uuids already added in
-    // this batch. Without this, a duplicate uuid in [tracks] would mint a
-    // second job writing the same partial/destination path as the first.
-    final seenUuids = <String>{
-      for (final j in _queue.state.jobs)
-        if (j.isPending) j.uuidId,
-    };
+    // A uuid that has a job, or comes twice in [tracks], gets no second one:
+    // that would write the same partial/destination path as the first.
+    final pending = _pendingJobs();
+    final seenUuids = <String>{};
     final additions = <DownloadJob>[];
+    final changes = <DownloadJob>[];
 
     for (final t in tracks) {
       if (seenUuids.contains(t.uuidId)) continue;
+      final job = pending[t.uuidId];
+      if (job != null && !(replacesWaiting && _waitsInOther(job, t, quality))) {
+        continue;
+      }
       // A damaged download is replaced like a re-download: the
       // kept file stays until the new one is committed.
       final replaces =
@@ -249,16 +274,28 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
           !explicitQuality && t.isDownloadDamaged && isValidQuality(stored)
           ? stored!
           : quality;
-      additions.add(_jobFor(t, requested, replacesFilePath: replaces));
+      (job == null ? additions : changes).add(
+        _jobFor(t, requested, replacesFilePath: replaces),
+      );
     }
 
-    // The loop above awaited (file checks): a concurrent enqueue may have
-    // queued one of these uuids since the snapshot was taken. Re-check the
-    // LIVE queue with no await before adding, so one uuid never gets two jobs
-    // (and so two workers on one file).
-    final live = _queue.state;
-    additions.removeWhere((j) => live.isPending(j.uuidId));
-    if (additions.isEmpty) return;
+    return _queueJobs(additions, changes);
+  }
+
+  /// Puts [additions] at the end of the line, and [changes] at the places of
+  /// the jobs that wait for their tracks. Returns how many it put there.
+  ///
+  /// The caller awaited (file checks): a concurrent enqueue may have queued one
+  /// of these uuids since it looked, or a waiting job begun to load. The LIVE
+  /// queue is checked again with no await before a change, so one uuid never
+  /// gets two jobs (and so two workers on one file), and a job that loads is
+  /// left alone.
+  int _queueJobs(List<DownloadJob> additions, List<DownloadJob> changes) {
+    final live = _pendingJobs();
+    additions.removeWhere((j) => live.containsKey(j.uuidId));
+    changes.removeWhere((j) => live[j.uuidId]?.isQueued != true);
+    _queue.replaceQueued(changes);
+    if (additions.isEmpty) return changes.length;
 
     _queue.removeFinishedJobsForUuids(additions.map((j) => j.uuidId));
     _queue.addAll(additions);
@@ -276,7 +313,19 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     }
 
     _pool.pump();
+    return additions.length + changes.length;
   }
+
+  /// The jobs that have not ended, by the id of their track.
+  Map<String, DownloadJob> _pendingJobs() => {
+    for (final job in _queue.state.jobs)
+      if (job.isPending) job.uuidId: job,
+  };
+
+  /// Whether [job], that of [track], waits in another quality than it would be
+  /// downloaded in for [quality].
+  bool _waitsInOther(DownloadJob job, TrackUI track, String quality) =>
+      job.isQueued && job.quality != _deliveredQuality(track, quality).quality;
 
   DownloadJob _jobFor(
     TrackUI track,
@@ -295,19 +344,22 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
 
   /// Schedules [tracks] for download at [quality], re-downloading any track
   /// whose copy was not downloaded at [quality] (its stored quality differs
-  /// or is missing). Tracks already downloaded at [quality] are skipped.
+  /// or is missing). Tracks already downloaded at [quality] are skipped. A
+  /// download that waits in another quality is changed to [quality] at its
+  /// place in the line; one that loads is left alone.
   ///
   /// This is the "explicit user intent" path: when someone picks
   /// "Download at 320 kbps" from the split-download menu, they want a 320
   /// kbps copy regardless of what's on disk. Compare with [enqueueTracks],
   /// which preserves whatever copy already exists.
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     // Bypasses the "already at this quality" skip below. Used to force a
     // redownload at the SAME quality when the file itself is known to be
     // stale for a reason the quality check can't see (the track changed on
-    // the server since the download).
+    // the server since the download). [quality] is then that of the file and
+    // nobody's choice, so a download that waits keeps its own.
     bool force = false,
   }) async {
     if (!isValidQuality(quality)) {
@@ -316,12 +368,15 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
 
     final toEnqueue = <TrackUI>[];
     final replacements = <String, String>{};
+    final pending = _pendingJobs();
     for (final t in tracks) {
+      final job = pending[t.uuidId];
       final hasFile = t.filePath != null && await File(t.filePath!).exists();
       // A damaged download is never "already at this quality".
       if (hasFile &&
           !force &&
           !t.isDownloadDamaged &&
+          !(job != null && _waitsInOther(job, t, quality)) &&
           _qualityMatches(t, _deliveredQuality(t, quality).quality)) {
         continue; // already at the requested quality
       }
@@ -334,13 +389,14 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       toEnqueue.add(t);
     }
 
-    if (toEnqueue.isEmpty) return;
-    await _enqueueInternal(
+    final queued = await _enqueueInternal(
       toEnqueue,
       quality: quality,
       replacements: replacements,
       explicitQuality: true,
+      replacesWaiting: !force,
     );
+    return _resultOf(tracks, queued);
   }
 
   /// True iff [track]'s file on disk was produced by a request for [quality].

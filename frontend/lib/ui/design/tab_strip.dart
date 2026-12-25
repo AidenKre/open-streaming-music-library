@@ -111,12 +111,57 @@ class TabStrip<T extends Object> extends StatefulWidget {
   /// Called with the value of another tab than the [chosen] one.
   final ValueChanged<T> onChosen;
 
+  /// The least width in which the strip has its usual room between the words
+  /// and need not scroll. The text scale of [context] is taken as it is, so it
+  /// has to be capped as that of the strip.
+  double widthAt(BuildContext context, OsmlLayout layout) {
+    if (tabs.isEmpty) return 0;
+    final spacings = _spacingsIn(layout);
+    return _placed(_wordWidths(context), spacings, spacings.usual).width;
+  }
+
+  _Spacings _spacingsIn(OsmlLayout layout) =>
+      look._spacingsIn(layout, hasCounts: tabs.any((tab) => tab.count != null));
+
+  List<double> _wordWidths(BuildContext context) => [
+    for (final tab in tabs)
+      typedWidth(
+        context,
+        TextSpan(
+          text: look._wordsOf(tab),
+          style: look._styleIn(context.osml, isChosen: false),
+        ),
+      ),
+  ];
+
+  /// Where tabs with words as wide as [wordWidths] stand with [spacing], one of
+  /// [spacings].
+  _PlacedTabs _placed(
+    List<double> wordWidths,
+    _Spacings spacings,
+    _Spacing spacing,
+  ) {
+    final beside = max(0.0, margin + spacings.wordsAfterMargin - spacing.side);
+    final places = <_Place>[];
+    var left = beside;
+    for (final width in wordWidths) {
+      final right = left + width + 2 * spacing.side;
+      places.add((left: left, right: right));
+      left = right + spacing.between;
+    }
+    return (margin: beside, places: places, width: places.last.right + beside);
+  }
+
   @override
   State<TabStrip<T>> createState() => _TabStripState<T>();
 }
 
 /// Where a tab stands in the row that scrolls.
 typedef _Place = ({double left, double right});
+
+/// The tabs with the room before the first and after the last one, and how wide
+/// all of it is.
+typedef _PlacedTabs = ({double margin, List<_Place> places, double width});
 
 /// The room at each side of the words of a tab, inside its target, and between
 /// two targets.
@@ -344,38 +389,18 @@ class _TabStripState<T extends Object> extends State<TabStrip<T>> {
   /// Sets where the tabs stand in a strip as wide as [room] and the margin
   /// beside them, and returns the spacing they have there.
   _Spacing _layOutTabs(BuildContext context, OsmlLayout layout, double room) {
-    final (:wordsAfterMargin, :usual, :tight) = widget.look._spacingsIn(
-      layout,
-      hasCounts: widget.tabs.any((tab) => tab.count != null),
-    );
-    final widths = [
-      for (final tab in widget.tabs)
-        typedWidth(
-          context,
-          TextSpan(
-            text: widget.look._wordsOf(tab),
-            style: widget.look._styleIn(context.osml, isChosen: false),
-          ),
-        ),
-    ];
-
-    void place(_Spacing spacing) {
-      _margin = max(0, widget.margin + wordsAfterMargin - spacing.side);
-      final places = <_Place>[];
-      var left = _margin;
-      for (final width in widths) {
-        final right = left + width + 2 * spacing.side;
-        places.add((left: left, right: right));
-        left = right + spacing.between;
-      }
-      _places = places;
+    final spacings = widget._spacingsIn(layout);
+    final wordWidths = widget._wordWidths(context);
+    var spacing = spacings.usual;
+    var placed = widget._placed(wordWidths, spacings, spacing);
+    if (placed.width > room) {
+      spacing = spacings.tight;
+      placed = widget._placed(wordWidths, spacings, spacing);
     }
-
     _room = room;
-    place(usual);
-    if (_places.last.right + _margin <= room) return usual;
-    place(tight);
-    return tight;
+    _margin = placed.margin;
+    _places = placed.places;
+    return spacing;
   }
 
   Widget _buildTab(

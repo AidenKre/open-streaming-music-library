@@ -1,6 +1,7 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -15,7 +16,7 @@ final conversionActivityProvider = Provider<List<ActivityItem>>((ref) {
         id: 'conversion:active',
         kind: ActivityKind.conversion,
         severity: ActivitySeverity.info,
-        title: 'Converting ${countText(active, '1 track', 'tracks')}',
+        title: 'Converting ${MediaKind.tracks.countLine(active)}',
         destination: const OpenConversions(),
         endedTitle: 'Conversions ended',
         isWork: true,

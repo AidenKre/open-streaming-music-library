@@ -14,6 +14,7 @@ void main() {
 
   _runTests();
   _changedTests();
+  _qualityTests();
 }
 
 void _runTests() {
@@ -116,6 +117,38 @@ void _changedTests() {
         ['352 MB of 32 GB', 'Manage downloads'],
         ['Manage downloads'],
         [noDownloadsMessage],
+      ],
+    );
+  });
+}
+
+void _qualityTests() {
+  testWidgets('the scripted run "downloads_quality" picks another default, and '
+      'then a quality for one album, which it queues', (tester) async {
+    expect(
+      await _shotsOf(
+        tester,
+        'downloads_quality',
+        () => [
+          for (final text in const [
+            '192 kbps · new downloads only',
+            '320 kbps · new downloads only',
+            'For downloads on this device.',
+            'IN USE',
+            'For this download only.',
+            'DEFAULT',
+            'Downloads queued.',
+          ])
+            if (find.text(text).hitTestable().evaluate().isNotEmpty) text,
+        ],
+      ),
+      const [
+        ['192 kbps · new downloads only'],
+        ['For downloads on this device.', 'IN USE'],
+        ['192 kbps · new downloads only'],
+        ['320 kbps · new downloads only'],
+        ['For this download only.', 'DEFAULT'],
+        ['320 kbps · new downloads only', 'Downloads queued.'],
       ],
     );
   });

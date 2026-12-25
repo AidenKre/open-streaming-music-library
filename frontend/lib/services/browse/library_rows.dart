@@ -41,7 +41,7 @@ final libraryRowsProvider = Provider.autoDispose
 LibraryArtistRow libraryArtistRowOf(
   ArtistUI artist,
   CollectionMarks marks, {
-  required ArtistFacts? facts,
+  ArtistFacts? facts,
 }) => LibraryArtistRow(
   id: ArtistItem(artist).id,
   coverArtId: artist.coverArtId,

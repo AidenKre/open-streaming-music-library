@@ -2,11 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/redownload_row.dart';
-import 'package:frontend/features/downloads/view/rows_with_kept_focus.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/sheet.dart';
 
 /// The downloads whose track has changed on the server since, each with what

@@ -2,11 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/download_rows.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
-import 'package:frontend/features/downloads/view/rows_with_kept_focus.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
+import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/section.dart';
 

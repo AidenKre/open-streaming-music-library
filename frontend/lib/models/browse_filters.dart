@@ -3,6 +3,7 @@ import 'package:frontend/models/app/value_equal.dart';
 /// How a surface's Downloaded filter reacts to connectivity.
 enum OfflineFilterPolicy {
   /// Offline switches Downloaded on; reconnecting undoes only that ON.
+  /// For a page with a filter of its own.
   autoApply,
 
   /// Never touched by connectivity: only the user, or the page around it,
@@ -71,6 +72,15 @@ class BrowseFilters extends ValueEqual {
   BrowseFilters cameOnline() => downloadedByOffline
       ? copyWith(downloaded: false, downloadedByOffline: false)
       : this;
+
+  /// The filters once the connection, last seen [wasOffline], is [isOffline].
+  BrowseFilters withConnection({
+    required bool wasOffline,
+    required bool isOffline,
+  }) {
+    if (isOffline == wasOffline) return this;
+    return isOffline ? wentOffline() : cameOnline();
+  }
 
   @override
   List<Object?> get fields => [downloaded, downloadedByOffline, policy];
