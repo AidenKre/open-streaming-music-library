@@ -32,6 +32,7 @@ DECLARATION_ONLY = (
     "frontend/lib/features/player/player_viewmodel.dart",
     "frontend/lib/features/player/viewmodel/player_commands.dart",
     "frontend/lib/features/player/viewmodel/preview_commands.dart",
+    "frontend/lib/features/settings/settings.dart",
     "frontend/lib/features/top_bar/top_bar.dart",
     "frontend/lib/features/top_bar/top_bar_viewmodel.dart",
     "frontend/lib/features/top_bar/viewmodel/top_bar_commands.dart",
