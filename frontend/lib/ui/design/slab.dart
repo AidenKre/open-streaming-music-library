@@ -195,8 +195,8 @@ class _SlabType {
     }
   }
 
-  /// Three in a hundred at the sides are worn: a third of these to ':', a third
-  /// to "'" and a third to nothing. Of all others every 13th is a '='.
+  /// Three in a hundred at the sides are worn, to ':', to "'" or, a little more
+  /// often, to nothing. Of all others every 13th is a '='.
   String? _characterAt(int column, int row, {required bool atSide}) {
     if (atSide) {
       final worn = noiseAt(column * 31 + 7, row * 17 + 3, _seed + 2);

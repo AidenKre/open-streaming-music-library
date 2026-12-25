@@ -5,7 +5,8 @@ import 'ink_marks.dart';
 // The measures here are from the approved drawing: see tokens.dart.
 
 /// Dots in [ink] along the top of 14 pixels of room, from its left to its right
-/// edge.
+/// edge. They are as large at every text scale; dots that lead from a name to
+/// its value are printed with the words and grow with them.
 class DottedLine extends StatelessWidget {
   const DottedLine({super.key, required this.ink});
 

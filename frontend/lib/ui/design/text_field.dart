@@ -584,8 +584,9 @@ class _TextFieldState extends State<TextField> {
           leadingDistribution: .even,
           color: osml.color(.textMuted),
         );
+    final typeSize = measures.typeSize;
     final typed = untyped.copyWith(
-      fontSize: measures.typeSize,
+      fontSize: typeSize == null ? null : osml.typeSize(typeSize),
       height: measures.lineHeight,
       color: osml.color(widget.enabled ? .text : .textMuted),
     );

@@ -478,6 +478,8 @@ class _Header extends StatelessWidget {
   final MenuHeader header;
   final _Margins margins;
 
+  static const _coverSize = 44.0;
+
   /// The least heights of the head, down to its rule.
   static const _heightWithCover = 50.0;
   static const _heightOfTwoLines = 42.0;
@@ -509,7 +511,7 @@ class _Header extends StatelessWidget {
                 spacing: 14,
                 children: [
                   if (cover != null)
-                    SizedBox.fromSize(size: Button.leastSize, child: cover),
+                    SizedBox.square(dimension: _coverSize, child: cover),
                   Expanded(child: _lines(context.osml)),
                 ],
               ),

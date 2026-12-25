@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'field_clear_button.dart';
 import 'sign.dart';
+import 'tokens.dart';
 import 'typed_frame.dart';
 
 // The measures here are from the approved drawing: see tokens.dart.
@@ -50,7 +51,7 @@ class FieldMeasures {
     height: 46,
     marksUnderLabel: .broken,
     seedUnderLabel: 30,
-    typeSize: 20,
+    typeSize: .largeField,
     lineHeight: _largeLineHeight,
     caret: Size(8.4, 21),
     caretGap: 6,
@@ -63,7 +64,7 @@ class FieldMeasures {
     height: 50,
     marksUnderLabel: .broken,
     seedUnderLabel: 30,
-    typeSize: 24,
+    typeSize: .largeFieldOnWide,
     lineHeight: _largeLineHeight,
     caret: Size(10, 25),
     caretGap: 6,
@@ -92,7 +93,7 @@ class FieldMeasures {
   final double underLabel;
 
   /// Of what is typed; null for that of the body text.
-  final double? typeSize;
+  final OsmlTypeSize? typeSize;
   final double lineHeight;
 
   /// Of the hint and the note, which are in the size of the body text.

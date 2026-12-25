@@ -6,7 +6,7 @@
 /// a share is what looks as it does there, and a seed only picks one pattern of
 /// marks. The drawing itself is not in this repository. The places and sizes
 /// that were read off it are in the `approved_*.dart` files of
-/// `test/ui/design/`.
+/// `test/ui/design/` and `test/ui/common/`.
 ///
 /// To check a measure, run the `*_render_test.dart` of its part there with
 /// `OSML_RENDER_DIR` set to a folder. It writes a picture at each size of the
@@ -130,9 +130,6 @@ enum OsmlType {
   body(OsmlTypeface.text, 14.24, FontWeight.w400),
   title(OsmlTypeface.text, 15.82, FontWeight.w700),
 
-  /// The artist of the playing track on the wide player.
-  artistPlayer(OsmlTypeface.text, 16.6, FontWeight.w500),
-
   /// The heading of a section on compact.
   headingCompact(OsmlTypeface.headline, 18, FontWeight.w700),
 
@@ -159,10 +156,10 @@ enum OsmlType {
   /// The headline of an empty page on medium and wide.
   displayEmpty(OsmlTypeface.headline, 50, FontWeight.w700),
 
-  /// The title of an album or an artist on wide, and of Home's playing track.
+  /// The title of an album, an artist or the playing track on wide.
   displayLarge(OsmlTypeface.headline, 54, FontWeight.w700),
 
-  /// The title of the playing track on the wide player.
+  /// The '!' of an error.
   displayPlayer(OsmlTypeface.headline, 62, FontWeight.w700);
 
   const OsmlType(this.typeface, this._size, this._weight);
@@ -202,7 +199,13 @@ enum OsmlTypeSize {
   tab(15.03),
 
   /// The tick of a chosen row.
-  tick(20);
+  tick(20),
+
+  /// What is typed in a large field on compact.
+  largeField(20),
+
+  /// What is typed in a large field on wide.
+  largeFieldOnWide(24);
 
   const OsmlTypeSize(this._pixels);
 
