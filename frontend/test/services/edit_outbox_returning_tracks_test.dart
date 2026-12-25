@@ -34,6 +34,7 @@ void main() {
   _refusedMoveTests(() => h, () => server);
   _mergeNameTests(() => h, () => server);
   _givenUpMoveTests(() => h, () => server);
+  _answeredMoveTests(() => h, () => server);
   _oneTagTests(() => h, () => server);
   _readOnceTests(() => h, () => server);
   _rebuildTests();
@@ -305,6 +306,80 @@ void _givenUpMoveTests(_App app, _Server server) {
     expect(await h.entries(), isEmpty);
     expect(server().tagsOf(['q', 'r', 'p']), expected);
     expect(await h.tagsOf(['q', 'r', 'p']), expected);
+  });
+}
+
+void _answeredMoveTests(_App app, _Server server) {
+  /// Another device changed q, so its move to another artist asks the person,
+  /// and the new name of the artist it had waits.
+  Future<void> askAboutMove(EditOutboxHarness h) async {
+    await h.edit('q', _toOther);
+    await h.rename(_quintet, 'Combo');
+    server().change('q', {'title': 'Theirs'});
+    await h.outbox.flush();
+    expect(server().batches, isEmpty);
+  }
+
+  Set<Object?> sentWithRename() => {
+    for (final track in server().batches.single['tracks'] as List)
+      (track as Map)['uuid_id'],
+  };
+
+  test('a track in conflict that the person gives its old artist again is '
+      'renamed with them, and then has the name the person typed', () async {
+    final h = app();
+    await askAboutMove(h);
+    await h.edit('q', {'artist': 'Quintet', 'album_artist': 'Quintet'});
+    await h.outbox.flush();
+
+    const expected = {'q': ('Quintet', 'Quintet'), 'r': ('Combo', 'Combo')};
+    expect(server().conflicts, 1, reason: 'only the one of the move');
+    expect(sentWithRename(), {'q', 'r'});
+    expect(await h.entries(), isEmpty);
+    expect(server().tagsOf(['q', 'r']), expected);
+    expect(await h.tagsOf(['q', 'r']), expected);
+  });
+
+  test('a track in conflict that is then refused a third artist has the later '
+      'new name of the artist it stays with', () async {
+    final h = app();
+    await askAboutMove(h);
+    await h.edit('q', _toSolo);
+    expect(await h.tagsOf(['q']), {'q': ('Solo', 'Solo')});
+    server().patches.answerOnce(_locked);
+    await h.outbox.flush();
+
+    expect(server().conflicts, 1, reason: 'only the one of the move');
+    expect(sentWithRename(), {'q', 'r'});
+    expect(
+      [for (final e in await h.entries()) (e.uuidId, e.status)],
+      [('q', PendingEditStatus.rejected)],
+    );
+    expect(server().tagsOf(['q', 'r']), _bothCombo);
+    expect(await h.tagsOf(['q', 'r']), _bothCombo);
+  });
+
+  test('a new artist for a track in conflict goes behind the later new name of '
+      'its old artist, also with an edit of it waiting before', () async {
+    final h = app();
+    await h.edit('q', _toOther);
+    server().change('q', {'genre': 'Theirs'});
+    await h.outbox.flush();
+    await h.edit('q', {'title': 'Mine'});
+    await h.rename(_quintet, 'Combo');
+    await h.edit('q', _toSolo);
+    await h.syncTracks([
+      placedTrack('q', (4, 'Quintet'), (1, 'Yard')),
+    ], revision: server().tracks['q']!.revision);
+    expect(await h.tagsOf(['q']), {'q': ('Solo', 'Solo')});
+    await h.outbox.flush();
+
+    const expected = {'q': ('Solo', 'Solo'), 'r': ('Combo', 'Combo')};
+    expect(server().conflicts, 1, reason: 'only the one of the move');
+    expect(await h.entries(), isEmpty);
+    expect(server().tagsOf(['q', 'r']), expected);
+    expect(await h.tagsOf(['q', 'r']), expected);
+    expect(server().valuesOf('title')['q'], 'Mine');
   });
 }
 

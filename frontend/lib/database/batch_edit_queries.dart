@@ -431,10 +431,15 @@ mixin _BatchEditQueries
     final entry = await (select(
       pendingEdits,
     )..where((t) => t.id.equals(id))).getSingleOrNull();
-    if (entry == null) return;
+    if (entry != null) await _undoEdit(entry, reason: reason);
+  });
+
+  /// Undoes [entry], which stays as rejected, and brings the later batches in
+  /// line with that.
+  Future<void> _undoEdit(PendingEdit entry, {String? reason}) async {
     await takeBackEdit(entry);
     await _writeEntry(
-      id,
+      entry.id,
       PendingEditsCompanion(
         status: const Value(PendingEditStatus.rejected),
         rejectionReason: Value(reason),
@@ -443,7 +448,7 @@ mixin _BatchEditQueries
       ),
     );
     await _alignLaterBatches(entry);
-  });
+  }
 
   /// The server has newer versions of tracks of the batch: [current] is the
   /// revision of each. A track the batch did not list is one of its album or
