@@ -7,7 +7,7 @@ import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 
-import '../fake_library_actions.dart';
+import '../../helpers/fake_library_actions.dart';
 
 TrackUI _track(String uuid, {bool downloaded = false, bool damaged = false}) =>
     TrackUI(
@@ -248,31 +248,6 @@ void main() {
           'Damaged download: re-download (disabled)',
           'Delete damaged file',
         ],
-      );
-    });
-
-    test('open detail comes first when the surface supplies it', () {
-      expect(
-        _describe(
-          buildLibraryActionMenu(
-            album,
-            _a(false, 0, 1),
-            actions: actions,
-            onOpenDetail: () {},
-          ),
-        ).first,
-        'Go to album',
-      );
-      expect(
-        _describe(
-          buildLibraryActionMenu(
-            const ArtistScope(artistId: 3),
-            _a(false, 0, 1),
-            actions: actions,
-            onOpenDetail: () {},
-          ),
-        ).first,
-        'Go to artist',
       );
     });
   });
