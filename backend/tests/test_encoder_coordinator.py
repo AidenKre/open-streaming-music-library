@@ -26,6 +26,7 @@ from app.services.encoder_coordinator import (
     EncoderCoordinator,
     EncodeResult,
     PrefetchOutcome,
+    SourceAudio,
     SourceUnavailable,
     TranscodeFn,
 )
@@ -1402,7 +1403,7 @@ class TestWarmUpSkipsALowBitrateTrack:
             all_uuids_fn=lambda: ["low", "unknown"],
         )
         monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
-        c.stored_bitrate_lookup = {"low": 128, "unknown": None}.get
+        c.stored_audio_lookup = {"low": SourceAudio("mp3", 128), "unknown": None}.get
         c.startup()
         assert must(c.pool).wait_idle(10)
         c.drain()

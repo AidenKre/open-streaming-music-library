@@ -120,6 +120,7 @@ from app.services.track_editor import (
 )
 from app.services.track_locks import TrackLocks
 from app.services.track_source import (
+    live_source_audio,
     live_source_path,
     live_track_owner,
 )
@@ -405,14 +406,6 @@ logger = logging.getLogger(__name__)
 
 # How long shutdown waits for running imports before keeping the instance lock.
 WATCHER_STOP_TIMEOUT_S = 30.0
-
-
-def _stored_bitrate_kbps(library: Library, uuid_id: str) -> int | None:
-    """The admin track's stored bitrate in kbps, or None when unknown."""
-    track = library.get_track_by_uuid(uuid_id)
-    if track is None or track.metadata.bitrate_kbps is None:
-        return None
-    return int(track.metadata.bitrate_kbps)
 
 
 def _startup_locked() -> None:
@@ -712,9 +705,7 @@ def _start_encoder(database: Database, default_quality: str) -> None:
         admin_owner_id=app.state.admin_user_id,
         owner_lookup=lambda uuid_id: live_track_owner(database, uuid_id),
         pool=app.state.work_pool,
-        stored_bitrate_lookup=lambda uuid_id: _stored_bitrate_kbps(
-            app.state.admin_library, uuid_id
-        ),
+        stored_audio_lookup=lambda uuid_id: live_source_audio(database, uuid_id),
         registry=app.state.encoder_registry,
     )
     app.state.encoder_coordinator = encoder_coordinator

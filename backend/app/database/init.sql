@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     -- Bit depth of the master file; NULL = lossy, or not analysed yet.
     bits_per_sample INTEGER,
     -- Which file the master is: up by one with every new file (tags written, a
-    -- conversion, a move), never with an edit of the database alone.
+    -- conversion, a move), never with an edit of the database alone. Once more when
+    -- the file of a saved tag edit came into place late, after the old one was served.
     file_version INTEGER NOT NULL DEFAULT 1,
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),

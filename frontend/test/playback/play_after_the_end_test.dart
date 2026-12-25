@@ -11,6 +11,7 @@ const _thirtySeconds = Duration(seconds: 30);
 void main() {
   _pressTests();
   _afterThePressTests();
+  _restartTests();
 }
 
 /// The queue [uuids], which has played its last track to the end.
@@ -88,5 +89,40 @@ void _afterThePressTests() {
     await queue.playToTheEnd();
     await queue.settled();
     expect(queue.engine.currentUuid, 'x');
+  });
+}
+
+void _restartTests() {
+  test('after a new start of the app the last track of an ended queue plays '
+      'from its beginning', () async {
+    final ended = await _ended(['b', 'a']);
+    // The player tells the place of the end once more, later.
+    ended.clock.advance(const Duration(seconds: 6));
+    ended.engine.emitPosition(_nearTheEnd + const Duration(seconds: 1));
+    await pumpEventQueue();
+    await ended.settled();
+    await ended.player.pause();
+    final (at, milliseconds) = await ended.storedPlace();
+
+    final queue = await RunningQueue.create(
+      ['b', 'a'],
+      saved: SavedPlace(
+        ['b', 'a'],
+        at: at!,
+        position: Duration(milliseconds: milliseconds!),
+      ),
+    );
+    await queue.player.togglePlayPause();
+    expect(queue.shown, ('a', Duration.zero, true));
+    expect(queue.engine.playedFrom.last, Duration.zero);
+  });
+
+  test('the end is saved as the beginning, and a place chosen after it as '
+      'itself', () async {
+    final queue = await _ended(['a']);
+    await queue.settled();
+    expect(await queue.storedPlace(), ('a', 0));
+    await queue.player.seek(_thirtySeconds);
+    expect(await queue.storedPlace(), ('a', 30000));
   });
 }

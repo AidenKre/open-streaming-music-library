@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 from typing import Protocol
 
 from app.core.disk_full import is_disk_full
@@ -66,6 +67,7 @@ from app.services.path_sanitize import assert_within
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit_errors import TagEditDiskFull
+from app.services.track_locks import FILE_SWAP_WAIT_S
 from app.services.work_pool import Slot
 
 
@@ -418,6 +420,7 @@ class TrackEditor:
         ]
         swaps = [(c, staged[c.uuid_id]) for c in copies if not c.moves]
         saved: SavedBatch | None = None
+        saved_at = 0.0
 
         def prepared(copy: _PlannedCopy) -> PreparedCopy:
             now_at = copy.dest if copy.moves else staged[copy.uuid_id]
@@ -428,14 +431,14 @@ class TrackEditor:
             )
 
         def save() -> SavedBatch:
-            nonlocal saved
+            nonlocal saved, saved_at
             answer: SavedBatch = library.apply_batch_metadata_edit(
                 plan.request,
                 now=int(time.time()),
                 copies={c.uuid_id: prepared(c) for c in copies},
                 planned=plan.edits,
             )
-            saved = answer
+            saved, saved_at = answer, monotonic()
             return answer
 
         def swap_all() -> None:
@@ -444,7 +447,7 @@ class TrackEditor:
                 entry = not_none(tracks[copy.uuid_id].journal_id, "the swap's journal row")
                 # The row of a refused swap stays: runtime recovery makes the swap.
                 with contextlib.suppress(OSError):
-                    self._swap_in(library, copy.uuid_id, copy.source, temp, entry)
+                    self._swap_in(library, copy, temp, entry, saved_at)
 
         try:
             return move_all_to_new_paths(
@@ -604,8 +607,6 @@ class TrackEditor:
             not_none(self._ledger, "the storage ledger").release(reservation)
         # Reason: Never replaces the edit's outcome; the next start's reconcile releases the lease.
         except Exception as e:  # noqa: BLE001
-            # Never replaces the edit's outcome; the next start's reconcile
-            # releases the lease of this server run.
             logger.warning("tag edit storage release failed (%s)", type(e).__name__)
 
     def _give_back(self, reservation: int | None, nbytes: int) -> None:
@@ -654,7 +655,7 @@ class TrackEditor:
             temp.unlink(missing_ok=True)
             raise
         try:
-            finished = self._swap_in(library, copy.uuid_id, copy.source, temp, entry)
+            finished = self._swap_in(library, copy, temp, entry, monotonic())
         except OSError as e:
             raise MasterSwapPending(rev) from e
         if finished:
@@ -662,51 +663,50 @@ class TrackEditor:
         return rev
 
     @staticmethod
-    def _swap_in(library: Library, uuid_id: str, source: Path, temp: Path, entry: int) -> bool:
-        """Replace the master of a saved edit by its staged copy and end its journal
-        row ``entry``. Raises the OSError of a refused replace, which is logged; the
-        row then stays and runtime recovery makes the swap. False when the swap was
-        made and the row is still kept."""
+    def _swap_in(
+        library: Library, copy: _PlannedCopy, temp: Path, entry: int, saved_at: float
+    ) -> bool:
+        """Replace the master of an edit saved ``saved_at`` (monotonic seconds) by its
+        staged copy and end its journal row ``entry``. Raises the OSError of a refused
+        replace, which is logged; the row then stays and runtime recovery makes the
+        swap. False when the swap was made and the row is still kept."""
         try:
-            os.replace(temp, source)
+            os.replace(temp, copy.source)
         except OSError as e:
             if isinstance(e, PermissionError):
                 report_permission_refusal(
                     user_id=library.owner_id,
                     root=library.root,
-                    path=source,
+                    path=copy.source,
                     attempt=OPEN_FOR_WRITING,
                     exc=e,
                 )
             else:
                 logger.warning(
                     "could not swap in the new master of %s: %s",
-                    uuid_id,
+                    copy.uuid_id,
                     type(e).__name__,
                 )
             raise
-        flush_move(source, temp)
-        # The new bytes are in place: mark the audio identity stale in its own
-        # short txn (the edit committed before the replace).
+        flush_move(copy.source, temp)
+        # In its own short transaction: the edit committed before the replace.
         try:
-            library.mark_audio_identity_stale(uuid_id, "tag_write")
+            library.mark_audio_identity_stale(copy.uuid_id, "tag_write")
         # Reason: The edit is complete; the kept journal row is settled later.
         except Exception as e:  # noqa: BLE001
-            # Complete; the kept journal row is settled
-            # later by the identity worker or start-up.
             logger.warning(
                 "identity mark failed after tag write for %s: %s",
-                uuid_id,
+                copy.uuid_id,
                 type(e).__name__,
             )
             return False
         try:
-            library.delete_journal_entry(entry)
+            late_file = monotonic() - saved_at >= FILE_SWAP_WAIT_S
+            library.delete_journal_entry(entry, late_file=late_file)
         except DatabaseError as e:
-            # Complete; the row is kept (busy or full database alike).
             logger.warning(
                 "journal row kept after tag write for %s: %s",
-                uuid_id,
+                copy.uuid_id,
                 type(e).__name__,
             )
             return False

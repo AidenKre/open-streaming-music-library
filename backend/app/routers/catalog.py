@@ -280,6 +280,7 @@ def stream_track(
             track_uuid,
             quality_canonical,
             coordinator=request.app.state.encoder_coordinator,
+            track_locks=request.app.state.track_locks,
             version=v,
         )
     except TrackSourceError as exc:

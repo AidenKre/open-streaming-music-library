@@ -652,11 +652,11 @@ class _Row:
         elif self.adopt_src is not None and identity_signal is not None:
             identity_signal.notify()  # the refresh marked it stale ('settle')
         if self.swap_outcome == SWAP_DONE:
-            # The bytes changed under the revision the conversion committed:
-            # clients must see the change. Then the job is done.
+            # The bytes changed under the committed revision: clients must see it.
             self.db.bump_track_revision(self.uuid, owner_id=self.owner)
             end_swap_job(self.db, self.entry, None)
-        self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner)
+        late_file = self.entry["intent"] == "inplace" and str(self.O) == self.D
+        self.db.delete_journal_entry(self.entry["id"], owner_id=self.owner, late_file=late_file)
 
     def _register(self, organizer: Organizer, path: Path, reading: AudioReading) -> None:
         metadata = not_none(reading.metadata, "an OK reading's metadata")
