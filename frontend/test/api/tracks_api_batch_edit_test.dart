@@ -13,6 +13,7 @@ import 'package:http/testing.dart';
 
 void main() {
   _batchEditTests();
+  _renameTests();
   _backgroundTests();
   _slowStatusTests();
 }
@@ -143,6 +144,44 @@ void _slowStatusTests() {
   });
 }
 
+void _renameTests() {
+  for (final mergeWith in [null, const ArtistScope(artistId: 9)]) {
+    test('sends the new name of an artist and the merge the person agreed '
+        'to: ${mergeWith?.artistId}', () async {
+      final bodies = <Object?>[];
+      final api = _tracksApi(
+        'http://localhost:8000',
+        MockClient((req) async {
+          bodies.add(jsonDecode(req.body));
+          return _batchAnswer();
+        }),
+      );
+
+      await api.batchEdit(
+        ArtistRename(
+          batchId: 'batch-1',
+          target: const ArtistScope(artistId: 4),
+          newName: 'Nonet',
+          mergeWith: mergeWith,
+          tracks: const [BatchEditTrack(uuidId: 'uuid-2', baseRevision: 7)],
+          writeMode: EditWriteMode.dbOnly,
+        ),
+      );
+
+      expect(bodies.single, {
+        'batch_id': 'batch-1',
+        'artist_id': 4,
+        'new_artist_name': 'Nonet',
+        'expected_merge_artist_id': mergeWith?.artistId,
+        'tracks': [
+          {'uuid_id': 'uuid-2', 'base_revision': 7},
+        ],
+        'write_mode': 'db_only',
+      });
+    });
+  }
+}
+
 void _batchEditTests() {
   group('TracksApi.batchEdit', () {
     for (final (name, target, id) in [
@@ -175,42 +214,6 @@ void _batchEditTests() {
           'album': 'New',
           'year': null,
           'write_mode': 'db_and_master',
-        });
-      });
-    }
-
-    for (final mergeWith in [null, const ArtistScope(artistId: 9)]) {
-      test('sends the new name of an artist and the merge the person agreed '
-          'to: ${mergeWith?.artistId}', () async {
-        final bodies = <Object?>[];
-        final api = _tracksApi(
-          'http://localhost:8000',
-          MockClient((req) async {
-            bodies.add(jsonDecode(req.body));
-            return _batchAnswer();
-          }),
-        );
-
-        await api.batchEdit(
-          ArtistRename(
-            batchId: 'batch-1',
-            target: const ArtistScope(artistId: 4),
-            newName: 'Nonet',
-            mergeWith: mergeWith,
-            tracks: const [BatchEditTrack(uuidId: 'uuid-2', baseRevision: 7)],
-            writeMode: EditWriteMode.dbOnly,
-          ),
-        );
-
-        expect(bodies.single, {
-          'batch_id': 'batch-1',
-          'artist_id': 4,
-          'new_artist_name': 'Nonet',
-          'expected_merge_artist_id': mergeWith?.artistId,
-          'tracks': [
-            {'uuid_id': 'uuid-2', 'base_revision': 7},
-          ],
-          'write_mode': 'db_only',
         });
       });
     }

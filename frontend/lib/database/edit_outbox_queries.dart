@@ -538,6 +538,17 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   watchPendingEditCounts() =>
       _pendingEditCountsQuery().watch().map(_editCounts);
 
+  /// The sentences kept with the edits in [status], each once, in the order the
+  /// edits were last changed.
+  Stream<List<String>> watchEditSentences(String status) {
+    final sentence = pendingEdits.rejectionReason;
+    final query = selectOnly(pendingEdits)
+      ..addColumns([sentence])
+      ..where(pendingEdits.status.equals(status) & sentence.isNotNull())
+      ..orderBy([OrderingTerm.asc(pendingEdits.updatedAt)]);
+    return query.map((row) => row.read(sentence)).watch().map(editSentences);
+  }
+
   /// One-shot form of [watchPendingEditCounts] (same definition).
   Future<({int pending, int conflicted, int rejected})> pendingEditCounts() =>
       _pendingEditCountsQuery().get().then(_editCounts);

@@ -204,6 +204,10 @@ class EditOutboxHarness {
   Future<PendingEdit> batchEntry(String batchId) async =>
       (await entries()).singleWhere((e) => e.batchId == batchId);
 
+  /// What the edits wait for, as the person reads it.
+  Future<List<String>> waitingSentences() =>
+      db.watchEditSentences(PendingEditStatus.pending).first;
+
   /// What a batch asks of each of its tracks: (base, server's revision).
   Future<Map<String, (int?, int?)>> revisionsOf(String batchId) async {
     final id = (await batchEntry(batchId)).id;

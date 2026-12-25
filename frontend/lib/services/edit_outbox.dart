@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart'
-    show BooleanExpressionOperators, OrderingTerm, Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -13,7 +12,6 @@ import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -322,8 +320,7 @@ class EditOutbox implements LossReporter {
   /// queues that as one batch. [mergeWith] is the artist who has the name
   /// already, when the person agreed to merge the two. If it belongs to any
   /// other artist by the time it is to be sent, the edit asks them first.
-  /// Returns the new batch's id, or null when nothing was queued: the name is
-  /// blank, or this device has none of the tracks any more.
+  /// Returns what [enqueueBatch] does; null for a blank name too.
   Future<String?> enqueueArtistRename(
     ArtistScope artist,
     String newName, {
@@ -344,8 +341,7 @@ class EditOutbox implements LossReporter {
     );
   }
 
-  /// Shows and queues the batch that [make] gives for a new id; null when
-  /// there was nothing to queue.
+  /// Queues the batch [make] gives for a new id; null when there is no track.
   Future<String?> _queueBatch(
     Future<BatchEdit> Function(String batchId) make,
   ) async {
@@ -746,21 +742,6 @@ class EditOutbox implements LossReporter {
     db.pendingEdits,
   )..where((t) => t.status.equals(status))).watch();
 
-  /// The sentences kept with the edits in [status], each once.
-  Stream<List<String>> watchSentences(String status) {
-    final query = db.selectOnly(db.pendingEdits)
-      ..addColumns([db.pendingEdits.rejectionReason])
-      ..where(
-        db.pendingEdits.status.equals(status) &
-            db.pendingEdits.rejectionReason.isNotNull(),
-      )
-      ..orderBy([OrderingTerm.asc(db.pendingEdits.updatedAt)]);
-    return query
-        .map((row) => row.read(db.pendingEdits.rejectionReason))
-        .watch()
-        .map(editSentences);
-  }
-
   int? _serverRevisionFrom(ApiException e) {
     final rev = e.details?['current_revision'];
     return rev is int ? rev : null;
@@ -790,16 +771,16 @@ final pendingEditCountsProvider =
 /// once), shown under the pending-edits banner's count.
 final waitingEditSentencesProvider = StreamProvider<List<String>>((ref) {
   return ref
-      .watch(editOutboxProvider)
-      .watchSentences(PendingEditStatus.pending);
+      .watch(databaseProvider)
+      .watchEditSentences(PendingEditStatus.pending);
 });
 
 /// What the edits in conflict ask the person, each question once. One that met
 /// newer versions on the server has none.
 final editQuestionsProvider = StreamProvider<List<String>>(
   (ref) => ref
-      .watch(editOutboxProvider)
-      .watchSentences(PendingEditStatus.conflicted),
+      .watch(databaseProvider)
+      .watchEditSentences(PendingEditStatus.conflicted),
 );
 
 /// Live list of conflicted edits for the resolution sheet.
