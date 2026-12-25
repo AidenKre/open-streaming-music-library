@@ -2,15 +2,27 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/player/player_viewmodel.dart'
+    show unsupportedCodecSentence;
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/queue_list_controller.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+
+void showFullPlayer(BuildContext context) => unawaited(
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => const FullPlayer(),
+  ),
+);
 
 class FullPlayer extends ConsumerStatefulWidget {
   const FullPlayer({super.key});
@@ -28,7 +40,12 @@ class _FullPlayerState extends ConsumerState<FullPlayer> {
     final colors = Theme.of(context).colorScheme;
 
     if (track == null) {
-      return const SizedBox.shrink();
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(heightFactor: 1, child: Text('Nothing playing')),
+        ),
+      );
     }
 
     return SafeArea(
@@ -142,7 +159,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
         _pendingSeekPosition != null && _pendingSeekItemId != currentItemId;
     _clearPendingSeekIfApplied(position, stale: pendingSeekStale);
 
-    final displayedPosition = _clampPosition(
+    final displayedPosition = positionWithin(
       _isScrubbing
           ? (_scrubPosition ?? position)
           : (pendingSeekStale ? position : (_pendingSeekPosition ?? position)),
@@ -218,8 +235,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
               if (unsupportedCodec != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Unsupported codec: this device can\u2019t play '
-                  '$unsupportedCodec, so a transcoded copy plays',
+                  unsupportedCodecSentence(unsupportedCodec),
                   key: const Key('now_playing_unsupported_codec'),
                   style: textTheme.bodySmall?.copyWith(color: colors.error),
                   textAlign: TextAlign.center,
@@ -380,16 +396,6 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
         }
       }),
     );
-  }
-
-  /// Display bound only (the seek command is clamped by the model). An
-  /// unknown duration bounds nothing: show the real position.
-  Duration _clampPosition(Duration position, Duration? duration) {
-    if (position.isNegative) return Duration.zero;
-    if (duration != null && duration > Duration.zero && position > duration) {
-      return duration;
-    }
-    return position;
   }
 
   void _clearPendingSeekIfApplied(Duration livePosition, {bool stale = false}) {
@@ -717,27 +723,21 @@ class _QueueViewState extends ConsumerState<_QueueView> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (showQueueTypeBoundary)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Divider(
-                  key: const ValueKey('queue_type_separator'),
-                  height: 1,
-                  thickness: 1,
-                  color: colors.outlineVariant,
-                ),
+            if (showQueueTypeBoundary) const _QueueTypeSeparator(),
+            SizedBox(
+              height: _itemExtent,
+              child: TrackTile(
+                track: entry.track,
+                isHighlighted: isCurrent,
+                isDimmed: isPast || isUnavailableOffline,
+                onTap: () => _list.tapRow(entry.itemId),
+                trailing: !isCurrent
+                    ? IconButton(
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => _list.remove(entry.itemId),
+                      )
+                    : null,
               ),
-            TrackTile(
-              track: entry.track,
-              isHighlighted: isCurrent,
-              isDimmed: isPast || isUnavailableOffline,
-              onTap: () => _list.tapRow(entry.itemId),
-              trailing: !isCurrent
-                  ? IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => _list.remove(entry.itemId),
-                    )
-                  : null,
             ),
           ],
         );
@@ -769,4 +769,19 @@ class _QueueViewState extends ConsumerState<_QueueView> {
 
     return entry.queueType != previous.queueType;
   }
+}
+
+class _QueueTypeSeparator extends StatelessWidget {
+  const _QueueTypeSeparator();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    child: Divider(
+      key: const ValueKey('queue_type_separator'),
+      height: 1,
+      thickness: 1,
+      color: Theme.of(context).colorScheme.outlineVariant,
+    ),
+  );
 }

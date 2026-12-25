@@ -58,7 +58,7 @@ void main() {
       addTearDown(tester.view.reset);
     }
     await tester.pumpWidget(
-      h.browse.wrap(
+      h.browse.wrapSignedIn(
         ListeningRankingPage(kind: kind, token: token),
         overrides: overrides(),
       ),

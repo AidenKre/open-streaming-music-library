@@ -97,7 +97,7 @@ class SelectRecorder extends QueryInterceptor {
 }
 
 /// Adds up the rows SQLite returns for the SELECTs that pass [where] (all
-/// of them by default) while [counting].
+/// of them by default) while [counting], and keeps each one's text.
 class RowCounter extends QueryInterceptor {
   RowCounter({this.where});
 
@@ -107,8 +107,14 @@ class RowCounter extends QueryInterceptor {
   bool counting = false;
   int rows = 0;
 
-  /// Sets the row count back to zero; [counting] is left as it is.
-  void reset() => rows = 0;
+  /// The SELECTs received while [counting], in order.
+  final statements = <String>[];
+
+  /// Forgets everything seen so far; [counting] is left as it is.
+  void reset() {
+    rows = 0;
+    statements.clear();
+  }
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -116,10 +122,10 @@ class RowCounter extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
+    final counted = where == null || where!(statement);
+    if (counting && counted) statements.add(statement);
     final result = await super.runSelect(executor, statement, args);
-    if (counting && (where == null || where!(statement))) {
-      rows += result.length;
-    }
+    if (counting && counted) rows += result.length;
     return result;
   }
 }
