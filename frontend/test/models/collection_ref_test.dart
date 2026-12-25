@@ -102,11 +102,8 @@ void main() {
       );
     });
 
-    test('an empty instance id: no ref', () {
-      expect(CollectionRef.fromScope(album, _binding(instanceId: '')), isNull);
-    });
-
     test('no binding row: no ref', () {
+      expect(CollectionRef.fromScope(album, _binding(instanceId: '')), isNull);
       expect(CollectionRef.fromScope(album, null), isNull);
       expect(CollectionRef.fromScope(artist, null), isNull);
     });

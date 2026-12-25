@@ -100,6 +100,11 @@ void main() {
       expect(conflict, contains('refresh'));
       expect(conflict, contains('remove'));
       expect(
+        notConfirmableText(),
+        "Some tracks can't be deleted as they are: refresh or remove them "
+        'first.',
+      );
+      expect(
         previewVerdictText(PreviewVerdict.busy).toLowerCase(),
         contains('remove'),
       );

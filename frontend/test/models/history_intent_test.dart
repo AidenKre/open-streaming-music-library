@@ -56,13 +56,10 @@ void main() {
       expect(HistoryIntent.forScope(artist, notReady), isNull);
     });
 
-    test(
-      'with an empty instance id or no binding row, no collection click',
-      () {
-        expect(HistoryIntent.forScope(album, _binding(instanceId: '')), isNull);
-        expect(HistoryIntent.forScope(artist, null), isNull);
-      },
-    );
+    test('without an instance id or a binding row, no collection click', () {
+      expect(HistoryIntent.forScope(album, _binding(instanceId: '')), isNull);
+      expect(HistoryIntent.forScope(artist, null), isNull);
+    });
 
     test('tracks click as tracks whatever the readiness', () {
       for (final binding in [null, _binding(reconciled: false), _binding()]) {

@@ -284,6 +284,8 @@ void main() {
           PreviewVerdict.ready,
         ]);
         expect(p.confirmable, isTrue);
+        final List<int> revisions = [for (final t in p.targets) t.baseRevision];
+        expect(revisions, [7, 4]);
         expect(
           await h.submissions(),
           isEmpty,

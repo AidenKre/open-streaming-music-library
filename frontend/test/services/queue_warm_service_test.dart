@@ -383,11 +383,12 @@ void main() {
       await tester.pump(_pastDebounce);
 
       expect(capturedUrl?.path, '/tracks/warm');
-      expect(capturedBody?['quality'], '256');
-      expect(capturedBody?['track_uuids'], ['uuid-1', 'uuid-2']);
-      // count tells the backend to warm the whole batch, not just its default
-      // look-ahead window.
-      expect(capturedBody?['count'], 2);
+      expect(capturedBody, {
+        'quality': '256',
+        'track_uuids': ['uuid-1', 'uuid-2'],
+        // The whole batch, not only the server's look-ahead window.
+        'count': 2,
+      });
     });
 
     _fakeTest('respects the 50-UUID cap', (tester) async {

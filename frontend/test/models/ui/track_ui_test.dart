@@ -421,14 +421,12 @@ void main() {
       expect(ui.isStaleDownload, isFalse);
     });
 
-    test('false when downloadedAtRevision is unknown', () {
+    test('false when revision has not advanced past downloadedAtRevision', () {
       expect(
         downloaded(revision: 5, downloadedAtRevision: null).isStaleDownload,
         isFalse,
+        reason: 'unknown',
       );
-    });
-
-    test('false when revision has not advanced past downloadedAtRevision', () {
       expect(
         downloaded(revision: 5, downloadedAtRevision: 5).isStaleDownload,
         isFalse,
