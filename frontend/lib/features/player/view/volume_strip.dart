@@ -39,7 +39,10 @@ class VolumeStrip extends StatelessWidget {
         seed: 70,
       ),
       child: Padding(
-        padding: const EdgeInsets.only(left: 12, bottom: 2),
+        padding: EdgeInsets.only(
+          left: context.osml.space(.md),
+          bottom: context.osml.space(.xxs),
+        ),
         child: _Controls(onSet: onSet),
       ),
     ),
@@ -66,7 +69,7 @@ class _Controls extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          // The slider stays where it is from 9% to 100%.
+          // As wide as the longest, so that the slider stays where it is.
           width: typedWidth(context, typed(1)).ceilToDouble(),
           child: Align(
             alignment: Alignment.centerLeft,
@@ -121,13 +124,13 @@ class _StepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Pressable(
     onTap: onTap,
-    builder: (_, states) => Semantics(
+    builder: (context, states) => Semantics(
       button: true,
       child: PressedGround(
         isPressed: states.contains(WidgetState.pressed),
         child: SizedBox.expand(
           child: Padding(
-            padding: const EdgeInsets.only(right: 5),
+            padding: EdgeInsets.only(right: context.osml.space(.xs)),
             child: Center(
               child: Sign(sign, label: label, weight: .regular),
             ),
