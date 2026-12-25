@@ -34,8 +34,15 @@ class SteeredReads extends BrowseRepository {
   /// What every read of the rows of a library list waits for.
   Future<void>? listGate;
 
-  /// Whether reads of the rows of a library list fail.
+  /// Whether reads of the rows of a library list fail, also those that an open
+  /// list makes after a change of the library.
   bool areListsFailing = false;
+
+  /// What every read of the tracks of a scope waits for.
+  Future<void>? membersGate;
+
+  /// Whether reads of the tracks of a scope fail.
+  bool areMembersFailing = false;
 
   /// How many reads of the rows of a library list were started.
   int listReads = 0;
@@ -103,7 +110,17 @@ class SteeredReads extends BrowseRepository {
     listReads++;
     await listGate;
     if (areListsFailing) throw _diskError();
-    yield* rows;
+    yield* rows.map((rows) => areListsFailing ? throw _diskError() : rows);
+  }
+
+  @override
+  Future<List<TrackUI>> getTracksForScope(
+    LibraryScope scope, {
+    required bool offline,
+  }) async {
+    await membersGate;
+    if (areMembersFailing) throw _diskError();
+    return super.getTracksForScope(scope, offline: offline);
   }
 
   @override

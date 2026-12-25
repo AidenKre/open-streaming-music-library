@@ -12,6 +12,7 @@ const _place = Duration(seconds: 30);
 void main() {
   _otherTrackTests();
   _playingTrackTests();
+  _playedOnTests();
   _engineTests();
   _readAheadTests();
   _manyStepsTests();
@@ -97,6 +98,83 @@ void _playingTrackTests() {
     expect(queue.shown, ('b', Duration.zero, true));
     expect(await queue.storedPlace(), ('b', 0));
     await queue.expectLoadedAsStored();
+  });
+}
+
+/// a plays and a sync deletes [deleted]; the player goes on into b, which it
+/// still holds, and is [_place] into it when the sync ends.
+Future<RunningQueue> _playedOnInto(
+  List<String> uuids, {
+  required List<String> deleted,
+  bool paused = false,
+  bool interrupted = false,
+}) async {
+  final queue = await RunningQueue.create(uuids);
+  await queue.start(uuids, at: 'a');
+  final b = (await queue.itemIds())[uuids.indexOf('b')];
+  final changed = await queue.syncDeletes(deleted);
+  queue.engine.playOnTo(b);
+  await pumpEventQueue();
+  await queue.playTo(_place);
+  if (paused) await queue.player.pause();
+  if (interrupted) queue.player.onInterruptionBegan();
+  await queue.settled();
+  await queue.player.reconcileAfterSyncQueueMutation(changed);
+  await queue.settled();
+  return queue;
+}
+
+void _playedOnTests() {
+  for (final paused in [false, true]) {
+    test('a player that has gone on into a deleted track and is '
+        '${paused ? 'paused' : 'playing'} there goes to the start of the one '
+        'after it', () async {
+      final queue = await _playedOnInto(
+        ['z', 'a', 'b', 'c', 'd'],
+        deleted: ['z', 'b'],
+        paused: paused,
+      );
+      expect(queue.engine.currentUuid, 'c');
+      expect(queue.engine.seedCalls.last.initialPosition, Duration.zero);
+      expect(queue.engine.wantsPlaying, !paused);
+      expect(queue.shown, ('c', Duration.zero, !paused));
+      expect(await queue.storedPlace(), ('c', 0));
+      await queue.expectLoadedAsStored();
+    });
+  }
+
+  test('a player that has gone on into a long deleted stretch plays the one '
+      'track left behind it', () async {
+    final uuids = ['a', 'b', for (var i = 0; i < 80; i++) 't$i', 'z'];
+    final queue = await _playedOnInto(
+      uuids,
+      deleted: uuids.sublist(0, uuids.length - 1),
+    );
+    expect(queue.engine.currentUuid, 'z');
+    expect(queue.engine.wantsPlaying, isTrue);
+    expect(queue.shown, ('z', Duration.zero, true));
+  });
+
+  test('a player that has gone on into the deleted last track rests at the '
+      'start of the one before it', () async {
+    final queue = await _playedOnInto(['a', 'b'], deleted: ['b']);
+    expect(queue.engine.currentUuid, 'a');
+    expect(queue.engine.wantsPlaying, isFalse);
+    expect(queue.shown, ('a', Duration.zero, false));
+    expect(await queue.storedPlace(), ('a', 0));
+  });
+
+  test('the end of an interruption that began in the deleted last track starts '
+      'nothing', () async {
+    final queue = await _playedOnInto(
+      ['a', 'b'],
+      deleted: ['b'],
+      interrupted: true,
+    );
+    queue.player.onInterruptionEnded(shouldResume: true);
+    await queue.settled();
+    expect(queue.engine.wantsPlaying, isFalse);
+    expect(queue.shown, ('a', Duration.zero, false));
   });
 }
 

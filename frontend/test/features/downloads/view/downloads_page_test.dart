@@ -195,7 +195,7 @@ final _oddDownloads = downloadsState(
       coverArtId: null,
       queuedCount: 2,
       trackCount: null,
-      quality: null,
+      quality: '192 kbps',
       unplayableCodec: null,
       expectedBytes: null,
     ),
@@ -257,21 +257,17 @@ void _ownQualityTests() {
   testWidgets('a download that runs or waits shows its quality only when it is '
       'not the one under the title, and an album also which codec does not '
       'play here', (tester) async {
-    QueuedAlbumRow album(
-      int id,
-      String title,
-      String? quality,
-      String? codec,
-    ) => QueuedAlbumRow(
-      albumId: id,
-      title: title,
-      coverArtId: null,
-      queuedCount: 2,
-      trackCount: null,
-      quality: quality,
-      unplayableCodec: codec,
-      expectedBytes: 9000000,
-    );
+    QueuedAlbumRow album(int id, String title, String quality, String? codec) =>
+        QueuedAlbumRow(
+          albumId: id,
+          title: title,
+          coverArtId: null,
+          queuedCount: 2,
+          trackCount: null,
+          quality: quality,
+          unplayableCodec: codec,
+          expectedBytes: 9000000,
+        );
     await showDownloads(
       tester,
       downloadsState(
@@ -285,8 +281,8 @@ void _ownQualityTests() {
           album(9, 'Moth', 'Original', null),
           album(8, 'Air', '192 kbps', null),
           album(7, 'Trees', '192 kbps', 'ALAC'),
-          album(6, 'Rivers', null, 'ALAC or APE'),
-          album(5, 'Stones', null, null),
+          album(6, 'Rivers', 'Different qualities', 'ALAC or APE'),
+          album(5, 'Stones', 'Different qualities', null),
         ],
       ),
       width: 1280,
@@ -301,8 +297,9 @@ void _ownQualityTests() {
         'Moth, Album, 2 tracks, 9 MB, Original',
         'Air, Album, 2 tracks, 9 MB',
         'Trees, Album, 2 tracks, 9 MB, 192 kbps (this device can’t play ALAC)',
-        'Rivers, Album, 2 tracks, 9 MB, this device can’t play ALAC or APE',
-        'Stones, Album, 2 tracks, 9 MB',
+        'Rivers, Album, 2 tracks, 9 MB, Different qualities '
+            '(this device can’t play ALAC or APE)',
+        'Stones, Album, 2 tracks, 9 MB, Different qualities',
       ]),
     );
   });

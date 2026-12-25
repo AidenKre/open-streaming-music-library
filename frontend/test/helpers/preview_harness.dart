@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/server_file.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
+import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/preview_player.dart';
 
 import 'fake_audio_focus.dart';
@@ -21,6 +23,8 @@ List<Override> previewOverrides({
   bool Function()? isOffline,
   Future<bool> Function()? mayAttachToken,
   void Function()? onLoad,
+  LocalSourcePolicy? localSources,
+  Future<ServerFile?> Function(String trackUuid)? serverFileOf,
 }) => [
   audioFocusProvider.overrideWithValue(focus),
   previewSourceUrisProvider.overrideWithValue(
@@ -29,6 +33,8 @@ List<Override> previewOverrides({
       mediaToken: 'mt',
       mayAttachToken: mayAttachToken ?? () async => true,
       isOffline: isOffline ?? () => false,
+      localSources: localSources,
+      serverFileOf: serverFileOf,
     ),
   ),
   previewEngineFactoryProvider.overrideWithValue(() {
@@ -52,11 +58,20 @@ class SettablePreviewPlayer extends PreviewPlayer {
 }
 
 /// The real preview player on engines whose loads the test finishes, with no
-/// library that holds the output.
+/// library that holds the output. What is known of a library track's file is
+/// what [serverFileOf] says, if it is given.
 class PreviewHarness {
-  PreviewHarness() {
+  PreviewHarness({
+    this.localSources,
+    this.serverFileOf,
+    this.overrides = const [],
+  }) {
     addTearDown(focus.dispose);
   }
+
+  final LocalSourcePolicy? localSources;
+  final Future<ServerFile?> Function(String trackUuid)? serverFileOf;
+  final List<Override> overrides;
 
   final focus = AudioFocus(FakeAudioSessionPort(), timer: FakeTimers().create);
 
@@ -66,12 +81,17 @@ class PreviewHarness {
   Completer<void>? _load;
 
   late final ProviderContainer container = testContainer(
-    overrides: previewOverrides(
-      focus: focus,
-      engines: engines,
-      isOffline: () => offline,
-      onLoad: _loadBegan,
-    ),
+    overrides: [
+      ...previewOverrides(
+        focus: focus,
+        engines: engines,
+        isOffline: () => offline,
+        onLoad: _loadBegan,
+        localSources: localSources,
+        serverFileOf: serverFileOf,
+      ),
+      ...overrides,
+    ],
   );
 
   FakePreviewEngine get engine => engines.last;

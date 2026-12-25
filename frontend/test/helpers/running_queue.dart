@@ -240,6 +240,9 @@ class TrackServer extends TracksApi {
 
   final fileVersions = <String, int>{};
 
+  /// The codecs of their files, where the server names one.
+  final codecs = <String, String>{};
+
   /// The tracks that were asked for, oldest first.
   final asked = <String>[];
 
@@ -254,7 +257,9 @@ class TrackServer extends TracksApi {
     await held?.future;
     final version = fileVersions[uuidId];
     if (version == null) return super.getTrack(uuidId);
-    return ClientTrackDto.fromJson(trackJson(uuidId, fileVersion: version));
+    return ClientTrackDto.fromJson(
+      trackJson(uuidId, fileVersion: version, codec: codecs[uuidId]),
+    );
   }
 }
 

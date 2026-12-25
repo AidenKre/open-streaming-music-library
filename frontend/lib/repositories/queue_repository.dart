@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/repositories/queue_track_removal.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
 import 'package:frontend/services/clock.dart';
@@ -129,30 +130,15 @@ class QueueSessionSnapshot {
   final int totalCount;
   final QueuePlaybackEntry? currentItem;
 
+  /// Whether [currentItem] stands in for a removed entry that came after it:
+  /// nothing was left behind that one.
+  final bool isBeforeRemoved;
+
   const QueueSessionSnapshot({
     required this.session,
     required this.totalCount,
     required this.currentItem,
-  });
-}
-
-class QueueTrackRemovalResult {
-  final Set<int> affectedSessionIds;
-
-  /// Sessions whose current item was removed at the end of the queue with
-  /// no wrap (repeat off or one): their current item now rests on the last
-  /// survivor, and playback there must stop rather than go on.
-  final Set<int> endedSessionIds;
-
-  /// Every session whose removed current item got a landing decision in
-  /// this call (ended or not): the latest verdict on [endedSessionIds] for
-  /// these replaces any earlier one.
-  final Set<int> relandedSessionIds;
-
-  const QueueTrackRemovalResult({
-    required this.affectedSessionIds,
-    this.endedSessionIds = const {},
-    this.relandedSessionIds = const {},
+    required this.isBeforeRemoved,
   });
 }
 
@@ -212,6 +198,8 @@ class QueueRepository {
   /// (null until recorded); their activation is conditional (see
   /// [activateSession]).
   final _prepared = <int, int?>{};
+
+  final _landingSides = LandingSides();
 
   Future<int> createSessionFromExplicitList({
     required String sourceType,
@@ -418,6 +406,7 @@ class QueueRepository {
       session: session,
       totalCount: totalCount,
       currentItem: currentItem,
+      isBeforeRemoved: _landingSides.isBeforeRemoved(currentItem?.itemId),
     );
   }
 
@@ -946,6 +935,7 @@ class QueueRepository {
       }
       landings[sessionId] = landing;
     }
+    _landingSides.note(landings, endedSessionIds: endedSessionIds);
 
     await _db.customStatement(
       'DELETE FROM queue_session_play_order WHERE item_id IN ($itemIdSubquery)',
