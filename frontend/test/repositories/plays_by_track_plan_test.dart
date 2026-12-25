@@ -172,9 +172,7 @@ void _expectInside(List<PlanStep> steps, List<String> outer) {
   final history = steps.singleWhere(
     (step) => step.detail.contains('idx_history_events_kind_occurred'),
   );
-  expect(
-    (history.within.take(outer.length), history.within.length),
-    (outer, greaterThan(outer.length)),
-    reason: steps.join('\n'),
-  );
+  final plan = steps.join('\n');
+  expect(history.within.take(outer.length), outer, reason: plan);
+  expect(history.within.length, greaterThan(outer.length), reason: plan);
 }

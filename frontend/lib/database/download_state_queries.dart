@@ -185,59 +185,36 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   /// The counts of album [albumId]; null when the library has no track of it.
   Future<DownloadCounts?> albumDownloadCounts(int albumId) =>
-      throw UnimplementedError();
+      _downloadCountsOf('album_id', albumId);
 
   /// The counts of artist [artistId]; null when the library has no track of
   /// theirs.
   Future<DownloadCounts?> artistDownloadCounts(int artistId) =>
-      throw UnimplementedError();
+      _downloadCountsOf('artist_id', artistId);
 
-  /// Download counts for every album in one grouped query, by album id; an
-  /// album is "fully downloaded" iff `downloaded == total && total > 0`. Lets
-  /// the UI batch all visible album cards into a single read instead of one
-  /// query per card.
-  Future<Map<int, DownloadCounts>> getAllAlbumDownloadCounts() =>
-      _downloadCountsByColumn('album_id');
-
-  /// Download counts for every artist in one grouped query.
-  Future<Map<int, DownloadCounts>> getAllArtistDownloadCounts() =>
-      _downloadCountsByColumn('artist_id');
-
-  /// The counts by [groupColumn], for every (non-null) group. [groupColumn]
-  /// is a hardcoded internal literal ('album_id'/'artist_id') — never user
-  /// input — so interpolating it is safe.
-  Future<Map<int, DownloadCounts>> _downloadCountsByColumn(
-    String groupColumn,
-  ) async {
+  /// The counts of the tracks whose `trackmetadata.[column]` is [id].
+  Future<DownloadCounts?> _downloadCountsOf(String column, int id) async {
     // Without a usable download the codec column says nothing.
     final rows = await customSelect(
-      'SELECT tm.$groupColumn AS aid, COUNT(*) AS n, '
-      '($usableDownloadPredicate) AS is_downloaded, '
+      'SELECT COUNT(*) AS n, ($usableDownloadPredicate) AS is_downloaded, '
       'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
       'AS codec '
       'FROM trackmetadata tm '
       'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
-      'WHERE tm.$groupColumn IS NOT NULL '
-      'GROUP BY 1, 3, 4',
+      'WHERE tm.$column = ? GROUP BY 2, 3',
+      variables: [Variable.withInt(id)],
       readsFrom: {trackmetadata, tracks},
     ).get();
-    final totals = <int, int>{};
-    final codecs = <int, Map<String?, int>>{};
-    for (final r in rows) {
-      final id = r.read<int>('aid');
-      final n = r.read<int>('n');
-      totals[id] = (totals[id] ?? 0) + n;
-      if (r.read<bool>('is_downloaded')) {
-        (codecs[id] ??= {})[r.readNullable<String>('codec')] = n;
-      }
-    }
-    return {
-      for (final MapEntry(key: id, value: total) in totals.entries)
-        id: (
-          total: total,
-          downloaded: codecs[id]?.values.sum ?? 0,
-          codecs: codecs[id] ?? const {},
-        ),
+    if (rows.isEmpty) return null;
+    final codecs = {
+      for (final row in rows)
+        if (row.read<bool>('is_downloaded'))
+          row.readNullable<String>('codec'): row.read<int>('n'),
     };
+    return (
+      total: [for (final row in rows) row.read<int>('n')].sum,
+      downloaded: codecs.values.sum,
+      codecs: codecs,
+    );
   }
 }

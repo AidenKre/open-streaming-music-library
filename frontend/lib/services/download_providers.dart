@@ -5,7 +5,8 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/database/database.dart' show DownloadCounts;
+import 'package:frontend/database/database.dart'
+    show AppDatabase, DownloadCounts;
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -208,8 +209,8 @@ final artistIsDownloadingProvider = Provider.family<bool, int>(
       ref.watch(_downloadingCollectionsProvider).artistIds.contains(artistId),
 );
 
-/// Recomputes the calling count map when a sync or a single-track refresh
-/// finishes: the catalog it counts may have gained or lost tracks.
+/// Recomputes the calling counts when a sync or a single-track refresh
+/// finishes: the catalog they count may have gained or lost tracks.
 /// Once per finished run, never per synced page.
 void _recomputeAfterSync(Ref ref) {
   ref.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (prev, next) {
@@ -219,70 +220,67 @@ void _recomputeAfterSync(Ref ref) {
   });
 }
 
-/// Download counts for every album, batched into ONE grouped query and
-/// recomputed once per download-status change and once per finished sync.
-/// Cards read their own slice via [albumDownloadCountsProvider] instead of
-/// each issuing its own query.
-final _albumDownloadCountsMapProvider =
-    FutureProvider<Map<int, DownloadCounts>>((ref) async {
-      ref.watch(downloadStatusVersionProvider);
-      _recomputeAfterSync(ref);
-      return ref.watch(databaseProvider).getAllAlbumDownloadCounts();
-    });
-
-final _artistDownloadCountsMapProvider =
-    FutureProvider<Map<int, DownloadCounts>>((ref) async {
-      ref.watch(downloadStatusVersionProvider);
-      _recomputeAfterSync(ref);
-      return ref.watch(databaseProvider).getAllArtistDownloadCounts();
-    });
-
-/// [id]'s counts in [read]. While they are counted again it has the last known
-/// ones.
-AsyncValue<({int downloaded, int total})?> _countsOf(
-  AsyncValue<Map<int, DownloadCounts>> read,
-  int id,
-) => switch (read.value) {
-  final map? => AsyncData(_sliceCounts(map, id)),
-  null => read.whenData((map) => _sliceCounts(map, id)),
-};
-
-/// [id]'s counts, or null when the map has no entry (unknown, not 0/0).
-({int downloaded, int total})? _sliceCounts(
-  Map<int, DownloadCounts> map,
-  int id,
+/// What [count] reads, once per download-status change and once per finished
+/// sync.
+Future<DownloadCounts?> _keepCounted(
+  Ref ref,
+  Future<DownloadCounts?> Function(AppDatabase db) count,
 ) {
-  final entry = map[id];
-  if (entry == null) return null;
-  return (downloaded: entry.downloaded, total: entry.total);
+  ref.watch(downloadStatusVersionProvider);
+  _recomputeAfterSync(ref);
+  return count(ref.watch(databaseProvider));
 }
 
-/// DB-backed (downloaded, total) counts for an album; refreshes on each
-/// completed/deleted download and each finished sync. Backed by the batched
-/// map provider.
-final albumDownloadCountsProvider =
-    Provider.family<AsyncValue<({int downloaded, int total})?>, int>(
+/// The one read of an album's counts, for [albumDownloadCountsProvider] and
+/// [playbackAvailabilityProvider]. Auto-dispose: an album that nothing shows is
+/// not counted.
+final _albumCountsProvider = FutureProvider.autoDispose
+    .family<DownloadCounts?, int>(
       (ref, albumId) =>
-          _countsOf(ref.watch(_albumDownloadCountsMapProvider), albumId),
+          _keepCounted(ref, (db) => db.albumDownloadCounts(albumId)),
     );
 
-/// DB-backed (downloaded, total) counts for an artist; refreshes on each
-/// completed/deleted download and each finished sync. Backed by the batched
-/// map provider.
-final artistDownloadCountsProvider =
-    Provider.family<AsyncValue<({int downloaded, int total})?>, int>(
+/// The artists' form of [_albumCountsProvider].
+final _artistCountsProvider = FutureProvider.autoDispose
+    .family<DownloadCounts?, int>(
       (ref, artistId) =>
-          _countsOf(ref.watch(_artistDownloadCountsMapProvider), artistId),
+          _keepCounted(ref, (db) => db.artistDownloadCounts(artistId)),
+    );
+
+/// The counts in [read]. While they are counted again it has the last known
+/// ones.
+AsyncValue<({int downloaded, int total})?> _countsOf(
+  AsyncValue<DownloadCounts?> read,
+) => read.hasValue
+    ? AsyncData(_withoutCodecs(read.value))
+    : read.whenData(_withoutCodecs);
+
+({int downloaded, int total})? _withoutCodecs(DownloadCounts? counts) =>
+    counts == null
+    ? null
+    : (downloaded: counts.downloaded, total: counts.total);
+
+/// DB-backed (downloaded, total) counts for an album; refreshes on each
+/// completed/deleted download and each finished sync. Null when the library has
+/// no track of it (unknown, not 0/0).
+final albumDownloadCountsProvider = Provider.autoDispose
+    .family<AsyncValue<({int downloaded, int total})?>, int>(
+      (ref, albumId) => _countsOf(ref.watch(_albumCountsProvider(albumId))),
+    );
+
+/// The artists' form of [albumDownloadCountsProvider].
+final artistDownloadCountsProvider = Provider.autoDispose
+    .family<AsyncValue<({int downloaded, int total})?>, int>(
+      (ref, artistId) => _countsOf(ref.watch(_artistCountsProvider(artistId))),
     );
 
 /// Whether [LibraryScope] can play/queue now and what its download actions
 /// offer: the one enablement predicate of a scope; that of a whole list is
 /// [canPlayListProvider].
 ///
-/// Album/artist scopes read the batched count maps above (one grouped query
-/// for every card, recomputed per download event and per finished sync),
-/// never a per-card resolution. Unknown is not zero: while the map loads, or
-/// when it has no entry for the scope, the result is `unknown`.
+/// Album/artist scopes read the counts that their cards show. Unknown is not
+/// zero: while they load, or when the library has no track of the scope, the
+/// result is `unknown`.
 /// Track scopes are computed from the rows' own download state.
 ///
 /// Auto-dispose and keyed by value-equal scopes, so rebuilt cards reuse one
@@ -295,17 +293,9 @@ final playbackAvailabilityProvider = Provider.autoDispose
       final DownloadCounts? counts;
       switch (scope) {
         case AlbumScope(:final albumId):
-          final map = ref.watch(_albumDownloadCountsMapProvider).value;
-          if (map == null) {
-            return PlaybackAvailability.unknown(offline: offline);
-          }
-          counts = map[albumId];
+          counts = ref.watch(_albumCountsProvider(albumId)).value;
         case ArtistScope(:final artistId):
-          final map = ref.watch(_artistDownloadCountsMapProvider).value;
-          if (map == null) {
-            return PlaybackAvailability.unknown(offline: offline);
-          }
-          counts = map[artistId];
+          counts = ref.watch(_artistCountsProvider(artistId)).value;
         case TrackScope(:final track):
           return ref.watch(codecSupportProvider).availabilityOf([
             track,
