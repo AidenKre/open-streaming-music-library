@@ -32,6 +32,7 @@ void main() {
   });
 
   _refusedMoveTests(() => h, () => server);
+  _mergeNameTests(() => h, () => server);
   _givenUpMoveTests(() => h, () => server);
   _oneTagTests(() => h, () => server);
   _readOnceTests(() => h, () => server);
@@ -105,31 +106,34 @@ void _refusedMoveTests(_App app, _Server server) {
     );
   }
 
-  for (final (name, move) in [
-    ('both its artist names', _toSolo),
-    ('its Artist alone', {'artist': 'Solo'}),
-  ]) {
-    test(
-      'a track that is refused another artist for $name shows the album name '
-      'that a later merge of its artist gives',
-      () async {
-        final h = app();
-        server().add(placedTrack('y', (5, 'Other'), (12, 'Yard')));
-        await h.sync();
-        await h.outbox.sendBatches();
-        await h.edit('q', move);
-        await h.rename(_quintet, 'Other');
-        server()
-          ..patches.answerOnce(_locked)
-          ..answerOnce(diskFull);
-        await h.outbox.flush();
-
-        expect(await h.tagsOf(['q']), {'q': ('Other', 'Other')});
-        expect(await h.shown('q', 'album'), 'Yard (Quintet)');
-        expect(await h.shown('y', 'album'), 'Yard');
-      },
+  test('a new name of an artist does not wait behind a move that was refused '
+      'before it, and reaches a track refused after it', () async {
+    final h = app();
+    server().add(placedTrack('p', (4, 'Quintet'), (1, 'Yard')));
+    await h.sync();
+    await h.outbox.sendBatches();
+    await h.refuse(
+      await h.editAll(const AlbumScope(artistId: 4, albumId: 1), [
+        'q',
+        'p',
+      ], _toOther),
     );
-  }
+    await h.edit('q', _toSolo);
+    await h.outbox.flush();
+    await h.edit('r', _toOther);
+    await h.rename(_quintet, 'Combo');
+    server().patches.answerOnce(_locked);
+    await h.outbox.flush();
+
+    const expected = {
+      'q': ('Solo', 'Solo'),
+      'p': ('Combo', 'Combo'),
+      'r': ('Combo', 'Combo'),
+    };
+    expect(server().conflicts, 0);
+    expect(server().tagsOf(['q', 'p', 'r']), expected);
+    expect(await h.tagsOf(['q', 'p', 'r']), expected);
+  });
 
   test('a track that comes back to an artist gets the last of two later new '
       'names, and one that comes back to another artist gets none', () async {
@@ -176,6 +180,82 @@ void _refusedMoveTests(_App app, _Server server) {
     });
     expect(await h.foundTracks('Combo'), isEmpty);
   });
+}
+
+void _mergeNameTests(_App app, _Server server) {
+  for (final (name, move) in [
+    ('both its artist names', _toSolo),
+    ('its Artist alone', {'artist': 'Solo'}),
+  ]) {
+    test(
+      'a track that is refused another artist for $name shows the album name '
+      'that a later merge of its artist gives',
+      () async {
+        final h = app();
+        server().add(placedTrack('y', (5, 'Other'), (12, 'Yard')));
+        await h.sync();
+        await h.outbox.sendBatches();
+        await h.edit('q', move);
+        await h.rename(_quintet, 'Other');
+        server()
+          ..patches.answerOnce(_locked)
+          ..answerOnce(diskFull);
+        await h.outbox.flush();
+
+        expect(await h.tagsOf(['q']), {'q': ('Other', 'Other')});
+        expect(await h.shown('q', 'album'), 'Yard (Quintet)');
+        expect(await h.shown('y', 'album'), 'Yard');
+      },
+    );
+  }
+
+  const other = ArtistScope(artistId: 5);
+  for (final (name, before, after, album) in [
+    (
+      'after two new names of its artist, the second a merge',
+      const <(ArtistScope, String)>[],
+      [(_quintet, 'Combo'), (_quintet, 'Other')],
+      'Yard (Combo)',
+    ),
+    (
+      'after its artist got the name that another one gave up',
+      const <(ArtistScope, String)>[],
+      [(other, 'Free'), (_quintet, 'Other')],
+      'Yard',
+    ),
+    (
+      'after its artist got the name that another one had given up before',
+      [(other, 'Free')],
+      [(_quintet, 'Other')],
+      'Yard',
+    ),
+  ]) {
+    test('a track that is refused another artist has the album name of the '
+        'other tracks of its album $name', () async {
+      final h = app();
+      server()
+        ..add(placedTrack('y', (5, 'Other'), (12, 'Yard')))
+        ..add(placedTrack('p', (4, 'Quintet'), (1, 'Yard')));
+      await h.sync();
+      await h.outbox.sendBatches();
+      for (final (artist, newName) in before) {
+        await h.rename(artist, newName);
+      }
+      await h.edit('q', _toSolo);
+      for (final (artist, newName) in after) {
+        await h.rename(artist, newName);
+      }
+      server()
+        ..patches.answerOnce(_locked)
+        ..answerOnce(diskFull);
+      await h.outbox.flush();
+
+      expect(await h.tagsOf(['q']), {'q': ('Other', 'Other')});
+      expect(await h.shown('p', 'album'), album);
+      expect(await h.shown('q', 'album'), album);
+      expect((await h.albumRows())[1], (album, null));
+    });
+  }
 }
 
 void _givenUpMoveTests(_App app, _Server server) {
@@ -314,6 +394,7 @@ void _readOnceTests(_App app, _Server server) {
         await h.outbox.resolveTakeServer(entry.id);
       }
       h.offline = false;
+      server().change('a', {'album': 'Renewed'});
       final read = server().http.onGetTrack;
       server().http.onGetTrack = (uuid) =>
           uuid == 'c' ? (500, {'detail': 'Broken.'}) : read(uuid);
@@ -322,6 +403,7 @@ void _readOnceTests(_App app, _Server server) {
       expect(server().http.requestsMatching('GET /tracks/a'), hasLength(1));
       expect(await h.shown('a', 'title'), 'Noon');
       expect(await h.shown('a', 'genre'), isNull);
+      expect(await h.foundAlbums('Renewed'), hasLength(1));
       expect([for (final e in await h.entries()) e.id], [third.id]);
 
       server().http.onGetTrack = read;

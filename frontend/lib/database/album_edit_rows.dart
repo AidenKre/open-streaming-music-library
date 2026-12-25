@@ -15,6 +15,19 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     int? leavingOut,
     bool rebuildParentFts = true,
   }) => transaction(() async {
+    var changed = await _liftRowEdits();
+    final result = await body();
+    for (final edit in await _rowEdits()) {
+      if (edit.id == leavingOut) continue;
+      final shown = await _showOnRows(edit);
+      changed = changed || shown;
+    }
+    if (changed && rebuildParentFts) await rebuildParentFtsIndexes();
+    return result;
+  });
+
+  /// Returns whether a row showed one.
+  Future<bool> _liftRowEdits() async {
     var changed = false;
     for (final edit in (await _rowEdits()).reversed) {
       final lifted = edit.newArtistName == null
@@ -22,17 +35,18 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
           : await _liftRename(edit);
       changed = changed || lifted;
     }
-    final result = await body();
+    return changed;
+  }
+
+  Future<void> _showRowEditsBefore(int id) async {
     for (final edit in await _rowEdits()) {
-      if (edit.id == leavingOut) continue;
-      final shown = edit.newArtistName == null
-          ? await _showOnAlbumRow(edit)
-          : await _showRename(edit);
-      changed = changed || shown;
+      if (edit.id < id) await _showOnRows(edit);
     }
-    if (changed && rebuildParentFts) await rebuildParentFtsIndexes();
-    return result;
-  });
+  }
+
+  /// Returns whether a row shows [edit] now.
+  Future<bool> _showOnRows(PendingEdit edit) =>
+      edit.newArtistName == null ? _showOnAlbumRow(edit) : _showRename(edit);
 
   /// The batches whose outcome is open, in their order.
   Future<List<PendingEdit>> _openBatches() =>

@@ -549,14 +549,7 @@ mixin _BatchEditQueries
         newName,
         await readEditableColumnsOf(joined),
       );
-      for (final MapEntry(key: uuid, value: own)
-          in (values ?? const {}).entries) {
-        await (update(pendingBatchTracks)
-              ..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuid)))
-            .write(
-              PendingBatchTracksCompanion(valuesJson: Value(jsonEncode(own))),
-            );
-      }
+      await _changeRename(entryId, from: const {}, to: values ?? const {});
     });
   }
 

@@ -4,10 +4,9 @@ part of 'database.dart';
 /// Singles have no album name, but a year.
 typedef _Place = ({String? artist, String? album, Object? singlesOf});
 
-/// A batch behind an edit that is undone, the tracks of it that are listed
-/// under its album or artist and, for a rename, the [tagMatchKey] of the name
-/// it replaces.
-typedef _LaterBatch = ({PendingEdit entry, Set<String> listed, String? artist});
+/// A batch behind an edit that is undone, and the tracks of it that are listed
+/// under its album or artist.
+typedef _LaterBatch = ({PendingEdit entry, Set<String> listed});
 
 /// Where tracks are listed after an edit of this device moved them to another
 /// artist or album: the device learns that only from a sync. And what the later
@@ -208,7 +207,8 @@ mixin _MovedTrackQueries
     return track != null;
   }
 
-  /// [_alignLaterBatches] with the row edits lifted.
+  /// [_alignLaterBatches] with the row edits lifted. Each batch meets the rows
+  /// with the edits before it, as when it was queued.
   Future<void> _alignLaterBatchesLifted(
     PendingEdit entry, {
     Set<String>? only,
@@ -228,6 +228,7 @@ mixin _MovedTrackQueries
       }
     }
     final batches = await _batchesAfter(entry.id);
+    await _showRowEditsBefore(entry.id);
     final renamed = <String>{};
     for (final id in {
       ...editsOf.keys,
@@ -236,18 +237,11 @@ mixin _MovedTrackQueries
       final edits = editsOf[id] ?? const {};
       final batch = batches[id];
       var written = {for (final edit in edits.values) edit.uuidId: edit.values};
-      if (batch?.entry.newArtistName != null) {
-        final now = await _writtenBy(batch!, tags, written);
-        renamed.addAll(await _changeRename(id, from: written, to: now));
-        written = now;
-      } else if (batch != null) {
-        final leaving = {
-          for (final uuid in edits.keys)
-            if (_isMovedInto(batch, uuid, tags[uuid]!, tagsIfSaved[uuid]!))
-              uuid,
-        };
-        await _takeOutOfBatch(id, leaving);
-        written.removeWhere((uuid, _) => leaving.contains(uuid));
+      if (batch != null) {
+        final before = written;
+        written = await _alignBatch(batch, before, tags, tagsIfSaved);
+        renamed.addAll(_changedIn(written, from: before));
+        if (batch.entry.showsOnRows) await _showOnRows(batch.entry);
       }
       for (final MapEntry(key: uuid, value: values) in written.entries) {
         tags[uuid] = {...tags[uuid]!, ...values};
@@ -256,59 +250,76 @@ mixin _MovedTrackQueries
         tagsIfSaved[uuid] = {...tagsIfSaved[uuid]!, ...edit.values};
       }
     }
+    await _liftRowEdits();
     await _showWaitingEditsAnew(renamed);
   }
 
-  /// What the rename [batch] writes on each track that has the old name, when
-  /// the tracks have [tags] before it. The name an album gets in a merge stays
-  /// as it was in [before], what the rename wrote until now.
-  Future<Map<String, Map<String, Object?>>> _writtenBy(
+  /// Brings [batch], which writes [written] on its tracks, in line with the
+  /// [tags] they have before it; with the edit that is undone they had
+  /// [tagsIfSaved]. Returns what it writes on each track now.
+  Future<Map<String, Map<String, Object?>>> _alignBatch(
     _LaterBatch batch,
+    Map<String, Map<String, Object?>> written,
     Map<String, Map<String, Object?>> tags,
-    Map<String, Map<String, Object?>> before,
+    Map<String, Map<String, Object?>> tagsIfSaved,
   ) async {
-    final named = {
-      for (final MapEntry(key: uuid, value: own) in tags.entries)
-        if (_namesArtist(own, batch.artist)) uuid: own,
+    final id = batch.entry.id;
+    if (batch.entry.newArtistName != null) {
+      final now = await _writtenBy(batch.entry, tags) ?? written;
+      await _changeRename(id, from: written, to: now);
+      return now;
+    }
+    final leaving = {
+      for (final uuid in written.keys)
+        if (_isMovedInto(batch, uuid, tags[uuid]!, tagsIfSaved[uuid]!)) uuid,
     };
-    if (named.isEmpty) return const {};
-    final PendingEdit(:artistId, :newArtistName) = batch.entry;
-    final values = await _renameValues(
-      artistId!,
-      newArtistName!,
-      named,
-      oldName: batch.artist,
-    );
+    await _takeOutOfBatch(id, leaving);
     return {
-      for (final MapEntry(key: uuid, value: own)
-          in (values ?? const {}).entries)
-        uuid: switch (before[uuid]) {
-          null => own,
-          final had => {
-            for (final MapEntry(:key, :value) in {...own, ...had}.entries)
-              if ((key == 'album' ? had : own).containsKey(key)) key: value,
-          },
-        },
+      for (final MapEntry(key: uuid, value: values) in written.entries)
+        if (!leaving.contains(uuid)) uuid: values,
     };
   }
 
-  /// The rename [id] writes [to] on its tracks instead of [from]. Returns the
-  /// tracks on which it is to be shown again.
-  Future<Set<String>> _changeRename(
+  /// What [rename] writes on each track that has the old name, when the tracks
+  /// have [tags] before it. Null when its artist has no row: they are gone, or
+  /// an earlier rename merged them into another one.
+  Future<Map<String, Map<String, Object?>>?> _writtenBy(
+    PendingEdit rename,
+    Map<String, Map<String, Object?>> tags,
+  ) async {
+    final artistId = rename.artistId!;
+    final oldName = tagMatchKey((await _artist(artistId))?.name);
+    return _renameValues(artistId, rename.newArtistName!, {
+      for (final MapEntry(key: uuid, value: own) in tags.entries)
+        if (_namesArtist(own, oldName)) uuid: own,
+    });
+  }
+
+  /// The tracks that get other values by [to] than by [from], or only by [to].
+  static Set<String> _changedIn(
+    Map<String, Map<String, Object?>> to, {
+    required Map<String, Map<String, Object?>> from,
+  }) {
+    const same = MapEquality<String, Object?>();
+    return {
+      for (final MapEntry(key: uuid, value: values) in to.entries)
+        if (!same.equals(values, from[uuid])) uuid,
+    };
+  }
+
+  /// The rename [id] writes [to] on its tracks instead of [from]. The caller
+  /// shows it again on those of [_changedIn].
+  Future<void> _changeRename(
     int id, {
     required Map<String, Map<String, Object?>> from,
     required Map<String, Map<String, Object?>> to,
   }) async {
-    const same = MapEquality<String, Object?>();
     await _takeOutOfBatch(id, {
       for (final uuid in from.keys)
         if (!to.containsKey(uuid)) uuid,
     });
-    final changed = {
-      for (final MapEntry(key: uuid, value: values) in to.entries)
-        if (!same.equals(values, from[uuid])) uuid,
-    };
-    if (changed.isEmpty) return changed;
+    final changed = _changedIn(to, from: from);
+    if (changed.isEmpty) return;
     await _takeBackOnTracks(id, only: changed);
     for (final chunk in changed.slices(idsPerStatement)) {
       final here = await (select(
@@ -335,7 +346,6 @@ mixin _MovedTrackQueries
         }
       });
     }
-    return changed;
   }
 
   /// [uuids] leave batch [id], and lose its values here.
@@ -346,27 +356,11 @@ mixin _MovedTrackQueries
   }
 
   /// The open batches queued after entry [id], by their ids.
-  Future<Map<int, _LaterBatch>> _batchesAfter(int id) async {
-    final batches = <int, _LaterBatch>{};
-    // By artist, the last name a rename gave them.
-    final names = <int, String>{};
-    for (final batch in await _openBatches()) {
-      final PendingEdit(:artistId, :newArtistName) = batch;
-      if (batch.id > id) {
-        batches[batch.id] = (
-          entry: batch,
-          listed: await _listedUnderTarget(batch),
-          artist: newArtistName == null
-              ? null
-              : tagMatchKey(
-                  names[artistId] ?? (await _artist(artistId!))?.name,
-                ),
-        );
-      }
-      if (newArtistName != null) names[artistId!] = newArtistName;
-    }
-    return batches;
-  }
+  Future<Map<int, _LaterBatch>> _batchesAfter(int id) async => {
+    for (final batch in await _openBatches())
+      if (batch.id > id)
+        batch.id: (entry: batch, listed: await _listedUnderTarget(batch)),
+  };
 
   /// Whether the track [uuid] is in [batch], which is no rename, only because
   /// of an edit that is undone: it has [tags] now, and [tagsIfSaved] with that
