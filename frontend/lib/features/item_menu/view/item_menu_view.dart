@@ -1,13 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/panel_while_open.dart';
 import 'package:frontend/ui/design/anchored_route.dart';
-import 'package:frontend/ui/design/area_route.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_route.dart';
@@ -24,53 +22,22 @@ import 'package:frontend/ui/design/sign.dart';
 void Function(BuildContext context, WidgetRef ref) openItemMenu(
   ItemMenuSubject subject,
   Rect anchor,
-) => (context, ref) {
-  final menu = itemMenuStateProvider(subject);
-  if (ref.read(menu).isOpen) return _open(context, ref, subject, anchor);
-
-  // The state of a closed menu stays until the menu has faded out, and for the
-  // frame after that. A request during the fade opens nothing.
-  final providers = ProviderScope.containerOf(context, listen: false);
-  unawaited(
-    providers.pump().then((_) {
-      if (context.mounted && ref.read(menu).isOpen) {
-        _open(context, ref, subject, anchor);
-      }
-    }),
-  );
-};
-
-void _open(
-  BuildContext context,
-  WidgetRef ref,
-  ItemMenuSubject subject,
-  Rect anchor,
-) {
-  late final AreaRoute<void> route;
-  final menu = ref.listenManual(itemMenuStateProvider(subject), (_, state) {
-    // The state may change while the tree is built, when no route may close.
-    if (state.isOpen) return;
-    scheduleMicrotask(() {
-      if (route.isActive) route.cancelNow();
-    });
-  });
-
-  final area = PageFrameScope.panelAreaOf(context);
-  Widget buildMenu(BuildContext _) => ItemMenu(subject);
-  route = menu.read().isAnchored
-      ? AnchoredRoute(area: area, anchor: anchor, builder: buildMenu)
-      : PanelRoute(area: area, place: .bottom, builder: buildMenu);
-  unawaited(
-    route.openFrom(context).then((_) {
-      // Closed with the widget of [ref], when the whole app is gone.
-      if (menu.closed) return;
-      if (menu.read().isOpen) {
-        ref.read(itemMenuCommandsProvider(subject)).pressDismiss();
-      }
-      menu.close();
-    }),
-  );
-}
+) =>
+    (context, ref) => openPanelWhile(
+      context,
+      ref,
+      state: itemMenuStateProvider(subject),
+      isOpen: (menu) => menu.isOpen,
+      route: () {
+        final area = PageFrameScope.panelAreaOf(context);
+        Widget buildMenu(BuildContext _) => ItemMenu(subject);
+        return ref.read(itemMenuStateProvider(subject)).isAnchored
+            ? AnchoredRoute(area: area, anchor: anchor, builder: buildMenu)
+            : PanelRoute(area: area, place: .bottom, builder: buildMenu);
+      },
+      onDismissed: () =>
+          ref.read(itemMenuCommandsProvider(subject)).pressDismiss(),
+    );
 
 /// What can be done with [subject], one row for each action of its menu:
 /// '+ Queue' and 'Play next' share one, and an action that is off says why in a

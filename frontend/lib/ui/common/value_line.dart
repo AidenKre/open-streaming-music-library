@@ -24,6 +24,7 @@ class ValueLine extends StatelessWidget {
   const ValueLine({
     super.key,
     this.number,
+    this.hasBullet = false,
     required this.label,
     required this.value,
     this.onTap,
@@ -31,6 +32,14 @@ class ValueLine extends StatelessWidget {
 
   /// Its place in a list, typed before the [label]; null for none.
   final int? number;
+
+  /// Whether a dot is typed before the [label], as on a line of a list without
+  /// an order. It is not spoken.
+  final bool hasBullet;
+
+  /// The dot of [hasBullet] and the room after it, also for a line of the same
+  /// list that has no value.
+  static const bullet = '·  ';
 
   final String label;
 
@@ -93,7 +102,10 @@ class ValueLine extends StatelessWidget {
       text: text,
       style: osml.type(.body).copyWith(color: osml.color(ink)),
     );
-    final start = typed([?number, label].join('  '), .textMuted);
+    final start = typed(
+      '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
+      .textMuted,
+    );
     final end = typed(value, .text);
 
     final dotsFrom = typedWidth(context, start) + _besideDots;
