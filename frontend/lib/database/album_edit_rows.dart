@@ -8,10 +8,12 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
   /// shows them again in the order they were made, except [leavingOut]. So
   /// each meets the names as they are now: one that waited for a name may
   /// have it once it is free, and one whose name was taken gives it up. One
-  /// transaction.
+  /// transaction. Without [rebuildParentFts] the caller rebuilds the search
+  /// entries of artists and albums.
   Future<T> withRowEditsLifted<T>(
     Future<T> Function() body, {
     int? leavingOut,
+    bool rebuildParentFts = true,
   }) => transaction(() async {
     var changed = false;
     for (final edit in (await _rowEdits()).reversed) {
@@ -28,7 +30,7 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
           : await _showRename(edit);
       changed = changed || shown;
     }
-    if (changed) await rebuildParentFtsIndexes();
+    if (changed && rebuildParentFts) await rebuildParentFtsIndexes();
     return result;
   });
 

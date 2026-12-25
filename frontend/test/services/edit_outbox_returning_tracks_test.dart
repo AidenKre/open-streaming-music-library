@@ -33,6 +33,7 @@ void main() {
   _refusedMoveTests(() => h, () => server);
   _givenUpMoveTests(() => h, () => server);
   _oneTagTests(() => h, () => server);
+  _readOnceTests(() => h, () => server);
   _rebuildTests();
   _propertyTests(() => h, () => server);
 }
@@ -83,7 +84,6 @@ void _refusedMoveTests(_App app, _Server server) {
         final h = app();
         await h.edit('q', move);
         final id = await h.rename(_quintet, 'Combo');
-        await h.edit('q', {'title': 'Mine'});
         server()
           ..patches.answerOnce(_locked)
           ..answerOnce(diskFull);
@@ -100,7 +100,6 @@ void _refusedMoveTests(_App app, _Server server) {
         );
         expect(server().tagsOf(['q', 'r']), _bothCombo);
         expect(await h.tagsOf(['q', 'r']), _bothCombo);
-        expect(server().valuesOf('title')['q'], 'Mine');
       },
     );
   }
@@ -211,6 +210,7 @@ void _oneTagTests(_App app, _Server server) {
     await h.outbox.sendBatches();
     await h.edit('a', {'artist': 'Quintet'});
     final id = await h.rename(_quintet, 'Combo');
+    await h.edit('a', {'title': 'Mine'});
     server()
       ..patches.answerOnce(_locked)
       ..answerOnce(diskFull);
@@ -218,12 +218,13 @@ void _oneTagTests(_App app, _Server server) {
 
     const expected = {'a': ('The Band', 'Combo')};
     expect(await h.tagsOf(['a']), expected);
-    expect(await h.foundTracks('Combo Band'), contains('a'));
+    expect(await h.foundTracks('Combo'), {'q', 'r'});
 
     await h.outbox.retry((await h.batchEntry(id)).id);
     expect(server().conflicts, 0);
     expect(server().tagsOf(['a']), expected);
     expect(await h.tagsOf(['a']), expected);
+    expect(server().valuesOf('title')['a'], 'Mine');
   });
 }
 
@@ -265,6 +266,43 @@ Future<int> _rebuildsOfTakeServer(int count) async {
   expect(await h.shown(uuids.last, 'title'), 'Theirs');
   expect(await h.foundArtists('Combo'), {4});
   return rebuilt;
+}
+
+void _readOnceTests(_App app, _Server server) {
+  test(
+    "a track of two edits that were given up is read once, and an edit whose "
+    'track cannot be read now is finished later',
+    () async {
+      final h = app();
+      final album = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      await h.editTrack('a', {'title': 'Mine'});
+      await h.editTrack('c', {'title': 'Mine too'});
+      final [first, second, third] = await h.entries();
+      expect(first.batchId, album);
+      await h.db.setBatchInConflict(first.id, {'b': 1, 'a': 1});
+      await h.db.setTrackEditInConflict(second.id, 1);
+      await h.db.setTrackEditInConflict(third.id, 1);
+      h.offline = true;
+      for (final entry in [first, second, third]) {
+        await h.outbox.resolveTakeServer(entry.id);
+      }
+      h.offline = false;
+      final read = server().http.onGetTrack;
+      server().http.onGetTrack = (uuid) =>
+          uuid == 'c' ? (500, {'detail': 'Broken.'}) : read(uuid);
+
+      await h.outbox.retryTakeServerResolutions();
+      expect(server().http.requestsMatching('GET /tracks/a'), hasLength(1));
+      expect(await h.shown('a', 'title'), 'Noon');
+      expect(await h.shown('a', 'genre'), isNull);
+      expect([for (final e in await h.entries()) e.id], [third.id]);
+
+      server().http.onGetTrack = read;
+      await h.outbox.retryTakeServerResolutions();
+      expect(await h.entries(), isEmpty);
+      expect(await h.shown('c', 'title'), 'Dusk');
+    },
+  );
 }
 
 void _rebuildTests() {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:collection/collection.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -48,7 +49,8 @@ enum _FlushStep {
 /// reconnect. A [BatchEditSender] sends the batches, and a [BatchEditFollower]
 /// asks about those the server saves in the background. An edit waits behind
 /// each earlier open one of the same track. One that moves a track also waits
-/// behind an earlier batch for the album or artist it moves it to.
+/// behind an earlier batch for the album or artist it moves it to, and the new
+/// name of an artist behind the earlier edits that moved a track away from them.
 ///
 /// What the person does is written at once, in one transaction. Only a request
 /// that sends an edit or reads changes takes a turn on [mutex].
@@ -546,26 +548,34 @@ class EditOutbox implements LossReporter {
     // in between makes it a no-op (swallowed: nothing left to reap).
     final token = (await binding.current())?.localBindingId;
     if (open.isEmpty || token == null) return false;
-    var finished = false;
-    for (final track in open) {
+    // The parent-FTS rebuild once at the end, instead of once per track.
+    final isSingle = open.length == 1;
+    final refreshed = <String>{};
+    for (final uuid in {for (final track in open) track.uuidId}) {
       if (!ref.mounted) break;
-      final refreshed = await ref
+      final isRefreshed = await ref
           .read(trackSyncProvider.notifier)
-          .refreshTrack(track.uuidId, rebuildParentFts: open.length == 1);
-      if (!refreshed) continue;
-      try {
+          .refreshTrack(uuid, rebuildParentFts: isSingle);
+      if (isRefreshed) refreshed.add(uuid);
+    }
+    if (refreshed.isEmpty) return false;
+    var finished = false;
+    try {
+      final read = open.where((track) => refreshed.contains(track.uuidId));
+      for (final MapEntry(key: entryId, value: tracks)
+          in read.groupSetsBy((track) => track.entryId).entries) {
         final gone = await binding.runFenced(
           token,
-          () => db.finishTakeServer(track.entryId, track.uuidId),
+          () => db.finishTakeServer(entryId, {
+            for (final track in tracks) track.uuidId,
+          }, rebuildParentFts: isSingle),
         );
         finished = finished || gone;
-      } on BindingFencedException {
-        // Reset (or re-bind) since the refetch started: leave the new store be.
-        break;
       }
+    } on BindingFencedException {
+      // Reset (or re-bind) since the refetches started: leave the new store be.
     }
-    // The parent-FTS rebuild once, instead of once per track.
-    if (open.length > 1) await db.rebuildParentFtsIndexes();
+    if (!isSingle) await db.rebuildParentFtsIndexes();
     return finished && ref.mounted;
   }
 

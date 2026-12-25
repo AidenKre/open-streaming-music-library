@@ -123,16 +123,18 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
           .getSingle();
 
   /// What giving artist [artistId] the name [newName] writes on each track of
-  /// [shown], which holds their editable columns by uuid. Null when this
-  /// device does not have the artist.
+  /// [shown], which holds their editable columns by uuid. The artist has the
+  /// name with the [tagMatchKey] [oldName] by then, else the one of its row.
+  /// Null when this device does not have the artist.
   Future<Map<String, Map<String, Object?>>?> _renameValues(
     int artistId,
     String newName,
-    Map<String, Map<String, Object?>> shown,
-  ) async {
+    Map<String, Map<String, Object?>> shown, {
+    String? oldName,
+  }) async {
     final artist = await _artist(artistId);
     if (artist == null) return null;
-    final key = tagMatchKey(artist.name);
+    final key = oldName ?? tagMatchKey(artist.name);
     final merge = await artistMergeOf(artistId, newName);
     final name = savedName(merge?.into.name ?? newName);
     final albumNames = <String, String>{
