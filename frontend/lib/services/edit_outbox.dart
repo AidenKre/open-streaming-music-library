@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:collection/collection.dart';
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, SimpleSelectStatement;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -11,7 +11,9 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/tag_match_key.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -298,7 +300,37 @@ class EditOutbox implements LossReporter {
   /// [uuidId] stands as soon as it no longer waits, or once all was tried:
   /// batches it is not behind can take minutes more. Where the server could not
   /// be verified, which can last, the edit is said to wait.
-  Future<EditStanding> sendTrackEdit(String uuidId) async {
+  Future<EditStanding> sendTrackEdit(String uuidId) => _sendAndWatch(
+    db.select(db.pendingEdits)
+      ..where((t) => t.uuidId.equals(uuidId))
+      ..orderBy([(t) => OrderingTerm.desc(t.id)])
+      ..limit(1),
+  );
+
+  /// [sendTrackEdit] for the batch [batchId].
+  Future<EditStanding> sendBatch(String batchId) =>
+      _sendAndWatch(_batchEntry(batchId));
+
+  SimpleSelectStatement<$PendingEditsTable, PendingEdit> _batchEntry(
+    String batchId,
+  ) => db.select(db.pendingEdits)..where((t) => t.batchId.equals(batchId));
+
+  /// What a person reads of the batch [batchId] that is unresolved: why the
+  /// server refused it, what it asks, or which tracks changed there. Null once
+  /// the batch is gone.
+  Future<String?> unresolvedSentence(String batchId) async {
+    final entry = await _batchEntry(batchId).getSingleOrNull();
+    if (entry == null || entry.rejectionReason != null) {
+      return entry?.rejectionReason;
+    }
+    final titles = await db.titlesInConflict(entry.id);
+    return changedTracksSentence([...titles.map(trackTitleOrUnknown)]);
+  }
+
+  /// [entry] gives the edit, or nothing once the server has it.
+  Future<EditStanding> _sendAndWatch(
+    SimpleSelectStatement<$PendingEditsTable, PendingEdit> entry,
+  ) async {
     if (!ref.mounted) return EditStanding.waiting;
     final sending = flush();
     await ref.read(serverBindingGateProvider).verdictSettled();
@@ -306,38 +338,26 @@ class EditOutbox implements LossReporter {
       unawaited(sending);
       return EditStanding.waiting;
     }
-    final newest = db.select(db.pendingEdits)
-      ..where((t) => t.uuidId.equals(uuidId))
-      ..orderBy([(t) => OrderingTerm.desc(t.id)])
-      ..limit(1);
     final settled = Completer<EditStanding>();
-    final watch = newest.watchSingleOrNull().map(_standingOf).listen((now) {
+    final watch = entry.watchSingleOrNull().map(_standingOf).listen((now) {
       final isOpen = now == EditStanding.waiting || now == EditStanding.held;
       if (!isOpen && !settled.isCompleted) settled.complete(now);
     });
     try {
       return await Future.any([
         settled.future,
-        sending.then((_) async => _standingOf(await newest.getSingleOrNull())),
+        sending.then((_) async => _standingOf(await entry.getSingleOrNull())),
       ]);
     } finally {
       unawaited(watch.cancel());
     }
   }
 
-  /// [sendTrackEdit] for the batch [batchId].
-  Future<EditStanding> sendBatch(String batchId) => throw UnimplementedError();
-
-  /// What a person reads of the batch [batchId] that is unresolved: why the
-  /// server refused it, or which tracks it has newer versions of. Null once the
-  /// batch is gone.
-  Future<String?> unresolvedSentence(String batchId) =>
-      throw UnimplementedError();
-
-  EditStanding _standingOf(PendingEdit? newest) => switch (newest?.status) {
+  EditStanding _standingOf(PendingEdit? entry) => switch (entry?.status) {
     null => EditStanding.saved,
     PendingEditStatus.pending when _isConnected => EditStanding.held,
     PendingEditStatus.pending => EditStanding.waiting,
+    PendingEditStatus.sent => EditStanding.saving,
     _ => EditStanding.unresolved,
   };
 

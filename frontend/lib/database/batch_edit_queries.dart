@@ -493,6 +493,17 @@ mixin _BatchEditQueries
         });
       });
 
+  /// The titles of the tracks of batch [entryId] that the server has newer
+  /// versions of, in their order; null for one without a title here.
+  Future<List<String?>> titlesInConflict(int entryId) => customSelect(
+    'SELECT tm.title FROM pending_batch_tracks b '
+    'LEFT JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '
+    'WHERE b.edit_id = ? AND b.server_revision IS NOT NULL '
+    'ORDER BY tm.title IS NULL, tm.title COLLATE NOCASE, b.uuid_id',
+    variables: [Variable.withInt(entryId)],
+    readsFrom: {pendingBatchTracks, trackmetadata},
+  ).map((row) => row.readNullable<String>('title')).get();
+
   /// The new name that batch [entryId] gives its artist belongs to the artist
   /// of [merge]: it is in conflict until the person agrees to merge the two
   /// ([rebaseBatch]) or gives the edit up ([markTakeServer]).

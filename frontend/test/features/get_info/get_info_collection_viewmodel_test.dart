@@ -124,6 +124,19 @@ void _convertTests() {
 }
 
 void _whereaboutsTests() {
+  test('an album that could not be read says so and offers nothing', () async {
+    final h = await GetInfoCollectionHarness.create(firstAlbum);
+    h.reads.areMembersFailing = true;
+    final state = await h.shows((state) => state.status is ErrorStatus);
+    expect(
+      state.status,
+      const ErrorStatus(message: "Couldn't load the info.", canRetry: false),
+    );
+    expect(state.title, isNull);
+    expect(state.offersEdit, isFalse);
+    expect(state.offersConvert, isFalse);
+  });
+
   test(
     'an album or an artist that a sync removes is said to be gone, and the '
     'unsaved changes go with it',
