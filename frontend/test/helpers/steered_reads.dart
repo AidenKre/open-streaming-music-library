@@ -52,11 +52,15 @@ class SteeredReads extends BrowseRepository {
   /// Whether reads of the tracks of a scope fail.
   bool areMembersFailing = false;
 
-  /// What every read of tracks by their ids waits for.
+  /// What every read of tracks by their ids waits for. A watch on them does
+  /// not: it reads in a transaction, which would hold up every other read.
   Future<void>? tracksByIdGate;
 
   /// Whether reads of tracks by their ids fail.
   bool areTracksByIdFailing = false;
+
+  /// The ids of every such read, oldest first.
+  final tracksByIdReads = <List<String>>[];
 
   /// How many reads of the rows of a library list were started.
   int listReads = 0;
@@ -74,26 +78,8 @@ class SteeredReads extends BrowseRepository {
   /// none.
   final factReads = <Set<int>>[];
 
-  /// What every read of tracks by their uuids waits for. A watch on them does
-  /// not: it reads in a transaction, which would hold up every other read.
-  Future<void>? tracksByUuidGate;
-
-  /// Whether reads of tracks by their uuids fail.
-  bool areTracksByUuidFailing = false;
-
-  /// The uuids of every such read, oldest first.
-  final tracksByUuidReads = <List<String>>[];
-
   /// How many lists of tracks are watched by their uuids now.
   int openUuidWatches = 0;
-
-  @override
-  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
-    tracksByUuidReads.add(uuids);
-    await tracksByUuidGate;
-    if (areTracksByUuidFailing) throw _diskError();
-    return super.getTracksByUuids(uuids);
-  }
 
   @override
   Stream<List<TrackUI>> watchTracksByUuids(List<String> uuids) async* {
@@ -199,6 +185,7 @@ class SteeredReads extends BrowseRepository {
 
   @override
   Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
+    tracksByIdReads.add(uuids);
     await tracksByIdGate;
     if (areTracksByIdFailing) throw _diskError();
     return super.getTracksByUuids(uuids);

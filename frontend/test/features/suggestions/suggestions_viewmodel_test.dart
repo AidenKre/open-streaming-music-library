@@ -256,11 +256,11 @@ void _newPickTests() {
     await h.hear(oldId(1));
     final states = h.recordStates();
     final gate = Completer<void>();
-    h.reads.tracksByUuidGate = gate.future;
-    final reads = h.reads.tracksByUuidReads.length;
+    h.reads.tracksByIdGate = gate.future;
+    final reads = h.reads.tracksByIdReads.length;
     h.commands.takeNewPicks();
     await turnsUntil(
-      () => h.reads.tracksByUuidReads.length > reads,
+      () => h.reads.tracksByIdReads.length > reads,
       reason: 'the tracks of the new picks',
     );
     await h.startElsewhere(oldId(2));

@@ -73,7 +73,7 @@ void _replaceTests() {
   test('a replacement that cannot be read leaves its row out and offers Try '
       'again', () async {
     final h = await SuggestionsHarness.opened();
-    h.reads.areTracksByUuidFailing = true;
+    h.reads.areTracksByIdFailing = true;
     await h.startElsewhere(oldId(5));
     final state = await h.showsNames({
       rediscover: [...old(1, 4), ...old(6, 20)],
@@ -83,7 +83,7 @@ void _replaceTests() {
     expect(state.of(moreFromArtists)!.updateStatus, const ReadyStatus());
 
     h
-      ..reads.areTracksByUuidFailing = false
+      ..reads.areTracksByIdFailing = false
       ..commands.retry();
     await h.showsNames({
       rediscover: [...old(1, 4), ...old(6, 21)],
@@ -121,19 +121,19 @@ void _duringReplaceTests() {
     final h = await SuggestionsHarness.opened();
     final gate = Completer<void>();
     h.reads
-      ..tracksByUuidGate = gate.future
-      ..areTracksByUuidFailing = true;
-    final reads = h.reads.tracksByUuidReads.length;
+      ..tracksByIdGate = gate.future
+      ..areTracksByIdFailing = true;
+    final reads = h.reads.tracksByIdReads.length;
     await h.startElsewhere(oldId(5));
     await turnsUntil(
-      () => h.reads.tracksByUuidReads.length > reads,
+      () => h.reads.tracksByIdReads.length > reads,
       reason: 'the read of the next pick',
     );
     final loads = h.holdLoads();
     h.commands.takeNewPicks();
     gate.complete();
     await h.shows((state) => state.of(rediscover)!.updateStatus is ErrorStatus);
-    h.reads.areTracksByUuidFailing = false;
+    h.reads.areTracksByIdFailing = false;
     loads.complete();
     await h.shows((state) => state.of(rediscover)!.updateStatus is ReadyStatus);
   });
@@ -142,11 +142,11 @@ void _duringReplaceTests() {
       'go', () async {
     final h = await SuggestionsHarness.opened();
     final gate = Completer<void>();
-    h.reads.tracksByUuidGate = gate.future;
-    final reads = h.reads.tracksByUuidReads.length;
+    h.reads.tracksByIdGate = gate.future;
+    final reads = h.reads.tracksByIdReads.length;
     await h.startElsewhere(oldId(5));
     await turnsUntil(
-      () => h.reads.tracksByUuidReads.length > reads,
+      () => h.reads.tracksByIdReads.length > reads,
       reason: 'the read of the next pick',
     );
     await h.startElsewhere(oldId(7));
@@ -171,14 +171,14 @@ void _duringReplaceTests() {
     final h = await SuggestionsHarness.opened();
     final states = h.recordStates();
     final gate = Completer<void>();
-    h.reads.tracksByUuidGate = gate.future;
-    final reads = h.reads.tracksByUuidReads.length;
+    h.reads.tracksByIdGate = gate.future;
+    final reads = h.reads.tracksByIdReads.length;
     await h.startElsewhere(oldId(5));
     await turnsUntil(
-      () => h.reads.tracksByUuidReads.length > reads,
+      () => h.reads.tracksByIdReads.length > reads,
       reason: 'the read of the next pick',
     );
-    h.reads.tracksByUuidGate = null;
+    h.reads.tracksByIdGate = null;
     h.commands.takeNewPicks();
     final fresh = old(1, 21)..remove(oldTitle(5));
     await h.showsNames({rediscover: fresh, moreFromArtists: _ofArtists});
@@ -194,11 +194,11 @@ void _duringReplaceTests() {
     final h = await SuggestionsHarness.opened();
     final names = h.state.names;
     final gate = Completer<void>();
-    h.reads.tracksByUuidGate = gate.future;
-    final reads = h.reads.tracksByUuidReads.length;
+    h.reads.tracksByIdGate = gate.future;
+    final reads = h.reads.tracksByIdReads.length;
     await h.startElsewhere(oldId(5));
     await turnsUntil(
-      () => h.reads.tracksByUuidReads.length > reads,
+      () => h.reads.tracksByIdReads.length > reads,
       reason: 'the read of the next pick',
     );
     h.commands.setHomeVisible(false);
@@ -213,14 +213,14 @@ void _duringReplaceTests() {
       'to replace', () async {
     final h = await SuggestionsHarness.opened(onDevice: {oldId(9)});
     final replacement = Completer<void>();
-    h.reads.tracksByUuidGate = replacement.future;
-    final reads = h.reads.tracksByUuidReads.length;
+    h.reads.tracksByIdGate = replacement.future;
+    final reads = h.reads.tracksByIdReads.length;
     await h.startElsewhere(oldId(5));
     await turnsUntil(
-      () => h.reads.tracksByUuidReads.length > reads,
+      () => h.reads.tracksByIdReads.length > reads,
       reason: 'the read of the next pick',
     );
-    h.reads.tracksByUuidGate = null;
+    h.reads.tracksByIdGate = null;
     final load = h.holdLoads();
     h.commands.setDownloadedOnly(true);
     replacement.complete();
@@ -269,7 +269,7 @@ void _lastRowTests() {
   test('when the next pick cannot be read an empty rail offers Try '
       'again', () async {
     final h = await SuggestionsHarness.opened(oldTracks: 1);
-    h.reads.areTracksByUuidFailing = true;
+    h.reads.areTracksByIdFailing = true;
     // Cedar has not been read yet, so it cannot come in.
     for (final uuid in ['m9', 'm8', 'm6']) {
       await h.startElsewhere(uuid);
