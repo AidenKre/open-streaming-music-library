@@ -376,13 +376,13 @@ def _recording_coordinator(
 def _encode(
     coordinator: EncoderCoordinator, song: Path, quality: str = "192", hint: int | None = None
 ) -> EncodeResult | None:
-    from app.services.encoder_coordinator import EncodeCause
+    from app.services.encoder_coordinator import EncodeCause, SourceAudio
     from app.services.ffmpeg_runner import ToolLane
 
     return coordinator.encode_for_stream(
         "a",
         quality,
-        source_bitrate_kbps=hint,
+        source_audio=SourceAudio(None, hint),
         source_path=song,
         owner_id=1,
         cause=EncodeCause.STREAM,
