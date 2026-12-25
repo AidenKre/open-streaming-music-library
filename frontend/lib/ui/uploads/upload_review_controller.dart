@@ -16,7 +16,10 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_summary.dart';
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/models/upload_review_text.dart';
 import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/clock.dart';
@@ -24,8 +27,6 @@ import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart'
     show SubmissionConflict;
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
-import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart' as rules;
@@ -40,22 +41,6 @@ import 'package:frontend/ui/preview_controller.dart';
 
 enum ReviewLoad { loading, failed, ready }
 
-/// What the review page says when its load failed for [reason]; without a
-/// reason, the server's own [refusal] sentence when it gave one.
-String reviewLoadFailedText(
-  LibraryToolsUnreachable? reason, {
-  String? refusal,
-}) => switch (reason) {
-  LibraryToolsUnreachable.needsConnection =>
-    'The files to review need a connection.',
-  LibraryToolsUnreachable.differentServer =>
-    'The files to review are not available: a different server answers '
-        'at this address.',
-  LibraryToolsUnreachable.signedOut =>
-    'The files to review are not available: you are signed out.',
-  null => refusal ?? "Couldn't load the files to review.",
-};
-
 class ReviewImported {
   const ReviewImported(
     this.displayName,
@@ -67,6 +52,9 @@ class ReviewImported {
   final bool alreadyInLibrary;
   final String displayName;
   final TrackUI? track;
+
+  String get text =>
+      reviewOutcomeText(displayName, isInLibrary: alreadyInLibrary);
 }
 
 abstract interface class UploadReviewControls implements Listenable {
@@ -357,7 +345,7 @@ class UploadReviewController extends ChangeNotifier
       final at = startAt == null ? -1 : _order.indexOf(startAt);
       _position = at < 0 ? 0 : at;
       if (startAt != null && at < 0) {
-        _notice = 'That file is no longer waiting for review.';
+        _notice = startFileGoneText;
       }
       await _loadDraft(_currentUuid);
       if (_disposed) return;
@@ -604,7 +592,7 @@ class UploadReviewController extends ChangeNotifier
     try {
       await send(item);
     } on SubmissionConflict {
-      _notice = 'This file is already being imported.';
+      _notice = alreadyImportingText;
     } on UploadIntentMissing {
       await _itemNotHere();
     } catch (e) {
@@ -639,9 +627,7 @@ class UploadReviewController extends ChangeNotifier
         offText != null) {
       // The same file and version, but the server cannot be reached: the
       // person is told the true cause, not that the file changed.
-      _notice =
-          '${offText.endsWith('.') ? offText : '$offText.'} '
-          'Nothing was imported.';
+      _notice = notImportedText(offText);
       _notify();
       return Future<void>.value();
     }
@@ -653,9 +639,7 @@ class UploadReviewController extends ChangeNotifier
         (!shown.canConfirm && !_busy)) {
       // The sheet was opened for a file that is no longer the one on screen:
       // nothing is sent, and the person is told.
-      _notice =
-          'This file changed while you were choosing. Check it and import '
-          'again.';
+      _notice = reviewedFileChangedText;
       _notify();
       return Future<void>.value();
     }

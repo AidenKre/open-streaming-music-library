@@ -776,17 +776,6 @@
    "cyclomatic-complexity": 22
   }
  },
- "frontend/lib/services/uploads/upload_duplicate_banners.dart": {
-  "DuplicateBanners.of": {
-   "cyclomatic-complexity": 18,
-   "source-lines-of-code": 93
-  }
- },
- "frontend/lib/services/uploads/upload_duplicate_summary.dart": {
-  "DuplicateSummary.of": {
-   "cyclomatic-complexity": 16
-  }
- },
  "frontend/lib/services/uploads/upload_folder_walk.dart": {
   "FolderWalk.walk": {
    "cyclomatic-complexity": 24,

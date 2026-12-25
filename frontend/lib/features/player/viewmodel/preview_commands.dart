@@ -1,3 +1,5 @@
+import 'package:frontend/models/audio_preview.dart';
+
 /// Listening to one file beside the library's music, which pauses for it.
 /// There is one preview at a time: another one takes its place.
 abstract interface class PreviewCommands {
@@ -19,4 +21,8 @@ abstract interface class PreviewCommands {
 
   /// Ends the preview. The music stays paused if the preview was heard.
   void close();
+
+  /// As [close], unless what is previewed is not one that [isOwn]: a page that
+  /// is not drawn must not end the preview of another one.
+  void closeOwn(bool Function(PreviewSource source) isOwn);
 }
