@@ -1,4 +1,32 @@
 {
+  "BatchEditAccepted": [
+    "batch_id"
+  ],
+  "BatchEditRefused": [
+    "batch_id",
+    "detail",
+    "status",
+    "status_code"
+  ],
+  "BatchEditResponse": [
+    "batch_id",
+    "changed_count",
+    "renamed_albums",
+    "tracks"
+  ],
+  "BatchEditStatus": [
+    "batch_id",
+    "files_pending",
+    "result",
+    "status",
+    "track_count",
+    "tracks_prepared"
+  ],
+  "BatchEditedTrack": [
+    "master_written",
+    "revision",
+    "uuid_id"
+  ],
   "DeletionJobItemOut": [
     "album",
     "artist",
@@ -21,6 +49,11 @@
   ],
   "KnownFilesOut": [
     "known"
+  ],
+  "RenamedAlbum": [
+    "album_id",
+    "new_name",
+    "old_name"
   ],
   "UploadBatchOut": [
     "auto_import",
@@ -93,6 +126,14 @@
     "audio_extensions",
     "limits",
     "version"
+  ],
+  "batch_revision_conflict": [
+    "conflicts",
+    "error"
+  ],
+  "batch_revision_conflict_track": [
+    "current_revision",
+    "uuid_id"
   ],
   "database_busy": [
     "error",

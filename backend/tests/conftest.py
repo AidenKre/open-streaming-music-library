@@ -50,6 +50,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import stat
 import sys
 import tempfile
 import threading
@@ -1265,11 +1266,11 @@ def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
         executor.shutdown(wait=True)
 
 
-# A test whose fault is a permission that ``chmod`` takes
-# away carries ``requires_chmod_denial``. Where chmod does not deny (the tests
-# run as root, or the file system ignores mode bits) such a test is skipped,
-# never run to a false pass or a false failure. The check is a probe of what
-# chmod does here, not a user-id test.
+# A test whose fault is a permission that ``chmod`` takes away carries
+# ``requires_chmod_denial`` or uses ``without_access``. Where chmod does not deny
+# (the tests run as root, or the file system ignores mode bits) such a test is
+# skipped, never run to a false pass or a false failure. The check is a probe of
+# what chmod does here, not a user-id test.
 CHMOD_SKIP_REASON = "chmod does not deny access here (root, or mode bits not enforced)"
 
 
@@ -1323,8 +1324,14 @@ def chmod_denies() -> bool:
 def without_access(path: Path) -> Iterator[None]:
     """``path`` at mode 000, and its old mode again afterwards. Skips the test
     where chmod does not deny."""
-    raise NotImplementedError
-    yield
+    if not chmod_denies():
+        pytest.skip(CHMOD_SKIP_REASON)
+    mode = stat.S_IMODE(path.stat().st_mode)
+    path.chmod(0)
+    try:
+        yield
+    finally:
+        path.chmod(mode)
 
 
 # Registered markers for process-backed tests. A test

@@ -32,7 +32,7 @@ from app.services import track_source as track_source_module
 from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.encoder_coordinator import EncodeResult
 from tests.auth_helpers import flac_track
-from tests.conftest import AppClient
+from tests.conftest import AppClient, without_access
 from tests.conversion_fixtures import (
     _add_track,
     _lib,
@@ -373,19 +373,6 @@ def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
-
-
 @pytest.fixture
 def album_track(world: _World, tmp_path: Path) -> _AlbumTrack:
     """The admin's track, its file in an album sub-folder of the library."""
@@ -434,7 +421,7 @@ def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(
 ) -> None:
     client = _quiet_client(world["client"])
 
-    with _mode_000(album_track["folder"]):
+    with without_access(album_track["folder"]):
         response = client.get(f"/tracks/{album_track['track'].uuid_id}/stream?quality={quality}")
 
     assert response.status_code == 503, response.text
@@ -447,7 +434,7 @@ def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_write
     client = _quiet_client(world["client"])
     track = album_track["track"]
 
-    with _mode_000(album_track["folder"]):
+    with without_access(album_track["folder"]):
         response = _edit(client, track)
 
     assert response.status_code == 500, response.text
@@ -559,7 +546,7 @@ def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
     monkeypatch.setattr(coordinator, "transcode_fn", transcode)
     track = album_track["track"]
 
-    with _mode_000(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         response = client.get(f"/tracks/{track.uuid_id}/stream?quality=256")
 
     assert response.status_code == 503, response.text
@@ -590,7 +577,7 @@ def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_t
 
     monkeypatch.setattr(track_editor_module, "write_metadata_tags", write_tags)
 
-    with _mode_000(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         response = _edit(client, track)
 
     assert response.status_code == 500, response.text
@@ -615,7 +602,7 @@ def test_a_wav_master_edit_in_a_folder_at_mode_000_is_a_database_edit(
     assert admin.add_track(added)
     track = admin.get_track_by_uuid(added.uuid_id)
 
-    with _mode_000(album):
+    with without_access(album):
         response = _edit(client, track)
 
     assert response.status_code == 200, response.text
@@ -661,7 +648,7 @@ def test_refused_streams_of_one_file_write_one_line(
     client = _quiet_client(world["client"])
     url = f"/tracks/{album_track['track'].uuid_id}/stream?quality=original"
 
-    with caplog.at_level(logging.WARNING), _mode_000(album_track["folder"]):
+    with caplog.at_level(logging.WARNING), without_access(album_track["folder"]):
         answers = [client.get(url), client.get(url)]
 
     assert [a.status_code for a in answers] == [503, 503]

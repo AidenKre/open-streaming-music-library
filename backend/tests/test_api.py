@@ -47,15 +47,6 @@ def get_album_id(client: AppClient, album_name: str, artist_name: str | None = N
     raise ValueError(f"Album '{album_name}' not found")
 
 
-def get_singles_album_id(client: AppClient, artist_name: str) -> int:
-    artist_id = get_artist_id(client, artist_name)
-    albums = client.app.state.admin_library.get_albums(artist_id=artist_id)
-    for a in albums:
-        if a.is_single_grouping:
-            return a.id
-    raise ValueError(f"Singles album for '{artist_name}' not found")
-
-
 _PATH_NUMBERS = count()  # one path per track, across calls
 
 

@@ -16,6 +16,14 @@ from pydantic import BaseModel
 
 from app.core.api_errors import database_busy_error, server_busy
 from app.models.api_return_models import UploadLimitsInfo, UploadsCapabilities
+from app.models.batch_edit import (
+    BatchEditAccepted,
+    BatchEditedTrack,
+    BatchEditRefused,
+    BatchEditResponse,
+    BatchEditStatus,
+    RenamedAlbum,
+)
 from app.models.deletions import DeletionJobItemOut
 from app.models.uploads import (
     KnownFileOut,
@@ -33,9 +41,15 @@ ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
 
 # A response model's class name -> the model. Keys are the aliases.
 ANSWER_KEY_MODELS: dict[str, type[BaseModel]] = {
+    "BatchEditAccepted": BatchEditAccepted,
+    "BatchEditRefused": BatchEditRefused,
+    "BatchEditResponse": BatchEditResponse,
+    "BatchEditStatus": BatchEditStatus,
+    "BatchEditedTrack": BatchEditedTrack,
     "DeletionJobItemOut": DeletionJobItemOut,
     "KnownFileOut": KnownFileOut,
     "KnownFilesOut": KnownFilesOut,
+    "RenamedAlbum": RenamedAlbum,
     "UploadBatchOut": UploadBatchOut,
     "UploadItemOut": UploadItemOut,
     "UploadLimitsInfo": UploadLimitsInfo,
@@ -44,8 +58,12 @@ ANSWER_KEY_MODELS: dict[str, type[BaseModel]] = {
     "UploadsCapabilities": UploadsCapabilities,
 }
 
-# An error code -> the sorted keys of its body.
+# An error code -> the sorted keys of its body. The conflict of a batch edit, and
+# a track in it, have names of their own: a single edit answers the same code with
+# another body.
 ANSWER_KEY_BODIES: dict[str, list[str]] = {
+    "batch_revision_conflict": ["conflicts", "error"],
+    "batch_revision_conflict_track": ["current_revision", "uuid_id"],
     "database_busy": ["error", "message", "retry_after_s", "retryable"],
     "name_in_use": ["error", "message", "retryable"],
     "server_busy": ["error", "message", "retry_after_s", "retryable"],
