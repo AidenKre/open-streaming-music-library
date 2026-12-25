@@ -5,8 +5,8 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
-/// One thing that goes on or has failed beside a list, in a line as wide as its
-/// room and at least 44 pixels high. A long message goes on in more lines.
+/// One thing that goes on or has failed, in a line as wide as its room and at
+/// least 44 pixels high. A long message goes on in more lines.
 class StatusLine extends StatelessWidget {
   /// Something that goes on, in muted letters.
   const StatusLine.running(this.message, {super.key})

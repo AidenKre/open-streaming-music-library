@@ -12,8 +12,9 @@ import '../helpers/test_offline.dart';
 const _refused = SyncRefusedLine('The music folder on the server is gone.');
 
 class _Rig {
-  _Rig._(this._container, this.sync, this.offline)
-    : _view = _container.listen(librarySyncRequestProvider, (_, _) {});
+  _Rig._(this._container, this.sync, this.offline) {
+    open();
+  }
 
   static Future<_Rig> create([SyncLine line = const NoSyncLine()]) async {
     final (container, sync, offline) = await librarySyncContainer(
@@ -25,9 +26,19 @@ class _Rig {
   final ProviderContainer _container;
   final RecordingTrackSync sync;
   final TestOffline offline;
-  final ProviderSubscription<SyncLine> _view;
+  late ProviderSubscription<SyncLine> _view;
 
   SyncLine get line => _view.read();
+
+  /// The page that shows the line opens.
+  void open() =>
+      _view = _container.listen(librarySyncRequestProvider, (_, _) {});
+
+  /// It closes, and what only it needed ends.
+  Future<void> close() {
+    _view.close();
+    return _container.pump();
+  }
 
   Future<void> press() =>
       _container.read(librarySyncRequestProvider.notifier).syncNow();
@@ -56,6 +67,23 @@ void _pressTests() {
     await rig.press();
     rig.tell(const NoSyncLine());
     expect(rig.line, const SyncingLine());
+    expect(rig.sync.userSyncs, hasLength(1));
+
+    rig.sync.userSyncs.single.complete(const NoSyncLine());
+    await pressed;
+    expect(rig.line, const NoSyncLine());
+  });
+
+  test('it still syncs when the page is closed and opened again before the '
+      'sync begins', () async {
+    final rig = await _Rig.create();
+    final pressed = rig.press();
+    expect(rig.line, const SyncingLine());
+    await rig.close();
+
+    rig.open();
+    expect(rig.line, const SyncingLine());
+    await rig.press();
     expect(rig.sync.userSyncs, hasLength(1));
 
     rig.sync.userSyncs.single.complete(const NoSyncLine());

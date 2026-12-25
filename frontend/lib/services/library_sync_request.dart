@@ -20,6 +20,8 @@ class LibrarySyncRequest extends Notifier<SyncLine> {
   SyncLine build() {
     final line = ref.watch(syncLineProvider);
     if (line is! NoSyncLine) _endedWithoutSync = false;
+    // Until the sync begins, only this knows that one was asked for.
+    if (_isOut) ref.keepAlive();
     if (ref.watch(offlineModeProvider) || line is ServerRestoredLine) {
       return line;
     }
