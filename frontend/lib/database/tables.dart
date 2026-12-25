@@ -297,9 +297,10 @@ class PendingEdits extends Table {
   /// `db_only` or `db_and_master` — monotonically escalates, never downgrades.
   TextColumn get writeMode => text()();
 
-  /// The track revision captured at the first edit joined here (Option A
-  /// base). Nullable = "unknown base" → forces the conflict path on flush. A
-  /// batch has one per track ([PendingBatchTracks.baseRevision]).
+  /// The track revision this edit builds on: the one the person saw, or the
+  /// newest that their own earlier edits have made since. Nullable = "unknown
+  /// base" → forces the conflict path on flush. A batch has one per track
+  /// ([PendingBatchTracks.baseRevision]).
   IntColumn get baseRevision => integer().nullable()();
 
   /// `pending` (awaiting flush), `conflicted` (the person has to answer: the

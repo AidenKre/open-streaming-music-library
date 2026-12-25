@@ -245,6 +245,40 @@ void _lostAnswerTests(_App app, _Server on) {
       });
     }
 
+    test('stays as it was sent while the server cannot be asked whether it '
+        'was saved', () async {
+      final (h, server) = (app(), on());
+      await h.editTrack('a', {'title': 'X'});
+      server.patches.loseAnswerOnce(saved: true);
+      await h.outbox.flush();
+      final read = server.http.onGetTrack;
+      for (final unread in [(_) => throw httpDown, (_) => serverBusy]) {
+        server.http.onGetTrack = unread;
+        await h.outbox.flush();
+        final entry = (await h.entries()).single;
+        expect((entry.status, entry.sent), ('pending', true));
+      }
+      server.http.onGetTrack = read;
+      await h.outbox.flush();
+      expect(await h.entries(), isEmpty);
+    });
+
+    test("leaves another device's later change to be read, and an edit made "
+        'before that asks', () async {
+      final (h, server) = (app(), on());
+      await h.editTrack('a', {'title': 'X'});
+      server.patches.loseAnswerOnce(saved: true);
+      await h.outbox.flush();
+      server.change('a', {'genre': 'Theirs'});
+      await h.outbox.flush();
+      expect(await h.entries(), isEmpty);
+      final (:revision, staleDownload: _) = await h.track('a');
+      await h.editTrack('a', {'genre': 'Jazz'}, baseRevision: revision);
+      await h.outbox.flush();
+      expect(server.valuesOf('genre')['a'], 'Theirs');
+      expect(await _queue(h), ['conflicted {genre: Jazz}']);
+    });
+
     for (final synced in [false, true]) {
       test("does not cover another device's later change of the field that is "
           'edited next (read by a sync: $synced)', () async {
@@ -279,6 +313,8 @@ void _afterSyncTests(_App app, _Server on) {
     await h.outbox.resolveKeepMine((await h.entries()).single.id);
     expect(await h.shown('a', 'title'), 'Mine');
     expect(await h.foundTracks('Theirs'), isEmpty);
+    await h.editTrack('a', {'genre': 'Jazz'});
+    expect(await _queue(h), ['pending {title: Mine, genre: Jazz}']);
     h.offline = false;
     await h.outbox.flush();
     expect(await h.shown('a', 'title'), 'Mine');

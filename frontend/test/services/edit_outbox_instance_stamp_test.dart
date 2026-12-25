@@ -19,6 +19,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
@@ -82,14 +83,7 @@ void main() {
 
   Future<void> syncNow() => c.read(trackSyncProvider.notifier).sync();
 
-  void expectDifferentServer() => expect(
-    controlled.gate.state,
-    isA<BindingDifferentServer>().having(
-      (s) => s.serverInstanceId,
-      'server',
-      otherInstance,
-    ),
-  );
+  void expectDifferentServer() => _expectDifferentServer(controlled.gate);
 
   final statuses = <int, Object?>{
     200: {'uuid_id': 'x', 'revision': 6, 'master_written': false},
@@ -192,18 +186,9 @@ void main() {
     expectDifferentServer();
   });
 
-  test('a flush queued behind the mismatching one sends nothing', () async {
-    // Both flushes hold the verified token before the first one's response is
-    // checked; the second gets the mutex after the report.
-    server.stamp = otherInstance;
-    final outbox = c.read(editOutboxProvider);
-
-    await Future.wait([outbox.flush(), outbox.flush()]);
-    await pumpEventQueue();
-
-    expect(server.requestsMatching('PATCH'), hasLength(1));
-    expectDifferentServer();
-  });
+  _undeliveredTests(
+    () => (db: db, server: server, gate: controlled.gate, c: c),
+  );
 
   test('a sync queued behind a mismatching flush sends nothing', () async {
     server.stamp = otherInstance;
@@ -256,3 +241,55 @@ List<Object> _maybeSaved(List<Object> snapshot, String uuid) => [
   for (final row in snapshot)
     row is PendingEdit && row.uuidId == uuid ? row.copyWith(sent: true) : row,
 ];
+
+typedef _Parts = ({
+  AppDatabase db,
+  StampedServer server,
+  ServerBindingGate gate,
+  ProviderContainer c,
+});
+
+void _expectDifferentServer(ServerBindingGate gate) => expect(
+  gate.state,
+  isA<BindingDifferentServer>().having(
+    (s) => s.serverInstanceId,
+    'server',
+    otherInstance,
+  ),
+);
+
+/// The queue after a flush that got no answer of the bound server.
+void _undeliveredTests(_Parts Function() app) {
+  test('a flush queued behind the mismatching one sends nothing', () async {
+    final (:db, :server, :gate, :c) = app();
+    // Both flushes hold the verified token before the first one's response is
+    // checked; the second gets the mutex after the report.
+    server.stamp = otherInstance;
+    final outbox = c.read(editOutboxProvider);
+    final before = await catalogAndOutboxSnapshot(db);
+
+    await Future.wait([outbox.flush(), outbox.flush()]);
+    await pumpEventQueue();
+
+    expect(server.requestsMatching('PATCH'), hasLength(1));
+    expect(await catalogAndOutboxSnapshot(db), before);
+    _expectDifferentServer(gate);
+  });
+
+  test("another instance's answer after a sign-out is reported, and the queue "
+      'is left as the sign-out found it', () async {
+    final (:db, :server, :gate, :c) = app();
+    server.onPatchTrack = (_, _) async {
+      await ServerBindingRepository(db).rotate();
+      server.stamp = otherInstance;
+      return (200, {'uuid_id': 'u1', 'revision': 6});
+    };
+    final before = await catalogAndOutboxSnapshot(db);
+
+    await c.read(editOutboxProvider).flush();
+    await pumpEventQueue();
+
+    expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
+    _expectDifferentServer(gate);
+  });
+}

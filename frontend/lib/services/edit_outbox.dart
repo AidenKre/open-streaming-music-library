@@ -369,6 +369,7 @@ class EditOutbox implements LossReporter {
     // from another server instance.
     final gateState = ref.read(serverBindingGateProvider).state;
     if (gateState is! BindingVerified || gateState.token != bindingToken) {
+      await _putBack(row, bindingToken);
       return _FlushStep.stopped;
     }
     tried.add(row.id);
@@ -376,10 +377,7 @@ class EditOutbox implements LossReporter {
       await _flushOne(row, bindingToken);
     } on ServerInstanceChangedException {
       // Not delivered to the bound server, and nothing more is sent.
-      await binding.runFenced(
-        bindingToken,
-        () => db.keepEditWaiting(row!.id, maybeSaved: row.sent),
-      );
+      await _putBack(row, bindingToken);
       rethrow;
     } on NetworkException catch (e) {
       // The rest would only repeat the retries.
@@ -393,6 +391,19 @@ class EditOutbox implements LossReporter {
     return await db.nextTrackEditToSend(tried) == null
         ? _FlushStep.done
         : _FlushStep.triedOne;
+  }
+
+  /// The bound server did not get the edit [row], which waits as it did before
+  /// it was taken.
+  Future<void> _putBack(PendingEdit row, String bindingToken) async {
+    try {
+      await binding.runFenced(
+        bindingToken,
+        () => db.keepEditWaiting(row.id, maybeSaved: row.sent),
+      );
+    } on BindingFencedException {
+      // A reset or a sign-out: the queue is not this flush's any more.
+    }
   }
 
   Future<void> _flushOne(PendingEdit row, String bindingToken) async {
@@ -460,8 +471,8 @@ class EditOutbox implements LossReporter {
 
   /// True when the server already holds exactly the values this edit wrote —
   /// the "conflict" is against our own committed edit (its answer was lost) or
-  /// a value-identical concurrent edit. The row is settled then. Best-effort:
-  /// any refetch failure returns false and the normal conflict path proceeds.
+  /// a value-identical concurrent edit. The row is settled then. Throws when
+  /// the server cannot be asked now: the row then stays as it was sent.
   Future<bool> _resolveIfAlreadyApplied(
     PendingEdit row,
     String bindingToken,
@@ -469,9 +480,8 @@ class EditOutbox implements LossReporter {
     final ClientTrackDto dto;
     try {
       dto = await api.getTrack(row.uuidId!);
-    } on ServerInstanceChangedException {
-      rethrow;
-    } catch (_) {
+    } on ApiException catch (e) {
+      if (editRefusalOf(e) is EditWaits) rethrow;
       return false;
     }
     // A master-file edit the server refused while it waited: equal database
