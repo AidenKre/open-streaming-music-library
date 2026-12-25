@@ -321,6 +321,26 @@ void _readingTests() {
     second.complete();
     expect((await _asked(h)).foundText, endsWith('in Rock'));
   });
+
+  test('a folder that cannot be read after Stop is not told', () async {
+    final h = await _open(folders: ['/music/Jazz', '/music/Rock']);
+    for (final error in const [
+      FormatException('gone'),
+      UploadSourceUnavailable(),
+    ]) {
+      final walk = h.manager.walkGate = Completer();
+      h.manager
+        ..calls.clear()
+        ..walkError = error;
+      h.adding.pressAddFolder();
+      await h.called('walkFolder');
+      h.adding.pressStopReading();
+      walk.complete();
+      await h.container.pump();
+      expect(h.addingState.canAdd, isTrue);
+      expect(h.noticeTitle, isNull);
+    }
+  });
 }
 
 void _closedPageTests() {

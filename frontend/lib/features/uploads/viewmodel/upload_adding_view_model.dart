@@ -134,8 +134,7 @@ class UploadAddingViewModel extends ViewModel<UploadAddingState>
     final add = _add = _Add();
     _show();
     try {
-      final notice = await action(add);
-      if (!add.isStopped) sayNotice(notice);
+      sayNotice(await action(add));
     } catch (error) {
       if (!add.isStopped) sayFailure(error);
     } finally {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -25,7 +27,7 @@ void main() {
 
 /// The page and the notifications of one start of the app on [db].
 class _Start {
-  _Start(AppDatabase db, {SharedPreferences? kept})
+  _Start(AppDatabase db, {Future<SharedPreferences>? kept})
     : _container = ActivityFakes().container(
         uploads: [
           databaseProvider.overrideWithValue(db),
@@ -133,7 +135,13 @@ void _dismissTests() {
         ..pressDismissRun('ended');
       await first.shows(['kept', 'sends']);
 
-      final restarted = _Start(db);
+      final read = Completer<SharedPreferences>();
+      final restarted = _Start(db, kept: read.future);
+      await turnsUntil(
+        () => '${restarted.entries}' == '[sends]',
+        reason: 'no upload that may have been dismissed',
+      );
+      read.complete(SharedPreferences.getInstance());
       await restarted.shows(['kept', 'sends']);
       restarted.commands.pressDismissRun('kept');
       await restarted.shows(['sends']);
@@ -145,7 +153,10 @@ void _dismissTests() {
     'an upload whose dismissal could not be kept stays, and the page says '
     'so',
     withoutShortWaits(() async {
-      final start = _Start(await _uploads(), kept: _FullPreferences());
+      final start = _Start(
+        await _uploads(),
+        kept: Future.value(_FullPreferences()),
+      );
       await start.shows(['ended', 'kept', 'sends']);
       start.commands.pressDismissRun('ended');
       expect(await start.notice(), 'Something went wrong. Try again.');
