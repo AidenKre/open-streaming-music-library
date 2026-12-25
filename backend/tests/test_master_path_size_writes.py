@@ -55,11 +55,11 @@ MASTER_PATH_CALLS: dict[tuple[str, str], str] = {
         "_move",
     ): "publish_upload_commit (_insert_track_in) writes the stat's size",
     ("journal_settle.py", "_change"): (
-        "start-up recovery's write through refresh_track_audio_properties or _set_track_path_in, "
+        "start-up recovery's write through refresh_track_audio_properties or _record_new_file_in, "
         "the size of the file read (NULL when it cannot be read)"
     ),
     ("journal_settle.py", "_move"): (
-        "start-up recovery's write through refresh_track_audio_properties or _set_track_path_in, "
+        "start-up recovery's write through refresh_track_audio_properties or _record_new_file_in, "
         "the size of the file read (NULL when it cannot be read)"
     ),
     ("journal_recovery.py", "replay_staged_copy"): (

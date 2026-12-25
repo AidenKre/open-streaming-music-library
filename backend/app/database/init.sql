@@ -88,6 +88,9 @@ CREATE TABLE IF NOT EXISTS tracks (
     file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
     -- Bit depth of the master file; NULL = lossy, or not analysed yet.
     bits_per_sample INTEGER,
+    -- Which file the master is: up by one with every new file (tags written, a
+    -- conversion, a move), never with an edit of the database alone.
+    file_version INTEGER NOT NULL DEFAULT 1,
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),
     -- The track's own version, assigned from revision_counter on add/update: the

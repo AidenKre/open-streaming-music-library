@@ -373,11 +373,8 @@ void main() {
       expect(jobs.enqueueCalls, isEmpty);
     });
 
-    // Temporary guard (see _isLoadedInPlayer): the track loaded in the
-    // player can't be converted.
-    testWidgets('the track loaded in the player is refused before any sync', (
-      tester,
-    ) async {
+    testWidgets('the track loaded in the player is converted like any '
+        'other', (tester) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs();
       final sync = _StubTrackSync();
@@ -392,30 +389,10 @@ void main() {
       );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
+      await pickAac192AndConfirm(tester);
 
-      expect(find.text(convertWhilePlayingMessage), findsOneWidget);
-      expect(sync.syncFreshCalls, 0);
-      expect(jobs.enqueueCalls, isEmpty);
-    });
-
-    testWidgets('a different track loaded in the player does not block', (
-      tester,
-    ) async {
-      await _insertTrack(db, uuid: 'abc');
-      final jobs = _RecordingConversionJobs();
-
-      await tester.pumpWidget(
-        harness(
-          uuidId: 'abc',
-          jobsNotifier: jobs,
-          playing: _loadedTrack('other'),
-        ),
-      );
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(convertWhilePlayingMessage), findsNothing);
-      expect(find.text('Convert to'), findsOneWidget);
+      expect(sync.syncFreshCalls, 1);
+      expect(jobs.enqueueCalls.single['uuidId'], 'abc');
     });
 
     testWidgets('a server without the convert action aborts', (tester) async {

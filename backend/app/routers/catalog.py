@@ -261,6 +261,7 @@ def stream_track(
     uuid_id: UUID,
     request: Request,
     quality: str | None = None,
+    v: int | None = Query(None, ge=1, description="The track's file_version; refused when old"),
     library: Library = Depends(current_library),
 ) -> StreamingResponse:
     track_uuid = str(uuid_id)
@@ -279,6 +280,7 @@ def stream_track(
             track_uuid,
             quality_canonical,
             coordinator=request.app.state.encoder_coordinator,
+            version=v,
         )
     except TrackSourceError as exc:
         raise exc.http() from exc

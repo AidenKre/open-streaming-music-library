@@ -74,6 +74,7 @@ OWNED_METHODS = frozenset(
         "refresh_track_audio_properties",
         "list_journal_entries",
         "has_journal_entry_for_uuid",
+        "staged_master_copy",
         "track_path_in_use",
         "library_path_claimed",
         "track_identities_in_folder",

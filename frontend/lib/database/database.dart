@@ -290,6 +290,21 @@ class AppDatabase extends _$AppDatabase
     }),
   );
 
+  /// The server has said, outside a sync, that its file of [uuidId] is the one
+  /// with the number [version]. Whether that is news here: a sync may have
+  /// brought it already, or a newer one.
+  Future<bool> raiseFileVersion(String uuidId, int version) async {
+    final raised =
+        await (update(tracks)..where(
+              (t) =>
+                  t.uuidId.equals(uuidId) &
+                  (t.fileVersion.isNull() |
+                      t.fileVersion.isSmallerThanValue(version)),
+            ))
+            .write(TracksCompanion(fileVersion: Value(version)));
+    return raised > 0;
+  }
+
   /// The upgrade from a stored version to [schemaVersion]; run only through
   /// [migration]'s transaction. Version 1 has no step, so a database stamped
   /// with any other version is refused before anything is written. A test
@@ -514,6 +529,7 @@ TracksCompanion tracksCompanionFromDto(ClientTrackDto dto) {
     revision: Value(dto.revision),
     masterSizeBytes: Value(dto.masterSizeBytes),
     bitDepth: Value(dto.bitDepth),
+    fileVersion: Value(dto.fileVersion),
     // `filePath` is local download state, never owned by the server, so leave
     // it absent — the `/changes` upsert must not clobber it.
     filePath: Value.absent(),

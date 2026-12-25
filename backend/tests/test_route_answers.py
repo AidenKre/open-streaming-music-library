@@ -600,6 +600,7 @@ def test_get_track_ok(client: AppClient) -> None:
         "revision",
         "master_size",
         "bits_per_sample",
+        "file_version",
     }
     assert body["uuid_id"] == track.uuid_id
     stored = client.app.state.admin_library.get_track_by_uuid(track.uuid_id)

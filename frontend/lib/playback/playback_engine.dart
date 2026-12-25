@@ -51,6 +51,11 @@ enum PlaybackTransitionCause {
   stop,
 }
 
+/// Whether the file of a track with the version [streamed] came before the one
+/// with [now]. Not when one of the two is unknown.
+bool isOlderFile(int? streamed, int? now) =>
+    streamed != null && now != null && streamed < now;
+
 /// Immutable identity of one created engine source, captured when the
 /// source was built. [sourceId] is unique per created source.
 class EngineSourceIdentity extends ValueEqual {
@@ -60,6 +65,7 @@ class EngineSourceIdentity extends ValueEqual {
     required this.itemId,
     required this.trackUuid,
     this.localPath,
+    this.fileVersion,
   });
   final int sourceId;
   final int? sessionId;
@@ -70,6 +76,13 @@ class EngineSourceIdentity extends ValueEqual {
   /// source's life. A failure is classified by what the failing source actually
   /// loaded, not by the catalog's current path.
   final String? localPath;
+
+  /// The version of the server's file that a stream was built for; null for a
+  /// local file, or when it was unknown.
+  final int? fileVersion;
+
+  /// Whether this streams an older file than the one with [version].
+  bool streamsFileBefore(int? version) => isOlderFile(fileVersion, version);
 
   /// The source kind the engine applied when it built this source: [localPath]
   /// is set iff the engine applied `local`.
@@ -83,6 +96,7 @@ class EngineSourceIdentity extends ValueEqual {
     itemId,
     trackUuid,
     localPath,
+    fileVersion,
   ];
 
   @override
@@ -314,7 +328,8 @@ abstract interface class PlaybackEngine {
   /// Updates loaded entries' metadata without rebuilding sources.
   void replaceLoadedEntriesMetadata(List<QueuePlaybackEntry> updatedEntries);
 
-  /// Rebuilds sources whose local-file vs. stream availability changed.
+  /// Rebuilds sources whose local-file vs. stream availability changed, and
+  /// streams of a file the server has replaced, except the current one.
   Future<void> refreshLoadedSourcesForAvailabilityChanges(
     List<QueuePlaybackEntry> updatedEntries,
   );
@@ -343,6 +358,10 @@ abstract interface class PlaybackEngine {
   /// The source kind applied to the loaded source of [itemId], or null when
   /// it is not loaded.
   PlaybackSourceKind? sourceKindOf(int itemId);
+
+  /// Whether the loaded source of [stored] streams a file that the server has
+  /// replaced since, by what [stored] says.
+  bool streamsOldFileOf(QueuePlaybackEntry stored);
 
   /// Bumped by every structural playlist change the engine issues.
   int get playlistRevision;

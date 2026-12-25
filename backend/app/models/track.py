@@ -21,6 +21,8 @@ class Track(BaseModel):
     # The master file's size in bytes and its bit depth, read with the row; None = unknown.
     master_size: int | None = None
     bits_per_sample: int | None = None
+    # Counts the master files the track has had; 1 for its first.
+    file_version: int = 1
     # The exact layer the organizer computed for ingest, carried into add_track;
     # never serialized. None = not computed.
     audio_identity: Any = Field(default=None, exclude=True)

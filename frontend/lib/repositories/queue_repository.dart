@@ -40,17 +40,18 @@ class QueuePlaybackEntry {
   final int playPosition;
   final String uuidId;
 
-  /// Local download path for this track, if it has a usable download (a
-  /// damaged one reads null: it streams). The player
-  /// consults this to prefer file:// playback over streaming.
+  /// The track's usable download, which is played instead of a stream (a
+  /// damaged one reads null: it streams).
   final String? filePath;
 
   /// The codec of the downloaded file (null: unknown or no download).
   final String? downloadedCodec;
 
-  /// The source's codec, which an "original" stream passes through (null:
-  /// unknown).
+  /// The codec that an "original" stream passes through (null: unknown).
   final String? sourceCodec;
+
+  /// Which file of the track the server has (null: unknown).
+  final int? fileVersion;
 
   const QueuePlaybackEntry({
     required this.itemId,
@@ -61,6 +62,7 @@ class QueuePlaybackEntry {
     this.filePath,
     this.downloadedCodec,
     this.sourceCodec,
+    this.fileVersion,
   });
 
   /// The same entry without its download ([filePath] null): every other
@@ -73,6 +75,7 @@ class QueuePlaybackEntry {
     uuidId: uuidId,
     downloadedCodec: downloadedCodec,
     sourceCodec: sourceCodec,
+    fileVersion: fileVersion,
   );
 }
 
@@ -82,7 +85,7 @@ const _playbackEntryColumns =
     'po.item_id, qsi.queue_type, qsi.position AS canonical_position, '
     'po.play_position, qsi.uuid_id, '
     'CASE WHEN $usableDownloadPredicate THEN t.file_path END AS file_path, '
-    't.downloaded_codec, '
+    't.downloaded_codec, t.file_version, '
     '(SELECT tm.codec FROM trackmetadata AS tm '
     'WHERE tm.uuid_id = qsi.uuid_id) AS source_codec';
 
@@ -531,9 +534,8 @@ class QueueRepository {
   /// download is usable, as in a [QueuePlaybackEntry].
   Future<Map<String, ({String? filePath, String? downloadedCodec})>>
   getLocalSourcesForUuids(Iterable<String> uuids) async {
-    final unique = uuids.toSet().toList(growable: false);
     final result = <String, ({String? filePath, String? downloadedCodec})>{};
-    for (final chunk in unique.slices(idsPerStatement)) {
+    for (final chunk in uuids.toSet().slices(idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -898,11 +900,9 @@ class QueueRepository {
   Future<QueueTrackRemovalResult> removeTrackUuidsFromQueuesInTransaction(
     List<String> uuids,
   ) async {
-    if (uuids.isEmpty) {
-      return const QueueTrackRemovalResult(affectedSessionIds: {});
-    }
-
-    final affectedSessionIds = await _queueSessionsContainingTracks(uuids);
+    final affectedSessionIds = uuids.isEmpty
+        ? const <int>{}
+        : await _queueSessionsContainingTracks(uuids);
     if (affectedSessionIds.isEmpty) {
       return const QueueTrackRemovalResult(affectedSessionIds: {});
     }
@@ -1426,18 +1426,18 @@ class QueueRepository {
     return rows.map((row) => row.read<int>('item_id')).toList(growable: false);
   }
 
-  static QueuePlaybackEntry _playbackEntryFromRow(QueryRow row) {
-    return QueuePlaybackEntry(
-      itemId: row.read<int>('item_id'),
-      queueType: row.read<String>('queue_type'),
-      canonicalPosition: row.read<int>('canonical_position'),
-      playPosition: row.read<int>('play_position'),
-      uuidId: row.read<String>('uuid_id'),
-      filePath: row.readNullable<String>('file_path'),
-      downloadedCodec: row.readNullable<String>('downloaded_codec'),
-      sourceCodec: row.readNullable<String>('source_codec'),
-    );
-  }
+  static QueuePlaybackEntry _playbackEntryFromRow(QueryRow row) =>
+      QueuePlaybackEntry(
+        itemId: row.read<int>('item_id'),
+        queueType: row.read<String>('queue_type'),
+        canonicalPosition: row.read<int>('canonical_position'),
+        playPosition: row.read<int>('play_position'),
+        uuidId: row.read<String>('uuid_id'),
+        filePath: row.readNullable<String>('file_path'),
+        downloadedCodec: row.readNullable<String>('downloaded_codec'),
+        sourceCodec: row.readNullable<String>('source_codec'),
+        fileVersion: row.readNullable<int>('file_version'),
+      );
 
   static QueueTrackEntry _trackEntryFromRow(QueryRow row) {
     final playback = _playbackEntryFromRow(row);

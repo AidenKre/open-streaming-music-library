@@ -102,7 +102,8 @@ class _PlaybackProblemToasts {
 String? _failureText(SourceFailureKind kind, String? name) {
   final track = name ?? 'a track';
   return switch (kind) {
-    SourceFailureKind.missingLocalFile => null,
+    SourceFailureKind.missingLocalFile ||
+    SourceFailureKind.replacedOnServer => null,
     SourceFailureKind.damagedLocalFile =>
       'Playback of the downloaded file of $track failed',
     SourceFailureKind.gone =>

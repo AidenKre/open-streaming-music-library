@@ -7,6 +7,8 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
+import '../helpers/resting_audio_plugin.dart';
+
 void main() {
   _tapTests();
   _stopTests();
@@ -15,7 +17,7 @@ void main() {
 /// The plugin's player as just_audio 0.10.5 starts it: the first load starts
 /// the native player. A load or a stop during that makes the start fail, and
 /// with it every load that waits for it, until a stop has reset the player.
-class _StartingPlugin extends Fake implements ja.AudioPlayer {
+class _StartingPlugin extends RestingAudioPlugin {
   Completer<void>? _start;
   bool _startBroken = false;
   int _loadRequest = 0;
@@ -80,31 +82,10 @@ class _StartingPlugin extends Fake implements ja.AudioPlayer {
   @override
   Future<void> setLoopMode(ja.LoopMode mode) async {}
   @override
-  int? get currentIndex => 0;
-  @override
-  Duration get position => Duration.zero;
-  @override
-  Duration? get duration => null;
-  @override
-  double get speed => 1;
-  @override
   bool get playing => _playing;
   @override
   ja.ProcessingState get processingState =>
       held == null ? ja.ProcessingState.idle : ja.ProcessingState.ready;
-  @override
-  Stream<int?> get currentIndexStream => const Stream.empty();
-  @override
-  Stream<Duration> get positionStream => const Stream.empty();
-  @override
-  Stream<ja.PositionDiscontinuity> get positionDiscontinuityStream =>
-      const Stream.empty();
-  @override
-  Stream<ja.PlayerException> get errorStream => const Stream.empty();
-  @override
-  Stream<ja.PlayerState> get playerStateStream => const Stream.empty();
-  @override
-  Future<void> dispose() async {}
 }
 
 /// An engine over a plugin that is not up yet, and what its loads came to.

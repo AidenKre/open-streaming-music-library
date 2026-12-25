@@ -18,6 +18,9 @@ class ClientTrackDto {
   final int? masterSizeBytes;
   final int? bitDepth;
 
+  /// Counts the files the track has had on the server; null = unknown.
+  final int? fileVersion;
+
   const ClientTrackDto({
     required this.uuidId,
     required this.metadata,
@@ -26,10 +29,11 @@ class ClientTrackDto {
     required this.revision,
     required this.masterSizeBytes,
     required this.bitDepth,
+    required this.fileVersion,
   });
 
   /// Typed reads: a malformed field is a [FormatException], and so is a missing
-  /// one, except the size and the bit depth, which are then unknown.
+  /// one, except what is said of the file, which is then unknown.
   factory ClientTrackDto.fromJson(Map<String, dynamic> json) {
     return ClientTrackDto(
       uuidId: jsonString(json, 'uuid_id'),
@@ -41,6 +45,7 @@ class ClientTrackDto {
       revision: jsonWholeInt(json, 'revision'),
       masterSizeBytes: jsonWholeIntOrNull(json, 'master_size'),
       bitDepth: jsonWholeIntOrNull(json, 'bits_per_sample'),
+      fileVersion: jsonWholeIntOrNull(json, 'file_version'),
     );
   }
 }
