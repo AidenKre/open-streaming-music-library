@@ -23,6 +23,7 @@ double _letterWidth(OsmlType step) => switch (step) {
   .displaySmall ||
   .displayEmptyCompact ||
   .displayCompact ||
+  .displayChoiceList ||
   .display ||
   .displayEmpty ||
   .displayLarge ||
@@ -38,6 +39,7 @@ const _drawnWidths = [
   (step: OsmlType.displaySmall, words: 'SALT AND SIGNAL', width: 186.5),
   (step: OsmlType.displayEmptyCompact, words: 'NO MUSIC YET', width: 159.8),
   (step: OsmlType.displayCompact, words: 'LIBRARY', width: 99.5),
+  (step: OsmlType.displayChoiceList, words: 'DOWNLOAD QUALITY', width: 255.7),
   (step: OsmlType.display, words: 'NIGHT DRIVE', width: 185.6),
   (step: OsmlType.displayEmpty, words: 'NO MUSIC YET', width: 266.4),
   (step: OsmlType.displayLarge, words: 'SALT AND SIGNAL', width: 359.6),

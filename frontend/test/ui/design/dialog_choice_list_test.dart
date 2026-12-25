@@ -146,6 +146,16 @@ void _scrollTests() {
         greaterThanOrEqualTo(12 + 4),
         reason: '$window',
       );
+      expect(
+        scrolled.left - paper.left,
+        greaterThanOrEqualTo(13),
+        reason: '$window',
+      );
+      expect(
+        paper.right - scrolled.right,
+        greaterThanOrEqualTo(13),
+        reason: '$window',
+      );
       expect(scrolled.bottom, lessThan(button.top - 13.9), reason: '$window');
 
       await tester.drag(named('top'), const Offset(0, -4000));
@@ -187,7 +197,7 @@ void _kindTests() {
         'the sizes of one; a deletion and a question with one button have the '
         'plain sheet', (tester) async {
       for (final MapEntry(key: name, value: dialog) in _dialogs.entries) {
-        final isChoice = name == 'choice';
+        final isChoice = dialog.kind == .choiceList;
         await pumpPiece(
           tester,
           KeyedSubtree(key: UniqueKey(), child: dialog),
@@ -198,7 +208,7 @@ void _kindTests() {
         final paper = _paper(tester).translate(-pieceMargin, -pieceMargin);
 
         expect(paper.width, isChoice ? linedWidth : plainWidth, reason: name);
-        if (name != 'deletion') {
+        if (dialog.buttons.length == 1) {
           expect(
             tester.getSize(find.byKey(_content)).width,
             isChoice ? linedButton : 180,

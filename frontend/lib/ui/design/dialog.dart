@@ -52,8 +52,8 @@ class Dialog extends StatelessWidget {
   final bool isDestructive;
 
   /// The content, as high as it likes, inside the margins of the paper. It
-  /// begins 24 pixels below the [name] on a phone, 17 in a
-  /// [DialogKind.choiceList], and 16 otherwise. Below it 18 pixels stay free,
+  /// begins 24 pixels below the [name] on a phone and 16 otherwise, in a
+  /// [DialogKind.choiceList] 17 and 15. Below it 18 pixels stay free,
   /// 14 in a [DialogKind.choiceList], also while it scrolls, before the
   /// [buttons] or the 14 pixels with the dotted line. Content that needs more
   /// room there brings it along.
@@ -81,11 +81,11 @@ class Dialog extends StatelessWidget {
       math.max(0, room.height - 2 * 24),
     ),
     builder: (layout) => Padding(
-      padding: EdgeInsets.only(right: _printBeside(layout)),
+      padding: _printBeside(layout),
       child: LayoutBuilder(
         builder: (_, room) => PanelPaper(
           margins: _marginsIn(layout),
-          isDoubleLined: kind == .choiceList,
+          isDoubleLined: _isDoubleLined,
           name: name,
           foot: _foot(context, layout, highestRemark: room.maxHeight / 3),
           child: child,
@@ -94,15 +94,23 @@ class Dialog extends StatelessWidget {
     ),
   );
 
+  bool get _isDoubleLined => switch (kind) {
+    .question => false,
+    .choiceList => true,
+  };
+
   double get _wideWidth => switch (kind) {
     .question => 440,
     .choiceList => 420,
   };
 
   /// The room that the print at the right of the paper takes from its width.
-  double _printBeside(OsmlLayout layout) => switch (kind) {
-    .question => 0,
-    .choiceList => layout.responsive(compact: 16, medium: 0),
+  EdgeInsets _printBeside(OsmlLayout layout) => switch (kind) {
+    .question => EdgeInsets.zero,
+    .choiceList => layout.responsive(
+      compact: TornSheet.linedPrintRoom,
+      medium: EdgeInsets.zero,
+    ),
   };
 
   PaperMargins _marginsIn(OsmlLayout layout) =>
@@ -117,10 +125,10 @@ class Dialog extends StatelessWidget {
         ),
         (.choiceList, true) => const PaperMargins(
           side: 36,
-          top: 11,
+          top: 14,
           bottom: 22,
-          belowName: 16,
-          nameStep: .display,
+          belowName: 15,
+          nameStep: .displayChoiceList,
           nameAlign: .center,
         ),
         (.choiceList, false) => const PaperMargins(

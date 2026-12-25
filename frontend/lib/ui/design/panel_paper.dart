@@ -113,12 +113,11 @@ class PanelPaper extends StatelessWidget {
   /// What stays in view below [child]; null for nothing.
   final Widget? foot;
 
-  /// How far inside the sides of a [TornSheet.doubleLined] its inner line ends.
-  static const _insideLines = 13.0;
-
   @override
   Widget build(BuildContext context) {
-    final besideScroll = isDoubleLined ? _insideLines : 0.0;
+    final besideScroll = isDoubleLined
+        ? TornSheet.linedSideRoom
+        : EdgeInsets.zero;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,14 +125,10 @@ class PanelPaper extends StatelessWidget {
         isDoubleLined ? TornSheet.linedEdgeRoom : TornSheet.edgeRoom,
         Flexible(
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: besideScroll),
+            padding: besideScroll,
             child: _content(
-              EdgeInsets.fromLTRB(
-                margins.side - besideScroll,
-                margins.top,
-                margins.side - besideScroll,
-                0,
-              ),
+              EdgeInsets.fromLTRB(margins.side, margins.top, margins.side, 0) -
+                  besideScroll,
             ),
           ),
         ),

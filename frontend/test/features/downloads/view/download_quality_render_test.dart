@@ -84,10 +84,11 @@ void _expectSheet(WidgetTester tester, Size window) {
 
   // Everything from the top left corner of the approved sheet.
   final isCompact = window == compactWindow;
-  final (:size, :name, :purpose, :firstRow, :cancel) = isCompact
+  final (:size, :name, :nameWidth, :purpose, :firstRow, :cancel) = isCompact
       ? (
           size: const Size(342, 480),
           name: 47.0,
+          nameWidth: 199.0,
           purpose: 94.0,
           firstRow: const Rect.fromLTWH(26, 134, 290, 48),
           cancel: const Rect.fromLTWH(91, 412, 160, 48),
@@ -95,6 +96,7 @@ void _expectSheet(WidgetTester tester, Size window) {
       : (
           size: const Size(420, 494),
           name: 52.0,
+          nameWidth: 256.0,
           purpose: 103.5,
           firstRow: const Rect.fromLTWH(36, 146, 348, 48),
           cancel: const Rect.fromLTWH(105, 424, 210, 48),
@@ -103,9 +105,9 @@ void _expectSheet(WidgetTester tester, Size window) {
   expect(paper.width, closeTo(size.width, 0.1));
   expect(paper.height, closeTo(size.height, 1.5));
 
-  double middleOf(String text) =>
-      linesReading(tester, text).single.center.dy - paper.top;
-  expect(middleOf('DOWNLOAD QUALITY'), closeTo(name, 2));
+  final title = linesReading(tester, 'DOWNLOAD QUALITY').single;
+  expect(title.center.dy - paper.top, closeTo(name, 2));
+  expect(title.width, closeTo(nameWidth, 1));
   final whatFor = find.textContaining('For ').hitTestable();
   expect(onPaper(whatFor).center.dy, closeTo(purpose, 2));
 
@@ -179,8 +181,8 @@ void _defaultTests() {
 }
 
 void _largeTextTests() {
-  testWidgets('with the text at 130% the sheet keeps its width, and Cancel '
-      'stays in view inside its lines', (tester) async {
+  testWidgets('with the text at 130% the sheet keeps its width and its title '
+      'one line, and the last quality and Cancel stay in view', (tester) async {
     await _draw(
       tester,
       const AlbumPage(album: shownAlbum),
@@ -192,6 +194,8 @@ void _largeTextTests() {
       expectDrawn: (tester, window) {
         final paper = tester.getRect(find.byType(TornSheet));
         expect(paper.width, closeTo(window == compactWindow ? 342 : 420, 0.1));
+        expect(linesReading(tester, 'DOWNLOAD QUALITY'), hasLength(1));
+        expect(find.text('128 kbps').hitTestable(), findsOneWidget);
         final lined = paper.deflate(13);
         final cancel = tester.getRect(buttonNamed('Cancel').hitTestable());
         expect(lined.expandToInclude(cancel), lined);

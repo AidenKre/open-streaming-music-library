@@ -49,7 +49,20 @@ class TornSheet extends StatelessWidget {
 
   /// The [edgeRoom] of a [TornSheet.doubleLined], down to below the marks of
   /// its inner frame.
-  static const linedEdgeRoom = SizedBox(height: 16);
+  static const linedEdgeRoom = SizedBox(height: _innerFrame + 4);
+
+  /// The room inside each side of a [TornSheet.doubleLined] that its frames
+  /// take. Content that scrolls stays between the two.
+  static const linedSideRoom = EdgeInsets.symmetric(
+    horizontal: _innerFrame + 1,
+  );
+
+  /// The room beside a [TornSheet.doubleLined] that the prints behind it reach
+  /// into.
+  static const linedPrintRoom = EdgeInsets.only(right: 16);
+
+  /// How far inside the edge of a [TornSheet.doubleLined] its inner frame is.
+  static const _innerFrame = 12.0;
 
   /// How far the paper is torn at its top, how large the marks along a torn
   /// edge are, and how far below the top edge their middle is. [edgeRoom]
@@ -114,7 +127,10 @@ class _SheetPainter extends CustomPainter {
           lift: (drop: 10, blur: 28, slip: 10),
           shadow: shadow,
           hatchInk: hatchInk.withValues(alpha: 0.55),
-          furtherPrint: (slip: 16, ink: furtherInk.withValues(alpha: 0.45)),
+          furtherPrint: (
+            slip: TornSheet.linedPrintRoom.right,
+            ink: furtherInk.withValues(alpha: 0.45),
+          ),
         );
       case .fromBottom:
         paintHatchUnder(
@@ -156,7 +172,7 @@ class _SheetPainter extends CustomPainter {
     );
     paintFrame(
       canvas,
-      sheet.deflate(12),
+      sheet.deflate(TornSheet._innerFrame),
       marks: .closedThinly,
       ink: innerLineInk,
       seed: 28,
