@@ -104,16 +104,20 @@ void _maybeSavedBatchTests() {
       ..proxyPage = _proxyPage
       ..proxiedRequests = _sendsBatch;
     await h.outbox.flush();
-    server.change('b', {'genre': 'Theirs'});
+    // The batch would leave 'b' out if it could still be changed.
+    server.change('b', {'artist': 'Other', 'album_artist': 'Other'});
+    await h.sync();
+    await h.outbox.sendBatches();
 
     server.http.proxyPage = null;
     await h.outbox.flush();
-    expect(server.batches, hasLength(2));
     expect(server.batches.last, server.batches.first);
     expect(server.saved, [id]);
     expect(server.conflicts, 0);
     expect(await h.entries(), isEmpty);
-    expect(server.valuesOf('genre')['b'], 'Theirs');
+    expect(server.http.requestsMatching('PATCH'), isEmpty);
+    expect(await h.shown('b', 'artist'), 'Other');
+    expect(await h.shown('b', 'genre'), 'Jazz');
   });
 }
 
