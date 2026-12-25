@@ -36,10 +36,17 @@ typedef QueueStretch = ({
 
 /// What the lists and the player show of a stored queue. Every read is live.
 class QueueFactsRepository {
-  QueueFactsRepository(this._db, this._queue);
+  QueueFactsRepository(
+    this._db,
+    this._queue, {
+    Duration quietTime = burstQuietTime,
+  }) : _quietTime = quietTime;
 
   final AppDatabase _db;
   final QueueRepository _queue;
+
+  /// The least time between two counts of what is to come.
+  final Duration _quietTime;
 
   Set<TableInfo<Table, Object?>> get _entryTables => {
     _db.queueSessionPlayOrder,
@@ -48,13 +55,15 @@ class QueueFactsRepository {
     _db.tracks,
   };
 
-  /// Null while [itemId] is not in the queue.
+  /// Null while [itemId] is not in the queue. Each read goes through the rest
+  /// of the queue, so it is not repeated for every page that a sync writes.
   Stream<TracksToCome?> watchTracksToCome(int sessionId, int itemId) =>
-      watchTables(_db, {
-        _db.queueSessionPlayOrder,
-        _db.queueSessionItems,
-        _db.trackmetadata,
-      }, () => _tracksToCome(sessionId, itemId)).distinct();
+      watchTables(
+        _db,
+        {_db.queueSessionPlayOrder, _db.queueSessionItems, _db.trackmetadata},
+        () => _tracksToCome(sessionId, itemId),
+        quietTime: _quietTime,
+      ).distinct();
 
   Future<TracksToCome?> _tracksToCome(int sessionId, int itemId) async {
     // One row without a type when nothing comes after the entry, and none
