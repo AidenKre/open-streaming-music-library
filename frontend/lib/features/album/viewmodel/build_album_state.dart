@@ -51,7 +51,7 @@ AlbumState buildAlbumState(
     offersDeleteDownloads: summary != null && summary.downloadedCount > 0,
     canRefresh: !reading.isOffline,
     isBusy: isBusy,
-    isSelecting: isSelecting,
+    selection: isSelecting ? throw UnimplementedError() : null,
   );
 }
 

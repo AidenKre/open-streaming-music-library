@@ -18,7 +18,6 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The page of one album. It lives as long as the page is open on some tab.
@@ -168,10 +167,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
       _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
 
   @override
-  void pressRefresh() {
-    if (!state.canRefresh) return;
-    unawaited(ref.read(sessionServiceProvider).syncLibrary());
-  }
+  Future<void> pressRefresh() => throw UnimplementedError();
 
   @override
   void pressSettings() => _goTo(const OpenSettings());

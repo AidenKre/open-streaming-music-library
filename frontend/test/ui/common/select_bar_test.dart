@@ -44,6 +44,7 @@ SelectBar _bar({
   int count = 3,
   String? selectedText,
   String? secondLine,
+  String? offReason,
   List<RowAction> actions = samplePlayActions,
   SelectBarMenu? menu,
   RowAction? destructive,
@@ -51,6 +52,7 @@ SelectBar _bar({
   count: count,
   selectedText: selectedText,
   secondLine: secondLine,
+  offReason: offReason,
   actions: actions,
   menu: menu,
   destructive: destructive,
@@ -81,6 +83,7 @@ void main() {
   _menuTests();
   _spokenTests();
   _textTests();
+  _reasonTests();
   _middleTests();
   _lineTests();
 }
@@ -223,6 +226,36 @@ void _textTests() {
       expect(spokenLabels(tester), containsAll([selected, second]));
       expectLinesFit(tester, _shown, name: 'the bar $reason');
       _expectButtonsClearOfTexts(tester, ['12 artists', 'The Long']);
+    }
+  });
+}
+
+void _reasonTests() {
+  testWidgets('why the actions are off stands whole under the other texts, on '
+      'as many lines as it needs', (tester) async {
+    const reason = 'Unavailable until the server answers';
+    for (final width in [320.0, 1280.0]) {
+      await _show(
+        tester,
+        _bar(secondLine: 'Salt and Signal', offReason: reason),
+        width: width,
+      );
+      final lines = _typed(tester);
+      expect(
+        lines.skip(lines.indexOf('Salt and Signal') + 1).join(' '),
+        startsWith(reason),
+        reason: '$width wide',
+      );
+      final texts = tester.getRect(find.text(reason));
+      for (final MapEntry(key: label, value: button) in _buttonsOf(
+        tester,
+      ).entries) {
+        expect(
+          button.shift(tester.getTopLeft(_shown)).overlaps(texts),
+          isFalse,
+          reason: '$label, $width wide',
+        );
+      }
     }
   });
 }
