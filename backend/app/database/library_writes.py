@@ -65,7 +65,6 @@ class LibraryWrites(IdentityWrites, Revisions):
         *,
         owner_id: int,
         fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None,
         file_size: int | None,
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
@@ -132,7 +131,6 @@ class LibraryWrites(IdentityWrites, Revisions):
             track.uuid_id,
             track.audio_identity,
             fingerprinter_present=fingerprinter_present,
-            stat=stat,
         )
         return revision
 

@@ -213,7 +213,7 @@ def test_facts_written_as_they_are_recorded_move_nothing(
 
     def write(size: int, bits: int) -> None:
         assert db.write_conversion_identity(
-            track.uuid_id, _identity(bits), owner_id=db.owner_id, stat=(size, 1, 1)
+            track.uuid_id, _identity(bits), owner_id=db.owner_id, file_size=size
         )
 
     write(5, 24)
@@ -315,7 +315,6 @@ def _convert(
             file_path=None if in_place else str(track.file_path.with_suffix(".m4a")),
             inplace_journal=(path, path + ".staged") if in_place else None,
             identity=identity,
-            stat=(77, 1, 1),
         ),
         owner_id=db.owner_id,
         file_size=77,
@@ -495,7 +494,7 @@ def test_a_client_that_syncs_now_and_then_ends_with_what_the_server_has(
         elif action == "size":
             track, title, _ = live[uuid_id]
             db.write_conversion_identity(
-                uuid_id, _identity(None), owner_id=db.owner_id, stat=(step, 1, 1)
+                uuid_id, _identity(None), owner_id=db.owner_id, file_size=step
             )
             live[uuid_id] = (track, title, step)
         elif action == "edit":

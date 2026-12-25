@@ -1248,16 +1248,15 @@ class ConversionOrchestrator:
             self._evict(run.uuid_id)
 
         def commit() -> tuple[int, int | None]:
-            stat = audio_identity.stat_snapshot(dest)
+            file_size = audio_identity.snapshot_size(audio_identity.stat_snapshot(dest))
             result = ConversionResult(
                 converted.audio,
                 file_path=str(dest),
                 identity=converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=stat,
             )
             return library.complete_conversion_job(
-                run.job_id, run.uuid_id, result=result, file_size=audio_identity.snapshot_size(stat)
+                run.job_id, run.uuid_id, result=result, file_size=file_size
             )
 
         try:
@@ -1323,7 +1322,7 @@ class ConversionOrchestrator:
                 run.uuid_id,
                 converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=audio_identity.stat_snapshot(source),
+                file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(source)),
             )
         # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
         except Exception as e:  # noqa: BLE001

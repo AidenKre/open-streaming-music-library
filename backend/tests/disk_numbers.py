@@ -8,9 +8,11 @@ from typing import Any, cast
 import pytest
 
 
-def _shifted(
-    look: Callable[..., os.stat_result], *, device: int, inode: int, mtime_ns: int
+def shifted(
+    look: Callable[..., os.stat_result], *, device: int = 0, inode: int = 0, mtime_ns: int = 0
 ) -> Callable[..., os.stat_result]:
+    """``look`` (``os.lstat`` or its like) with these added to the numbers it answers."""
+
     def answer(*args: object, **kwargs: object) -> os.stat_result:
         found = look(*args, **kwargs)
         # The ten plain fields, then those a stat result has by name only.
@@ -30,5 +32,5 @@ def shift_disk_numbers(
 ) -> None:
     """From here on every look at a file adds these to the numbers of the real disk."""
     for name in ("stat", "lstat", "fstat"):
-        shifted = _shifted(getattr(os, name), device=device, inode=inode, mtime_ns=mtime_ns)
-        monkeypatch.setattr(os, name, shifted)
+        look = shifted(getattr(os, name), device=device, inode=inode, mtime_ns=mtime_ns)
+        monkeypatch.setattr(os, name, look)

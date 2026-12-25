@@ -8,6 +8,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from app.core import job_runtime
 from app.core.deletion_states import (
@@ -19,6 +20,9 @@ from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.database.operation_receipts import Replay as OpReplay
 from app.models.deletions import DeletionJobRequest
+
+if TYPE_CHECKING:
+    from app.services.master_paths import JournaledFile
 
 
 class DeletionRecheckFailed(Exception):
@@ -298,7 +302,7 @@ class DeletionPart(DatabaseCore):
         base_revision: int,
         original_path: str,
         quarantine_path: str | None,
-        identity: tuple[int, int, int] | None,
+        identity: "JournaledFile | None",
         cover_art_id: int | None,
         master_missing: bool,
         now: int,
@@ -307,7 +311,6 @@ class DeletionPart(DatabaseCore):
         "ok", or "gone" (the item is not ours and running), "conflict" (the
         track changed) or "busy". Nothing is written unless "ok"."""
         owner = _require_owner(owner_id)
-        src = tuple(identity) if identity is not None else (None, None, None)
         with self._connection(commit=True, immediate=True) as conn:
             leased = conn.execute(
                 "SELECT 1 FROM deletion_job_items WHERE owner_id = ? AND operation_uuid = ?"
@@ -322,10 +325,10 @@ class DeletionPart(DatabaseCore):
                 return "busy"
             conn.execute(
                 "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id,"
-                " original_path, quarantine_path, base_revision, src_dev, src_ino,"
-                " src_size, cover_art_id, master_missing,"
+                " original_path, quarantine_path, base_revision, src_size, src_mtime_ns,"
+                " cover_art_id, master_missing,"
                 " stage, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
                 (
                     owner,
                     operation_uuid,
@@ -333,7 +336,8 @@ class DeletionPart(DatabaseCore):
                     str(original_path),
                     quarantine_path,
                     base_revision,
-                    *src,
+                    None if identity is None else identity.size,
+                    None if identity is None else identity.mtime_ns,
                     cover_art_id,
                     1 if master_missing else 0,
                     now,

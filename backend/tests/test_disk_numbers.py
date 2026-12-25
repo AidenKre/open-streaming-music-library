@@ -70,6 +70,7 @@ def test_a_file_with_an_inode_beyond_sqlite_is_imported_with_its_hash(
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
     [track] = db.get_tracks()
+    assert track.master_size == len(b"flac stand-in")
     row = must(identity(db, track.uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("current", ANSWERS["digest"])
 

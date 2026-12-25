@@ -186,18 +186,17 @@ class TracksPart(DatabaseCore):
 
         try:
             # app.services imports this module
-            from app.services.audio_identity import stat_snapshot
+            from app.services.audio_identity import snapshot_size, stat_snapshot
 
-            # Stat before taking the write lock.
-            stat = stat_snapshot(track.file_path)
+            # Look at the file before taking the write lock.
+            file_size = snapshot_size(stat_snapshot(track.file_path))
             with self._connection(commit=True, timeout=timeout) as conn:
                 self._insert_track_in(
                     conn,
                     track,
                     owner_id=owner_id,
                     fingerprinter_present=fingerprinter_present,
-                    stat=stat,
-                    file_size=None if stat is None else stat[0],
+                    file_size=file_size,
                 )
 
             return True

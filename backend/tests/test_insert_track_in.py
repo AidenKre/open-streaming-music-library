@@ -1,14 +1,12 @@
 """``_insert_track_in(conn, ...)``, the transaction-aware insertion helper;
 ``add_track`` is the wrapper with the same bool contract.
 
-``stat`` is required and taken before the transaction by every caller, so
-uploads never store NULL ``stat_*``. The helper runs on the caller's
-connection: it never opens, commits or closes one, raises instead of
-swallowing, and stores exactly the ``stat`` it is given. Rows are read back
-with plain SQL."""
+``file_size`` is required and read before the transaction by every caller. The
+helper runs on the caller's connection: it never opens, commits or closes one,
+raises instead of swallowing, and stores exactly the size it is given. Rows are
+read back with plain SQL."""
 
 import inspect
-import os
 import sqlite3
 from pathlib import Path
 
@@ -28,7 +26,6 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 
 DIGEST = "ab" * 32
-STAT = (4321, 1_700_000_000_123_456_789, 98765)
 
 
 def _identity() -> AudioIdentity:
@@ -64,16 +61,12 @@ def _master(tmp_path: Path, name: str = "a.flac", content: bytes = b"audio bytes
     return path
 
 
-def _stat_of(db: OwnedTestDatabase, uuid_id: str) -> tuple[int | None, ...] | None:
-    rows = sql(
-        db,
-        "SELECT stat_size, stat_mtime_ns, stat_inode FROM track_audio_identity WHERE uuid_id = ?",
-        (uuid_id,),
-    )
-    return None if not rows else tuple(rows[0].values())
+def _size_of(db: OwnedTestDatabase, uuid_id: str) -> int | None:
+    [row] = sql(db, "SELECT file_size FROM tracks WHERE uuid_id = ?", (uuid_id,))
+    return row["file_size"]
 
 
-def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(
+def test_the_helper_stores_exactly_the_size_it_is_given_not_the_files(
     db: OwnedTestDatabase, tmp_path: Path
 ) -> None:
     master = _master(tmp_path)
@@ -85,13 +78,10 @@ def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(
             track,
             owner_id=db.owner_id,
             fingerprinter_present=False,
-            stat=STAT,
             file_size=4321,
         )
 
-    assert _stat_of(db, track.uuid_id) == STAT
-    real = os.stat(master)
-    assert (real.st_size, real.st_mtime_ns, real.st_ino) != STAT  # the file's own stat was not used
+    assert _size_of(db, track.uuid_id) == 4321  # the file itself holds 11 bytes
 
 
 def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(
@@ -105,7 +95,6 @@ def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(
             track,
             owner_id=db.owner_id,
             fingerprinter_present=False,
-            stat=STAT,
             file_size=4321,
         )
 
@@ -156,7 +145,6 @@ def test_adding_a_track_leaves_another_users_tombstone_alone(
             track,
             owner_id=db.owner_id,
             fingerprinter_present=False,
-            stat=STAT,
             file_size=4321,
         )
 
@@ -182,7 +170,6 @@ def test_adding_a_track_clears_its_owners_own_tombstone(
             track,
             owner_id=db.owner_id,
             fingerprinter_present=False,
-            stat=STAT,
             file_size=4321,
         )
 
@@ -191,7 +178,7 @@ def test_adding_a_track_clears_its_owners_own_tombstone(
     )
 
 
-def test_a_none_stat_is_stored_as_unknown_never_zero(db: OwnedTestDatabase, tmp_path: Path) -> None:
+def test_a_none_size_is_stored_as_unknown_never_zero(db: OwnedTestDatabase, tmp_path: Path) -> None:
     track = _track(_master(tmp_path))
 
     with db._connection(commit=True) as conn:
@@ -200,16 +187,15 @@ def test_a_none_stat_is_stored_as_unknown_never_zero(db: OwnedTestDatabase, tmp_
             track,
             owner_id=db.owner_id,
             fingerprinter_present=False,
-            stat=None,
             file_size=None,
         )
 
-    assert _stat_of(db, track.uuid_id) == (None, None, None)
+    assert _size_of(db, track.uuid_id) is None
 
 
-def test_stat_is_a_required_keyword() -> None:
+def test_the_size_is_a_required_keyword() -> None:
     params = inspect.signature(Database._insert_track_in).parameters
-    for name in ("owner_id", "fingerprinter_present", "stat", "file_size"):
+    for name in ("owner_id", "fingerprinter_present", "file_size"):
         assert params[name].kind is inspect.Parameter.KEYWORD_ONLY, name
         assert params[name].default is inspect.Parameter.empty, name
 
@@ -230,7 +216,6 @@ def test_the_helper_leaves_the_transaction_to_its_caller(
             track,
             owner_id=db.owner_id,
             fingerprinter_present=False,
-            stat=STAT,
             file_size=4321,
         )
         assert conn.in_transaction
@@ -260,7 +245,6 @@ def test_the_helper_raises_where_add_track_answers_false(
             first,
             owner_id=db.owner_id,
             fingerprinter_present=True,
-            stat=STAT,
             file_size=4321,
         )
     assert sql(db, "SELECT uuid_id FROM tracks") == []
@@ -270,14 +254,13 @@ def test_the_helper_raises_where_add_track_answers_false(
     assert sql(db, "SELECT uuid_id FROM tracks") == []
 
 
-def test_add_track_still_stores_the_masters_stat(db: OwnedTestDatabase, tmp_path: Path) -> None:
+def test_add_track_stores_the_masters_size(db: OwnedTestDatabase, tmp_path: Path) -> None:
     master = _master(tmp_path)
     track = _track(master)
 
     assert db.add_track(track) is True
 
-    st = os.stat(master)
-    assert _stat_of(db, track.uuid_id) == (st.st_size, st.st_mtime_ns, st.st_ino)
+    assert _size_of(db, track.uuid_id) == len(b"audio bytes")
 
 
 def test_add_track_takes_the_stat_before_it_holds_the_write_lock(

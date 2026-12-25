@@ -549,7 +549,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
         if stat1 is not None:
-            values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1, strict=False))
+            values["file_size"] = stat1[0]
         values.update(attempts=0, next_attempt_at=None, failure_reason=None)
         values.update(
             self._fp_after_exact(
@@ -689,7 +689,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
 
     def _fingerprint_step(self, subject: dict, now: int) -> StepResult:
         """Compute and store the pending fingerprint layer (one layer per step).
-        The CAS writes no stat_* or computed_at: those describe the exact compute."""
+        The CAS writes no file size or computed_at: those describe the exact compute."""
         uuid_id, path = subject["uuid_id"], subject["file_path"]
         self._layer = "fingerprint"
         self._stat1 = _stat(path)
