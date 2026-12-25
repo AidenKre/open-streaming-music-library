@@ -390,10 +390,8 @@ class UploadRunSummary {
        notSentLimit = run.notSentLimit,
        rows = byState.values.fold(0, (a, b) => a + b),
        keptCount = tallyKept,
-       waitingForBytes = UploadStateGroup.needsBytesHere.states.fold(
-         0,
-         (sum, state) => sum + (byState[state] ?? 0),
-       ),
+       waitingForBytes = UploadStateGroup.needsBytesHere.countIn(byState),
+       hasFilesToReview = UploadStateGroup.reviewable.countIn(byState) > 0,
        nothingLeftToDo =
            run.state != UploadRunState.preparing &&
            run.state != UploadRunState.needsFolder &&
@@ -499,6 +497,7 @@ class UploadRunSummary {
   /// Its files that need their bytes from this device (the four states
   /// before the server has them).
   final int waitingForBytes;
+  final bool hasFilesToReview;
 
   final String runId;
   final String label;
@@ -743,8 +742,6 @@ class UploadsOverview {
   /// are read a page at a time and worded by [rowFor].
   factory UploadsOverview.of({
     required UploadsAvailability availability,
-
-    /// The batches another device is sending (the upload manager's).
     Set<String> otherDeviceSending = const {},
 
     /// Nothing can move now although the page is available (e.g. the server
@@ -882,9 +879,7 @@ class UploadsOverview {
     intent.lastErrorRetryable,
     online: availability == UploadsAvailability.available && !transfersPaused,
     otherDeviceSending: otherDeviceSending,
-    waitsForFolder: runs.any(
-      (r) => r.runId == intent.runId && r.state == UploadRunState.needsFolder,
-    ),
+    waitsForFolder: waitsForFolder(intent.runId),
   );
 
   static UploadRow _row(
@@ -983,6 +978,9 @@ class UploadsOverview {
   /// The batches of no run of this device, newest first; empty while the
   /// tally reads are not there.
   final List<UploadBatchSummary> otherBatches;
+
+  bool waitsForFolder(String? runId) =>
+      runs.any((r) => r.runId == runId && r.offersFolderPick);
 
   bool get canAddFiles => networkActionsEnabled;
 

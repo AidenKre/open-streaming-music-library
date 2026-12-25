@@ -27,6 +27,7 @@ class ProgressBar extends StatelessWidget {
     required this.label,
     required this.value,
     this.look = LineLook.thin,
+    this.handleInk,
   });
 
   /// What is under way: 'Downloading Orchard Rain'. It is spoken and not drawn.
@@ -38,6 +39,9 @@ class ProgressBar extends StatelessWidget {
 
   final LineLook look;
 
+  /// The colour of the handle at [value]; null for a line without one.
+  final Color? handleInk;
+
   @override
   Widget build(BuildContext context) {
     final value = this.value?.clamp(0.0, 1.0);
@@ -46,7 +50,7 @@ class ProgressBar extends StatelessWidget {
       container: true,
       label: label,
       value: value == null ? null : percentText(value),
-      child: PrintedLine(value: value, look: look),
+      child: PrintedLine(value: value, look: look, handleInk: handleInk),
     );
   }
 }

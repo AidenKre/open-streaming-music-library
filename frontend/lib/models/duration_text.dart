@@ -22,6 +22,10 @@ String formatTrackDuration(double seconds) {
   return '$minutes:$ss';
 }
 
+/// [time], a length or a place in a track, as [formatTrackDuration] has it.
+String formatTrackTime(Duration time) =>
+    formatTrackDuration(time.inSeconds.toDouble());
+
 const _belowOneMinute = 'Under 1 min';
 
 /// [seconds] as hours and minutes, rounded down: '41 min', '1 h 5 min'.

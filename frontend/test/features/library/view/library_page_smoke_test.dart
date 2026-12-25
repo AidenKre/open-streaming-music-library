@@ -3,6 +3,7 @@ import 'package:frontend/features/library/library.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/models/ui/library_row.dart';

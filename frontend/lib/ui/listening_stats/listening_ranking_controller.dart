@@ -81,8 +81,8 @@ typedef _PageResult = SnapshotPageResult<RankedEntry<Object>, Object>;
 /// A ranking's two reads: a page of a snapshot, and a new snapshot of the
 /// range with its first page (one transaction).
 typedef _Fetchers = ({
-  Future<_PageResult> Function(HistorySnapshotToken token, Object? after) page,
-  Future<(HistorySnapshotToken, _PageResult)> Function() first,
+  ReadSnapshotPage<RankedEntry<Object>, Object> page,
+  CaptureSnapshot<RankedEntry<Object>, Object> first,
 });
 
 _PageResult _toPage<E extends Object, K extends Object>(
@@ -107,17 +107,15 @@ _Fetchers _fetcher<E extends Object, K extends Object>(
   Function(StatsRange range, int limit)
   first,
 ) => (
-  page: (token, after) async => _toPage(
-    await pager.page(token, after as RankCursor<K>?, rankingPageSize),
-  ),
-  first: () async {
-    final (token, result) = await first(range, rankingPageSize);
+  page: (token, after, limit) async =>
+      _toPage(await pager.page(token, after as RankCursor<K>?, limit)),
+  first: (limit) async {
+    final (token, result) = await first(range, limit);
     return (token, _toPage(result));
   },
 );
 
-class ListeningRankingController
-    extends SnapshotPagingController<RankedEntry<Object>, Object>
+class ListeningRankingController extends ChangeNotifier
     implements ListeningRankingControls {
   ListeningRankingController(this._ref, this.kind, HistorySnapshotToken token)
     : range = token.filterKey as StatsRange,
@@ -138,7 +136,9 @@ class ListeningRankingController
           _ref.read(topAlbumsPagerProvider).first,
         ),
       } {
-    startOn(token);
+    _pages
+      ..addListener(_onPages)
+      ..startOn(token);
   }
 
   final Ref _ref;
@@ -150,9 +150,19 @@ class ListeningRankingController
   @override
   final StatsRange range;
 
+  late final _pages = SnapshotPagingController<RankedEntry<Object>, Object>(
+    pageSize: rankingPageSize,
+    capture: _fetchers.first,
+    readPage: _fetchers.page,
+    watchFreshness: (token) => _ref
+        .read(snapshotFreshnessProvider)
+        .watch(token, kinds: const {HistoryKind.play}),
+  );
+
   StreamSubscription<CurrentStatsEntities>? _watch;
 
-  final List<RankedEntry<Object>> _entries = [];
+  /// The rows that [_cards] show and [_watch] follows.
+  List<RankedEntry<Object>> _entries = const [];
   List<StatsRankedCard>? _cards;
 
   /// The last catalog read and how many leading entries it was read for;
@@ -164,45 +174,48 @@ class ListeningRankingController
   List<StatsRankedCard>? get cards => _cards;
 
   @override
+  bool get hasMore => _pages.hasMore;
+
+  @override
+  bool get failed => _pages.failed;
+
+  @override
+  bool get expired => _pages.expired;
+
+  @override
+  SnapshotStaleness get notice => _pages.notice;
+
+  @override
+  int get snapshotEpoch => _pages.snapshotEpoch;
+
+  @override
+  void loadMore() => _pages.loadMore();
+
+  @override
+  void retry() => _pages.retry();
+
+  @override
+  void refresh() => _pages.refresh();
+
+  @override
   Future<PlaybackOutcome> playTrack(TrackUI track) =>
       _ref.read(libraryActionsProvider).playStatsTrack(track);
 
-  @override
-  Future<SnapshotPageResult<RankedEntry<Object>, Object>> fetchPage(
-    HistorySnapshotToken token,
-    Object? after,
-  ) => _fetchers.page(token, after);
-
-  @override
-  Future<
-    (HistorySnapshotToken, SnapshotPageResult<RankedEntry<Object>, Object>?)
-  >
-  captureSnapshot() => _fetchers.first();
-
-  @override
-  Stream<SnapshotStaleness> watchFreshness(HistorySnapshotToken token) => _ref
-      .read(snapshotFreshnessProvider)
-      .watch(token, kinds: const {HistoryKind.play});
-
-  @override
-  void onPage(
-    List<RankedEntry<Object>> rows,
-    int generation,
-    HistorySnapshotToken token,
-  ) {
-    _entries.addAll(rows);
-    _rebuild();
-    _watchLoaded();
+  void _onPages() {
+    final rows = _pages.rows;
+    if (rows == null) {
+      _forgetRows();
+    } else if (_cards == null || rows.length != _entries.length) {
+      _entries = rows;
+      _rebuild();
+      _watchLoaded();
+    }
+    notifyListeners();
   }
 
-  @override
-  void onExpired() {
-    _cards ??= const [];
-  }
-
-  @override
-  void resetRows() {
-    _entries.clear();
+  void _forgetRows() {
+    _cancelWatch();
+    _entries = const [];
     _cards = null;
     _current = null;
     _known = 0;
@@ -217,13 +230,11 @@ class ListeningRankingController
   }
 
   void _watchLoaded() {
-    unawaited(_watch?.cancel());
-    _watch = null;
+    _cancelWatch();
     if (_entries.isEmpty) return;
     final ids = [for (final e in _entries) e.entity];
-    // `_watchLoaded` and `cancelLoaded` cancel the previous watch before it
-    // is replaced, and a cancelled subscription delivers nothing,
-    // so no staleness check is needed in the listener.
+    // A cancelled subscription delivers nothing, so no staleness check is
+    // needed in the listener.
     _watch = _ref
         .read(listeningStatsRepositoryProvider)
         .watchCurrent(
@@ -248,9 +259,15 @@ class ListeningRankingController
         }, onError: (Object _) {});
   }
 
-  @override
-  void cancelLoaded() {
+  void _cancelWatch() {
     unawaited(_watch?.cancel());
     _watch = null;
+  }
+
+  @override
+  void dispose() {
+    _cancelWatch();
+    _pages.dispose();
+    super.dispose();
   }
 }

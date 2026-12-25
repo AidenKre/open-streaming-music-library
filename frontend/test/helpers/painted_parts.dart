@@ -3,15 +3,17 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// What draws something, and is painted while [act] runs; each part as often as
-/// it is painted. Those that only hold others are left out.
+/// it is painted. Those that hold others and have no painter are left out, or
+/// with [holdersToo] are listed as well: some of them draw by themselves.
 Future<List<RenderObject>> partsPaintedDuring(
-  Future<void> Function() act,
-) async {
+  Future<void> Function() act, {
+  bool holdersToo = false,
+}) async {
   final painted = <RenderObject>[];
   debugOnProfilePaint = (object) {
     // A layer that is only put in its place again is announced too.
     if (object.isRepaintBoundary && !object.debugNeedsPaint) return;
-    if (_draws(object)) painted.add(object);
+    if (holdersToo || _draws(object)) painted.add(object);
   };
   try {
     await act();

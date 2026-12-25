@@ -48,36 +48,28 @@ class LibraryViewModel extends ViewModel<LibraryState>
   /// The orders chosen, by their tab.
   final _sorts = <MediaKind, LibrarySort>{};
 
-  /// Null until the first build.
-  BrowseFilters? _filters;
+  BrowseFilters _filters = const BrowseFilters();
   bool _wasOffline = false;
   bool _isShufflingLibrary = false;
 
   @override
   LibraryState build() {
-    final filters = _filtersFor(isOffline: ref.watch(offlineModeProvider));
+    final isOffline = ref.watch(offlineModeProvider);
+    _filters = _filters.withConnection(
+      wasOffline: _wasOffline,
+      isOffline: isOffline,
+    );
+    _wasOffline = isOffline;
     _reading = watchLibraryReading(
       ref,
       ListQuery(
         kind: _tab,
         sort: _sorts[_tab] ?? _tab.firstSort,
         searchText: ref.watch(librarySearchTextProvider).text,
-        filter: LibraryFilter.ofDownloadedOnly(filters.downloaded),
+        filter: LibraryFilter.ofDownloadedOnly(_filters.downloaded),
       ),
     );
     return _currentState();
-  }
-
-  /// The filters, after what a change of the connection does to them.
-  BrowseFilters _filtersFor({required bool isOffline}) {
-    final filters = _filters;
-    final hasChanged = isOffline != _wasOffline;
-    _wasOffline = isOffline;
-    if (filters == null) {
-      return _filters = BrowseFilters.initial(isOffline: isOffline);
-    }
-    if (!hasChanged) return filters;
-    return _filters = isOffline ? filters.wentOffline() : filters.cameOnline();
   }
 
   LibraryState _currentState() => buildLibraryState(
@@ -116,7 +108,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
   @override
   void pressDownloaded() {
     final isOn = state.isDownloadedOnly;
-    _filters = _filters!.userSetDownloaded(!isOn);
+    _filters = _filters.userSetDownloaded(!isOn);
     ref.invalidateSelf();
   }
 

@@ -16,6 +16,7 @@ import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 void main() {
+  _addedByHandTests();
   _toComeTests();
   _originTests();
   _nextTests();
@@ -108,6 +109,23 @@ Future<T> Function() _valuesOf<T>(Stream<T> stream) {
     expect(await values.moveNext(), isTrue);
     return values.current;
   };
+}
+
+void _addedByHandTests() {
+  test('an entry is known as one that was added by hand or as one of the '
+      'source, until it leaves the queue', () async {
+    final store = await _Store.create();
+    final sessionId = await store.start();
+    final [first, ...] = await store.entriesOf(sessionId);
+    final [added] = await store.queue.appendManualItems(sessionId, ['e']);
+    Stream<bool?> watch(int id) => store.facts.watchAddedByHand(sessionId, id);
+    expect(await watch(first).first, isFalse);
+    final next = _valuesOf(watch(added));
+    expect(await next(), isTrue);
+
+    await store.queue.removeItem(sessionId, added);
+    expect(await next(), isNull);
+  });
 }
 
 void _toComeTests() {

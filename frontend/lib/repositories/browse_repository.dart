@@ -4,6 +4,7 @@ import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/models/ui/album_downloads.dart';
 import 'package:frontend/models/ui/album_file_facts.dart';
 import 'package:frontend/models/ui/album_summary.dart';
@@ -12,34 +13,6 @@ import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
-
-/// One row of a recently added list.
-sealed class RecentlyAddedItem {
-  const RecentlyAddedItem({required this.addedAt});
-
-  /// `TrackUI.createdAt` of the track; for an artist or album, of its newest
-  /// track.
-  final int addedAt;
-}
-
-final class RecentlyAddedArtist extends RecentlyAddedItem {
-  const RecentlyAddedArtist(this.artist, {required super.addedAt});
-
-  final ArtistUI artist;
-}
-
-final class RecentlyAddedAlbum extends RecentlyAddedItem {
-  const RecentlyAddedAlbum(this.album, {required super.addedAt});
-
-  final AlbumUI album;
-}
-
-/// A row of [MediaKind.singles] or [MediaKind.tracks].
-final class RecentlyAddedTrack extends RecentlyAddedItem {
-  RecentlyAddedTrack(this.track) : super(addedAt: track.createdAt);
-
-  final TrackUI track;
-}
 
 /// What a search answers: at most the requested number of rows per kind, and
 /// per kind whether MORE matches exist than the rows returned (the
