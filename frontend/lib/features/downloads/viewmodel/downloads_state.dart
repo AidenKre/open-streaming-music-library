@@ -13,6 +13,9 @@ const nothingDownloadingMessage = 'Nothing is downloading.';
 const downloadsOfflineMessage =
     'Offline. Downloads wait until the server can be reached.';
 
+/// The [QueuedAlbumRow.quality] of tracks that wait in more than one.
+const differentQualities = 'Different qualities';
+
 final class DownloadsState extends ValueEqual {
   DownloadsState({
     required this.status,
@@ -232,8 +235,8 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
   /// How many tracks the album has in the library; null while not known.
   final int? trackCount;
 
-  /// The quality of all its waiting tracks; null when they differ.
-  final String? quality;
+  /// The quality of all its waiting tracks, or [differentQualities].
+  final String quality;
 
   /// The codecs that keep some of them from coming as the Original that was
   /// asked for ('ALAC', 'ALAC or APE'), else null.

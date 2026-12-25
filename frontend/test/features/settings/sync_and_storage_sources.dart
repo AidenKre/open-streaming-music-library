@@ -5,6 +5,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 
 import '../../helpers/steered_cover_cache.dart';
@@ -19,6 +20,7 @@ class SyncAndStorageSources {
     bool offline = false,
     HistoryDiagnostics? history,
     this.hasCoverCache = true,
+    this.diskCache,
   }) : library = RecordingTrackSync(initial: TrackSyncState(library: line)),
        offline = TestOffline(offline) {
     if (history != null) this.history = history;
@@ -28,6 +30,9 @@ class SyncAndStorageSources {
   final TestOffline offline;
   final bool hasCoverCache;
   final covers = SteeredCoverCache();
+
+  /// Stands in for [covers] when there is one.
+  final CoverDiskCache? diskCache;
   final _history = StreamController<HistoryDiagnostics>(sync: true);
 
   /// Not known until it is set.
@@ -37,6 +42,8 @@ class SyncAndStorageSources {
     trackSyncProvider.overrideWith(() => library),
     offlineModeProvider.overrideWith(() => offline),
     historyDiagnosticsProvider.overrideWith((ref) => _history.stream),
-    coverArtDiskCacheProvider.overrideWithValue(hasCoverCache ? covers : null),
+    coverArtDiskCacheProvider.overrideWithValue(
+      hasCoverCache ? diskCache ?? covers : null,
+    ),
   ];
 }

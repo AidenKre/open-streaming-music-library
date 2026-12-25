@@ -4,7 +4,6 @@ import 'package:frontend/features/item_menu/viewmodel/item_actions.dart';
 import 'package:frontend/features/item_menu/viewmodel/item_menu_commands.dart';
 import 'package:frontend/features/item_menu/viewmodel/item_menu_reading.dart';
 import 'package:frontend/features/item_menu/viewmodel/item_menu_state.dart';
-import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -15,7 +14,6 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
@@ -142,23 +140,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
   void _askToDelete(LibraryScope scope) {
     final count = _item.facts.downloadedCount;
     if (count == null) return;
-    // Made now: the menu is gone by the time of the answer.
-    final runner = _runner;
-    ref
-        .read(promptCommandsProvider)
-        .publish(
-          deleteDownloadsPrompt(
-            count,
-            unfinished: switch (scope) {
-              final CollectionScope collection => ref.read(
-                unfinishedDownloadsProvider(collection),
-              ),
-              TrackScope() || TracksScope() => 0,
-            },
-            onConfirm: () => unawaited(runner.deleteDownloads(scope)),
-            onCancel: () {},
-          ),
-        );
+    unawaited(_runner.askToDeleteDownloads(scope, count: count));
   }
 }
 

@@ -6,7 +6,6 @@ import 'package:frontend/features/album/viewmodel/album_reading.dart';
 import 'package:frontend/features/album/viewmodel/album_state.dart';
 import 'package:frontend/features/album/viewmodel/build_album_state.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
-import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -17,7 +16,6 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/session_service.dart';
@@ -135,17 +133,9 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   void pressDeleteDownloads() {
     final AlbumState(:header, :offersDeleteDownloads, :isBusy) = state;
     if (header == null || !offersDeleteDownloads || isBusy) return;
-    final album = _albumNow;
-    ref
-        .read(promptCommandsProvider)
-        .publish(
-          deleteDownloadsPrompt(
-            header.downloadedCount,
-            unfinished: ref.read(unfinishedDownloadsProvider(album)),
-            onConfirm: () => unawaited(_runner.deleteDownloads(album)),
-            onCancel: () {},
-          ),
-        );
+    unawaited(
+      _runner.askToDeleteDownloads(_albumNow, count: header.downloadedCount),
+    );
   }
 
   @override
