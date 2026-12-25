@@ -20,15 +20,18 @@ class LibraryRefresh {
 
   final Ref Function() _ref;
   final void Function() _onEnd;
-  bool _isOut = false;
 
-  /// Does nothing while the sync of an earlier press is under way.
-  void press() {
-    if (!_isOut) unawaited(_sync());
-  }
+  /// The sync that is under way.
+  Future<void>? _running;
+
+  /// Completes once the sync has ended, however it did. While that of an
+  /// earlier press is under way it starts none and completes with that one.
+  Future<void> press() => _running ??= _sync().whenComplete(() {
+    _running = null;
+    if (_ref().mounted) _onEnd();
+  });
 
   Future<void> _sync() async {
-    _isOut = true;
     final effects = _ref().read(effectsCommandsProvider);
     try {
       // A sync that runs already can have missed what the user waits for.
@@ -47,7 +50,5 @@ class LibraryRefresh {
         name: 'LibraryRefresh',
       );
     }
-    _isOut = false;
-    if (_ref().mounted) _onEnd();
   }
 }

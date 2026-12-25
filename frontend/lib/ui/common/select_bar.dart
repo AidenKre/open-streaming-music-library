@@ -173,6 +173,7 @@ class _CompactBar extends StatelessWidget {
                     child: SelectBarTexts(
                       selected: bar._countText,
                       secondLine: bar.secondLine,
+                      offReason: bar.offReason,
                       isWide: false,
                     ),
                   ),
@@ -219,6 +220,7 @@ class _WideBar extends StatelessWidget {
                 child: SelectBarTexts(
                   selected: bar._countText,
                   secondLine: bar.secondLine,
+                  offReason: bar.offReason,
                   isWide: true,
                 ),
               ),

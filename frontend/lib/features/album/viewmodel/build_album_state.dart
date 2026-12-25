@@ -14,13 +14,13 @@ import 'package:frontend/services/quality_presets.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The state of an album's page from what the model says ([reading]) and what
-/// the page holds itself. A row that has not changed is the same object as in
+/// the page holds itself: the tracks [picked] in select mode, by their uuid,
+/// null outside it. A row that has not changed is the same object as in
 /// [shownRows].
 AlbumState buildAlbumState(
   AlbumReading reading, {
   required bool isBusy,
-  required bool isSelecting,
-  required Set<String> selected,
+  required Map<String, TrackUI>? picked,
   required List<AlbumTrackRow> shownRows,
 }) {
   final summary = reading.summary.value;
@@ -36,7 +36,11 @@ AlbumState buildAlbumState(
         for (final track in reading.tracks.items)
           _sameOr(
             shown[track.uuidId],
-            _row(track, reading, isSelected: selected.contains(track.uuidId)),
+            _row(
+              track,
+              reading,
+              isSelected: picked?.containsKey(track.uuidId) ?? false,
+            ),
           ),
     ],
     moreStatus: reading.isGone
@@ -51,7 +55,22 @@ AlbumState buildAlbumState(
     offersDeleteDownloads: summary != null && summary.downloadedCount > 0,
     canRefresh: !reading.isOffline,
     isBusy: isBusy,
-    selection: isSelecting ? throw UnimplementedError() : null,
+    selection: picked == null ? null : _selection([...picked.values], reading),
+  );
+}
+
+AlbumSelection _selection(List<TrackUI> picked, AlbumReading reading) {
+  if (picked.isEmpty) {
+    return const AlbumSelection(count: 0, canPlay: false, playOffReason: null);
+  }
+  final availability = reading.codecs.availabilityOf(
+    picked,
+    offline: reading.availability.offline,
+  );
+  return AlbumSelection(
+    count: picked.length,
+    canPlay: availability.canPlay,
+    playOffReason: playOffReasonOf(availability, isOffline: reading.isOffline),
   );
 }
 

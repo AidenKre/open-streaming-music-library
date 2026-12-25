@@ -48,7 +48,7 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// opens. When a panel stays, the destination is acknowledged and not opened.
 ///
 /// One toast is shown at a time: a new one takes the place of the one before,
-/// also when both say the same. Its lower edge is 12 pixels above the
+/// also when both say the same. Its lower edge is 26 pixels above the
 /// [FrameRegistration.bottomHeight], or above the safe area or the on-screen
 /// keyboard where that is higher. It leaves 10 pixels between each side and the
 /// safe area there, and is at most 754 pixels wide. On a wide layout it stands
@@ -255,7 +255,8 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
   void _showToast(int id, ToastMessage message) {
     _removeToast();
-    final toast = OverlayEntry(
+    late final OverlayEntry toast;
+    toast = OverlayEntry(
       builder: (_) => _Look(
         child: Focus(
           parentNode: _focus,
@@ -266,7 +267,11 @@ class _AppRootState extends ConsumerState<AppRoot> {
             id: id,
             message: message,
             frameHeight: _frame?.bottomHeight ?? 0,
-            onEnd: _removeToast,
+            // It is still in the tree after another took its place, until
+            // the next frame.
+            onEnd: () {
+              if (identical(_toast, toast)) _removeToast();
+            },
           ),
         ),
       ),

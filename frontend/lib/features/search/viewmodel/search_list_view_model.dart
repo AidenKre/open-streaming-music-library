@@ -77,7 +77,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
 
   @override
   void pressRefresh() {
-    if (!reading.isOffline) _refresh.press();
+    if (!reading.isOffline) unawaited(_refresh.press());
   }
 
   void _readAgain() {

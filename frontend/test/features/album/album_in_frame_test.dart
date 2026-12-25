@@ -9,7 +9,6 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/common/select_bar.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
@@ -63,17 +62,13 @@ Future<FakeLibraryActions> _open(
   WidgetTester tester, {
   Size window = phoneWindow,
   AlbumScope album = _kept,
-  RecordingTrackSync? sync,
 }) async {
   reduceMotion(tester);
   final actions = FakeLibraryActions();
   await _stage.show(
     tester,
     size: window,
-    overrides: [
-      libraryActionsProvider.overrideWithValue(actions),
-      if (sync != null) trackSyncProvider.overrideWith(() => sync),
-    ],
+    overrides: [libraryActionsProvider.overrideWithValue(actions)],
   );
   await _stage.play(tester);
   navigationOf(tester).open(OpenAlbum(album), tab: ShellTab.library);
@@ -272,7 +267,8 @@ void _refreshTests() {
         'page is scrolled', (tester) async {
       final sync = RecordingTrackSync();
       await _seedLongAlbum(tester);
-      await _open(tester, album: _long, sync: sync);
+      _stage.harness.makeSync = () => sync;
+      await _open(tester, album: _long);
       await tester.ensureVisible(find.byType(RefreshButton).first);
       await tester.pumpAndSettle();
       expect(_refreshSign(tester), OsmlSign.refresh);

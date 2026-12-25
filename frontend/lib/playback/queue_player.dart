@@ -67,9 +67,9 @@ import 'package:riverpod/riverpod.dart';
 ///    and `_queueEnd`, all before the [_reportsIgnored] check; behind it, a
 ///    newly accepted end sets `_endAccepted` and clears `_queueEnd`, and the
 ///    transport axes are published.
-///  * `_onPositionChanged`, behind [_reportsIgnored]: publishes the
-///    position; behind `_admissionClosed` it restarts `_sinceCursorSave` and
-///    queues the cursor save on the lane.
+///  * `_onPositionChanged`, behind [_reportsIgnored] and a seek on its way:
+///    publishes the position; behind `_admissionClosed` it restarts
+///    `_sinceCursorSave` and queues the cursor save on the lane.
 ///  * `_onObservation`, behind [_reportsIgnored] and `uncertain`:
 ///    `_lastSettledItemId`, takes a confirmed suspicion off [DownloadFaults],
 ///    may end the failure run, and publishes the measured duration of the
@@ -1833,7 +1833,7 @@ class QueuePlayer extends Notifier<AudioState>
         wantPlay: wantPlay,
       );
     } else {
-      await _player.seek(position);
+      await _loaded.seek(position);
     }
     // Sent back from its end, the queue has not ended, reported or not.
     final length = state.playback.duration;
@@ -2469,9 +2469,9 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   void _onPositionChanged(Duration position) {
-    // Like the other engine listeners: a report that arrives while a stop
-    // (or a quiesce, for good) is in progress, or after it, is not published.
-    if (_reportsIgnored) return;
+    // Like the other engine listeners: a report during or after a stop (or a
+    // quiesce) is not published, and none of the place a seek still leaves.
+    if (_reportsIgnored || _loaded.isSeeking) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
     );

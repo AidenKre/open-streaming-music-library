@@ -243,10 +243,8 @@ class AlbumDownloadLine extends StatelessWidget {
 /// The buttons for the list of an album. The header and the slim head have the
 /// same ones.
 extension AlbumListButtons on AlbumState {
-  RefreshButton refreshButton(AlbumCommands commands) => RefreshButton(
-    enabled: canRefresh,
-    onRefresh: () async => commands.pressRefresh(),
-  );
+  RefreshButton refreshButton(AlbumCommands commands) =>
+      RefreshButton(enabled: canRefresh, onRefresh: commands.pressRefresh);
 
   SelectButton selectButton(AlbumCommands commands) =>
       SelectButton(isSelecting: isSelecting, onTap: commands.pressSelect);

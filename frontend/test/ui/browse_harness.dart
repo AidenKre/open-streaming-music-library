@@ -166,6 +166,9 @@ class BrowseHarness {
   final bool _ownsDirectory;
   late TestOffline offline;
 
+  /// Makes the library sync of what is wrapped from now on.
+  TrackSyncNotifier Function() makeSync = StubTrackSync.new;
+
   /// With [directory] the harness borrows it: [dispose] leaves it in place
   /// and empties it, so the next case starts from an empty directory.
   /// Without one the harness makes its own and [dispose] deletes it.
@@ -237,7 +240,7 @@ class BrowseHarness {
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadManagerProvider.overrideWithValue(manager),
         offlineModeProvider.overrideWith(() => this.offline),
-        trackSyncProvider.overrideWith(StubTrackSync.new),
+        trackSyncProvider.overrideWith(() => makeSync()),
         appInfoProvider.overrideWith((ref) async => appInfo),
         appLifecycleAtStartProvider.overrideWithValue(
           AppLifecycleState.resumed,

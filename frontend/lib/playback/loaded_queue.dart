@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:frontend/models/queue_repeat_mode.dart';
@@ -26,6 +27,26 @@ class LoadedQueue {
 
   /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
+
+  /// The newest seek, until the audio player has done it, it has failed or
+  /// another queue is loaded.
+  Future<bool>? _seek;
+
+  /// Whether a seek is on its way. The position that the engine reports is then
+  /// not yet the wanted one.
+  bool get isSeeking => _seek != null;
+
+  /// Has the engine go to [position] in its entry, and does not wait until it
+  /// is there.
+  Future<void> seek(Duration position) async {
+    await _engine.seek(position);
+    final applied = _seek = _engine.whenApplied();
+    unawaited(
+      applied.whenComplete(() {
+        if (identical(_seek, applied)) _seek = null;
+      }),
+    );
+  }
 
   /// Moves a player that is [stopped] on [shown] to the entry the store has in
   /// its place, and returns that one. Null when [shown] is still queued, or
