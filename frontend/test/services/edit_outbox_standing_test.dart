@@ -1,0 +1,97 @@
+// Where the edit of a track stands once it was tried, and whether a write of
+// its file still waits.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/server_binding_gate.dart';
+
+import '../helpers/edit_outbox_harness.dart';
+import '../helpers/edit_server.dart';
+import '../helpers/run_async_until.dart';
+import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
+
+void main() {
+  _standingTests();
+  _queuedWriteTests();
+}
+
+void _standingTests() {
+  test('an edit is saved once the server has it, waits when the server is not '
+      'reached, and is unresolved when it is refused or in conflict', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+
+    await h.editTrack('a', {'title': 'One'});
+    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.saved);
+
+    server.patches.loseAnswerOnce(saved: false);
+    await h.editTrack('b', {'title': 'Two'});
+    expect(await h.outbox.sendTrackEdit('b'), TrackEditStanding.waiting);
+
+    server.patches
+      ..answerOnce((200, {'uuid_id': 'b', 'revision': 9}))
+      ..answerOnce((422, {'detail': 'No.'}));
+    await h.editTrack('c', {'title': 'Three'});
+    expect(await h.outbox.sendTrackEdit('c'), TrackEditStanding.unresolved);
+
+    server.change('s', {'title': 'Theirs'});
+    await h.editTrack('s', {'title': 'Four'});
+    expect(await h.outbox.sendTrackEdit('s'), TrackEditStanding.unresolved);
+  });
+
+  test('of two edits of a track the newer one counts', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    server.change('a', {'title': 'Theirs'});
+    await h.editTrack('a', {'title': 'Mine'});
+    await h.outbox.flush();
+    await h.editTrack('a', {'genre': 'Jazz'});
+    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
+  });
+
+  test('an edit waits while the app is offline, and while the server is not '
+      'known to be the right one', () async {
+    final server = EditServer();
+    final db = testDatabase();
+    final h = await EditOutboxHarness.seeded(
+      db,
+      container: testContainer(
+        db: db,
+        api: server.http.client,
+        gate: FixedGate(const BindingIdle()),
+        offline: false,
+      ),
+    );
+    await h.editTrack('a', {'title': 'One'});
+    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
+    h.offline = true;
+    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
+    expect(server.patched, isEmpty);
+  });
+}
+
+void _queuedWriteTests() {
+  test(
+    'whether a file write of the track waits is told as it changes',
+    () async {
+      final h = await EditOutboxHarness.onServer(testDatabase(), EditServer());
+      final told = <bool>[];
+      final watch = h.outbox.watchPendingMasterWrite('a').listen(told.add);
+      addTearDown(watch.cancel);
+      Future<void> tells(List<bool> expected) => turnsUntil(
+        () => told.length >= expected.length,
+        reason: '$expected after $told',
+      ).then((_) => expect(told, expected));
+
+      await tells([false]);
+      await h.editTrack('b', {'title': 'X'}, mode: EditWriteMode.dbAndMaster);
+      await h.editTrack('a', {'title': 'X'});
+      await h.editTrack('a', {'title': 'Y'}, mode: EditWriteMode.dbAndMaster);
+      await tells([false, true]);
+      await h.outbox.flush();
+      await tells([false, true, false]);
+    },
+  );
+}

@@ -30,6 +30,19 @@ import 'package:uuid/uuid.dart';
 /// What a Get info save needs before it may be submitted.
 enum EditSavePlan { noChanges, confirmMasterWrite, ready }
 
+/// Where the newest edit of a track stands once it was tried.
+enum TrackEditStanding {
+  /// The server has it.
+  saved,
+
+  /// It is sent later.
+  waiting,
+
+  /// The server has a newer version of the track, or refused the edit. It is
+  /// listed with the edits that need an answer.
+  unresolved,
+}
+
 /// What one turn of sending the edits of single tracks did.
 enum _FlushStep {
   /// One edit was tried, and another one waits.
@@ -144,6 +157,10 @@ class EditOutbox implements LossReporter {
   /// reopens with the master-write toggle on, so re-saving keeps escalating).
   Future<bool> hasPendingMasterWrite(String uuidId) async =>
       await db.pendingWriteMode(uuidId) == EditWriteMode.dbAndMaster.wire;
+
+  /// [hasPendingMasterWrite], live.
+  Stream<bool> watchPendingMasterWrite(String uuidId) =>
+      throw UnimplementedError();
 
   /// Autocomplete values for an editable field (empty for free-text fields).
   Future<List<String>> fieldSuggestions(String fieldKey, String prefix) {
@@ -282,6 +299,12 @@ class EditOutbox implements LossReporter {
   Future<void> flush() => _onVerifiedConnection((token) async {
     if (await _flushTrackEdits(token)) await _batches.send(token);
   });
+
+  /// Tries to send what waits, and tells where the newest edit of the track
+  /// [uuidId] stands after that. While the server is not known to be the right
+  /// one, which can last, it does not wait for that.
+  Future<TrackEditStanding> sendTrackEdit(String uuidId) =>
+      throw UnimplementedError();
 
   /// Whether anything further may be sent.
   Future<bool> _flushTrackEdits(String token) async =>

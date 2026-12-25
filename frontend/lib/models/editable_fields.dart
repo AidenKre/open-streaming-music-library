@@ -39,3 +39,7 @@ const Set<String> suggestedEditableFields = {
   'album',
   'genre',
 };
+
+/// What the user may be about to type in the editable field [key]: the [texts]
+/// that a list below it offers.
+typedef TagSuggestions = ({String key, List<String> texts});
