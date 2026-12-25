@@ -38,12 +38,6 @@ typedef _ListAction =
       PlayableList list,
     );
 
-typedef _TracksAction =
-    Future<PlaybackOutcome> Function(
-      LibraryActionControls actions,
-      TracksScope tracks,
-    );
-
 /// The Library page. It is the first page of its tab, so it lives as long as
 /// the session: the tab, the orders, the search text, the filter, the picks
 /// and the rows stay while another page is shown.
@@ -238,18 +232,15 @@ class LibraryViewModel extends ViewModel<LibraryState>
   }
 
   @override
-  void pressPlaySelected() =>
-      _startSelected((actions, tracks) => actions.play(tracks));
+  void pressPlaySelected() => _startSelected(PickedStart.play);
 
   @override
-  void pressPlaySelectedNext() =>
-      _startSelected((actions, tracks) => actions.playNext(tracks));
+  void pressPlaySelectedNext() => _startSelected(PickedStart.playNext);
 
   @override
-  void pressAddSelectedToQueue() =>
-      _startSelected((actions, tracks) => actions.addToQueue(tracks));
+  void pressAddSelectedToQueue() => _startSelected(PickedStart.addToQueue);
 
-  void _startSelected(_TracksAction action) {
+  void _startSelected(PickedStart start) {
     if (_selection.isEmpty) return;
     final revision = _selection.revision;
     final readTracks = _selection.trackReader(
@@ -257,11 +248,9 @@ class LibraryViewModel extends ViewModel<LibraryState>
     );
     unawaited(
       _runner.run((actions) async {
-        final tracks = await readTracks();
-        if (tracks.isEmpty) return const RejectedEmpty();
         // Not only the downloaded ones: a track picked before the filter was
         // turned on counts too.
-        final outcome = await action(actions, TracksScope(tracks));
+        final outcome = await actions.startPicked(start, readTracks);
         if (outcome is Accepted) _endSelecting(revision);
         return outcome;
       }),
