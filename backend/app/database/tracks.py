@@ -517,15 +517,19 @@ class TracksPart(DatabaseCore):
         )
         return not_none(cursor.lastrowid, "the journal row's id")
 
+    _JOURNAL_COLUMNS = (
+        "id, intent, uuid_id, old_path, new_path, temp_path, "
+        "conversion_job_id, created_at, owner_id"
+    )
+
     def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
         """All outstanding journal rows, oldest first. Read once at startup by
         the reconcile pass."""
         clause, params = _owner_predicate("owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                # Reason: only the fixed owner clause is spliced; values are bound.
-                "SELECT id, intent, uuid_id, old_path, new_path, temp_path, "  # noqa: S608
-                "conversion_job_id, created_at, owner_id FROM edit_journal"
+                # Reason: only fixed columns and owner terms are spliced; values are bound.
+                f"SELECT {self._JOURNAL_COLUMNS} FROM edit_journal"  # noqa: S608
                 + (f" WHERE {clause}" if clause else "")
                 + " ORDER BY id",
                 params,
@@ -534,7 +538,14 @@ class TracksPart(DatabaseCore):
 
     def get_journal_entry(self, entry_id: int, *, owner_id: Owner) -> dict | None:
         """One outstanding journal row, or None when it is finished."""
-        raise NotImplementedError
+        suffix, params = _and_owner("owner_id", owner_id)
+        with self._connection() as conn:
+            row = conn.execute(
+                # Reason: only fixed columns and owner terms are spliced; values are bound.
+                f"SELECT {self._JOURNAL_COLUMNS} FROM edit_journal WHERE id = ?" + suffix,  # noqa: S608
+                (entry_id, *params),
+            ).fetchone()
+            return dict(row) if row is not None else None
 
     def has_journal_entry_for_uuid(self, uuid_id: str, *, owner_id: Owner) -> bool:
         """Whether a destructive FS step on this track is still awaiting

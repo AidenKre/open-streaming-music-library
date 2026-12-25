@@ -338,6 +338,7 @@ DB_READS = frozenset(
         "get_track_file",
         "is_pending_deletion",
         "list_journal_entries",
+        "get_journal_entry",
         "has_journal_entry_for_uuid",
         "get_user",
         "get_conversion_job",
