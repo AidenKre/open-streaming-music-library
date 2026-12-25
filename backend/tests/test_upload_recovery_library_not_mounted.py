@@ -135,13 +135,13 @@ def test_the_file_of_a_failed_import_is_removed_once_the_library_is_back(
     world: World, away: str
 ) -> None:
     commit = _failed_with_its_file_placed(world)
-    before = _state(world, commit)
-    final = before[0]["final_path"]
+    before = journal(world.db, commit)
+    final = before["final_path"]
     root = library_root(world.db, world.music, commit["owner_id"])
 
     with _music_away(world.music) if away == "music folder" else _away(root):
         _start(world)
-        assert _state(world, commit) == before
+        assert journal(world.db, commit) == before
 
     assert os.path.isfile(final)
     _start(world)

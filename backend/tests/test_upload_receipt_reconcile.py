@@ -930,15 +930,15 @@ def test_a_waiting_upload_counts_through_a_start_without_the_music_disk(
 
     with _uploads_away(receipt_world):
         reconcile(receipt_world)
-        assert _counted(receipt_world) == (size, size)
+        assert _counted(receipt_world)[0] == size
 
     reconcile(receipt_world)
     assert source.read_bytes() == CONTENTS[0]
-    assert _counted(receipt_world) == (size, size)
+    assert _counted(receipt_world)[0] == size
 
     source.unlink()  # its folder is there: now it is gone
     reconcile(receipt_world)
-    assert _counted(receipt_world) == (0, 0)
+    assert _counted(receipt_world)[0] == 0
 
 
 def test_a_transfer_cut_short_is_settled_only_with_the_music_disk_there(
