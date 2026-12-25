@@ -19,6 +19,10 @@ class SteeredReads extends BrowseRepository {
   /// Whether reads of tracks fail.
   bool areTracksFailing = false;
 
+  /// What every row of one track waits for, also the one after a change of the
+  /// library.
+  Future<void>? trackGate;
+
   /// Whether reads of an album's facts fail.
   bool isSummaryFailing = false;
 
@@ -72,6 +76,13 @@ class SteeredReads extends BrowseRepository {
       downloadedOnly: downloadedOnly,
     );
   }
+
+  @override
+  Stream<TrackUI?> watchTrack(String uuidId) =>
+      super.watchTrack(uuidId).asyncMap((track) async {
+        await trackGate;
+        return track;
+      });
 
   @override
   Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {

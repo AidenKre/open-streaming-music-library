@@ -63,13 +63,13 @@ EDIT_FIELD_SPECS: tuple[EditFieldSpec, ...] = (
     EditFieldSpec("title", "Title", "text", one_track_only=True),
     EditFieldSpec("artist", "Artist", "text"),
     EditFieldSpec("album", "Album", "text"),
-    EditFieldSpec("album_artist", "Album Artist", "text"),
+    EditFieldSpec("album_artist", "Album artist", "text"),
     # A file has one tag for both: the date, whose first four digits are the year.
     EditFieldSpec("year", "Year", "year", ffmpeg_key="date"),
-    EditFieldSpec("date", "Date", "text"),
+    EditFieldSpec("date", "Release date", "text"),
     EditFieldSpec("genre", "Genre", "text"),
-    EditFieldSpec("track_number", "Track Number", "int", ffmpeg_key="track", one_track_only=True),
-    EditFieldSpec("disc_number", "Disc Number", "int", ffmpeg_key="disc"),
+    EditFieldSpec("track_number", "Track number", "int", ffmpeg_key="track", one_track_only=True),
+    EditFieldSpec("disc_number", "Disc number", "int", ffmpeg_key="disc"),
 )
 
 
