@@ -92,6 +92,7 @@ void _overviewTests() {
     });
     expect(section.moreStatus, const ReadyStatus());
     expect(section.count, 12);
+    final reads = h.reads.listReads;
     h.commands(homeSection)
       ..pressTab(MediaKind.albums)
       ..pressSeeAll(MediaKind.artists)
@@ -100,6 +101,7 @@ void _overviewTests() {
       ..loadMore();
     await h.container.pump();
     expect(h.state(homeSection), section);
+    expect(h.reads.listReads, reads);
   });
 }
 
