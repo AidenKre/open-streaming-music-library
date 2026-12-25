@@ -11,3 +11,11 @@ Future<Directory> Function() appFilesDirectoryFor(Capabilities capabilities) =>
     capabilities.documentsFolderIsPrivate
     ? getApplicationDocumentsDirectory
     : getApplicationSupportDirectory;
+
+/// The folder function for files that may be lost, in a folder no other user
+/// of the computer can read.
+Future<Directory> Function() privateTemporaryDirectoryFor(
+  Capabilities capabilities, {
+  Future<Directory> Function() temporary = getTemporaryDirectory,
+  Future<Directory> Function() applicationCache = getApplicationCacheDirectory,
+}) => throw UnimplementedError();

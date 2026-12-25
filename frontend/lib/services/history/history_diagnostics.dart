@@ -21,6 +21,7 @@ typedef HistoryConflictPair = ({
 class HistoryDiagnostics {
   const HistoryDiagnostics({
     this.pending = 0,
+    this.pendingListens = 0,
     this.quarantined = 0,
     this.lastError,
     this.syncRefusal,
@@ -34,6 +35,9 @@ class HistoryDiagnostics {
 
   /// Unsent events still eligible for upload.
   final int pending;
+
+  /// The listens among all unsent events, whatever their date.
+  final int pendingListens;
 
   /// Unsent events held back by a failure record (conflict, rejected,
   /// oversized).

@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:io' show FileSystemException;
+import 'dart:io' show Directory, FileSystemException;
 import 'dart:typed_data';
 
+import 'package:file/file.dart' as file show FileSystem;
 import 'package:file/file.dart' show File;
+import 'package:file/local.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -20,6 +22,19 @@ String coverCacheKey(
   if (style == CoverStyle.plain) return url;
   final drawn = '$url#${style.name}';
   return size == null ? drawn : '$drawn@${size.width}/${size.columns}';
+}
+
+/// The folder of the cached pictures, made inside the one that [_parent] gives.
+class CoverFolder implements FileSystem {
+  CoverFolder(this._parent, {file.FileSystem disk = const LocalFileSystem()})
+    : _disk = disk;
+
+  final Future<Directory> Function() _parent;
+  final file.FileSystem _disk;
+
+  @override
+  Future<File> createFile(String name) =>
+      throw UnimplementedError('$_parent $_disk');
 }
 
 /// One cached picture: its index row, its file's path and the bytes it takes.

@@ -418,6 +418,10 @@ class SyncCursors extends Table {
   TextColumn get stream => text()();
   IntColumn get value => integer()();
 
+  /// The server's start mark that came with the page read up to [value]. NULL
+  /// = that answer carried none.
+  TextColumn get startMark => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {stream};
 }

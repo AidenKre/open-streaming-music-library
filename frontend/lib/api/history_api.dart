@@ -24,9 +24,13 @@ class HistoryApi {
     return json['acknowledged'];
   }
 
-  /// GET /history/changes. A response of the wrong shape is a
-  /// [FormatException].
-  Future<HistoryPage> changes({required int after, int limit = 200}) async {
+  /// GET /history/changes. [startMark] is the mark stored with [after]. A
+  /// response of the wrong shape is a [FormatException].
+  Future<HistoryPage> changes({
+    required int after,
+    String? startMark,
+    int limit = 200,
+  }) async {
     final response = await _api.getJsonResponse(
       ['history', 'changes'],
       query: {'after': '$after', 'limit': '$limit'},
