@@ -21,6 +21,7 @@ from app.database import (
     RevisionConflict,
     TrackNotFound,
     TrackPendingDeletion,
+    UnexpectedArtistMerge,
 )
 from app.database.operation_receipts import OperationConflict
 from app.library import permission_folder_error
@@ -50,6 +51,7 @@ from app.services.track_edit_errors import (
     tag_edit_disk_full,
     tag_edit_storage_refused,
     track_not_found,
+    unexpected_artist_merge,
 )
 from app.services.track_editor import (
     MasterFileRefused,
@@ -105,6 +107,7 @@ _BATCH_EDIT: _Answers = {
     BatchRevisionConflict: lambda err: batch_revision_conflict(err.conflicts),
     OperationConflict: lambda _: operation_conflict(TrackEditError).to_http(),
     AlbumNameInUse: lambda err: album_name_in_use(err.name).to_http(),
+    UnexpectedArtistMerge: lambda err: unexpected_artist_merge(err.artist_id, err.name).to_http(),
     InsufficientStorage: lambda err: batch_edit_storage_refused(err).to_http(),
     TagEditDiskFull: lambda _: batch_edit_disk_full().to_http(),
 }

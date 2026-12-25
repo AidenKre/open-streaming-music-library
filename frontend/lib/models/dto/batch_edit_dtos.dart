@@ -49,6 +49,13 @@ Map<String, int> batchEditConflictsFromJson(Map<String, dynamic> detail) => {
     jsonString(track, 'uuid_id'): jsonInt(track, 'current_revision'),
 };
 
+/// The artist who has the new name, from the [detail] of the server's
+/// `unexpected_artist_merge` error.
+UnexpectedMerge unexpectedMergeFromJson(Map<String, dynamic> detail) => (
+  artistId: jsonInt(detail, 'artist_id'),
+  artistName: jsonString(detail, 'artist_name'),
+);
+
 List<Map<String, dynamic>> _objects(Map<String, dynamic> json, String key) => [
   for (final entry in jsonList(json, key)) jsonObject(entry, 'a $key entry'),
 ];

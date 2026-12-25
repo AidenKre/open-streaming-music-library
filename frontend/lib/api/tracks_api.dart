@@ -71,7 +71,13 @@ class TracksApi {
     final answer = await _apiClient.postJson(
       ['tracks', 'batch-edit'],
       body: {
-        ...edit.values,
+        ...switch (edit) {
+          BatchFieldsEdit(:final values) => values,
+          ArtistRename(:final newName, :final mergeWith) => {
+            'new_artist_name': newName,
+            'expected_merge_artist_id': mergeWith?.artistId,
+          },
+        },
         'batch_id': edit.batchId,
         ...switch (edit.target) {
           AlbumScope(:final albumId) => {'album_id': albumId},

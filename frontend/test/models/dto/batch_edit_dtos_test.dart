@@ -63,6 +63,10 @@ void _neededFieldTests() {
         'conflicts': [track],
       }),
     );
+    _needsEachField({
+      'artist_id': 3,
+      'artist_name': 'Nonet',
+    }, unexpectedMergeFromJson);
     for (final read in <Object? Function()>[
       () => _answer(const {}),
       () => _answer(const {'batch_id': 'another batch'}),

@@ -27,6 +27,10 @@ ARTIST_MERGES = json.loads(
 )
 
 
+# The field that names the artist the person agreed to merge with.
+MERGE_WITH = "expected_merge_artist_id"
+
+
 @pytest.fixture
 def rig(app_client: AppClient, tmp_path: Path) -> Rig:
     return Rig(app_client, tmp_path)
@@ -319,6 +323,51 @@ def test_a_merge_that_fails_on_its_last_write_leaves_every_table_as_it_was(rig: 
     assert _every_table(rig) == before
 
 
+@pytest.mark.parametrize("agreed", ["none", "another", "itself"])
+def test_a_merge_the_request_does_not_expect_changes_nothing(rig: Rig, agreed: str) -> None:
+    theirs = rig.add("Airbag", artist="Nonet", album="Drill")
+    renamed = rig.add("Creep", artist="The Band")
+    third = rig.add("Lucky", artist="Quintet")
+    expected = {"none": None, "another": third, "itself": renamed}[agreed]
+    merge_with = expected.metadata.artist_id if expected else None
+    body = rig.rename([renamed], "nonet", **{MERGE_WITH: merge_with})
+    before = rig.snapshot()
+
+    response = rig.post(body)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {
+        "error": "unexpected_artist_merge",
+        "message": "Another artist is now called Nonet. Renaming would merge the two. "
+        "Nothing was changed.",
+        "retryable": False,
+        "artist_id": theirs.metadata.artist_id,
+        "artist_name": "Nonet",
+    }
+    assert rig.snapshot() == before
+    # The person agrees: the same batch now expects the merge.
+    _saved(rig.post(body | {MERGE_WITH: theirs.metadata.artist_id}))
+    assert _artists(rig) == {
+        theirs.metadata.artist_id: "Nonet",
+        third.metadata.artist_id: "Quintet",
+    }
+
+
+def test_a_rename_to_a_name_that_got_free_needs_no_merge(rig: Rig) -> None:
+    theirs = rig.add("Airbag", artist="Nonet", album="Drill")
+    renamed = rig.add("Creep", artist="The Band")
+    body = rig.rename([renamed], "Nonet")
+    assert body[MERGE_WITH] == theirs.metadata.artist_id
+    _saved(rig.post(rig.rename([theirs], "Octet")))
+
+    _saved(rig.post(body))
+
+    assert _artists(rig) == {
+        theirs.metadata.artist_id: "Octet",
+        renamed.metadata.artist_id: "Nonet",
+    }
+
+
 # --- which tracks a rename covers --------------------------------------------------
 
 
@@ -375,8 +424,9 @@ def test_an_unlisted_track_being_deleted_keeps_its_artist_and_album(rig: Rig) ->
         lambda body: body | {"album_artist": None},
         lambda body: body | {"genre": "Rock"},
         lambda body: {k: v for k, v in body.items() if k != "artist_id"} | {"album_id": 1},
+        lambda body: body | {"new_artist_name": None, "genre": "Rock", MERGE_WITH: 1},
     ],
-    ids=["blank", "artist", "album_artist", "genre", "album"],
+    ids=["blank", "artist", "album_artist", "genre", "album", "merge_without_a_name"],
 )
 def test_a_rename_stands_alone_and_needs_a_name_and_an_artist(
     rig: Rig, spoil: Callable[[Body], Body]
@@ -458,6 +508,28 @@ def test_an_album_that_appears_while_the_files_are_copied_refuses_the_merge(
     files.patch.setattr(track_editor, "write_metadata_tags", writer)
     [renamed] = _saved(files.post(body))["renamed_albums"]
     assert renamed["new_name"] == "Hits (Old)"
+
+
+def test_an_artist_who_gets_the_name_while_the_files_are_copied_refuses_the_rename(
+    files: FileRig,
+) -> None:
+    band = files.add_file("Two", artist="Old", album="Hits")
+    body = files.rename([band], "New", write_mode="db_and_master")
+    writer = cast("Callable[..., None]", files.writer)
+    on_disk = files.files()
+
+    def import_meanwhile(*args: object, **kwargs: object) -> None:
+        writer(*args, **kwargs)
+        files.add("Three", artist="New", album="Demos")
+
+    files.patch.setattr(track_editor, "write_metadata_tags", import_meanwhile)
+
+    response = files.post(body)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["error"] == "unexpected_artist_merge"
+    assert files.track(band.uuid_id) == band
+    assert files.files() == on_disk
 
 
 # --- an album's own row ------------------------------------------------------------

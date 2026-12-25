@@ -14,6 +14,10 @@ const _syncFailed = "Couldn't sync your library.";
 const _refusal = 'The library of this server is being repaired.';
 const _adminMustAct = "The server's admin needs to fix it.";
 const _otherReason = 'The music folder is read-only.';
+const _mergeQuestion =
+    'Another artist is now called Nonet. Renaming would merge the two.';
+const _otherQuestion =
+    'Another artist is now called Trio. Renaming would merge the two.';
 
 /// A condition that [hold] starts and [end] ends, and its item meanwhile.
 typedef _Case = ({
@@ -139,6 +143,26 @@ final List<_Case> _workLeftCases = [
       endedTitle: 'No edit needs an answer',
       isWork: false,
       problemCount: 5,
+    ),
+  ),
+  (
+    name: 'edits that ask something',
+    hold: (fakes, _) => fakes.conditions.edits(
+      conflicted: 3,
+      waitingFor: [_otherReason],
+      asking: [_mergeQuestion, _otherQuestion],
+    ),
+    end: (fakes, _) => fakes.conditions.edits(),
+    item: const ActivityItem(
+      id: 'edit:unanswered',
+      kind: ActivityKind.editsToAnswer,
+      severity: ActivitySeverity.error,
+      title: '3 edits in conflict',
+      detail: '$_mergeQuestion\n$_otherQuestion',
+      destination: OpenEditConflict(),
+      endedTitle: 'No edit needs an answer',
+      isWork: false,
+      problemCount: 3,
     ),
   ),
   (

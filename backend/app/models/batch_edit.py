@@ -40,6 +40,8 @@ class TrackBatchEditRequest(EditableFields):
     ``new_artist_name`` renames the artist ``artist_id`` instead of setting a
     field: the target is then every live track with the old name as its Artist or
     its Album artist, whichever artist the track is under. It stands alone.
+    ``expected_merge_artist_id`` goes with it: the artist the person agreed to merge
+    with, or null when they expect that no other artist has the name.
 
     ``batch_id`` is made by the client and names this one batch: it is the
     operation uuid of its receipt."""
@@ -50,6 +52,7 @@ class TrackBatchEditRequest(EditableFields):
     album_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
     artist_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
     new_artist_name: str | None = None
+    expected_merge_artist_id: int | None = Field(default=None, ge=1, le=SQLITE_INTEGER_MAX)
     tracks: list[BatchEditTrack] = Field(min_length=1, max_length=BATCH_EDIT_MAX_TRACKS)
     write_mode: WriteMode = WriteMode.db_only
 
@@ -72,6 +75,8 @@ class TrackBatchEditRequest(EditableFields):
             raise ValueError("a track is listed twice")
         if self.new_artist_name is not None and (self.artist_id is None or self.edit_fields()):
             raise ValueError("new_artist_name needs artist_id and no other edit")
+        if self.expected_merge_artist_id is not None and self.new_artist_name is None:
+            raise ValueError("expected_merge_artist_id needs new_artist_name")
         if len(self.tracks) > 1:
             edited = self.edit_fields()
             refused = [s.label for s in EDIT_FIELD_SPECS if s.one_track_only and s.key in edited]
