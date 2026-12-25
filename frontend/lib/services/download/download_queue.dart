@@ -96,13 +96,7 @@ class DownloadJob {
 
   /// About how much the download takes; null while a value it needs is not
   /// known.
-  int? get expectedBytes => expectedDownloadBytes(
-    quality: quality,
-    duration: track.duration,
-    masterSizeBytes: track.masterSizeBytes,
-    masterCodec: track.codec,
-    masterBitrateKbps: track.bitrateKbps,
-  );
+  int? get expectedBytes => expectedTrackDownloadBytes(track, quality: quality);
 
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(
     track: track,

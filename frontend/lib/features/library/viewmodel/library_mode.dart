@@ -6,6 +6,16 @@ import 'package:frontend/models/list_query.dart';
 sealed class LibraryMode extends ValueEqual {
   const LibraryMode();
 
+  /// What the lists keep, where [isDownloadedOnly] is whether the Downloaded
+  /// filter is on.
+  LibraryFilter filterWith({required bool isDownloadedOnly}) =>
+      LibraryFilter.ofDownloadedOnly(isDownloadedOnly);
+
+  /// Whether a track that is on this device can be picked.
+  bool get takesDownloaded => true;
+
+  bool isPickFor(PickPurpose purpose) => false;
+
   @override
   List<Object?> get fields => const [];
 }
@@ -40,15 +50,22 @@ final class PickMode extends LibraryMode {
     PickPurpose.convert => 'FLAC only',
   };
 
-  /// What the lists keep now.
-  LibraryFilter get filter => switch (purpose) {
-    _ when !isFilterOn => LibraryFilter.all,
-    PickPurpose.download => LibraryFilter.notOnDevice,
-    PickPurpose.convert => LibraryFilter.flacOnly,
-  };
+  @override
+  LibraryFilter filterWith({required bool isDownloadedOnly}) =>
+      switch (purpose) {
+        _ when !isFilterOn => LibraryFilter.all,
+        PickPurpose.download => LibraryFilter.notOnDevice,
+        PickPurpose.convert => LibraryFilter.flacOnly,
+      };
 
-  PickMode withFilter({required bool isOn}) =>
-      PickMode(purpose, isFilterOn: isOn);
+  @override
+  bool get takesDownloaded => purpose != PickPurpose.download;
+
+  @override
+  bool isPickFor(PickPurpose purpose) => purpose == this.purpose;
+
+  /// The same pick with its filter on when it was off, or the other way round.
+  PickMode withFilterSwitched() => PickMode(purpose, isFilterOn: !isFilterOn);
 
   @override
   List<Object?> get fields => [purpose, isFilterOn];

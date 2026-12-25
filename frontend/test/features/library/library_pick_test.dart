@@ -5,7 +5,6 @@ import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/short_timers.dart';
 import 'library_page_harness.dart';
@@ -85,10 +84,8 @@ void _filterTests() {
         final on = await h.showsRows(kept);
         expect(on.mode, PickMode(purpose, isFilterOn: true));
         expect(on.picked.trackCount, 1);
-        expect(
-          (on.isDownloadedOnly, on.picked.counts),
-          (false, {MediaKind.albums: 1}),
-        );
+        expect(on.isDownloadedOnly, isFalse);
+        expect(on.picked.counts, {MediaKind.albums: 1});
         final mode = on.mode as PickMode;
         expect((mode.title, mode.filterLabel), (title, label));
 
@@ -194,9 +191,7 @@ void _downloadSizeTests() {
       h.commands.pressPickFilter();
       await h.showsSize('about 8.6 MB', tracks: 2);
 
-      final set = h.settings.set(Setting.downloadQuality, '320');
-      h.settings.writes.single.succeed();
-      await set;
+      await h.setDownloadQuality('320');
       await h.showsSize('about 14 MB', tracks: 2);
       await h.pick(MediaKind.singles, ['Beam']);
       await h.showsSize(null, tracks: 3);
@@ -212,9 +207,7 @@ void _originalSizeTests() {
     'server, and is unknown when one of them is',
     withoutShortWaits(() async {
       final h = await _picking(PickPurpose.download, onDevice: const {});
-      final set = h.settings.set(Setting.downloadQuality, 'original');
-      h.settings.writes.single.succeed();
-      await set;
+      await h.setDownloadQuality('original');
       await h.pick(MediaKind.singles, ['Beam']);
       await h.showsSize('12 MB', tracks: 1);
       await h.pick(MediaKind.albums, ['Moth']);

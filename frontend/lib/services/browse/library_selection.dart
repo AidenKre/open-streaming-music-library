@@ -4,6 +4,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/picked_items.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/codec_support.dart' show AudioCodecFamily;
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/browse/library_follower.dart';
@@ -33,8 +34,9 @@ extension on LibraryFilter {
       switch (this) {
         LibraryFilter.all => true,
         LibraryFilter.downloaded => track.isDownloaded,
-        LibraryFilter.notOnDevice ||
-        LibraryFilter.flacOnly => throw UnimplementedError(),
+        LibraryFilter.notOnDevice => !track.isDownloaded,
+        LibraryFilter.flacOnly =>
+          AudioCodecFamily.of(track.codec) == AudioCodecFamily.flac,
       };
 }
 
@@ -77,12 +79,16 @@ class LibrarySelection {
   Set<String> idsOf(MediaKind kind) => {..._picks[kind]!.keys};
 
   /// Whether [item] can be picked.
-  bool takes(LibraryItem item) => throw UnimplementedError();
+  bool takes(LibraryItem item) =>
+      _takesDownloaded || item is! TrackItem || !item.track.isDownloaded;
 
   /// Picks [item] of a list of [kind] if it [takes] it, or takes the pick back.
   void toggle(MediaKind kind, LibraryItem item) {
     final picked = _picks[kind]!;
-    if (picked.remove(item.id) == null) picked[item.id] = item;
+    if (picked.remove(item.id) == null) {
+      if (!takes(item)) return;
+      picked[item.id] = item;
+    }
     _follow();
   }
 
@@ -108,7 +114,7 @@ class LibrarySelection {
   /// The tracks that [summary] counts, in no order; null while one of them is
   /// not read.
   List<TrackUI>? tracks({required LibraryFilter filter}) =>
-      throw UnimplementedError();
+      _foundWith(filter).tracks;
 
   _Found _foundWith(LibraryFilter filter) => _found[filter] ??= _find(filter);
 
@@ -214,12 +220,18 @@ class LibrarySelection {
   void _onTracks(PickedTracks tracks) {
     _known = tracks;
     for (final picked in _picks.values) {
-      picked.removeWhere(
-        (_, item) => _tracksOf(item, tracks, LibraryFilter.all) == null,
-      );
+      picked.removeWhere((_, item) => !_staysPicked(item, tracks));
     }
     _tell();
   }
+
+  bool _staysPicked(LibraryItem item, PickedTracks known) => switch (item) {
+    TrackItem(:final id) => switch (known.tracks[id]) {
+      final track? => takes(TrackItem(track)),
+      null => false,
+    },
+    _ => _tracksOf(item, known, LibraryFilter.all) != null,
+  };
 
   void _tell() {
     _found.clear();

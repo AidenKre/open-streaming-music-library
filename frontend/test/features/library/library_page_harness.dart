@@ -98,6 +98,14 @@ class LibraryPageHarness extends SteeredLibraryHarness {
     ),
   ];
 
+  /// Sets downloads to [quality].
+  Future<void> setDownloadQuality(String quality) async {
+    await container.read(settingsProvider.future);
+    final set = settings.set(Setting.downloadQuality, quality);
+    settings.writes.last.succeed();
+    await set;
+  }
+
   /// Whether the server converts for this device.
   set offersConvert(bool value) =>
       container.read(_offersConvert.notifier).set(value);

@@ -93,11 +93,11 @@ void _endTests() {
           (h) async => h.commands.pressConvertPicked(),
         ),
       ]) {
-    test(
-      '$name ends the pick, with the Downloaded filter as it was before, on or '
-      'off',
-      withoutShortWaits(() async {
-        for (final wasFiltered in [true, false]) {
+    for (final wasFiltered in [true, false]) {
+      test(
+        '$name ends the pick, with the Downloaded filter '
+        '${wasFiltered ? 'on' : 'off'} as before',
+        withoutShortWaits(() async {
           final h = await _picked(purpose, wasFiltered: wasFiltered);
           h.commands.pressPickFilter();
           await end(h);
@@ -106,9 +106,9 @@ void _endTests() {
           expect(state.picked.counts, isEmpty);
           expect(state.selectedIds, isEmpty);
           await h.showsRows(wasFiltered ? ['Moth'] : ['Zinc', 'Moth', 'Air']);
-        }
-      }),
-    );
+        }),
+      );
+    }
   }
 }
 
@@ -210,8 +210,8 @@ void _failureTests() {
   );
 
   test(
-    'picks to convert that cannot be read, or have no track, open nothing and '
-    'stay',
+    'picks to convert that cannot be read are told and stay, and with nothing '
+    'picked Convert does nothing',
     withoutShortWaits(() async {
       final h = await _picked(PickPurpose.convert);
       h.reads.areMembersFailing = true;
