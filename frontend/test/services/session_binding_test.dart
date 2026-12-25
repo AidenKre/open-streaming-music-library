@@ -289,7 +289,7 @@ void main() {
     );
   });
 
-  group('blocked: different server (SC-01 rule 1, D10)', () {
+  group('blocked: different server', () {
     Future<void> liveOn(String instanceId) async {
       await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
@@ -364,7 +364,7 @@ void main() {
       },
     );
 
-    test('the bound server answering again clears the block (D14)', () async {
+    test('the bound server answering again clears the block', () async {
       await liveOn('inst-2');
       expect(
         service().serverBlocked.value,

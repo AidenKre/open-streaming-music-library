@@ -1,0 +1,33 @@
+import 'package:frontend/models/server_blocked_reason.dart';
+
+/// Deliberately names all three kinds of server-side change: staleness is
+/// revision-derived, so a tag or artwork edit made elsewhere flags a download
+/// just like a master conversion does.
+String staleDownloadsBannerLabel(int count) =>
+    '$count downloaded track${count == 1 ? '' : 's'} changed on the server '
+    'since you downloaded ${count == 1 ? 'it' : 'them'} '
+    '(audio, tags, or artwork).';
+
+/// What a person reads about a blocked session; null when it is not blocked.
+({String title, String detail})? serverBlockedTexts(
+  ServerBlockedReason reason,
+) => switch (reason) {
+  ServerBlockedReason.none => null,
+  ServerBlockedReason.signedOut => (
+    title: 'Signed out',
+    detail: 'Sign in again to resume network features.',
+  ),
+  ServerBlockedReason.differentServer => (
+    title: 'Different server',
+    detail:
+        'This library belongs to another server. Network features are paused.',
+  ),
+};
+
+/// Marks a track in a codec this device cannot decode.
+const unsupportedCodecLabel = 'Unsupported codec';
+
+/// Explains [unsupportedCodecLabel] for [codec], named as a person reads it.
+String unsupportedCodecExplanation(String codec) =>
+    'This device can’t play $codec. Online it streams transcoded; offline it '
+    'is skipped.';

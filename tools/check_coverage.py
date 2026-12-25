@@ -18,10 +18,30 @@ PART_OF = re.compile(r"^part\s+of\b", re.M)
 # A coverage run records nothing for these, even when a test loaded them
 DECLARATION_ONLY = (
     "frontend/lib/api/token_permit.dart",
+    "frontend/lib/features/album/album_viewmodel.dart",
+    "frontend/lib/features/album/viewmodel/album_commands.dart",
+    "frontend/lib/features/downloads/downloads_viewmodel.dart",
+    "frontend/lib/features/downloads/viewmodel/downloads_commands.dart",
+    "frontend/lib/features/item_menu/item_menu.dart",
+    "frontend/lib/features/item_menu/item_menu_viewmodel.dart",
+    "frontend/lib/features/item_menu/viewmodel/item_menu_commands.dart",
+    "frontend/lib/features/notifications/notifications_viewmodel.dart",
+    "frontend/lib/features/notifications/viewmodel/notifications_commands.dart",
+    "frontend/lib/features/player/player_viewmodel.dart",
+    "frontend/lib/features/player/viewmodel/player_commands.dart",
+    "frontend/lib/features/player/viewmodel/preview_commands.dart",
+    "frontend/lib/features/top_bar/top_bar.dart",
+    "frontend/lib/features/top_bar/top_bar_viewmodel.dart",
+    "frontend/lib/features/top_bar/viewmodel/top_bar_commands.dart",
+    "frontend/lib/models/app/view_model.dart",
     "frontend/lib/models/library_permission_text.dart",
+    "frontend/lib/models/library_sort.dart",
+    "frontend/lib/models/media_kind.dart",
     "frontend/lib/models/server_blocked_reason.dart",
+    "frontend/lib/models/upload_filter.dart",
     "frontend/lib/services/local_resettable.dart",
-    "frontend/lib/ui/shell/shell_tab.dart",
+    "frontend/lib/ui/design/line_look.dart",
+    "frontend/lib/ui/design/tick_box.dart",
 )
 
 

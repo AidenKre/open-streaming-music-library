@@ -152,17 +152,7 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
     final codecs = _codecs();
     return [
       for (final e in _tracks)
-        QueueRow(
-          e,
-          PlaybackAvailability.of(
-            offline: offline,
-            downloaded: e.track.isDownloaded ? 1 : 0,
-            undecodable: e.track.isDownloaded && !codecs.playsDownload(e.track)
-                ? 1
-                : 0,
-            total: 1,
-          ),
-        ),
+        QueueRow(e, codecs.availabilityOf([e.track], offline: offline)),
     ];
   }
 

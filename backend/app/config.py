@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     )
     # executes accepted server deletion jobs; off leaves them pending until a start with it on
     enable_deletion_worker: bool = True
+    # runs the batch edits accepted for the background; off leaves them waiting
+    enable_batch_edit_worker: bool = True
     deletion_janitor_interval_s: int = Field(
         default=3600, ge=1
     )  # seconds between the deletion worker's retries of pending committed clean-ups
