@@ -1,5 +1,14 @@
 part of 'database.dart';
 
+/// What tells an artist from others or an album: singles have no name, but a
+/// year.
+typedef _Place = ({String? artist, String? album, Object? singlesOf});
+
+/// A batch behind an edit that is undone, the tracks of it that are listed
+/// under its album or artist and, for a rename, the [tagMatchKey] of the name
+/// it replaces.
+typedef _LaterBatch = ({PendingEdit entry, Set<String> listed, String? artist});
+
 /// Where tracks are listed after an edit of this device moved them to another
 /// artist or album: the device learns that only from a sync.
 mixin _MovedTrackQueries
@@ -53,27 +62,95 @@ mixin _MovedTrackQueries
   /// server would refuse it if the track were there first.
   Future<bool> _movesIntoEarlierBatch(PendingEdit edit) async {
     if (!_canMove(edit)) return false;
-    final earlier =
-        await (select(pendingEdits)..where(
-              (t) =>
-                  t.batchId.isNotNull() &
-                  t.id.isSmallerThanValue(edit.id) &
-                  t.status.isIn(PendingEditStatus.unsettled),
-            ))
-            .get();
+    final earlier = [
+      for (final batch in await _openBatches())
+        if (batch.id < edit.id) batch,
+    ];
     if (earlier.isEmpty) return false;
     final edited = await customSelect(
       'SELECT * FROM ($_editedTracks) WHERE id = ?',
       variables: [Variable.withInt(edit.id)],
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).map(_trackEditOf).get();
-    final tagsAfter = [
+    return _areAboutAny(earlier, [
       for (final track in edited) {...track.before, ...track.values},
-    ];
-    return earlier.any((batch) => tagsAfter.any((t) => _isAbout(batch, t)));
+    ]);
   }
 
-  /// Whether the album or artist of [batch] has a track with [tags].
+  /// Whether [edit], joined with the waiting edit [entry] of the same track,
+  /// would move the track into the album or artist of a batch queued after
+  /// [entry], and so ahead of that batch.
+  Future<bool> _wouldOvertakeBatch(PendingEdit entry, MetadataEdit edit) async {
+    final values = edit.toPayload();
+    if (!values.keys.any(_listingFields.contains)) return false;
+    final later = [
+      for (final batch in await _openBatches())
+        if (batch.id > entry.id) batch,
+    ];
+    return _areAboutAny(later, [
+      {
+        ..._decodeFields(entry.originalValuesJson ?? '{}'),
+        ...entry.values,
+        ...values,
+      },
+    ]);
+  }
+
+  /// The batches whose outcome is open, in their order.
+  Future<List<PendingEdit>> _openBatches() =>
+      (select(pendingEdits)
+            ..where(
+              (t) =>
+                  t.batchId.isNotNull() &
+                  t.status.isIn(PendingEditStatus.unsettled),
+            )
+            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
+
+  /// Whether the album or artist of one of [batches] has a track with one of
+  /// [tags], by the name it had when the batch was queued or by the one that
+  /// all tracks of the batch got together since.
+  Future<bool> _areAboutAny(
+    List<PendingEdit> batches,
+    List<Map<String, Object?>> tags,
+  ) async {
+    for (final batch in batches) {
+      if (tags.any((t) => _isAbout(batch, t))) return true;
+      final ofAlbum = batch.albumId != null;
+      final place = await _placeOfAllTracks(batch);
+      if (place?.artist != null &&
+          tags.any((t) => _placeOf(t, ofAlbum: ofAlbum) == place)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The one album or artist that the tags of all tracks of [batch] named
+  /// before it; null when they name several. A rename is about a name, and not
+  /// about where its tracks are listed: null too.
+  Future<_Place?> _placeOfAllTracks(PendingEdit batch) async {
+    if (batch.newArtistName != null) return null;
+    final tags = await customSelect(
+      'SELECT DISTINCT '
+      "json_extract(original_values_json, '\$.artist') AS artist, "
+      "json_extract(original_values_json, '\$.album_artist') AS album_artist, "
+      "json_extract(original_values_json, '\$.album') AS album, "
+      "json_extract(original_values_json, '\$.year') AS year "
+      'FROM pending_batch_tracks '
+      'WHERE edit_id = ? AND original_values_json IS NOT NULL',
+      variables: [Variable.withInt(batch.id)],
+      readsFrom: {pendingBatchTracks},
+    ).get();
+    final places = {
+      for (final row in tags)
+        _placeOf(row.data, ofAlbum: batch.albumId != null),
+    };
+    return places.length == 1 ? places.single : null;
+  }
+
+  /// Whether the album or artist of [batch] had a track with [tags] when the
+  /// batch was queued.
   static bool _isAbout(PendingEdit batch, Map<String, Object?> tags) {
     final ofAlbum = batch.albumId != null;
     final place = _placeOf(
@@ -85,6 +162,130 @@ mixin _MovedTrackQueries
         // A new name goes to every track that has the old one.
         (batch.newArtistName != null &&
             tagMatchKey(tags['artist'] as String?) == place.artist);
+  }
+
+  /// The edit [entry] is given up or refused, and its tracks, or [only] those,
+  /// do not show it any more. One that it alone had moved into the album or
+  /// artist of a later batch leaves that batch, and loses its values here.
+  Future<void> _leaveBatchesMovedInto(
+    PendingEdit entry, {
+    Set<String>? only,
+  }) async {
+    if (!_canMove(entry) || !await _isInLaterBatch(entry.id, only)) return;
+    await withRowEditsLifted(
+      () => _leaveLaterBatches(entry, only: only),
+      leavingOut: entry.id,
+    );
+  }
+
+  Future<bool> _isInLaterBatch(int id, Set<String>? only) async {
+    final track = await customSelect(
+      'SELECT 1 FROM ($_editedTracks) own '
+      'JOIN pending_batch_tracks later '
+      'ON later.uuid_id = own.uuid_id AND later.edit_id > own.id '
+      'WHERE own.id = ?1 AND (?2 IS NULL '
+      'OR own.uuid_id IN (SELECT value FROM json_each(?2))) LIMIT 1',
+      variables: [
+        Variable.withInt(id),
+        Variable<String>(only == null ? null : jsonEncode([...only])),
+      ],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).getSingleOrNull();
+    return track != null;
+  }
+
+  /// [_leaveBatchesMovedInto] with the row edits lifted.
+  Future<void> _leaveLaterBatches(
+    PendingEdit entry, {
+    Set<String>? only,
+  }) async {
+    final (own, later) = await _trackEditsFrom(entry.id);
+    final batches = await _batchesAfter(entry.id);
+    final leaving = <int, Set<String>>{};
+    for (final edit in own.values) {
+      final edits = later[edit.uuidId];
+      if (edits == null || !(only?.contains(edit.uuidId) ?? true)) continue;
+      // Its tags after each edit, without [entry] and with it.
+      var tags = edits.first.before;
+      var tagsIfSaved = {...edit.before, ...edit.values};
+      for (final next in edits) {
+        final batch = batches[next.entryId];
+        if (batch != null &&
+            _isMovedInto(batch, edit.uuidId, tags, tagsIfSaved)) {
+          (leaving[next.entryId] ??= {}).add(edit.uuidId);
+        } else {
+          tags = {...tags, ...next.values};
+        }
+        tagsIfSaved = {...tagsIfSaved, ...next.values};
+      }
+    }
+    for (final MapEntry(key: id, value: uuids) in leaving.entries) {
+      await _takeBackOnTracks(id, only: uuids);
+      await _removeFromBatch(id, uuids);
+    }
+  }
+
+  /// The open batches queued after entry [id], by their ids.
+  Future<Map<int, _LaterBatch>> _batchesAfter(int id) async {
+    final batches = <int, _LaterBatch>{};
+    for (final batch in await _openBatches()) {
+      if (batch.id <= id) continue;
+      batches[batch.id] = (
+        entry: batch,
+        listed: await _listedUnderTarget(batch),
+        artist: batch.newArtistName == null
+            ? null
+            : tagMatchKey(
+                batches.values
+                        .where((b) => b.entry.artistId == batch.artistId)
+                        .map((b) => b.entry.newArtistName)
+                        .nonNulls
+                        .lastOrNull ??
+                    (await _artist(batch.artistId!))?.name,
+              ),
+      );
+    }
+    return batches;
+  }
+
+  /// Whether the track [uuid] is in [batch] only because of an edit that is
+  /// undone: it has [tags] now, and [tagsIfSaved] with that edit.
+  static bool _isMovedInto(
+    _LaterBatch batch,
+    String uuid,
+    Map<String, Object?> tags,
+    Map<String, Object?> tagsIfSaved,
+  ) => batch.entry.newArtistName != null
+      ? !_namesArtist(tags, batch.artist)
+      : !batch.listed.contains(uuid) &&
+            _isAbout(batch.entry, tagsIfSaved) &&
+            !_isAbout(batch.entry, tags);
+
+  /// Whether a track with [tags] has the name with the [tagMatchKey] [artist].
+  static bool _namesArtist(Map<String, Object?> tags, String? artist) =>
+      artist != null &&
+      (tagMatchKey(tags['artist'] as String?) == artist ||
+          tagMatchKey(tags['album_artist'] as String?) == artist);
+
+  /// The tracks of [batch] that are listed under its album or artist.
+  Future<Set<String>> _listedUnderTarget(PendingEdit batch) async {
+    final (column, target) = _listedBy(_targetOf(batch));
+    final rows = await customSelect(
+      'SELECT b.uuid_id FROM pending_batch_tracks b '
+      'JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '
+      'WHERE b.edit_id = ? AND tm.$column = ?',
+      variables: [Variable.withInt(batch.id), Variable.withInt(target)],
+      readsFrom: {pendingBatchTracks, trackmetadata},
+    ).get();
+    return {for (final row in rows) row.read<String>('uuid_id')};
+  }
+
+  Future<void> _removeFromBatch(int id, Set<String> uuids) async {
+    for (final chunk in uuids.slices(idsPerStatement)) {
+      await (delete(
+        pendingBatchTracks,
+      )..where((t) => t.editId.equals(id) & t.uuidId.isIn(chunk))).go();
+    }
   }
 
   /// The tracks that edits of this device moved to [target] and that it lists
@@ -146,12 +347,9 @@ mixin _MovedTrackQueries
     ];
   }
 
-  /// What tells an artist from others or, with [ofAlbum], an album: singles
-  /// have no name, but a year.
-  static ({String? artist, String? album, Object? singlesOf}) _placeOf(
-    Map<String, Object?> tags, {
-    required bool ofAlbum,
-  }) {
+  /// Where a track with [tags] is listed: the artist or, with [ofAlbum], the
+  /// album.
+  static _Place _placeOf(Map<String, Object?> tags, {required bool ofAlbum}) {
     final album = ofAlbum ? tagMatchKey(tags['album'] as String?) : null;
     return (
       artist: tagMatchKey(_AlbumEditRows._listedArtist(tags)),
