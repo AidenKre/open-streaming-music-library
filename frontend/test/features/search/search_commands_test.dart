@@ -3,6 +3,7 @@ import 'dart:ui' show Rect;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/search/search_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -18,6 +19,7 @@ const _anchor = Rect.fromLTWH(10, 20, 300, 56);
 void main() {
   _tapTests();
   _openTests();
+  _seeAllOfflineTests();
   _rowActionTests();
 }
 
@@ -116,6 +118,42 @@ void _openTests() {
         h.destinations.last,
         const OpenSeeAll(search, downloadedOnly: true),
       );
+    }),
+  );
+}
+
+void _seeAllOfflineTests() {
+  test(
+    'a filter that only being offline turned on goes off again on the page of '
+    'See all, one the user chose stays',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create(offline: true, more: _reef);
+      for (var n = 1; n <= 6; n++) {
+        await h.finishDownload('r$n');
+      }
+      Future<SearchSeeAllPage> seeAllTracks() async {
+        await h.search('reef');
+        h.commands.pressSeeAll(MediaKind.tracks);
+        final opened = h.destinations.last as OpenSeeAll;
+        return (
+          search: opened.kind as SearchSeeAll,
+          downloadedOnly: opened.downloadedOnly,
+          isFilteredByOffline: opened.isFilteredByOffline,
+        );
+      }
+
+      final byOffline = await seeAllTracks();
+      expect((await h.open(byOffline)).isDownloadedOnly, isTrue);
+      h.commands
+        ..pressDownloaded()
+        ..pressDownloaded();
+      final byUser = await seeAllTracks();
+      expect((await h.open(byUser)).isDownloadedOnly, isTrue);
+
+      h.goOnline();
+      await h.pageShows(byOffline, (state) => !state.isDownloadedOnly);
+      await h.pageShows(byUser, (state) => state.canRefresh);
+      expect(h.page(byUser).isDownloadedOnly, isTrue);
     }),
   );
 }

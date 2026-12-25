@@ -8,6 +8,7 @@ import 'package:frontend/features/search/viewmodel/search_state.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
+import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -15,13 +16,24 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// A page with all matches, as `OpenSeeAll` opens it: [downloadedOnly] is where
-/// its Downloaded filter starts.
-typedef SearchSeeAllPage = ({SearchSeeAll search, bool downloadedOnly});
+/// its Downloaded filter starts, and [isFilteredByOffline] whether only being
+/// offline turned that on.
+typedef SearchSeeAllPage = ({
+  SearchSeeAll search,
+  bool downloadedOnly,
+  bool isFilteredByOffline,
+});
 
 /// A See all page. It lives as long as it is open on some tab.
 class SearchSeeAllViewModel extends SearchListViewModel<SearchSeeAllState>
     implements SearchSeeAllCommands {
-  SearchSeeAllViewModel(this.page) : super(downloadedOnly: page.downloadedOnly);
+  SearchSeeAllViewModel(this.page)
+    : super(
+        filters: BrowseFilters(
+          downloaded: page.downloadedOnly,
+          downloadedByOffline: page.isFilteredByOffline,
+        ),
+      );
 
   final SearchSeeAllPage page;
 
@@ -38,8 +50,15 @@ class SearchSeeAllViewModel extends SearchListViewModel<SearchSeeAllState>
 
   @override
   SearchSeeAllState build() {
-    final (:search, :downloadedOnly) = page;
-    keepWhileOpen(ref, OpenSeeAll(search, downloadedOnly: downloadedOnly));
+    final (:search, :downloadedOnly, :isFilteredByOffline) = page;
+    keepWhileOpen(
+      ref,
+      OpenSeeAll(
+        search,
+        downloadedOnly: downloadedOnly,
+        isFilteredByOffline: isFilteredByOffline,
+      ),
+    );
     final isOffline = ref.watch(searchOfflineProvider);
     final filter = filterFor(
       wasOffline: _wasOffline ?? isOffline,

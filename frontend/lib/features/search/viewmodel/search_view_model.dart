@@ -18,8 +18,6 @@ import 'package:riverpod/riverpod.dart';
 /// session: the text, the filter and the rows stay while another page is shown.
 class SearchViewModel extends SearchListViewModel<SearchState>
     implements SearchCommands {
-  SearchViewModel() : super(downloadedOnly: false);
-
   bool _wasOffline = false;
 
   @override
@@ -63,7 +61,8 @@ class SearchViewModel extends SearchListViewModel<SearchState>
     goTo(
       OpenSeeAll(
         SearchSeeAll(kind, query: state.searchText),
-        downloadedOnly: state.isDownloadedOnly,
+        downloadedOnly: filters.downloaded,
+        isFilteredByOffline: filters.downloadedByOffline,
       ),
     );
   }

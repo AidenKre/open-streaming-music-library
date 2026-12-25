@@ -58,6 +58,10 @@ typedef SearchReading = ({
   int? libraryCount,
   int? downloadedCount,
 
+  /// Whether a complete library sync has ended on this device: only then does
+  /// no track here mean an empty library. Null while that is not known.
+  bool? hasSynced,
+
   /// Whether the lists are empty only because of the filter.
   bool isHiddenByFilter,
   bool isOffline,
@@ -116,6 +120,7 @@ SearchReading watchSearchReading(
     ]),
     libraryCount: ref.watch(libraryTrackCountProvider).value,
     downloadedCount: ref.watch(downloadedTrackCountProvider).value,
+    hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
     isHiddenByFilter:
         filter != LibraryFilter.all &&
         lists.values.every((list) => list.rows.loadedEmpty) &&

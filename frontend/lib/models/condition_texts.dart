@@ -30,6 +30,11 @@ String staleDownloadsBannerLabel(int count) =>
 /// of it to show.
 const libraryLoadFailedMessage = "Couldn't load your library.";
 
+/// Shown while this device has no tracks and no complete library sync has ended
+/// on it: the library may well have some.
+const libraryNotSyncedMessage =
+    'Your library has not synced to this device yet.';
+
 /// Shown after the rows of a library list when the last read failed.
 const libraryRowsFailedMessage = "Couldn't load more of your library.";
 

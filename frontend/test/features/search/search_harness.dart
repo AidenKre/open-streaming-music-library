@@ -2,10 +2,13 @@ import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/search/search_viewmodel.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/services/library_sync_status.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/library_row_name.dart';
@@ -23,7 +26,12 @@ SearchSeeAllPage seeAll(
   MediaKind kind, {
   String text = 'moth',
   bool downloadedOnly = false,
-}) => (search: SearchSeeAll(kind, query: text), downloadedOnly: downloadedOnly);
+  bool isFilteredByOffline = false,
+}) => (
+  search: SearchSeeAll(kind, query: text),
+  downloadedOnly: downloadedOnly,
+  isFilteredByOffline: isFilteredByOffline,
+);
 
 /// The Search page and its See all pages over a small library. The artist Ann
 /// and her album have the same id:
@@ -38,21 +46,25 @@ class SearchHarness extends SteeredLibraryHarness {
     required super.offline,
     required Set<String> onDevice,
     required bool isEmpty,
+    required bool hasSynced,
     required bool hasMany,
     required Future<void> Function(CatalogSeed seed)? more,
   }) : _onDevice = onDevice,
        _isEmpty = isEmpty,
+       _hasSynced = hasSynced,
        _hasMany = hasMany,
        _more = more,
        super(codecs: const CodecSupport.unknown());
 
   /// Nothing is listened to yet. The tracks [onDevice] are downloaded. With
   /// [hasMany] the artist Gil has the album Hive of [manyCount] tracks, 'Swarm
-  /// 001' and so on. [more] adds to the library.
+  /// 001' and so on. [more] adds to the library. Without [hasSynced] no
+  /// complete sync has ended on the device.
   static Future<SearchHarness> create({
     bool offline = false,
     Set<String> onDevice = const {'m1'},
     bool isEmpty = false,
+    bool hasSynced = true,
     bool hasMany = false,
     Future<void> Function(CatalogSeed seed)? more,
   }) async {
@@ -60,6 +72,7 @@ class SearchHarness extends SteeredLibraryHarness {
       offline: offline,
       onDevice: onDevice,
       isEmpty: isEmpty,
+      hasSynced: hasSynced,
       hasMany: hasMany,
       more: more,
     );
@@ -69,6 +82,19 @@ class SearchHarness extends SteeredLibraryHarness {
 
   final Set<String> _onDevice;
   final bool _isEmpty;
+  final bool _hasSynced;
+
+  @override
+  List<Override> get overrides => [
+    ...super.overrides,
+    libraryCatalogSyncedProvider.overrideWith((ref) => _hasSynced),
+  ];
+
+  /// The sentences of the toasts, in their order.
+  List<String> get toasts => [
+    for (final queued in container.read(effectsQueueProvider))
+      if (queued.effect case ToastEffect(:final toast)) toast.message,
+  ];
   final bool _hasMany;
   final Future<void> Function(CatalogSeed seed)? _more;
   final _pages = <SearchSeeAllPage, ProviderSubscription<SearchSeeAllState>>{};

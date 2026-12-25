@@ -26,8 +26,8 @@ import 'package:frontend/services/library_shuffle.dart';
 /// filter of their own, the refresh, the cards and the rows.
 abstract class SearchListViewModel<S> extends ViewModel<S>
     implements SearchListCommands {
-  SearchListViewModel({required bool downloadedOnly})
-    : _filters = BrowseFilters(downloaded: downloadedOnly);
+  SearchListViewModel({BrowseFilters filters = const BrowseFilters()})
+    : _filters = filters;
 
   @protected
   late final runner = LibraryActionRunner(
@@ -35,6 +35,10 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
     onBusy: (_) => state = currentState(),
   );
   late final _refresh = LibraryRefresh(() => ref, onEnd: _readAgain);
+
+  /// As the last [filterFor] or press left them.
+  @protected
+  BrowseFilters get filters => _filters;
   BrowseFilters _filters;
 
   /// What is shown, as the last `build` read it.

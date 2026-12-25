@@ -28,6 +28,7 @@ void main() {
   _filterTests();
   _liveTests();
   _refreshTests();
+  _unstartedSyncTests();
   _lifetimeTests();
 }
 
@@ -285,6 +286,29 @@ void _refreshTests() {
 
       h.commands.pressSettings();
       expect(h.destinations, const [OpenSettings()]);
+    }),
+  );
+}
+
+void _unstartedSyncTests() {
+  test(
+    'a refresh that no sync came of says so, but not when the device is '
+    'offline by then',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create();
+      await h.search('moth');
+      h.commands.pressRefresh();
+      h.sync.userSyncs.last.complete(null);
+      await turnsUntil(() => h.toasts.isNotEmpty, reason: 'the message');
+      expect(h.toasts, ["Couldn't sync your library."]);
+
+      h.commands.pressRefresh();
+      final reads = h.reads.listReads;
+      h.goOffline();
+      h.sync.userSyncs.last.complete(null);
+      await turnsUntil(() => h.reads.listReads > reads, reason: 'a read');
+      await h.container.pump();
+      expect(h.toasts, hasLength(1));
     }),
   );
 }

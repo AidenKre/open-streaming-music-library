@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -25,9 +29,17 @@ class LibraryRefresh {
 
   Future<void> _sync() async {
     _isOut = true;
+    final effects = _ref().read(effectsCommandsProvider);
     try {
       // A sync that runs already can have missed what the user waits for.
-      await _ref().read(trackSyncProvider.notifier).syncFreshForUserAction();
+      final end = await _ref()
+          .read(trackSyncProvider.notifier)
+          .syncFreshForUserAction();
+      final isOnline = _ref().mounted && !_ref().read(offlineModeProvider);
+      // No sync began, so no sync line tells of it.
+      if (end == null && isOnline) {
+        effects.showToast(ToastMessage(SyncFailedLine.sentence));
+      }
     } catch (error) {
       // The sync line tells of a sync that began and failed.
       developer.log(

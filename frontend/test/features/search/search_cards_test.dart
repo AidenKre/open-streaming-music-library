@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/services/track_sync.dart';
 
 import '../../helpers/short_timers.dart';
 import 'search_harness.dart';
@@ -15,6 +17,7 @@ const _hiddenByFilter = EmptyStatus(
 
 void main() {
   _emptyLibraryTests();
+  _notSyncedTests();
   _noResultTests();
   _nothingDownloadedTests();
   _errorTests();
@@ -45,6 +48,26 @@ void _emptyLibraryTests() {
       expect(h.actions.calls, isEmpty);
       h.commands.pressAction(PageAction.uploadFiles);
       expect(h.destinations, const [OpenUploads()]);
+    }),
+  );
+}
+
+void _notSyncedTests() {
+  test(
+    'before a complete sync no tracks do not mean an empty library',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create(isEmpty: true, hasSynced: false);
+      h.listen();
+      const card = EmptyStatus(
+        message: 'Your library has not synced to this device yet.',
+      );
+      await h.shows((state) => state.status == card);
+      expect((await h.search('moth')).status, card);
+      h.commands.pressAction(PageAction.uploadFiles);
+      expect(h.destinations, isEmpty);
+
+      h.sync.set(const TrackSyncState(library: SyncingLine()));
+      await h.shows((state) => state.status == const LoadingStatus());
     }),
   );
 }
