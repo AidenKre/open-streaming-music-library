@@ -13,7 +13,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
-import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 
 import '../../helpers/delete_jobs_harness.dart' show DeleteJobsHarness;
 import '../../helpers/fake_clock.dart';
@@ -547,7 +547,7 @@ void main() {
       tester,
     ) async {
       final h = await UploadHarness.create();
-      expect(UploadManager.pruneInterval, const Duration(days: 1));
+      expect(UploadRecordPruner.interval, const Duration(days: 1));
 
       await oldImported(h, 'item-a');
       await h.manager.quiesce();

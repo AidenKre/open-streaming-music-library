@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 import tests.conversion_fixtures as conv
-from app.services.track_edit import WriteMode
+from app.models.write_mode import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import _editor, _world
 from tests.rows import must

@@ -5,13 +5,12 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_controller.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 /// History sync's "Sync & storage" contribution.
 const historyDiagnosticsRow = DiagnosticsRow(
   id: 'history',
-  order: 0,
   buildSummary: _summary,
   buildDetail: _detail,
 );

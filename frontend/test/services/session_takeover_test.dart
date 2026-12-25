@@ -455,7 +455,7 @@ void main() {
     });
   });
 
-  group('another user (SC-28)', () {
+  group('another user', () {
     setUp(() {
       loginUserId = 8;
       loginUsername = 'bob';

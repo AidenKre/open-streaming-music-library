@@ -13,6 +13,7 @@ not the file, not the edit journal, not the staging area.
 """
 
 import threading
+from collections.abc import Iterable
 from contextlib import _GeneratorContextManager
 from pathlib import Path
 
@@ -210,15 +211,17 @@ def test_another_users_pending_track_answers_404_like_an_unknown_one(
 
 class _SignallingLocks(TrackLocks):
     """The app's lock registry, plus an event set when a caller starts waiting
-    for a uuid's lock."""
+    for tracks' locks."""
 
     def __init__(self) -> None:
         super().__init__()
         self.waiting = threading.Event()
 
-    def lock(self, key: str) -> _GeneratorContextManager[None, None, None]:
+    def lock_all(
+        self, keys: Iterable[str], timeout_s: float
+    ) -> _GeneratorContextManager[None, None, None]:
         self.waiting.set()
-        return super().lock(key)
+        return super().lock_all(keys, timeout_s)
 
 
 def test_a_deletion_marked_while_the_edit_waits_for_the_lock_still_stops_it(
