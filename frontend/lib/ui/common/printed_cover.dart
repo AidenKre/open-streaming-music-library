@@ -176,9 +176,9 @@ class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
   @override
   ui.Image? get value => _shown?.image;
 
-  /// Takes the image of [print], or none for null. This would load a print that
-  /// is not loaded yet, also one that is only scrolled past, so the cover calls
-  /// it once it has the image.
+  /// Takes the image of [print], or none for null. Only for a print that is
+  /// loaded: any other would be loaded by this at once, also during a fast
+  /// scroll, when an [Image] waits.
   void follow(PrintedCover? print) {
     if (print == _followed) return;
     _stream?.removeListener(_listener);

@@ -186,7 +186,7 @@ void _resizeTests() {
       final stage = _stage(tester);
       final held = ShownPrint();
       addTearDown(held.dispose);
-      Widget cover(int id) => ShownPrintScope(shown: held, child: Cover(id));
+      Widget cover(int? id) => ShownPrintScope(shown: held, child: Cover(id));
       Future<int> untilWide(int width) async {
         await runAsyncUntil(
           tester,
@@ -222,6 +222,12 @@ void _resizeTests() {
       expect(held.value, isNull);
       await restyled.untilPrinting(2);
       restyled.prints.finish(_blue);
+      expect(await untilWide(80), 80);
+
+      await restyled.show([cover(null)], size: 80);
+      expect(lookOf(tester), {CoverLook.placeholder});
+      expect(held.value, isNull);
+      await restyled.show([cover(2)], size: 80);
       expect(await untilWide(80), 80);
 
       restyled.covers.ready.remove(2);
