@@ -42,7 +42,7 @@ final class ActivityItem extends ValueEqual {
     this.destination,
     this.detail,
     this.progress,
-    this.problemCount,
+    this.count,
     this.isOutcome = false,
     this.cleared = false,
     this.dismissedFromBanner = false,
@@ -72,9 +72,9 @@ final class ActivityItem extends ValueEqual {
   /// 0 to 1; null when unknown.
   final double? progress;
 
-  /// How many failures or refusals this one item stands for; null for any other
-  /// item. A closed banner comes back when it rises.
-  final int? problemCount;
+  /// How many failures, refusals or files to look at this one item stands for;
+  /// null for any other item. A closed banner comes back when it rises.
+  final int? count;
 
   /// It says what came of work that did not simply succeed, or that this is not
   /// known, where its earlier reports only said how the work stood. A banner
@@ -102,7 +102,7 @@ final class ActivityItem extends ValueEqual {
     isWork: isWork,
     destination: cleared ? null : destination,
     progress: cleared ? null : progress,
-    problemCount: problemCount,
+    count: count,
     isOutcome: isOutcome,
     cleared: cleared,
     dismissedFromBanner: dismissedFromBanner,
@@ -119,7 +119,7 @@ final class ActivityItem extends ValueEqual {
     isWork,
     destination,
     progress,
-    problemCount,
+    count,
     isOutcome,
     cleared,
     dismissedFromBanner,

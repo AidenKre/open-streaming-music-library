@@ -1074,8 +1074,8 @@ class UploadIntentStore {
   /// shows. Up to [idsPerStatement] batches it reads `batch_uuid IN (…)`
   /// through `idx_upload_intents_batch`; above that, one statement over this
   /// binding's rows, kept to [batchUuids] here (one statement binds at most
-  /// [idsPerStatement] ids). Emitted again after every write to the table,
-  /// as [watchBatch] is. An empty list emits one empty list and reads
+  /// [idsPerStatement] ids). Read again after writes to the table, at most
+  /// once per [countGap]. An empty list emits one empty list and reads
   /// nothing.
   Stream<List<UploadIntentRecord>> watchBatches(
     String bindingToken,
@@ -1083,14 +1083,13 @@ class UploadIntentStore {
   ) {
     if (batchUuids.isEmpty) return Stream.value(const []);
     if (batchUuids.length <= idsPerStatement) {
-      return (_query(
-        bindingToken,
-      )..where((t) => t.batchUuid.isIn(batchUuids))).watch().map(
-        (rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)],
-      );
+      return _throttled(
+        _query(bindingToken)..where((t) => t.batchUuid.isIn(batchUuids)),
+        {_db.uploadIntents},
+      ).map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
     }
     final listed = batchUuids.toSet();
-    return _query(bindingToken).watch().map(
+    return _throttled(_query(bindingToken), {_db.uploadIntents}).map(
       (rows) => [
         for (final r in rows)
           if (listed.contains(r.batchUuid)) UploadIntentRecord._fromRow(r),

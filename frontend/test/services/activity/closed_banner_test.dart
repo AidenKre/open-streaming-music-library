@@ -66,8 +66,8 @@ final List<_Case> _cases = [
 ];
 
 void _oneMoreTests() {
-  test('one more failure, refusal or upload to review opens the closed banner '
-      'of its kind again; one more track on its way does not', () async {
+  test('one more failure or refusal opens the closed banner of its kind '
+      'again; one more track or file on its way does not', () async {
     for (final (:id, :report, :comesBack) in _cases) {
       final fakes = ActivityFakes();
       final container = fakes.container()

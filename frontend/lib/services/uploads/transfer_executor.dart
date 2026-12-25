@@ -635,7 +635,7 @@ class TransferExecutor {
           lastState: Value(
             dispatchable ? UploadItemState.failed.wireName : item.rawState,
           ),
-          lastErrorCode: Value(item?.error?.code ?? code),
+          lastErrorCode: Value(dispatchable ? code : item.error?.code ?? code),
           onlyIfStateIn: startable,
         );
         // A 413 at the content request leaves the item `allocated` on the

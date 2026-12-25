@@ -77,6 +77,10 @@ String? reviewRefusalText(String? code) => switch (code) {
   'upload_prepared_unreadable' =>
     "The server couldn't read the file after preparing it.",
   libraryPermissionDeniedCode => libraryPermissionText,
+  // The server checks a tag's length and size before it reads the request.
+  'http_422' =>
+    "The server didn't accept these tags. A text can have at most 1,000 "
+        'characters, and a number can be at most 2,147,483,647.',
   _ => null,
 };
 

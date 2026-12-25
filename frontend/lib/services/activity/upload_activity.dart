@@ -13,8 +13,9 @@ import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// An item for each upload run that offers Cancel or has files over the storage
-/// limit, then those of the counts. An ended run whose notice was closed before
-/// the app started has none, nor has any ended run until that is read.
+/// limit, then those of the counts. An ended run has none when its notice was
+/// closed before the app started and no more files were refused since, nor has
+/// any ended run until the closed notices are read.
 final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
   final closedBefore = ref.watch(_closedBeforeProvider).value;
   final overview = ref.watch(uploadsOverviewProvider);
@@ -26,7 +27,8 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
     for (final run in overview.runs)
       if (run.offersCancel || notUploadedText(run) != null)
         if (!run.nothingLeftToDo ||
-            (closedBefore != null && !closedBefore.contains(_idOf(run))))
+            (closedBefore != null &&
+                (run.notSentLimit ?? 0) > (closedBefore[_idOf(run)] ?? 0)))
           _itemFor(run, paused: paused),
     ..._countItems(overview.counts),
   ];
@@ -38,49 +40,69 @@ final uploadWithdrawnIdsProvider = Provider<Set<String>>((ref) {
   final reported = {
     for (final item in ref.watch(uploadActivityProvider)) item.id,
   };
-  return ref.watch(_overLimitIdsProvider).difference(reported);
+  return {...ref.watch(_overLimitProvider).keys}.difference(reported);
 });
 
-/// The ids of the items whose run has files over the storage limit, or had when
-/// it was last there.
-class _OverLimitIds extends Notifier<Set<String>> {
+/// How many files over the storage limit the run of each item has, or had when
+/// it was last there. An item whose run has none is not in it.
+class _OverLimit extends Notifier<Map<String, int>> {
   @override
-  Set<String> build() {
+  Map<String, int> build() {
     final runs = ref.watch(uploadsOverviewProvider)?.runs ?? const [];
+    final listed = {for (final run in runs) _idOf(run)};
     return {
-      ...?stateOrNull?.difference({for (final run in runs) _idOf(run)}),
+      for (final MapEntry(:key, :value) in (stateOrNull ?? const {}).entries)
+        if (!listed.contains(key)) key: value,
       for (final run in runs)
-        if (notUploadedText(run) != null) _idOf(run),
+        if (_overLimitOf(run) case final files?) _idOf(run): files,
     };
   }
 }
 
-final _overLimitIdsProvider = NotifierProvider<_OverLimitIds, Set<String>>(
-  _OverLimitIds.new,
+final _overLimitProvider = NotifierProvider<_OverLimit, Map<String, int>>(
+  _OverLimit.new,
 );
+
+int? _overLimitOf(UploadRunSummary run) =>
+    notUploadedText(run) == null ? null : run.notSentLimit;
 
 final _closedNoticesProvider = Provider(
   (ref) => RememberedIds(ref, 'closedUploadNotices'),
 );
 
-/// The ids of the items whose banner was closed in an earlier run of the app,
-/// while their upload had files over the storage limit. One closed since is not
-/// in it: its item stays in the feed until the app ends.
-final _closedBeforeProvider = FutureProvider<Set<String>>((ref) async {
+/// The items whose banner was closed in an earlier run of the app, each with
+/// the most files over the storage limit its upload had then. One closed since
+/// is not in it: its item stays in the feed until the app ends.
+final _closedBeforeProvider = FutureProvider<Map<String, int>>((ref) async {
   try {
-    return await ref.watch(_closedNoticesProvider).read();
+    return _closedCounts(await ref.watch(_closedNoticesProvider).read());
   } on Object catch (e) {
     developer.log('${e.runtimeType}', name: 'UploadActivity');
     return const {};
   }
 });
 
+String _closedNotice(String id, int files) => '$files $id';
+
+/// Reads what [_closedNotice] wrote; an entry without a number is ignored.
+Map<String, int> _closedCounts(Set<String> notices) {
+  final counts = <String, int>{};
+  for (final notice in notices) {
+    final end = notice.indexOf(' ');
+    if (end < 0) continue;
+    final files = int.parse(notice.substring(0, end));
+    final id = notice.substring(end + 1);
+    counts[id] = math.max(files, counts[id] ?? 0);
+  }
+  return counts;
+}
+
 /// Keeps for the next start that the banner of an upload with files over the
 /// storage limit was closed. The other items of uploads are not kept.
 final uploadBannerClosedProvider = Provider<void Function(String id)>((ref) {
-  Future<void> keep(String id) async {
+  Future<void> keep(String notice) async {
     try {
-      await ref.read(_closedNoticesProvider).add(id);
+      await ref.read(_closedNoticesProvider).add(notice);
     } on Object catch (e) {
       // The notice is then shown once more after the next start.
       developer.log('${e.runtimeType}', name: 'UploadActivity');
@@ -88,16 +110,19 @@ final uploadBannerClosedProvider = Provider<void Function(String id)>((ref) {
   }
 
   return (id) {
-    if (ref.read(_overLimitIdsProvider).contains(id)) unawaited(keep(id));
+    final files = ref.read(_overLimitProvider)[id];
+    if (files != null) unawaited(keep(_closedNotice(id, files)));
   };
 });
 
 String _idOf(UploadRunSummary run) => 'upload:${run.runId}';
 
 /// The counts also cover runs that no longer offer Cancel. Possible
-/// duplicates have an item of their own.
+/// duplicates have an item of their own. Files whose bytes another device has
+/// are left out: offline the app cannot tell whether they are being sent.
 List<ActivityItem> _countItems(UploadCounts counts) {
-  final attention = counts.needsAttention - counts.possibleDuplicates;
+  final attention =
+      counts.needsAttention - counts.possibleDuplicates - counts.sentElsewhere;
   final review = counts.readyForReview;
   return [
     if (attention > 0)
@@ -113,7 +138,7 @@ List<ActivityItem> _countItems(UploadCounts counts) {
         destination: const OpenUploads(),
         endedTitle: 'No upload needs attention',
         isWork: false,
-        problemCount: attention,
+        count: attention,
       ),
     if (review > 0)
       ActivityItem(
@@ -128,6 +153,7 @@ List<ActivityItem> _countItems(UploadCounts counts) {
         destination: const OpenUploads(),
         endedTitle: 'No upload is ready for review',
         isWork: false,
+        count: review,
       ),
   ];
 }
@@ -155,6 +181,7 @@ ActivityItem _itemFor(UploadRunSummary run, {required bool paused}) {
     endedTitle: endedTitle,
     isWork: true,
     progress: _progress(run),
+    count: _overLimitOf(run),
   );
 }
 
@@ -189,6 +216,7 @@ final possibleDuplicatesActivityProvider = Provider<List<ActivityItem>>((ref) {
         destination: const OpenUploads(),
         endedTitle: 'No upload is a possible duplicate',
         isWork: false,
+        count: count,
       ),
   ];
 });

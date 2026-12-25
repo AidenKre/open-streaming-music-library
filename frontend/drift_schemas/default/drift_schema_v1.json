@@ -1959,6 +1959,20 @@
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
+          },
+          {
+            "name": "end_dealt_with",
+            "getter_name": "endDealtWith",
+            "moor_type": "bool",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "CHECK (\"end_dealt_with\" IN (0, 1))",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "CHECK (\"end_dealt_with\" IN (0, 1))"
+            },
+            "default_dart": "const CustomExpression('0')",
+            "default_client_dart": null,
+            "dsl_features": []
           }
         ],
         "is_virtual": false,
@@ -3609,7 +3623,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"durable_submissions\" (\"operation_uuid\" TEXT NOT NULL, \"kind\" TEXT NOT NULL, \"local_binding_id\" TEXT NOT NULL, \"frozen_body_json\" TEXT NULL, \"state\" TEXT NOT NULL CHECK (state IN ('prepared', 'sent', 'accepted', 'rejected', 'ambiguous')), \"receipt_json\" TEXT NULL, \"error_code\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, PRIMARY KEY(operation_uuid));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"durable_submissions\" (\"operation_uuid\" TEXT NOT NULL, \"kind\" TEXT NOT NULL, \"local_binding_id\" TEXT NOT NULL, \"frozen_body_json\" TEXT NULL, \"state\" TEXT NOT NULL CHECK (state IN ('prepared', 'sent', 'accepted', 'rejected', 'ambiguous')), \"receipt_json\" TEXT NULL, \"error_code\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"end_dealt_with\" INTEGER NOT NULL DEFAULT 0 CHECK (\"end_dealt_with\" IN (0, 1)), PRIMARY KEY(operation_uuid));"
         }
       ]
     },

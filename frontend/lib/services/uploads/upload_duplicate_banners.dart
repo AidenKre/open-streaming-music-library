@@ -116,7 +116,9 @@ class DuplicateBanners {
       if (exactLib.isNotEmpty)
         DuplicateBanner(
           kind: DuplicateBannerKind.exactLibrary,
-          headline: 'This audio is already in your library',
+          headline: _firstAvailableUuid(exactLib) == null
+              ? 'Same audio as a track that is no longer in your library'
+              : 'This audio is already in your library',
           rows: exactLib.map(_libraryRow).toList(),
           needsChoice: !chosen.contains(DuplicateGroup.library),
         ),
