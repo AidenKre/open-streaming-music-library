@@ -1,4 +1,6 @@
 // Which period is on screen, and which answer may fill it.
+import 'dart:math' show Random;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -11,6 +13,7 @@ void main() {
   _stepTests();
   _frameTests();
   _lateAnswerTests();
+  _anyOrderTests();
   _failureTests();
   _midnightTests();
 }
@@ -141,6 +144,56 @@ void _lateAnswerTests() {
     // The history is closed by now, so the answer is a failure.
     await expectLater(late, throwsA(anything));
     expect(h.states, isEmpty);
+  });
+}
+
+void _anyOrderTests() {
+  test('whatever is pressed and whichever answer comes first, a period only '
+      'ever has its own numbers', () async {
+    const times = {
+      ('October 2026', '0 h 10 m'),
+      ('November 2026', '0 h 11 m'),
+      ('December 2026', '0 h 12 m'),
+      ('2026', '0 h 33 m'),
+      ('All time', '0 h 33 m'),
+    };
+    final h = await StatsHarness.create(_listens);
+    await h.open();
+    h.stats.holdsUp = true;
+    final random = Random(7);
+    final waiting = <int>[];
+    Future<void> answerOne() async {
+      final index = waiting.removeAt(random.nextInt(waiting.length));
+      h.stats.gates[index - 1].complete();
+      await h.answered(index);
+    }
+
+    for (var step = 0; step < 60; step++) {
+      final asked = h.stats.asked.length;
+      switch (random.nextInt(5)) {
+        case 0 when h.state.title != 'October 2026':
+          h.commands.setFrame(StatsFrame.month);
+          if (h.state.title != 'October 2026') h.commands.pressPrevious();
+        case 1:
+          h.commands.pressNext();
+        case 2:
+          h.commands.setFrame(
+            random.nextBool() ? StatsFrame.year : StatsFrame.allTime,
+          );
+        case _ when waiting.isNotEmpty:
+          await answerOne();
+      }
+      waiting.addAll([for (var i = asked; i < h.stats.asked.length; i++) i]);
+    }
+    while (waiting.isNotEmpty) {
+      await answerOne();
+    }
+
+    expect(h.state.numbers, isNotNull);
+    expect({
+      for (final state in h.states)
+        if (state.numbers != null) state.title: state.listeningTime,
+    }, times);
   });
 }
 

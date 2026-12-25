@@ -217,7 +217,7 @@ class SteeredStats extends ListeningStatsService {
   bool holdsUp = false;
   final gates = <Completer<void>>[];
 
-  /// Whether a snapshot asked for now fails.
+  /// Whether the snapshots asked for from here on fail.
   bool fails = false;
 
   @override
