@@ -27,6 +27,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _approvedTests();
+  _withoutBellTests();
   _scrolledTests();
   _factTests();
   _editingTests();
@@ -45,6 +46,7 @@ Future<void> _draw(
   List<Size> windows = const [compactWindow, wideWindow],
   ToastMessage? toast,
   bool isOffline = false,
+  bool hasBell = true,
   Future<void> Function()? prepare,
   required void Function(Size window) expectDrawn,
 }) => drawInSampleFrame(
@@ -56,6 +58,7 @@ Future<void> _draw(
   overrides: infoFakes(state),
   toast: toast,
   isOffline: isOffline,
+  hasBell: hasBell,
   prepare: (_) async => prepare?.call(),
   expectDrawn: expectDrawn,
 );
@@ -74,6 +77,23 @@ void _approvedTests() {
             ? _expectCompactHead(tester)
             : _expectWide(tester);
       },
+    );
+  });
+}
+
+void _withoutBellTests() {
+  testWidgets('without a bell Cancel and Edit stand where the approved compact '
+      'page has them', (tester) async {
+    await _draw(
+      tester,
+      infoState(),
+      name: 'without_bell',
+      windows: const [compactWindow],
+      hasBell: false,
+      expectDrawn: (_) => expectButtonsAt(tester, const {
+        'Cancel': Rect.fromLTWH(180, 4, 100, 44),
+        'Edit': Rect.fromLTWH(288, 4, 88, 44),
+      }),
     );
   });
 }
@@ -126,6 +146,10 @@ void _expectWide(WidgetTester tester) {
     'Path': Offset(662, 474 + moreRows),
     'Convert this track to another format.': Offset(664, 534 + moreRows),
     'Update master file on server': Offset(664, 601 + moreRows),
+    'Rewrites the tags in the master file on the server; it may move': Offset(
+      664,
+      640 + moreRows,
+    ),
   });
 }
 
@@ -277,9 +301,7 @@ void _savingTests() {
 }
 
 void _toastTests() {
-  final saved = infoState(
-    stored: {...nightDriveTags, 'title': 'Night Drive II'},
-  );
+  final saved = infoState(stored: {...nightDrive, 'title': 'Night Drive II'});
   for (final (name, state, message, window) in [
     ('saved', saved, 'Saved', compactWindow),
     ('queued', saved, 'Saved — will sync when online', compactWindow),

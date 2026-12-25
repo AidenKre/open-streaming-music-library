@@ -15,6 +15,7 @@ import 'package:frontend/ui/common/value_line.dart';
 
 import '../../../helpers/osml_app.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../ui/common/approved_tag_forms.dart' show nightDrive;
 import '../fake_get_info_commands.dart';
 
 export '../../../ui/design/page_stage.dart' show compactWindow, wideWindow;
@@ -68,24 +69,12 @@ const unknownFacts = GetInfoFacts(
   path: '—',
 );
 
-const nightDriveTags = <String, Object?>{
-  'title': 'Night Drive',
-  'artist': 'Mira Velde',
-  'album': 'Salt and Signal',
-  'album_artist': 'Mira Velde',
-  'year': 2019,
-  'date': '2019-03-08',
-  'genre': 'Electronic',
-  'track_number': 2,
-  'disc_number': 1,
-};
-
 /// A page that shows [facts] and [stored], and is edited where [edit] is given.
 GetInfoState infoState({
   LoadStatus status = const ReadyStatus(),
   GetInfoFacts facts = streamedFacts,
   List<FieldDescriptor> tags = defaultEditableTrackFields,
-  Map<String, Object?> stored = nightDriveTags,
+  Map<String, Object?> stored = nightDrive,
   Map<String, Object?>? edit,
   TagSuggestions? suggestions,
   bool isSaving = false,

@@ -3,6 +3,7 @@ import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 
 import '../../../helpers/page_smoke.dart';
+import '../../../ui/common/approved_tag_forms.dart' show nightDrive;
 import '../../player/view/player_stage.dart' show longArtist, longTitle;
 import 'get_info_page_stage.dart';
 
@@ -50,7 +51,7 @@ final _states = {
   'long names': infoState(
     facts: _longFacts,
     stored: {
-      ...nightDriveTags,
+      ...nightDrive,
       'title': longTitle,
       'artist': longArtist,
       'album': longTitle,

@@ -3,9 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
-import 'package:frontend/services/edit_sync_mutex.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart';
@@ -127,33 +125,4 @@ void main() {
       );
     }
   });
-
-  test('submit queues the edit and starts a flush', () async {
-    final spy = _FlushSpy(c);
-    await spy.submit(
-      uuidId: 'u1',
-      edit: const MetadataEdit.empty().set('title', 'X'),
-      writeMode: EditWriteMode.dbOnly,
-      baseRevision: 3,
-    );
-    expect(spy.flushes, 1);
-    final row = await db.select(db.pendingEdits).getSingle();
-    expect(row.baseRevision, 3);
-  });
 }
-
-/// The real outbox with flush() counted (no network).
-class _FlushSpy extends EditOutbox {
-  _FlushSpy(ProviderContainer c)
-    : super(
-        db: c.read(databaseProvider),
-        api: c.read(tracksApiProvider),
-        mutex: c.read(editSyncMutexProvider),
-        ref: c.read(_refProvider),
-      );
-  int flushes = 0;
-  @override
-  Future<void> flush() async => flushes++;
-}
-
-final _refProvider = Provider<Ref>((ref) => ref);

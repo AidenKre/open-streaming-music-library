@@ -122,9 +122,17 @@ class FileWriteSwitch extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 7),
-        const _MutedDetail(
-          'Rewrites the tags in the master file on the server; it may move the '
-          'file.',
+        Align(
+          alignment: .centerLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: GetInfoMeasures.noteWidth * textScaleOf(context),
+            ),
+            child: const _MutedDetail(
+              'Rewrites the tags in the master file on the server; it may move '
+              'the file.',
+            ),
+          ),
         ),
       ],
     ),

@@ -37,6 +37,9 @@ enum GetInfoMeasures {
   /// it is on the line of the label of the button beside it.
   static const sentenceDrop = 15.0;
 
+  /// The most that the sentence below the switch is wide, at its plain size.
+  static const noteWidth = 520.0;
+
   /// The room after the switch.
   static const afterSwitch = 11.0;
 }

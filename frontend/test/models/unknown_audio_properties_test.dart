@@ -65,7 +65,6 @@ const _meta = TrackmetadataData(
   hasAlbumArt: false,
 );
 
-/// [_track] with [_meta], its audio properties unknown (or [duration]).
 Future<void> _insertUnknown(AppDatabase db) async {
   await db.into(db.tracks).insert(_track.toCompanion(true));
   await db
@@ -81,6 +80,7 @@ Future<void> _insertUnknown(AppDatabase db) async {
       );
 }
 
+/// [_track] with [_meta], its audio properties unknown (or [duration]).
 TrackUI _unknownTrack({double? duration}) => TrackUI(
   uuidId: _track.uuidId,
   createdAt: _track.createdAt,
