@@ -93,6 +93,20 @@ void _stretchTests() {
     expect(state.stretch, ('Song 152', 'Song 291', 140));
   });
 
+  test('on the last track the list of the full player is empty, until one is '
+      'added', () async {
+    final h = await _longQueue(at: 300);
+    var state = await h.shows(
+      (state) => state.status is EmptyStatus,
+      placement: _player,
+    );
+    expect(state.rows, isEmpty);
+    expect(state.queuedCount, 0);
+    await h.add([7]);
+    state = await h.showsRead(_player);
+    expect(state.stretch, ('Song 7', 'Song 7', 1));
+  });
+
   test('a page asked for twice is read once', () async {
     final h = await _longQueue();
     await h.showsRead();
