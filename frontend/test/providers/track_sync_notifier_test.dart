@@ -530,79 +530,70 @@ void main() {
       expect(callCount, 1);
     });
 
-    // A sync flushes the edit outbox and pulls `/changes` in one locked
-    // section, so an edit saved while the flush is in flight is stored only
-    // after the pull (the pull's full-row upsert cannot land on top of it).
-    test(
-      'an edit saved while a sync is flushing is stored after its pull',
-      () async {
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse([
-              _upsert(1, _trackJson('uuid-1')),
-              _upsert(2, _trackJson('uuid-2')),
-            ]),
-          ),
-        );
-        final c = createContainer();
-        await waitForBuild(c);
-        final notifier = c.read(trackSyncProvider.notifier);
-        await notifier.sync();
-        final outbox = c.read(editOutboxProvider);
-        await outbox.enqueue(
-          uuidId: 'uuid-1',
-          edit: const MetadataEdit.empty().set('title', 'First'),
-          writeMode: EditWriteMode.dbOnly,
-          baseRevision: 1,
-        );
+    test('an edit saved while a sync is flushing is stored at once and sent '
+        'before the pull', () async {
+      installClient(
+        'http://localhost:8000',
+        MockClient(
+          (req) async => _changesResponse([
+            _upsert(1, _trackJson('uuid-1')),
+            _upsert(2, _trackJson('uuid-2')),
+          ]),
+        ),
+      );
+      final c = createContainer();
+      await waitForBuild(c);
+      final notifier = c.read(trackSyncProvider.notifier);
+      await notifier.sync();
+      final outbox = c.read(editOutboxProvider);
+      await outbox.enqueue(
+        uuidId: 'uuid-1',
+        edit: const MetadataEdit.empty().set('title', 'First'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 1,
+      );
 
-        final events = <String>[];
-        final patchArrived = Completer<void>();
-        final releasePatch = Completer<void>();
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            if (req.method == 'PATCH') {
-              events.add('flush');
-              if (!patchArrived.isCompleted) patchArrived.complete();
-              await releasePatch.future;
-              return Response(
-                jsonEncode({
-                  'uuid_id': 'uuid-1',
-                  'revision': 3,
-                  'master_written': false,
-                }),
-                200,
-                headers: {'content-type': 'application/json'},
-              );
-            }
-            events.add('pull');
-            return _changesResponse([
-              _upsert(3, _trackJson('uuid-1', revision: 3)),
-            ]);
-          }),
-        );
-        final sync = notifier.sync();
-        await patchArrived.future;
-        final saved = outbox
-            .enqueue(
-              uuidId: 'uuid-2',
-              edit: const MetadataEdit.empty().set('title', 'Second'),
-              writeMode: EditWriteMode.dbOnly,
-              baseRevision: 2,
-            )
-            .then((_) => events.add('saved'));
-        await pumpEventQueue();
-        releasePatch.complete();
-        await sync;
-        await saved;
+      final events = <String>[];
+      final patchArrived = Completer<void>();
+      final releasePatch = Completer<void>();
+      installClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          if (req.method == 'PATCH') {
+            events.add('flush');
+            if (!patchArrived.isCompleted) patchArrived.complete();
+            await releasePatch.future;
+            return Response(
+              jsonEncode({
+                'uuid_id': 'uuid-1',
+                'revision': 3,
+                'master_written': false,
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          events.add('pull');
+          return _changesResponse([
+            _upsert(3, _trackJson('uuid-1', revision: 3)),
+          ]);
+        }),
+      );
+      final sync = notifier.sync();
+      await patchArrived.future;
+      await outbox.enqueue(
+        uuidId: 'uuid-2',
+        edit: const MetadataEdit.empty().set('title', 'Second'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 2,
+      );
+      events.add('saved');
+      releasePatch.complete();
+      await sync;
 
-        expect(events, ['flush', 'pull', 'saved']);
-        final pending = await db.select(db.pendingEdits).get();
-        expect(pending.map((r) => r.uuidId), ['uuid-2']);
-      },
-    );
+      expect(events, ['flush', 'saved', 'flush', 'pull']);
+      expect(await db.select(db.pendingEdits).get(), isEmpty);
+    });
 
     // A run bumps each counter once, and only for its own kind of change.
     test('a sync that only adds tracks bumps no counter; one that removes a '

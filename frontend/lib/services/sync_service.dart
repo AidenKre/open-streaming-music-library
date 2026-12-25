@@ -302,6 +302,7 @@ class SyncService {
   Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
+      await _db.buildOnUnansweredEdits(tracks);
       await _db.batch((batch) {
         // Artists first (parent table).
         for (final dto in tracks) {
