@@ -6,6 +6,7 @@ import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
 import 'package:frontend/ui/design/display.dart';
+import 'package:frontend/ui/design/printed_line.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/painted_parts.dart';
@@ -94,33 +95,38 @@ void _paintTests() {
 
       Future<void> expectPaints(
         Future<void> Function() change, {
+        required Type some,
         required List<Type> none,
       }) async {
-        final painted = await partsPaintedDuring(change);
-        expect(painted, isNotEmpty);
+        final painted = await partsPaintedDuring(change, holdersToo: true);
+        bool isPainted(Type part) {
+          final roots = tester.renderObjectList(find.byType(part)).toList();
+          expect(roots, isNotEmpty, reason: '$part');
+          return painted.any((one) => roots.any((root) => isWithin(one, root)));
+        }
+
+        expect(isPainted(some), isTrue, reason: '$some');
         for (final part in none) {
-          final kept = tester.renderObjectList(find.byType(part)).toList();
-          expect(kept, isNotEmpty, reason: '$part');
-          expect(
-            painted.where((one) => kept.any((root) => isWithin(one, root))),
-            isEmpty,
-            reason: '$part',
-          );
+          expect(isPainted(part), isFalse, reason: '$part');
         }
       }
 
       await expectPaints(
         () => tester.pump(const Duration(milliseconds: 100)),
+        some: CoverPlates,
         none: [Cover, Button],
       );
-      await expectPaints(() {
-        harness.player.report(_playingAt(109));
-        return tester.pump();
-      }, none: [Cover, CoverPlates, Display, Button]);
-      expect(
-        nowPlayingLines(tester).first.text,
-        'NOW PLAYING  ·  1:49 OF 4:12',
+      await expectPaints(
+        () {
+          harness.player.report(_playingAt(109));
+          return tester.pump();
+        },
+        some: PrintedLine,
+        none: [Cover, CoverPlates, Display, Button],
       );
+      expect([
+        for (final line in nowPlayingLines(tester)) line.text,
+      ], contains('NOW PLAYING  ·  1:49 OF 4:12'));
       await teardownTree(tester);
     });
   }

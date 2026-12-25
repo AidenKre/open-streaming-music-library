@@ -188,7 +188,9 @@ void _captionTests() {
           size: size,
           position: position,
         );
-        expect(_texts(tester).first, caption, reason: '$size');
+        expect(_texts(tester).where((text) => text.startsWith('NOW')), [
+          caption,
+        ], reason: '$size');
       }
     }
   });

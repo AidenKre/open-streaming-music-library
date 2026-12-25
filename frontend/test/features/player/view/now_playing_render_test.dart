@@ -118,8 +118,18 @@ void _otherStateTests() {
       ),
       state: 'only_a_title',
       expectDrawn: (window) => expect(
-        [for (final line in nowPlayingLines(tester)) line.text].join(' '),
-        'NOW PLAYING  ·  1:48 NIGHT DRIVE PAUSE OPEN PLAYER',
+        {
+          for (final line in nowPlayingLines(tester))
+            // Beside them stand the signs of the buttons.
+            if (line.text.contains(RegExp('[A-Za-z]{2}'))) line.text,
+        },
+        {
+          'No cover',
+          'NOW PLAYING  ·  1:48',
+          ...window == phoneWindow ? ['NIGHT', 'DRIVE'] : ['NIGHT DRIVE'],
+          'PAUSE',
+          'OPEN PLAYER',
+        },
         reason: '$window',
       ),
     );
@@ -190,7 +200,7 @@ Future<void> _draw(
         ),
       ),
       beforeCapture: (tester) async {
-        if (player.track != null) {
+        if (player.track?.coverArtId != null) {
           await runAsyncUntil(
             tester,
             () => pictureIn(tester) != null,

@@ -11,6 +11,7 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/queue_facts.dart';
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/recording_queue_player.dart';
@@ -20,8 +21,9 @@ import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 /// The player's view models over a player that plays what the test reports and
-/// an empty library. Whether the library was ever synced, and how many tracks
-/// are downloaded, is not known until the test says so.
+/// an empty library. Where the queue comes from and what is next in it is not
+/// known. Whether the library was ever synced, and how many tracks are
+/// downloaded, is not known until the test says so.
 class PlayerHarness {
   PlayerHarness({
     AudioState playing = const AudioState(),
@@ -40,6 +42,8 @@ class PlayerHarness {
         queuePlayerProvider.overrideWith(() => player),
         allowedMotionProvider.overrideWithValue(motion),
         codecSupportProvider.overrideWithValue(codecs),
+        queueOriginProvider.overrideWithValue(null),
+        nextTrackProvider.overrideWithValue(null),
         trackSyncProvider.overrideWith(() => librarySync),
         libraryCatalogSyncedProvider.overrideWith(
           (ref) => switch (ref.watch(_synced)) {

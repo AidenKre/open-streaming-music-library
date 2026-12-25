@@ -21,6 +21,7 @@ import 'package:frontend/providers/whole_library_provider.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/queue_facts.dart';
 import 'package:riverpod/riverpod.dart';
 
 class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
@@ -32,8 +33,8 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
     );
     return PlayerState(
       track: track == null ? null : _trackState(track),
-      source: null,
-      next: null,
+      source: track == null ? null : ref.watch(queueOriginProvider),
+      next: track == null ? null : _nextTrack(),
       nothingPlayingHint: track == null ? _nothingPlayingHint() : null,
       playing: ref.watch(audioPlayWhenReadyProvider),
       loading: switch (processing) {
@@ -52,7 +53,13 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
     );
   }
 
+  NextTrack? _nextTrack() => switch (ref.watch(nextTrackProvider)) {
+    null => null,
+    final next => (title: trackTitleOrUnknown(next.title), artist: next.artist),
+  };
+
   PlayerTrack _trackState(TrackUI track) {
+    final scope = TrackScope(track);
     final unsupported = ref
         .watch(codecSupportProvider)
         .unsupportedCodecOf(track);
@@ -65,8 +72,8 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
       unsupportedCodec: unsupported == null
           ? null
           : unsupportedCodecSentence(unsupported),
-      canGoToAlbum: false,
-      canGoToArtist: false,
+      canGoToAlbum: scope.album != null,
+      canGoToArtist: scope.artist != null,
     );
   }
 
@@ -152,17 +159,28 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   void pressNowPlaying() => _effects.open(const OpenPlayer());
 
   @override
-  void pressGoToAlbum() => throw UnimplementedError();
+  void pressGoToAlbum() {
+    if (_trackScope?.album case final album?) _effects.open(OpenAlbum(album));
+  }
 
   @override
-  void pressGoToArtist() => throw UnimplementedError();
+  void pressGoToArtist() {
+    if (_trackScope?.artist case final artist?) {
+      _effects.open(OpenArtist(artist));
+    }
+  }
 
   @override
   void pressMore(Rect anchor) {
-    final track = ref.read(currentTrackProvider);
-    if (track == null) return;
-    _effects.open(OpenItemMenu(LibraryItemSubject(TrackScope(track)), anchor));
+    final scope = _trackScope;
+    if (scope == null) return;
+    _effects.open(OpenItemMenu(LibraryItemSubject(scope), anchor));
   }
+
+  TrackScope? get _trackScope => switch (ref.read(currentTrackProvider)) {
+    null => null,
+    final track => TrackScope(track),
+  };
 }
 
 final _deviceHasNoTracksProvider = StreamProvider<bool>(
