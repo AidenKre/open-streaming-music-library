@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/credential_storage_status.dart';
 import 'package:frontend/providers/credential_storage_status_provider.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 /// Where the sign-in is stored: secure storage, or
@@ -10,16 +12,12 @@ import 'package:frontend/ui/settings/sync_storage_settings.dart';
 const credentialStorageDiagnosticsRow = DiagnosticsRow(
   id: 'sign_in_storage',
   buildSummary: _summary,
-  buildDetail: _detail,
 );
 
-Widget _summary(BuildContext context) => const _StorageLine(summary: true);
-Widget _detail(BuildContext context) => const _StorageLine(summary: false);
+Widget _summary(BuildContext context) => const _StorageLine();
 
 class _StorageLine extends ConsumerWidget {
-  const _StorageLine({required this.summary});
-
-  final bool summary;
+  const _StorageLine();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,7 +28,7 @@ class _StorageLine extends ConsumerWidget {
         leading: const Icon(Icons.lock_outline),
         title: const Text('Sign-in storage'),
         subtitle: Text(value.diagnosticsLine),
-        dense: !summary,
+        onTap: () => askForDestination(context, const OpenSyncDiagnostics()),
       ),
     );
   }

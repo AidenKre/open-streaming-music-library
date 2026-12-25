@@ -44,7 +44,6 @@ const _browsed = {
 
 const _ofSession = {
   SessionDestination.conversions: OpenConversions(),
-  SessionDestination.syncDiagnostics: OpenSyncDiagnostics(),
   SessionDestination.manageLibrary: OpenManageLibrary(),
   SessionDestination.duplicates: OpenDuplicates(),
   SessionDestination.integrations: OpenIntegrations(),

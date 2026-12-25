@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -50,7 +51,13 @@ void _oneTopBarTests() {
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
         // The new pages have no AppBar.
-        if (const [null, AlbumPage, ArtistPage, DownloadsPage].contains(page)) {
+        if (const [
+          null,
+          AlbumPage,
+          ArtistPage,
+          DownloadsPage,
+          SyncStoragePage,
+        ].contains(page)) {
           continue;
         }
         final reason = '${destination.runtimeType} with $page';

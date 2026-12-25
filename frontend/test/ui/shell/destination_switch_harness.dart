@@ -6,6 +6,7 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -31,7 +32,6 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
@@ -145,7 +145,7 @@ final destinationRows = <DestinationRow>[
   _action(const OpenPlayer(), takesPlace: true),
   _root(const OpenQueue(), .queue),
   _above(const OpenSettings(), SettingsPage),
-  _above(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
+  _page(const OpenSyncDiagnostics(), SyncStoragePage),
   _above(const OpenIntegrations(), IntegrationsPage),
   _above(const OpenLicences(), LicensePage),
   _above(const OpenUploads(), UploadsPage),
