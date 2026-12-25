@@ -263,11 +263,12 @@ void _failedPageTests() {
 
 /// Opens the full list of the tracks, reads two pages of it, and records every
 /// state from then on. [renew] then has a new snapshot taken that starts with
-/// 'Part 120'.
+/// 'Part 120', and the list then shows [pages] pages of that one.
 Future<void> _expectKeepsPlace(
   RecentlyPlayedHarness h,
-  void Function() renew,
-) async {
+  void Function() renew, {
+  required int pages,
+}) async {
   await h.seedLongHistory();
   final page = (await h.open(allTracks)).names(_tracks).length;
   h.commands(allTracks).loadMore();
@@ -280,7 +281,7 @@ Future<void> _expectKeepsPlace(
   renew();
 
   final renewed = ['Part 120', ...longNames.where((n) => n != 'Part 120')];
-  await h.showsNames(allTracks, _tracks, [...renewed.take(2 * page)]);
+  await h.showsNames(allTracks, _tracks, [...renewed.take(pages * page)]);
   expect(h.snapshots.asked, snapshotOfEach(allTracks));
   for (final state in states) {
     expect(state.listValue, before.listValue);
@@ -299,16 +300,20 @@ void _keptPlaceTests() {
     test('after $name as many rows are there as before, without a moment of '
         'fewer', () async {
       final h = await RecentlyPlayedHarness.create();
-      await _expectKeepsPlace(h, () => renew(h));
+      await _expectKeepsPlace(h, () => renew(h), pages: 2);
     });
   }
 }
 
 void _expiryTests() {
-  test('when a page has expired a new snapshot is taken with as many rows, the '
-      'list stays where it is, and paging goes on', () async {
+  test('when a page has expired a new snapshot is taken with as many rows and '
+      'the page asked for, and the list stays where it is', () async {
     final h = await RecentlyPlayedHarness.create();
-    await _expectKeepsPlace(h, () => h.commands(allTracks).loadMore());
+    await _expectKeepsPlace(
+      h,
+      () => h.commands(allTracks).loadMore(),
+      pages: 3,
+    );
     expect(h.syncsAsked, 0);
     expect(h.toasts, isEmpty);
   });

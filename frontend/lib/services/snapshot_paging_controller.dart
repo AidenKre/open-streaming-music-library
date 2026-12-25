@@ -82,6 +82,9 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   /// Whether a read found the snapshot expired and no new one is there yet.
   bool _isSpent = false;
+
+  /// Whether rows after the loaded ones were asked for and are not there yet.
+  bool _wantsMore = false;
   SnapshotStaleness _notice = SnapshotStaleness.fresh;
 
   StreamSubscription<SnapshotStaleness>? _freshness;
@@ -119,12 +122,22 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     _readFirst(generation, token, _pageSize);
   }
 
-  /// Loads the next page. Does nothing while a request is under way, after a
-  /// failure or expiry, and when no page is left.
+  /// Loads the next page. Does nothing before the first rows are there, while a
+  /// page is being read, when none is left, and after a failed page, which only
+  /// [retry] reads again.
+  ///
+  /// When [renew] takes the place of the snapshot before the page is there, the
+  /// page follows the renewed rows, unless these are already more than before.
+  /// The same holds for a page asked for while the snapshot is being renewed.
   void loadMore() {
     final token = _token;
-    if (_disposed || token == null || !_hasMore) return;
-    if (_inFlight || _failed || _isSpent) return;
+    if (_disposed || token == null || expired) return;
+    if (_inFlight || _failed || _isSpent) {
+      _wantsMore = true;
+      return;
+    }
+    if (!_hasMore) return;
+    _wantsMore = true;
     final after = _cursor;
     _request(
       _generation,
@@ -182,6 +195,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     _cursor = null;
     _hasMore = false;
     _isSpent = false;
+    _wantsMore = false;
     _notice = SnapshotStaleness.fresh;
   }
 
@@ -239,12 +253,16 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
   }) {
     switch (result) {
       case SnapshotPage(:final items, :final nextCursor, :final hasMore):
+        final wantsMore =
+            _wantsMore && isFirst && items.length <= (_rows?.length ?? 0);
+        _wantsMore = false;
         _token = token;
         _rows = List.unmodifiable([if (!isFirst) ...?_rows, ...items]);
         _cursor = nextCursor;
         _hasMore = hasMore;
         _followRows(token);
         notifyListeners();
+        if (wantsMore) loadMore();
       case SnapshotExpired():
         _isSpent = true;
         if (_onExpired case final tell?) return tell();

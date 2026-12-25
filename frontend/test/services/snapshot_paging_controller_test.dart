@@ -130,6 +130,7 @@ void main() {
   _refreshTests();
   _renewTests();
   _renewFailureTests();
+  _wantedPageTests();
   _noticeTests();
   _expiryTests();
   _closeTests();
@@ -401,6 +402,85 @@ void _renewFailureTests() {
       await owner.answer(['n', 'a', 'b'], 3);
       expect(pager.token, _token(8));
       expect(pager.rows, ['n', 'a', 'b']);
+    });
+  });
+}
+
+void _wantedPageTests() {
+  group('a page asked for', () {
+    /// The renewed rows of the snapshot 8 are followed by the page after them.
+    Future<void> expectPageFollows(_Owner owner) async {
+      final reads = owner.fetches.length;
+      await owner.grant(_token(8), const SnapshotPage(['n', 'a', 'b'], 7));
+      expect(owner.pager.rows, ['n', 'a', 'b']);
+      expect(owner.fetches, hasLength(reads + 1));
+      final page = owner.fetches.last;
+      expect((page.token, page.after, page.limit), (_token(8), 7, _pageSize));
+      await owner.answer(['c', 'd'], 9);
+      expect(owner.pager.rows, ['n', 'a', 'b', 'c', 'd']);
+      expect(owner.pager.hasMore, isTrue);
+      expect(owner.fetches, hasLength(reads + 1), reason: 'one page only');
+    }
+
+    test('during a renewal follows the renewed rows', () async {
+      final owner = _Owner();
+      await owner.loadThree();
+      owner.pager
+        ..renew()
+        ..loadMore();
+      await expectPageFollows(owner);
+    });
+
+    test('of a snapshot that has expired follows the renewed rows', () async {
+      final owner = _Owner.renewing();
+      await owner.loadThree();
+      owner.pager.loadMore();
+      await owner.settle(const SnapshotExpired());
+      await expectPageFollows(owner);
+    });
+
+    test('before a renewal that drops it follows the renewed rows', () async {
+      final owner = _Owner();
+      await owner.loadThree();
+      owner.pager
+        ..loadMore()
+        ..renew();
+      await expectPageFollows(owner);
+    });
+
+    test('is not read when the renewed rows are more than before, or the '
+        'last', () async {
+      for (final (rows, next) in [
+        (['n', 'a'], 4),
+        (['n'], null),
+      ]) {
+        final owner = _Owner()..pager.startOn(_token(5));
+        await owner.answer(['a'], 1);
+        owner.pager
+          ..renew()
+          ..loadMore();
+        await owner.grant(_token(8), SnapshotPage(rows, next));
+        expect(owner.pager.rows, rows);
+        expect(owner.fetches, hasLength(1));
+      }
+    });
+
+    test('is forgotten by refresh and startOn', () async {
+      for (final startOver in <void Function(_Owner)>[
+        (owner) => owner.pager.refresh(),
+        (owner) => owner.pager.startOn(_token(8)),
+      ]) {
+        final owner = _Owner();
+        await owner.loadThree();
+        owner.pager
+          ..renew()
+          ..loadMore();
+        startOver(owner);
+        if (owner.captures.length == 2) await owner.grant(_token(8));
+        await owner.answer(const [], 1);
+        expect(owner.pager.rows, isEmpty);
+        expect(owner.fetches, hasLength(3));
+      }
     });
   });
 }

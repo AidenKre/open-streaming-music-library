@@ -48,9 +48,10 @@ abstract interface class RecentlyPlayedCommands {
   /// rows stay meanwhile.
   void retry();
 
-  /// Asks for more rows of the one list of the place. Ignored until the rows
-  /// asked for before are there, after the last row and after a failed read.
-  /// Does nothing on the page of short sections.
+  /// Asks for more rows of the one list of the place. Asking again before they
+  /// are there brings no more of them, and after a failed read only [retry]
+  /// reads. When a new snapshot is taken meanwhile, they follow its rows. Does
+  /// nothing after the last row and on the page of short sections.
   void loadMore();
 
   /// Opens the page of the artist or album [id], or plays the one track or

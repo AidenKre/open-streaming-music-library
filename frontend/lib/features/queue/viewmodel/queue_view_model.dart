@@ -32,7 +32,7 @@ class QueueViewModel extends ViewModel<QueueState> implements QueueCommands {
   QueueState build() {
     switch (placement) {
       case QueuePlacement.tab || QueuePlacement.docked:
-        ref.keepAlive();
+        keepForSession(ref);
       case QueuePlacement.player:
         keepWhileOpen(ref, const OpenPlayer());
     }
