@@ -180,7 +180,8 @@ class _SampleFrame extends StatelessWidget {
   );
 }
 
-final _app = find.byType(AppFrame);
+/// The whole window, with a panel over the frame.
+final _app = find.byType(WidgetsApp);
 
 /// The places of the lines that read [text], from the top.
 List<Rect> linesReading(WidgetTester tester, String text) => [

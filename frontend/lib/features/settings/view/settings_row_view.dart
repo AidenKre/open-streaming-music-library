@@ -1,13 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
-import 'package:frontend/features/settings/view/matched_text.dart';
 import 'package:frontend/features/settings/view/settings_choices.dart';
+import 'package:frontend/features/settings/view/settings_row_texts.dart';
+import 'package:frontend/features/settings/view/settings_value_row.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/reason_line.dart';
 import 'package:frontend/ui/design/switch.dart';
 
@@ -26,6 +25,15 @@ class SettingsRowView extends StatelessWidget {
   final SettingsRowState row;
   final SettingsCommands commands;
   final String searched;
+
+  /// How far the place where the last button of [row] is pressed goes on below
+  /// its texts.
+  static double reachBelow(SettingsRowState row, OsmlLayout layout) =>
+      switch (row.control) {
+        ValueControl(link: _?) when layout.atLeast(.wide) =>
+          SettingsValueRow.reachOfLink,
+        _ => 0,
+      };
 
   /// The least height, as that of a row with a button.
   static const _room = BoxConstraints(minHeight: 50);
@@ -77,8 +85,8 @@ class SettingsRowView extends StatelessWidget {
         );
       case ActionControl(value: null, :final isRunning):
         return _action(isRunning: isRunning);
-      case ValueControl(:final value, :final share):
-        return _value(value, share);
+      case ValueControl():
+        return _value(control, isWide: isWide);
     }
   }
 
@@ -122,9 +130,9 @@ class SettingsRowView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: .stretch,
             children: [
-              _Title(row.title, searched: searched, isSmall: isSmall),
+              SettingsRowTitle(row.title, searched: searched, isSmall: isSmall),
               if (facts.isNotEmpty)
-                _Note(
+                SettingsRowNote(
                   facts.join(isWide ? RowWords.betweenFacts : ' · '),
                   searched: searched,
                 ),
@@ -160,44 +168,41 @@ class SettingsRowView extends StatelessWidget {
           onTap: () => commands.press(row.id),
         ),
         if (row.subtitle case final subtitle?)
-          _Note(subtitle, searched: searched),
+          SettingsRowNote(subtitle, searched: searched),
       ],
     ),
   );
 
-  Widget _value(String? value, double? share) => Container(
-    constraints: _room,
-    padding: EdgeInsets.only(top: share == null ? _aboveTitle : _aboveShared),
-    child: Column(
+  /// On a compact layout the link of the value is a row of its own.
+  Widget _value(ValueControl control, {required bool isWide}) {
+    final link = control.link;
+    final value = SettingsValueRow(
+      row,
+      control,
+      searched: searched,
+      link: link == null || !isWide
+          ? null
+          : Button(
+              key: settingsRowKey(link.id),
+              label: link.title,
+              kind: .textOnly,
+              sign: .forward,
+              onTap: () => commands.press(link.id),
+            ),
+    );
+    if (link == null || isWide) return value;
+    return Column(
       crossAxisAlignment: .stretch,
+      spacing: 4,
       children: [
-        MergeSemantics(
-          child: Wrap(
-            alignment: .spaceBetween,
-            crossAxisAlignment: .end,
-            spacing: 12,
-            children: [
-              _Title(row.title, searched: searched),
-              if (value != null) _Value(value),
-            ],
-          ),
-        ),
-        if (share != null) ...[
-          const SizedBox(height: 5),
-          ProgressBar(label: row.title, value: share, look: .typed),
-          const SizedBox(height: 4),
-        ],
-        if (row.subtitle case final subtitle?)
-          _Note(subtitle, searched: searched),
+        value,
+        SettingsRowView(link, commands: commands, searched: searched),
       ],
-    ),
-  );
+    );
+  }
 }
 
 const _aboveTitle = 2.0;
-
-/// Above the title of a value with a bar.
-const _aboveShared = 4.0;
 
 /// Holds a switch as far from the right end of a row as the others. Its target
 /// is a little higher than a button beside the texts of a row.
@@ -248,45 +253,5 @@ class _ChangeButton extends StatelessWidget {
       isBusy: isBusy,
       onTap: onTap,
     ),
-  );
-}
-
-class _Title extends StatelessWidget {
-  const _Title(this.title, {required this.searched, this.isSmall = false});
-
-  final String title;
-  final String searched;
-  final bool isSmall;
-
-  @override
-  Widget build(BuildContext context) => MatchedText(
-    title,
-    searched: searched,
-    step: isSmall ? .body : .title,
-    ink: .text,
-    isBold: true,
-  );
-}
-
-class _Note extends StatelessWidget {
-  const _Note(this.note, {required this.searched});
-
-  final String note;
-  final String searched;
-
-  @override
-  Widget build(BuildContext context) =>
-      MatchedText(note, searched: searched, step: .detail, ink: .textMuted);
-}
-
-class _Value extends StatelessWidget {
-  const _Value(this.value);
-
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    value,
-    style: context.osml.type(.body).copyWith(color: context.osml.color(.text)),
   );
 }

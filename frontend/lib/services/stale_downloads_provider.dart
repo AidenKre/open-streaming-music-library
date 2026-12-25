@@ -9,3 +9,10 @@ import 'package:riverpod/riverpod.dart';
 final staleDownloadsProvider = StreamProvider<List<TrackUI>>((ref) {
   return ref.watch(browseRepositoryProvider).watchStaleDownloads();
 });
+
+/// Dismisses the changed downloads with the ids it is given, until their track
+/// changes again.
+final dismissStaleDownloadsProvider =
+    Provider<Future<void> Function(Iterable<String> uuidIds)>(
+      (ref) => ref.watch(databaseProvider).dismissStaleDownloads,
+    );

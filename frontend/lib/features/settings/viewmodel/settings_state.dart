@@ -111,9 +111,9 @@ final class ActionControl extends RowControl {
   List<Object?> get fields => [value, isRunning];
 }
 
-/// Takes no command.
+/// Takes no command itself. Its [link] is a row that takes `press`.
 final class ValueControl extends RowControl {
-  const ValueControl({required this.value, this.share});
+  const ValueControl({required this.value, this.share, this.link});
 
   /// Null: not known.
   final String? value;
@@ -121,6 +121,11 @@ final class ValueControl extends RowControl {
   /// From 0 to 1; null when there is none to show.
   final double? share;
 
+  /// The row that leads to more about the value, with a [LinkControl]; null for
+  /// none. A wide layout has it at the right end of the value's own row, by its
+  /// title.
+  final SettingsRowState? link;
+
   @override
-  List<Object?> get fields => [value, share];
+  List<Object?> get fields => [value, share, link];
 }

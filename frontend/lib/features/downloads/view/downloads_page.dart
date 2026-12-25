@@ -1,8 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
+import 'package:frontend/features/downloads/view/changed_downloads_row.dart';
+import 'package:frontend/features/downloads/view/damaged_downloads_section.dart';
 import 'package:frontend/features/downloads/view/downloads_lists.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
+import 'package:frontend/features/downloads/view/downloads_usage_section.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/row_words.dart';
@@ -18,8 +21,10 @@ import 'package:frontend/ui/design/page_template.dart';
 /// two, else below them.
 ///
 /// Under the title stand how many tracks run and wait, also when that is none,
-/// and the quality set for new downloads: '3 active · 8 queued · 192 kbps'.
-/// While offline, [downloadsOfflineMessage] stands between that and the lists.
+/// and the quality set for new downloads: '3 active · 8 queued · 192 kbps', and
+/// the room that the downloads take, while there is one. Between that and the
+/// lists stand [downloadsOfflineMessage] while offline, how many downloads
+/// changed on the server, and the damaged ones.
 ///
 /// A row leaves out what is not known. Where the original does not play here,
 /// it says so beside the quality.
@@ -40,30 +45,33 @@ class DownloadsPage extends ConsumerWidget {
             title: PageTitle('Downloads', lineBelow: isWide ? null : numbers),
             exit: .back,
             body: [
-              SliverPadding(
-                padding: EdgeInsets.only(
-                  left: measures.left,
-                  right: measures.right,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: isWide
-                      ? _WideHead(
-                          numbers,
-                          onDownload: commands.pressDownloadMusic,
-                        )
-                      : _downloadMusic(commands.pressDownloadMusic),
-                ),
+              _inMargins(
+                measures,
+                isWide
+                    ? _WideHead(
+                        numbers,
+                        usage: _usageOf(state, isWide: true),
+                        onDownload: commands.pressDownloadMusic,
+                      )
+                    : _CompactHead(
+                        usage: _usageOf(state, isWide: false),
+                        onDownload: commands.pressDownloadMusic,
+                      ),
               ),
               if (state.isOffline)
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    left: measures.left + measures.besideNotice,
-                    right: measures.right + measures.besideNotice,
-                  ),
-                  sliver: const SliverToBoxAdapter(
-                    child: StatusLine.running(downloadsOfflineMessage),
-                  ),
+                _inMargins(
+                  measures,
+                  isNotice: true,
+                  const StatusLine.running(downloadsOfflineMessage),
                 ),
+              if (state.changed.isNotEmpty)
+                _inMargins(
+                  measures,
+                  isNotice: true,
+                  ChangedDownloadsRow(count: state.changed.length),
+                ),
+              if (state.damaged.isNotEmpty)
+                DamagedDownloadsSection(state, commands, measures: measures),
               PageState(
                 status: state.status,
                 // The state has no action and never fails.
@@ -78,6 +86,32 @@ class DownloadsPage extends ConsumerWidget {
     );
   }
 
+  static Widget _inMargins(
+    DownloadsMeasures measures,
+    Widget child, {
+    bool isNotice = false,
+  }) {
+    final more = isNotice ? measures.besideNotice : 0;
+    return SliverPadding(
+      padding: EdgeInsets.only(
+        left: measures.left + more,
+        right: measures.right + more,
+      ),
+      sliver: SliverToBoxAdapter(child: child),
+    );
+  }
+
+  /// Null without a download.
+  static Widget? _usageOf(DownloadsState state, {required bool isWide}) =>
+      switch (state.usage) {
+        final usage? when usage.trackCount > 0 => DownloadsUsageSection(
+          usage,
+          volumeBytes: state.volumeBytes,
+          isWide: isWide,
+        ),
+        _ => null,
+      };
+
   static String _numbersOf(DownloadsState state) => [
     '${formatCount(state.activeCount)} active',
     '${formatCount(state.queuedCount)} queued',
@@ -88,25 +122,64 @@ class DownloadsPage extends ConsumerWidget {
 Button _downloadMusic(VoidCallback onTap) =>
     Button(label: 'Download music', onTap: onTap);
 
-/// The numbers and 'Download music' on one line.
+/// 'Download music' and the line about the [usage] under it.
+class _CompactHead extends StatelessWidget {
+  const _CompactHead({required this.usage, required this.onDownload});
+
+  final Widget? usage;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: .stretch,
+    children: [
+      _downloadMusic(onDownload),
+      if (usage case final usage?)
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: context.osml.space(.xs),
+            vertical: context.osml.space(.sm),
+          ),
+          child: usage,
+        ),
+    ],
+  );
+}
+
+/// The numbers, the [usage] and 'Download music' beside each other.
 class _WideHead extends StatelessWidget {
-  const _WideHead(this.numbers, {required this.onDownload});
+  const _WideHead(
+    this.numbers, {
+    required this.usage,
+    required this.onDownload,
+  });
 
   final String numbers;
+  final Widget? usage;
   final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) => Row(
+    crossAxisAlignment: .start,
     spacing: context.osml.space(.md),
     children: [
       Expanded(
-        child: Text(
-          numbers,
-          style: context.osml
-              .type(.body)
-              .copyWith(color: context.osml.color(.textMuted)),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          alignment: .centerLeft,
+          child: Text(
+            numbers,
+            style: context.osml
+                .type(.body)
+                .copyWith(color: context.osml.color(.textMuted)),
+          ),
         ),
       ),
+      if (usage case final usage?)
+        Padding(
+          padding: EdgeInsets.only(right: context.osml.space(.lg)),
+          child: SizedBox(width: 336, child: usage),
+        ),
       ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 190, maxHeight: 44),
         child: _downloadMusic(onDownload),
