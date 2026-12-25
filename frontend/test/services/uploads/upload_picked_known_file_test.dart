@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
@@ -77,7 +77,7 @@ Future<String?> _runLine(UploadHarness h) async {
     offline: false,
     overrides: [
       uploadManagerProvider.overrideWithValue(h.manager),
-      uploadsServerBlockedProvider.overrideWithValue(ServerBlockedReason.none),
+      serverBlockedProvider.overrideWithValue(ServerBlockedReason.none),
       uploadsFeatureProvider.overrideWith((ref) async => h.feature),
     ],
   );

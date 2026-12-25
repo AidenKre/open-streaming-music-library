@@ -128,12 +128,12 @@ void _leavingTests() {
       expect(feed.items, [_item('b')]);
     });
 
-    test('a cleared item leaves once it is dismissed', () async {
+    test('a cleared item leaves once it is removed', () async {
       final feed = _Feed(initial: [_item('a'), _item('b')]);
       feed.items;
       await feed.report([_item('b')]);
       expect(feed.items, hasLength(2));
-      await feed.dismiss('a');
+      feed.container.read(activityFeedCommandsProvider).removeEnded(['a']);
       expect(feed.items, [_item('b')]);
     });
 

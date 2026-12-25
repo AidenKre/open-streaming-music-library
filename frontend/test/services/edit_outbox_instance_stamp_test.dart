@@ -97,7 +97,7 @@ void main() {
       'detail': {'error': 'revision_conflict', 'current_revision': 8},
     },
     404: {'detail': 'gone'},
-    422: {'detail': 'locked field'},
+    422: {'detail': 'Year is locked.'},
     503: {'detail': 'busy'},
   };
 

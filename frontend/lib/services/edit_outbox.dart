@@ -8,6 +8,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -20,6 +21,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -107,7 +109,7 @@ class EditOutbox implements LossReporter {
     final counts = await db.pendingEditCounts();
     final n = counts.pending + counts.conflicted + counts.rejected;
     if (n == 0) return null;
-    return '$n unsent metadata edit${n == 1 ? '' : 's'}';
+    return countText(n, '1 unsent metadata edit', 'unsent metadata edits');
   }
 
   /// What a Get info save must do first. A DB-only save with no edited
@@ -260,7 +262,7 @@ class EditOutbox implements LossReporter {
                 rejectionReason: existing?.status == PendingEditStatus.pending
                     ? const Value.absent()
                     : const Value(null),
-                updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
+                updatedAt: Value(ref.read(clockProvider).nowUtcMs()),
               ),
             );
       }),
@@ -298,7 +300,7 @@ class EditOutbox implements LossReporter {
       values: edit.toPayload(),
       writeMode: writeMode,
     );
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = ref.read(clockProvider).nowUtcMs();
     final queued = await mutex.run(
       () => binding.runFenced(token, () => db.queueBatchEdit(batch, now: now)),
     );
@@ -405,8 +407,8 @@ class EditOutbox implements LossReporter {
         developer.log('flush stopped at ${row.uuidId}: $e', name: 'EditOutbox');
         return true;
       } catch (e) {
-        // Unexpected 5xx after retries: leave this row pending and move on,
-        // so one stuck track can't block the rest of the outbox.
+        // Leave this row pending and move on, so one stuck track can't block
+        // the rest of the outbox.
         developer.log('flush skipped ${row.uuidId}: $e', name: 'EditOutbox');
       }
     }
@@ -445,89 +447,46 @@ class EditOutbox implements LossReporter {
         ),
       );
     } on ApiException catch (e) {
-      final waits = e.statusCode >= 500 && e.finalRefusalMessage != null;
-      // A waiting edit keeps the sentence it waited with through any answer
-      // that settles nothing (a retryable 409, a 5xx not marked final, a 401):
-      // it ends only when the edit is accepted, refused in the server's own
-      // words, or goes to the conflict path below.
-      switch (e.statusCode) {
-        case 409:
-          // A retryable 409 (e.g. track_pending_deletion) is not a revision
-          // conflict: leave the row pending; the next flush sends it again.
-          if (!e.isDefinitiveRefusal) rethrow;
-          // The edit's new file name is another track's: this edit is refused,
-          // not in conflict. Rejected like a 422, with the server's sentence.
-          if (e.errorCode == 'name_in_use') {
-            await _reject(row, bindingToken, rejectionReasonFrom(e));
-            return;
-          }
-          // A 409 can be manufactured by our own transport retry: attempt 1
-          // committed server-side but its response was lost, so the retried
-          // base_revision was stale. Fetch server truth and value-compare —
-          // if every field this edit touched already holds our value, the
-          // edit IS applied: reconcile and drop the row instead of prompting
-          // the user to resolve a conflict against their own values.
-          if (await _resolveIfAlreadyApplied(row, bindingToken)) return;
-          await binding.runFenced(
-            bindingToken,
-            () =>
-                (db.update(
-                  db.pendingEdits,
-                )..where((t) => t.id.equals(row.id))).write(
-                  PendingEditsCompanion(
-                    status: const Value(PendingEditStatus.conflicted),
-                    serverRevision: Value(_serverRevisionFrom(e)),
-                    rejectionReason: const Value(null),
-                  ),
-                ),
-          );
-        case 404:
-        case 410:
-          // Track gone server-side: revert the (guarded) optimistic write and
-          // keep the row as a visible rejection — the user saw "Saved", so the
-          // save silently un-happening needs a surface. The stale local track
-          // itself is removed by the next `/changes` pull (the delete
-          // tombstone carries a revision above the watermark).
-          await _reject(row, bindingToken, trackGoneRejectionReason);
-        case 422:
-          // Permanent rejection (capability drift / locked field / validation):
-          // revert the optimistic write to the pre-edit snapshot so the local
-          // DB doesn't keep a value the server refused, refresh caps, and keep
-          // the row as a visible rejection until the user dismisses it.
-          await _reject(row, bindingToken, rejectionReasonFrom(e));
-          ref.invalidate(appInfoProvider);
-        case 413:
-          // The body is over a size cap (the server's, or one in front of
-          // it): sending the same edit again would be refused again.
-          // Rejected like a 422, so it is not sent again and later edits of
-          // the track do not merge into it.
-          await _reject(row, bindingToken, editTooLargeRejectionReason);
-        case _ when waits:
-          // The server refused (`retryable: false`) for a state of its own
-          // its admin can put right (a file or folder it may not read): the
-          // person's edit is kept and stays pending, with the server's
-          // sentence shown while it waits. The next flush sends it again.
-          await binding.runFenced(
-            bindingToken,
-            () =>
-                (db.update(db.pendingEdits)
-                      ..where((t) => t.id.equals(row.id))
-                      ..where(
-                        (t) => t.status.equals(PendingEditStatus.pending),
-                      ))
-                    .write(
-                      PendingEditsCompanion(
-                        rejectionReason: Value(e.finalRefusalMessage),
-                      ),
-                    ),
-          );
-          developer.log(
-            'edit waits on the server: ${row.uuidId}',
-            name: 'EditOutbox',
-          );
-        default:
-          rethrow; // 5xx etc. — retry later
-      }
+      await _recordRefusal(row, e, bindingToken);
+    }
+  }
+
+  /// The server refused the edit [row] with [e]. A waiting edit keeps the
+  /// sentence it waits with through an answer that settles nothing and has none
+  /// of its own.
+  Future<void> _recordRefusal(
+    PendingEdit row,
+    ApiException e,
+    String bindingToken,
+  ) async {
+    developer.log('edit refused: ${row.uuidId}: $e', name: 'EditOutbox');
+    switch (editRefusalOf(e)) {
+      case EditRejected(:final reason):
+        // The row stays as a visible rejection: the person saw "Saved".
+        await binding.runFenced(
+          bindingToken,
+          () => db.rejectEdit(row.id, reason),
+        );
+        // What may be edited can have changed on the server.
+        if (e.statusCode == 422) ref.invalidate(appInfoProvider);
+      case EditInConflict():
+        // Our own transport retry can cause a 409: the first attempt was
+        // committed and its answer lost, so the retried base_revision was
+        // stale. Nothing is left to resolve when the server already holds
+        // every value of the edit.
+        if (await _resolveIfAlreadyApplied(row, bindingToken)) return;
+        await binding.runFenced(
+          bindingToken,
+          () => db.setTrackEditInConflict(row.id, _serverRevisionFrom(e)),
+        );
+      case EditWaits(:final sentence?):
+        await binding.runFenced(
+          bindingToken,
+          () =>
+              db.keepEditWaiting(row.id, maybeSaved: false, sentence: sentence),
+        );
+      case EditWaits():
+        break;
     }
   }
 
@@ -695,18 +654,6 @@ class EditOutbox implements LossReporter {
     if (await _finishTakeServer()) {
       await _onVerifiedConnection(_flushTrackEdits);
     }
-  }
-
-  /// Take back a permanently refused edit: its optimistic write is reverted,
-  /// and the row stays visible (banner + sheet) with a short reason until the
-  /// user dismisses it.
-  Future<void> _reject(
-    PendingEdit row,
-    String bindingToken,
-    String reason,
-  ) async {
-    await binding.runFenced(bindingToken, () => db.rejectEdit(row.id, reason));
-    developer.log('edit rejected: ${row.uuidId} — $reason', name: 'EditOutbox');
   }
 
   /// Dismiss a rejected edit from the banner/sheet.

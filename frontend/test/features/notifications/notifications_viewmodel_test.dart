@@ -10,6 +10,7 @@ void main() {
   _rowTests();
   _bellTests();
   _bannerTests();
+  _laterFailureTests();
   _leavingTests();
   _popupTests();
 }
@@ -118,13 +119,13 @@ void _bannerTests() {
     await h.edits(pending: 1, rejected: 2);
     await h.offline(false);
 
-    expect(h.state.banner?.title, '2 rejected');
+    expect(h.state.banner?.title, '2 edits rejected');
     expect(
       [for (final row in h.state.moreBanners) row.title],
       ['1 download failed', '1 edit pending', '2 uploads ready for review'],
     );
     expect(h.titles, [
-      '2 rejected',
+      '2 edits rejected',
       '1 download failed',
       '1 edit pending',
       '2 uploads ready for review',
@@ -148,6 +149,20 @@ void _bannerTests() {
     final restarted = NotificationsHarness();
     await restarted.deletion(DeleteJobPhase.failed);
     expect(restarted.state.banner?.title, 'Could not delete 3 tracks');
+  });
+}
+
+void _laterFailureTests() {
+  test('the closed banner of failed downloads is there again once another one '
+      'fails, and names them all', () async {
+    final h = NotificationsHarness();
+    await h.downloads(failed: 2);
+    h.commands.dismissBanner('download:failed');
+    await h.downloads(waiting: 1, failed: 2);
+    expect(h.state.banner?.title, 'Downloading 1 track');
+
+    await h.downloads(failed: 3);
+    expect(h.state.banner?.title, '3 downloads failed');
   });
 }
 

@@ -239,7 +239,7 @@ mixin _BatchEditQueries
       updateKind: UpdateKind.delete,
     );
     if (left == 0 || !await _hasTracks(entryId)) return false;
-    await keepBatchWaiting(entryId, maybeSaved: false);
+    await keepEditWaiting(entryId, maybeSaved: false);
     return true;
   });
 
@@ -252,10 +252,10 @@ mixin _BatchEditQueries
   Future<int> _writeEntry(int id, PendingEditsCompanion values) =>
       (update(pendingEdits)..where((t) => t.id.equals(id))).write(values);
 
-  /// The server did not save the batch [entryId] and may do so later: it waits
-  /// to be sent again, with [sentence] when the server gave one. Its request
-  /// stays fixed only if one that was sent [maybeSaved] it.
-  Future<void> keepBatchWaiting(
+  /// The server did not save the edit [entryId] and may do so later: it waits
+  /// to be sent again, with [sentence] when the server gave one. The request of
+  /// a batch stays fixed only if one that was sent [maybeSaved] it.
+  Future<void> keepEditWaiting(
     int entryId, {
     required bool maybeSaved,
     String? sentence,
@@ -413,6 +413,18 @@ mixin _BatchEditQueries
       ),
     );
   });
+
+  /// The server has a newer version of the track of entry [entryId]:
+  /// [serverRevision], or null when it did not say which.
+  Future<void> setTrackEditInConflict(int entryId, int? serverRevision) =>
+      _writeEntry(
+        entryId,
+        PendingEditsCompanion(
+          status: const Value(PendingEditStatus.conflicted),
+          serverRevision: Value(serverRevision),
+          rejectionReason: const Value(null),
+        ),
+      );
 
   /// The server has newer versions of tracks of the batch: [current] is the
   /// revision of each. A track the batch did not list is one of its album or

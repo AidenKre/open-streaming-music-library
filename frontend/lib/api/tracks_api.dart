@@ -1,5 +1,6 @@
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/batch_edit.dart';
+import 'package:frontend/models/dto/batch_edit_dtos.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/get_changes_response_dto.dart';
 import 'package:frontend/models/instance_stamp.dart';
@@ -84,43 +85,15 @@ class TracksApi {
       },
       policy: _batchPolicy,
     );
-    final isAccepted =
-        answer['batch_id'] == edit.batchId && !answer.containsKey('tracks');
-    return isAccepted ? const BatchEditRunning() : _savedBatch(answer);
+    return batchEditAnswerFromJson(answer, batchId: edit.batchId);
   }
 
   /// Where the batch [batchId] stands. One the server refused in the background
   /// throws what [batchEdit] would have thrown, and an id it does not know a
   /// 404 `batch_edit_not_found`.
   Future<BatchEditAnswer> batchEditStatus(String batchId) async {
-    final status = await _apiClient.getJson(['tracks', 'batch-edit', batchId]);
-    if (status['status'] == 'saved') {
-      return _savedBatch(
-        status['result'] as Map<String, dynamic>,
-        filesLeft: status['files_pending'] as int,
-      );
-    }
-    return BatchEditRunning(
-      progress:
-          (status['tracks_prepared'] as int) / (status['track_count'] as int),
-    );
-  }
-
-  static BatchEditSaved _savedBatch(
-    Map<String, dynamic> result, {
-    int? filesLeft,
-  }) {
-    final tracks = (result['tracks'] as List).cast<Map<String, dynamic>>();
-    return BatchEditSaved(
-      revisions: {
-        for (final track in tracks)
-          track['uuid_id'] as String: track['revision'] as int,
-      },
-      unwritten: {
-        for (final track in tracks)
-          if (!(track['master_written'] as bool)) track['uuid_id'] as String,
-      },
-      filesLeft: filesLeft,
+    return batchEditStatusFromJson(
+      await _apiClient.getJson(['tracks', 'batch-edit', batchId]),
     );
   }
 }

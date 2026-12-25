@@ -7,6 +7,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
+import 'package:frontend/services/clock.dart';
 
 /// The server broke the history protocol (malformed/unexpected ACK, a page
 /// that is out of order, has duplicates, a wrong cursor or invalid fields).
@@ -70,12 +71,15 @@ class HistoryRepository {
     this._db, {
     ServerBindingRepository? binding,
     void Function()? onLocalInsert,
+    Clock clock = const SystemClock(),
   }) : _binding = binding ?? ServerBindingRepository(_db),
-       _onLocalInsert = onLocalInsert;
+       _onLocalInsert = onLocalInsert,
+       _clock = clock;
 
   final AppDatabase _db;
   final ServerBindingRepository _binding;
   final void Function()? _onLocalInsert;
+  final Clock _clock;
 
   static const maxBatchEvents = 200;
   static const maxBatchBytes = 256 * 1024;
@@ -392,7 +396,7 @@ class HistoryRepository {
           HistoryConflictArchiveCompanion.insert(
             eventUuid: uuid,
             payloadJson: jsonEncode(_payload(local).toJson()),
-            archivedAt: DateTime.now().millisecondsSinceEpoch,
+            archivedAt: _clock.nowUtcMs(),
           ),
         );
     await (_db.update(
@@ -443,7 +447,7 @@ class HistoryRepository {
             eventUuid: eventUuid,
             reason: reason,
             detail: Value(detail),
-            failedAt: DateTime.now().millisecondsSinceEpoch,
+            failedAt: _clock.nowUtcMs(),
           ),
         );
   }

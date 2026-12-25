@@ -8,7 +8,7 @@ import 'dart:developer' as developer;
 
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/models/count_text.dart' show formatCount;
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
@@ -72,8 +72,7 @@ class ZipChildren {
     '${formatCount(valid)} valid',
     '${formatCount(failed)} failed',
     if (skipped != null)
-      '${formatCount(skipped!)} '
-          '${skipped == 1 ? 'other file' : 'other files'} ignored',
+      countText(skipped!, '1 other file ignored', 'other files ignored'),
     if (checking > 0) '${formatCount(checking)} still checking',
     if (cancelled > 0) '${formatCount(cancelled)} cancelled',
   ].join(' · ');

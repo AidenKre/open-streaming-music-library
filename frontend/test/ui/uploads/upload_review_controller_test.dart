@@ -24,12 +24,12 @@ import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -301,9 +301,7 @@ void main() {
     );
     container = ProviderContainer(
       overrides: [
-        libraryToolsServerBlockedProvider.overrideWith(
-          (ref) => ref.watch(blocked),
-        ),
+        serverBlockedProvider.overrideWith((ref) => ref.watch(blocked)),
         uploadReviewProvider.overrideWithValue(review),
         appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
         previewControlsProvider.overrideWithValue(preview),

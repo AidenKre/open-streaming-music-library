@@ -28,7 +28,7 @@ List<ActivityItem> _itemsFor({
   return container.read(uploadActivityProvider);
 }
 
-ActivityItem _attention(String title) => ActivityItem(
+ActivityItem _attention(String title, {required int count}) => ActivityItem(
   id: 'upload:attention',
   kind: ActivityKind.upload,
   severity: ActivitySeverity.error,
@@ -36,6 +36,7 @@ ActivityItem _attention(String title) => ActivityItem(
   destination: const OpenUploads(),
   endedTitle: 'No upload needs attention',
   isWork: false,
+  problemCount: count,
 );
 
 ActivityItem _review(String title) => ActivityItem(
@@ -52,10 +53,10 @@ void _countTests() {
   group('upload items from the counts', () {
     test('uploads that need attention are an error', () {
       expect(_itemsFor(needsAttention: 1), [
-        _attention('1 upload needs attention'),
+        _attention('1 upload needs attention', count: 1),
       ]);
       expect(_itemsFor(needsAttention: 3), [
-        _attention('3 uploads need attention'),
+        _attention('3 uploads need attention', count: 3),
       ]);
     });
 
@@ -76,7 +77,7 @@ void _countTests() {
         availability: UploadsAvailability.offline,
       );
       expect(items, [
-        _attention('2 uploads need attention'),
+        _attention('2 uploads need attention', count: 2),
         _review('2 uploads ready for review'),
       ]);
     });

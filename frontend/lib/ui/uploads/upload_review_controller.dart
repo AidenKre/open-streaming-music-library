@@ -15,7 +15,6 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
@@ -24,6 +23,7 @@ import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart'
     show SubmissionConflict;
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -231,7 +231,7 @@ class UploadReviewController extends ChangeNotifier
   @override
   LibraryToolsUnreachable? get loadUnreachable {
     if (_load != ReviewLoad.failed) return null;
-    final blocked = _ref.read(libraryToolsServerBlockedProvider);
+    final blocked = _ref.read(serverBlockedProvider);
     if (_loadRefusal == null && blocked == ServerBlockedReason.none) {
       return null;
     }
@@ -243,7 +243,7 @@ class UploadReviewController extends ChangeNotifier
   @override
   bool get loadRetryHelps =>
       _load != ReviewLoad.failed ||
-      libraryToolsRetryHelps(_ref.read(libraryToolsServerBlockedProvider));
+      libraryToolsRetryHelps(_ref.read(serverBlockedProvider));
   @override
   int get position => _position;
   @override
@@ -374,10 +374,7 @@ class UploadReviewController extends ChangeNotifier
       // Every failed load follows the block: while there is one, its reason
       // is the page's and Try again cannot help.
       if (_blockedSub == null && !_disposed) {
-        _blockedSub = _ref.listen(libraryToolsServerBlockedProvider, (
-          _,
-          blocked,
-        ) {
+        _blockedSub = _ref.listen(serverBlockedProvider, (_, blocked) {
           // The block cleared: the stored refusal no longer says why.
           if (blocked == ServerBlockedReason.none) _loadRefusal = null;
           _notify();
