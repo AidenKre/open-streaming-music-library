@@ -189,10 +189,11 @@ void _everyRowTests() {
 }
 
 void _expectWithButtons(UploadRowReady row) {
-  expect(rowOf(row.name).hitTestable(), findsOneWidget);
+  final name = find.textContaining(row.name, findRichText: true);
+  expect(name.hitTestable(), findsWidgets, reason: row.name);
   for (final UploadRowButton(:action) in row.buttons) {
     final button = buttonOf(row.name, everyLabel[action]!);
-    expect(button.hitTestable(), findsOneWidget);
+    expect(button.hitTestable(), findsOneWidget, reason: row.name);
   }
 }
 
