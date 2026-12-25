@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io' as io;
 import 'dart:io' show SocketException;
+import 'dart:ui' show Codec;
 
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
@@ -27,10 +29,33 @@ class FakeFileInfo extends Fake implements FileInfo {
   File get file => _file;
 }
 
-void main() {
-  late MockCacheManager mockCache;
-  late CoverArtCacheManager manager;
+/// Asks [_provider] how large it decodes a file; only an image provider may
+/// begin the load of another.
+class _DecodeProbe extends Fake implements ImageProvider<Object> {
+  _DecodeProbe(this._provider);
 
+  final ImageProvider _provider;
+
+  /// The width and height for a picture that is [full] pixels wide and high.
+  Future<(int?, int?)> decodedSize((int, int) full) async {
+    final asked = Completer<(int?, int?)>();
+    final key = await _provider.obtainKey(ImageConfiguration.empty);
+    _provider.loadImage(key, (buffer, {getTargetSize}) {
+      buffer.dispose();
+      final size = getTargetSize!(full.$1, full.$2);
+      asked.complete((size.width, size.height));
+      // The picture itself is not needed.
+      return Completer<Codec>().future;
+    });
+    return asked.future;
+  }
+}
+
+// New for each test.
+late MockCacheManager mockCache;
+late CoverArtCacheManager manager;
+
+void main() {
   setUp(() {
     mockCache = MockCacheManager();
     manager = CoverArtCacheManager(
@@ -42,6 +67,14 @@ void main() {
     );
   });
 
+  _resolveTests();
+  _imageProviderTests();
+  _clearTests();
+  _noCacheTests();
+  _localStoreTests();
+}
+
+void _resolveTests() {
   group('resolveArtUri', () {
     test('returns null when hasAlbumArt is false', () async {
       final uri = await manager.resolveArtUri(
@@ -114,7 +147,9 @@ void main() {
       expect(uri, isNull);
     });
   });
+}
 
+void _imageProviderTests() {
   group('imageProvider', () {
     test('returns CoverArtImageProvider with correct URL', () {
       final provider = manager.imageProvider(42);
@@ -146,47 +181,41 @@ void main() {
         );
       },
     );
-  });
 
-  group('prefetch', () {
-    test('fetches each distinct cover art ID through the cache', () {
+    test('decodes a picture in its own proportions, just large enough to cover '
+        'the box, never enlarged and at most 2048 pixels long', () async {
       when(
-        () => mockCache.getSingleFile(any()),
+        () => mockCache.getSingleFile(any(), headers: any(named: 'headers')),
       ).thenAnswer((_) async => FakeFileInfo('/tmp/cover.jpg').file);
 
-      manager.prefetch([1, 2, 3, 2]);
-
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/1'),
-      ).called(1);
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/2'),
-      ).called(1);
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/3'),
-      ).called(1);
-      // downloadFile bypasses the cache and always hits the network.
-      verifyNever(() => mockCache.downloadFile(any()));
-    });
-
-    test('a failed fetch (e.g. offline) is swallowed, not unhandled', () async {
-      when(
-        () => mockCache.getSingleFile(any()),
-      ).thenAnswer((_) => Future.error(const SocketException('offline')));
-
-      manager.prefetch([1]);
-      // Let the failed future complete; an unhandled error would fail the
-      // test.
-      await Future<void>.delayed(Duration.zero);
-      verify(() => mockCache.getSingleFile(any())).called(1);
-    });
-
-    test('does nothing for empty list', () {
-      manager.prefetch([]);
-      verifyNever(() => mockCache.getSingleFile(any()));
+      for (final (:picture, :width, :height, :decoded) in const [
+        (picture: (512, 256), width: 64, height: 64, decoded: (128, 64)),
+        (picture: (256, 512), width: 64, height: 64, decoded: (64, 128)),
+        (picture: (500, 500), width: 100, height: 50, decoded: (100, 100)),
+        (picture: (512, 256), width: 64, height: null, decoded: (64, 32)),
+        (picture: (512, 256), width: null, height: 64, decoded: (128, 64)),
+        (picture: (90, 30), width: 64, height: 64, decoded: (90, 30)),
+        (
+          picture: (6000, 3000),
+          width: 2048,
+          height: 2048,
+          decoded: (2048, 1024),
+        ),
+        (picture: (9000, 1), width: 64, height: 64, decoded: (2048, 1)),
+      ]) {
+        expect(
+          await _DecodeProbe(
+            manager.imageProvider(42, cacheWidth: width, cacheHeight: height),
+          ).decodedSize(picture),
+          decoded,
+          reason: '$picture in $width x $height',
+        );
+      }
     });
   });
+}
 
+void _clearTests() {
   group('clear', () {
     test('empties the backing cache', () async {
       when(() => mockCache.emptyCache()).thenAnswer((_) async {});
@@ -200,7 +229,9 @@ void main() {
       await CoverArtCacheManager.noop().clear();
     });
   });
+}
 
+void _noCacheTests() {
   group('noop constructor', () {
     test('imageProvider returns NetworkImage', () {
       final noop = CoverArtCacheManager.noop();
@@ -221,14 +252,10 @@ void main() {
         expect(uri, isNull);
       },
     );
-
-    test('prefetch is a no-op', () {
-      final noop = CoverArtCacheManager.noop();
-      // Should not throw
-      noop.prefetch([1, 2, 3]);
-    });
   });
+}
 
+void _localStoreTests() {
   // Art downloaded to this device is served from its file, with no cache
   // lookup and no network fetch.
   group('with a local store', () {
@@ -265,21 +292,6 @@ void main() {
       expect(
         (provider as CoverArtImageProvider).url,
         'http://localhost:8000/cover_art/8',
-      );
-    });
-
-    test('prefetch skips stored covers and fetches the others', () {
-      when(
-        () => mockCache.getSingleFile(any()),
-      ).thenAnswer((_) async => FakeFileInfo('/tmp/cover.jpg').file);
-
-      withStore.prefetch([7, 8]);
-
-      verify(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/8'),
-      ).called(1);
-      verifyNever(
-        () => mockCache.getSingleFile('http://localhost:8000/cover_art/7'),
       );
     });
 

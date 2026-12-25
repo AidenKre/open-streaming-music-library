@@ -108,7 +108,7 @@ void main() {
       expect(provider.height, 96);
       expect(
         (provider.imageProvider as NetworkImage).url,
-        'http://localhost:8000/cover_art/42',
+        'http://localhost:8000/cover_art/42?size=128',
       );
     });
 

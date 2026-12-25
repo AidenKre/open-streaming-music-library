@@ -8,6 +8,7 @@ import pytest
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
+from app.models.write_mode import WriteMode
 from app.services import ffmpeg_runner
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
@@ -16,7 +17,6 @@ from app.services.ffmpeg_runner import CaptureResult, FfmpegError
 from app.services.metadata import TagReadbackError, TagWriteError, is_wav, write_metadata_tags
 from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, sanitize_path_component
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
-from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
@@ -360,7 +360,7 @@ class TestTrackEditorMaster:
     ) -> None:
         # The track is the last one under its artist and is renamed to another
         # artist: once the old master is removed after the commit
-        # (`master_replace.settle_old_master`), its now-empty folder is pruned
+        # (`master_replace.settle_old_masters`), its now-empty folder is pruned
         # too (`prune_empty_dirs`), so no empty "Old" folder is left behind.
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
@@ -1260,7 +1260,7 @@ class TestMasterWriteErrorsCarryNoPaths:
     def test_a_relocation_onto_an_occupied_path_is_refused_without_paths(
         self, tmp_path: Path
     ) -> None:
-        from app.services.track_editor import MasterWriteError
+        from app.services.track_editor import NewPathOccupied
 
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
@@ -1272,7 +1272,7 @@ class TestMasterWriteErrorsCarryNoPaths:
         track = _add_track(db, audio, "T", "Old")
         editor = TrackEditor(library, library / ".staging")
 
-        with pytest.raises(MasterWriteError) as raised:
+        with pytest.raises(NewPathOccupied) as raised:
             editor.apply_edit(
                 _lib(db),
                 track.uuid_id,
@@ -1367,10 +1367,8 @@ class TestRelocationOntoAnotherTracksName:
         self._assert_untouched(library, audio, taken, db, track)
         assert not (library / "owner" / "New").exists()
 
-    def test_an_unrelated_file_at_the_new_path_stays_a_master_write_error(
-        self, tmp_path: Path
-    ) -> None:
-        from app.services.track_editor import MasterWriteError, NameInUse
+    def test_an_unrelated_file_at_the_new_path_is_no_name_in_use(self, tmp_path: Path) -> None:
+        from app.services.track_editor import NameInUse, NewPathOccupied
 
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
@@ -1381,7 +1379,7 @@ class TestRelocationOntoAnotherTracksName:
         db = _db(tmp_path)
         track = _add_track(db, audio, "T", "Old")
 
-        with pytest.raises(MasterWriteError) as raised:
+        with pytest.raises(NewPathOccupied) as raised:
             TrackEditor(library, library / ".staging").apply_edit(
                 _lib(db),
                 track.uuid_id,

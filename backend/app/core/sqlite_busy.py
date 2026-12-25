@@ -1,6 +1,5 @@
 """The one rule that says whether a database error means "the database was
-busy": SQLite's busy/locked answers. Shared by the audio identity worker and
-the deletion worker."""
+busy": SQLite's busy/locked answers."""
 
 import sqlite3
 
