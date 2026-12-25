@@ -194,6 +194,9 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     Future<SyncResult> Function(SyncService service) op, {
     bool library = false,
   }) {
+    // Offline mode skips entirely — the network call would just fail.
+    // OfflineModeNotifier re-invokes sync on recovery, so the next online
+    // tick will pick up everything that changed while we were dark.
     if (ref.read(offlineModeProvider)) return Future.value();
     final current = state.value;
     if (current != null && current.isSyncing) return Future.value();
@@ -214,11 +217,6 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     Future<SyncResult> Function(SyncService service) op, {
     required bool library,
   }) async {
-    // Offline mode skips entirely — the network call would just fail.
-    // OfflineModeNotifier re-invokes sync on recovery, so the next online
-    // tick will pick up everything that changed while we were dark.
-    if (ref.read(offlineModeProvider)) return null;
-
     // Wait until the binding gate has verified the current connection, and
     // capture its token; every write of this run is
     // fenced by it. A gate closed with the scope (reset/disconnect) skips
