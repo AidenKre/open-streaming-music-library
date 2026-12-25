@@ -567,6 +567,24 @@ void _questionReadTests() {
     );
   });
 
+  test('Delete downloads asks nothing once the page has gone while the '
+      'downloads are counted', () async {
+    final h = await AlbumHarness.create();
+    await h.open();
+    final gate = Completer<void>();
+    h.reads.membersGate = gate.future;
+    h.commands().pressDeleteDownloads();
+    h.leave();
+    await h.container.pump();
+    expect(h.container.exists(albumStateProvider(air)), isFalse);
+
+    gate.complete();
+    // Reads end in the order they start in.
+    await h.reads.getTracksForScope(air, offline: false);
+    await pumpEventQueue();
+    expect(h.container.read(activePromptProvider), isNull);
+  });
+
   test('when the tracks of the album cannot be read, that is told and nothing '
       'is asked', () async {
     final h = await AlbumHarness.create();

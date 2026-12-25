@@ -425,6 +425,21 @@ void _goneMenuTests() {
     expect(h.container.read(activePromptProvider), isNull);
   });
 
+  test('the question comes although the menu has gone while the downloads are '
+      'counted', () async {
+    final h = await ItemMenuHarness.create();
+    final gate = Completer<void>();
+    h.reads.membersGate = gate.future;
+    await h.press(_air, ItemActionKind.deleteDownload);
+    expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
+
+    gate.complete();
+    await turnsUntil(
+      () => h.container.read(activePromptProvider) != null,
+      reason: 'the question',
+    );
+  });
+
   test('the question outlives a change of the facts and then the view of the '
       'menu', () async {
     final h = await ItemMenuHarness.create();

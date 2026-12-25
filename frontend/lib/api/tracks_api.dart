@@ -52,10 +52,10 @@ class TracksApi {
 
   /// Applies a metadata edit. [body] carries the touched fields plus
   /// `base_revision` and `write_mode`. Returns the parsed response
-  /// (`uuid_id`, `revision`, `master_written`). `retry: true` retries only
-  /// transport errors and the retryable statuses (5xx gateway errors, 408,
-  /// 429); 409 (conflict) / 404 / 410 surface as `ApiException` for the
-  /// caller.
+  /// (`uuid_id`, `revision`, `master_written`, `master_pending`). `retry: true`
+  /// retries only transport errors and the retryable statuses (5xx gateway
+  /// errors, 408, 429); 409 (conflict) / 404 / 410 surface as `ApiException`
+  /// for the caller.
   Future<Map<String, dynamic>> patchTrack(
     String uuidId,
     Map<String, dynamic> body,

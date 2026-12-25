@@ -28,6 +28,7 @@ void main() {
   _conflictTests(() => h, () => server);
   _ownVersionTests(() => h, () => server);
   _lostAnswerTests(() => h, () => server);
+  _yearAndDateTests(() => h, () => server);
   _afterSyncTests(() => h, () => server);
   _atOnceTests(() => h, () => server);
   _fileQuestionTests(() => h, () => server);
@@ -327,6 +328,68 @@ void _lostAnswerTests(_App app, _Server on) {
   });
 }
 
+void _yearAndDateTests(_App app, _Server on) {
+  final saves = <String, Future<void> Function(EditOutboxHarness h)>{
+    'the year': (h) => h.editTrack('a', {'year': 2000}),
+    'the date': (h) => h.editTrack('a', {'date': '2000-05-01'}),
+    'the year of the album': (h) =>
+        h.editAll(firstAlbum, ['b', 'a'], {'year': 2000}),
+  };
+  for (final MapEntry(key: name, value: save) in saves.entries) {
+    test('an edit whose answer was lost is no conflict for the next one after '
+        '$name was saved', () async {
+      final (h, server) = (app(), on());
+      await save(h);
+      await h.outbox.flush();
+      await h.editTrack('a', {'genre': 'Jazz'});
+      server.patches.loseAnswerOnce(saved: true);
+      await h.outbox.flush();
+      await h.editTrack('a', {'title': 'Y'});
+      await h.outbox.flush();
+      expect(server.valuesOf('year')['a'], 2000);
+      expect(server.valuesOf('genre')['a'], 'Jazz');
+      expect(server.valuesOf('title')['a'], 'Y');
+      expect(await h.entries(), isEmpty);
+    });
+  }
+
+  test('the later one of a year and a date in one waiting edit is saved, and '
+      'a lost answer to it is no conflict', () async {
+    final (h, server) = (app(), on());
+    Future<void> expectSaved(int year, String date) async {
+      expect(await h.shown('a', 'year'), year);
+      expect(await h.shown('a', 'date'), date);
+      server.patches.loseAnswerOnce(saved: true);
+      await h.outbox.flush();
+      await h.outbox.flush();
+      expect(server.valuesOf('year')['a'], year);
+      expect(server.valuesOf('date')['a'], date);
+      expect(await h.entries(), isEmpty);
+    }
+
+    await h.editTrack('a', {'date': '1999-05-01'});
+    await h.editTrack('a', {'year': 2001});
+    await expectSaved(2001, '2001');
+    await h.editTrack('a', {'year': 1990});
+    await h.editTrack('a', {'date': '1980-05-01'});
+    await expectSaved(1980, '1980-05-01');
+    await h.editTrack('a', {'year': 1970, 'date': '1960-05-01'});
+    await expectSaved(1960, '1960-05-01');
+  });
+
+  test('a refused year gives the date back that it had replaced', () async {
+    final (h, server) = (app(), on());
+    server.change('a', {'date': '1970-03-02'});
+    await h.sync();
+    await h.editTrack('a', {'year': 2000}, baseRevision: 2);
+    expect(await h.shown('a', 'date'), '2000');
+    server.patches.answerOnce(_locked);
+    await h.outbox.flush();
+    expect(await h.shown('a', 'date'), '1970-03-02');
+    expect(await h.shown('a', 'year'), 1970);
+  });
+}
+
 void _afterSyncTests(_App app, _Server on) {
   test('Keep mine shows the value at once offline, and still once the server '
       'has saved it', () async {
@@ -506,7 +569,7 @@ class _OldPages {
   _OldPages(this.h, this.server, this.random);
 
   static const uuids = ['b', 'a'];
-  static const fields = ['title', 'genre'];
+  static const fields = ['title', 'genre', 'year', 'date'];
 
   final EditOutboxHarness h;
   final EditServer server;
@@ -523,17 +586,17 @@ class _OldPages {
 
   Future<void> step(int number) async {
     final uuid = uuids[random.nextInt(uuids.length)];
-    final values = {fields[random.nextInt(fields.length)]: 'v$number'};
+    final (values, saved) = _edit(number);
     switch (random.nextInt(9)) {
       case 0:
         page[uuid] = (await h.track(uuid)).revision!;
       case 1 || 2 || 3:
         await h.editTrack(uuid, values, baseRevision: page[uuid]);
-        mine[uuid]!.addAll(values);
+        mine[uuid]!.addAll(saved);
       case 4:
         await h.editAll(firstAlbum, uuids, values, revisions: page);
         for (final own in mine.values) {
-          own.addAll(values);
+          own.addAll(saved);
         }
       case 5:
         server.patches.loseAnswerOnce(saved: random.nextBool());
@@ -545,6 +608,19 @@ class _OldPages {
       case 8:
         await h.outbox.flush();
     }
+  }
+
+  /// One field with a new value, and what the track has with it.
+  (Map<String, Object?>, Map<String, Object?>) _edit(int number) {
+    final year = 1900 + number;
+    return switch (fields[random.nextInt(fields.length)]) {
+      'year' => ({'year': year}, {'year': year, 'date': '$year'}),
+      'date' => (
+        {'date': '$year-05-01'},
+        {'year': year, 'date': '$year-05-01'},
+      ),
+      final field => ({field: 'v$number'}, {field: 'v$number'}),
+    };
   }
 
   Future<void> expectShown(String after) async {

@@ -82,6 +82,10 @@ class Capabilities {
   /// losing focus means something covers the app.
   bool get unfocusedWindowIsInFront => _isDesktop;
 
+  /// The app is started by opening it. Android also starts it without its
+  /// screen, for a headset or a car.
+  bool get startsInFront => _isWeb || _platform != TargetPlatform.android;
+
   CodecDiscovery get codecDiscovery {
     if (_isWeb) return CodecDiscovery.unknown;
     return switch (_platform) {

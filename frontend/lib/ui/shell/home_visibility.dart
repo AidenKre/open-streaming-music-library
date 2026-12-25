@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 
 /// Tells the [HomeSuggestionsControls] whether the root of Home is what the
@@ -24,7 +25,9 @@ class _HomeVisibilityState extends ConsumerState<HomeVisibility> {
   void initState() {
     super.initState();
     final atStart = WidgetsBinding.instance.lifecycleState;
-    _isAppVisible = atStart == null || _isVisibleIn(atStart);
+    _isAppVisible = atStart == null
+        ? ref.read(appIsInFrontProvider)
+        : _isVisibleIn(atStart);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
         _isAppVisible = _isVisibleIn(state);

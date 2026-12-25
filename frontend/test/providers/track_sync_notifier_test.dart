@@ -699,7 +699,7 @@ void main() {
             await releaseChanges.future;
             return _changesResponse([_delete(3, 'uuid-a')]);
           }
-          return Response('', 404);
+          return trackNotFound();
         }),
       );
 

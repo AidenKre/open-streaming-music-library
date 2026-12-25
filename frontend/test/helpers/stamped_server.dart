@@ -22,6 +22,11 @@ class StampedServer {
   /// The stamp of the next answers.
   String? stamp = boundInstance;
 
+  /// The page that a proxy in front of the server answers every request with,
+  /// as plain text with status 404, as while the server restarts. Null: the
+  /// server answers.
+  String? proxyPage;
+
   /// Every request received, as `METHOD /path`.
   final requests = <String>[];
 
@@ -73,6 +78,7 @@ class StampedServer {
     MockClient((req) async {
       final segs = req.url.pathSegments;
       requests.add('${req.method} /${segs.join('/')}');
+      if (proxyPage case final page?) return http.Response(page, 404);
       if (req.method == 'PATCH' && segs.length == 2 && segs[0] == 'tracks') {
         final (status, body) = await onPatchTrack(
           segs[1],
