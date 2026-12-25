@@ -71,7 +71,9 @@ Future<void> _draw(
   int? coverBytes = 48300000,
   required void Function() expectDrawn,
 }) async {
-  final state = await _pageOf(sources, isWide: isWide, coverBytes: coverBytes);
+  final state = await tester.runAsync(
+    () => _pageOf(sources, isWide: isWide, coverBytes: coverBytes),
+  );
   await drawInSampleFrame(
     tester,
     openSettings(),
@@ -79,7 +81,7 @@ Future<void> _draw(
     name: name,
     tab: .home,
     overrides: [
-      ...settingsFakes(state),
+      ...settingsFakes(state!),
       navigationProvider.overrideWithBuild(
         (_, _) => const NavigationState(
           tab: .home,

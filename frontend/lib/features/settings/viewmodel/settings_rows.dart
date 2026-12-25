@@ -1,4 +1,5 @@
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/features/settings/viewmodel/sync_and_storage_rows.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -27,11 +28,11 @@ List<SettingsRow> _rowsOf(
       ),
     ...contributed,
   ],
+  SettingsSection.syncAndStorage => ref.watch(syncAndStorageRowsProvider),
   SettingsSection.playback ||
   SettingsSection.downloads ||
   SettingsSection.home ||
   SettingsSection.appearance ||
-  SettingsSection.syncAndStorage ||
   SettingsSection.serverAndAccount ||
   SettingsSection.about => contributed,
 };

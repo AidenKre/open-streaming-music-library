@@ -132,7 +132,7 @@ final class ActionRow extends SettingsRow {
   /// is no such thing.
   final String? value;
 
-  /// While it runs, a press does nothing.
+  /// While it runs or is locked, a press does nothing.
   final bool isRunning;
 
   /// Why it cannot be done now; null when it can.
