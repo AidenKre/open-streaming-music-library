@@ -27,20 +27,16 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/playback_notice.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+/// The tracks of the whole library, with the Downloaded chip and in-page
+/// search. The page owns no chrome: `TracksBrowsePage` supplies it.
 class TracksPage extends ConsumerStatefulWidget {
-  /// Browse-all capability (the whole library with the Downloaded chip and
-  /// in-page search), not "navigator root". The page owns no chrome:
-  /// `TracksBrowsePage` supplies it.
-  final bool browseAll;
-
-  /// Selection mode (whole-library only, so it needs [browseAll]): rows
-  /// become [SelectableTrackTile]s whose tap toggles this controller instead
-  /// of playing, with no row menu. The page only observes the controller and
-  /// forwards taps; the selection lives there, so it survives query, filter
-  /// and window changes. Null: the normal browse page.
+  /// Selection mode: rows become [SelectableTrackTile]s whose tap toggles this
+  /// controller instead of playing, with no row menu. The page only observes
+  /// the controller and forwards taps; the selection lives there, so it
+  /// survives query, filter and window changes. Null: the normal browse page.
   final TrackSelectionControls? selection;
 
-  const TracksPage({super.key, this.browseAll = false, this.selection});
+  const TracksPage({super.key, this.selection});
 
   @override
   ConsumerState<TracksPage> createState() => _TracksPageState();
@@ -62,14 +58,11 @@ class _TracksPageState extends ConsumerState<TracksPage>
   @override
   void initState() {
     super.initState();
-    assert(widget.selection == null || widget.browseAll);
     // Creating a Tracks browse route refreshes the library;
     // the initial sync belongs to the session host. Manage library's track
     // picker (a selection list) doesn't.
-    if (widget.browseAll) {
-      if (widget.selection == null) _refreshLibrary();
-      initRootBrowse(type: SearchType.tracks);
-    }
+    if (widget.selection == null) _refreshLibrary();
+    initRootBrowse(type: SearchType.tracks);
     initPagination();
   }
 
@@ -119,8 +112,8 @@ class _TracksPageState extends ConsumerState<TracksPage>
 
     final body = Column(
       children: [
-        if (hasBrowseControls) buildBrowseHeader(hintText: 'Search tracks'),
-        if (widget.browseAll && widget.selection == null)
+        buildBrowseHeader(hintText: 'Search tracks'),
+        if (widget.selection == null)
           const LibrarySyncStatusView(showProgress: false),
         Expanded(
           child: isSearchMode
@@ -153,8 +146,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
   }
 
   /// Selection mode: the window loaded, with nothing in it, and no filter.
-  bool get _libraryEmpty =>
-      hasBrowseControls && !filters.downloaded && paginationLoadedEmpty;
+  bool get _libraryEmpty => !filters.downloaded && paginationLoadedEmpty;
 
   Widget _buildBrowseList(_RowContext rows) {
     return ListView.builder(

@@ -149,13 +149,17 @@ void _toastTests() {
             containsAll(['“Hollow Road” plays next.', 'After “Night Drive”.']),
           );
           final place = tester.getRect(toast);
-          final (left, right, bars) = window == compactWindow
-              ? (10.0, 380.0, 732.0)
-              : (466.0, 1220.0, 738.0);
-          expect(place.left, closeTo(left, approvedLetterTolerance));
-          expect(place.right, closeTo(right, approvedLetterTolerance));
-          expect(place.bottom, lessThan(bars));
-          expect(tester.getRect(buttonNamed('Undo')).right, lessThan(right));
+          final approved = window == compactWindow
+              ? const Rect.fromLTWH(10, 648, 370, 58)
+              : const Rect.fromLTRB(466, 650, 1220, 708);
+          expect(
+            place,
+            rectMoreOrLessEquals(approved, epsilon: approvedLetterTolerance),
+          );
+          expect(
+            tester.getRect(buttonNamed('Undo')).right,
+            lessThan(approved.right),
+          );
           // Only the wide page has its header on the screen.
           if (window == wideWindow) {
             expect(

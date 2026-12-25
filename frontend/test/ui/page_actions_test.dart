@@ -64,7 +64,7 @@ void main() {
   testWidgets('root Tracks row tap plays the library query with the chip', (
     tester,
   ) async {
-    await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
+    await pump(tester, const Scaffold(body: TracksPage()));
     await tester.tap(find.text('Downloaded'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kite One'));
@@ -75,7 +75,7 @@ void main() {
   testWidgets('root Tracks search row tap plays the result list', (
     tester,
   ) async {
-    await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
+    await pump(tester, const Scaffold(body: TracksPage()));
     await searchFor(tester, 'kite');
     await tester.tap(find.text('Kite Two'));
     expect(actions.calls, ['playFromList k1,k2 @1 search']);

@@ -91,10 +91,7 @@ void main() {
   ) async {
     final selection = FakeTrackSelectionControls();
     addTearDown(selection.dispose);
-    await _pump(
-      tester,
-      Scaffold(body: TracksPage(browseAll: true, selection: selection)),
-    );
+    await _pump(tester, Scaffold(body: TracksPage(selection: selection)));
     expect(find.text('Song'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     expect(_browse.refreshes, 0);

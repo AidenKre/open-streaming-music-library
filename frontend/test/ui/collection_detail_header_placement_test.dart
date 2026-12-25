@@ -114,7 +114,7 @@ void main() {
       ('Albums browse page', const AlbumsBrowsePage()),
       ('Artists browse page', const ArtistsBrowsePage()),
       ('Downloaded tracks page', const DownloadedTracksPage()),
-      ('TracksPage(browseAll)', const TracksPage(browseAll: true)),
+      ('TracksPage', const TracksPage()),
       ('AlbumsPage(browseAll)', const AlbumsPage(browseAll: true)),
     ]) {
       testWidgets(label, (tester) async {

@@ -82,7 +82,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  const root = Scaffold(body: TracksPage(browseAll: true));
+  const root = Scaffold(body: TracksPage());
   CursorPaginationMixin<TrackUI> pageState(WidgetTester tester) =>
       tester.state(find.byType(TracksPage)) as CursorPaginationMixin<TrackUI>;
 

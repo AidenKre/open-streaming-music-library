@@ -31,7 +31,7 @@ class ShownToast extends StatelessWidget {
         return Padding(
           padding:
               windowMargins(MediaQuery.of(context), barHeight: frameHeight) +
-              EdgeInsets.fromLTRB(10, 0, isWide ? 58 : 10, isWide ? 30 : 12),
+              EdgeInsets.fromLTRB(10, 0, isWide ? 58 : 10, isWide ? 30 : 26),
           child: Align(
             alignment: isWide ? .bottomRight : .bottomCenter,
             child: ConstrainedBox(

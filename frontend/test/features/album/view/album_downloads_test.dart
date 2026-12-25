@@ -116,35 +116,45 @@ void _offerTests() {
   });
 }
 
+/// Has room for the text beside the buttons, but is not wide. The whole header
+/// is in sight.
+const _mediumWindow = Size(800, 1400);
+
 void _compactPlaceTests() {
-  testWidgets('on a compact layout the text of a part stands on a line of its '
-      'own between the two buttons and Select, and on a wide one beside '
-      'them', (tester) async {
-    final state = albumState(header: withSaved(4, bytes: 22000000));
-    Rect textIn() => tester.getRect(find.text('4 of 11 · 22 MB'));
+  testWidgets(
+    'below a wide layout the text of a part stands on a line of its own '
+    'between the two buttons and Select, and on a wide one beside them',
+    (tester) async {
+      final state = albumState(header: withSaved(4, bytes: 22000000));
+      Rect textIn() => tester.getRect(find.text('4 of 11 · 22 MB'));
 
-    for (final scale in [1.0, 1.3]) {
-      setTextScale(tester, scale);
-      await showAlbum(tester, state, window: compactWindow);
-      for (final label in [_delete, _download]) {
-        expect(
-          textIn().top,
-          greaterThanOrEqualTo(tester.getRect(buttonNamed(label)).bottom),
-          reason: '$label at $scale',
-        );
+      for (final window in [compactWindow, _mediumWindow]) {
+        for (final scale in [1.0, 1.3]) {
+          setTextScale(tester, scale);
+          await showAlbum(tester, state, window: window);
+          final where = '${window.width} wide at $scale';
+          for (final label in [_delete, _download]) {
+            expect(
+              textIn().top,
+              greaterThanOrEqualTo(tester.getRect(buttonNamed(label)).bottom),
+              reason: '$label, $where',
+            );
+          }
+          expect(
+            textIn().bottom,
+            lessThanOrEqualTo(tester.getRect(spokenPart('Select')).center.dy),
+            reason: where,
+          );
+        }
       }
-      expect(
-        textIn().bottom,
-        lessThanOrEqualTo(tester.getRect(spokenPart('Select')).center.dy),
-      );
-    }
 
-    setTextScale(tester, 1);
-    await showAlbum(tester, state, window: wideWindow);
-    final download = tester.getRect(buttonNamed(_download));
-    expect(textIn().left, greaterThan(download.right));
-    expect(textIn().center.dy, closeTo(download.center.dy, 3));
-  });
+      setTextScale(tester, 1);
+      await showAlbum(tester, state, window: wideWindow);
+      final download = tester.getRect(buttonNamed(_download));
+      expect(textIn().left, greaterThan(download.right));
+      expect(textIn().center.dy, closeTo(download.center.dy, 3));
+    },
+  );
 }
 
 void _deleteTests() {
