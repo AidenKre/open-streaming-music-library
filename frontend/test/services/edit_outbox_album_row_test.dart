@@ -3,10 +3,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/edit_outbox_harness.dart';
-import '../helpers/server_binding.dart';
-import '../helpers/stamped_server.dart';
+import '../helpers/library_seed.dart';
 import '../helpers/test_database.dart';
-import '../helpers/test_sync_service.dart';
 
 const _asSynced = {3: ('Morning', 1970), 2: ('Evening', 1980)};
 
@@ -154,29 +152,17 @@ void _syncTests() {
   /// Runs one library sync that brings track [uuid] of [album], from 1990.
   Future<void> syncTrack(
     EditOutboxHarness h,
-    String uuid, {
-    required int albumId,
-    required String album,
-  }) async {
-    final track = trackJson(uuid, revision: 20);
-    track['metadata'] = {
-      ...track['metadata']! as Map<String, Object?>,
-      'artist': 'The Band',
-      'album': album,
-      'year': 1990,
-      'artist_id': 7,
-      'album_id': albumId,
-    };
-    await syncEntries(h.db, await seedTestBinding(h.db), [
-      {'type': 'upsert', 'revision': 20, 'uuid_id': uuid, 'track': track},
-    ]);
-  }
+    String uuid,
+    (int, String) album,
+  ) => h.syncTracks([
+    placedTrack(uuid, (7, 'The Band'), album, 1990),
+  ], revision: 20);
 
   test('a sync that gives another album the new name is saved, and the edited '
       'album goes back to its own', () async {
     final h = await EditOutboxHarness.seeded(testDatabase());
     await h.editAll(firstAlbum, ['a', 'b'], {'album': 'Sunrise'});
-    await syncTrack(h, 'n', albumId: 4, album: 'Sunrise');
+    await syncTrack(h, 'n', (4, 'Sunrise'));
     expect(await h.albumRows(), {..._asSynced, 4: ('Sunrise', 1990)});
     expect(await h.foundAlbums('Sunrise'), {4});
   });
@@ -189,7 +175,7 @@ void _syncTests() {
     await h.db.settleSavedBatch((await h.batchEntry(saved)).id, {'c': 9});
 
     // The server put the track on the album that has the name there.
-    await syncTrack(h, 'c', albumId: 3, album: 'Morning');
+    await syncTrack(h, 'c', (3, 'Morning'));
     expect(await h.albumRows(), {3: ('Noon', 1990)});
     await h.takeBack(id);
     expect(await h.albumRows(), {3: ('Morning', 1990)});
@@ -200,7 +186,7 @@ void _syncTests() {
       'values are those it goes back to', () async {
     final h = await EditOutboxHarness.seeded(testDatabase());
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'album': 'Sunrise'});
-    await syncTrack(h, 'n', albumId: 3, album: 'Good Morning');
+    await syncTrack(h, 'n', (3, 'Good Morning'));
     expect(await h.albumRows(), {..._asSynced, 3: ('Sunrise', 1990)});
     await h.takeBack(id);
     expect(await h.albumRows(), {..._asSynced, 3: ('Good Morning', 1990)});

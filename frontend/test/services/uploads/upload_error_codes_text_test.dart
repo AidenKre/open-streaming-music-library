@@ -17,6 +17,7 @@ const _generalTextAllowed = <String, String>{
   'upload_batch_not_found': 'expired row only',
   'upload_cleanup_failed': 'server clean-up only',
   'upload_commit_failed': 'general import text',
+  'upload_cover_unread': 'answer to a picture',
   'upload_item_cancelled': 'answer to cancelled',
   'upload_item_not_cancellable': 'refused action answer',
   'upload_item_not_found': 'refused action answer',
