@@ -225,7 +225,12 @@ void main() {
 
     final sent = server.requestsMatching('PATCH');
     expect(sent.toSet(), hasLength(1), reason: 'only the first edit tried');
-    expect(await catalogAndOutboxSnapshot(db), before);
+    expect(await catalogAndOutboxSnapshot(db), [
+      for (final row in before)
+        row is PendingEdit && row.uuidId == 'u1'
+            ? row.copyWith(sent: true) // the server may have saved it
+            : row,
+    ]);
   });
 
   test('the bound instance (any case) flushes every edit and pulls', () async {

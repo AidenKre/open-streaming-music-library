@@ -147,9 +147,10 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
 
   /// Queues [batch] after every edit made before it and shows its values on
   /// its tracks and, for an album or a new name of an artist, on the rows of
-  /// the library. A track this device no longer has is left out. Returns
-  /// false, with nothing queued, when no track is left or the artist to rename
-  /// is gone.
+  /// the library. A base revision that the person's own edits have replaced
+  /// becomes the newest of theirs. A track this device no longer has is left
+  /// out. Returns false, with nothing queued, when no track is left or the
+  /// artist to rename is gone.
   Future<bool> queueBatchEdit(BatchEdit batch, {required int now}) =>
       transaction(() async {
         final before = await readEditableColumnsOf({
@@ -193,6 +194,11 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
                 ),
           ]);
         });
+        await _buildOnOwnEdits(
+          pendingBatchTracks,
+          pendingBatchTracks.editId,
+          id,
+        );
         for (final (shown, uuids) in _byValues({
           for (final uuid in before.keys) uuid: renamed?[uuid] ?? values,
         })) {
@@ -381,21 +387,6 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     await (delete(pendingEdits)..where((t) => t.id.equals(id))).go();
   }
 
-  /// The entry a new edit of the track joins: its latest one, unless a batch
-  /// with the track was queued after it.
-  Future<PendingEdit?> trackEditToJoin(String uuidId) async {
-    final row = await customSelect(
-      'SELECT e.* FROM pending_edits e WHERE e.uuid_id = ?1 '
-      'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) later '
-      'WHERE later.uuid_id = ?1 AND later.id > e.id AND later.in_batch '
-      "AND later.status <> '${PendingEditStatus.rejected}') "
-      'ORDER BY e.id DESC LIMIT 1',
-      variables: [Variable.withString(uuidId)],
-      readsFrom: {pendingEdits, pendingBatchTracks},
-    ).getSingleOrNull();
-    return row == null ? null : pendingEdits.mapFromRow(row);
-  }
-
   /// Raises a track's stored `revision` to [revision]; never lowers it, so a
   /// concurrently-synced higher revision is not regressed. No app code calls
   /// it: a successful edit records its revision through
@@ -496,7 +487,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// Likewise, a stale-download warning the user dismissed as of
   /// [currentAsOf] is carried forward to [newRevision], so their own edit
   /// doesn't resurrect a warning they already dismissed.
-  /// Pass a null [currentAsOf] to only raise the revision.
+  /// The step from [currentAsOf] to [newRevision] is noted as the person's own
+  /// ([Tracks.ownEditsFrom]). Pass a null [currentAsOf] to only raise the
+  /// revision.
   Future<void> recordOwnEditRevision(
     String uuidId,
     int newRevision, {
@@ -507,6 +500,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     // clause order.
     await customUpdate(
       'UPDATE tracks SET '
+      '${currentAsOf == null ? '' : '$_extendOwnEdits, '}'
       'downloaded_at_revision = CASE '
       'WHEN ?1 IS NOT NULL AND file_path IS NOT NULL '
       'AND downloaded_at_revision = ?1 AND ?2 > ?1 THEN ?2 '
@@ -526,6 +520,49 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         Variable.withString(uuidId),
       ],
       updates: {tracks},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  /// Sets the range of own versions of a track after the step from ?1 to ?2.
+  static const _extendOwnEdits =
+      'own_edits_from = CASE WHEN ?1 BETWEEN own_edits_from AND own_edits_to '
+      'THEN own_edits_from ELSE ?1 END, own_edits_to = ?2';
+
+  /// An edit of the person led the track [uuid] on the server [from] one
+  /// version [to] the next.
+  Future<void> _noteOwnEdit(
+    String uuid, {
+    required int from,
+    required int to,
+  }) => customUpdate(
+    'UPDATE tracks SET $_extendOwnEdits WHERE uuid_id = ?3',
+    variables: [
+      Variable.withInt(from),
+      Variable.withInt(to),
+      Variable.withString(uuid),
+    ],
+    updates: {tracks},
+    updateKind: UpdateKind.update,
+  );
+
+  /// The rows of [edits] with [id] in [key], made on a version of their track
+  /// that the person's own edits have replaced, build on the newest of those.
+  Future<void> _buildOnOwnEdits(
+    TableInfo<Table, Object?> edits,
+    GeneratedColumn<int> key,
+    int id,
+  ) async {
+    final table = edits.actualTableName;
+    final own =
+        'FROM tracks t WHERE t.uuid_id = $table.uuid_id '
+        'AND $table.base_revision >= t.own_edits_from '
+        'AND $table.base_revision < t.own_edits_to';
+    await customUpdate(
+      'UPDATE $table SET base_revision = (SELECT t.own_edits_to $own) '
+      'WHERE ${key.name} = ? AND EXISTS (SELECT 1 $own)',
+      variables: [Variable.withInt(id)],
+      updates: {edits},
       updateKind: UpdateKind.update,
     );
   }

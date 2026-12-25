@@ -38,9 +38,9 @@ typedef _App = EditOutboxHarness Function();
 typedef _Server = EditServer Function();
 
 /// Status and values of each entry, in the order of the queue.
-Future<List<(String, Map<String, Object?>)>> _queue(
-  EditOutboxHarness h,
-) async => [for (final e in await h.entries()) (e.status, e.values)];
+Future<List<String>> _queue(EditOutboxHarness h) async => [
+  for (final e in await h.entries()) '${e.status} ${e.values}',
+];
 
 /// The title edit 'Mine' of 'a' is in conflict with 'Theirs' of another device;
 /// with [synced] the device has read that too. Returns its id.
@@ -76,8 +76,8 @@ void _conflictTests(_App app, _Server on) {
       expect(server.valuesOf('title')['a'], 'Theirs');
       expect(server.valuesOf('genre')['a'], isNull);
       expect(await _queue(h), [
-        ('conflicted', {'title': 'Mine'}),
-        ('pending', {'genre': 'Jazz'}),
+        'conflicted {title: Mine}',
+        'pending {genre: Jazz}',
       ]);
 
       await h.outbox.resolveKeepMine(conflict);
@@ -95,13 +95,13 @@ void _conflictTests(_App app, _Server on) {
       await h.outbox.flush();
       await h.editTrack('a', {'title': 'Half', 'genre': 'Jazz'});
       expect(await _queue(h), [
-        ('conflicted', {'title': 'Mine', 'year': 1999}),
-        ('pending', {'title': 'Half', 'genre': 'Jazz'}),
+        'conflicted {title: Mine, year: 1999}',
+        'pending {title: Half, genre: Jazz}',
       ]);
 
       await h.editTrack('a', {'title': 'Whole', 'year': 2001});
       expect(await _queue(h), [
-        ('pending', {'title': 'Whole', 'genre': 'Jazz', 'year': 2001}),
+        'pending {title: Whole, genre: Jazz, year: 2001}',
       ]);
       await h.outbox.flush();
       expect(server.valuesOf('title')['a'], 'Whole');
@@ -116,10 +116,7 @@ void _conflictTests(_App app, _Server on) {
       final conflict = await _titleConflict(h, server);
       await h.editTrack('a', {}, mode: EditWriteMode.dbAndMaster);
       await h.outbox.flush();
-      expect(await _queue(h), [
-        ('conflicted', {'title': 'Mine'}),
-        ('pending', <String, Object?>{}),
-      ]);
+      expect(await _queue(h), ['conflicted {title: Mine}', 'pending {}']);
       expect(server.patched, hasLength(1));
       await h.outbox.resolveKeepMine(conflict);
       expect(server.patched.skip(1), [('a', 2), ('a', 3)]);
@@ -164,9 +161,7 @@ void _ownVersionTests(_App app, _Server on) {
       await h.editTrack('a', {'title': 'Old page'}, baseRevision: 5);
       await h.outbox.flush();
       expect(server.valuesOf('title')['a'], 'Theirs');
-      expect(await _queue(h), [
-        ('conflicted', {'title': 'Old page'}),
-      ]);
+      expect(await _queue(h), ['conflicted {title: Old page}']);
     });
   });
 
@@ -265,9 +260,7 @@ void _lostAnswerTests(_App app, _Server on) {
         }
         await h.outbox.flush();
         expect(server.valuesOf('genre')['a'], 'Theirs');
-        expect(await _queue(h), [
-          ('conflicted', {'genre': 'Jazz'}),
-        ]);
+        expect(await _queue(h), ['conflicted {genre: Jazz}']);
       });
     }
   });
@@ -304,9 +297,7 @@ void _afterSyncTests(_App app, _Server on) {
       await h.editTrack('a', {'genre': 'Jazz'}, baseRevision: 2);
       _refuseGenre(server);
       await h.outbox.resolveKeepMine(conflict);
-      expect(await _queue(h), [
-        ('rejected', {'genre': 'Jazz'}),
-      ]);
+      expect(await _queue(h), ['rejected {genre: Jazz}']);
       expect(await h.shown('a', 'genre'), 'Theirs');
       expect(await h.shown('a', 'title'), 'Mine');
     });
@@ -336,8 +327,8 @@ void _afterSyncTests(_App app, _Server on) {
       expect(await h.shown('a', 'title'), 'Mine');
       await h.editTrack('a', {'genre': 'Jazz'}, baseRevision: 2);
       expect(await _queue(h), [
-        ('take_server', {'title': 'Mine'}),
-        ('pending', {'genre': 'Jazz'}),
+        'take_server {title: Mine}',
+        'pending {genre: Jazz}',
       ]);
       expect((await h.entries()).last.writeMode, 'db_only');
 
@@ -370,9 +361,7 @@ void _atOnceTests(_App app, _Server on) {
     final syncing = h.sync();
     await asked.future;
     await h.editTrack('a', {'title': 'Mine'});
-    expect(await _queue(h), [
-      ('pending', {'title': 'Mine'}),
-    ]);
+    expect(await _queue(h), ['pending {title: Mine}']);
     page.complete();
     await syncing;
     expect(await h.shown('a', 'title'), 'Mine');

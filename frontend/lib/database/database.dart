@@ -38,6 +38,7 @@ part 'moved_track_queries.dart';
 part 'query_parameters.dart';
 part 'search_index.dart';
 part 'tables.dart';
+part 'track_edit_queries.dart';
 part 'track_sql.dart';
 
 const _historyContentTrigger = '''
@@ -196,7 +197,8 @@ class AppDatabase extends _$AppDatabase
         _AlbumEditRows,
         _EditOutboxQueries,
         _MovedTrackQueries,
-        _BatchEditQueries
+        _BatchEditQueries,
+        _TrackEditQueries
     implements LocalResettable {
   AppDatabase(super.e);
 

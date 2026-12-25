@@ -349,7 +349,11 @@ void _indexTests() {
     final db = testDatabase(interceptor: recorder);
     await db.customSelect('SELECT 1').get();
     recorder.reset();
-    await db.trackEditToJoin('a');
+    await db.writeModeOfSave(
+      'a',
+      const MetadataEdit.empty(),
+      EditWriteMode.dbOnly,
+    );
     await db.pendingWriteMode('a');
     await db.nextTrackEditToSend({});
 

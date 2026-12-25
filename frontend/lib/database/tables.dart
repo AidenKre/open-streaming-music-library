@@ -96,6 +96,12 @@ class Tracks extends Table {
   // SECOND server-side change re-surfaces the stale warning even if the
   // first one was dismissed.
   IntColumn get staleDismissedAtRevision => integer().nullable()();
+
+  /// The person's own last saved edits led the track on the server from this
+  /// version to [ownEditsTo], with no change by another device in between. Null
+  /// before the first one.
+  IntColumn get ownEditsFrom => integer().nullable()();
+  IntColumn get ownEditsTo => integer().nullable()();
   // The download at this path failed to play although the device can play
   // audio (damaged; marked only with evidence). It is the
   // path in `file_path`, which is kept with the other download columns, so a
@@ -310,11 +316,12 @@ class PendingEdits extends Table {
   /// ([PendingBatchTracks.serverRevision]).
   IntColumn get serverRevision => integer().nullable()();
 
-  /// Snapshot of the track's editable columns captured at the first edit joined
-  /// here (JSON). Lets "take server"/discard revert the optimistic local write
-  /// without a network round-trip. For a batch: the `album`, `artist` and
-  /// `year` of the album's or artist's own row before the edit, and while a
-  /// merge of two artists shows, all that it moved (`merged`).
+  /// The track's editable columns without this edit (JSON): as they were at the
+  /// first edit joined here, or as a sync brought them since. Lets "take
+  /// server"/discard revert the optimistic local write without a network
+  /// round-trip. For a batch: the `album`, `artist` and `year` of the album's
+  /// or artist's own row before the edit, and while a merge of two artists
+  /// shows, all that it moved (`merged`).
   TextColumn get originalValuesJson => text().nullable()();
 
   /// The sentence shown with the edit in the pending-edits banner: why it was
@@ -322,8 +329,9 @@ class PendingEdits extends Table {
   /// conflict asks.
   TextColumn get rejectionReason => text().nullable()();
 
-  /// True from the moment a batch is sent until its result is known, also when
-  /// the answer was lost. Its request stays as it was sent for that long.
+  /// True from the moment an edit is sent until an answer shows whether it was
+  /// saved, also when the answer was lost. Its request stays as it was sent for
+  /// that long: a new edit of the track does not join it.
   BoolColumn get sent => boolean().withDefault(const Constant(false))();
 
   /// True while this batch shows on the library's rows of its album or artist,

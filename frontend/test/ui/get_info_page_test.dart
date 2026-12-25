@@ -346,11 +346,10 @@ void main() {
       await tester.tap(_dialogText('Edit file'));
       await tester.pumpAndSettle();
     }
-    final row = await (db.select(
-      db.pendingEdits,
-    )..where((t) => t.uuidId.equals('u1'))).getSingle();
+    final [row, fileWrite] = await db.select(db.pendingEdits).get();
     expect(row.status, 'conflicted');
     expect(row.baseRevision, 5);
+    expect((fileWrite.status, fileWrite.valuesJson), ('pending', '{}'));
   });
 
   testWidgets('Save goes through EditControls', (tester) async {

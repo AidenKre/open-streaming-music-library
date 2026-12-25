@@ -1732,8 +1732,8 @@ void main() {
     }
     expect(
       {for (final c in db.tracks.$columns) c.name}.difference(synced),
-      downloadColumns,
-      reason: 'a new tracks column is synced or a download column',
+      {...downloadColumns, 'own_edits_from', 'own_edits_to'},
+      reason: 'a new tracks column is synced or cleared with the download',
     );
   });
 

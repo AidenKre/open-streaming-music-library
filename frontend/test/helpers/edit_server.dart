@@ -55,6 +55,8 @@ class ServerTrack {
     'last_updated': 1000,
     'revision': revision,
     'metadata': {
+      'track_number': seed.trackNumber,
+      'disc_number': seed.discNumber,
       ...fields,
       'artist_id': artistId,
       'album_id': albumId,
