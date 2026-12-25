@@ -2,6 +2,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/playback_wiring.dart';
 
 import '../helpers/running_queue.dart';
@@ -11,6 +12,7 @@ const _place = Duration(seconds: 40);
 void main() {
   _standingTests();
   _pressTests();
+  _repeatOneTests();
   _longQueueTests();
   _waitingPlaceTests();
   _manyStepsTests();
@@ -135,6 +137,25 @@ void _pressTests() {
       expect(await queue.storedPlace(), (landing, 0));
     });
   }
+}
+
+void _repeatOneTests() {
+  test('with Repeat one, Next before the player has heard of the deletion '
+      'starts the track in the place of the deleted one', () async {
+    final queue = await _stopped(['d', 'c', 'b', 'a'], at: 'c');
+    await queue.player.cycleQueueRepeatMode();
+    await queue.player.cycleQueueRepeatMode();
+    expect(queue.state.queue.repeatMode, QueueRepeatMode.one);
+    final loads = queue.engine.seedCalls.length;
+
+    final changed = await queue.syncDeletes(['c']);
+    await queue.player.skipNext();
+    await _expectPlays(queue, 'b', Duration.zero, loads: loads);
+    expect(await queue.storedPlace(), ('b', 0));
+
+    await queue.player.reconcileAfterSyncQueueMutation(changed);
+    await _expectPlays(queue, 'b', Duration.zero, loads: loads);
+  });
 }
 
 void _longQueueTests() {

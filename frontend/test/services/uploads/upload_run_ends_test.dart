@@ -1,12 +1,14 @@
 // How an upload ends when the write that ends its preparation fails, and when
 // the storage limit is reached after its preparation broke off.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, TransactionExecutor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
+import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -57,9 +59,15 @@ class _BrokenFile extends FileUploadSource {
 Future<UploadHarness> _harness({
   QueryInterceptor? interceptor,
   int? maxFilesPerBatch,
+  Future<FileUploadSource> Function(String path)? openWalked,
 }) async {
   final h = await UploadHarness.create(interceptor: interceptor);
   addTearDown(h.dispose);
+  if (openWalked != null) {
+    await h.manager.quiesce();
+    h.openWalked = openWalked;
+    h.manager = h.build();
+  }
   h.feature = AdvertisedFeature(
     UploadsFeature(
       version: 1,
@@ -165,7 +173,89 @@ void _limitTests() {
   });
 }
 
+/// An upload of a folder of five files, two in a batch, that broke off at the
+/// fifth and is then refused at the storage limit.
+Future<({UploadHarness h, String runId, String folder})>
+_folderOverTheLimit() async {
+  var breaks = true;
+  final h = await _harness(
+    maxFilesPerBatch: 2,
+    openWalked: (path) async => breaks && path.endsWith('f4.flac')
+        ? _BrokenFile()
+        : await FileUploadSource.open(path),
+  );
+  final folder = Directory('${h.dir.path}/Music')..createSync();
+  final files = [
+    for (var i = 0; i < 5; i++)
+      File('${folder.path}/f$i.flac')..writeAsStringSync('content $i'),
+  ];
+  final answer = Completer<void>();
+  h.api.onAllocate = (_) async {
+    await answer.future;
+    throw apiError(413, 'storage_limit_exceeded', retryable: false);
+  };
+  await expectLater(
+    h.manager.addFolder(
+      folder.path,
+      FolderWalkResult(audioFiles: files, bytesFound: 45, otherFiles: 0),
+      autoImport: false,
+    ),
+    throwsStateError,
+  );
+  expect(await h.intents(), hasLength(4));
+
+  answer.complete();
+  await h.settlePass();
+
+  final run = (await _runs(h)).single;
+  expect(
+    (run.state, run.notSentLimit, run.filesPrepared),
+    (UploadRunState.needsFolder, 4, 0),
+  );
+  expect(await h.intents(), isEmpty);
+  expect(await h.submissions(), isEmpty);
+  breaks = false;
+  return (h: h, runId: run.runId, folder: folder.path);
+}
+
+Future<UploadRun> _reaches(UploadHarness h, String state) async =>
+    (await h.runs
+            .watchForBinding(h.token)
+            .firstWhere((runs) => runs.single.state == state))
+        .single;
+
+void _folderLimitTests() {
+  test('a folder that broke off and is then refused at the storage limit '
+      'counts its stored files as not uploaded; picked again it sends every '
+      'file and counts none', () async {
+    final accept = FakeUploadsApi().onAllocate;
+    final (:h, :runId, :folder) = await _folderOverTheLimit();
+
+    h.api.onAllocate = accept;
+    expect(await h.manager.continueFolderRun(runId, folder), isTrue);
+    final run = await _reaches(h, UploadRunState.sending);
+    await h.api.putEntered();
+    await h.settlePass();
+
+    expect((run.notSentLimit, run.filesPrepared), (null, 5));
+    expect(await h.intents(), hasLength(5));
+    expect((await h.states()).values, isNot(contains('allocating')));
+  });
+
+  test('a folder that is picked again and refused again counts each of its '
+      'files once', () async {
+    final (:h, :runId, :folder) = await _folderOverTheLimit();
+
+    expect(await h.manager.continueFolderRun(runId, folder), isTrue);
+    final run = await _reaches(h, UploadRunState.stoppedAtLimit);
+
+    expect(run.notSentLimit, 5);
+    expect(await h.intents(), isEmpty);
+  });
+}
+
 void main() {
   _failedEndTests();
   _limitTests();
+  _folderLimitTests();
 }
