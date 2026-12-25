@@ -1,7 +1,7 @@
 // The Listening stats entry is a `HomeEntryPoint(listening_stats)` appended
-// to the Home entry-point list (a Home-navigator route; Year in music is
+// to the Home entry-point list (a page of the shown tab; Year in music is
 // pushed from it): it is appended after the four original entries, opens
-// the page on Home's navigator, and the page lists the links other features
+// the page on the Home tab, and the page lists the links other features
 // register (the recap's "Year in music" is one line in that list).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +19,7 @@ import '../fake_listening_stats_controls.dart';
 import 'stats_page_harness.dart' show sevenDays;
 
 void main() {
-  test('listening_stats is appended after Phase 4\'s entry points', () {
+  test('listening_stats is appended after the first entry points', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final entries = container.read(homeEntryPointsProvider);
@@ -32,7 +32,7 @@ void main() {
     expect(stats.destination, BrowseDestination.listeningStats);
   });
 
-  test('the only page link is 9C.1\'s Year in music', () {
+  test('the only page link is Year in music', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     expect(
@@ -56,18 +56,21 @@ void main() {
       await db.close();
     });
 
-    Widget wrap({List<ListeningStatsLink> links = const []}) => harness.wrap(
-      const HomePage(),
-      overrides: [
-        listeningStatsControllerFactoryProvider.overrideWithValue(() => fake),
-        historyDiagnosticsProvider.overrideWith(
-          (ref) => const Stream<HistoryDiagnostics>.empty(),
-        ),
-        listeningStatsLinksProvider.overrideWithValue(links),
-      ],
-    );
+    Widget wrap({List<ListeningStatsLink> links = const []}) =>
+        harness.wrapSignedIn(
+          const HomePage(),
+          overrides: [
+            listeningStatsControllerFactoryProvider.overrideWithValue(
+              () => fake,
+            ),
+            historyDiagnosticsProvider.overrideWith(
+              (ref) => const Stream<HistoryDiagnostics>.empty(),
+            ),
+            listeningStatsLinksProvider.overrideWithValue(links),
+          ],
+        );
 
-    testWidgets('the entry opens the statistics page on Home\'s navigator', (
+    testWidgets('the entry opens the statistics page on the Home tab', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 1600);

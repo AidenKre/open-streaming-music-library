@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/dismissed_conversion_failures.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One plain `NotifierProvider<List<ConversionJob>>` -- unlike downloads
 /// (`DownloadQueue`, a `ChangeNotifier` backing DB rows outside Riverpod),

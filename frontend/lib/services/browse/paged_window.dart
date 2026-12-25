@@ -1,9 +1,33 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Opens a reactive window of the first [limit] rows in display order.
 typedef WatchWindow<T> = Stream<List<T>> Function({required int limit});
+
+/// What a [PagedWindow] shows at one moment.
+typedef PagedRows<T> = ({
+  List<T> items,
+  bool failed,
+  bool failedEmpty,
+  bool loadedEmpty,
+  bool hasMore,
+});
+
+extension PagedRowsStatus on PagedRows<Object?> {
+  /// Whether the first rows are there, or the list is known to have none.
+  bool get hasFirstRows => items.isNotEmpty || loadedEmpty;
+
+  /// What stands after the rows: an [ErrorStatus] that says [failure] after a
+  /// failed read, a [LoadingStatus] while more may follow, else a
+  /// [ReadyStatus].
+  LoadStatus moreStatus({required String failure}) {
+    if (failed) return ErrorStatus(message: failure, canRetry: true);
+    return hasMore ? const LoadingStatus() : const ReadyStatus();
+  }
+}
 
 /// Where the window stands on "are there more rows?".
 enum _Extent {
@@ -17,6 +41,17 @@ enum _Extent {
   /// The last answer was short (the end of the list), or the window failed.
   /// Scrolling grows nothing from here; only a retry or a restart does.
   settled,
+}
+
+/// The window of a provider that holds nothing else: it reads the first page at
+/// once, tells the listeners of the provider each time what it shows changes,
+/// and ends with the provider.
+PagedWindow<T> startPagedWindow<T>(Ref ref, WatchWindow<T> watch) {
+  final window = PagedWindow<T>(pageSize: 50, watch: watch);
+  ref.onDispose(window.dispose);
+  return window
+    ..addListener(ref.notifyListeners)
+    ..start();
 }
 
 /// An infinite-scroll list's model: a *reactive* growing window. It watches
@@ -63,6 +98,14 @@ class PagedWindow<T> extends ChangeNotifier {
 
   /// The rows of the last delivered window.
   List<T> get items => _items;
+
+  PagedRows<T> get rows => (
+    items: items,
+    failed: failed,
+    failedEmpty: failedEmpty,
+    loadedEmpty: loadedEmpty,
+    hasMore: hasMore,
+  );
 
   /// More rows may follow, or the window has not answered yet.
   bool get hasMore => _extent != _Extent.settled;
