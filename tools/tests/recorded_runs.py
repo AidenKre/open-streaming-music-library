@@ -40,8 +40,8 @@ class RecordedRuns:
         self.broken: set[tuple[str, str]] = set()
         # files that lose their results when another one next to them does not compile
         self.swept_along: set[str] = set()
-        # files that skip themselves as a whole
-        self.skipped_files: set[str] = set()
+        # (side, file name) that skips itself as a whole
+        self.skipped_files: set[tuple[str, str]] = set()
         # sides whose test run died before its end
         self.cut_short: set[str] = set()
         # (side, word of a command) -> exit code without a report; None: ran too long
@@ -96,7 +96,7 @@ class RecordedRuns:
                 '<error message="collection failure">ImportError</error></testcase>'
             )
             return
-        if Path(name).name in self.skipped_files:
+        if (side, Path(name).name) in self.skipped_files:
             yield (
                 f'<testcase classname="" name="{module}">'
                 '<skipped message="collection skipped">needs a Mac</skipped></testcase>'
