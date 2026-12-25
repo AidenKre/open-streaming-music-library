@@ -1,7 +1,6 @@
 // Hydrated recents pages. `page` is the keyset read the pager calls inside
 // HistorySnapshotService.readPage.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -11,17 +10,11 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
+import 'recents_keys.dart';
 
-/// `type:id` of each hydrated entity, from the entity itself (not the ref).
-String _entityKey(ResolvedRecent r) => switch (r.entity) {
-  TrackUI(:final uuidId) => 'track:$uuidId',
-  AlbumUI(:final id) => 'album:$id',
-  ArtistUI(:final id) => 'artist:$id',
-  _ => 'unexpected:${r.entity.runtimeType}',
-};
-
-List<String> _entities(List<ResolvedRecent> rs) => rs.map(_entityKey).toList();
+List<String> _entities(List<ResolvedRecent> rs) => rs.map(keyOf).toList();
 
 /// Counts SELECT statements reaching SQLite.
 class _SelectCounter extends QueryInterceptor {
@@ -68,7 +61,7 @@ void main() {
 
   setUp(() async {
     counter = _SelectCounter();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(counter));
+    db = AppDatabase(memoryExecutor().interceptWith(counter));
     seed = CatalogSeed(db);
     repo = RecentlyPlayedRepository(db, BrowseRepository(db));
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);

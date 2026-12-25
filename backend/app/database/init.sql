@@ -86,14 +86,22 @@ CREATE TABLE IF NOT EXISTS tracks (
     "file_folder_fold" TEXT NOT NULL,
     -- Size in bytes of the master file; NULL = unknown (not zero).
     file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
+    -- Bit depth of the master file; NULL = lossy, or not analysed yet.
+    bits_per_sample INTEGER,
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),
-    -- Monotonic sync watermark, assigned from revision_counter on add/update.
+    -- The track's own version, assigned from revision_counter on add/update: the
+    -- base an edit names and what a download is compared with.
     "revision" INTEGER NOT NULL DEFAULT 0,
+    -- The change stream's watermark, from the same counter: equal to revision
+    -- after an add/update, above it after a write of file_size or
+    -- bits_per_sample alone.
+    "change_revision" INTEGER NOT NULL DEFAULT 0,
     "owner_id" INTEGER NOT NULL REFERENCES users("id")
 );
 
-CREATE INDEX IF NOT EXISTS idx_tracks_owner_revision ON tracks("owner_id", "revision");
+CREATE INDEX IF NOT EXISTS idx_tracks_owner_change_revision
+    ON tracks("owner_id", "change_revision");
 CREATE INDEX IF NOT EXISTS idx_tracks_owner_size ON tracks(owner_id, file_size);
 -- No two tracks name one file (stored paths are absolute and lie in their
 -- owner's library folder, so this holds across owners), and "is this path
@@ -191,9 +199,10 @@ CREATE TABLE IF NOT EXISTS track_tombstones (
 CREATE INDEX IF NOT EXISTS idx_track_tombstones_owner_revision
     ON track_tombstones("owner_id", "revision");
 
--- Single-row monotonic counter (id pinned to 0). Every add/update/delete
--- allocates the next value inside its write transaction, giving incremental
--- sync a gap-free, clock-independent ordering for tracks and tombstones.
+-- Single-row monotonic counter (id pinned to 0). Every add/update/delete, and
+-- every write of a file's size or bit depth alone, allocates the next value
+-- inside its write transaction, giving incremental sync a gap-free,
+-- clock-independent ordering for tracks and tombstones.
 CREATE TABLE IF NOT EXISTS revision_counter (
     "id"    INTEGER PRIMARY KEY CHECK ("id" = 0),
     "value" INTEGER NOT NULL
@@ -214,9 +223,13 @@ CREATE TABLE IF NOT EXISTS edit_journal (
     "old_path"   TEXT,
     "new_path"   TEXT,
     "temp_path"  TEXT,
+    "conversion_job_id" INTEGER, -- the job that wrote the staged file; NULL for a tag edit's
     "created_at" INTEGER NOT NULL,
     "owner_id"   INTEGER NOT NULL REFERENCES users("id")
 );
+-- "Has this track a row?" is asked once per track by the audio identity queue, and a large batch edit leaves a
+-- row for each of its tracks until their files are swapped in.
+CREATE INDEX IF NOT EXISTS idx_edit_journal_track ON edit_journal(uuid_id);
 
 -- Durable master-type conversion jobs. `status` is one of
 -- queued/running/done/failed/cancelled; the actual FS/DB commit for a
@@ -248,6 +261,28 @@ CREATE INDEX IF NOT EXISTS idx_conversion_jobs_owner_id ON conversion_jobs("owne
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversion_jobs_one_active
     ON conversion_jobs("uuid_id") WHERE "status" IN ('queued','running');
 CREATE INDEX IF NOT EXISTS idx_conversion_jobs_queue ON conversion_jobs(owner_id, id) WHERE status = 'queued';
+
+-- batch_edit_jobs: the batch edits accepted to run in the background, in the order of their ids. A row goes when
+-- its batch is saved, in the save's own transaction; the operation receipt holds the result from then on. A
+-- refused batch has no receipt: its row keeps the HTTP error (status_code, detail, headers as JSON) until the
+-- batch id is sent again.
+CREATE TABLE IF NOT EXISTS batch_edit_jobs (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id         INTEGER NOT NULL REFERENCES users(id),
+  batch_id         TEXT NOT NULL,
+  request_hash     TEXT NOT NULL,
+  request          TEXT,
+  track_count      INTEGER NOT NULL,
+  tracks_prepared  INTEGER NOT NULL DEFAULT 0,
+  status           TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','running','refused')),
+  refusal          TEXT,
+  lease_boot_id    TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+  UNIQUE (owner_id, batch_id),
+  CHECK ((status = 'refused') = (refusal IS NOT NULL)),
+  CHECK ((status = 'refused') = (request IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_batch_edit_jobs_waiting ON batch_edit_jobs(id) WHERE status = 'waiting';
 
 CREATE TABLE IF NOT EXISTS history_events (
     "event_uuid" TEXT NOT NULL PRIMARY KEY,
@@ -398,6 +433,8 @@ CREATE TABLE IF NOT EXISTS upload_items (
   -- The expiry clock: set when the item moves forward or is handed back to the person.
   progress_at          INTEGER NOT NULL,
   auto_import          INTEGER NOT NULL DEFAULT 0 CHECK (auto_import IN (0,1)),
+  -- The person wants the file although the library has its audio.
+  import_duplicates    INTEGER NOT NULL DEFAULT 0 CHECK (import_duplicates IN (0,1)),
   hold_reason          TEXT CHECK (hold_reason IS NULL OR hold_reason IN ('needs_tags','check_incomplete','import_failed','same_audio_other_tags')),
   PRIMARY KEY (owner_id, item_uuid),
   UNIQUE (owner_id, batch_uuid, item_uuid),
@@ -462,7 +499,7 @@ CREATE TABLE IF NOT EXISTS upload_item_audio_identity (
 );
 CREATE INDEX IF NOT EXISTS idx_upload_identity_exact ON upload_item_audio_identity(owner_id, exact_kind, exact_digest) WHERE exact_digest IS NOT NULL;
 
--- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns result_ref; the same uuid with a
+-- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns the stored result; the same uuid with a
 -- different hash is 409 operation_conflict. Keyed (owner_id, operation_uuid) so another user's uuid is
 -- invisible. kind is an open set (each kind of operation adds its own). Never pruned, except an upload_auto_commit receipt (a commit the server made, with an
 -- operation uuid no client ever saw), which goes with its finished journal.
@@ -472,7 +509,7 @@ CREATE TABLE IF NOT EXISTS operation_receipts (
   kind           TEXT NOT NULL CHECK (kind <> ''),
   request_hash   TEXT NOT NULL CHECK (length(request_hash) = 64 AND request_hash NOT GLOB '*[^0-9a-f]*'),
   created_at     INTEGER NOT NULL,
-  result_ref     TEXT,
+  result         TEXT,
   PRIMARY KEY (owner_id, operation_uuid)
 );
 

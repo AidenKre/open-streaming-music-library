@@ -16,6 +16,23 @@ from fastapi.testclient import TestClient
 
 from app.database.core import DatabaseCore
 
+# The result code behind each sentence of SQLite the tests raise.
+_CODES = {
+    "database is locked": sqlite3.SQLITE_BUSY,
+    "database is busy": sqlite3.SQLITE_BUSY,
+    "database table is locked": sqlite3.SQLITE_LOCKED,
+    "database or disk is full": sqlite3.SQLITE_FULL,
+}
+
+
+def sqlite_error(sentence: str, *, code: int | None = None) -> sqlite3.OperationalError:
+    """The error ``sqlite3`` raises with this sentence, its result code included.
+    ``code`` when the sentence does not say it."""
+    error = sqlite3.OperationalError(sentence)
+    error.sqlite_errorcode = _CODES.get(sentence, sqlite3.SQLITE_ERROR) if code is None else code
+    return error
+
+
 type DatabaseTarget = TestClient | DatabaseCore | str | PathLike[str]
 type SqlParams = Sequence[object] | Mapping[str, object]
 
