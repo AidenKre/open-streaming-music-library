@@ -114,6 +114,26 @@ def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
     )
 
 
+def new_folder_not_writable() -> TrackEditError:
+    return TrackEditError(
+        500,
+        "track_folder_not_writable",
+        "The server doesn't have permission to write to the folder where this track's file "
+        "would go. The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+    )
+
+
+def tags_never_written() -> TrackEditError:
+    """A 422, as ``batch_file_never_written``."""
+    return TrackEditError(
+        422,
+        "master_write_failed",
+        "The new tags can't be written to this track's file. Nothing was changed.",
+        retryable=False,
+    )
+
+
 def batch_folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError:
     return TrackEditError(
         500,

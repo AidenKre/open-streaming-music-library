@@ -13,9 +13,10 @@ import pytest
 
 from app.database.tracks import EditApplied
 from app.models.track import Track
-from app.services import metadata
-from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout
+from app.services import metadata, track_editor
+from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, FfmpegError
 from app.services.metadata import TagReadbackError, TagWriteError, write_metadata_tags
+from app.services.worker_thread import StepOutcome
 from tests.conftest import OpenAppClient
 from tests.sqlite_helpers import sqlite_error
 from tests.test_batch_edit_jobs import WAIT_S
@@ -42,29 +43,57 @@ def _refused(jobs: WaitRig, tracks: list[Track], **fields: object) -> tuple[int,
 # --- a file that cannot be written --------------------------------------------------------
 
 
-def test_only_a_failure_that_comes_from_the_file_is_final() -> None:
-    may_pass = {
-        category: TagWriteError("tag write failed", category=category).may_pass
-        for category in (
-            "exit 1",
-            "exit 183",
-            "no output",
-            "exit 126",
-            "exit 127",
-            "timed out",
-            "killed",
-            "not found",
-            "could not start",
-            "disk full",
-            None,
-        )
-    }
+type Write = Callable[[str], TagWriteError]
 
-    assert [category for category, passes in may_pass.items() if not passes] == [
+
+@pytest.fixture
+def write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Write:
+    """Writes the tags of ``tmp_path / "in.flac"`` into ``tmp_path / "staging"`` with a tool
+    that fails with the category it is given."""
+    (tmp_path / "in.flac").write_bytes(b"audio")
+    (tmp_path / "staging").mkdir()
+
+    def write(category: str) -> TagWriteError:
+        def fail(*args: object, **kwargs: object) -> None:
+            raise FfmpegError("ffmpeg failed", category=category)
+
+        monkeypatch.setattr(metadata, "run_ffmpeg", fail)
+        with pytest.raises(TagWriteError) as failed:
+            write_metadata_tags(
+                tmp_path / "in.flac", tmp_path / "staging" / "out.flac", {"title": "B"}
+            )
+        return failed.value
+
+    return write
+
+
+def test_only_a_failure_that_comes_from_the_file_is_final(write: Write) -> None:
+    # 243 no access, 244 no memory, 251 read error, 254 no such file, 255 told to stop.
+    exits = (1, 126, 127, 183, 234, 243, 244, 251, 254, 255)
+    others = ("no output", "timed out", "killed", "not found", "could not start", "disk full")
+    categories = [*(f"exit {code}" for code in exits), *others]
+
+    assert [category for category in categories if write(category).is_final] == [
         "exit 1",
         "exit 183",
+        "exit 234",
         "no output",
     ]
+    assert not TagWriteError("tag write failed").is_final
+
+
+def test_a_failure_is_not_final_once_the_file_has_gone(write: Write, tmp_path: Path) -> None:
+    (tmp_path / "in.flac").unlink()
+
+    assert not write("exit 1").is_final
+
+
+def test_a_failure_is_not_final_once_the_staging_folder_has_gone(
+    write: Write, tmp_path: Path
+) -> None:
+    (tmp_path / "staging").rmdir()
+
+    assert not write("exit 1").is_final
 
 
 def test_a_copy_the_probe_refuses_is_final_and_one_it_had_no_time_for_is_not(
@@ -86,7 +115,7 @@ def test_a_copy_the_probe_refuses_is_final_and_one_it_had_no_time_for_is_not(
 
     refused = write(lambda *_args, **_kwargs: CaptureResult(1, b"{\n\n}\n", ""))
 
-    assert (refused.may_pass, write(no_time).may_pass) == (False, True)
+    assert (refused.is_final, write(no_time).is_final) == (True, False)
 
 
 def test_a_file_the_tool_refuses_ends_the_batch_for_good_and_a_time_limit_does_not(
@@ -95,12 +124,12 @@ def test_a_file_the_tool_refuses_ends_the_batch_for_good_and_a_time_limit_does_n
     album = [jobs.add_file("Airbag"), jobs.add_file("Lucky"), jobs.add_file("Electioneering")]
     before = jobs.library()
 
-    def refusal(category: str) -> tuple[int, dict[str, object]]:
-        error = TagWriteError("tag write failed", category=category)
+    def refusal(*, is_final: bool) -> tuple[int, dict[str, object]]:
+        error = TagWriteError("tag write failed", is_final=is_final)
         jobs.writer.fails[Path(album[1].file_path)] = error
         return _refused(jobs, album, genre="Rock")
 
-    assert refusal("exit 1") == (
+    assert refusal(is_final=True) == (
         422,
         {
             "error": "master_write_failed",
@@ -110,10 +139,29 @@ def test_a_file_the_tool_refuses_ends_the_batch_for_good_and_a_time_limit_does_n
             "uuid_id": album[1].uuid_id,
         },
     )
-    code, detail = refusal("timed out")
+    code, detail = refusal(is_final=False)
     assert (code, detail["error"], detail["retryable"]) == (500, "master_write_failed", True)
     assert '"Lucky"' in str(detail["message"])
     assert (jobs.library(), jobs.left_over()) == (before, NOTHING)
+
+
+def test_a_failure_during_a_stop_of_the_server_leaves_the_batch_to_the_next_start(
+    jobs: WaitRig,
+) -> None:
+    album = jobs.album()
+    body = jobs.file_body(album, genre="Rock")
+    jobs.accept(body)
+
+    def stopped(*args: object, **kwargs: object) -> None:
+        jobs.worker.request_stop()
+        raise TagWriteError("tag write failed", is_final=True)
+
+    with jobs.patch.context() as during_the_stop:
+        during_the_stop.setattr(track_editor, "write_metadata_tags", stopped)
+        assert jobs.worker.process_one() is StepOutcome.IDLE
+
+    assert jobs.status(body)["status"] == "running"
+    assert jobs.left_over() == NOTHING
 
 
 # --- a folder the server may not write to -------------------------------------------------

@@ -50,10 +50,12 @@ from app.services.track_edit_errors import (
     empty_edit,
     master_write_failed,
     name_in_use,
+    new_folder_not_writable,
     new_path_occupied,
     revision_conflict,
     tag_edit_disk_full,
     tag_edit_storage_refused,
+    tags_never_written,
     track_not_found,
     unexpected_artist_merge,
 )
@@ -78,11 +80,15 @@ def _stopped_by_a_track(stop: TrackStopsBatch) -> HTTPException:
             answer = batch_file_unreadable(stop.uuid_id, stop.title)
         case NewFolderRefused():
             answer = batch_folder_not_writable(stop.uuid_id, stop.title)
-        case TagWriteError(may_pass=False):
+        case TagWriteError(is_final=True):
             answer = batch_file_never_written(stop.uuid_id, stop.title)
         case _:
             answer = batch_file_not_written(stop.uuid_id, stop.title, stop.error)
     return answer.to_http()
+
+
+def _tag_write_failed(err: TagWriteError) -> HTTPException:
+    return tags_never_written().to_http() if err.is_final else master_write_failed(err)
 
 
 _EITHER_EDIT: _Answers = {
@@ -99,8 +105,8 @@ _SINGLE_EDIT: _Answers = {
     NameInUse: lambda _: name_in_use().to_http(),
     NewPathOccupied: lambda _: new_path_occupied().to_http(),
     MasterFileRefused: lambda _: permission_refused_error(500, "track_file_unreadable"),
-    NewFolderRefused: lambda _: permission_refused_error(500, "track_file_unreadable"),
-    TagWriteError: master_write_failed,
+    NewFolderRefused: lambda _: new_folder_not_writable().to_http(),
+    TagWriteError: _tag_write_failed,
     MasterWriteError: master_write_failed,
     InsufficientStorage: lambda err: tag_edit_storage_refused(err).to_http(),
     TagEditDiskFull: lambda _: tag_edit_disk_full().to_http(),

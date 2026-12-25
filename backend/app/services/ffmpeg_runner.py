@@ -68,18 +68,11 @@ def _exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
-# The failures of a tool that say nothing about the file it was given: the same call may
-# end well another time.
-TRANSIENT_FAILURES = frozenset(
-    {
-        NOT_FOUND,
-        COULD_NOT_START,
-        TIMED_OUT,
-        KILLED,
-        DISK_FULL_CATEGORY,
-        *map(_exit_category, TOOL_CANNOT_RUN_EXITS),
-    }
-)
+# The failures that can come from the content of the file given to ffmpeg: 183 is "invalid
+# data", 234 "invalid argument" (the format takes no such header). Older versions exit 1 for
+# every error, so 1 says it only when the files are in reach. A drive that has gone and a
+# stopped server have exits of their own.
+CONTENT_FAILURES = frozenset({"exit 1", "exit 183", "exit 234", NO_OUTPUT})
 
 
 def describe_tool_error(error: BaseException) -> str:
