@@ -13,6 +13,7 @@ import 'package:frontend/ui/common/track_row.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
+import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/shell/sample_app_frame.dart';
 import '../../library/view/library_page_stage.dart'
     show libraryFakes, libraryState;
@@ -27,6 +28,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _approvedTests();
+  _panelTests();
   _playerTests();
   _scrolledTests();
   _changedTests();
@@ -67,6 +69,7 @@ Future<void> _drawDocked(
   WidgetTester tester,
   QueueState state, {
   required String name,
+  String theme = 'dark',
   int queueCount = 7,
   Future<void> Function()? prepare,
   required VoidCallback expectDrawn,
@@ -80,6 +83,7 @@ Future<void> _drawDocked(
     ...QueueStage(tester, state, placement: .docked).stateOverrides,
   ],
   windows: const [wideWindow],
+  theme: theme,
   isQueueOpen: true,
   queueCount: queueCount,
   dockedQueue: const QueueDockedPanel(),
@@ -142,6 +146,36 @@ void _approvedTests() {
           tops: const [306, 350, 394, 438, 482, 570, 614],
           remove: 1212,
         );
+      },
+    );
+  });
+}
+
+void _panelTests() {
+  testWidgets('the docked queue in the light theme', (tester) async {
+    await _drawDocked(
+      tester,
+      sampleQueue,
+      name: 'docked_light',
+      theme: 'light',
+      expectDrawn: () => expect(buttonNamed('Hide'), findsOneWidget),
+    );
+  });
+
+  testWidgets('the docked queue scrolled up to what has played', (
+    tester,
+  ) async {
+    await _drawDocked(
+      tester,
+      sampleQueueOf(
+        [..._played, sampleLibrary.playing, ...sampleLibrary.queue],
+        current: 6,
+        place: const QueuePlace(1, 20),
+      ),
+      name: 'docked_played',
+      expectDrawn: () {
+        expect(buttonNamed('Hide').hitTestable(), findsOneWidget);
+        expect(rowOf(_played[2].title!).hitTestable(), findsOneWidget);
       },
     );
   });

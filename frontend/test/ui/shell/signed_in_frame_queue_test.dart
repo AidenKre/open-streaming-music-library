@@ -37,25 +37,28 @@ final _player = find.byType(FullPlayer);
 double _pageWidth(WidgetTester tester) =>
     tester.getSize(find.byType(TabNavigators)).width;
 
+// The line of what plays may move for ever, so nothing waits for it to rest.
+
 Future<void> _press(WidgetTester tester, String name) async {
   await tester.tap(buttonNamed(name));
-  await tester.pumpAndSettle();
+  await drawMotion(tester);
 }
 
 Future<void> _resize(WidgetTester tester, Size size) async {
   setWindow(tester, size);
-  await tester.pumpAndSettle();
+  await drawMotion(tester);
 }
 
 Future<void> _openQueue(WidgetTester tester) async {
   effectsOf(tester).open(const OpenQueue());
-  await tester.pumpAndSettle();
+  await drawMotion(tester);
 }
 
 /// Closes the old player that covers the frame.
 Future<void> _closePlayer(WidgetTester tester) async {
   await tester.binding.handlePopRoute();
-  await tester.pumpAndSettle();
+  await drawMotion(tester);
+  await drawMotion(tester);
   expect(_player, findsNothing);
 }
 
@@ -91,7 +94,7 @@ void _destinationTests() {
   ) async {
     await _stage.show(tester, size: desktopWindow);
     navigationOf(tester).open(_album, tab: ShellTab.library);
-    await tester.pumpAndSettle();
+    await drawMotion(tester);
     final before = navigationStateOf(tester);
     final page = tester.element(find.byType(AlbumPage));
 
@@ -109,7 +112,7 @@ void _destinationTests() {
       'covers the frame', (tester) async {
     await _stage.show(tester, size: desktopWindow);
     effectsOf(tester).open(const OpenSettings());
-    await tester.pumpAndSettle();
+    await drawMotion(tester);
     expect(find.byType(SettingsPage), findsOneWidget);
 
     await _openQueue(tester);
@@ -145,7 +148,7 @@ void _widthTests() {
     await _stage.show(tester, size: desktopWindow);
     await _stage.play(tester);
     navigationOf(tester).open(_album, tab: ShellTab.library);
-    await tester.pumpAndSettle();
+    await drawMotion(tester);
     for (final isOpen in [true, false]) {
       await _press(tester, 'Queue');
       await _resize(tester, _narrowWideWindow);

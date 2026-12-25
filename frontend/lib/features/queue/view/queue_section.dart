@@ -13,8 +13,8 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// The queue in one of its places, as a sliver of the scroll view it stands in:
-/// its head, but in the tab, whose page has that, and the rows, or what the
-/// state says in their place.
+/// the rows, or what the state says in their place. In the player it has its
+/// head; the tab and the docked panel have one of their own.
 ///
 /// It moves the scroll view to the place that the state names, and tells the
 /// commands what is on screen. The rows before and after are asked for while
@@ -24,8 +24,9 @@ class QueueSection extends ConsumerStatefulWidget {
 
   final QueuePlacement placement;
 
-  /// How much of the top of the scroll view something else covers, besides what
-  /// the slivers before this one keep there.
+  /// How much of the top of the scroll view is covered once it has scrolled. Of
+  /// what the slivers before this one keep there it learns only by then, too
+  /// late for the first place.
   final double topInset;
 
   @override
@@ -173,10 +174,8 @@ class _QueueSectionState extends ConsumerState<QueueSection> {
           _take(state, extents);
           return SliverMainAxisGroup(
             slivers: [
-              if (widget.placement != .tab)
-                SliverToBoxAdapter(
-                  child: QueueHead(state, widget.placement, measures: measures),
-                ),
+              if (widget.placement == .player)
+                SliverToBoxAdapter(child: QueueHead(state, measures: measures)),
               PageState(
                 status: _shownStatus(state),
                 onAction: (_) {},

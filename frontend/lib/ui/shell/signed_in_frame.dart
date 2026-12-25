@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
+import 'package:frontend/features/queue/queue_viewmodel.dart'
+    show queueDockCommandsProvider, queueDockedProvider;
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -13,6 +15,7 @@ import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/app_root.dart';
@@ -22,6 +25,7 @@ import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/shell/home_visibility.dart';
 import 'package:frontend/ui/shell/hosted_frame_registration.dart';
 import 'package:frontend/ui/shell/old_page_surroundings.dart';
+import 'package:frontend/ui/shell/queue_place.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
 import 'package:frontend/ui/shell/tab_root_place.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
@@ -49,8 +53,9 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// messages float above the bottom of the frame.
 ///
 /// A tap on what plays and 'Now playing' are for the commands of the player.
-/// The queue is a tab of a frame that is not wide. In a wide one 'Queue' opens
-/// the old player, over the tab that is shown.
+/// The queue is a tab of a frame that is not wide, and docked beside the pages
+/// of a wide one, where 'Queue' opens and closes it. A wide frame without room
+/// for that opens the old player in its place, over the tab that is shown.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
 /// Search has the keyboard focus in its field when its tab is chosen and it is
@@ -77,7 +82,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
   final _tabs = GlobalKey<TabNavigatorsState>();
   final _searchPage = GlobalKey<SearchPageState>();
   double _bottomHeight = 0;
-  bool _hasQueueTab = true;
+  QueuePlace _queuePlace = .tab;
   bool _wasLibraryShown = false;
 
   /// The page that still slides out of a tab.
@@ -123,13 +128,24 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
       _opener.takesPlaceOfScreen(destination);
 
   @override
-  void open(Destination destination) => _opener.open(
-    destination is OpenQueue && !_hasQueueTab
-        ? const OpenPlayer()
-        : destination,
-  );
+  void open(Destination destination) =>
+      destination is OpenQueue ? _openQueue() : _opener.open(destination);
 
-  void _openQueue() => open(const OpenQueue());
+  void _openQueue() {
+    switch (_queuePlace) {
+      case .tab:
+        _opener.open(const OpenQueue());
+      case .docked:
+        SessionHost.closeAboveRoot(context);
+        if (!ref.read(queueDockedProvider)) _toggleDocked();
+      case .none:
+        _opener.open(const OpenPlayer());
+    }
+  }
+
+  void _toggleDocked() => ref.read(queueDockCommandsProvider).toggleDocked();
+
+  void _pressQueue() => _queuePlace == .docked ? _toggleDocked() : _openQueue();
 
   @override
   Widget build(BuildContext context) {
@@ -169,9 +185,11 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
               PlayerBarSection(onOpenPlayer: openPlayer),
           onOpenPlayer: playerCommands.tapMiniPlayer,
           onPressNowPlaying: hasTrack ? playerCommands.pressNowPlaying : null,
-          onPressQueue: _openQueue,
+          onPressQueue: _pressQueue,
+          isQueueOpen: ref.watch(queueDockedProvider),
+          dockedQueue: const QueueDockedPanel(),
           onAskForQueue: _openQueue,
-          onQueuePlaceChanged: (place) => _hasQueueTab = place == .tab,
+          onQueuePlaceChanged: (place) => _queuePlace = place,
           onBottomHeightChanged: (height) =>
               setState(() => _bottomHeight = height),
           child: HostedFrameRegistration(

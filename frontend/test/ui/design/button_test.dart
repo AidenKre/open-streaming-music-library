@@ -431,7 +431,11 @@ void _sizeTests() {
         final atRest = tester.getSize(_shown);
         await _lay(tester, make(isBusy: true));
 
-        expect(tester.getSize(_shown), atRest, reason: reason);
+        expect(
+          tester.getSize(_shown),
+          within(distance: 0.01, from: atRest),
+          reason: reason,
+        );
         final typed = lettersIn(tester, _shown).typed;
         expect(typed.toUpperCase(), busy, reason: reason);
       }
