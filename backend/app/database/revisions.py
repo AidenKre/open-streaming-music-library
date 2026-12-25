@@ -44,6 +44,17 @@ class Revisions:
         return revision
 
     @staticmethod
+    def _count_late_file_in(conn: Connection, journal_id: int, *, owner_id: int) -> None:
+        """Count up the version of the file of the track that the owner's journal row
+        names. The track itself is as its edit saved it: only its place in the
+        change stream moves, so clients learn the version."""
+        conn.execute(
+            "UPDATE tracks SET file_version = file_version + 1, change_revision = ? "
+            "WHERE uuid_id = (SELECT uuid_id FROM edit_journal WHERE id = ? AND owner_id = ?)",
+            (Revisions._next_revision(conn), journal_id, owner_id),
+        )
+
+    @staticmethod
     def _record_file_facts_in(conn: Connection, uuid_id: str, facts: FileFacts) -> None:
         """Write facts of the file that are no change of the track: only
         ``change_revision`` moves, so clients read the row again while their

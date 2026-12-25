@@ -500,7 +500,7 @@ def test_an_interruption_the_server_survives(
 
     expect = cell.survived if finished and cell.survived is not None else cell.kill
     if edited:
-        expect = replace(expect, bumps=expect.bumps + 1, identity="stale", title="Next")
+        expect = replace(expect, bumps=expect.bumps + edited, identity="stale", title="Next")
     world.recorder.begin("start")
     world.start_up()
     check_final(world, expect)

@@ -116,6 +116,8 @@ def write_metadata_tags(
     ]
     for key, value in tags.items():
         cmd += ["-metadata", f"{key}={value if value is not None else ''}"]
+    if dest.suffix.lower() == ".m4a":
+        cmd += ["-movflags", "+faststart"]  # A stream starts from the index: it goes first.
     cmd += thread_args(options)
     cmd.append(str(dest))
 

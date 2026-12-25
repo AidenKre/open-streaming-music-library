@@ -4,13 +4,13 @@ part of 'database.dart';
 /// Singles have no album name, but a year.
 typedef _Place = ({String? artist, String? album, Object? singlesOf});
 
-/// A batch behind an edit that is undone, the tracks of it that are listed
-/// under its album or artist and, for a rename, the [tagMatchKey] of the name
-/// it replaces.
-typedef _LaterBatch = ({PendingEdit entry, Set<String> listed, String? artist});
+/// A batch behind an edit that is undone, and the tracks of it that are listed
+/// under its album or artist.
+typedef _LaterBatch = ({PendingEdit entry, Set<String> listed});
 
 /// Where tracks are listed after an edit of this device moved them to another
-/// artist or album: the device learns that only from a sync.
+/// artist or album: the device learns that only from a sync. And what the later
+/// edits do on a track whose move is undone.
 mixin _MovedTrackQueries
     on _$AppDatabase, _SearchIndex, _AlbumEditRows, _EditOutboxQueries {
   /// Whether the server may list a track of batch [id] elsewhere than this
@@ -153,27 +153,51 @@ mixin _MovedTrackQueries
             tagMatchKey(tags['artist'] as String?) == place.artist);
   }
 
+  /// Whether an earlier edit that is still open moved a track away from the
+  /// artist that [edit] renames. The rename does not list that track, so the
+  /// server would refuse it while the track still has the old name there.
+  Future<bool> _mayGetTracksBack(PendingEdit edit) async {
+    if (edit.newArtistName == null) return false;
+    final before = await customSelect(
+      'SELECT original_values_json AS tags FROM ($_editedTracks) '
+      'WHERE id < ?1 AND original_values_json IS NOT NULL '
+      "AND status <> '${PendingEditStatus.rejected}' AND uuid_id NOT IN "
+      '(SELECT uuid_id FROM pending_batch_tracks WHERE edit_id = ?1)',
+      variables: [Variable.withInt(edit.id)],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).map((row) => _decodeFields(row.read<String>('tags'))).get();
+    return before.any((tags) => _isAbout(edit, tags));
+  }
+
   /// The edit [entry] is given up or refused, and its tracks, or [only] those,
   /// do not show it any more. One that it alone had moved into the album or
-  /// artist of a later batch leaves that batch, and loses its values here.
-  Future<void> _leaveBatchesMovedInto(
+  /// artist of a later batch leaves that batch, and loses its values here. A
+  /// later rename gets the tracks that have the old name again, and writes the
+  /// new one on just the tags with the old one. Without [rebuildParentFts] the
+  /// caller rebuilds the search entries of artists and albums.
+  Future<void> _alignLaterBatches(
     PendingEdit entry, {
     Set<String>? only,
+    bool rebuildParentFts = true,
   }) async {
-    if (!_canMove(entry) || !await _isInLaterBatch(entry.id, only)) return;
+    if (!_canMove(entry) || !await _mayChangeLaterBatch(entry.id, only)) return;
     await withRowEditsLifted(
-      () => _leaveLaterBatches(entry, only: only),
-      leavingOut: entry.id,
+      () => _alignLaterBatchesLifted(entry, only: only),
+      rebuildParentFts: rebuildParentFts,
     );
   }
 
-  Future<bool> _isInLaterBatch(int id, Set<String>? only) async {
+  /// Whether a batch after entry [id] has one of its tracks, or [only] of
+  /// those, or is a rename, which may get one.
+  Future<bool> _mayChangeLaterBatch(int id, Set<String>? only) async {
     final track = await customSelect(
       'SELECT 1 FROM ($_editedTracks) own '
-      'JOIN pending_batch_tracks later '
-      'ON later.uuid_id = own.uuid_id AND later.edit_id > own.id '
       'WHERE own.id = ?1 AND (?2 IS NULL '
-      'OR own.uuid_id IN (SELECT value FROM json_each(?2))) LIMIT 1',
+      'OR own.uuid_id IN (SELECT value FROM json_each(?2))) '
+      'AND (EXISTS (SELECT 1 FROM pending_batch_tracks later '
+      'WHERE later.uuid_id = own.uuid_id AND later.edit_id > ?1) '
+      'OR EXISTS (SELECT 1 FROM pending_edits later '
+      'WHERE later.id > ?1 AND later.new_artist_name IS NOT NULL)) LIMIT 1',
       variables: [
         Variable.withInt(id),
         Variable<String>(only == null ? null : jsonEncode([...only])),
@@ -183,72 +207,173 @@ mixin _MovedTrackQueries
     return track != null;
   }
 
-  /// [_leaveBatchesMovedInto] with the row edits lifted.
-  Future<void> _leaveLaterBatches(
+  /// [_alignLaterBatches] with the row edits lifted. Each batch meets the rows
+  /// with the edits before it, as when it was queued.
+  Future<void> _alignLaterBatchesLifted(
     PendingEdit entry, {
     Set<String>? only,
   }) async {
     final (own, later) = await _trackEditsFrom(entry.id);
-    final batches = await _batchesAfter(entry.id);
-    final leaving = <int, Set<String>>{};
-    for (final edit in own.values) {
-      final edits = later[edit.uuidId];
-      if (edits == null || !(only?.contains(edit.uuidId) ?? true)) continue;
-      // Its tags after each edit, without [entry] and with it.
-      var tags = edits.first.before;
-      var tagsIfSaved = {...edit.before, ...edit.values};
-      for (final next in edits) {
-        final batch = batches[next.entryId];
-        if (batch != null &&
-            _isMovedInto(batch, edit.uuidId, tags, tagsIfSaved)) {
-          (leaving[next.entryId] ??= {}).add(edit.uuidId);
-        } else {
-          tags = {...tags, ...next.values};
-        }
-        tagsIfSaved = {...tagsIfSaved, ...next.values};
+    if (only != null) own.removeWhere((uuid, _) => !only.contains(uuid));
+    // The tags of each track before the next edit, without [entry] and with it.
+    final tags = await readEditableColumnsOf(own.keys.toSet());
+    final tagsIfSaved = <String, Map<String, Object?>>{};
+    final editsOf = <int, Map<String, _TrackEdit>>{};
+    for (final uuid in tags.keys.toList()) {
+      final edits = later[uuid] ?? const [];
+      tags[uuid] = edits.firstOrNull?.before ?? tags[uuid]!;
+      tagsIfSaved[uuid] = {...own[uuid]!.before, ...own[uuid]!.values};
+      for (final edit in edits) {
+        (editsOf[edit.entryId] ??= {})[uuid] = edit;
       }
     }
-    for (final MapEntry(key: id, value: uuids) in leaving.entries) {
-      await _takeBackOnTracks(id, only: uuids);
-      await _removeFromBatch(id, uuids);
+    final batches = await _batchesAfter(entry.id);
+    await _showRowEditsBefore(entry.id);
+    final renamed = <String>{};
+    for (final id in {
+      ...editsOf.keys,
+      ...batches.keys,
+    }.sorted((a, b) => a.compareTo(b))) {
+      final edits = editsOf[id] ?? const {};
+      final batch = batches[id];
+      var written = {for (final edit in edits.values) edit.uuidId: edit.values};
+      if (batch != null) {
+        final before = written;
+        written = await _alignBatch(batch, before, tags, tagsIfSaved);
+        renamed.addAll(_changedIn(written, from: before));
+        if (batch.entry.showsOnRows) await _showOnRows(batch.entry);
+      }
+      for (final MapEntry(key: uuid, value: values) in written.entries) {
+        tags[uuid] = {...tags[uuid]!, ...values};
+      }
+      for (final MapEntry(key: uuid, value: edit) in edits.entries) {
+        tagsIfSaved[uuid] = {...tagsIfSaved[uuid]!, ...edit.values};
+      }
     }
+    await _liftRowEdits();
+    await _showWaitingEditsAnew(renamed);
+  }
+
+  /// Brings [batch], which writes [written] on its tracks, in line with the
+  /// [tags] they have before it; with the edit that is undone they had
+  /// [tagsIfSaved]. Returns what it writes on each track now.
+  Future<Map<String, Map<String, Object?>>> _alignBatch(
+    _LaterBatch batch,
+    Map<String, Map<String, Object?>> written,
+    Map<String, Map<String, Object?>> tags,
+    Map<String, Map<String, Object?>> tagsIfSaved,
+  ) async {
+    final id = batch.entry.id;
+    if (batch.entry.newArtistName != null) {
+      final now = await _writtenBy(batch.entry, tags) ?? written;
+      await _changeRename(id, from: written, to: now);
+      return now;
+    }
+    final leaving = {
+      for (final uuid in written.keys)
+        if (_isMovedInto(batch, uuid, tags[uuid]!, tagsIfSaved[uuid]!)) uuid,
+    };
+    await _takeOutOfBatch(id, leaving);
+    return {
+      for (final MapEntry(key: uuid, value: values) in written.entries)
+        if (!leaving.contains(uuid)) uuid: values,
+    };
+  }
+
+  /// What [rename] writes on each track that has the old name, when the tracks
+  /// have [tags] before it. Null when its artist has no row: they are gone, or
+  /// an earlier rename merged them into another one.
+  Future<Map<String, Map<String, Object?>>?> _writtenBy(
+    PendingEdit rename,
+    Map<String, Map<String, Object?>> tags,
+  ) async {
+    final artistId = rename.artistId!;
+    final oldName = tagMatchKey((await _artist(artistId))?.name);
+    return _renameValues(artistId, rename.newArtistName!, {
+      for (final MapEntry(key: uuid, value: own) in tags.entries)
+        if (_namesArtist(own, oldName)) uuid: own,
+    });
+  }
+
+  /// The tracks that get other values by [to] than by [from], or only by [to].
+  static Set<String> _changedIn(
+    Map<String, Map<String, Object?>> to, {
+    required Map<String, Map<String, Object?>> from,
+  }) {
+    const same = MapEquality<String, Object?>();
+    return {
+      for (final MapEntry(key: uuid, value: values) in to.entries)
+        if (!same.equals(values, from[uuid])) uuid,
+    };
+  }
+
+  /// The rename [id] writes [to] on its tracks instead of [from]. The caller
+  /// shows it again on those of [_changedIn].
+  Future<void> _changeRename(
+    int id, {
+    required Map<String, Map<String, Object?>> from,
+    required Map<String, Map<String, Object?>> to,
+  }) async {
+    await _takeOutOfBatch(id, {
+      for (final uuid in from.keys)
+        if (!to.containsKey(uuid)) uuid,
+    });
+    final changed = _changedIn(to, from: from);
+    if (changed.isEmpty) return;
+    await _takeBackOnTracks(id, only: changed);
+    for (final chunk in changed.slices(idsPerStatement)) {
+      final here = await (select(
+        tracks,
+      )..where((t) => t.uuidId.isIn(chunk))).get();
+      await batch((b) {
+        for (final track in here) {
+          final values = Value(jsonEncode(to[track.uuidId]));
+          b.insert(
+            pendingBatchTracks,
+            PendingBatchTracksCompanion.insert(
+              editId: id,
+              uuidId: track.uuidId,
+              baseRevision: Value(track.revision),
+              valuesJson: values,
+            ),
+            onConflict: DoUpdate(
+              (_) => PendingBatchTracksCompanion(
+                valuesJson: values,
+                originalValuesJson: const Value(null),
+              ),
+            ),
+          );
+        }
+      });
+    }
+  }
+
+  /// [uuids] leave batch [id], and lose its values here.
+  Future<void> _takeOutOfBatch(int id, Set<String> uuids) async {
+    if (uuids.isEmpty) return;
+    await _takeBackOnTracks(id, only: uuids);
+    await _removeFromBatch(id, uuids);
   }
 
   /// The open batches queued after entry [id], by their ids.
-  Future<Map<int, _LaterBatch>> _batchesAfter(int id) async {
-    final batches = <int, _LaterBatch>{};
-    for (final batch in await _openBatches()) {
-      if (batch.id <= id) continue;
-      batches[batch.id] = (
-        entry: batch,
-        listed: await _listedUnderTarget(batch),
-        artist: batch.newArtistName == null
-            ? null
-            : tagMatchKey(
-                batches.values
-                        .where((b) => b.entry.artistId == batch.artistId)
-                        .map((b) => b.entry.newArtistName)
-                        .nonNulls
-                        .lastOrNull ??
-                    (await _artist(batch.artistId!))?.name,
-              ),
-      );
-    }
-    return batches;
-  }
+  Future<Map<int, _LaterBatch>> _batchesAfter(int id) async => {
+    for (final batch in await _openBatches())
+      if (batch.id > id)
+        batch.id: (entry: batch, listed: await _listedUnderTarget(batch)),
+  };
 
-  /// Whether the track [uuid] is in [batch] only because of an edit that is
-  /// undone: it has [tags] now, and [tagsIfSaved] with that edit.
+  /// Whether the track [uuid] is in [batch], which is no rename, only because
+  /// of an edit that is undone: it has [tags] now, and [tagsIfSaved] with that
+  /// edit.
   static bool _isMovedInto(
     _LaterBatch batch,
     String uuid,
     Map<String, Object?> tags,
     Map<String, Object?> tagsIfSaved,
-  ) => batch.entry.newArtistName != null
-      ? !_namesArtist(tags, batch.artist)
-      : !batch.listed.contains(uuid) &&
-            _isAbout(batch.entry, tagsIfSaved) &&
-            !_isAbout(batch.entry, tags);
+  ) =>
+      !batch.listed.contains(uuid) &&
+      _isAbout(batch.entry, tagsIfSaved) &&
+      !_isAbout(batch.entry, tags);
 
   /// Whether a track with [tags] has the name with the [tagMatchKey] [artist].
   static bool _namesArtist(Map<String, Object?> tags, String? artist) =>
@@ -379,5 +504,76 @@ mixin _MovedTrackQueries
     return entry.albumId == null
         ? ArtistScope(artistId: artistId)
         : AlbumScope(artistId: artistId, albumId: place.read<int>('id'));
+  }
+
+  /// The tracks [uuids] show the edits that wait for them or are in conflict
+  /// as those are now, and the search finds them by that.
+  Future<void> _showWaitingEditsAnew(Set<String> uuids) async {
+    if (uuids.isEmpty) return;
+    final before = await readSearchBeforeWrite(
+      trackIds: uuids,
+      artistIds: const {},
+      albumIds: const {},
+    );
+    await _showWaitingEdits(uuids, onServerValues: false);
+    await applySearchDelta(before, parentsPruned: false);
+  }
+
+  /// With [onServerValues] the rows hold none of the edits; without, whatever
+  /// they show of them is lifted first.
+  Future<void> _showWaitingEdits(
+    Set<String> uuids, {
+    required bool onServerValues,
+  }) async {
+    final edits = await _waitingEditsOf(uuids);
+    if (edits.isEmpty) return;
+    final rows = await readEditableColumnsOf(edits.keys.toSet());
+    final shown = <String, Map<String, Object?>>{};
+    for (final MapEntry(key: uuid, value: own) in edits.entries) {
+      var row = rows[uuid];
+      if (row == null) continue; // not on this device
+      if (!onServerValues) {
+        for (final edit in own.reversed) {
+          row = {
+            ...row!,
+            for (final MapEntry(key: field, value: before)
+                in edit.before.entries)
+              if (edit.values.containsKey(field) &&
+                  edit.values[field] == row[field])
+                field: before,
+          };
+        }
+      }
+      for (final edit in own) {
+        await _setSnapshot(edit, row!);
+        row = {...row, ...edit.values};
+      }
+      shown[uuid] = {for (final edit in own) ...edit.values};
+    }
+    for (final (values, tracks) in _EditOutboxQueries._byValues(shown)) {
+      await _writeEditableColumns(tracks, values);
+    }
+  }
+
+  /// The edits of each of [uuids] whose outcome is open, in their order.
+  Future<Map<String, List<_TrackEdit>>> _waitingEditsOf(
+    Set<String> uuids,
+  ) async {
+    final edits = <String, List<_TrackEdit>>{};
+    for (final chunk in uuids.slices(idsPerStatement)) {
+      final rows = await customSelect(
+        'SELECT edit.* FROM ($_editedTracks) edit '
+        'WHERE edit.uuid_id IN (${_placeholders(chunk.length)}) '
+        "AND edit.status IN ('${PendingEditStatus.unsettled.join("', '")}') "
+        'ORDER BY edit.id',
+        variables: [for (final uuid in chunk) Variable.withString(uuid)],
+        readsFrom: {pendingEdits, pendingBatchTracks},
+      ).get();
+      for (final row in rows) {
+        final edit = _trackEditOf(row);
+        (edits[edit.uuidId] ??= []).add(edit);
+      }
+    }
+    return edits;
   }
 }

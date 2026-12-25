@@ -10,10 +10,12 @@ import httpx
 import pytest
 
 from app.models.track import Track
-from app.services import track_source
+from app.services import track_editor, track_source
 from app.services.encoder_coordinator import EncodeResult
+from app.services.journal_settle import reconcile_journal
 from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
+from tests.replace_matrix_rig import fake_read
 
 FAR = 1_000_000
 
@@ -46,14 +48,14 @@ def _retitle(rig: FileRig, track: Track, title: str, *, write_mode: str) -> None
     assert response.status_code == 200, response.text
 
 
+def _refuse(*_paths: object) -> NoReturn:
+    raise OSError(errno.EIO, "refused")
+
+
 def _retitle_without_the_file(rig: FileRig, track: Track) -> None:
     """The edit is saved, but its file still waits in its staged copy."""
-
-    def refuse(*_paths: object) -> NoReturn:
-        raise OSError(errno.EIO, "refused")
-
     with rig.patch.context() as patch:
-        patch.setattr(os, "replace", refuse)
+        patch.setattr(os, "replace", _refuse)
         _retitle(rig, track, "A longer title than before", write_mode="db_and_master")
 
 
@@ -122,25 +124,66 @@ def test_a_batch_that_moves_the_files_counts_them_too(rig: FileRig) -> None:
     assert [_version(rig, t) for t in tracks] == [2, 2]
 
 
-def test_a_saved_retag_whose_file_is_not_in_place_yet_streams_the_file_to_come(
+def test_a_saved_retag_whose_file_is_not_in_place_streams_the_old_file_as_an_older_one(
     rig: FileRig,
 ) -> None:
     track = _long_track(rig)
+    for title in ("Lucky", "Electioneering", "Let Down"):
+        _retitle(rig, track, title, write_mode="db_only")
+    assert rig.track(track.uuid_id).revision == 4
     before = rig.path(track).read_bytes()
 
     _retitle_without_the_file(rig, track)
-    assert rig.path(track).read_bytes() == before
-    version = _version(rig, track)
-    waiting = _stream(rig, track, version, start=0)
-    assert _stream(rig, track, None, start=0).content == before
 
-    rig.recover()
+    assert rig.track(track.uuid_id).revision == 5
+    for version in (None, 2):
+        response = _stream(rig, track, version, start=0)
+        assert (response.status_code, response.content) == (206, before)
+        assert response.headers["X-Track-Revision"] == "4"
 
-    assert rig.path(track).read_bytes() != before
-    assert _version(rig, track) == version
-    in_place = _stream(rig, track, version, start=0)
-    assert waiting.status_code == in_place.status_code == 206
-    assert waiting.content == in_place.content == rig.path(track).read_bytes()
+
+@pytest.mark.parametrize("recovery", ["running", "start-up"])
+def test_a_retagged_file_put_in_place_later_is_another_version(rig: FileRig, recovery: str) -> None:
+    track = _long_track(rig)
+    _retitle_without_the_file(rig, track)
+    old = _stream(rig, track, 2, start=0).content
+    with rig.patch.context() as patch:
+        patch.setattr(os, "replace", _refuse)
+        rig.recover()
+    assert _version(rig, track) == 2
+    known = rig.client.get("/changes").json()["latestRevision"]
+
+    if recovery == "running":
+        rig.recover()
+    else:
+        reconcile_journal(rig.db, rig.music, read_audio=fake_read)
+
+    assert _version(rig, track) == 3
+    _assert_refused(_stream(rig, track, 2))
+    assert b"A longer title than before" not in old
+    assert b"A longer title than before" in _stream(rig, track, 3, start=0).content
+    [entry] = rig.client.get("/changes", params={"after_revision": known}).json()["changes"]
+    assert entry["track"]["file_version"] == 3
+
+
+def test_a_batch_that_swaps_a_file_after_the_wait_counts_it_again(rig: FileRig) -> None:
+    """A request gave up its wait for that file, and got the old one, before the swap."""
+    tracks = [rig.add_file(name) for name in ("Airbag", "Lucky", "Electioneering")]
+    now = [100.0]
+    swap = os.replace
+
+    def slow(source: str | Path, dest: str | Path) -> None:
+        swap(source, dest)
+        if Path(dest) in {rig.path(t) for t in tracks}:
+            now[0] += 1.0
+
+    rig.patch.setattr(os, "replace", slow)
+    rig.patch.setattr(track_editor, "monotonic", lambda: now[0])
+
+    assert sum(written(rig.write(tracks, genre="Rock")).values()) == 3
+
+    # After 1, 2 and 3 seconds; a request waits for 2.
+    assert sorted(_version(rig, t) for t in tracks) == [2, 3, 3]
 
 
 def test_a_transcoded_stream_stays_transcoded_while_the_new_file_waits(
@@ -158,6 +201,8 @@ def test_a_transcoded_stream_stays_transcoded_while_the_new_file_waits(
     response = _stream(rig, track, _version(rig, track), start=0)
 
     assert (response.status_code, response.content) == (206, b"encoded")
+    # New tags are no new sound: this download is not outdated.
+    assert response.headers["X-Track-Revision"] == str(rig.track(track.uuid_id).revision)
 
 
 def test_a_retag_while_the_file_is_being_opened_is_noticed(rig: FileRig) -> None:
