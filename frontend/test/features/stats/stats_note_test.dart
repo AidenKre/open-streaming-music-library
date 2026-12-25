@@ -7,6 +7,11 @@ import 'stats_harness.dart';
 const _failed = HistoryDiagnostics(pending: 2, lastError: 'timeout');
 
 void main() {
+  _causeTests();
+  _knownTests();
+}
+
+void _causeTests() {
   for (final (name, pending, diagnostics, note) in <_Case>[
     (
       'a failed history sync',
@@ -64,7 +69,9 @@ void main() {
       expect(state.listeningTime, '0 h ${10 * (pending + 1)} m');
     });
   }
+}
 
+void _knownTests() {
   test('the note goes once the listens are uploaded, and says no number that '
       'is not known', () async {
     final h = await StatsHarness.create([

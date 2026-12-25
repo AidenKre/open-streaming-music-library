@@ -11,8 +11,8 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
+import 'package:frontend/models/app/listen_for_returns.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/first_weekday.dart';
@@ -53,7 +53,7 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
   @override
   StatsState build() {
     keepWhileOpen(ref, const OpenStats());
-    _listenForReturns();
+    listenForReturns(ref, const OpenStats(), () => unawaited(_takeSnapshot()));
     _reading = ref.watch(
       statsReadingProvider((
         snapshot: _snapshot,
@@ -67,25 +67,6 @@ class StatsViewModel extends ViewModel<StatsState> implements StatsCommands {
     }
     return _currentState();
   }
-
-  /// Takes the numbers again when the page comes to the front, and when it is
-  /// opened on one more tab.
-  void _listenForReturns() => ref.listen(
-    navigationProvider.select(
-      (now) => (
-        fronts: now.frontCountOf(const OpenStats()),
-        pages: [
-          for (final stack in now.stacks.values)
-            ...stack.whereType<OpenStats>(),
-        ].length,
-      ),
-    ),
-    (before, now) {
-      final (:fronts, :pages) = before ?? now;
-      final isOnOneMore = pages > 0 && now.pages > pages;
-      if (now.fronts > fronts || isOnOneMore) unawaited(_takeSnapshot());
-    },
-  );
 
   StatsState _currentState() => buildStatsState(
     _reading,

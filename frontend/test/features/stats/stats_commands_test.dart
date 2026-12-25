@@ -12,8 +12,10 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/stats_period.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 
+import '../../helpers/close_top_page.dart';
 import '../../helpers/run_async_until.dart';
 import 'stats_harness.dart';
 
@@ -61,6 +63,22 @@ void _refreshTests() {
     h.commands.pressRefresh();
     expect(h.sync.userSyncs, hasLength(2));
   });
+
+  test('Refresh syncs the history at once, also while a sync that failed waits '
+      'for its next try', () async {
+    final h = await StatsHarness.create([_december(1)]);
+    await h.open();
+    h.commands.pressRefresh();
+    h.sync.userSyncs.single.complete(const NoSyncLine());
+    await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
+    h.historyPasses.single.complete(const PassFailed(BackoffReason.transient));
+    await turnsUntil(() => h.stats.asked.length == 2, reason: 'a snapshot');
+    expect(h.historyTimers.active, hasLength(1));
+
+    h.commands.pressRefresh();
+    await turnsUntil(() => h.historyPasses.length == 2, reason: 'a pass');
+    expect(h.historyTimers.active, isEmpty);
+  });
 }
 
 void _failedRefreshTests() {
@@ -104,8 +122,7 @@ void _returnTests() {
     await h.container.pump();
     expect(h.stats.asked, hasLength(1));
 
-    final now = h.container.read(navigationProvider);
-    navigation.close(now.openPagesOf(now.tab).last);
+    closeTopPage(h.container);
     h.draw();
     // The last numbers stay on screen meanwhile.
     expect(h.state.listeningTime, '0 h 10 m');

@@ -67,7 +67,7 @@ StatsState buildStatsState(
           ),
     numbers: snapshot == null
         ? null
-        : _numbersOf(snapshot.stats, reading.items, place),
+        : _numbersOf(frame, snapshot.stats, reading.items, place),
     picker: period == null
         ? null
         : pickerPage?.draw(
@@ -113,6 +113,7 @@ String? _noteOf(HistoryDiagnostics? diagnostics, int? pendingListens) {
 }
 
 StatsNumbers _numbersOf(
+  StatsFrame frame,
   ListeningStats stats,
   Map<ItemKind, List<StatsItem>> items,
   StatsPlace place,
@@ -121,7 +122,7 @@ StatsNumbers _numbersOf(
   final firstListen = totals.firstListenUtcMs;
   final times = DeviceTimeFormatter(offsetAt: place.offsetAt);
   return StatsNumbers(
-    since: stats.range is LocalAllTimeRange && firstListen != null
+    since: frame == StatsFrame.allTime && firstListen != null
         ? 'Since ${times.date(firstListen)}'
         : null,
     totals: [
@@ -139,7 +140,7 @@ StatsNumbers _numbersOf(
       else
         StatsTotal('Active days', formatCount(totals.activeDays)),
     ],
-    chart: _chartOf(stats, place),
+    chart: _chartOf(frame, stats, place),
     topLists: [
       _topListOf(ItemKind.artist, 'Top artists', items),
       _topListOf(ItemKind.album, 'Top albums', items),
@@ -150,7 +151,7 @@ StatsNumbers _numbersOf(
 
 bool _hasListens(ListeningBucket bucket) => bucket.listeningSeconds > 0;
 
-StatsChart _chartOf(ListeningStats stats, StatsPlace place) {
+StatsChart _chartOf(StatsFrame frame, ListeningStats stats, StatsPlace place) {
   final range = stats.range;
   final scale = ChartScale.of([
     for (final bucket in stats.buckets) bucket.listeningSeconds,
@@ -160,7 +161,8 @@ StatsChart _chartOf(ListeningStats stats, StatsPlace place) {
     title: '${unit.label} per ${stats.bucketUnit.name}',
     scale: scale?.labels ?? const [],
     bars: [
-      for (final bucket in stats.buckets) _barOf(bucket, stats, scale, place),
+      for (final bucket in stats.buckets)
+        _barOf(frame, bucket, stats, scale, place),
     ],
     calendar: range is LocalMonthRange
         ? StatsCalendar(
@@ -174,6 +176,7 @@ StatsChart _chartOf(ListeningStats stats, StatsPlace place) {
 }
 
 StatsBar _barOf(
+  StatsFrame frame,
   ListeningBucket bucket,
   ListeningStats stats,
   ChartScale? scale,
@@ -183,12 +186,12 @@ StatsBar _barOf(
   final start = wallClockAt(bucket.startUtcMs, offsetAt);
   final hasBegun = bucket.startUtcMs < stats.capturedNowUtcMs;
   return StatsBar(
-    label: switch (stats.range) {
-      LocalDayRange() => hourOnAxis(bucket.startUtcMs, offsetAt: offsetAt),
-      LocalWeekRange() => DateFormat('E').format(start),
-      LocalMonthRange() => '${start.day}',
-      LocalYearRange() => DateFormat('MMM').format(start),
-      _ => '${start.year}',
+    label: switch (frame) {
+      StatsFrame.day => hourOnAxis(bucket.startUtcMs, offsetAt: offsetAt),
+      StatsFrame.week => DateFormat('E').format(start),
+      StatsFrame.month => '${start.day}',
+      StatsFrame.year => DateFormat('MMM').format(start),
+      StatsFrame.allTime => '${start.year}',
     },
     number: hasBegun ? scale?.numberOf(bucket.listeningSeconds) ?? '0' : null,
     share: scale?.shareOf(bucket.listeningSeconds) ?? 0,

@@ -21,6 +21,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/fake_audio_focus.dart' show FakeTimers;
 import '../../helpers/fake_clock.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/test_zones.dart';
@@ -87,6 +88,9 @@ class StatsHarness extends LibraryHarness {
   /// completes it.
   final historyPasses = <Completer<PassOutcome>>[];
 
+  /// What a history sync that failed waits for before its next try.
+  final historyTimers = FakeTimers();
+
   /// Every state the page was in while it was drawn, oldest first.
   final states = <StatsState>[];
 
@@ -123,6 +127,7 @@ class StatsHarness extends LibraryHarness {
           return pass.future;
         },
         backoff: BackoffSchedule(),
+        timer: historyTimers.create,
       ),
     ),
   ];
@@ -261,8 +266,7 @@ extension ShownStats on StatsState {
   ];
 }
 
-/// 'loading', 'ready', ... for a list of states.
-String nameOf(LoadStatus status) => switch (status) {
+String _nameOf(LoadStatus status) => switch (status) {
   LoadingStatus() => 'loading',
   EmptyStatus() => 'empty',
   ErrorStatus() => 'failed',
@@ -271,5 +275,5 @@ String nameOf(LoadStatus status) => switch (status) {
 
 String _describe(StatsState? state) => state == null
     ? 'nothing'
-    : '${nameOf(state.status)}, ${state.title}, note: ${state.note}, '
+    : '${_nameOf(state.status)}, ${state.title}, note: ${state.note}, '
           '${state.numbers?.fields}, picker: ${state.picker?.title}';
