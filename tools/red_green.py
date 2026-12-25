@@ -275,7 +275,9 @@ def read_flutter(_suite: Suite, path: Path, code: int, files: Sequence[str]) -> 
     places: dict[Test, tuple[int, int]] = {}
     unloaded = set()
     try:
-        events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        # not splitlines(): a printed message may hold a line separator of Unicode's
+        lines = path.read_text(encoding="utf-8").split("\n")
+        events = [json.loads(line) for line in lines if line]
     except (OSError, ValueError):
         events = []
     if not events or events[-1].get("type") != "done":

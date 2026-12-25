@@ -4,7 +4,7 @@ with recorded output of the two test runners."""
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -52,8 +52,10 @@ class Change:
     def commit(self, files: dict[str, str | None]) -> None:
         self.head = self.repo.commit(files)
 
-    def run(self) -> tuple[int, str]:
-        start = {"below": [], "merge_base": self.before, "newer": []}
+    def run(self, below: Sequence[int] = (), newer: Sequence[int] = ()) -> tuple[int, str]:
+        """The exit code and the page, with pull requests of these numbers below."""
+        pulls = [[number, self.before] for number in below]
+        start = {"below": pulls, "merge_base": self.before, "newer": newer}
         argv = ["run", "--base", "origin/main", "--head", self.head, "--start", json.dumps(start)]
         argv += ["--work", str(self.work), "--page", str(self.page)]
         code = main(argv, self.runs.machine())
@@ -231,6 +233,17 @@ def test_the_page_has_the_command_the_folder_both_commits_and_the_time(change: C
         assert name not in page
 
 
+def test_the_page_names_the_pull_request_below_and_one_with_a_newer_commit(
+    change: Change,
+) -> None:
+    change.commit({"backend/tests/test_new.py": py(a="1")})
+    page = change.run(below=[3], newer=[5])[1]
+    assert f"`{change.before}`, the newest commit of #3, the pull request directly below" in page
+    assert (
+        "#5 has a newer commit that this branch does not have, so its tests are counted here too."
+    ) in page
+
+
 @pytest.mark.parametrize(
     ("side", "word", "answer", "code"),
     [
@@ -286,10 +299,11 @@ def test_helpers_the_old_code_cannot_load_leave_its_tests_unable_to_run(change: 
 
 def test_a_file_name_cannot_write_markup_on_the_page(change: Change) -> None:
     path = "frontend/test/a`<b>\n# x_test.dart"
-    change.commit({path: dart(a="1")})
+    # U+2028 ends a line for some readers, and the runner writes it as it is
+    change.commit({path: dart(**{"a\u2028": "1"})})
     code, page = change.run()
     assert code == 0
-    assert "- `frontend/test/a'<b> # x_test.dart::rows a`" in page
+    assert "- `frontend/test/a'<b> # x_test.dart::rows a `" in page
     assert "\n# x" not in page
 
 

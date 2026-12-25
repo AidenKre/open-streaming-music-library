@@ -73,7 +73,9 @@ class RecordedRuns:
             events = [*self._events(side, folder, files)]
             if side not in self.cut_short:
                 events.append({"success": False, "type": "done"})
-            Path(report).write_text("".join(json.dumps(e) + "\n" for e in events))
+            Path(report).write_text(
+                "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events)
+            )
             return 1
         return 0
 
