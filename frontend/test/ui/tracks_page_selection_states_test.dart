@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -114,7 +115,7 @@ void main() {
         sync,
       );
     }
-    if (sync?.librarySyncing ?? false) {
+    if (sync?.library is SyncingLine) {
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 10));
       }
@@ -140,7 +141,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db, reconciled: true));
       await pump(
         tester,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text("Couldn't sync your library."), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
@@ -155,7 +156,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db, reconciled: true));
       await pump(
         tester,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
@@ -172,8 +173,7 @@ void main() {
         tester,
         sync: const TrackSyncState(
           error: 'regressed',
-          libraryError: 'regressed',
-          libraryServerRestored: true,
+          library: ServerRestoredLine(),
         ),
       );
       expect(find.text(_serverRestored), findsOneWidget);
@@ -219,7 +219,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db));
       await pump(
         tester,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text("Couldn't sync your library."), findsOneWidget);
       expect(find.text(_notSynced), findsNothing);
@@ -234,7 +234,7 @@ void main() {
       await pump(
         tester,
         offline: true,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text('No downloaded tracks yet.'), findsOneWidget);
       expect(find.text(_notSynced), findsNothing);
@@ -258,7 +258,7 @@ void main() {
       await pump(
         tester,
         offline: true,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       await tester.tap(find.text('Downloaded'));
       await tester.pumpAndSettle();
@@ -276,7 +276,7 @@ void main() {
       await pump(
         tester,
         offline: true,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       await tester.tap(find.text('Downloaded'));
       for (var i = 0; i < 5; i++) {
@@ -310,7 +310,7 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db));
       await pump(
         tester,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(find.text('Syncing your library…'), findsOneWidget);
       expect(find.text('Your library is empty.'), findsNothing);
@@ -345,8 +345,7 @@ void main() {
         selectionMode: false,
         sync: const TrackSyncState(
           error: 'refused',
-          libraryError: 'refused',
-          libraryRefusal: libraryPermissionText,
+          library: SyncRefusedLine(libraryPermissionText),
         ),
       );
       expect(find.text('Song'), findsOneWidget);
@@ -364,7 +363,7 @@ void main() {
       await pump(
         tester,
         selectionMode: false,
-        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+        sync: const TrackSyncState(error: 'boom', library: SyncFailedLine()),
       );
       expect(find.text('Song'), findsOneWidget);
       expect(find.text("Couldn't sync your library."), findsOneWidget);
@@ -381,7 +380,7 @@ void main() {
       await pump(
         tester,
         selectionMode: false,
-        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+        sync: const TrackSyncState(isSyncing: true, library: SyncingLine()),
       );
       expect(find.text('Song'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);

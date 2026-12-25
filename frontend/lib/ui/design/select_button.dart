@@ -26,6 +26,8 @@ class SelectButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(
     alignment: Alignment.center,
+    // In a line lower than the touch target the frame would lose its edges.
+    clipBehavior: Clip.none,
     children: [
       // Shows nothing: the wider of the two makes the room for both.
       IndexedStack(index: null, children: [_select]),

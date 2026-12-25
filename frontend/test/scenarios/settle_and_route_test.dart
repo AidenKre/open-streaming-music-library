@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenario_main.dart' as scenario_main;
@@ -66,6 +68,34 @@ void _settleTests() {
     await probe.pumpToEnd();
     expect(atLine.first, AnimationStatus.completed);
     expect(probe.lines.last, scenarioDoneLine);
+  });
+
+  testWidgets('a line waits until its frame is painted', (tester) async {
+    final waits = <Completer<void>>[];
+    final probe = ScenarioProbe(tester)
+      ..painted = (_) {
+        waits.add(Completer());
+        return waits.last.future;
+      };
+    probe.run(
+      ['sample'],
+      [
+        _scenario(const Text('home'), const [
+          ScenarioStep(label: 'Opened', action: 'open'),
+        ]),
+      ],
+    );
+    // The first frame, before any step.
+    await probe.pumpUntil(() => waits.length == 1);
+    waits.single.complete();
+    await probe.pumpUntil(() => waits.length == 2);
+    await tester.pump(const Duration(seconds: 1));
+    expect(probe.lines, isEmpty);
+
+    waits.last.complete();
+    await tester.pump();
+    expect(probe.shots, hasLength(1));
+    await probe.pumpToEnd();
   });
 
   testWidgets('a screen that never settles is captured after the cap', (

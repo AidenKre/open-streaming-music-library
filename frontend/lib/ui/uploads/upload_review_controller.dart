@@ -16,6 +16,7 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/clock.dart';
@@ -26,8 +27,6 @@ import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show ServerItemState;
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart' as rules;
 import 'package:frontend/services/uploads/upload_status_text.dart'
@@ -205,7 +204,7 @@ class UploadReviewController extends ChangeNotifier
   int _position = 0;
   final _drafts = <String, MetadataEdit>{};
   var _intents = <UploadIntentRecord>[];
-  final _lastStates = <String, String>{};
+  final _lastStates = <String, UploadItemState>{};
   final _trackWatches = <String>{};
   final _tracks = <String, TrackUI?>{};
   bool _busy = false;
@@ -431,7 +430,7 @@ class UploadReviewController extends ChangeNotifier
     // An item is followed from its first read: a state that changed since then
     // is a change, also in the first intent emission.
     for (final item in _items.values) {
-      _lastStates.putIfAbsent(item.itemUuid, () => item.rawState);
+      _lastStates.putIfAbsent(item.itemUuid, () => item.state);
     }
     _order = [for (final i in list) i.itemUuid];
     list.forEach(_watchTrack);
@@ -531,14 +530,14 @@ class UploadReviewController extends ChangeNotifier
     final changed = <String>{};
     for (final intent in list) {
       final before = _lastStates[intent.itemUuid];
-      _lastStates[intent.itemUuid] = intent.lastState;
+      _lastStates[intent.itemUuid] = intent.state;
       if (before == null ||
-          before == intent.lastState ||
+          before == intent.state ||
           !_items.containsKey(intent.itemUuid)) {
         continue;
       }
       changed.add(intent.itemUuid);
-      unawaited(_onChanged(intent.itemUuid, before, intent.lastState));
+      unawaited(_onChanged(intent, before));
     }
     for (final uuid in _pendingReads.toList()) {
       if (!changed.contains(uuid)) unawaited(_retryRead(uuid));
@@ -562,7 +561,8 @@ class UploadReviewController extends ChangeNotifier
     }
   }
 
-  Future<void> _onChanged(String uuid, String before, String after) async {
+  Future<void> _onChanged(UploadIntentRecord now, UploadItemState old) async {
+    final uuid = now.itemUuid;
     try {
       await _reread(uuid);
       _pendingReads.remove(uuid);
@@ -578,11 +578,11 @@ class UploadReviewController extends ChangeNotifier
     final held = _items[uuid];
     if (held != null &&
         uuid == _currentUuid &&
-        rules.reviewAdvances(before: before, after: after)) {
+        rules.reviewAdvances(before: old, after: now.state)) {
       _importedItemUuid = uuid;
       _importedName = held.filename;
       _importedTrackUuid = held.resultTrackUuid;
-      _importedAlreadyInLibrary = after == ServerItemState.duplicate;
+      _importedAlreadyInLibrary = now.state == UploadItemState.duplicate;
       if (canNext) {
         await _goTo(_position + 1);
         return;

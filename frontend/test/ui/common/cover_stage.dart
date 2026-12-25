@@ -62,17 +62,13 @@ Future<FakeCovers> approvedCovers(WidgetTester tester, Set<int> albums) async {
   return FakeCovers(ready: pictures);
 }
 
-/// Waits until every [Cover] on the screen has its picture.
+/// Waits until every [Cover] on the screen that has a picture shows it.
 Future<void> untilEveryPicture(WidgetTester tester) => runAsyncUntil(
   tester,
-  () =>
-      find.byType(CoverPlaceholder).evaluate().isEmpty &&
-      find
-          .byType(Cover)
-          .evaluate()
-          .every(
-            (cover) => pictureIn(tester, find.byWidget(cover.widget)) != null,
-          ),
+  () => tester
+      .widgetList<Cover>(find.byType(Cover))
+      .where((cover) => cover.coverArtId != null)
+      .every((cover) => pictureIn(tester, find.byWidget(cover)) != null),
   reason: 'every cover to have its picture',
 );
 

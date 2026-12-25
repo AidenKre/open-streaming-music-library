@@ -20,9 +20,9 @@ class ButtonLines extends MultiChildRenderObjectWidget {
   }) : widths = null;
 
   /// [children] that begin at the left, each as wide as its entry in [widths],
-  /// or as its longest word needs where that is more. In less room each loses
-  /// the same part of what it can spare, and they have a line each, the first
-  /// one on top, before a word is broken.
+  /// or as its label needs on one line where that is more. In less room each
+  /// loses the same part of what it can spare, and they go on in more lines
+  /// before a label is broken.
   const ButtonLines.fromLeft({
     super.key,
     required List<double> this.widths,
@@ -191,7 +191,10 @@ class _RenderButtonLines extends RenderBox
     final gaps = _spacing * (buttons.length - 1);
     final least = [
       for (final button in buttons)
-        button.getMinIntrinsicWidth(double.infinity),
+        math.max(
+          button.getMinIntrinsicWidth(double.infinity),
+          leastUnbrokenWidthOf(button),
+        ),
     ];
     final spares = [
       for (final (index, width) in widths.indexed)
@@ -210,7 +213,9 @@ class _RenderButtonLines extends RenderBox
         parentUsesSize: true,
       );
     }
-    final height = fit ? _placeInLine(buttons, left: 0) : _stack(buttons);
+    final height = fit
+        ? _placeInLine(buttons, left: 0)
+        : _placeInLines(buttons, room: room);
     final ends = buttons.map(
       (button) => _placeOf(button).offset.dx + button.size.width,
     );
@@ -226,6 +231,21 @@ class _RenderButtonLines extends RenderBox
       x += button.size.width + _spacing;
     }
     return height;
+  }
+
+  /// Puts [buttons] in lines from the left, as many in each as have the [room],
+  /// and answers how high they are together.
+  double _placeInLines(List<RenderBox> buttons, {required double room}) {
+    var (x, y, lineHeight) = (0.0, 0.0, 0.0);
+    for (final button in buttons) {
+      if (x > 0 && x + button.size.width > room) {
+        (x, y, lineHeight) = (0, y + lineHeight + _lineSpacing, 0);
+      }
+      _placeOf(button).offset = Offset(x, y);
+      x += button.size.width + _spacing;
+      lineHeight = math.max(lineHeight, button.size.height);
+    }
+    return y + lineHeight;
   }
 
   /// Puts [buttons] below each other, the first one on top, and answers how

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'below_page_head.dart';
 import 'goes_to_top.dart';
 import 'layout.dart';
+import 'least_scroll_height.dart';
 import 'page_back.dart';
 import 'page_frame_scope.dart';
 import 'page_head.dart';
@@ -194,7 +195,10 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
           const PageHeadCover(),
           _AbovePadding(
             bottom: bottom,
-            sliver: BelowPageHead(slivers: widget.spec.body),
+            sliver: LeastScrollHeight(
+              head: _scroll!.head,
+              sliver: BelowPageHead(slivers: widget.spec.body),
+            ),
           ),
           SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
         ],

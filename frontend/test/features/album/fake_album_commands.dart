@@ -8,6 +8,14 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 class FakeAlbumCommands implements AlbumCommands {
   final calls = <String>[];
 
+  /// The place given with each command that opens a menu, in order.
+  final anchors = <Rect>[];
+
+  void _menu(String call, Rect anchor) {
+    anchors.add(anchor);
+    calls.add('$call $anchor');
+  }
+
   @override
   void pressPlay() => calls.add('play');
 
@@ -33,7 +41,7 @@ class FakeAlbumCommands implements AlbumCommands {
   void pressArtist() => calls.add('artist');
 
   @override
-  void pressMore(Rect anchor) => calls.add('more $anchor');
+  void pressMore(Rect anchor) => _menu('more', anchor);
 
   @override
   void pressRefresh() => calls.add('refresh');
@@ -52,15 +60,14 @@ class FakeAlbumCommands implements AlbumCommands {
 
   @override
   void longPressRow(String id, Rect anchor) =>
-      calls.add('long press row $id $anchor');
+      _menu('long press row $id', anchor);
 
   @override
   void rightClickRow(String id, Rect anchor) =>
-      calls.add('right click row $id $anchor');
+      _menu('right click row $id', anchor);
 
   @override
-  void pressRowMore(String id, Rect anchor) =>
-      calls.add('row more $id $anchor');
+  void pressRowMore(String id, Rect anchor) => _menu('row more $id', anchor);
 
   @override
   void pressRowAction(String id, ItemActionKind action) =>

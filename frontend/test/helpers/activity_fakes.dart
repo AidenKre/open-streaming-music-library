@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:frontend/database/database.dart' show PendingEdit;
 import 'package:frontend/models/activity/activity_item.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -28,8 +30,10 @@ import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
+import 'download_job.dart';
 import 'fake_recents_pager.dart' show track;
 import 'test_offline.dart';
+import 'upload_groups.dart';
 
 /// A value a test sets, as a provider the overrides can watch.
 class TestValue<T> extends Notifier<T> {
@@ -111,8 +115,7 @@ class ConditionFakes {
   final _offline = TestOffline(false);
   final _settings = _FakeSettings();
   final _blocked = testValue(ServerBlockedReason.none);
-  final _syncStatus = testValue(LibrarySyncStatus.idle);
-  final _syncRefusal = testValue<String?>(null);
+  final _syncLine = testValue<SyncLine>(const NoSyncLine());
   // Synchronous: what a test adds is there when the setter returns.
   final _downloaded = StreamController<DownloadsUsage>(sync: true);
   final _stale = StreamController<List<TrackUI>>(sync: true);
@@ -128,8 +131,7 @@ class ConditionFakes {
     offlineModeProvider.overrideWith(() => _offline),
     settingsProvider.overrideWith(() => _settings),
     serverBlockedProvider.overrideWith((ref) => ref.watch(_blocked)),
-    librarySyncStatusProvider.overrideWith((ref) => ref.watch(_syncStatus)),
-    librarySyncRefusalProvider.overrideWith((ref) => ref.watch(_syncRefusal)),
+    syncLineProvider.overrideWith((ref) => ref.watch(_syncLine)),
     downloadedStatsProvider.overrideWith((ref) => _downloaded.stream),
     staleDownloadsProvider.overrideWith((ref) => _stale.stream),
     pendingEditCountsProvider.overrideWith((ref) => _edits.stream),
@@ -157,10 +159,7 @@ class ConditionFakes {
   set blocked(ServerBlockedReason reason) =>
       _container.read(_blocked.notifier).set(reason);
 
-  void sync(LibrarySyncStatus status, {String? refusal}) {
-    _container.read(_syncStatus.notifier).set(status);
-    _container.read(_syncRefusal.notifier).set(refusal);
-  }
+  void sync(SyncLine line) => _container.read(_syncLine.notifier).set(line);
 
   set downloadedTracks(int count) => _downloaded.add(
     DownloadsUsage(trackCount: count, bytes: count * 1000, quality: null),
@@ -265,10 +264,11 @@ UploadsOverview uploadsOverview(
 );
 
 /// An overview of the uploads in each state of [byState], without runs.
-UploadsOverview uploadsInStates(Map<String, int> byState) => UploadsOverview.of(
-  availability: UploadsAvailability.available,
-  topLevelCounts: byState,
-);
+UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
+    UploadsOverview.of(
+      availability: UploadsAvailability.available,
+      topLevelCounts: groupsByState(byState),
+    );
 
 /// A run whose files still to send are those it has not prepared plus the
 /// [queued] ones, which wait for the server to get their bytes.
@@ -300,8 +300,8 @@ UploadRunSummary uploadRun(
     updatedAt: 0,
   ),
   {
-    if (queued > 0) ServerItemState.allocated: queued,
-    if (imported > 0) ServerItemState.imported: imported,
+    if (queued > 0) UploadItemState.allocated: queued,
+    if (imported > 0) UploadItemState.imported: imported,
   },
 );
 
@@ -341,8 +341,8 @@ ConversionJob conversionJob(int jobId, ConversionStatus status) =>
       status: status,
     );
 
-DownloadJob downloadJob(String uuidId, DownloadStatus status) => DownloadJob(
-  uuidId: uuidId,
+DownloadJob downloadJob(String uuidId, DownloadStatus status) => trackJob(
+  uuidId,
   title: 'Song',
   artist: 'Artist',
   quality: 'original',

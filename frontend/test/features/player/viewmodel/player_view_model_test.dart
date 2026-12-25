@@ -5,6 +5,7 @@ import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -331,10 +332,10 @@ void _unsettledSyncTests() {
     harness.synced = true;
     await harness.until(hint, NothingPlayingHint.libraryEmpty);
 
-    harness.librarySync.set(const TrackSyncState(librarySyncing: true));
+    harness.librarySync.set(const TrackSyncState(library: SyncingLine()));
     expect(harness.state.nothingPlayingHint, isNull);
 
-    harness.librarySync.set(const TrackSyncState(libraryError: 'boom'));
+    harness.librarySync.set(const TrackSyncState(library: SyncFailedLine()));
     expect(harness.state.nothingPlayingHint, isNull);
 
     harness.librarySync.set(const TrackSyncState());

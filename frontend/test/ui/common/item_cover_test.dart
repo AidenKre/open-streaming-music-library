@@ -10,7 +10,7 @@ import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/painted_pixels.dart';
-import '../design/print_piece.dart' show linesOf;
+import '../design/print_piece.dart' show InkTest, blueInk, linesOf, plainInks;
 
 const _screenKey = ValueKey('screen');
 const _pictureKey = ValueKey('picture');
@@ -27,6 +27,7 @@ Future<void> _show(
   required double size,
   CoverShape shape = .square,
   bool isPlaying = false,
+  OsmlColor tapeInk = .borderStrong,
   int seed = 0,
   Color? picture,
   OsmlTokens tokens = OsmlTokens.dark,
@@ -51,6 +52,7 @@ Future<void> _show(
                 child: ItemCover(
                   shape: shape,
                   isPlaying: isPlaying,
+                  tapeInk: tapeInk,
                   seed: seed,
                   child: SizedBox.expand(
                     key: _pictureKey,
@@ -83,6 +85,7 @@ void main() {
 
   _turnTests();
   _inkTests();
+  _tapeInkTests();
   _cropMarkTests();
   _labelPlaceTests();
   _labelColourTests();
@@ -142,6 +145,37 @@ void _inkTests() {
       });
     }
   }
+}
+
+void _tapeInkTests() {
+  testWidgets('a cover is held by tape in the ink it is given, and in the '
+      'first ink while the item is playing', (tester) async {
+    Future<bool> has(InkTest ink) async {
+      final pixels = await _painted(tester);
+      return pixels.pixelsIn(tester.getRect(_cover).inflate(14)).any((pixel) {
+        final Color(:r, :g, :b) = pixel.color;
+        return ink((r * 255).round(), (g * 255).round(), (b * 255).round());
+      });
+    }
+
+    bool redInk(int red, int green, int blue) =>
+        red > 60 && green < red / 2 && blue < red / 2;
+
+    for (final (isPlaying, seesGiven, seesFirst) in [
+      (false, true, false),
+      (true, false, true),
+    ]) {
+      await _show(
+        tester,
+        size: 200,
+        isPlaying: isPlaying,
+        tapeInk: .secondInk,
+        tokens: plainInks,
+      );
+      expect(await has(redInk), seesGiven, reason: 'playing: $isPlaying');
+      expect(await has(blueInk), seesFirst, reason: 'playing: $isPlaying');
+    }
+  });
 }
 
 void _cropMarkTests() {

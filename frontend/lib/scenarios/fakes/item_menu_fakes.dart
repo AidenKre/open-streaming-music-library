@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
@@ -15,20 +17,25 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_sync_status.dart';
 
-/// The sample library as the item menus read and change it, in memory. Nothing
-/// of it plays, and nothing is on a disk or a server.
+/// The sample library as the item menus and the album page read and change it,
+/// in memory. Nothing of it sounds, and nothing is on a disk or a server.
 class ScenarioItems {
   ScenarioItems({
     this.isOffline = false,
     this.damagedUuid,
     this.convertingUuid,
     this.currentEntryId,
-  }) : _onDevice = {
+    TrackUI? playing,
+  }) : _playing = playing,
+       _onDevice = {
          for (final track in sampleLibrary.tracks)
            if (track.isDownloaded && track.uuidId != damagedUuid) track.uuidId,
        };
@@ -43,6 +50,9 @@ class ScenarioItems {
 
   /// The entry that the queue is at.
   final int? currentEntryId;
+
+  /// The current track, which [play] changes.
+  TrackUI? _playing;
 
   final Set<String> _onDevice;
   final _gone = <String>{};
@@ -78,7 +88,32 @@ class ScenarioItems {
     _changes.add(null);
   }
 
+  void play(TrackUI track) {
+    _playing = track;
+    _changes.add(null);
+  }
+
+  /// The first [limit] tracks of [album] in its order, now and after every
+  /// change.
+  Stream<List<TrackUI>> watchTracks(
+    AlbumScope album, {
+    required int limit,
+  }) async* {
+    List<TrackUI> now() => [
+      for (final track in tracksOf(album).take(limit)) ?_trackNow(track.uuidId),
+    ];
+    yield now();
+    yield* _changes.stream.map((_) => now());
+  }
+
   List<Override> get overrides => [
+    browseRepositoryProvider.overrideWithValue(_ScenarioLibrary(this)),
+    downloadManagerProvider.overrideWith((_) => _NoDownloadsUnderWay()),
+    syncLineProvider.overrideWithValue(const NoSyncLine()),
+    currentTrackProvider.overrideWith((ref) {
+      _follow(ref);
+      return _playing;
+    }),
     libraryTrackProvider.overrideWith((ref, uuid) {
       _follow(ref);
       return Stream.value(_trackNow(uuid));
@@ -150,7 +185,7 @@ class ScenarioItems {
     return AlbumSummary(
       album: sampleLibrary.albums.firstWhere((it) => it.id == scope.albumId),
       trackCount: tracks.length,
-      duration: null,
+      duration: tracks.fold(0, (sum, track) => sum! + track.duration!),
       codec: tracks.first.codec,
       sampleRateHz: tracks.first.sampleRateHz,
       downloadedCount: _countsOf(scope).downloaded,
@@ -182,9 +217,47 @@ class ScenarioItems {
   }
 }
 
-/// Says that all it is asked to play was accepted, and changes the downloads of
-/// [ScenarioItems]. It overrides every action: one that it left out would run
-/// on the real library and server.
+/// Reads the tracks of an album from [ScenarioItems]. Anything else fails: the
+/// scenarios have it from the providers that [ScenarioItems] overrides.
+class _ScenarioLibrary implements BrowseRepository {
+  _ScenarioLibrary(this._items);
+
+  final ScenarioItems _items;
+
+  @override
+  Stream<List<TrackUI>> watchTracks({
+    AlbumScope? album,
+    int? limit,
+    bool downloadedOnly = false,
+  }) => _items.watchTracks(album!, limit: limit!);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A download in [ScenarioItems] is there at once, so none waits or runs, and
+/// there is never a change to tell a listener.
+class _NoDownloadsUnderWay implements DownloadManager {
+  @override
+  DownloadQueueState get state => const DownloadQueueState();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Says that all it is asked to play was accepted, and changes the downloads
+/// and, for a track pressed in a list, the current track of [ScenarioItems]. It
+/// overrides every action: one that it left out would run on the real library
+/// and server.
 class ScenarioLibraryActions extends LibraryActions {
   ScenarioLibraryActions(super._ref, this._items);
 
@@ -241,7 +314,10 @@ class ScenarioLibraryActions extends LibraryActions {
     TrackUI track, {
     AlbumScope? album,
     required bool downloadedOnly,
-  }) async => _started;
+  }) async {
+    _items.play(track);
+    return _started;
+  }
 
   @override
   Future<PlaybackOutcome> playList(PlayableList list) async => _started;

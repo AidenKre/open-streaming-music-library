@@ -10,6 +10,7 @@ import 'package:drift/drift.dart'
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/database/database.dart' as generated show UploadRun;
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -209,21 +210,22 @@ class UploadRunStore {
   /// The states of an intent that is no longer unfinished: ended, done,
   /// `failed` or `rejected`. The one definition of "unfinished".
   static final finishedStates = {
-    ...endedStates,
-    ...doneStates,
-    ServerItemState.failed,
-    UploadIntentState.rejected,
+    ...UploadStateGroup.ended.states,
+    ...UploadStateGroup.done.states,
+    UploadItemState.failed,
+    UploadItemState.rejected,
   };
 
   /// Whether an intent in [state] is unfinished.
-  static bool unfinished(String state) => !finishedStates.contains(state);
+  static bool unfinished(UploadItemState state) =>
+      !finishedStates.contains(state);
 
   /// Whether something is left for this device to do with an intent in
   /// [state]: it is unfinished and not held for review on the server (a file
   /// held for review waits for the person's review only, and keeps the run
   /// active for the polling).
-  static bool leftToDo(String state) =>
-      unfinished(state) && !reviewableStates.contains(state);
+  static bool leftToDo(UploadItemState state) =>
+      unfinished(state) && !UploadStateGroup.reviewable.contains(state);
 
   /// Whether a run of this binding is active: one is
   /// `preparing`, or one of its intents is unfinished (not in an ended
@@ -267,13 +269,13 @@ class UploadRunStore {
   /// intents the person alone can move also left out.
   static final String hiddenActiveSql = _activeStatement({
     ...finishedStates,
-    ...reviewableStates,
-    UploadIntentState.needsReselect,
-    UploadIntentState.sourceChanged,
+    ...UploadStateGroup.reviewable.states,
+    UploadItemState.needsReselect,
+    UploadItemState.sourceChanged,
   });
 
   /// The statement of [activeSql], over the intent states in [leftOut].
-  static String _activeStatement(Set<String> leftOut) =>
+  static String _activeStatement(Set<UploadItemState> leftOut) =>
       '''
     SELECT EXISTS (
       SELECT 1 FROM upload_runs r
@@ -288,7 +290,7 @@ class UploadRunStore {
               SELECT 1 FROM upload_intents i
               WHERE i.local_binding_id = r.local_binding_id
                 AND i.run_id = r.run_id
-                AND i.last_state NOT IN (${leftOut.map((s) => "'$s'").join(', ')})
+                AND i.last_state NOT IN (${leftOut.map((s) => "'${s.wireName}'").join(', ')})
             )
           )
         )

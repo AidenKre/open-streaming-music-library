@@ -2,6 +2,7 @@
 // second track. Model code: nothing from ui/.
 import 'package:drift/drift.dart' show Value;
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -76,7 +77,7 @@ class UploadAnyway {
   }) async {
     final old = await _intents.find(bindingToken, itemUuid);
     if (old == null ||
-        !offersUploadAnyway(old.lastState, bytesHere: old.bytesOnThisDevice)) {
+        !offersUploadAnyway(old.state, bytesHere: old.bytesOnThisDevice)) {
       return ReselectOutcome.notNeeded;
     }
     final (file, outcome) = await describeSameFile(old, () async {
@@ -118,7 +119,7 @@ class UploadAnyway {
     );
     await _intents.insertAll(token, [
       intent,
-    ], state: UploadIntentState.allocating);
+    ], state: UploadItemState.allocating);
     await freezeAllocation(
       _submissions,
       token,

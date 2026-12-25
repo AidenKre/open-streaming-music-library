@@ -1,8 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
-import 'package:frontend/providers/providers.dart'
-    show serverBindingRepositoryProvider;
 import 'package:frontend/services/download_providers.dart'
     show downloadedStatsProvider;
 import 'package:frontend/services/duplicates/duplicates_review.dart';
@@ -35,12 +33,7 @@ final libraryToolsProvider = Provider<List<LibraryTool>>(
 /// How many uploads this device lists; null without a server binding.
 final _uploadCountProvider = FutureProvider<int?>((ref) async {
   final groups = await ref.watch(uploadStateCountsProvider.future);
-  if (groups.isEmpty) {
-    // Also the answer without a binding, where nothing is known.
-    final binding = await ref.read(serverBindingRepositoryProvider).current();
-    if (binding == null) return null;
-  }
-  return groups.values.sum;
+  return groups?.values.sum;
 });
 
 /// The tools among Home's shortcuts, in their order.

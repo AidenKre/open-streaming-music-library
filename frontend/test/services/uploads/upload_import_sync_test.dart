@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' show UploadIntentsCompanion;
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart'
     show serverBindingRepositoryProvider, trackSyncProvider;
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -28,9 +29,9 @@ import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
 
 /// The grouped counts the sync is fed: the number of items in each state.
-Map<String, int> _counts(Map<String, String> states) {
-  final counts = <String, int>{};
-  for (final state in states.values) {
+Map<UploadItemState, int> _counts(Map<String, String> states) {
+  final counts = <UploadItemState, int>{};
+  for (final state in states.values.map(UploadItemState.of)) {
     counts[state] = (counts[state] ?? 0) + 1;
   }
   return counts;
@@ -231,7 +232,7 @@ void main() {
   // nobody listens to, and the manager is only listened while an Uploads page
   // is shown). Read once, never listened: an import still syncs.
   test('wired to the store: an import syncs while nothing listens', () async {
-    final intents = StreamController<Map<String, int>>.broadcast();
+    final intents = StreamController<Map<UploadItemState, int>>.broadcast();
     var wired = 0;
     final container = ProviderContainer(
       overrides: [
@@ -258,7 +259,7 @@ void main() {
   });
 
   test('a sync that did not run leaves the upload rows alone', () async {
-    final intents = StreamController<Map<String, int>>.broadcast();
+    final intents = StreamController<Map<UploadItemState, int>>.broadcast();
     final store = _Store(intents.stream);
     var wired = 0;
     final container = ProviderContainer(
@@ -286,7 +287,7 @@ void main() {
   });
 
   test('disposing the scope stops it', () async {
-    final intents = StreamController<Map<String, int>>.broadcast();
+    final intents = StreamController<Map<UploadItemState, int>>.broadcast();
     var wired = 0;
     final container = ProviderContainer(
       overrides: [
@@ -360,7 +361,7 @@ void main() {
       container.dispose();
       await sync.close();
     });
-    await store.delivers({'imported': 150, 'committing': 150});
+    await store.delivers({.imported: 150, .committing: 150});
     expect(wired, 0, reason: 'what was there when it started is no import');
     expect(sync.owed, isFalse);
 
@@ -369,7 +370,7 @@ void main() {
       "WHERE item_uuid = 'i-1'",
       updates: {db.uploadIntents},
     );
-    await store.delivers({'imported': 151, 'committing': 149});
+    await store.delivers({.imported: 151, .committing: 149});
     await synced.future;
     counter.counting = false;
     expect(wired, 1);
@@ -383,7 +384,7 @@ void main() {
     test('an import while another sync is in flight is one fresh pull, '
         'never the plain sync', () async {
       final listened = Completer<void>();
-      final intents = StreamController<Map<String, int>>.broadcast(
+      final intents = StreamController<Map<UploadItemState, int>>.broadcast(
         sync: true,
         onListen: listened.complete,
       );
@@ -435,11 +436,11 @@ class _ForwardingStore extends UploadIntentStore {
     required super.clock,
   });
 
-  final delivered = <Map<String, int>>[];
-  final _waiters = <(Map<String, int>, Completer<void>)>[];
+  final delivered = <Map<UploadItemState, int>>[];
+  final _waiters = <(Map<UploadItemState, int>, Completer<void>)>[];
 
   /// Completes once [counts] has been delivered (at once if it was).
-  Future<void> delivers(Map<String, int> counts) {
+  Future<void> delivers(Map<UploadItemState, int> counts) {
     if (delivered.any((d) => mapEquals(d, counts))) return Future.value();
     final waiter = Completer<void>();
     _waiters.add((counts, waiter));
@@ -447,7 +448,7 @@ class _ForwardingStore extends UploadIntentStore {
   }
 
   @override
-  Stream<Map<String, int>> watchStateCounts(String bindingToken) =>
+  Stream<Map<UploadItemState, int>> watchStateCounts(String bindingToken) =>
       super.watchStateCounts(bindingToken).map((counts) {
         delivered.add(counts);
         for (final w in [..._waiters]) {
@@ -462,12 +463,12 @@ class _ForwardingStore extends UploadIntentStore {
 
 class _Store implements UploadIntentStore {
   _Store(this.stream);
-  final Stream<Map<String, int>> stream;
+  final Stream<Map<UploadItemState, int>> stream;
 
   /// Every call other than [watchStateCounts].
   final other = <Symbol>[];
   @override
-  Stream<Map<String, int>> watchStateCounts(String bindingToken) {
+  Stream<Map<UploadItemState, int>> watchStateCounts(String bindingToken) {
     expect(bindingToken, 'bind');
     return stream;
   }

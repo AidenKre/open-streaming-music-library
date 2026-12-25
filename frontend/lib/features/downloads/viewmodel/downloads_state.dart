@@ -2,8 +2,10 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
 
-/// Shown in place of the three lists of downloads while all are empty.
+/// Shown in place of the three lists of jobs while all are empty: that there
+/// are no downloads only once the device is known to have none.
 const noDownloadsMessage = 'No downloads yet.';
+const nothingDownloadingMessage = 'Nothing is downloading.';
 
 final class DownloadsState extends ValueEqual {
   DownloadsState({
@@ -22,8 +24,9 @@ final class DownloadsState extends ValueEqual {
        changed = List.unmodifiable(changed),
        damaged = List.unmodifiable(damaged);
 
-  /// An [EmptyStatus] with [noDownloadsMessage] while [active], [queued] and
-  /// [finished] are all empty, else a [ReadyStatus].
+  /// An [EmptyStatus] while [active], [queued] and [finished] are all empty,
+  /// with [noDownloadsMessage] or [nothingDownloadingMessage], else a
+  /// [ReadyStatus].
   final LoadStatus status;
 
   /// True too while the server gives this device nothing. What waits stays

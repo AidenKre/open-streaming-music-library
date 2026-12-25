@@ -15,9 +15,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
       if (job.isPending) job.uuidId,
   };
   return DownloadsState(
-    status: jobs.isEmpty
-        ? const EmptyStatus(message: noDownloadsMessage)
-        : const ReadyStatus(),
+    status: _statusOf(reading),
     isOffline: isOffline,
     quality: qualityLabel(reading.quality),
     active: [
@@ -37,7 +35,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
         ),
     ],
     damaged: [
-      for (final track in reading.damaged)
+      for (final track in reading.damaged ?? const <TrackUI>[])
         _damagedRow(
           track,
           isOffline: isOffline,
@@ -48,12 +46,21 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
   );
 }
 
+LoadStatus _statusOf(DownloadsReading reading) {
+  if (reading.jobs.isNotEmpty) return const ReadyStatus();
+  final hasNone =
+      reading.usage?.trackCount == 0 && (reading.damaged?.isEmpty ?? false);
+  return EmptyStatus(
+    message: hasNone ? noDownloadsMessage : nothingDownloadingMessage,
+  );
+}
+
 ActiveDownloadRow _activeRow(DownloadJob job, Active status) =>
     ActiveDownloadRow(
       id: job.uuidId,
-      title: trackTitleOrUnknown(job.title),
-      artist: job.artist,
-      coverArtId: job.coverArtId,
+      title: trackTitleOrUnknown(job.track.title),
+      artist: job.track.artist,
+      coverArtId: job.track.coverArtId,
       quality: qualityLabel(job.quality),
       unplayableCodec: job.unsupportedCodec,
       progress: status.knownProgress,
@@ -84,9 +91,9 @@ List<QueuedDownloadRow> _queuedRows(DownloadsReading reading) {
 
 QueuedTrackRow _queuedTrackRow(DownloadJob job) => QueuedTrackRow(
   id: job.uuidId,
-  title: trackTitleOrUnknown(job.title),
-  artist: job.artist,
-  coverArtId: job.coverArtId,
+  title: trackTitleOrUnknown(job.track.title),
+  artist: job.track.artist,
+  coverArtId: job.track.coverArtId,
   quality: qualityLabel(job.quality),
   unplayableCodec: job.unsupportedCodec,
   expectedBytes: job.expectedBytes,
@@ -98,8 +105,8 @@ QueuedAlbumRow _queuedAlbumRow(
   int? trackCount,
 ) => QueuedAlbumRow(
   albumId: albumId,
-  title: jobs.first.albumTitle!,
-  coverArtId: jobs.map((job) => job.coverArtId).nonNulls.firstOrNull,
+  title: jobs.first.track.album!,
+  coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
   queuedCount: jobs.length,
   trackCount: trackCount,
   expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
@@ -111,18 +118,18 @@ FinishedDownloadRow? _finishedRow(DownloadJob job, {required bool isOffline}) =>
       Queued() || Active() => null,
       Completed(:final sizeBytes) => SavedDownloadRow(
         id: job.uuidId,
-        title: trackTitleOrUnknown(job.title),
-        artist: job.artist,
-        coverArtId: job.coverArtId,
+        title: trackTitleOrUnknown(job.track.title),
+        artist: job.track.artist,
+        coverArtId: job.track.coverArtId,
         quality: qualityLabel(job.quality),
         unplayableCodec: job.unsupportedCodec,
         bytes: sizeBytes,
       ),
       Failed(:final serverSentence, :final canRetry) => FailedDownloadRow(
         id: job.uuidId,
-        title: trackTitleOrUnknown(job.title),
-        artist: job.artist,
-        coverArtId: job.coverArtId,
+        title: trackTitleOrUnknown(job.track.title),
+        artist: job.track.artist,
+        coverArtId: job.track.coverArtId,
         quality: qualityLabel(job.quality),
         unplayableCodec: job.unsupportedCodec,
         message: serverSentence ?? downloadJobFailedMessage,

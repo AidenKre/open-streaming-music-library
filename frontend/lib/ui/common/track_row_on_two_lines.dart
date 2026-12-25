@@ -212,7 +212,7 @@ class TrackRowOnTwoLines extends StatelessWidget {
       spacing: row.cover != null && row.number == null ? 2.5 : 0.5,
       children: [
         ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: titleWidth),
+          constraints: BoxConstraints(maxWidth: math.max(0, titleWidth)),
           child: TrackRowTitle(row, scrolls: isActive || row.isPlaying),
         ),
         if (second.isNotEmpty || states.isNotEmpty)
