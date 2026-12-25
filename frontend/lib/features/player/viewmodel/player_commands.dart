@@ -11,7 +11,8 @@ abstract interface class SeekCommands {
   void dragSeek(Duration position);
 
   /// Sends one seek, to the position of the last [dragSeek], and holds the
-  /// shown position there until the player gets near it. Sends nothing when
+  /// shown position there until the player gets near it. While an earlier seek
+  /// runs it waits, and a later release takes its place. Sends nothing when
   /// nothing was dragged or another track plays by now.
   void releaseSeek();
 

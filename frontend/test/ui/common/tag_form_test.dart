@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app_info.dart';
@@ -83,6 +84,8 @@ void main() {
   _numberTests();
   _hintTests();
   _readOnlyTests();
+  _longTagTests();
+  _undoTests();
 }
 
 void _descriptorTests() {
@@ -451,5 +454,92 @@ void _readOnlyTests() {
     await tester.pump();
     expect(tester.testTextInput.isVisible, isTrue);
     expect(shownIn(tester, _artist), 'Ada');
+  });
+}
+
+void _longTagTests() {
+  const long =
+      'Symphony No. 9 in D minor, Op. 125 "Choral": IV. Presto, Allegro assai, '
+      'Allegro assai vivace, Alla marcia';
+
+  testWidgets('a long tag that can only be read is on the screen to its last '
+      'letter, and a short one takes the room it has in an edit', (
+    tester,
+  ) async {
+    expect(long.length, greaterThan(100));
+    final page = TagFormPage(
+      fields: const [titleField, _fixedArtistField, albumField],
+      stored: const {'title': long, 'artist': long, 'album': 'Ebb'},
+    );
+    await _show(tester, page);
+    final album = fieldLabelled('Album');
+    final height = tester.getSize(album).height;
+    expect(tester.getSize(_title).height, height);
+
+    void expectReadable(Finder field) {
+      final place = tester.getRect(field);
+      for (final index in [0, long.length ~/ 2, long.length - 1]) {
+        final letter = letterIn(tester, field, index);
+        expect(place.contains(letter.topLeft), isTrue, reason: '$index');
+        expect(place.contains(letter.bottomRight), isTrue, reason: '$index');
+      }
+    }
+
+    // The server lets nobody edit it.
+    expectReadable(_artist);
+
+    page.rebuild(() => page.isReadOnly = true);
+    await tester.pump();
+    expectReadable(_title);
+    expectReadable(_artist);
+    expect(tester.getSize(album).height, moreOrLessEquals(height, epsilon: .1));
+  });
+}
+
+/// How long typing pauses before it can be undone by itself.
+const _undoPause = Duration(milliseconds: 600);
+
+void _undoTests() {
+  Future<void> undo(WidgetTester tester) async {
+    await tester.pump(_undoPause);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+  }
+
+  testWidgets('undo takes back what was typed for one file, and changes '
+      'nothing once another file is shown, also where both have the same tag', (
+    tester,
+  ) async {
+    final page = TagFormPage(
+      fields: const [titleField, artistField],
+      stored: const {'title': 'Low Tide', 'artist': 'Ada'},
+    );
+    await _show(tester, page);
+    for (final (field, letters) in [(_title, 's'), (_artist, 'm')]) {
+      await tester.showKeyboard(field);
+      await tester.pump(_undoPause);
+      await typeIn(tester, field, letters);
+      await undo(tester);
+    }
+    expect(shownIn(tester, _title), 'Low Tide');
+    expect(shownIn(tester, _artist), 'Ada');
+
+    await typeIn(tester, _artist, 'm');
+    await tester.pump(_undoPause);
+    page.rebuild(() {
+      page
+        ..subject = 't2'
+        ..stored = const {'title': 'Ebb', 'artist': 'Adam'}
+        ..edit = _untouched;
+    });
+    await tester.pump();
+    for (final (field, text) in [(_title, 'Ebb'), (_artist, 'Adam')]) {
+      await tester.showKeyboard(field);
+      await undo(tester);
+      expect(shownIn(tester, field), text);
+    }
+    expect(page.edit.toPayload(), isEmpty);
   });
 }

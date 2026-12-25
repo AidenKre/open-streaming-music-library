@@ -36,7 +36,9 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// It opens the destinations of the effects queue as `openDestination` does,
 /// and shows the tab and the pages that `navigationProvider` names. The roots
 /// are the old Home, the old list of artists and the old Search. All three stay
-/// mounted while hidden, so each keeps its text, its chip and its place.
+/// mounted while hidden, so each keeps its text, its chip and its place. The
+/// list of artists is first built when its tab is first shown: from then on it
+/// is read anew with each change of the library.
 ///
 /// The roots have the top bar of the frame at every width, with the buttons of
 /// `topBarActionsProvider`; over a page above a root it is where the switch
@@ -73,6 +75,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
   final _tabs = GlobalKey<TabNavigatorsState>();
   final _searchPage = GlobalKey<SearchPageState>();
   double _bottomHeight = 0;
+  bool _wasLibraryShown = false;
 
   /// The page that still slides out of a tab.
   final _leaving = <ShellTab, OpenPage>{};
@@ -126,6 +129,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     final (tab, page) = ref.watch(
       navigationProvider.select((now) => (now.tab, now.pages.lastOrNull)),
     );
+    _wasLibraryShown |= tab == .library;
     final leaving = _leaving[tab]?.destination;
     final topBar = _topBarOver(leaving ?? page);
     final isAtRoot = page == null && leaving == null;
@@ -179,7 +183,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
                     child: _rootOf(rootTab),
                   ),
                   onPageGone: _endLeaving,
-                  mountedTabs: const {.home, .library, .search},
+                  mountedTabs: {.home, .search, if (_wasLibraryShown) .library},
                 ),
               ),
             ),

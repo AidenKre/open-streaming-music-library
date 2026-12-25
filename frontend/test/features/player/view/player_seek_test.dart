@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +25,7 @@ void main() {
   _goneTests();
   _givenUpTests();
   _oneStepTests();
+  _heldKeyTests();
 }
 
 final _track = playerTrack('night', title: 'Night Drive');
@@ -199,6 +202,13 @@ void _givenUpTests() {
   });
 }
 
+Future<void> _focusSlider(WidgetTester tester) async {
+  for (var presses = 0; !isSliderFocused() && presses < 20; presses++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+  }
+}
+
 void _oneStepTests() {
   testWidgets('a tap on the line sends one seek to its place, and an arrow key '
       'one 5 seconds on', (tester) async {
@@ -208,12 +218,40 @@ void _oneStepTests() {
     expect(harness.player.calls, ['seek 126000']);
 
     await _report(tester, harness, 126);
-    for (var presses = 0; !isSliderFocused() && presses < 20; presses++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump();
-    }
+    await _focusSlider(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     expect(harness.player.calls, ['seek 126000', 'seek 131000']);
+  });
+}
+
+void _heldKeyTests() {
+  testWidgets('a held arrow key moves the shown place with each repeat, and '
+      'sends the first place and, once the player is there, the last', (
+    tester,
+  ) async {
+    final harness = await _show(tester);
+    final firstSeek = Completer<void>();
+    harness.player.seekAnswer = firstSeek.future;
+    await _focusSlider(tester);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(find.text('1:53'), findsOneWidget);
+    for (final shown in [
+      '1:58', '2:03', '2:08', '2:13', '2:18', //
+      '2:23', '2:28', '2:33', '2:38', '2:43',
+    ]) {
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(find.text(shown), findsOneWidget);
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    expect(harness.player.calls, ['seek 113000']);
+
+    firstSeek.complete();
+    await tester.pump();
+    expect(harness.player.calls, ['seek 113000', 'seek 163000']);
+    expect(find.text('2:43'), findsOneWidget);
   });
 }

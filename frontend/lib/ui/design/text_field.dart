@@ -164,7 +164,8 @@ class TextField extends StatefulWidget {
   final bool enabled;
 
   /// Whether it only shows its [text]. It then takes as little as one that is
-  /// not [enabled], and is drawn like one that is.
+  /// not [enabled], and is drawn like one that is. A text that is too long for
+  /// one line wraps, and the field grows with it, unless it [isObscured].
   final bool isReadOnly;
 
   /// Whether each letter is drawn as '*', for a password. Nothing typed is
@@ -271,6 +272,9 @@ class _TextFieldState extends State<TextField> {
   bool get _isEmpty => _controller.text.isEmpty;
 
   bool get _canType => widget.enabled && !widget.isReadOnly;
+
+  bool get _wraps =>
+      widget.isMultiLine || (widget.isReadOnly && !widget.isObscured);
 
   bool get _canClear => widget.hasClearButton && _canType && !_isEmpty;
 
@@ -609,7 +613,7 @@ class _TextFieldState extends State<TextField> {
       crossAxisAlignment: _crossAxisAlignment,
       children: [
         Expanded(
-          child: widget.isMultiLine
+          child: _wraps
               // Its first line stands where that of a field of one line does.
               ? Padding(
                   padding: .symmetric(vertical: (measures.height - line) / 2),
@@ -722,7 +726,7 @@ class _TextFieldState extends State<TextField> {
       enableIMEPersonalizedLearning: !widget.isObscured,
       // An empty list would still offer the field to password managers.
       autofillHints: widget.autofillHints.isEmpty ? null : widget.autofillHints,
-      maxLines: widget.isMultiLine ? null : 1,
+      maxLines: _wraps ? null : 1,
       minLines: widget.isMultiLine ? 3 : null,
       style: style,
       // [_caret] prints it. The one a finger drags about gets its ink from

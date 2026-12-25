@@ -96,6 +96,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// that play is still the latest.
   int _playToken = 0;
 
+  /// Bumped by each [seek]: an older one that still waits is left out.
+  int _seekToken = 0;
+
   /// Set when the plugin took its playing flag back by itself while a play
   /// was issued (a reverted play): the play token and the playlist revision
   /// then. If the plugin then reaches its end with nothing asked of the
@@ -906,13 +909,10 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   @override
   Future<void> seek(Duration position) async {
     if (_isDisposed) return;
-    // The position moved: a later end is not the one a play taken back by
-    // the plugin was running into.
     _playTakenBack = null;
-    _enqueue((_) {
-      final current = _committedCurrentItemId;
-      final at = current == null ? null : _indexOf(_issued, current);
-      return _nativeSeek(position, at == null ? null : _targetOf(_issued[at]));
+    final token = ++_seekToken;
+    _enqueue((_) async {
+      if (token == _seekToken) await _nativeSeek(position, _currentTarget());
     }, transitionCause: PlaybackTransitionCause.userSeek);
   }
 
