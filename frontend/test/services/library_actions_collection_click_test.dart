@@ -521,7 +521,10 @@ void _pickedListTests() {
       );
       expect(await playOrder(player.activated.single), ['n2', 'n1']);
 
-      expect(await actions().play(await picked(['a1'])), isA<RejectedEmpty>());
+      expect(
+        await actions().play(await picked(['a1'])),
+        isA<RejectedUnplayableOffline>(),
+      );
       expect(player.activated, hasLength(1));
     });
 

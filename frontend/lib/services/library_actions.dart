@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -12,12 +11,12 @@ import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/repositories/playable_list_repository.dart';
-import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
@@ -28,9 +27,10 @@ import 'package:riverpod/riverpod.dart';
 /// The play and queue actions on a scope find its tracks with
 /// `BrowseRepository.getTracksForScope`, passing only whether streams are
 /// unavailable now (offline, or the server check failed), and return the
-/// outcome of `PlaybackRequests.submit`. Play and Shuffle replace the queue
-/// with an album or artist, and Play also with a picked list or one track; Play
-/// Next and Add to Queue enqueue any scope.
+/// outcome of `PlaybackRequests.submit`. Each takes its place in the order of
+/// requests when it is called, before its tracks are read. Play and Shuffle
+/// replace the queue with an album or artist, and Play also with a picked list
+/// or one track; Play Next and Add to Queue enqueue any scope.
 abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope);
 
@@ -103,15 +103,6 @@ class LibraryActions implements LibraryActionControls {
 
   final Ref _ref;
 
-  // Offline, or the server check failed: the one rule
-  // every play path reads, so only members that can play now are queued.
-  Future<List<TrackUI>> _members(LibraryScope scope) => _ref
-      .read(browseRepositoryProvider)
-      .getTracksForScope(
-        scope,
-        offline: _ref.read(streamsUnavailableProvider)(),
-      );
-
   // Download and Delete act on the whole collection, offline or not: Delete
   // must reach damaged files and fence queued downloads of every member, and
   // Download fetches the missing members.
@@ -131,10 +122,11 @@ class LibraryActions implements LibraryActionControls {
   Future<void> undoPlayNext(PlayNextReceipt receipt) async {
     if (!_ref.mounted) return;
     final effects = _ref.read(effectsCommandsProvider);
+    final log = _ref.read(failureLogProvider);
     try {
       await _ref.read(queuePlayerProvider.notifier).undoPlayNext(receipt);
     } catch (error, stack) {
-      developer.log(
+      log(
         'Undo of Play next failed',
         name: 'LibraryActions',
         error: error,
@@ -147,6 +139,7 @@ class LibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> play(LibraryScope collection) => _submitMembers(
     collection,
+    PlayOnceRead.new,
     (uuids, intent) => switch (collection) {
       TracksScope() || TrackScope() => PlaySelection(uuids, intent: intent),
       AlbumScope() || ArtistScope() => PlayCollection(
@@ -161,6 +154,7 @@ class LibraryActions implements LibraryActionControls {
   @override
   Future<PlaybackOutcome> shuffle(LibraryScope collection) => _submitMembers(
     collection,
+    PlayOnceRead.new,
     (uuids, intent) => PlayCollection(
       collection,
       uuids,
@@ -174,35 +168,38 @@ class LibraryActions implements LibraryActionControls {
     EnqueuePosition position,
   ) => _submitMembers(
     scope,
+    EnqueueOnceRead.new,
     (uuids, intent) => Enqueue(uuids, position, intent: intent),
   );
 
-  /// The shared pipeline: membership, then the server binding, then one
-  /// submit. An ended session or an empty membership is [RejectedEmpty]
-  /// without submitting (an empty request would still admit a revision and
-  /// supersede an in-flight one). A throw from the membership or binding
-  /// read is [Failed]; the submit reports its own outcomes.
-  Future<PlaybackOutcome> _submitMembers(
+  /// Submits at once the request that [whenRead] makes of a read: the tracks
+  /// of [scope] that can play now, then the server binding, then [build]. An
+  /// ended session and a pick of nothing are [RejectedEmpty] without
+  /// submitting.
+  Future<PlaybackOutcome> _submitMembers<T extends PlaybackRequest>(
     LibraryScope scope,
-    PlaybackRequest Function(List<String> uuids, HistoryIntent? intent) build,
+    ReadFirst<T> Function(Future<T> Function() read) whenRead,
+    T Function(List<String> uuids, HistoryIntent? intent) build,
   ) async {
-    final List<TrackUI> tracks;
-    final ServerBindingRecord? binding;
-    try {
-      tracks = await _members(scope);
-      if (!_ref.mounted || tracks.isEmpty) return const RejectedEmpty();
-      binding = await _ref.read(serverBindingRepositoryProvider).current();
-    } catch (error) {
-      return Failed(error);
-    }
-    if (!_ref.mounted) return const RejectedEmpty();
-    return _ref
-        .read(playbackRequestsProvider)
-        .submit(
-          build([
-            for (final t in tracks) t.uuidId,
-          ], HistoryIntent.forScope(scope, binding)),
-        );
+    final isEmptyPick = scope is TracksScope && scope.tracks.isEmpty;
+    if (!_ref.mounted || isEmptyPick) return const RejectedEmpty();
+    final browse = _ref.read(browseRepositoryProvider);
+    final readTracks = _readerOfPlayable(
+      ({required downloadedOnly}) =>
+          browse.getTracksForScope(scope, offline: downloadedOnly),
+    );
+    return _submitAtPress(
+      whenRead(() async {
+        final tracks = await readTracks();
+        if (!_ref.mounted) throw const NothingToPlay(RejectedEmpty());
+        final binding = await _ref
+            .read(serverBindingRepositoryProvider)
+            .current();
+        return build([
+          for (final t in tracks) t.uuidId,
+        ], HistoryIntent.forScope(scope, binding));
+      }),
+    );
   }
 
   @override
@@ -259,40 +256,58 @@ class LibraryActions implements LibraryActionControls {
       _playWhole(list, ShuffleStart.random);
 
   Future<PlaybackOutcome> _playWhole(PlayableList list, ShuffleStart shuffle) =>
-      _submitList(
-        PlayWholeList(_readerOf(list), _sourceOf(list), shuffle: shuffle),
+      _submitListed(
+        list,
+        (uuids) => PlayWholeList(uuids, _sourceOf(list), shuffle: shuffle),
       );
 
   @override
   Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) {
     final list = QueryList(query);
-    return _submitList(
-      PlayListFrom(
-        _readerOf(list),
+    return _submitListed(list, (uuids) {
+      final start = uuids.indexOf(track.uuidId);
+      if (start < 0) throw const NothingToPlay(RejectedEmpty());
+      return PlayList(
+        uuids,
+        start,
         _sourceOf(list),
-        startUuid: track.uuidId,
         intent: HistoryIntent.track(track.uuidId),
-      ),
+      );
+    });
+  }
+
+  /// Submits at once the request that [build] makes of the tracks of [list]
+  /// that can play now.
+  Future<PlaybackOutcome> _submitListed(
+    PlayableList list,
+    ReplaceQueue Function(List<String> uuids) build,
+  ) {
+    final lists = _ref.read(playableListRepositoryProvider);
+    final readUuids = _readerOfPlayable(
+      ({required downloadedOnly}) async =>
+          await lists.trackUuids(list, downloadedOnly: downloadedOnly) ??
+          (throw const NothingToPlay(RejectedExpiredSnapshot())),
     );
+    return _submitAtPress(PlayOnceRead(() async => build(await readUuids())));
   }
 
   /// Submits [request] at once, so that its place in the order of requests is
   /// that of the press. An ended session is [RejectedEmpty].
-  Future<PlaybackOutcome> _submitList(PlayPageList request) async {
+  Future<PlaybackOutcome> _submitAtPress(ReadFirst request) async {
     final outcome = await _ref.read(playbackRequestsProvider).submit(request);
     return outcome is Failed && !_ref.mounted ? const RejectedEmpty() : outcome;
   }
 
-  /// Reads the tracks of [list] that can play now, as of the press.
-  ListReader _readerOf(PlayableList list) {
-    final lists = _ref.read(playableListRepositoryProvider);
+  /// Reads with [read] what can play now, as of the press: only what is
+  /// downloaded when offline or when the server check failed. Throws
+  /// [NothingToPlay] when that is nothing.
+  Future<List<E>> Function() _readerOfPlayable<E>(
+    Future<List<E>> Function({required bool downloadedOnly}) read,
+  ) {
     final offline = _ref.read(streamsUnavailableProvider)();
-    Future<List<String>> read({required bool downloadedOnly}) async =>
-        await lists.trackUuids(list, downloadedOnly: downloadedOnly) ??
-        (throw const NothingToPlay(RejectedExpiredSnapshot()));
     return () async {
-      final uuids = await read(downloadedOnly: offline);
-      if (uuids.isNotEmpty) return uuids;
+      final playable = await read(downloadedOnly: offline);
+      if (playable.isNotEmpty) return playable;
       final elsewhere =
           offline && (await read(downloadedOnly: false)).isNotEmpty;
       throw NothingToPlay(

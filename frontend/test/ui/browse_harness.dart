@@ -100,6 +100,13 @@ class RecordingRequests extends PlaybackRequests {
 
   @override
   Future<PlaybackOutcome> submit(PlaybackRequest request) async {
+    if (request is ReadFirst) {
+      try {
+        return await submit(await request.read());
+      } on NothingToPlay catch (nothing) {
+        return nothing.outcome;
+      }
+    }
     audio.intents.add(request.intent);
     audio.calls.add(switch (request) {
       PlayQuery() => {
@@ -130,17 +137,12 @@ class RecordingRequests extends PlaybackRequests {
         'shuffle': request.shuffle,
       },
       PlaySelection() => {'method': 'playSelection', 'uuids': request.uuids},
+      ReadFirst() => throw StateError('read above'),
       PlayWholeList() => {
         'method': 'playWholeList',
-        'uuids': await request.read(),
+        'uuids': request.uuids,
         'sourceType': request.source.sourceType,
         'shuffle': request.shuffle,
-      },
-      PlayListFrom() => {
-        'method': 'playListFrom',
-        'uuids': await request.read(),
-        'uuid': request.startUuid,
-        'sourceType': request.source.sourceType,
       },
     });
     return const Accepted(1);

@@ -185,7 +185,7 @@ class SampleIdleControls extends StatelessWidget {
           left: 56,
           top: 32,
           child: SampleLine(
-            'The library is empty: upload or download music first',
+            'The library is empty: upload music first',
             .detail,
             color: .textMuted,
           ),

@@ -20,6 +20,9 @@ class RecordingQueuePlayer extends QueuePlayer {
   /// The transport commands, oldest first; a seek with its milliseconds.
   final calls = <String>[];
 
+  /// The queue entry each seek was made for, oldest first.
+  final soughtEntries = <int?>[];
+
   /// What the next seeks answer with, for one that fails or takes its time.
   Future<void>? seekAnswer;
 
@@ -63,7 +66,8 @@ class RecordingQueuePlayer extends QueuePlayer {
   Future<void> stop() async => calls.add('stop');
 
   @override
-  Future<void> seek(Duration requested) {
+  Future<void> seek(Duration requested, {int? onItemId}) {
+    soughtEntries.add(onItemId);
     calls.add('seek ${requested.inMilliseconds}');
     return seekAnswer ?? Future.value();
   }

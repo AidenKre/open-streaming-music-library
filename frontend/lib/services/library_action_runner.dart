@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
@@ -42,7 +42,8 @@ class LibraryActionRunner {
   }) : _ref = ref,
        _onBusy = onBusy,
        _actions = ref().read(libraryActionsProvider),
-       _effects = ref().read(effectsCommandsProvider);
+       _effects = ref().read(effectsCommandsProvider),
+       _log = ref().read(failureLogProvider);
 
   final Ref Function() _ref;
   final ValueChanged<bool> _onBusy;
@@ -51,6 +52,7 @@ class LibraryActionRunner {
   // ended.
   final LibraryActionControls _actions;
   final EffectsCommands _effects;
+  final FailureLog _log;
 
   /// Whether an action is under way.
   bool get busy => _busy;
@@ -84,15 +86,17 @@ class LibraryActionRunner {
     try {
       return await action(_actions);
     } catch (error, stack) {
-      developer.log(
-        'Playback action failed',
-        name: 'LibraryActionRunner',
-        error: error,
-        stackTrace: stack,
-      );
+      _logFailure(error, stack);
       return Failed(error);
     }
   }
+
+  void _logFailure(Object error, StackTrace stack) => _log(
+    'Library action failed',
+    name: 'LibraryActionRunner',
+    error: error,
+    stackTrace: stack,
+  );
 
   /// Runs an [action] that gives no outcome, and shows the sentence [failure]
   /// if it throws. Returns whether it went through: false also when it was
@@ -103,9 +107,13 @@ class LibraryActionRunner {
   }) async {
     var wentThrough = false;
     await _unlessBusy(() async {
-      final message = await failureMessageOf(() => action(_actions), failure);
-      if (message != null) _effects.showToast(ToastMessage(message));
-      wentThrough = message == null;
+      try {
+        await action(_actions);
+        wentThrough = true;
+      } catch (error, stack) {
+        _logFailure(error, stack);
+        _effects.showToast(ToastMessage(failure));
+      }
     });
     return wentThrough;
   }

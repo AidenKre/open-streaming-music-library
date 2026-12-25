@@ -36,6 +36,9 @@ class FakePlayerCommands implements PlayerCommands {
   void releaseSeek() => calls.add('release seek');
 
   @override
+  void cancelSeek() => calls.add('cancel seek');
+
+  @override
   void tapMiniPlayer() => calls.add('mini player');
 
   @override

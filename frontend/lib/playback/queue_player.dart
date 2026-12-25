@@ -614,7 +614,6 @@ class QueuePlayer extends Notifier<AudioState>
       // Decided before the edit: the edit and engine events may change the
       // processing state.
       final end = _queueHasEnded ? _queueEnd : null;
-      final playingTitle = state.playback.currentTrack?.title;
       final add = switch (position) {
         EnqueuePosition.next => _queueRepo.prependManualItems,
         EnqueuePosition.end => _queueRepo.appendManualItems,
@@ -623,12 +622,12 @@ class QueuePlayer extends Notifier<AudioState>
         sessionId,
         // Described inside the edit: when the title cannot be read, nothing
         // is added and the add can be tried again.
-        () async => describeQueueAddition(
+        (playingItemId) async => describeQueueAddition(
           _queueRepo,
           sessionId,
           await add(sessionId, uuids),
           position,
-          playingTitle: playingTitle,
+          playingItemId: playingItemId,
         ),
       );
       result = EnqueueApplied(addition: end == null ? addition : null);
@@ -655,7 +654,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// it gives. The engine and state follow only after the commit.
   Future<T?> _applyQueueEdit<T extends Object>(
     int sessionId,
-    Future<T?> Function() add,
+    Future<T?> Function(int playingItemId) add,
   ) async {
     final added = await _orderManager.addEntries(
       sessionId,
@@ -734,7 +733,7 @@ class QueuePlayer extends Notifier<AudioState>
       final ClearedQueue(:sessionId, :entries) = cleared;
       if (state.queue.sessionId != sessionId) return;
       if (_restoredClears.contains(cleared)) return;
-      final restored = await _applyQueueEdit(sessionId, () async {
+      final restored = await _applyQueueEdit(sessionId, (_) async {
         final uuids = [for (final entry in entries) entry.uuid];
         final known = await _queueRepo.getLocalSourcesForUuids(uuids);
         uuids.retainWhere(known.containsKey);
@@ -762,19 +761,18 @@ class QueuePlayer extends Notifier<AudioState>
     return removed;
   }
 
+  /// Takes the entry [itemId] out of the queue, unless it is the playing one.
   Future<void> removeFromQueue(int itemId) {
     return _serialize(() async {
       final QueueSlice(:sessionId, :currentItemId) = state.queue;
-      if (sessionId == null ||
-          currentItemId == null ||
-          currentItemId == itemId) {
-        return;
-      }
-
-      final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
-      if (entry == null) return;
-      await _queueRepo.removeItem(sessionId, itemId);
-      await _followStoredEdit(() => _followRemoval(sessionId, [entry]));
+      if (sessionId == null || currentItemId == null) return;
+      final removed = await _orderManager.removeUnlessPlaying(
+        sessionId,
+        itemId,
+        playingItemId: () => _currentItemId!,
+      );
+      if (removed == null) return;
+      await _followStoredEdit(() => _followRemoval(sessionId, [removed]));
     });
   }
 
@@ -1095,23 +1093,23 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  /// Seek, clamped here (not in the view): negative targets go to 0, and a
-  /// known duration bounds the end. An unknown duration is no upper bound.
-  Future<void> seek(Duration requested) {
-    return _serialize(() async {
-      final position = positionWithin(requested, state.playback.duration);
-      _startRebuildRun();
-      await _seekCurrentInLane(
-        position,
-        wantPlay: state.playback.playWhenReady,
-      );
-      state = state.copyWith(
-        playback: state.playback.copyWith(position: position),
-      );
-      _sinceCursorSave = _clock.stopwatch();
-      await _persistPlaybackCursor();
-    });
-  }
+  /// Goes to [requested], or the nearer end of the track. A seek made for the
+  /// queue entry [onItemId] is dropped once another one plays.
+  Future<void> seek(Duration requested, {int? onItemId}) =>
+      _serialize(() async {
+        if (onItemId != null && onItemId != _currentItemId) return;
+        final position = positionWithin(requested, state.playback.duration);
+        _startRebuildRun();
+        await _seekCurrentInLane(
+          position,
+          wantPlay: state.playback.playWhenReady,
+        );
+        state = state.copyWith(
+          playback: state.playback.copyWith(position: position),
+        );
+        _sinceCursorSave = _clock.stopwatch();
+        await _persistPlaybackCursor();
+      });
 
   /// Applies, shows and saves a volume change as one step, so a close (Log
   /// out, a reset, a disposed scope) never leaves the engine at a volume the
