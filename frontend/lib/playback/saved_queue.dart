@@ -1,0 +1,112 @@
+import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/playback/queue_order_manager.dart';
+import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
+
+/// The stored queue with the track and position the next start goes back to.
+/// Its writes run in the playback lane.
+class SavedQueue {
+  SavedQueue(this._queue, this._order);
+
+  final QueueRepository _queue;
+  final QueueOrderManager _order;
+
+  /// The saved entry while it cannot play, because streams cannot, and another
+  /// entry or none is shown for it. Until it is reached or given up, no other
+  /// place is saved.
+  int? waitingItemId;
+
+  /// Null when there is no queue, or none of its tracks is left.
+  Future<QueueSessionSnapshot?> read() => _readFrom(_queue);
+
+  /// The session of the saved queue in [queue], null as in [read].
+  static Future<int?> sessionIdIn(QueueRepository queue) async =>
+      (await _readFrom(queue))?.session.id;
+
+  static Future<QueueSessionSnapshot?> _readFrom(QueueRepository queue) async {
+    final saved = await queue.getActiveSessionSnapshot();
+    return saved?.currentItem == null ? null : saved;
+  }
+
+  /// Makes [previous] the active queue again after the start of another one
+  /// failed; null when there was none. Never fails: the error of the start is
+  /// what the caller tells.
+  Future<void> reactivate(int? previous) async {
+    try {
+      if (previous == null) return await _queue.deactivateAll();
+      await _queue.activateSession(previous);
+    } catch (_) {
+      // At least the prepared session must not stay active (its discard skips
+      // an active session); then the previous one is retried.
+      try {
+        await _queue.deactivateAll();
+        if (previous != null) await _queue.activateSession(previous);
+      } catch (_) {
+        /* as above */
+      }
+    }
+  }
+
+  /// Saves the place that is shown.
+  Future<void> savePlace(QueueSlice shown, Duration position) async {
+    final QueueSlice(:sessionId, :currentItemId) = shown;
+    if (sessionId == null || currentItemId == null) return;
+    if (waitingItemId != null) return;
+    try {
+      await _queue.updatePlaybackCursor(
+        sessionId: sessionId,
+        currentItemId: currentItemId,
+        positionMs: position.inMilliseconds,
+      );
+    } on BindingFencedException {
+      // The reset fence deleted the binding: this session's cursor no longer
+      // has a store to go to. A quiet no-op.
+    }
+  }
+
+  /// Adds [uuids] to the queue [sessionId] that is not shown yet, around its
+  /// saved entry. Null when that is not the saved queue (any more).
+  Future<StoredAddition?> add(
+    int sessionId,
+    List<String> uuids,
+    EnqueuePosition position,
+  ) async {
+    final saved = await read();
+    if (saved == null || saved.session.id != sessionId) return null;
+    final savedItemId = saved.currentItem!.itemId;
+    return _order.addEntries(
+      sessionId,
+      (playingItemId) =>
+          store(sessionId, uuids, position, playingItemId: playingItemId),
+      playingItemId: () => savedItemId,
+      isShuffleOn: saved.session.shuffleEnabled,
+    );
+  }
+
+  /// Stores [uuids] as entries of [sessionId]. They are described with it:
+  /// when a title cannot be read, nothing is added and the add can be tried
+  /// again.
+  Future<StoredAddition> store(
+    int sessionId,
+    List<String> uuids,
+    EnqueuePosition position, {
+    required int playingItemId,
+  }) async {
+    final itemIds = await switch (position) {
+      EnqueuePosition.next => _queue.prependManualItems(sessionId, uuids),
+      EnqueuePosition.end => _queue.appendManualItems(sessionId, uuids),
+    };
+    final description = await describeQueueAddition(
+      _queue,
+      sessionId,
+      itemIds,
+      position,
+      playingItemId: playingItemId,
+    );
+    return (itemIds: itemIds, description: description);
+  }
+}
+
+/// The entries an add stored, and what it says of them.
+typedef StoredAddition = ({List<int> itemIds, QueueAddition description});

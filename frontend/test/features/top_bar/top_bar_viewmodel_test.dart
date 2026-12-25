@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/queued_toasts.dart';

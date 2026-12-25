@@ -14,6 +14,7 @@ void main() {
   _manyStepsTests();
   _shuffleTests();
   _manyShufflesTests();
+  _savedPlaceTests();
 }
 
 /// The queue `a`, which plays, then `x y` added by Play next, then `b c`.
@@ -292,4 +293,28 @@ void _manyShufflesTests() {
       await queue.expectLoadedAsStored();
     }
   });
+}
+
+void _savedPlaceTests() {
+  final edits = <String, Future<void> Function(RunningQueue queue)>{
+    'Add to queue': (queue) => queue.addToQueue(['x']),
+    'Play next': (queue) => queue.playNext(['x']),
+    'Remove from queue': (queue) async =>
+        queue.player.removeFromQueue((await queue.itemIds()).last),
+    'Shuffle': (queue) => queue.player.toggleShuffle(),
+  };
+  for (final MapEntry(key: name, value: edit) in edits.entries) {
+    test('$name that is the first to show the next track saves it as the place '
+        'at once', () async {
+      final queue = await RunningQueue.create(['a', 'b', 'c', 'x']);
+      await queue.start(['a', 'b', 'c'], at: 'a');
+      await queue.playTo(const Duration(seconds: 30));
+      queue.engine.commitSilently((await queue.itemIds())[1]);
+
+      await edit(queue);
+      await queue.settled();
+      expect(queue.state.playback.currentTrack?.uuidId, 'b');
+      expect(await queue.storedPlace(), ('b', 0));
+    });
+  }
 }

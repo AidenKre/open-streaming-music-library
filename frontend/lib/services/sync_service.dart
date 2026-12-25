@@ -8,7 +8,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
@@ -212,6 +212,7 @@ class SyncService {
         effects.parentRowsPruned += await _upsertTracks([dto]);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
       } else {
+        await _removeFromQueues([uuidId], effects);
         await _deleteTracks([uuidId], effects);
       }
       await _updateSearchIndex(
@@ -266,11 +267,17 @@ class SyncService {
 
   /// Applies an ordered change page, grouping consecutive runs of the same
   /// type so upserts and deletes are batched without reordering across a
-  /// type boundary (preserving revision order between them).
+  /// type boundary (preserving revision order between them). The queues lose
+  /// all deleted tracks of the page first, in one step: a deleted track has
+  /// left them for good, also when a later entry brings it back.
   Future<void> _applyChanges(
     List<ChangeEntryDto> changes,
     _SyncEffects effects,
   ) async {
+    await _removeFromQueues([
+      for (final e in changes)
+        if (e.type == ChangeEntryType.delete) e.uuidId,
+    ], effects);
     var i = 0;
     while (i < changes.length) {
       final type = changes[i].type;
@@ -299,11 +306,14 @@ class SyncService {
         // Artists first (parent table).
         for (final dto in tracks) {
           final meta = dto.metadata;
-          final effectiveArtist = meta.albumArtist ?? meta.artist;
-          if (meta.artistId != null && effectiveArtist != null) {
+          final artistName = listedArtistName(
+            albumArtist: meta.albumArtist,
+            artist: meta.artist,
+          );
+          if (meta.artistId != null && artistName != null) {
             final artistRow = ArtistsCompanion(
               id: Value(meta.artistId!),
-              name: Value(effectiveArtist),
+              name: Value(artistName),
             );
             batch.insert(
               _db.artists,
@@ -317,13 +327,13 @@ class SyncService {
         for (final dto in tracks) {
           final meta = dto.metadata;
           if (meta.albumId != null && meta.artistId != null) {
-            final hasAlbumName = namesAlbum(meta.album);
+            final albumName = savedName(meta.album);
             final albumRow = AlbumsCompanion(
               id: Value(meta.albumId!),
-              name: hasAlbumName ? Value(meta.album) : const Value(null),
+              name: Value(albumName),
               artistId: Value(meta.artistId!),
               year: Value(meta.year),
-              isSingleGrouping: Value(!hasAlbumName),
+              isSingleGrouping: Value(albumName == null),
             );
             batch.insert(
               _db.albums,
@@ -376,6 +386,22 @@ class SyncService {
     return albumsRemoved + artistsRemoved;
   }
 
+  /// Must run inside the caller's fenced transaction, before the tracks are
+  /// deleted.
+  Future<void> _removeFromQueues(
+    List<String> uuids,
+    _SyncEffects effects,
+  ) async {
+    final removal = await _queueRepo.removeTrackUuidsFromQueuesInTransaction(
+      uuids,
+    );
+    effects.affectedQueueSessionIds.addAll(removal.affectedSessionIds);
+    effects.land(
+      ended: removal.endedSessionIds,
+      relanded: removal.relandedSessionIds,
+    );
+  }
+
   /// Must run inside the caller's fenced transaction. Adds the deleted
   /// tracks' downloaded files to the durable cleanup queue (same transaction,
   /// before the references are lost) and adds the row ids to the effects'
@@ -389,13 +415,6 @@ class SyncService {
     for (final chunk in uuids.slices(idsPerStatement)) {
       effects.deletedTrackUuids.addAll(chunk);
       await _db.transaction(() async {
-        final queueRemoval = await _queueRepo
-            .removeTrackUuidsFromQueuesInTransaction(chunk);
-        effects.affectedQueueSessionIds.addAll(queueRemoval.affectedSessionIds);
-        effects.land(
-          ended: queueRemoval.endedSessionIds,
-          relanded: queueRemoval.relandedSessionIds,
-        );
         effects.cleanupIds.addAll(
           await _ownedCleanup.enqueueInTransaction(
             await _localFilePathsForTracks(chunk),

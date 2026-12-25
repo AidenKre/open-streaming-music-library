@@ -218,25 +218,8 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     final found = _find(id);
     if (found == null || !found.row.canPlay) return;
     final scope = TrackScope(found.track);
-    switch (action) {
-      case ItemActionKind.playNext:
-        unawaited(_runner.run((actions) => actions.playNext(scope)));
-      case ItemActionKind.addToQueue:
-        unawaited(_runner.run((actions) => actions.addToQueue(scope)));
-      case ItemActionKind.play:
-      case ItemActionKind.shuffle:
-      case ItemActionKind.goToAlbum:
-      case ItemActionKind.goToArtist:
-      case ItemActionKind.download:
-      case ItemActionKind.downloadAgain:
-      case ItemActionKind.deleteDownload:
-      case ItemActionKind.deleteDamagedFile:
-      case ItemActionKind.getInfo:
-      case ItemActionKind.convert:
-      case ItemActionKind.cancelConversion:
-      case ItemActionKind.removeFromQueue:
-        // Only the menu offers these.
-        return;
+    if (action.enqueue case final enqueue?) {
+      unawaited(_runner.run((actions) => enqueue(actions, scope)));
     }
   }
 
