@@ -356,6 +356,9 @@ class LibraryActions implements LibraryActionControls {
 /// The queue source of a list of the whole library.
 const libraryQueueSource = 'library';
 
+/// The queue source of what a search found.
+const searchQueueSource = 'search';
+
 /// The queue source of a track tapped in the recents surfaces.
 const recentsQueueSource = 'recents';
 

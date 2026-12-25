@@ -49,7 +49,8 @@ void _textTests() {
       expect({for (final state in h.states) state.searchText}, {'', 'bo'});
 
       h.commands.clearSearchText();
-      expect((h.state.searchText, h.state.sections), ('', isEmpty));
+      expect(h.state.searchText, '');
+      expect(h.state.sections, isEmpty);
       expect(h.state.status, const ReadyStatus());
     }),
   );

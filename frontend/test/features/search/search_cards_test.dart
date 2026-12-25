@@ -8,7 +8,6 @@ import 'package:frontend/models/playable_list.dart';
 import '../../helpers/short_timers.dart';
 import 'search_harness.dart';
 
-const _nothingFound = EmptyStatus(message: 'No results for “moth”.');
 const _hiddenByFilter = EmptyStatus(
   message: 'No results for “moth”.',
   actions: [PageAction.browseServer],
@@ -87,7 +86,8 @@ void _noResultTests() {
       await h.pageShows(singles, (state) => state.status == _hiddenByFilter);
       h.on(singles).pressAction(PageAction.browseServer);
       final all = await h.pageShows(singles, (state) => state.isRead);
-      expect((all.isDownloadedOnly, all.names), (false, ['Little Moth']));
+      expect(all.isDownloadedOnly, isFalse);
+      expect(all.names, ['Little Moth']);
 
       final none = seeAll(
         MediaKind.singles,
@@ -98,7 +98,6 @@ void _noResultTests() {
         (await h.open(none)).status,
         const EmptyStatus(message: 'No results for “light”.'),
       );
-      expect(_nothingFound.actions, isEmpty);
     }),
   );
 }

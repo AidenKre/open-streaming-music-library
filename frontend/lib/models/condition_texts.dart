@@ -33,6 +33,9 @@ const libraryLoadFailedMessage = "Couldn't load your library.";
 /// Shown after the rows of a library list when the last read failed.
 const libraryRowsFailedMessage = "Couldn't load more of your library.";
 
+/// Shown when nothing in the library matches [searchText].
+String noResultsMessage(String searchText) => 'No results for “$searchText”.';
+
 /// Marks a track in a codec this device cannot decode.
 const unsupportedCodecLabel = 'Unsupported codec';
 
