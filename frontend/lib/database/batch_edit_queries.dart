@@ -70,27 +70,32 @@ mixin _BatchEditQueries
     if (!first.sent && !syncedFor.contains(id)) {
       if (await _isOutdated(id, syncedTo)) return OutdatedBatch(id);
     }
-    final entry = first.sent ? first : await _alignTracks(first);
-    if (entry == null) return EmptiedBatch(id);
     if (!first.sent) {
-      if (await _unagreedMerge(entry) case final merge?) {
+      // The rows show merges that are not saved yet, this batch's own among
+      // them.
+      final merge = await withRowEditsLifted(() async {
+        await _alignTracks(first);
+        return _unagreedMerge(first);
+      });
+      if (await _endIfEmptied(id)) return EmptiedBatch(id);
+      if (merge != null) {
         await askAboutMerge(id, merge);
         return UnagreedMerge(id);
       }
     }
     await _writeEntry(id, const PendingEditsCompanion(sent: Value(true)));
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(id))).getSingle();
     return ReadyBatch(id, await _batchOf(entry), sentBefore: first.sent);
   });
 
   /// The artist who has the new name that [entry] gives its artist, unless the
-  /// person agreed to merge with that one.
+  /// person agreed to merge with that one. With the row edits lifted.
   Future<UnexpectedMerge?> _unagreedMerge(PendingEdit entry) async {
     final newName = entry.newArtistName;
     if (newName == null) return null;
-    // The rows show the queued renames, this one's own among them.
-    final merge = await withRowEditsLifted(
-      () => artistMergeOf(entry.artistId!, newName),
-    );
+    final merge = await artistMergeOf(entry.artistId!, newName);
     if (merge == null || merge.into.id == entry.agreedMergeArtistId) {
       return null;
     }
@@ -151,54 +156,54 @@ mixin _BatchEditQueries
   /// names. When all of them went to another one together, the batch is for
   /// that one now. Else one that is listed elsewhere gets the values as an edit
   /// of its own; one without the name of the artist to rename, or no longer on
-  /// this device, just leaves. Returns the entry as it is now, or null when no
-  /// track is left and it is over.
-  Future<PendingEdit?> _alignTracks(PendingEdit entry) async {
+  /// this device, just leaves. The entry goes when every track it had left got
+  /// an edit of its own. With the row edits lifted.
+  Future<void> _alignTracks(PendingEdit entry) async {
     final id = entry.id;
-    // The rows show merges that are not saved yet, this batch's own among them.
-    final allGotOwnEdits = await withRowEditsLifted(() async {
-      final listed = await _tracksOfBatch(id);
-      final inPlace = await _tracksInPlace(entry, listed);
-      final left = {
-        for (final track in listed)
-          if (!inPlace.contains(track.uuidId)) track.uuidId: track,
-      };
-      if (left.isEmpty) return false;
-      final here = (await readEditableColumnsOf(left.keys.toSet())).keys;
-      final moved = [for (final uuid in here) left[uuid]!];
-      final isRename = entry.newArtistName != null;
-      final newTarget = isRename || inPlace.isNotEmpty
-          ? null
-          : await _whereAllWent(entry, moved.length);
-      if (newTarget != null) {
-        await _writeEntry(
-          id,
-          PendingEditsCompanion(
-            artistId: Value(newTarget.artistId),
-            albumId: Value(newTarget is AlbumScope ? newTarget.albumId : null),
-          ),
-        );
-        left.removeWhere((uuid, _) => here.contains(uuid));
-      } else if (isRename) {
-        await _takeBackOnTracks(id, only: here.toSet());
-      } else {
-        await _giveOwnEdits(entry, moved);
-      }
-      for (final chunk in left.keys.slices(idsPerStatement)) {
-        await (delete(
-          pendingBatchTracks,
-        )..where((t) => t.editId.equals(id) & t.uuidId.isIn(chunk))).go();
-      }
-      if (isRename || moved.isEmpty || await _hasTracks(id)) return false;
-      await deleteEdit(id);
-      return true;
-    });
-    if (allGotOwnEdits) return null;
-    if (await _hasTracks(id)) {
-      return (select(pendingEdits)..where((t) => t.id.equals(id))).getSingle();
+    final listed = await _tracksOfBatch(id);
+    final inPlace = await _tracksInPlace(entry, listed);
+    final left = {
+      for (final track in listed)
+        if (!inPlace.contains(track.uuidId)) track.uuidId: track,
+    };
+    if (left.isEmpty) return;
+    final here = (await readEditableColumnsOf(left.keys.toSet())).keys;
+    final moved = [for (final uuid in here) left[uuid]!];
+    final isRename = entry.newArtistName != null;
+    final newTarget = isRename || inPlace.isNotEmpty
+        ? null
+        : await _whereAllWent(entry, moved.length);
+    if (newTarget != null) {
+      await _writeEntry(
+        id,
+        PendingEditsCompanion(
+          artistId: Value(newTarget.artistId),
+          albumId: Value(newTarget is AlbumScope ? newTarget.albumId : null),
+          originalValuesJson: Value(jsonEncode(await _rowOf(newTarget))),
+        ),
+      );
+      left.removeWhere((uuid, _) => here.contains(uuid));
+    } else if (isRename) {
+      await _takeBackOnTracks(id, only: here.toSet());
+    } else {
+      await _giveOwnEdits(entry, moved);
     }
-    await rejectEdit(id, collectionGoneRejectionReason(_targetOf(entry)));
-    return null;
+    await _removeFromBatch(id, left.keys.toSet());
+    if (isRename || moved.isEmpty || await _hasTracks(id)) return;
+    await deleteEdit(id);
+  }
+
+  /// Rejects batch [id] if it is still there without a track. Returns whether
+  /// it is over, by that or because it has gone.
+  Future<bool> _endIfEmptied(int id) async {
+    if (await _hasTracks(id)) return false;
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (entry != null) {
+      await rejectEdit(id, collectionGoneRejectionReason(_targetOf(entry)));
+    }
+    return true;
   }
 
   /// Those of [listed] that are under the album or artist of [entry], or have
@@ -207,26 +212,16 @@ mixin _BatchEditQueries
     PendingEdit entry,
     List<PendingBatchTrack> listed,
   ) async {
-    if (entry.newArtistName != null) {
-      final key = tagMatchKey((await _artist(entry.artistId!))?.name);
-      return {
-        for (final track in listed)
-          if (_decodeFields(track.originalValuesJson ?? '{}') case final tags
-              when key != null &&
-                  (tagMatchKey(tags['artist'] as String?) == key ||
-                      tagMatchKey(tags['album_artist'] as String?) == key))
-            track.uuidId,
-      };
-    }
-    final (column, target) = _MovedTrackQueries._listedBy(_targetOf(entry));
-    final rows = await customSelect(
-      'SELECT b.uuid_id FROM pending_batch_tracks b '
-      'JOIN trackmetadata tm ON tm.uuid_id = b.uuid_id '
-      'WHERE b.edit_id = ? AND tm.$column = ?',
-      variables: [Variable.withInt(entry.id), Variable.withInt(target)],
-      readsFrom: {pendingBatchTracks, trackmetadata},
-    ).get();
-    return {for (final row in rows) row.read<String>('uuid_id')};
+    if (entry.newArtistName == null) return _listedUnderTarget(entry);
+    final name = tagMatchKey((await _artist(entry.artistId!))?.name);
+    return {
+      for (final track in listed)
+        if (_MovedTrackQueries._namesArtist(
+          _decodeFields(track.originalValuesJson ?? '{}'),
+          name,
+        ))
+          track.uuidId,
+    };
   }
 
   /// Each of [moved], tracks of the batch [entry], gets what it says as an
@@ -433,6 +428,7 @@ mixin _BatchEditQueries
     )..where((t) => t.id.equals(id))).getSingleOrNull();
     if (entry == null) return;
     await takeBackEdit(entry);
+    await _leaveBatchesMovedInto(entry);
     await _writeEntry(
       id,
       PendingEditsCompanion(
@@ -590,16 +586,18 @@ mixin _BatchEditQueries
     if (marked == 0) return null;
     final listed = await _tracksOfBatch(entryId);
     if (listed.isEmpty) return false; // the edit of a single track
-    await _takeBackOnTracks(
-      entryId,
-      only: {
-        for (final track in listed)
-          if (track.serverRevision == null) track.uuidId,
-      },
-    );
-    await (delete(
-      pendingBatchTracks,
-    )..where((t) => t.editId.equals(entryId) & t.serverRevision.isNull())).go();
+    final unnamed = {
+      for (final track in listed)
+        if (track.serverRevision == null) track.uuidId,
+    };
+    await _takeBackOnTracks(entryId, only: unnamed);
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(entryId))).getSingle();
+    if (_MovedTrackQueries._canMove(entry)) {
+      await _leaveLaterBatches(entry, only: unnamed);
+    }
+    await _removeFromBatch(entryId, unnamed);
     if (await _hasTracks(entryId)) return false;
     await deleteEdit(entryId);
     return true;
@@ -636,9 +634,8 @@ mixin _BatchEditQueries
                   ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
                 .getSingleOrNull();
         if (entry == null) return false;
-        await (delete(
-          pendingBatchTracks,
-        )..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuid))).go();
+        await _leaveBatchesMovedInto(entry, only: {uuid});
+        await _removeFromBatch(entryId, {uuid});
         if (await _hasTracks(entryId)) return false;
         await deleteEdit(entryId);
         return true;

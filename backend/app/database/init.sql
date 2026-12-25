@@ -336,6 +336,9 @@ CREATE INDEX IF NOT EXISTS idx_tai_exact ON track_audio_identity(exact_kind, exa
   WHERE exact_digest IS NOT NULL AND exact_state IN ('current','pending');
 CREATE INDEX IF NOT EXISTS idx_tai_work  ON track_audio_identity(priority, next_attempt_at)
   WHERE exact_state = 'pending' OR fp_state = 'pending' OR match_state = 'pending';
+-- The next hash, found without reading the rows that wait only for their print or their comparison.
+CREATE INDEX IF NOT EXISTS idx_tai_exact_work ON track_audio_identity(priority, next_attempt_at)
+  WHERE exact_state = 'pending';
 
 -- Separate table: ~3.8 KB blobs stay out of identity scans.
 -- data = raw little-endian uint32 items, first 120 s.

@@ -106,6 +106,7 @@ class OwnedTestDatabase(Database):
     list_journal_entries: Callable[..., list[dict]] = _with_default_owner(
         Database.list_journal_entries
     )
+    get_journal_entry: Callable[..., dict | None] = _with_default_owner(Database.get_journal_entry)
     has_journal_entry_for_uuid: Callable[..., bool] = _with_default_owner(
         Database.has_journal_entry_for_uuid
     )

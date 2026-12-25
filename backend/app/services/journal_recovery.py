@@ -458,14 +458,7 @@ def finish_kept_journal_rows(
             continue
         try:
             with track_locks.lock_all((entry["uuid_id"],), 0):
-                current = next(
-                    (
-                        e
-                        for e in database.list_journal_entries(owner_id=ANY_OWNER)
-                        if e["id"] == entry["id"]
-                    ),
-                    None,
-                )
+                current = database.get_journal_entry(entry["id"], owner_id=ANY_OWNER)
                 if current is None or (_temp_present(current) and current["intent"] != "inplace"):
                     continue
                 if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
