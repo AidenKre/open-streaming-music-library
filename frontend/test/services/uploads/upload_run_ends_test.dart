@@ -144,6 +144,24 @@ void _limitTests() {
     expect(await h.intents(), isEmpty);
     expect(await h.submissions(), isEmpty);
     expect(h.api.allocations, hasLength(1));
+
+    // One the person cancelled meanwhile says nothing of the limit.
+    final asked = Completer<void>();
+    final refusal = Completer<void>();
+    h.api.onAllocate = (_) async {
+      asked.complete();
+      await refusal.future;
+      throw apiError(413, 'storage_limit_exceeded', retryable: false);
+    };
+    await h.manager.addFiles(await _files(h, 'b', 3));
+    await asked.future;
+    final other = (await _runs(h)).singleWhere((r) => r.runId != run.runId);
+    await h.manager.cancelRun(other.runId);
+    refusal.complete();
+    await h.settlePass();
+
+    final ended = (await h.runs.find(h.token, other.runId))!;
+    expect((ended.state, ended.notSentLimit), (UploadRunState.cancelled, null));
   });
 }
 

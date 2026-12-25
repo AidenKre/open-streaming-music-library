@@ -1,6 +1,8 @@
 // The delete-jobs model in the app's shared lifecycles: recovery,
 // quiesce and the Disconnect loss copy.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/count_text.dart';
@@ -34,6 +36,13 @@ final deleteJobsManagerProvider = Provider<DeleteJobsManager>((ref) {
     },
   );
   ref.onDispose(manager.quiesce);
+  // The first pass waits for the server; what failed before the restart is told
+  // without it.
+  unawaited(
+    manager.restoreEnds().catchError((Object e) {
+      developer.log('${e.runtimeType}', name: 'DeleteJobs');
+    }),
+  );
   return manager;
 });
 

@@ -18,12 +18,14 @@ import 'package:frontend/models/library_permission_text.dart'
         libraryPermissionDeniedCode,
         libraryPermissionText;
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/operations/submission_failure_rules.dart'
+    show valuesRefusedCode;
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
 import 'package:frontend/services/uploads/upload_types.dart'
-    show LeftOutReason, ReselectOutcome, RetryOutcome;
+    show LeftOutReason, ReselectOutcome, RetryOutcome, batchForgottenCode;
 import 'package:frontend/services/uploads/uploads_overview.dart'
     show UploadRunSummary;
 
@@ -77,8 +79,8 @@ String? reviewRefusalText(String? code) => switch (code) {
   'upload_prepared_unreadable' =>
     "The server couldn't read the file after preparing it.",
   libraryPermissionDeniedCode => libraryPermissionText,
-  // The server checks a tag's length and size before it reads the request.
-  'http_422' =>
+  // The tags are the only values of a review answer that a person types.
+  valuesRefusedCode =>
     "The server didn't accept these tags. A text can have at most 1,000 "
         'characters, and a number can be at most 2,147,483,647.',
   _ => null,
@@ -336,7 +338,7 @@ String? uploadDetailText(
   UploadItemState.reviewReady => _reviewReadyText(errorCode, fromArchive),
   UploadItemState.duplicateConflict =>
     'A matching track was added to your library after review.',
-  UploadItemState.expired when errorCode == 'upload_batch_not_found' =>
+  UploadItemState.expired when errorCode == batchForgottenCode =>
     'The server no longer has a record of this upload. Check your '
         "library, and add the file again if it isn't there.",
   UploadItemState.expired =>

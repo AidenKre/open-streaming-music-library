@@ -40,6 +40,7 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_anyway.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
@@ -2466,11 +2467,9 @@ class UploadManager {
     required Set<UploadItemState> onlyIfStateIn,
   }) async {
     if (!isBatchForgotten(e)) return false;
-    await _intents.update(
+    await _intents.expireForgotten(
       token,
       itemUuids,
-      lastState: Value(UploadItemState.expired.wireName),
-      lastErrorCode: const Value(batchForgottenCode),
       onlyIfStateIn: onlyIfStateIn,
     );
     return true;

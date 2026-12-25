@@ -1,13 +1,20 @@
 // What a restart of the app tells of the deletions sent before it.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/deletion/deletion_activity.dart';
+import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
+import '../../helpers/run_async_until.dart';
+import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
 
 /// The app over one database and one server, started again and again.
 class _App {
@@ -41,6 +48,39 @@ class _App {
     h.manager.request('coldStart');
     await h.settlePass();
   }
+
+  /// Closes the app and starts it again with the app's own providers, where
+  /// no server is reached and no pass is asked for.
+  Future<void> restartUnreached() async {
+    await h.manager.quiesce();
+    h.api.calls.clear();
+    final gate = ControlledGate(h.db);
+    addTearDown(gate.dispose);
+    _container = testContainer(
+      db: h.db,
+      gate: gate.gate,
+      offline: true,
+      overrides: [
+        libraryToolsApiProvider.overrideWithValue(h.api),
+        activitySourcesProvider.overrideWithValue([deletionActivityProvider]),
+      ],
+    )..listen(activityFeedProvider, (_, _) {});
+  }
+
+  /// Removes the old records as on a day [later] than now.
+  Future<void> prune({required Duration later}) => UploadRecordPruner(
+    intents: UploadIntentStore(db: h.db, binding: h.binding, clock: h.clock),
+    submissions: DurableSubmission(
+      db: h.db,
+      binding: h.binding,
+      clock: h.clock,
+    ),
+    unfinishedDeletionJobs: () async => const {},
+    now: () => DateTime.fromMillisecondsSinceEpoch(
+      h.clock.nowUtcMs(),
+      isUtc: true,
+    ).add(later),
+  ).runOnce(h.token);
 
   Future<List<String>> titles() async {
     await _container.pump();
@@ -128,6 +168,42 @@ void _toldAgainTests() {
     await app.restart();
 
     expect(await app.titles(), ['Could not delete 2 tracks']);
+  });
+
+  test('a failed deletion is told at the start of the app, before a server is '
+      'reached', () async {
+    final app = await _App.start();
+    await app.delete(2, DeleteJobPhase.failed);
+
+    await app.restartUnreached();
+    await turnsUntil(
+      () => app._container.read(activityFeedProvider).isNotEmpty,
+      reason: 'the failed deletion is told',
+    );
+
+    expect(await app.titles(), ['Could not delete 2 tracks']);
+    expect(app.h.api.calls, isEmpty);
+  });
+
+  test('a failed deletion is still told when its record is old, which is '
+      'removed only once the deletion is dismissed', () async {
+    const later = Duration(days: 31);
+    final app = await _App.start();
+    await app.delete(3, DeleteJobPhase.failed);
+    await app.delete(1, DeleteJobPhase.completed);
+
+    await app.prune(later: later);
+    expect(
+      [for (final row in await app.h.submissions()) row['operation_uuid']],
+      ['op-1'],
+    );
+    await app.restart();
+    expect(await app.titles(), ['Could not delete 3 tracks']);
+
+    app.h.manager.dismiss('op-1');
+    await app.restart();
+    await app.prune(later: later);
+    expect(await app.h.submissions(), isEmpty);
   });
 }
 

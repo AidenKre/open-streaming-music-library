@@ -5,6 +5,7 @@ import 'package:frontend/api/gated_send.dart' show BindingWait;
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
@@ -60,7 +61,13 @@ class ServerCheckedReattach implements ReattachLookup {
       return;
     }
     for (final item in ended) {
-      await _write([item.itemUuid], item.state, item.error?.code);
+      await _intents.update(
+        _token,
+        [item.itemUuid],
+        lastState: Value(item.state.wireName),
+        lastErrorCode: Value(item.error?.code),
+        onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
+      );
     }
   }
 
@@ -88,22 +95,8 @@ class ServerCheckedReattach implements ReattachLookup {
     final rows = await _intents.forBatches(_token, {
       batch,
     }, UploadStateGroup.waitingForBytes.states);
-    await _write(
-      [for (final row in rows) row.itemUuid],
-      UploadItemState.expired,
-      batchForgottenCode,
-    );
+    await _intents.expireForgotten(_token, [
+      for (final row in rows) row.itemUuid,
+    ], onlyIfStateIn: UploadStateGroup.waitingForBytes.states);
   }
-
-  Future<void> _write(
-    List<String> itemUuids,
-    UploadItemState state,
-    String? code,
-  ) => _intents.update(
-    _token,
-    itemUuids,
-    lastState: Value(state.wireName),
-    lastErrorCode: Value(code),
-    onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
-  );
 }

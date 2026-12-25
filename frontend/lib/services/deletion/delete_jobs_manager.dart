@@ -5,8 +5,7 @@
 // BackoffSchedule and poll accepted jobs to their end. Every apply to the
 // in-memory `jobs` is fenced by the binding token, and a target that newly
 // reaches deleted asks for one `/changes` sync. No UI here, and no Drift
-// table: jobs live in memory, and after a relaunch those whose end is still to
-// be dealt with are made again from the durable submissions (DeletionEnds).
+// table: jobs live in memory; DeletionEnds keeps their ends over a restart.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -517,7 +516,8 @@ class DeleteJobsManager {
   Future<List<SubmissionRecord>> _unresolved(String token) =>
       _submissions.unresolved(bindingToken: token, kind: submissionKind);
 
-  Future<void> _restoreEnds() => _ends.restore((ended) {
+  /// Adds the ends kept from before a restart to [jobs]; every pass does so.
+  Future<void> restoreEnds() => _ends.restore((ended) {
     if (_closed) return;
     // A job this scope already holds is newer than its record.
     _jobs.value = Map.unmodifiable({...ended, ..._jobs.value});
@@ -525,7 +525,7 @@ class DeleteJobsManager {
 
   Future<PassOutcome> _runPass(Set<String> reasons) async {
     if (_closed) return const PassDone();
-    await _restoreEnds();
+    await restoreEnds();
     if (_isOffline()) {
       _reportFollowedNeedConnection();
       return const PassFailed(BackoffReason.offline);

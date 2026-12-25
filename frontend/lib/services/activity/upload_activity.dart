@@ -122,7 +122,7 @@ String _idOf(UploadRunSummary run) => 'upload:${run.runId}';
 /// are left out: offline the app cannot tell whether they are being sent.
 List<ActivityItem> _countItems(UploadCounts counts) {
   final attention =
-      counts.needsAttention - counts.possibleDuplicates - counts.sentElsewhere;
+      counts.needsAttention - counts.possibleDuplicates - counts.onOtherDevice;
   final review = counts.readyForReview;
   return [
     if (attention > 0)

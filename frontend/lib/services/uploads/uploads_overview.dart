@@ -270,7 +270,7 @@ class UploadCounts {
     required this.readyForReview,
     required this.needsAttention,
     this.possibleDuplicates = 0,
-    this.sentElsewhere = 0,
+    this.onOtherDevice = 0,
     required this.done,
     required this.cancelled,
     required this.expired,
@@ -287,7 +287,7 @@ class UploadCounts {
   }) {
     var total = 0, inProgress = 0, ready = 0, attention = 0;
     var done = 0, cancelled = 0, expired = 0, waitingForFolder = 0;
-    var possibleDuplicates = 0, sentElsewhere = 0;
+    var possibleDuplicates = 0, onOtherDevice = 0;
     byGroup.forEach((group, n) {
       total += n;
       final UploadItemState state;
@@ -306,7 +306,7 @@ class UploadCounts {
             online: online,
             batchSending: otherDeviceSending.contains(batchUuid),
           );
-          if (!sentNow) sentElsewhere += n;
+          if (!sentNow) onOtherDevice += n;
         case SameStateUploads(state: final same):
           state = same;
           if (UploadStateGroup.attention.contains(state)) attention += n;
@@ -323,9 +323,9 @@ class UploadCounts {
       inProgress: inProgress,
       waitingForFolder: waitingForFolder,
       readyForReview: ready,
-      needsAttention: attention + sentElsewhere,
+      needsAttention: attention + onOtherDevice,
       possibleDuplicates: possibleDuplicates,
-      sentElsewhere: sentElsewhere,
+      onOtherDevice: onOtherDevice,
       done: done,
       cancelled: cancelled,
       expired: expired,
@@ -345,7 +345,7 @@ class UploadCounts {
   final int possibleDuplicates;
 
   /// Those of [needsAttention] whose bytes another device has.
-  final int sentElsewhere;
+  final int onOtherDevice;
   final int done;
   final int cancelled;
   final int expired;
