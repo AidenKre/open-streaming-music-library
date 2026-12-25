@@ -3,41 +3,35 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/features/player/player.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
-import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/home/home_suggestions_controller.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../../helpers/signed_in_app.dart';
-import '../../helpers/test_database.dart';
-import '../browse_harness.dart';
+import '../../helpers/frame_parts.dart';
+import '../browse_harness.dart' show teardownTree;
 import '../fake_home_suggestions_controls.dart';
-import '../fake_session_controls.dart';
+import 'signed_in_stage.dart';
 
-class _CountingBrowse implements BrowseControls {
-  int refreshes = 0;
-  @override
-  Future<void> refreshLibrary() async => refreshes++;
+/// The album that is downloaded, on top of whatever Home shows.
+Future<void> openAlbumOnHome(WidgetTester tester) async {
+  openAlbumDetail(
+    tester.element(find.byType(HomePage)),
+    const AlbumUI(id: 10, artistId: 1),
+  );
+  await tester.pumpAndSettle();
 }
-
-/// The shell's bar is the floating top bar (AppShell.topBarKey), not an
-/// AppBar; browse and detail routes still own real AppBars.
-Finder shellBar(String title) => find.descendant(
-  of: find.byKey(AppShell.topBarKey),
-  matching: find.text(title),
-);
 
 /// A text field has focus (its node's context sits inside an EditableText).
 bool textFocused() =>
@@ -45,142 +39,72 @@ bool textFocused() =>
         ?.findAncestorWidgetOfExactType<EditableText>() !=
     null;
 
-/// The two-tab shell.
+late SignedInStage _stage;
+
+/// The tabs of the signed-in frame, with the old pages in them.
 void main() {
-  late AppDatabase db;
-  late BrowseHarness h;
-  late _CountingBrowse browse;
+  _stage = SignedInStage();
+  _barTests();
+  _backTests();
+  _menuTests();
+  _barFrameTests();
+  _searchFocusTests();
+  _pressAgainTests();
+  _toTopTests();
+  _keptStateTests();
+  _refreshTests();
+  _escapeTests();
+  _modalTests();
+}
 
-  setUpAll(() {});
-
-  setUp(() async {
-    db = testDatabase(closeAtEnd: false);
-    await seedLibrary(db, [
-      const SeedTrack(
-        uuid: 'd1',
-        title: 'Kept Song',
-        artistId: 1,
-        artist: 'Downloaded Artist',
-        albumId: 10,
-        album: 'Kept Album',
-        downloaded: true,
-      ),
-      const SeedTrack(
-        uuid: 's1',
-        title: 'Remote Song',
-        artistId: 2,
-        artist: 'Streaming Artist',
-        albumId: 20,
-        album: 'Remote Album',
-      ),
-    ]);
-    h = await BrowseHarness.create(db);
-    browse = _CountingBrowse();
-  });
-
-  tearDown(() async {
-    await db.close();
-    await h.dispose();
-  });
-
-  Future<void> pumpShell(
-    WidgetTester tester, {
-    List<TrackUI> railTracks = const [],
-  }) async {
-    // As in the app: the shell is the session host's root (back/Escape
-    // dispatch starts there).
-    await tester.pumpWidget(
-      h.wrap(
-        signedInApp(),
-        overrides: [
-          browseControlsProvider.overrideWithValue(browse),
-          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-          homeSuggestionsControlsProvider.overrideWith((ref) {
-            final fake = FakeHomeSuggestionsControls(tracks: railTracks);
-            ref.onDispose(fake.dispose);
-            return fake;
-          }),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-  }
-
-  Finder navBar() => find.byType(NavigationBar);
-
-  Future<void> tapTab(WidgetTester tester, String label) async {
-    await tester.tap(find.descendant(of: navBar(), matching: find.text(label)));
-    await tester.pumpAndSettle();
-  }
-
-  // skipOffstage: false — Search's root stays mounted (offstage) on Home.
-  TextField searchField(WidgetTester tester) => tester.widget<TextField>(
-    find.descendant(
-      of: find.byType(SearchPage, skipOffstage: false),
-      matching: find.byType(TextField, skipOffstage: false),
-      skipOffstage: false,
-    ),
-  );
-
-  bool searchFocused(WidgetTester tester) =>
-      searchField(tester).focusNode!.hasFocus;
-
-  Future<void> typeSearch(WidgetTester tester, String q) async {
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(SearchPage),
-        matching: find.byType(TextField),
-      ),
-      q,
-    );
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets('Home is first; two tabs; one shell top bar with the actions', (
+void _barTests() {
+  testWidgets('Home is first; four tabs; one top bar with the actions', (
     tester,
   ) async {
-    await pumpShell(tester);
-    final destinations = tester
-        .widget<NavigationBar>(navBar())
-        .destinations
-        .cast<NavigationDestination>()
-        .map((d) => d.label)
-        .toList();
-    expect(destinations, ['Home', 'Search']);
+    await _stage.show(tester);
+    for (final name in ['Home', 'Library', 'Search', 'Queue']) {
+      expect(frameTab(name), findsOneWidget, reason: name);
+    }
     expect(find.byType(HomePage), findsOneWidget);
-    expect(find.byKey(AppShell.topBarKey), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byTooltip('Downloads'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsOneWidget);
     expect(find.text('Artists'), findsOneWidget, reason: 'entry point');
-    expect(browse.refreshes, 0, reason: 'the session host syncs, not tabs');
+    expect(
+      _stage.browse.refreshes,
+      0,
+      reason: 'the session host syncs, not tabs',
+    );
     await teardownTree(tester);
   });
 
-  testWidgets('a browse route from Home owns the only AppBar; back returns '
-      'Home with the shell bar', (tester) async {
-    await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
+  testWidgets('a browse page owns the only top bar; back returns to the root '
+      'of its tab with the bar of the frame', (tester) async {
+    await _stage.show(tester);
+    await tester.tap(find.text('Albums'));
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    expect(find.byType(AlbumsBrowsePage), findsOneWidget);
     expect(find.byType(AppBar), findsOneWidget);
-    expect(find.byKey(AppShell.topBarKey), findsNothing, reason: '4B: hidden');
+    expect(frameTopBar, findsNothing);
     expect(find.byType(BackButton), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget, reason: 'stays');
+    expect(frameTab('Home').hitTestable(), findsOneWidget, reason: 'stays');
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsNothing);
-    expect(find.byKey(AppShell.topBarKey), findsOneWidget);
+    expect(find.byType(AlbumsBrowsePage), findsNothing);
+    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byTooltip('Settings'), findsOneWidget);
     await teardownTree(tester);
   });
+}
 
+void _backTests() {
   testWidgets('system back pops the active tab\'s route, and at a root '
-      'leaves the shell in place', (tester) async {
-    await pumpShell(tester);
+      'leaves the frame in place', (tester) async {
+    await _stage.show(tester);
     await tester.tap(find.text('Albums'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kept Album'));
@@ -192,11 +116,11 @@ void main() {
     expect(find.byType(AlbumsBrowsePage), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(HomePage), findsOneWidget);
+    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(AppShell), findsOneWidget);
-    expect(find.byType(HomePage), findsOneWidget);
+    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    expect(frameTab('Library').hitTestable(), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -218,21 +142,20 @@ void main() {
         null,
       ),
     );
-    await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await openAlbumOnHome(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Streaming');
     await tester.tap(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute(); // Search detail -> Search root
     await tester.pumpAndSettle();
-    await tapTab(tester, 'Home');
-    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    await tapFrameTab(tester, 'Home');
+    expect(find.byType(AlbumDetailPage), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsNothing);
+    expect(find.byType(AlbumDetailPage), findsNothing);
     expect(find.byType(HomePage), findsOneWidget);
     await tester.binding.handlePopRoute(); // at the root
     await tester.pumpAndSettle();
@@ -240,55 +163,56 @@ void main() {
     expect(platformCalls, isNot(contains('SystemNavigator.pop')));
     await teardownTree(tester);
   });
+}
 
-  // A menu sheet on a tab root is not a route "above the root"; the shell
-  // bar stays.
-  testWidgets('a card menu sheet on the Search root keeps the shell bar', (
+void _menuTests() {
+  // A menu sheet is no page above the root.
+  testWidgets('a card menu sheet on the Search root keeps the top bar', (
     tester,
   ) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Streaming');
     await tester.longPress(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
     expect(find.text('Play Next'), findsOneWidget, reason: 'sheet open');
-    expect(shellBar('Search'), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
     expect(find.byTooltip('Settings'), findsOneWidget);
     await teardownTree(tester);
   });
 
-  // A card menu opens above the whole shell, so its barrier covers the tab
+  // A card menu opens above the whole frame, so its barrier covers the tab
   // bar — a sheet cannot be left open on a hidden tab — and closing it does
   // not put the focus back in the field underneath.
   testWidgets('a card menu sheet covers the tab bar; closing it does not '
       'focus the Search field', (tester) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Streaming');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump();
     await tester.longPress(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
     expect(find.text('Play Next'), findsOneWidget);
-    expect(find.byType(NavigationBar).hitTestable(), findsNothing);
+    expect(frameTab('Home').hitTestable(), findsNothing);
     await tester.tapAt(const Offset(10, 10)); // the barrier
     await tester.pumpAndSettle();
     expect(find.text('Play Next'), findsNothing);
     expect(searchFocused(tester), isFalse);
     await teardownTree(tester);
   });
+}
 
-  // Home's search header also updates the bar in the very first frame (it
-  // pops Search's routes and switches tab).
-  testWidgets('Home\'s search header shows the Search bar in the same frame', (
+void _barFrameTests() {
+  testWidgets('Home\'s search header shows the top bar in the same frame', (
     tester,
   ) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Streaming');
     await tester.tap(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
-    await tapTab(tester, 'Home');
+    await tapFrameTab(tester, 'Home');
     await tester.tap(
       find.descendant(
         of: find.byType(HomePage),
@@ -296,86 +220,105 @@ void main() {
       ),
     );
     await tester.pump(); // one frame
-    expect(shellBar('Search'), findsOneWidget);
+    expect(find.byType(SearchPage), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
+    expect(find.byType(AppBar), findsNothing, reason: 'the page left unseen');
     await tester.pumpAndSettle();
     await teardownTree(tester);
   });
 
-  // The observer mirrors route removal and replacement.
-  testWidgets('removing or replacing tab routes keeps the bar right', (
+  for (final size in [phoneWindow, desktopWindow]) {
+    testWidgets('at ${size.width} px the top bar returns only after the pop '
+        'transition, and neither Home nor the page jumps', (tester) async {
+      await _stage.show(
+        tester,
+        size: size,
+        safeArea: const EdgeInsets.only(top: 47),
+      );
+      final album = find.byType(AlbumDetailPage);
+      double topOf(Finder part) => tester.getRect(part).top;
+      final header = find.byType(FeedHeader);
+      final headerTop = topOf(header);
+
+      openAlbumDetail(
+        tester.element(find.byType(HomePage)),
+        const AlbumUI(id: 10, artistId: 1),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(topOf(album), 0);
+      expect(topOf(header), headerTop);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(album, findsOneWidget);
+      expect(frameTopBar, findsNothing);
+      expect(topOf(album), 0);
+      expect(topOf(header), headerTop);
+
+      await tester.pumpAndSettle();
+      expect(album, findsNothing);
+      expect(frameTopBar, findsOneWidget);
+      expect(topOf(header), headerTop);
+      await teardownTree(tester);
+    });
+  }
+
+  testWidgets('a page that is closed or replaced without Back keeps the top '
+      'bar right', (tester) async {
+    await _stage.show(tester);
+    final navigation = navigationOf(tester);
+    await openAlbumOnHome(tester);
+    expect(frameTopBar, findsNothing);
+
+    navigation
+      ..popToRoot(ShellTab.home)
+      ..open(const OpenArtist(ArtistScope(artistId: 1)));
+    await tester.pumpAndSettle();
+    expect(find.byType(ArtistDetailPage), findsOneWidget);
+    expect(frameTopBar, findsNothing);
+
+    navigation.popToRoot(ShellTab.home);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePage), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
+    await teardownTree(tester);
+  });
+
+  // No frame without a bar, none with two.
+  testWidgets('switching tabs updates the top bar in the same frame', (
     tester,
   ) async {
-    await pumpShell(tester);
-    final nav = tester.state<NavigatorState>(
-      find
-          .descendant(
-            of: find.byType(AppShell),
-            matching: find.byType(Navigator),
-          )
-          .first,
-    );
-    final a = MaterialPageRoute<void>(
-      builder: (_) => const Scaffold(body: Text('A')),
-    );
-    unawaited(nav.push(a));
-    await tester.pumpAndSettle();
-    expect(shellBar('OSML'), findsNothing);
-    // Replace A with B: still a page above the root.
-    unawaited(
-      nav.pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) => const Scaffold(body: Text('B')),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('B'), findsOneWidget);
-    expect(shellBar('OSML'), findsNothing);
-    // Remove B without a pop: back at the root, the bar returns.
-    final b = ModalRoute.of(tester.element(find.text('B')))!;
-    nav.removeRoute(b);
-    await tester.pumpAndSettle();
-    expect(shellBar('OSML'), findsOneWidget);
-    await teardownTree(tester);
-  });
+    await _stage.show(tester);
+    await openAlbumOnHome(tester);
+    expect(frameTopBar, findsNothing);
 
-  // The bar matches the newly visible tab in the very first frame of a
-  // switch (no frame without it, none with two).
-  testWidgets('switching tabs updates the shell bar in the same frame', (
-    tester,
-  ) async {
-    await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    expect(shellBar('OSML'), findsNothing);
-
-    await tester.tap(
-      find.descendant(of: navBar(), matching: find.text('Search')),
-    );
+    await tester.tap(frameTab('Search'));
     await tester.pump(); // one frame
-    expect(shellBar('Search'), findsOneWidget);
+    expect(frameTopBar, findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
 
-    await tester.tap(
-      find.descendant(of: navBar(), matching: find.text('Home')),
-    );
+    await tester.tap(frameTab('Home'));
     await tester.pump(); // one frame
-    expect(shellBar('Search'), findsNothing);
-    expect(shellBar('OSML'), findsNothing);
-    expect(find.widgetWithText(AppBar, 'Artists'), findsOneWidget);
+    expect(frameTopBar, findsNothing);
+    expect(find.widgetWithText(AppBar, 'Kept Album'), findsOneWidget);
     await tester.pumpAndSettle();
     await teardownTree(tester);
   });
+}
 
+void _searchFocusTests() {
   testWidgets('selecting Search focuses its field; leaving unfocuses it', (
     tester,
   ) async {
-    await pumpShell(tester);
+    await _stage.show(tester);
     expect(searchFocused(tester), isFalse, reason: 'no offstage autofocus');
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(searchFocused(tester), isTrue);
-    // Leave without a tap (a tap outside the field could unfocus it by
-    // itself): the shell must unfocus it.
-    tester.state<AppShellState>(find.byType(AppShell)).selectTab(ShellTab.home);
+    // Not by a tap, which could take the focus itself.
+    navigationOf(tester).selectTab(ShellTab.home);
     await tester.pumpAndSettle();
     expect(find.byType(HomePage), findsOneWidget);
     expect(searchFocused(tester), isFalse);
@@ -385,8 +328,8 @@ void main() {
 
   testWidgets('Home\'s search affordance selects Search, pops its routes '
       'and focuses the field', (tester) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Song');
     await tester.tap(find.text('Kept Song').first);
     await tester.pumpAndSettle();
@@ -395,7 +338,7 @@ void main() {
     await tester.tap(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsOneWidget);
-    await tapTab(tester, 'Home');
+    await tapFrameTab(tester, 'Home');
 
     await tester.tap(
       find.descendant(
@@ -417,29 +360,31 @@ void main() {
 
   testWidgets('returning to Search on a retained detail keeps it and does '
       'not steal focus', (tester) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Streaming');
     await tester.tap(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
-    await tapTab(tester, 'Home');
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Home');
+    await tapFrameTab(tester, 'Search');
     expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsOneWidget);
     expect(searchFocused(tester), isFalse);
     await teardownTree(tester);
   });
+}
 
+void _pressAgainTests() {
   testWidgets('re-tap with a detail on top pops to the root only, keeping '
       'query and chip', (tester) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Song');
     await tester.tap(find.byKey(FilterBar.downloadedChipKey));
     await tester.pumpAndSettle();
     await typeSearch(tester, 'Downloaded');
     await tester.tap(find.text('Downloaded Artist').first);
     await tester.pumpAndSettle();
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(find.widgetWithText(AppBar, 'Downloaded Artist'), findsNothing);
     expect(searchField(tester).controller!.text, 'Downloaded');
     expect(
@@ -458,8 +403,8 @@ void main() {
         'two-route Search stack to its root, keeping query and chip', (
       tester,
     ) async {
-      await pumpShell(tester);
-      await tapTab(tester, 'Search');
+      await _stage.show(tester);
+      await tapFrameTab(tester, 'Search');
       await typeSearch(tester, 'Streaming');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey));
       await tester.pumpAndSettle();
@@ -471,7 +416,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Remote Album'), findsOneWidget);
       if (viaHeader) {
-        await tapTab(tester, 'Home');
+        await tapFrameTab(tester, 'Home');
         await tester.tap(
           find.descendant(
             of: find.byType(HomePage),
@@ -480,11 +425,12 @@ void main() {
         );
         await tester.pumpAndSettle();
       } else {
-        await tapTab(tester, 'Search');
+        await tapFrameTab(tester, 'Search');
       }
       expect(find.widgetWithText(AppBar, 'Remote Album'), findsNothing);
       expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsNothing);
-      expect(shellBar('Search'), findsOneWidget);
+      expect(find.byType(SearchPage), findsOneWidget);
+      expect(frameTopBar, findsOneWidget);
       expect(searchField(tester).controller!.text, 'Streaming');
       expect(
         tester
@@ -495,22 +441,14 @@ void main() {
       await teardownTree(tester);
     });
   }
+}
 
+void _toTopTests() {
   testWidgets('re-tap on a visible root scrolls it to the top', (tester) async {
-    // Enough rails/text to scroll Search.
-    await seedLibrary(db, [
-      for (var i = 0; i < 6; i++)
-        SeedTrack(
-          uuid: 'z$i',
-          title: 'Zed Song $i',
-          artistId: 100 + i,
-          artist: 'Zed Artist $i',
-          albumId: 100 + i,
-          album: 'Zed Album $i',
-        ),
-    ]);
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.addZedSongs();
+    // Low enough for Search to scroll.
+    await _stage.show(tester, size: const Size(390, 600));
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Zed');
     final feed = find.descendant(
       of: find.byType(SearchPage),
@@ -524,23 +462,43 @@ void main() {
         )
         .position;
     expect(pos().pixels, greaterThan(0));
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(pos().pixels, 0);
     expect(searchField(tester).controller!.text, 'Zed');
+    await teardownTree(tester);
+  });
+
+  testWidgets('re-tap on the Library root scrolls the artists to the top', (
+    tester,
+  ) async {
+    await _stage.addZedSongs();
+    await _stage.show(tester, size: const Size(390, 600));
+    await tapFrameTab(tester, 'Library');
+    final grid = find.descendant(
+      of: find.byType(ArtistsPage),
+      matching: find.byType(GridView),
+    );
+    await tester.drag(grid, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final pos = tester
+        .state<ScrollableState>(
+          find.descendant(of: grid, matching: find.byType(Scrollable)),
+        )
+        .position;
+    expect(pos.pixels, greaterThan(0));
+    await tapFrameTab(tester, 'Library');
+    expect(pos.pixels, 0);
     await teardownTree(tester);
   });
 
   testWidgets('re-tap on the visible Home root scrolls it to the top', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 330);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     // One rail track gives Home enough height to scroll.
-    final track = await tester.runAsync(
-      () => BrowseRepository(db).getTrack('d1'),
+    _stage.suggestions = FakeHomeSuggestionsControls(
+      tracks: [await _stage.song(tester, 'd1')],
     );
-    await pumpShell(tester, railTracks: [track!]);
+    await _stage.show(tester, size: const Size(390, 330));
     final feed = find
         .descendant(
           of: find.byType(HomePage),
@@ -551,23 +509,25 @@ void main() {
     await tester.pumpAndSettle();
     final pos = tester.state<ScrollableState>(feed).position;
     expect(pos.pixels, greaterThan(0), reason: 'precondition: scrolled');
-    await tapTab(tester, 'Home');
+    await tapFrameTab(tester, 'Home');
     expect(pos.pixels, 0);
     await teardownTree(tester);
   });
+}
 
+void _keptStateTests() {
   // A hidden Search with a live query catches up on an outage (Riverpod
   // replays the last missed offline change on resume).
   testWidgets('hidden Search with a query re-runs downloaded-only after an '
       'outage while Home was visible', (tester) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Song');
     expect(find.byType(TrackCard), findsNWidgets(2));
-    await tapTab(tester, 'Home');
-    h.offline.set(true);
+    await tapFrameTab(tester, 'Home');
+    _stage.harness.offline.set(true);
     await tester.pumpAndSettle();
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(
       tester
           .widget<FilterChip>(find.byKey(FilterBar.downloadedChipKey))
@@ -582,14 +542,14 @@ void main() {
   testWidgets('switching tabs keeps each tab\'s route, query and chip', (
     tester,
   ) async {
-    await pumpShell(tester);
+    await _stage.show(tester);
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(FilterBar.downloadedChipKey));
     await tester.pumpAndSettle();
     expect(find.text('Remote Song'), findsNothing);
 
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(
       tester
           .widget<FilterChip>(find.byKey(FilterBar.downloadedChipKey))
@@ -600,7 +560,7 @@ void main() {
     await typeSearch(tester, 'Song');
     expect(find.byType(TrackCard), findsNWidgets(2));
 
-    await tapTab(tester, 'Home');
+    await tapFrameTab(tester, 'Library');
     expect(find.byType(TracksBrowsePage), findsOneWidget);
     expect(
       tester
@@ -608,51 +568,55 @@ void main() {
           .selected,
       isTrue,
     );
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(searchField(tester).controller!.text, 'Song');
     await teardownTree(tester);
   });
+}
 
+void _refreshTests() {
   testWidgets('tab taps never sync; opening Tracks browse does once', (
     tester,
   ) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
-    await tapTab(tester, 'Search');
-    await tapTab(tester, 'Home');
-    await tapTab(tester, 'Home');
-    expect(browse.refreshes, 0);
+    await _stage.show(tester);
+    for (final name in ['Search', 'Library', 'Home']) {
+      await tapFrameTab(tester, name);
+      await tapFrameTab(tester, name);
+    }
+    expect(_stage.browse.refreshes, 0);
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
-    expect(browse.refreshes, 1);
+    expect(_stage.browse.refreshes, 1);
     await teardownTree(tester);
   });
 
   testWidgets('fresh Home -> Search finds the mirror without any browse '
       'visit', (tester) async {
-    await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Song');
     expect(find.byType(TrackCard), findsNWidgets(2));
-    expect(browse.refreshes, 0);
+    expect(_stage.browse.refreshes, 0);
     await teardownTree(tester);
   });
+}
 
+void _escapeTests() {
   testWidgets('Escape in a focused browse search field unfocuses it, then '
       'pops', (tester) async {
-    await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
+    await _stage.show(tester);
+    await tester.tap(find.text('Albums'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextField, 'Search artists'));
+    await tester.tap(find.widgetWithText(TextField, 'Search albums'));
     await tester.pump();
     expect(textFocused(), isTrue, reason: 'precondition: field focused');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    expect(find.byType(AlbumsBrowsePage), findsOneWidget);
     expect(textFocused(), isFalse);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsNothing);
+    expect(find.byType(AlbumsBrowsePage), findsNothing);
     await teardownTree(tester);
   });
 
@@ -661,15 +625,8 @@ void main() {
   testWidgets('system back respects a tab route that refuses to pop', (
     tester,
   ) async {
-    await pumpShell(tester);
-    final nav = tester.state<NavigatorState>(
-      find
-          .descendant(
-            of: find.byType(AppShell),
-            matching: find.byType(Navigator),
-          )
-          .first,
-    );
+    await _stage.show(tester);
+    final nav = Navigator.of(tester.element(find.byType(HomePage)));
     unawaited(
       nav.push(
         MaterialPageRoute<void>(
@@ -686,7 +643,9 @@ void main() {
     expect(find.text('guarded'), findsOneWidget);
     await teardownTree(tester);
   });
+}
 
+void _modalTests() {
   // An open modal closes first, by system back and by Escape, and the route
   // under it stays.
   for (final input in ['system back', 'Escape']) {
@@ -701,38 +660,35 @@ void main() {
 
     testWidgets('$input closes the full player over a tab detail, then the '
         'detail', (tester) async {
-      await pumpShell(tester);
-      await tester.tap(find.text('Artists'));
+      await _stage.show(tester);
+      await tester.tap(find.text('Albums'));
       await tester.pumpAndSettle();
-      final track = await tester.runAsync(
-        () => BrowseRepository(db).getTrack('d1'),
-      );
-      h.audio.showTrack(track!);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(MiniPlayer));
+      await _stage.play(tester);
+      await tester.tap(find.byType(MiniPlayerSection));
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayer), findsOneWidget);
 
       await goBack(tester);
       expect(find.byType(FullPlayer), findsNothing);
-      expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+      expect(find.byType(AlbumsBrowsePage), findsOneWidget);
       await goBack(tester);
-      expect(find.byType(ArtistsBrowsePage), findsNothing);
+      expect(find.byType(AlbumsBrowsePage), findsNothing);
       await teardownTree(tester);
     });
 
     testWidgets('$input closes a card menu sheet on the Search root only', (
       tester,
     ) async {
-      await pumpShell(tester);
-      await tapTab(tester, 'Search');
+      await _stage.show(tester);
+      await tapFrameTab(tester, 'Search');
       await typeSearch(tester, 'Streaming');
       await tester.longPress(find.text('Streaming Artist').first);
       await tester.pumpAndSettle();
       expect(find.text('Play Next'), findsOneWidget);
       await goBack(tester);
       expect(find.text('Play Next'), findsNothing);
-      expect(shellBar('Search'), findsOneWidget);
+      expect(find.byType(SearchPage), findsOneWidget);
+      expect(frameTopBar, findsOneWidget);
       expect(searchField(tester).controller!.text, 'Streaming');
       expect(find.text('Streaming Artist'), findsWidgets);
       await teardownTree(tester);
@@ -740,13 +696,25 @@ void main() {
   }
 
   testWidgets('Escape pops a browse route like system back', (tester) async {
-    await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
+    await _stage.show(tester);
+    await tester.tap(find.text('Albums'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsNothing);
-    expect(find.byType(HomePage), findsOneWidget);
+    expect(find.byType(AlbumsBrowsePage), findsNothing);
+    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
     await teardownTree(tester);
   });
 }
+
+// skipOffstage: false — Search's root stays mounted (offstage) on Home.
+TextField searchField(WidgetTester tester) => tester.widget<TextField>(
+  find.descendant(
+    of: find.byType(SearchPage, skipOffstage: false),
+    matching: find.byType(TextField, skipOffstage: false),
+    skipOffstage: false,
+  ),
+);
+
+bool searchFocused(WidgetTester tester) =>
+    searchField(tester).focusNode!.hasFocus;

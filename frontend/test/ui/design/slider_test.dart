@@ -314,7 +314,7 @@ void _focusTests() {
 void _lookTests() {
   for (final look in LineLook.values) {
     final height = switch (look) {
-      .thin => 20,
+      .fine || .thin => 20,
       .typed => 28,
     };
     testWidgets('the handle of a ${look.name} line is $height pixels high and '

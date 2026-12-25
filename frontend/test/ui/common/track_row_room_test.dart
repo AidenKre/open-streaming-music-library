@@ -21,6 +21,7 @@ TrackRow _fullRow({required bool hasCover, required int? number}) {
     title: 'Salt Line of a very long evening somewhere',
     artist: 'The Quiet Engines',
     album: 'Salt and Signal',
+    columns: const {.artist, .album, .state},
     length: const Duration(hours: 1),
     detail: 'last week',
     isNext: true,
@@ -47,9 +48,6 @@ const _leads = [
   (hasCover: true, number: 123),
 ];
 
-/// Below every row.
-const _aside = Offset(0, 399);
-
 void main() {
   setUpAll(loadAppFonts);
 
@@ -72,7 +70,7 @@ void _fullRowTests() {
   ]) {
     testWidgets('a row that says all it can fits in ${width.round()} of '
         '${screenWidth.round()} pixels, also under a mouse', (tester) async {
-      final mouse = await mouseAt(tester, _aside);
+      final mouse = await mouseAt(tester, belowRow);
       addTearDown(mouse.removePointer);
       for (final textScale in [1.0, 1.3]) {
         setTextScale(tester, textScale);
@@ -87,7 +85,7 @@ void _fullRowTests() {
             isNull,
             reason: 'cover: $hasCover, number: $number, $textScale',
           );
-          await mouse.moveTo(_aside);
+          await mouse.moveTo(belowRow);
           await tester.pump();
         }
       }
@@ -272,9 +270,8 @@ void _titleTests() {
         ],
         onTap: reports.tap,
         onMore: reports.more,
-        onDownload: reports.download,
       );
-      final mouse = await mouseAt(tester, _aside);
+      final mouse = await mouseAt(tester, belowRow);
       addTearDown(mouse.removePointer);
       for (final textScale in [1.0, 1.3]) {
         setTextScale(tester, textScale);

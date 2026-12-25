@@ -1,22 +1,39 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/services/activity/playback_problem_toasts.dart';
+import 'package:frontend/services/allowed_motion.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/confirm_prompt.dart';
-import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/motion.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_area.dart';
-import 'package:frontend/ui/design/sign.dart';
-import 'package:frontend/ui/design/toast.dart';
-import 'package:frontend/ui/design/window_margins.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/shell/shown_toast.dart';
 
 /// Shows [child] and, above it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
 /// the active prompt. It belongs inside the root navigator, around all that is
-/// the app, with the theme above that navigator.
+/// the app.
+///
+/// All of these are in the [OsmlTheme] of the theme that is set, and so is what
+/// they put on the root navigator. Another choice in the settings changes the
+/// tokens in place: nothing below is built anew or loses its state. The icons
+/// of the phone's status bar are light in the dark theme and dark in the light
+/// one, except over a part that sets its own, as an old `AppBar` does.
+///
+/// An [OsmlMotion] says to [child] and to the toasts whether things may move,
+/// as [allowedMotionProvider] does, and what they put on the root navigator has
+/// it too. It changes in place as well.
+///
+/// While a [FrameRegistration] is below this, problems of the playback are told
+/// in toasts, as [playbackProblemToastsProvider] does while it is watched.
 ///
 /// The effects are taken in order, also those that came before this was in the
 /// tree. Each is acknowledged once, when it is done, and only then is the next
@@ -60,6 +77,13 @@ class _AppRootState extends ConsumerState<AppRoot> {
   /// The last question that was put on the navigator.
   _Question? _question;
 
+  /// Open while there is a frame, so nobody hears of a problem after signing
+  /// out.
+  ProviderSubscription<void>? _playbackProblems;
+
+  /// Below the [OsmlTheme], for what goes on the root navigator.
+  final _themedKey = GlobalKey();
+
   FrameRegistration? get _frame => _frames.lastOrNull?.widget;
 
   /// Work on the navigator waits for a microtask, which never runs in the
@@ -95,6 +119,15 @@ class _AppRootState extends ConsumerState<AppRoot> {
   void _followFrames() => scheduleMicrotask(() {
     if (!mounted) return;
     setState(() {});
+    if (_frame == null) {
+      _playbackProblems?.close();
+      _playbackProblems = null;
+    } else {
+      _playbackProblems ??= ref.listenManual(
+        playbackProblemToastsProvider,
+        (_, _) {},
+      );
+    }
     _takeEffect();
   });
 
@@ -165,7 +198,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
       prompt: prompt,
       onConfirm: () => commands.confirm(prompt),
       onCancel: () => commands.cancel(prompt),
-    );
+    )..takeThemesFrom(_themedKey.currentContext!);
     _question = (prompt: prompt, route: route);
     unawaited(Navigator.of(context, rootNavigator: true).push(route));
   }
@@ -175,64 +208,40 @@ class _AppRootState extends ConsumerState<AppRoot> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
+  Widget build(BuildContext context) {
+    final theme = ref.watch(
+      settingsProvider.select((settings) => settings.get(Setting.theme)),
+    );
+    // The name of each style is the colour of its icons.
+    final (tokens, statusBar) = switch (theme) {
+      .dark => (OsmlTokens.dark, SystemUiOverlayStyle.light),
+      .light => (OsmlTokens.light, SystemUiOverlayStyle.dark),
+    };
+    final mayMove = ref.watch(
+      allowedMotionProvider.select((allowed) => allowed.animations),
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: statusBar,
+      child: OsmlTheme(
+        tokens: tokens,
+        child: OsmlMotion(allowed: mayMove, child: _buildHosts()),
+      ),
+    );
+  }
+
+  Widget _buildHosts() => Stack(
+    key: _themedKey,
     fit: StackFit.passthrough,
     children: [
       widget.child,
       if (_toast case (:final id, :final message))
-        _ToastPlace(
+        ShownToast(
+          id: id,
+          message: message,
           frameHeight: _frame?.bottomHeight ?? 0,
-          child: Toast(
-            key: ValueKey(id),
-            title: message.message,
-            detail: message.detail,
-            action: switch (message.action) {
-              final action? => (
-                label: action.label,
-                sign: _signOf(action.kind),
-                onTap: action.onPressed,
-              ),
-              null => null,
-            },
-            onEnd: () => _endToast(id),
-          ),
+          onEnd: () => _endToast(id),
         ),
     ],
-  );
-}
-
-OsmlSign? _signOf(ToastActionKind kind) => switch (kind) {
-  .undo => .undo,
-  .tryAgain => null,
-};
-
-/// Where a toast stands in the [Stack] of the window, of which the frame takes
-/// [frameHeight] at the bottom.
-class _ToastPlace extends StatelessWidget {
-  const _ToastPlace({required this.frameHeight, required this.child});
-
-  final double frameHeight;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Positioned.fill(
-    child: OsmlLayoutBuilder(
-      builder: (context, layout) {
-        final isWide = layout.atLeast(.wide);
-        return Padding(
-          padding:
-              windowMargins(MediaQuery.of(context), barHeight: frameHeight) +
-              EdgeInsets.fromLTRB(10, 0, isWide ? 58 : 10, isWide ? 30 : 12),
-          child: Align(
-            alignment: isWide ? .bottomRight : .bottomCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 754),
-              child: SizedBox(width: double.infinity, child: child),
-            ),
-          ),
-        );
-      },
-    ),
   );
 }
 

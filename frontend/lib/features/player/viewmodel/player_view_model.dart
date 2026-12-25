@@ -119,14 +119,20 @@ class PlayerViewModel extends ViewModel<PlayerState> implements PlayerCommands {
   @override
   void setVolume(double volume) => unawaited(_player.setVolume(volume));
 
+  // A view that leaves the tree during a drag ends the seek after that, when
+  // the whole session may be gone.
   @override
-  void startSeek() => _seek.startSeek();
+  void startSeek() {
+    if (ref.mounted) _seek.startSeek();
+  }
 
   @override
   void dragSeek(Duration position) => _seek.dragSeek(position);
 
   @override
-  void releaseSeek() => _seek.releaseSeek();
+  void releaseSeek() {
+    if (ref.mounted) _seek.releaseSeek();
+  }
 
   @override
   void tapMiniPlayer() => _effects.open(const OpenPlayer());

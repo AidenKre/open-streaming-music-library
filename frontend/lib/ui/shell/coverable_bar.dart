@@ -16,29 +16,16 @@ class CoverableBar extends StatefulWidget {
 }
 
 class _CoverableBarState extends State<CoverableBar> with StateAfterBuild {
-  late bool _isCovered = widget.area.isPlayerCovered.value;
+  late bool _isCovered;
 
   /// Around the parts of [CoverableBar.child] that take the focus.
   final _focus = FocusNode(debugLabel: 'CoverableBar');
 
   @override
-  void initState() {
-    super.initState();
-    widget.area.isPlayerCovered.addListener(_followArea);
-  }
-
-  @override
-  void didUpdateWidget(CoverableBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.area == oldWidget.area) return;
-    oldWidget.area.isPlayerCovered.removeListener(_followArea);
-    widget.area.isPlayerCovered.addListener(_followArea);
-    _takeCover();
-  }
+  Listenable get followed => widget.area.isPlayerCovered;
 
   @override
   void dispose() {
-    widget.area.isPlayerCovered.removeListener(_followArea);
     _focus.dispose();
     super.dispose();
   }
@@ -47,14 +34,16 @@ class _CoverableBarState extends State<CoverableBar> with StateAfterBuild {
   /// again, so the parts can take it from now on. A route that opens has the
   /// focus by the next build; were they closed to it earlier, the one that had
   /// it would be forgotten.
-  void _followArea() {
+  @override
+  void followedChanged() {
     if (!widget.area.isPlayerCovered.value) {
       _focus.descendantsAreFocusable = true;
     }
-    setStateAfterBuild(_takeCover);
+    super.followedChanged();
   }
 
-  void _takeCover() => _isCovered = widget.area.isPlayerCovered.value;
+  @override
+  void takeFollowed() => _isCovered = widget.area.isPlayerCovered.value;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(

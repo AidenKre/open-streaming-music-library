@@ -119,9 +119,12 @@ class AlbumRowFace extends StatelessWidget {
       null => null,
       final detail => RowWord(detail),
     };
-    bool fits(List<RowWord> words) =>
-        _beside(words).widthAt(context) <=
-        BesideLines.largestShare * room.besideActions;
+    bool fits(List<RowWord> words) {
+      final width = _beside(words).widthAt(context);
+      return room.besideActions(
+        (open) => width <= BesideLines.largestShare * open,
+      );
+    }
 
     final marks = [?detail, ?state];
     final areBeside = input.isWide && fits(marks);
@@ -174,7 +177,7 @@ class AlbumRowFace extends StatelessWidget {
       if (facts.isNotEmpty || state != null)
         FactsAndState(
           facts: facts,
-          state: state,
+          states: [?state],
           step: .detail,
           ink: row.isPlaying && !input.isWide ? .firstInk : .textMuted,
         ),

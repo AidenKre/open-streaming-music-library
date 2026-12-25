@@ -19,37 +19,35 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     return [for (final row in rows) row.read<String>('uuid_id')];
   }
 
-  /// The uuids of the tracks of each of [artistIds] that [filter] keeps, in
+  /// The uuids of the tracks of each of [artistIds] that all [filters] keep, in
   /// [albumOrder] and [orderBy] as in [_selectTracks]; an artist without one is
   /// left out.
   Future<Map<int, List<String>>> getTrackUuidsByArtist(
     List<int> artistIds, {
     required List<AlbumOrderParameter> albumOrder,
     required List<OrderParameter> orderBy,
-    required LibraryFilter filter,
+    required Set<LibraryFilter> filters,
   }) => _trackUuidsBy(
     'artist_id',
     artistIds,
     albumsJoin: 'LEFT JOIN albums AS a ON tm.album_id = a.id',
     order: _trackOrderTerms(albumOrder, orderBy),
-    filter: filter,
+    filters: filters,
   );
 
-  /// The uuids of the tracks of each of [albumIds] that [filter] keeps and
+  /// The uuids of the tracks of each of [albumIds] that all [filters] keep and
   /// that are by the album's own artist, in [orderBy] order; an album without
   /// one is left out.
   Future<Map<int, List<String>>> getTrackUuidsByAlbum(
     List<int> albumIds, {
     required List<OrderParameter> orderBy,
-    required LibraryFilter filter,
+    required Set<LibraryFilter> filters,
   }) => _trackUuidsBy(
     'album_id',
     albumIds,
-    albumsJoin:
-        'INNER JOIN albums AS a '
-        'ON tm.album_id = a.id AND tm.artist_id = a.artist_id',
+    albumsJoin: _ownAlbumJoin,
     order: _trackOrderTerms(const [], orderBy),
-    filter: filter,
+    filters: filters,
   );
 
   Future<Map<int, List<String>>> _trackUuidsBy(
@@ -57,9 +55,11 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
     List<int> ids, {
     required String albumsJoin,
     required List<String> order,
-    required LibraryFilter filter,
+    required Set<LibraryFilter> filters,
   }) async {
-    final predicate = _filterPredicate(filter);
+    final kept = [
+      for (final predicate in _filterPredicates(filters)) ' AND $predicate',
+    ].join();
     final uuids = <int, List<String>>{};
     for (final chunk in ids.slices(_BrowseQueries._idsPerRead)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
@@ -67,8 +67,7 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
         'SELECT tm.$ownerColumn AS owner, tm.uuid_id '
         'FROM trackmetadata AS tm '
         'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id $albumsJoin '
-        'WHERE tm.$ownerColumn IN ($placeholders)'
-        '${predicate == null ? '' : ' AND $predicate'} '
+        'WHERE tm.$ownerColumn IN ($placeholders)$kept '
         'ORDER BY ${order.join(', ')}',
         variables: [for (final id in chunk) Variable.withInt(id)],
         readsFrom: {trackmetadata, tracks, albums},
@@ -78,6 +77,39 @@ mixin _ListTrackQueries on _$AppDatabase, _BrowseQueries {
       }
     }
     return uuids;
+  }
+
+  static const _ownAlbumJoin =
+      'INNER JOIN albums AS a '
+      'ON tm.album_id = a.id AND tm.artist_id = a.artist_id';
+
+  /// Whether [filter] keeps any track of [artistIds], of [albumIds] as in
+  /// [getTrackUuidsByAlbum], or of [uuids]. The ids are one variable each, a
+  /// JSON list.
+  Future<bool> hasTrackAmong({
+    required List<int> artistIds,
+    required List<int> albumIds,
+    required List<String> uuids,
+    required LibraryFilter filter,
+  }) async {
+    String anyWith(String column, {String join = ''}) => [
+      'EXISTS (SELECT 1 FROM trackmetadata AS tm',
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id $join',
+      'WHERE tm.$column IN (SELECT value FROM json_each(?))',
+      for (final predicate in _filterPredicates({filter})) 'AND $predicate',
+      ')',
+    ].join(' ');
+    final row = await customSelect(
+      'SELECT ${anyWith('artist_id')} '
+      'OR ${anyWith('album_id', join: _ownAlbumJoin)} '
+      'OR ${anyWith('uuid_id')} AS has_track',
+      variables: [
+        for (final keys in [artistIds, albumIds, uuids])
+          Variable.withString(jsonEncode(keys)),
+      ],
+      readsFrom: {trackmetadata, tracks, albums},
+    ).getSingle();
+    return row.read<bool>('has_track');
   }
 
   /// Those of [uuids] whose tracks have a usable file.
