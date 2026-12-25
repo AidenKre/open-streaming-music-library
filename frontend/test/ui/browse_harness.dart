@@ -109,15 +109,6 @@ class RecordingRequests extends PlaybackRequests {
     }
     audio.intents.add(request.intent);
     audio.calls.add(switch (request) {
-      PlayQuery() => {
-        'method': 'playFromQueue',
-        'uuid': request.currentUuid,
-        'sourceType': request.source.sourceType,
-        'artistId': request.source.artistId,
-        'albumId': request.source.albumId,
-        'orderParams': request.order,
-        'downloadedOnly': request.downloadedOnly,
-      },
       PlayList() => {
         'method': 'playFromTrackList',
         'uuids': request.uuids,

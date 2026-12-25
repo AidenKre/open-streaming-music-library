@@ -89,7 +89,9 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
       case ItemActionKind.play:
         _play(scope);
       case ItemActionKind.shuffle:
-        _start((actions) => actions.shuffle(scope));
+        if (scope case final CollectionScope collection) {
+          _start((actions) => actions.shuffle(collection));
+        }
       case ItemActionKind.playNext:
         _start((actions) => actions.playNext(scope));
       case ItemActionKind.addToQueue:

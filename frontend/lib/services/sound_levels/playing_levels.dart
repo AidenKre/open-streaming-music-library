@@ -131,7 +131,12 @@ class PlayingLevels extends Notifier<LevelBuffer> {
   }
 
   void _failed(Object error) {
-    _giveUp(error);
+    if (error is SoundLevelsFailure) {
+      if (error.soundId != _followed?.sound.id) return;
+      _giveUp(error.error);
+    } else {
+      _giveUp(error);
+    }
     if (_isRead) state = _shown;
   }
 

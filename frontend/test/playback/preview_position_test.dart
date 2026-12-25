@@ -20,6 +20,7 @@ void main() {
   _notLoadedTests();
   _takenWhilePausedTests();
   _finishedTests();
+  _pausedAfterTheEndTests();
   _keptPositionTests();
 }
 
@@ -261,5 +262,29 @@ void _keptPositionTests() {
 
     expect(harness.engine.seeks, isEmpty);
     expect(harness.playerState.position, Duration.zero);
+  });
+}
+
+void _pausedAfterTheEndTests() {
+  test('a finished preview that is paused and then sought back plays, and '
+      'unplugged headphones pause it', () async {
+    final harness = await _finished();
+    await harness.player.pause();
+    expect(harness.playerState.status, PreviewStatus.completed);
+
+    await harness.player.seek(_tenSeconds);
+    const sounding = EngineTransportState(true, EngineProcessingState.ready);
+    final heard = harness.engine.transportStates.firstWhere(
+      (state) => state == sounding,
+    );
+    harness.engine.emit(sounding);
+    await heard;
+    expect(harness.playerState.status, PreviewStatus.playing);
+    expect(harness.playerState.position, _tenSeconds);
+
+    final pauses = harness.engine.pauses;
+    harness.player.onBecameNoisy();
+    expect(harness.engine.pauses, pauses + 1);
+    expect(harness.playerState.status, PreviewStatus.paused);
   });
 }
