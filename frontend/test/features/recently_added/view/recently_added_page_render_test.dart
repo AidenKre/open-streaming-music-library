@@ -7,6 +7,7 @@ import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/ui/common/downloaded_chip.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../helpers/mouse.dart';
 import '../../../ui/shell/sample_app_frame.dart'
     show drawInSampleFrame, expectButtonsAt, expectTextsAt;
 import '../fake_recently_added_commands.dart';
@@ -55,10 +56,7 @@ void _overviewTests() {
       name: 'all',
       prepare: (window) async {
         if (window == compactWindow) return;
-        await hoverAddedRow(
-          tester,
-          addedRowOf(.albums, approvedAlbums[2].row.id),
-        );
+        await hoverOver(tester, addedRowOf(.albums, approvedAlbums[2].row.id));
       },
       expectDrawn: (window) {
         _expectHead(tester, window);
@@ -98,10 +96,7 @@ void _scrolledTests() {
         final top = window == compactWindow ? 62.0 : 142.0;
         await scrollAddedTo(tester, tester.getRect(single).top - top);
         if (window == compactWindow) return;
-        await hoverAddedRow(
-          tester,
-          addedRowOf(.tracks, approvedTracks[2].row.id),
-        );
+        await hoverOver(tester, addedRowOf(.tracks, approvedTracks[2].row.id));
       },
       expectDrawn: (window) => expectTextsAt(
         tester,
@@ -135,10 +130,7 @@ void _albumTests() {
       name: 'albums',
       prepare: (window) async {
         if (window == compactWindow) return;
-        await hoverAddedRow(
-          tester,
-          addedRowOf(.albums, approvedAlbums[2].row.id),
-        );
+        await hoverOver(tester, addedRowOf(.albums, approvedAlbums[2].row.id));
       },
       expectDrawn: (window) {
         final isCompact = window == compactWindow;
@@ -195,15 +187,15 @@ void _hoveredArtistTests() {
       approvedOverview,
       name: 'hovered_artist',
       windows: const [wideWindow],
-      prepare: (_) => hoverAddedRow(
-        tester,
-        addedRowOf(.artists, approvedArtists[2].row.id),
-      ),
+      prepare: (_) =>
+          hoverOver(tester, addedRowOf(.artists, approvedArtists[2].row.id)),
       expectDrawn: (_) {
-        final [button] = linesReading(tester, 'PLAY NEXT');
         final tile = addedRowOf(.artists, approvedArtists[2].row.id);
         expect(wordsIn(tester, tile), containsAll(['Oda Brink', '...']));
-        expect(button.top, greaterThan(336 + 56 + 14));
+        expectButtonsAt(tester, const {
+          'Play next': Rect.fromLTWH(582, 354 + 56, 81, 30),
+          '+ Queue': Rect.fromLTWH(669, 354 + 56, 67, 30),
+        });
       },
     );
   });

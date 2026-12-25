@@ -158,11 +158,7 @@ class RecentlyAddedOverviewSections extends StatelessWidget {
           crossAxisAlignment: .stretch,
           children: [
             for (final track in rows)
-              _keyed(
-                kind,
-                track,
-                _items.trackRow(kind, track, isRuled: track != rows.last),
-              ),
+              _keyed(kind, track, _items.trackRow(kind, track)),
           ],
         ),
       );

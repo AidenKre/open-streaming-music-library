@@ -214,6 +214,9 @@ class RowActionButtons extends StatelessWidget {
   /// Before the first of them; null for as much as there is between two.
   final double? gapBefore;
 
+  /// How high small ones in a row are.
+  static final double smallHeight = _SlipSize.inRow.height;
+
   /// How high those on a cover are.
   static final double heightOnCover = _SlipSize.onCover.height;
 

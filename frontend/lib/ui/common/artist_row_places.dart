@@ -29,7 +29,7 @@ class ArtistRowPlaces {
   /// The room that '...' takes, with the gap before it.
   static final double moreWidth = moreLook.target.width + moreGap;
 
-  static const _actionsHeight = 30.0;
+  static final double _actionsHeight = RowActionButtons.smallHeight;
   static const _leastHeight = 52.0;
   static const _leastAboveName = 4.0;
 

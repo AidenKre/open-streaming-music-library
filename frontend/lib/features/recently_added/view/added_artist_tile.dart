@@ -51,8 +51,12 @@ class AddedArtistTile extends StatelessWidget {
   static const _pictureSizeOnWide = 60.0;
   static const _pictureLeftOnWide = 8.0;
   static const _pictureTopOnWide = 8.0;
-  static const _afterPictureOnWide = 10.0;
-  static const _aboveWordsOnWide = 18.0;
+  static const _afterPictureOnWide = 6.0;
+  static const _aboveWordsOnWide = 16.0;
+
+  /// The words begin so far right of the buttons below them.
+  static const _wordsLeft = 4.0;
+  static const _wordsTop = 4.0;
   static const _aboveWhenOnWide = 2.0;
   static const _heightOnWide = 90.0;
   static const _besideGroundOnWide = 4.0;
@@ -158,9 +162,14 @@ class AddedArtistTile extends StatelessWidget {
               child: _words(context, input),
             ),
             SizedBox(
-              height: RowActionButtons.heightOnCover,
+              height: RowActionButtons.smallHeight,
               child: input.isActive && actions.isNotEmpty
-                  ? RowActionButtons.onCover(actions, isShown: true)
+                  ? RowActionButtons(
+                      actions,
+                      isShown: true,
+                      isSmall: true,
+                      gapBefore: 0,
+                    )
                   : null,
             ),
           ],
@@ -172,11 +181,14 @@ class AddedArtistTile extends StatelessWidget {
   Widget _words(BuildContext context, RowInput input) => Row(
     children: [
       Expanded(
-        child: _part(
-          Column(
-            crossAxisAlignment: .start,
-            spacing: _aboveWhenOnWide,
-            children: [_name(context), _when(context)],
+        child: Padding(
+          padding: const EdgeInsets.only(left: _wordsLeft, top: _wordsTop),
+          child: _part(
+            Column(
+              crossAxisAlignment: .start,
+              spacing: _aboveWhenOnWide,
+              children: [_name(context), _when(context)],
+            ),
           ),
         ),
       ),

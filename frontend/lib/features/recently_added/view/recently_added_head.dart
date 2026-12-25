@@ -8,10 +8,9 @@ import 'package:frontend/ui/common/order_button.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/head_above_list.dart';
-import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/tab_strip.dart';
-import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/tight_tab_strip.dart';
 
 /// What stands above the rows: the tabs, the order of the shown one and the
 /// Downloaded filter, Play and Shuffle for all of it, and the line of the sync.
@@ -68,7 +67,10 @@ class RecentlyAddedHead extends StatelessWidget {
               alignment: .spaceBetween,
               spacing: _gap,
               runSpacing: _gap,
-              children: [_tabsAsWideAsTheyAre, _orderAndFilter],
+              children: [
+                TightTabStrip(_tabs(margin: _besideTabsOnWide)),
+                _orderAndFilter,
+              ],
             ),
           ),
         ] else ...[
@@ -114,18 +116,6 @@ class RecentlyAddedHead extends StatelessWidget {
     margin: margin,
     onChosen: (tab) => commands.pressTab(tab.$1),
   );
-
-  Widget get _tabsAsWideAsTheyAre {
-    final tabs = _tabs(margin: _besideTabsOnWide);
-    return OsmlTextScaleCap(
-      child: OsmlLayoutBuilder(
-        builder: (context, layout) => ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: tabs.widthAt(context, layout)),
-          child: tabs,
-        ),
-      ),
-    );
-  }
 
   Widget get _orderAndFilter => Wrap(
     alignment: isWide ? .end : .spaceBetween,

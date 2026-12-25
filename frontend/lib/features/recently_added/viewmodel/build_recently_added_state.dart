@@ -61,13 +61,7 @@ LoadStatus _emptyStatus(RecentlyAddedReading reading) {
   final hasMusic = reading.hasMusic;
   if (hasMusic == null) return const LoadingStatus();
   if (!hasMusic) return const EmptyStatus();
-  final what = switch (reading.shown.tab) {
-    null => 'music',
-    MediaKind.artists => 'artists',
-    MediaKind.albums => 'albums',
-    MediaKind.singles => 'singles',
-    MediaKind.tracks => 'tracks',
-  };
+  final what = reading.shown.tab?.tabLabel.toLowerCase() ?? 'music';
   return EmptyStatus(
     message: reading.isDownloadedOnly ? 'No downloaded $what' : 'No $what yet',
   );

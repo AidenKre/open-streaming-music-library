@@ -134,8 +134,5 @@ Future<void> drawLibrary(
 
 /// Puts a mouse over the row or card of the item [id], until the end of the
 /// test.
-Future<void> hoverLibraryRow(WidgetTester tester, String id) async {
-  final mouse = await mouseAt(tester, tester.getCenter(libraryRowOf(id)));
-  addTearDown(mouse.removePointer);
-  await tester.pump();
-}
+Future<void> hoverLibraryRow(WidgetTester tester, String id) =>
+    hoverOver(tester, libraryRowOf(id));

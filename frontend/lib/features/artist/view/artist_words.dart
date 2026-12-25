@@ -9,11 +9,7 @@ import 'package:frontend/models/ui/library_row.dart';
 /// What the page calls a section.
 extension ArtistSectionWords on ArtistSection {
   /// 'Albums', on its heading and as the title of its full list.
-  String get label => switch (this) {
-    .albums => 'Albums',
-    .singles => 'Singles',
-    .tracks => 'Tracks',
-  };
+  String get label => kind.tabLabel;
 
   /// 'No albums'.
   String get emptyLabel => 'No ${label.toLowerCase()}';

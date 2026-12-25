@@ -23,6 +23,7 @@ import '../../../ui/design/print_piece.dart' show linesOf, targetsOf;
 import '../fake_recently_added_commands.dart';
 
 export '../../../ui/design/page_stage.dart' show compactWindow, wideWindow;
+export '../../../ui/shell/sample_app_frame.dart' show linesReading;
 
 /// The page as `OpenRecentlyAdded` opens it.
 const RecentlyAddedPageKey shownPage = (tab: null, downloadedOnly: false);
@@ -260,12 +261,6 @@ Finder addedRowOf(MediaKind kind, String id) =>
     find.byKey(RecentlyAddedPage.rowKey(kind, id));
 
 final _app = find.byType(WidgetsApp);
-
-/// The places of the lines that read [text], from the top.
-List<Rect> linesReading(WidgetTester tester, String text) => [
-  for (final line in linesOf(tester, _app))
-    if (line.text == text) line.rect,
-];
 
 /// What [part] types, each line on its own.
 List<String> wordsIn(WidgetTester tester, Finder part) => [

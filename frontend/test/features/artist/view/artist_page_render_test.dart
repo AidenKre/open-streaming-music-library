@@ -5,6 +5,7 @@ import 'package:frontend/ui/common/downloaded_only_badge.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../helpers/mouse.dart';
 import '../../player/view/player_stage.dart' show nothingPlaying;
 import 'artist_page_stage.dart';
 import 'artist_render_stage.dart';
@@ -31,7 +32,7 @@ final _hovered = approvedTracks[2].id;
 
 Future<void> _hoverTrack(WidgetTester tester, Size window) async {
   if (window != wideWindow) return;
-  await hoverArtistRow(tester, artistRowOf(.tracks, _hovered));
+  await hoverOver(tester, artistRowOf(.tracks, _hovered));
 }
 
 /// Checks where the head of the overview stands.
@@ -250,7 +251,7 @@ void _songListTests() {
         prepare: (window) async {
           if (window == compactWindow) return;
           final rows = section == .singles ? approvedSingles : approvedTracks;
-          await hoverArtistRow(tester, artistRowOf(section, rows[2].id));
+          await hoverOver(tester, artistRowOf(section, rows[2].id));
         },
         expectDrawn: (window) {
           final isCompact = window == compactWindow;
@@ -319,7 +320,7 @@ void _hoveredAlbumTests() {
       name: 'hovered_album',
       windows: const [wideWindow],
       prepare: (_) =>
-          hoverArtistRow(tester, artistRowOf(.albums, approvedAlbums[1].id)),
+          hoverOver(tester, artistRowOf(.albums, approvedAlbums[1].id)),
       expectDrawn: (_) {
         expect(linesReading(tester, 'PLAY NEXT'), hasLength(1));
         expect(linesReading(tester, '+ QUEUE'), hasLength(1));

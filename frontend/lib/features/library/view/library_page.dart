@@ -21,7 +21,7 @@ import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/select_button.dart';
 import 'package:frontend/ui/design/tab_strip.dart';
-import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/tight_tab_strip.dart';
 
 /// The Library page: LIBRARY with its four tabs, what searches, orders and
 /// narrows the shown one, and the list of that.
@@ -163,15 +163,7 @@ class _LibraryTabs extends StatelessWidget {
       margin: 0,
       onChosen: onChosen,
     );
-    if (!isWide) return strip;
-    return OsmlTextScaleCap(
-      child: OsmlLayoutBuilder(
-        builder: (context, layout) => ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: strip.widthAt(context, layout)),
-          child: strip,
-        ),
-      ),
-    );
+    return isWide ? TightTabStrip(strip) : strip;
   }
 }
 

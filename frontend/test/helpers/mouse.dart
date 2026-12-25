@@ -9,6 +9,13 @@ Future<TestGesture> mouseAt(WidgetTester tester, Offset place) async {
   return mouse;
 }
 
+/// Puts a mouse over [part] until the end of the test.
+Future<void> hoverOver(WidgetTester tester, Finder part) async {
+  final mouse = await mouseAt(tester, tester.getCenter(part));
+  addTearDown(mouse.removePointer);
+  await tester.pump();
+}
+
 /// Turns the wheel of a mouse at [place], to scroll down by [by] pixels.
 Future<void> turnWheel(
   WidgetTester tester,

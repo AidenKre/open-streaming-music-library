@@ -71,10 +71,7 @@ class RecentlyAddedItems {
         onMore: _more(.artists),
       );
 
-  ArtistRow artistRow(
-    RecentlyAddedRow<LibraryArtistRow> added, {
-    required bool isRuled,
-  }) {
+  ArtistRow artistRow(RecentlyAddedRow<LibraryArtistRow> added) {
     final artist = added.row;
     return ArtistRow(
       id: artist.id,
@@ -84,7 +81,7 @@ class RecentlyAddedItems {
       isPlaying: artist.isPlaying,
       download: artist.download ?? const CollectionNotDownloaded(),
       canPlay: artist.canPlay,
-      ruled: isRuled,
+      ruled: true,
       actions: _actionsOf(.artists, artist),
       onTap: _tap(.artists),
       onLongPress: _longPress(.artists),
@@ -114,10 +111,7 @@ class RecentlyAddedItems {
     );
   }
 
-  AlbumRow albumRow(
-    RecentlyAddedRow<LibraryAlbumRow> added, {
-    required bool isRuled,
-  }) {
+  AlbumRow albumRow(RecentlyAddedRow<LibraryAlbumRow> added) {
     final album = added.row;
     return AlbumRow(
       id: album.id,
@@ -135,7 +129,7 @@ class RecentlyAddedItems {
       isPlaying: album.isPlaying,
       download: album.download ?? const CollectionNotDownloaded(),
       canPlay: album.canPlay,
-      ruled: isRuled,
+      ruled: true,
       actions: _actionsOf(.albums, album),
       onTap: _tap(.albums),
       onLongPress: _longPress(.albums),
@@ -162,7 +156,7 @@ class RecentlyAddedItems {
   TrackRow trackRow(
     MediaKind kind,
     RecentlyAddedRow<LibraryTrackRow> added, {
-    required bool isRuled,
+    bool isRuled = true,
     bool hasMore = true,
   }) {
     final track = added.row;

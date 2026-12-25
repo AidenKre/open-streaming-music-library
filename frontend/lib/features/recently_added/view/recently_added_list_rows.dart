@@ -56,13 +56,13 @@ class RecentlyAddedListRows extends StatelessWidget {
         keyOf: (added) => keyOf(list.kind, added.row.id),
         rowOf: (added) => ToldWhenBuilt(
           onBuilt: added.row.id == asking ? _onNearEnd : null,
-          child: _row(added, isRuled: added != rows.last),
+          child: _row(added),
         ),
       ),
     );
   }
 
-  Widget _row(RecentlyAddedRow<LibraryRow> added, {required bool isRuled}) {
+  Widget _row(RecentlyAddedRow<LibraryRow> added) {
     final items = RecentlyAddedItems(
       commands,
       isBusy: state.isBusy,
@@ -72,16 +72,13 @@ class RecentlyAddedListRows extends StatelessWidget {
     return switch (added.row) {
       final LibraryArtistRow artist => items.artistRow(
         RecentlyAddedRow(artist, when: when),
-        isRuled: isRuled,
       ),
       final LibraryAlbumRow album => items.albumRow(
         RecentlyAddedRow(album, when: when),
-        isRuled: isRuled,
       ),
       final LibraryTrackRow track => items.trackRow(
         list.kind,
         RecentlyAddedRow(track, when: when),
-        isRuled: isRuled,
       ),
     };
   }

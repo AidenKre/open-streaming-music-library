@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/recently_added/recently_added_viewmodel.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/ui/design/rule.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
@@ -19,6 +20,7 @@ void main() {
   _busyTests();
   _menuTests();
   _downloadTests();
+  _ruleTests();
 }
 
 const _windows = [compactWindow, wideWindow];
@@ -289,5 +291,33 @@ void _downloadTests() {
     );
     await pressButton(tester, 'Download');
     expect(commands.calls, ['row download singles s1']);
+  });
+}
+
+void _ruleTests() {
+  testWidgets('every row of a wide list has a rule below it, the last one '
+      'too', (tester) async {
+    for (final (content, kind, ids) in [
+      (listOf(.artists), MediaKind.artists, ['b', 'a']),
+      (listOf(.albums), MediaKind.albums, ['d', 'c']),
+      (listOf(.singles), MediaKind.singles, ['s2', 's1']),
+      (overviewOf(), MediaKind.tracks, ['t1', 's2']),
+    ]) {
+      await showAdded(
+        tester,
+        addedState(content: content),
+        window: _high(wideWindow),
+      );
+      for (final id in ids) {
+        expect(
+          find.descendant(
+            of: addedRowOf(kind, id),
+            matching: find.byType(Rule),
+          ),
+          findsOneWidget,
+          reason: '${kind.name} $id',
+        );
+      }
+    }
   });
 }

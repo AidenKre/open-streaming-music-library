@@ -13,6 +13,7 @@ void main() {
 
   _placeTests();
   _steadyTests();
+  _actionTests();
 }
 
 ArtistRow _row(RowReports reports) => ArtistRow(
@@ -74,5 +75,22 @@ void _steadyTests() {
       await tester.pump();
     }
     expect(lines, {560.0: false, 1180.0: true});
+  });
+}
+
+void _actionTests() {
+  testWidgets('the actions of an artist with nothing under the name stand in '
+      'the line of the name and of what the page says', (tester) async {
+    final mouse = await mouseAt(tester, belowRow);
+    addTearDown(mouse.removePointer);
+    await showRow(tester, _row(RowReports()));
+    await mouse.moveTo(rowPlace(tester).center);
+    await tester.pump();
+    final middle = _nameOf(tester).center.dy;
+    expect(_detailOf(tester).center.dy, closeTo(middle, 1));
+    expect(
+      tester.getRect(find.text('PLAY NEXT')).center.dy,
+      closeTo(middle, 1),
+    );
   });
 }
