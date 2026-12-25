@@ -17,6 +17,7 @@ import 'package:frontend/models/duplicate_pair_status.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/duplicates/duplicates_decisions.dart';
+import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:riverpod/riverpod.dart';
@@ -214,6 +215,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
             );
         if (!ref.mounted || number != _listReads) return;
         next = next.withPage(page);
+        if (again) _keepShownPair();
       } while (next.hasMore && !_hasPairToShow(next));
       _land(next);
     } catch (error) {
@@ -225,10 +227,14 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     _show();
   }
 
+  /// Makes the pair on screen the one that a list read again is searched for.
+  void _keepShownPair() {
+    final shown = _shownOf(_listing);
+    final place = _placeIn(shown);
+    if (place != null) _at = shown[place];
+  }
+
   void _land(DuplicatesListing next) {
-    final before = _shownOf(_listing);
-    final place = _placeIn(before);
-    if (_isReadingAgain && place != null) _at = before[place];
     _listing = next;
     _isReading = false;
     if (!_goesOn) return;

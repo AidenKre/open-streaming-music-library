@@ -45,27 +45,14 @@ abstract interface class DuplicatePairsApi {
   Future<DuplicatePairPageDto> listDuplicates({
     String? status,
     String? after,
-    int? limit,
-    Future<void>? abortTrigger,
     bool waitForBinding = true,
   });
 
-  Future<DuplicateSummaryDto> duplicateSummary({
-    Future<void>? abortTrigger,
-    bool waitForBinding = true,
-  });
+  Future<DuplicateSummaryDto> duplicateSummary({bool waitForBinding = true});
 
-  Future<DuplicatePairStatusDto> dismissPair(
-    String uuidA,
-    String uuidB, {
-    Future<void>? abortTrigger,
-  });
+  Future<DuplicatePairStatusDto> dismissPair(String uuidA, String uuidB);
 
-  Future<DuplicatePairStatusDto> restorePair(
-    String uuidA,
-    String uuidB, {
-    Future<void>? abortTrigger,
-  });
+  Future<DuplicatePairStatusDto> restorePair(String uuidA, String uuidB);
 }
 
 /// The /tracks/deletions and /tracks/duplicates transport.

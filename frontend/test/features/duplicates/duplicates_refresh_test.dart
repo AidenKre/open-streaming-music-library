@@ -124,11 +124,18 @@ void _returnTests() {
   test('the first pair stays on screen when another one comes before '
       'it', () async {
     final h = await DuplicatesHarness.opened();
-    h.server.pairs = [dupPair('b1', 'b2'), ...h.server.pairs];
+    // A whole page of them.
+    h.server.pairs = [
+      dupPair('b1', 'b2'),
+      dupPair('d1', 'd2'),
+      ...h.server.pairs,
+    ];
     h
       ..coverWith(const OpenStats())
+      ..states.clear()
       ..goBack();
-    await h.showsSummed('m 2 of 6, 0 dismissed');
+    await h.showsSummed('m 3 of 7, 0 dismissed');
+    expect({for (final state in h.states) state.letter}, {'m'});
   });
 
   test('a late answer after the page was closed changes nothing', () async {

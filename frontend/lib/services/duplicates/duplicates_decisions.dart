@@ -131,7 +131,7 @@ class DuplicatesDecisions extends Notifier<Map<String, PairDecision>>
   /// unless it was taken back, did not go through or was followed by another.
   void _undo(DuplicatePairDto pair, int number) {
     if (!ref.mounted) return;
-    final key = pairKey(pair.uuidA, pair.uuidB);
+    final key = pair.key;
     if (_decided[key]?.number != number ||
         state[key]?.shownOn != DuplicatePairStatus.dismissed) {
       return;
@@ -150,7 +150,7 @@ class DuplicatesDecisions extends Notifier<Map<String, PairDecision>>
     required DuplicatePairStatus to,
     required String refusal,
   }) {
-    final key = pairKey(pair.uuidA, pair.uuidB);
+    final key = pair.key;
     final before = state[key];
     // Once that has ended, another device may have moved the pair since.
     final unfinished = before != null && before.isBeingSent ? before : null;

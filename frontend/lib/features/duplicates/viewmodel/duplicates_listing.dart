@@ -4,10 +4,6 @@ import 'package:frontend/services/duplicates/duplicates_decisions.dart';
 import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 
-extension PairKey on DuplicatePairDto {
-  String get key => pairKey(uuidA, uuidB);
-}
-
 /// The pages of one list, from the first one on, as far as they were read.
 class DuplicatesListing {
   /// Before the first page. [decisions] are those of the moment when it is

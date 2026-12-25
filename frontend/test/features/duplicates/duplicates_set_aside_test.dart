@@ -172,6 +172,29 @@ void _restoreTests() {
     expect(h.state.summed, 'f 1 of 3, 2 dismissed');
     expect(h.server.idsOn('open'), ['f1|f2', 'c1|c2', 'a1|a2']);
   });
+
+  test('a restored pair of a page that was not read yet comes with that '
+      'page', () async {
+    final h = await DuplicatesHarness.opened(
+      server: FakeDuplicatesServer([
+        ...fivePairs().take(4),
+        fivePairs(status: 'dismissed').last,
+      ]),
+    );
+    h.commands.setFilter(DuplicatePairStatus.dismissed);
+    await h.shows((state) => state.letter == 'a');
+    h.server.held.add(DuplicatesCall.restore);
+    h.restore();
+    h.commands.setFilter(DuplicatePairStatus.open);
+    await h.showsSummed('m 1 of 5, 0 dismissed');
+    final shown = [h.state.letter];
+    while (h.state.canGoNext) {
+      h.commands.pressNext();
+      await h.shows((state) => state.moreStatus is ReadyStatus);
+      shown.add(h.state.letter);
+    }
+    expect(shown, ['m', 'f', 'x', 'c', 'a']);
+  });
 }
 
 void _sendingTests() {
