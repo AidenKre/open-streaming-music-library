@@ -8,6 +8,7 @@ from typing import NoReturn
 import httpx
 import pytest
 
+from app.database import TrackNotFound
 from app.library import Library
 from app.routers import request_slot
 from app.routers import tracks as tracks_router
@@ -124,7 +125,7 @@ def test_every_way_out_of_an_edit_gives_its_count_back(
     editor = client.app.state.track_editor
 
     def raising(*args: object, **kwargs: object) -> NoReturn:
-        raise tracks_router.TrackNotFound(SOME_UUID)
+        raise TrackNotFound(SOME_UUID)
 
     real_apply = editor.apply_edit
     monkeypatch.setattr(editor, "apply_edit", raising)

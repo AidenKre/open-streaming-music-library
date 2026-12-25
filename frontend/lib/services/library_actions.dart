@@ -260,49 +260,45 @@ class LibraryActions implements LibraryActionControls {
 
   Future<PlaybackOutcome> _playWhole(PlayableList list, ShuffleStart shuffle) =>
       _submitList(
-        list,
-        (uuids) => PlayWholeList(uuids, _sourceOf(list), shuffle: shuffle),
+        PlayWholeList(_readerOf(list), _sourceOf(list), shuffle: shuffle),
       );
 
   @override
   Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) {
     final list = QueryList(query);
-    return _submitList(list, (uuids) {
-      final start = uuids.indexOf(track.uuidId);
-      if (start < 0) return null;
-      return PlayList(
-        uuids,
-        start,
+    return _submitList(
+      PlayListFrom(
+        _readerOf(list),
         _sourceOf(list),
+        startUuid: track.uuidId,
         intent: HistoryIntent.track(track.uuidId),
-      );
-    });
+      ),
+    );
   }
 
-  /// Submits what [build] makes of the tracks of [list] that can play now.
-  /// Without such a track, or when [build] gives null, nothing is submitted. A
-  /// throw from the read is [Failed].
-  Future<PlaybackOutcome> _submitList(
-    PlayableList list,
-    PlaybackRequest? Function(List<String> uuids) build,
-  ) async {
+  /// Submits [request] at once, so that its place in the order of requests is
+  /// that of the press. An ended session is [RejectedEmpty].
+  Future<PlaybackOutcome> _submitList(PlayPageList request) async {
+    final outcome = await _ref.read(playbackRequestsProvider).submit(request);
+    return outcome is Failed && !_ref.mounted ? const RejectedEmpty() : outcome;
+  }
+
+  /// Reads the tracks of [list] that can play now, as of the press.
+  ListReader _readerOf(PlayableList list) {
     final lists = _ref.read(playableListRepositoryProvider);
     final offline = _ref.read(streamsUnavailableProvider)();
-    final List<String>? uuids;
-    try {
-      uuids = await lists.trackUuids(list, downloadedOnly: offline);
-      if (uuids == null) return const RejectedExpiredSnapshot();
-      if (uuids.isEmpty && offline) {
-        final all = await lists.trackUuids(list, downloadedOnly: false);
-        if (all == null) return const RejectedExpiredSnapshot();
-        if (all.isNotEmpty) return const RejectedUnplayableOffline();
-      }
-    } catch (error) {
-      return Failed(error);
-    }
-    final request = uuids.isEmpty ? null : build(uuids);
-    if (request == null || !_ref.mounted) return const RejectedEmpty();
-    return _ref.read(playbackRequestsProvider).submit(request);
+    Future<List<String>> read({required bool downloadedOnly}) async =>
+        await lists.trackUuids(list, downloadedOnly: downloadedOnly) ??
+        (throw const NothingToPlay(RejectedExpiredSnapshot()));
+    return () async {
+      final uuids = await read(downloadedOnly: offline);
+      if (uuids.isNotEmpty) return uuids;
+      final elsewhere =
+          offline && (await read(downloadedOnly: false)).isNotEmpty;
+      throw NothingToPlay(
+        elsewhere ? const RejectedUnplayableOffline() : const RejectedEmpty(),
+      );
+    };
   }
 
   static QueueSource _sourceOf(PlayableList list) => switch (list) {
@@ -498,8 +494,8 @@ String? redownloadResultMessage(({int failed, int total}) r) => r.failed == 0
     ? null
     : r.failed == r.total
     ? redownloadFailedMessage
-    : "Couldn't queue re-download for ${r.failed} of ${r.total} "
-          'tracks.';
+    : "Couldn't queue re-download for ${formatCount(r.failed)} of "
+          '${formatCount(r.total)} tracks.';
 
 /// Shown when a library menu's Delete download(s) did not finish.
 String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope

@@ -58,7 +58,7 @@ from app.services.journal_recovery import (
     reached_durable_point,
     swap_waits_for_start,
 )
-from app.services.master_replace import MoveRefused, move_to_new_path, report_move_refusal
+from app.services.master_replace import Move, MoveRefused, move_to_new_path, report_move_refusal
 from app.services.metadata import (
     TagReadbackError,
     TagWriteError,
@@ -69,7 +69,7 @@ from app.services.metadata import (
     write_metadata_tags,
 )
 from app.services.path_sanitize import PathEscapesRoot, assert_within
-from app.services.staged_files import StagedKind, read_staged_name, staged_name
+from app.services.staged_files import StagedKind, is_staged_name, staged_name
 from app.services.storage_ledger import CONVERSION, InsufficientStorage, StorageLedger
 from app.services.track_locks import TrackLocks
 from app.services.transcoder import (
@@ -188,11 +188,12 @@ class TrackFileUnreadable(Exception):
     """The track's file could not be examined (not missing: a look at it was
     refused) while its library folder can be entered.
 
-    refused: the look was refused by permission (EACCES/EPERM)."""
+    error: what the system answered; refused: by permission (EACCES/EPERM)."""
 
-    def __init__(self, *, refused: bool = False) -> None:
+    def __init__(self, error: OSError) -> None:
         super().__init__()
-        self.refused = refused
+        self.error = error
+        self.refused = isinstance(error, PermissionError)
 
 
 class LibraryFolderUnusable(Exception):
@@ -216,12 +217,11 @@ def master_is_there(source: Path, root: Path | None, *, owner_id: int | None = N
                         user_id=owner_id, root=root, path=root, attempt=ENTER_FOLDER, exc=folder
                     )
                 raise LibraryFolderUnusable() from folder
-        refused = isinstance(e, PermissionError)
-        if refused and owner_id is not None and root is not None:
+        if isinstance(e, PermissionError) and owner_id is not None and root is not None:
             report_permission_refusal(
                 user_id=owner_id, root=root, path=source, attempt=READ_DETAILS, exc=e
             )
-        raise TrackFileUnreadable(refused=refused) from e
+        raise TrackFileUnreadable(e) from e
 
 
 class ConversionRequestInvalid(ValueError):
@@ -691,7 +691,7 @@ class ConversionOrchestrator:
                         attempt=OPEN_FOR_READING,
                         exc=refused,
                     )
-                raise TrackFileUnreadable(refused=True) from refused
+                raise TrackFileUnreadable(refused) from refused
 
             self._finish_journal_rows(library, uuid_id)
             # Before the request's own checks: while an earlier file operation (e.g.
@@ -1093,9 +1093,7 @@ class ConversionOrchestrator:
             if e.refused:
                 raise ConversionFailed(PERMISSION_REFUSED_MESSAGE, retryable=False) from e
             # Any other fault: the OSError itself, stored and logged.
-            # Reason: Re-raises the original OSError itself; a from clause would chain it to its own
-            # wrapper.
-            raise not_none(e.__cause__, "the unreadable master's error")  # noqa: B904
+            raise e.error from None
         if not there:
             raise MasterNotFound(uuid_id)
         refused = read_refusal(source)
@@ -1195,7 +1193,8 @@ class ConversionOrchestrator:
         try:
             fsync_file(run.tagged_temp)
         except OSError as e:
-            raise ConversionFailed(WRITE_FAILED_ERROR) from e
+            text = CONVERSION_DISK_FULL_ERROR if is_disk_full(e) else WRITE_FAILED_ERROR
+            raise ConversionFailed(text) from e
         audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels)
         return _Converted(audio, identity, audio_unchanged, source_side)
 
@@ -1266,11 +1265,7 @@ class ConversionOrchestrator:
             # by the sequence: the copy goes back to staging, the old master stays.
             move_to_new_path(
                 library,
-                run.uuid_id,
-                intent="convert",
-                source=source,
-                dest=dest,
-                staged=run.tagged_temp,
+                Move(run.uuid_id, "convert", source, dest, run.tagged_temp, run.job_id),
                 root=root,
                 pending_old_masters=not_none(self.pending_old_masters, "pending_old_masters"),
                 commit=commit,
@@ -1411,7 +1406,7 @@ class ConversionOrchestrator:
         logger.warning("could not place the converted master of %s", uuid_id)
         if refused.reason == MoveRefused.PATH_RECORDED:
             return ConversionFailed(TARGET_TRACK_TAKEN_ERROR, retryable=False)
-        if os.path.lexists(dest):
+        if refused.reason == MoveRefused.OCCUPIED:
             return ConversionFailed(TARGET_FILE_TAKEN_ERROR, retryable=False)
         return ConversionFailed(PLACEMENT_FAILED_ERROR)
 
@@ -1785,7 +1780,7 @@ def reconcile_conversion_jobs(database: Database, staging_dir: Path) -> None:
     if not staging_dir.is_dir():
         return
     for path in staging_dir.iterdir():
-        if read_staged_name(path.name) is not None and str(path) not in owned:
+        if is_staged_name(path.name) and str(path) not in owned:
             _remove_staged_entry(path)
 
 

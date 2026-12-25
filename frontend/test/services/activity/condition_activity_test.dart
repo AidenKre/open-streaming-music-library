@@ -80,7 +80,7 @@ final List<_Case> _connectionCases = [
     hold: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.serverRestored),
     end: (fakes, _) => fakes.conditions.sync(LibrarySyncStatus.idle),
     item: const ActivityItem(
-      id: 'library:sync',
+      id: 'library:restored',
       kind: ActivityKind.librarySync,
       severity: ActivitySeverity.error,
       title: _syncFailed,
@@ -123,7 +123,7 @@ final List<_Case> _workLeftCases = [
           '2 downloaded tracks changed on the server since you downloaded '
           'them (audio, tags, or artwork).',
       destination: OpenDownloads(),
-      endedTitle: 'No changed downloads left',
+      endedTitle: 'No changed downloads to review',
       isWork: false,
     ),
   ),
@@ -135,10 +135,11 @@ final List<_Case> _workLeftCases = [
       id: 'edit:unanswered',
       kind: ActivityKind.editsToAnswer,
       severity: ActivitySeverity.error,
-      title: '2 conflicts • 3 rejected',
+      title: '2 edits in conflict • 3 edits rejected',
       destination: OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
+      problemCount: 5,
     ),
   ),
   (
@@ -164,7 +165,7 @@ final List<_Case> _workLeftCases = [
     item: const ActivityItem(
       id: 'edit:waiting',
       kind: ActivityKind.waitingEdits,
-      severity: ActivitySeverity.info,
+      severity: ActivitySeverity.warning,
       title: '4 edits pending',
       detail: '$_adminMustAct\n$_otherReason',
       destination: OpenEditConflict(),

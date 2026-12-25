@@ -29,6 +29,7 @@ from tests.conftest import OpenAppClient
 from tests.database_fixtures import plain_database
 from tests.manual_clock import ManualClock
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 type _BacklogLog = Callable[[str], list[str]]
 
@@ -1126,7 +1127,7 @@ def test_a_failed_write_is_logged_and_the_next_measurement_is_stored(
     def set_once_failing(key: str, value: str) -> None:
         calls.append(key)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
         return real_set(key, value)
 
     db.set_setting = set_once_failing
@@ -1261,7 +1262,7 @@ def test_a_busy_database_is_logged_once_an_hour_as_a_warning(
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
     def busy(now: object, boot_id: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     Backlog(db)
     db.upload_check_backlog = busy
@@ -1300,7 +1301,7 @@ def test_a_busy_line_and_an_error_of_another_kind_keep_separate_hours(
     def lines() -> list[tuple[str, str]]:
         return [(r.levelname, r.getMessage()) for r in caplog.records]
 
-    fault["error"] = sqlite3.OperationalError("database is locked")
+    fault["error"] = sqlite_error("database is locked")
     monitor.run_step()
     assert lines() == [busy]
 
@@ -1310,7 +1311,7 @@ def test_a_busy_line_and_an_error_of_another_kind_keep_separate_hours(
     assert lines() == [busy, other]
 
     clock.now = 1020  # a second busy failure in that hour is not written again
-    fault["error"] = sqlite3.OperationalError("database is locked")
+    fault["error"] = sqlite_error("database is locked")
     monitor.run_step()
     assert lines() == [busy, other]
 

@@ -341,9 +341,9 @@ class ConversionJobsPart(DatabaseCore):
                 old_path, temp_path = result.inplace_journal
                 journal_id = conn.execute(
                     "INSERT INTO edit_journal "
-                    "(intent, uuid_id, old_path, new_path, temp_path, created_at, "
-                    "owner_id) "
-                    "SELECT 'convert', ?, ?, NULL, ?, unixepoch(), owner_id "
+                    "(intent, uuid_id, old_path, new_path, temp_path, conversion_job_id, "
+                    "created_at, owner_id) "
+                    "SELECT 'convert', ?, ?, NULL, ?, id, unixepoch(), owner_id "
                     "FROM conversion_jobs WHERE id = ?",
                     (uuid_id, old_path, temp_path, job_id),
                 ).lastrowid

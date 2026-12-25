@@ -56,8 +56,8 @@ class DownloadJob {
   final int? albumId;
   final int? artistId;
 
-  /// Null without an album; the singles of an artist and year have an
-  /// [albumId] and no title.
+  /// The track's album tag: null, or blank, for a single, though the singles of
+  /// an artist and year have an [albumId].
   final String? albumTitle;
   final int? coverArtId;
 
@@ -66,6 +66,9 @@ class DownloadJob {
 
   /// The size of the track's file on the server.
   final int? masterSizeBytes;
+
+  /// The bitrate of the track's file on the server.
+  final double? masterBitrateKbps;
   final String quality;
   final DownloadStatus status;
   // When non-null, this job is a "replace" of an existing download at the
@@ -90,6 +93,7 @@ class DownloadJob {
     this.coverArtId,
     this.duration,
     this.masterSizeBytes,
+    this.masterBitrateKbps,
     this.replacesFilePath,
     this.unsupportedCodec,
   });
@@ -113,6 +117,7 @@ class DownloadJob {
     quality: quality,
     duration: duration,
     masterSizeBytes: masterSizeBytes,
+    masterBitrateKbps: masterBitrateKbps,
   );
 
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(
@@ -125,6 +130,7 @@ class DownloadJob {
     coverArtId: coverArtId,
     duration: duration,
     masterSizeBytes: masterSizeBytes,
+    masterBitrateKbps: masterBitrateKbps,
     quality: quality,
     status: status,
     replacesFilePath: replacesFilePath,

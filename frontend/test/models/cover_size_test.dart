@@ -7,12 +7,16 @@ void main() {
     expect(CoverSize.large.pixels, 512);
   });
 
-  test('the small one serves up to its own width, the large one the rest', () {
+  test('each serves up to its own width; beyond the large one it is the '
+      'original', () {
     for (final width in [1, 96, 128]) {
       expect(CoverSize.forWidth(width), CoverSize.small, reason: '$width');
     }
-    for (final width in [129, 512, 1200, null]) {
+    for (final width in [129, 512, null]) {
       expect(CoverSize.forWidth(width), CoverSize.large, reason: '$width');
+    }
+    for (final width in [513, 1062]) {
+      expect(CoverSize.forWidth(width), isNull, reason: '$width');
     }
   });
 }

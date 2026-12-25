@@ -15,21 +15,20 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/operations/durable_submission.dart'
     show SubmissionConflict;
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show ServerItemState;
 import 'package:frontend/services/uploads/upload_review.dart';
-import 'package:frontend/services/uploads/upload_review_rules.dart'
-    show ReviewItemView, ReviewTryAgain;
 import 'package:frontend/services/uploads/upload_review_rules.dart' as rules;
 import 'package:frontend/services/uploads/upload_status_text.dart'
     show reviewActionFailedText, reviewItemNotHereText, retryOutcomeText;
@@ -89,7 +88,7 @@ abstract interface class UploadReviewControls implements Listenable {
   int get position;
   int get total;
   String get positionText;
-  ReviewItemView? get current;
+  rules.ReviewItemView? get current;
   MetadataEdit get edit;
   Object? detectedValue(String key);
 
@@ -148,7 +147,7 @@ abstract interface class UploadReviewControls implements Listenable {
   Future<void> backToReview();
 
   /// Try again for the item shown: import it as it is, or send the file
-  /// again (see [ReviewItemView.tryAgain]).
+  /// again (see [rules.ReviewItemView.tryAgain]).
   Future<void> tryAgain();
 }
 
@@ -233,7 +232,7 @@ class UploadReviewController extends ChangeNotifier
   @override
   LibraryToolsUnreachable? get loadUnreachable {
     if (_load != ReviewLoad.failed) return null;
-    final blocked = _ref.read(libraryToolsServerBlockedProvider);
+    final blocked = _ref.read(serverBlockedProvider);
     if (_loadRefusal == null && blocked == ServerBlockedReason.none) {
       return null;
     }
@@ -245,7 +244,7 @@ class UploadReviewController extends ChangeNotifier
   @override
   bool get loadRetryHelps =>
       _load != ReviewLoad.failed ||
-      libraryToolsRetryHelps(_ref.read(libraryToolsServerBlockedProvider));
+      libraryToolsRetryHelps(_ref.read(serverBlockedProvider));
   @override
   int get position => _position;
   @override
@@ -257,15 +256,16 @@ class UploadReviewController extends ChangeNotifier
   UploadItem? get _currentItem => _items[_currentUuid];
 
   @override
-  ReviewItemView? get current {
+  rules.ReviewItemView? get current {
     final item = _currentItem;
     if (item == null) return null;
-    return ReviewItemView.of(
+    return rules.ReviewItemView.of(
       item: item,
       intent: _intents.where((i) => i.itemUuid == item.itemUuid).firstOrNull,
       online: _online,
       chosen: _review.chosenDuplicates(item),
       sameUpload: _batchSet,
+      nowUtcMs: _ref.read(clockProvider).nowUtcMs(),
       otherDeviceSending: _otherDeviceSending,
       transfersPaused: _transfersPaused,
       // A draft not read yet may hold edits: Try again waits for it.
@@ -375,10 +375,7 @@ class UploadReviewController extends ChangeNotifier
       // Every failed load follows the block: while there is one, its reason
       // is the page's and Try again cannot help.
       if (_blockedSub == null && !_disposed) {
-        _blockedSub = _ref.listen(libraryToolsServerBlockedProvider, (
-          _,
-          blocked,
-        ) {
+        _blockedSub = _ref.listen(serverBlockedProvider, (_, blocked) {
           // The block cleared: the stored refusal no longer says why.
           if (blocked == ServerBlockedReason.none) _loadRefusal = null;
           _notify();
@@ -595,7 +592,7 @@ class UploadReviewController extends ChangeNotifier
   }
 
   Future<void> _submit(
-    bool Function(ReviewItemView) allowed,
+    bool Function(rules.ReviewItemView) allowed,
     Future<void> Function(UploadItem) send,
   ) async {
     final view = current;
@@ -765,19 +762,19 @@ class UploadReviewController extends ChangeNotifier
 
   @override
   Future<void> tryAgain() => switch (current?.tryAgain) {
-    ReviewTryAgain.importAsIs => _submit(
-      (v) => v.tryAgain == ReviewTryAgain.importAsIs,
+    rules.ReviewTryAgain.importAsIs => _submit(
+      (v) => v.tryAgain == rules.ReviewTryAgain.importAsIs,
       _review.skip,
     ),
-    ReviewTryAgain.sendAgain => _retryItem(
-      (v) => v.tryAgain == ReviewTryAgain.sendAgain,
+    rules.ReviewTryAgain.sendAgain => _retryItem(
+      (v) => v.tryAgain == rules.ReviewTryAgain.sendAgain,
     ),
     null => Future<void>.value(),
   };
 
   /// Sends the current item through the model's retry (`UploadManager.retry`)
   /// when [allowed] says the view offers it.
-  Future<void> _retryItem(bool Function(ReviewItemView) allowed) async {
+  Future<void> _retryItem(bool Function(rules.ReviewItemView) allowed) async {
     final view = current;
     final uuid = _currentUuid;
     if (uuid == null || view == null || !allowed(view) || _busy) return;

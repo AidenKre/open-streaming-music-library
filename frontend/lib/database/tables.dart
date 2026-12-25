@@ -2,12 +2,14 @@ part of 'database.dart';
 
 // ── Table definitions ──────────────────────────────────────────────────
 
-// name_lower needs no index of its own: its unique() constraint gives it one.
+// The server alone decides which names are taken. A name can be on two rows
+// here between two pages of a sync: the one that gives it up and the one that
+// gets it. So no index on the name of an artist or album is unique.
+@TableIndex(name: 'idx_artists_name_lower', columns: {#nameLower})
 class Artists extends Table {
   IntColumn get id => integer()();
   TextColumn get name => text()();
-  TextColumn get nameLower =>
-      text().unique().generatedAs(name.lower(), stored: true)();
+  TextColumn get nameLower => text().generatedAs(name.lower(), stored: true)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -16,11 +18,11 @@ class Artists extends Table {
 @TableIndex(name: 'idx_albums_name_lower', columns: {#nameLower})
 @TableIndex(name: 'idx_albums_artist_id', columns: {#artistId})
 @TableIndex.sql(
-  'CREATE UNIQUE INDEX idx_albums_regular '
+  'CREATE INDEX idx_albums_regular '
   'ON albums (name_lower, artist_id) WHERE is_single_grouping = 0',
 )
 @TableIndex.sql(
-  'CREATE UNIQUE INDEX idx_albums_singles '
+  'CREATE INDEX idx_albums_singles '
   'ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1',
 )
 class Albums extends Table {
@@ -46,6 +48,9 @@ class Albums extends Table {
 @TableIndex.sql(
   'CREATE INDEX idx_tracks_damaged_file_path '
   'ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL',
+)
+@TableIndex.sql(
+  'CREATE INDEX idx_tracks_added_order ON tracks (created_at DESC, uuid_id)',
 )
 class Tracks extends Table {
   TextColumn get uuidId => text()();
@@ -133,8 +138,9 @@ class Tracks extends Table {
 @TableIndex(name: 'idx_sample_rate_hz', columns: {#sampleRateHz})
 @TableIndex(name: 'idx_channels', columns: {#channels})
 @TableIndex(name: 'idx_has_album_art', columns: {#hasAlbumArt})
-// Serves only an ORDER BY of these same expressions, as [trackOrderClause]
-// writes them for the whole library: a change of either is one of both.
+// This index and the next serve only an ORDER BY of these same expressions, as
+// [trackOrderClause] writes them for the whole library and for the titles: a
+// change of either is one of both.
 @TableIndex.sql(
   'CREATE INDEX idx_tm_library_queue_order ON trackmetadata ('
   'artist IS NULL, '
@@ -144,7 +150,12 @@ class Tracks extends Table {
   'album IS NULL, '
   "CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END "
   'COLLATE NOCASE, '
+  'CASE WHEN album IS NOT NULL THEN album_id END, '
   'disc_number, track_number, uuid_id)',
+)
+@TableIndex.sql(
+  'CREATE INDEX idx_tm_title_order ON trackmetadata ('
+  'title IS NULL, title COLLATE NOCASE, uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_artist_queue_order '
@@ -249,7 +260,8 @@ class QueueSessionPlayOrder extends Table {
 @TableIndex(name: 'idx_pending_edits_uuid', columns: {#uuidId})
 class PendingEdits extends Table {
   /// The entry's place in the order. An edit that joins a waiting entry takes
-  /// that entry's place.
+  /// that entry's place, and the edit a track gets when it leaves a batch the
+  /// first one, below 1.
   IntColumn get id => integer().autoIncrement()();
 
   /// The edited track; null for a batch.
@@ -570,18 +582,6 @@ class OwnedFileCleanupEntries extends Table {
     #itemUuid,
     #lastState,
     #lastErrorCode,
-    #expectedSha256,
-  },
-)
-@TableIndex(
-  name: 'idx_upload_intents_top_counts',
-  columns: {
-    #localBindingId,
-    #parentItemUuid,
-    #dismissed,
-    #lastState,
-    #lastErrorCode,
-    #batchUuid,
     #expectedSha256,
   },
 )

@@ -60,6 +60,16 @@ class TurnRig(JobRig):
 
         self.patch.setattr(track_editor, "write_metadata_tags", followed)
 
+    def during_each_look(self, hook: Callable[[Path], object]) -> None:
+        """``hook`` runs with the path of each file while a batch looks at it."""
+        readable = track_editor.read_refusal
+
+        def looked(path: Path) -> PermissionError | None:
+            hook(path)
+            return readable(path)
+
+        self.patch.setattr(track_editor, "read_refusal", looked)
+
     def locked(self, tracks: list[Track]) -> list[int]:
         """The places in ``tracks`` of those whose lock is held."""
         return [n for n, t in enumerate(tracks) if self.locks.lock_for(t.uuid_id).locked()]
@@ -124,13 +134,7 @@ def test_a_batch_holds_one_slot_and_one_lock_per_file_and_every_lock_only_to_sav
     def look(step: str) -> None:
         held.append((step, jobs.pool.running, jobs.locked(album)))
 
-    readable = track_editor.read_refusal
-
-    def planned(path: Path) -> PermissionError | None:
-        look("plan")
-        return readable(path)
-
-    jobs.patch.setattr(track_editor, "read_refusal", planned)
+    jobs.during_each_look(lambda _path: look("plan"))
     jobs.during_each_copy(lambda _source: look("copy"))
     jobs.after_each_file(lambda _prepared: look("between"))
     jobs.before_the_save(lambda: look("save"))
@@ -205,20 +209,15 @@ def _busy(jobs: TurnRig, album: list[Track]) -> None:
     on_own_thread(lambda: jobs.locks.lock_for(album[0].uuid_id).acquire(blocking=False))
 
 
-UNFINISHED = (
-    "Master file write failed: an earlier file operation on this track could not be finished"
-)
-
-
 @pytest.mark.parametrize(
     ("change", "copies", "code", "error"),
     [
-        (_edited, 3, 409, "revision_conflict"),
-        (_moved_to_the_batchs_own_path, 3, 409, "revision_conflict"),
-        (_converted, 3, 409, "revision_conflict"),
+        (_edited, 1, 409, "revision_conflict"),
+        (_moved_to_the_batchs_own_path, 1, 409, "revision_conflict"),
+        (_converted, 1, 409, "revision_conflict"),
         (_moved_before_its_copy, 1, 409, "revision_conflict"),
         (_deleting_before_its_copy, 1, 409, "track_pending_deletion"),
-        (_file_operation_unfinished, 3, 500, UNFINISHED),
+        (_file_operation_unfinished, 3, 500, "master_write_failed"),
         (_busy, 3, 503, "server_busy"),
     ],
     ids=["edited", "same_path", "converted", "moved", "deleting", "unfinished", "busy"],
@@ -249,7 +248,7 @@ def test_a_track_changed_between_two_files_refuses_the_batch_as_the_inline_route
     assert refused.status_code == code, refused.text
     assert (detail["error"] if isinstance(detail, dict) else detail) == error
     if error == "revision_conflict":
-        changed = album[0] if copies == 3 else album[1]
+        changed = album[1] if change is _moved_before_its_copy else album[0]
         assert detail["conflicts"] == [
             {"uuid_id": changed.uuid_id, "current_revision": jobs.track(changed.uuid_id).revision}
         ]
@@ -265,21 +264,19 @@ def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_ta
     jobs: TurnRig,
 ) -> None:
     album = jobs.album()
-    readable = track_editor.read_refusal
     began: list[Path] = []
 
-    def look(path: Path) -> PermissionError | None:
+    def begin_once(path: Path) -> None:
         if not began:
             began.append(path)
             _deleting_before_its_copy(jobs, album)
-        return readable(path)
 
     def take_back(prepared: int) -> None:
         if prepared == len(album):
             (jobs.music.parent / "quarantined").rename(album[1].file_path)
             clear_pending_deletion(jobs.db.context.database_path, album[1].uuid_id)
 
-    jobs.patch.setattr(track_editor, "read_refusal", look)
+    jobs.during_each_look(begin_once)
     jobs.after_each_file(take_back)
     body = jobs.file_body(album, genre="Rock")
     jobs.accept(body)
@@ -292,6 +289,69 @@ def test_a_deletion_taken_back_before_the_save_leaves_no_file_without_the_new_ta
     assert began == [album[0].file_path]
     assert jobs.genres(album) == [None] * 3
     assert (jobs.writer.sources, jobs.left_over()) == ([], NOTHING)
+
+
+@pytest.mark.parametrize(
+    ("during", "edited", "looks"), [(0, 1, 1), (2, 1, 3)], ids=["before_its_look", "after_its_look"]
+)
+def test_a_track_edited_while_the_files_are_looked_at_refuses_the_batch_before_any_copy(
+    jobs: TurnRig, during: int, edited: int, looks: int
+) -> None:
+    album = jobs.album()
+    looked: list[Path] = []
+
+    def edit_once(path: Path) -> None:
+        looked.append(path)
+        if path == album[during].file_path:
+            assert jobs.edit(album[edited], title="Moved on").status_code == 200
+
+    jobs.during_each_look(edit_once)
+    body = jobs.file_body(album, album="OKNOTOK")
+    jobs.accept(body)
+
+    assert jobs.worker.process_one() == "done"
+
+    refused = jobs.ask(body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {
+        "error": "revision_conflict",
+        "conflicts": [
+            {
+                "uuid_id": album[edited].uuid_id,
+                "current_revision": jobs.track(album[edited].uuid_id).revision,
+            }
+        ],
+    }
+    assert looked == [t.file_path for t in album[:looks]]
+    assert (jobs.writer.sources, jobs.left_over()) == ([], NOTHING)
+
+
+def test_a_long_batch_looks_at_all_its_tracks_again_from_time_to_time(jobs: TurnRig) -> None:
+    # Seven copies and at most two checks among them: before the first and the fifth.
+    jobs.patch.setattr(track_editor, "CHANGE_CHECKS", 2, raising=False)
+    names = ("Airbag", "Lucky", "Let Down", "Exit Music", "Climbing Up", "No Surprises", "Fitter")
+    album = sorted((jobs.add_file(name) for name in names), key=lambda track: track.uuid_id)
+    plan = cast("Callable[..., object]", jobs.db.plan_batch_edit)
+    checked_after: list[int] = []
+
+    def planned(*args: object, **kwargs: object) -> object:
+        checked_after.append(len(jobs.writer.sources))
+        return plan(*args, **kwargs)
+
+    jobs.patch.setattr(jobs.db, "plan_batch_edit", planned)
+    jobs.after_each_file(lambda prepared: prepared == 1 and _edited(jobs, album))
+    body = jobs.file_body(album, genre="Rock")
+    jobs.accept(body)
+
+    jobs.worker.process_one()
+
+    refused = jobs.ask(body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["error"] == "revision_conflict"
+    assert checked_after == [0, 0, 4]  # the plan itself, then the two checks
+    assert jobs.writer.sources == [t.file_path for t in album[:4]]
+    assert jobs.genres(album) == [None] * 7
+    assert jobs.left_over() == NOTHING
 
 
 @pytest.mark.parametrize("seed", [1, 2, 7])
@@ -383,3 +443,38 @@ def test_a_stop_while_a_batch_waits_for_its_next_file_leaves_it_to_the_next_star
         assert jobs.status(body)["status"] == "saved"
         assert [jobs.tags(t)["genre"] for t in album] == ["Rock"] * 3
         assert jobs.left_over() == NOTHING
+
+
+def test_a_stop_while_a_batch_looks_at_its_files_leaves_it_to_the_next_start(
+    open_app_client: OpenAppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked: list[Path] = []
+    with open_app_client(env=ONE_SLOT) as client:
+        jobs = TurnRig(client, tmp_path, monkeypatch)
+        album = jobs.album()
+        before = jobs.library()
+        body = jobs.file_body(album, genre="Rock")
+        jobs.accept(body)
+
+        def stop(path: Path) -> None:
+            looked.append(path)
+            jobs.worker.request_stop()
+
+        with monkeypatch.context() as stopping:
+            jobs.patch = stopping
+            jobs.during_each_look(stop)
+            jobs.worker.process_one()
+
+        assert looked == [album[0].file_path]
+        assert jobs.writer.sources == []
+        assert (jobs.library(), jobs.left_over()) == (before, NOTHING)
+        assert jobs.status(body)["status"] == "running"
+
+    with open_app_client(env=ONE_SLOT) as client:
+        jobs = TurnRig(client, tmp_path, monkeypatch)
+        assert jobs.status(body)["status"] == "waiting"
+
+        assert jobs.worker.process_one() == "done"
+
+        assert jobs.status(body)["status"] == "saved"
+        assert [jobs.tags(t)["genre"] for t in album] == ["Rock"] * 3

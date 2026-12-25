@@ -12,6 +12,7 @@ List<String> _queued(DownloadsState state) => [
 
 void main() {
   _groupTests();
+  _blankAlbumTests();
   _changeTests();
   _sizeTests();
   _everyStepTests();
@@ -70,6 +71,22 @@ void _groupTests() {
       ),
     ]);
   });
+}
+
+void _blankAlbumTests() {
+  test(
+    'waiting singles whose album is only spaces are a row each, not an album '
+    'with a blank title',
+    () async {
+      final h = await DownloadsHarness.create();
+      h.downloads.put([
+        job('s2', albumId: 12, album: '  '),
+        job('s1', albumId: 12, album: '  '),
+        job('s3', albumId: 12),
+      ]);
+      expect(_queued(await h.open()), ['s2', 's1', 's3']);
+    },
+  );
 }
 
 void _changeTests() {

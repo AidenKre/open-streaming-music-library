@@ -263,6 +263,21 @@ void _closeTests() {
       expect(pager.rows, isEmpty);
       expect(pager.fetches, hasLength(1));
       expect(pager.captures, isEmpty);
+
+      final withMore = _Pager()..start(_token(5));
+      await withMore.answer(['a'], 1);
+      expect(withMore.hasMore, isTrue);
+      withMore
+        ..dispose()
+        ..loadMore();
+      expect(withMore.fetches, hasLength(1));
+
+      final failed = _Pager()..start(_token(5));
+      await failed.fail();
+      expect(failed.failed, isTrue);
+      failed.dispose();
+      expect(failed.retry, returnsNormally);
+      expect(failed.fetches, hasLength(1));
     });
   });
 }

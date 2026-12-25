@@ -314,14 +314,11 @@ void main() {
       trigger: () =>
           session.blocked.value = ServerBlockedReason.differentServer,
     );
-    expect(
-      c.read(uploadsServerBlockedProvider),
-      ServerBlockedReason.differentServer,
-    );
+    expect(c.read(serverBlockedProvider), ServerBlockedReason.differentServer);
     expect(read()!.availability, UploadsAvailability.serverBlocked);
     // Both reasons read as serverBlocked: the reason itself is observed.
     await waitForEmission<ServerBlockedReason>(
-      subscribe: valuesOf(c, uploadsServerBlockedProvider),
+      subscribe: valuesOf(c, serverBlockedProvider),
       matches: (r) => r == ServerBlockedReason.signedOut,
       trigger: () => session.blocked.value = ServerBlockedReason.signedOut,
     );

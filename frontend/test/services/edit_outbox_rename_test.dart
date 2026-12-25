@@ -7,8 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/list_query.dart';
-import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -121,67 +119,6 @@ Future<EditOutboxHarness> _app([List<SeedTrack> more = _others]) async {
   await seedLibrary(h.db, more);
   return h;
 }
-
-extension on EditOutboxHarness {
-  Future<String> rename(ArtistScope artist, String newName) async =>
-      (await outbox.enqueueBatch(
-        target: artist,
-        tracks: await outbox.tracksToRename(artist),
-        edit: const MetadataEdit.empty().set(newArtistNameField, newName),
-        writeMode: EditWriteMode.dbOnly,
-      ))!;
-
-  Future<Map<int, String>> artists() async => {
-    for (final row in await db.watchArtists().first)
-      row.read<int>('id'): row.read<String>('name'),
-  };
-
-  /// The artists and albums as their lists have them, and of each track the
-  /// ids of its artist and album and its tags.
-  Future<Map<String, Object?>> catalog() async => {
-    'artists': await artists(),
-    'albums': {
-      for (final row
-          in await db
-              .selectAlbumList(
-                ListQuery(kind: MediaKind.albums),
-                orderBy: [AlbumOrderParameter(column: 'id')],
-              )
-              .get())
-        row.read<int>('id'):
-            '${row.read<String>('name')} by ${row.read<String>('artist')}',
-    },
-    'tracks': {
-      for (final t in await db.select(db.trackmetadata).get())
-        t.uuidId:
-            '${t.artistId}/${t.albumId} '
-            '${t.artist}, ${t.albumArtist}, ${t.album}',
-    },
-  };
-
-  Future<Set<int>> foundArtists(String query) async => {
-    for (final row in (await db.getSearchResults(query)).artists)
-      row.read<int>('id'),
-  };
-
-  /// A library sync that brings [tracks] as the server has them, in a change
-  /// stream that has got to [revision].
-  Future<void> syncTracks(List<SeedTrack> tracks, {int? revision}) async =>
-      syncEntries(db, await seedTestBinding(db), [
-        for (final track in tracks)
-          {
-            'type': 'upsert',
-            'revision': revision ?? track.revision,
-            'uuid_id': track.uuid,
-            'track': _withYear(seedTrackJson(track), track.albumYear),
-          },
-      ]);
-}
-
-Map<String, Object?> _withYear(Map<String, Object?> track, int? year) => {
-  ...track,
-  'metadata': {...track['metadata']! as Map<String, Object?>, 'year': year},
-};
 
 void _shownTests() {
   test('a plain rename shows at once in the lists and in search and keeps the '

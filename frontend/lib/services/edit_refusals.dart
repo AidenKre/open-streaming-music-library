@@ -1,18 +1,79 @@
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/database/database.dart'
+    show collectionGoneRejectionReason, trackGoneRejectionReason;
+import 'package:frontend/models/library_scope.dart';
 
-/// The reason of an edit whose body the server refused as too large (413).
-const editTooLargeRejectionReason =
-    'The server did not accept this edit. It was too large.';
+/// The server knows nothing of a batch that was asked about, as after its
+/// library was restored. The batch is sent again.
+const _unknownBatch = 'batch_edit_not_found';
 
-/// A short human-readable reason from the server's error body: its sentence, or
-/// the string `detail` FastAPI sends for domain rejections like an empty-track
-/// edit; generic fallback for shapes we can't parse (pydantic's list detail).
-String rejectionReasonFrom(ApiException e) {
+/// What an error answer of the server means for the queued edit it is about.
+sealed class EditRefusal {
+  const EditRefusal();
+}
+
+/// The server never accepts this edit, for [reason].
+class EditRejected extends EditRefusal {
+  const EditRejected(this.reason);
+
+  /// What the person reads.
+  final String reason;
+}
+
+/// The server does not have the track, album or artist of the edit, or one of
+/// the tracks a batch lists.
+final class EditTargetGone extends EditRejected {
+  const EditTargetGone(super.reason);
+}
+
+/// The server has a newer version of what the edit changes.
+final class EditInConflict extends EditRefusal {
+  const EditInConflict();
+}
+
+/// The answer settles nothing, and the same edit may be accepted later.
+final class EditWaits extends EditRefusal {
+  const EditWaits(this.sentence);
+
+  /// What the server says the edit waits for; null when it does not say.
+  final String? sentence;
+}
+
+/// The server answered the edit of [collection], or of a single track when that
+/// is null, with [e].
+EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
+    switch ((e.statusCode, e.errorCode)) {
+      (_, _unknownBatch) => const EditWaits(null),
+      (404 || 410, _) => EditTargetGone(
+        collection == null
+            ? trackGoneRejectionReason
+            : collectionGoneRejectionReason(collection),
+      ),
+      // The same body would be refused again.
+      (413, _) => const EditRejected(
+        'The server did not accept this edit. It was too large.',
+      ),
+      (422, _) ||
+      (409, 'name_in_use' || 'album_name_in_use') => EditRejected(_reasonOf(e)),
+      // Made again, the edit gets an id of its own.
+      (409, 'operation_conflict') => const EditRejected(
+        'The server did not accept this edit. Make it again.',
+      ),
+      (409, 'revision_conflict') => const EditInConflict(),
+      // A full disk may have room again without the person, but they have to
+      // know meanwhile.
+      (507, _) => EditWaits(e.serverSentence),
+      _ => EditWaits(e.finalRefusalMessage),
+    };
+
+/// The sentence of [e] or, as an edit that would empty a track has, its text;
+/// one of our own when it has neither, as for a value of the wrong type.
+String _reasonOf(ApiException e) {
   if (e.serverSentence case final sentence?) return sentence;
   if (e.errorCode == 'name_in_use') {
     return 'Another track in your library already has this file name.';
   }
   final detail = e.hasStringDetail ? e.detailMessage : null;
-  if (detail != null) return detail;
-  return 'Rejected by the server (invalid or locked field)';
+  return detail ??
+      'The server did not accept this edit. One of its values is not valid.';
 }

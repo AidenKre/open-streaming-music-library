@@ -284,7 +284,8 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   /// The quality of the file here, as a person reads it.
   final String? quality;
 
-  /// Null when only tags or artwork changed.
+  /// Null when, as far as this device can tell, only tags or artwork changed
+  /// (`isKeptAudioCurrent`).
   final AudioChange? audioChange;
 
   /// Whether a new download of it waits or runs.
