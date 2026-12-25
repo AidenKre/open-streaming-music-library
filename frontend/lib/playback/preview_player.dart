@@ -162,8 +162,8 @@ class PreviewPlayer extends Notifier<PreviewState>
   /// Play, so that files it refuses are not loaded without an end.
   bool _mayAskServer = false;
 
-  /// Whether a pause or a close by the person, or a failed load, gives the
-  /// output back to the library, so that the music is never left paused for
+  /// Whether a pause or a close by the person, a refusal or a failed load gives
+  /// the output back to the library, so that the music is never left paused for
   /// a preview that never sounded: true from a hand-over by the library until
   /// this preview produces sound, or until an OS interruption or unplugged
   /// headphones reach it (the library must not start by itself after those).
@@ -284,7 +284,7 @@ class PreviewPlayer extends Notifier<PreviewState>
     if (!_current(generation)) return;
     final refusal = resolution.refusal;
     if (refusal != null) {
-      _set(source, refusal);
+      _endUnplayed(source, refusal);
       return;
     }
     // Paused while its source was still resolving: the output is not taken,
@@ -296,7 +296,7 @@ class PreviewPlayer extends Notifier<PreviewState>
     if (!_current(generation)) return;
     if (!granted) {
       // Refused, unless the person paused meanwhile and gave it up.
-      if (_wantPlaying) _set(source, PreviewStatus.failed);
+      if (_wantPlaying) _endUnplayed(source, PreviewStatus.failed);
       return;
     }
     await _load(source, resolution, from: from, generation: generation);
@@ -346,9 +346,14 @@ class PreviewPlayer extends Notifier<PreviewState>
         return _load(source, newer!, from: from, generation: generation);
       }
     }
+    _endUnplayed(source, PreviewStatus.failed);
+  }
+
+  /// [source] does not play, for the reason [status]. If nothing sounded since
+  /// the hand-over, the music that it paused plays on.
+  void _endUnplayed(PreviewSource source, PreviewStatus status) {
     _wantPlaying = false;
-    _set(source, PreviewStatus.failed);
-    // Nothing sounded: the music the hand-over paused plays on.
+    _set(source, status);
     if (_handsBack) _focus.handBack(AudioOutput.preview);
   }
 
