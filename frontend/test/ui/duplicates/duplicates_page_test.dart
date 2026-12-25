@@ -9,8 +9,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/deletion/deletion_preview.dart';
 import 'package:frontend/services/duplicates/duplicates_header.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
@@ -95,7 +95,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('no fingerprint tool: the spec sentence, exact-only wording', (
+    testWidgets('no fingerprint tool: one sentence, exact-only wording', (
       tester,
     ) async {
       fake.header = duplicatesHeader(dupSummary(fingerprinter: null));
@@ -279,7 +279,7 @@ void main() {
     });
 
     testWidgets('a copy whose file the server could not check says the status '
-        'is unknown, never missing (sign-off OPEN-A-11)', (tester) async {
+        'is unknown, never missing', (tester) async {
       fake.pairs = [
         pairView(dupPair('a', 'b', trackB: dupTrack('b', masterPresent: null))),
       ];

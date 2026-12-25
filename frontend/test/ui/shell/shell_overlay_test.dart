@@ -1,170 +1,142 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
-import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/features/player/player.dart';
+import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/services/session_service.dart'
     show ServerBlockedReason;
-import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/shell/detail_pages.dart';
+import 'package:frontend/ui/shell/frame_banner_column.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../../helpers/test_database.dart';
-import '../browse_harness.dart';
-import '../fake_session_controls.dart';
+import '../../helpers/frame_parts.dart';
+import '../../helpers/pump_app.dart';
+import 'app_frame_stage.dart' show setWindow;
+import 'signed_in_stage.dart';
 
-/// A full-height shell body with overlay chrome whose MEASURED size every
-/// nested surface gets as insets.
+late SignedInStage _stage;
+
+/// Where the pages stand between the bars of the frame, and what an old page
+/// is told of what covers it.
 void main() {
-  late AppDatabase db;
-  late BrowseHarness h;
+  _stage = SignedInStage();
+  _pagePlaceTests();
+  _coveredTests();
+  _bannerTests();
+}
 
-  setUp(() async {
-    db = testDatabase(closeAtEnd: false);
-    await seedLibrary(db, const [
-      SeedTrack(
-        uuid: 'd1',
-        title: 'Kept Song',
-        artistId: 1,
-        artist: 'Downloaded Artist',
-        albumId: 10,
-        album: 'Kept Album',
-        downloaded: true,
-      ),
-    ]);
-    h = await BrowseHarness.create(db);
-  });
+final _home = find.byType(HomePage, skipOffstage: false);
 
-  tearDown(() async {
-    await db.close();
-    await h.dispose();
-  });
+EdgeInsets _homeInsets(WidgetTester tester) =>
+    ShellChromeInsets.of(tester.element(_home));
 
-  Future<void> pumpShell(
-    WidgetTester tester, {
-    FakeSessionControls? session,
-  }) async {
-    await tester.pumpWidget(
-      h.wrap(
-        const SessionHost(root: AppShell()),
-        overrides: [
-          sessionControlsProvider.overrideWithValue(
-            session ?? FakeSessionControls(),
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-  }
-
-  EdgeInsets homeInsets(WidgetTester tester) => ShellChromeInsets.of(
-    tester.element(find.byType(HomePage, skipOffstage: false)),
-  );
-  double heightOf(WidgetTester tester, Finder f) => tester.getSize(f).height;
-
-  testWidgets('content runs the full height under the chrome', (tester) async {
-    await pumpShell(tester);
-    expect(
-      heightOf(tester, find.byType(IndexedStack)),
-      heightOf(tester, find.byType(AppShell)),
-    );
+void _pagePlaceTests() {
+  testWidgets('Home stands between the top bar and the bottom bars, and is '
+      'told that nothing covers it', (tester) async {
+    await _stage.show(tester);
+    expect(tester.getRect(_home).top, tester.getRect(frameTopBar).bottom);
+    expect(tester.getRect(_home).bottom, topOfFrameBottom(tester));
+    expect(topOfFrameBottom(tester), phoneWindow.height - 56 - 56);
+    expect(ShellChromeInsets.maybeOf(tester.element(_home)), isNotNull);
+    expect(_homeInsets(tester), EdgeInsets.zero);
     await teardownTree(tester);
   });
 
-  testWidgets('Home gets the measured top bar and bottom stack as insets', (
-    tester,
-  ) async {
-    await pumpShell(tester);
-    final insets = homeInsets(tester);
-    expect(insets.top, heightOf(tester, find.byKey(AppShell.topBarKey)));
-    expect(
-      insets.bottom,
-      heightOf(tester, find.byKey(AppShell.bottomStackKey)),
-    );
-    expect(insets.bottom, greaterThan(0));
+  testWidgets('the mini player takes its height from the page, as much with a '
+      'track as with nothing playing', (tester) async {
+    await _stage.show(tester);
+    final player = find.byType(MiniPlayerSection);
+    final idle = tester.getRect(player);
+    expect(idle.height, 56);
+    expect(tester.getRect(_home).bottom, idle.top);
+
+    await _stage.play(tester);
+    expect(tester.getRect(player), idle);
+    expect(tester.getRect(_home).bottom, idle.top);
+    expect(_homeInsets(tester), EdgeInsets.zero);
     await teardownTree(tester);
   });
 
-  testWidgets('the mini player appearing grows the bottom inset by its '
-      'laid-out height', (tester) async {
-    await pumpShell(tester);
-    final before = homeInsets(tester).bottom;
-    final track = await tester.runAsync(
-      () => BrowseRepository(db).getTrack('d1'),
-    );
-    h.audio.showTrack(track!);
+  testWidgets('a page with a bar of its own begins at the top of the window, '
+      'and the root has its place again when it leaves', (tester) async {
+    await _stage.show(tester);
+    final place = tester.getRect(_home);
+    openAlbumDetail(tester.element(_home), const AlbumUI(id: 10, artistId: 1));
     await tester.pumpAndSettle();
-    expect(
-      homeInsets(tester).bottom,
-      closeTo(before + heightOf(tester, find.byType(MiniPlayer)), 0.01),
-    );
-    expect(
-      homeInsets(tester).bottom,
-      heightOf(tester, find.byKey(AppShell.bottomStackKey)),
-    );
-    await teardownTree(tester);
-  });
+    expect(frameTopBar, findsNothing);
+    expect(tester.getRect(find.byType(AlbumDetailPage)).top, 0);
+    expect(_homeInsets(tester), EdgeInsets.zero);
 
-  // The floating bar hides under a pushed route, but the root keeps its top
-  // inset (it is covered anyway) so it does not jump when it reappears.
-  testWidgets('the bar hides under a pushed route; the root keeps its top '
-      'inset', (tester) async {
-    await pumpShell(tester);
-    final top = homeInsets(tester).top;
-    expect(top, greaterThan(0));
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
-    expect(find.byKey(AppShell.topBarKey), findsNothing);
-    expect(homeInsets(tester).top, top);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.byKey(AppShell.topBarKey), findsOneWidget);
-    expect(homeInsets(tester).top, top);
+    expect(frameTopBar, findsOneWidget);
+    expect(tester.getRect(_home), place);
     await teardownTree(tester);
   });
 
-  testWidgets('a soft keyboard hides the bottom stack (bottom inset 0)', (
-    tester,
-  ) async {
-    await pumpShell(tester);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    addTearDown(tester.view.resetViewInsets);
+  testWidgets('a soft keyboard hides the bottom bars, and the page ends at '
+      'the keyboard', (tester) async {
+    await _stage.show(tester);
+    final place = tester.getRect(_home);
+    setWindow(tester, phoneWindow, keyboard: 336);
     await tester.pumpAndSettle();
-    expect(find.byKey(AppShell.bottomStackKey), findsNothing);
-    expect(homeInsets(tester).bottom, 0);
-    tester.view.resetViewInsets();
+    expect(frameTab('Home'), findsNothing);
+    expect(tester.getRect(_home).bottom, phoneWindow.height - 336);
+    expect(_homeInsets(tester).bottom, 0);
+
+    setWindow(tester, phoneWindow);
     await tester.pumpAndSettle();
-    expect(find.byKey(AppShell.bottomStackKey), findsOneWidget);
-    expect(homeInsets(tester).bottom, greaterThan(0));
+    expect(frameTab('Home'), findsOneWidget);
+    expect(tester.getRect(_home), place);
     await teardownTree(tester);
   });
+}
 
+void _coveredTests() {
+  testWidgets('on a wide window a banner lies over Home, which is told how '
+      'much of its end that covers', (tester) async {
+    await _stage.show(tester, size: desktopWindow);
+    expect(tester.getRect(_home).bottom, topOfFrameBottom(tester));
+    expect(_homeInsets(tester), EdgeInsets.zero);
+
+    _stage.harness.offline.set(true);
+    await tester.pumpAndSettle();
+    final banner = tester.getSize(find.byType(OfflineBanner)).height;
+    expect(banner, greaterThan(0));
+    expect(
+      topOfFrameBottom(tester),
+      closeTo(tester.getRect(_home).bottom - banner, 0.1),
+    );
+    expect(_homeInsets(tester).bottom, closeTo(banner, 0.1));
+    expect(_homeInsets(tester).top, 0);
+    await teardownTree(tester);
+  });
+}
+
+void _bannerTests() {
   // Blocked behaves as offline, but says why and offers the way out instead
   // of the generic offline banner.
   testWidgets('a blocked session shows its banner instead of the offline one', (
     tester,
   ) async {
-    final session = FakeSessionControls()
-      ..serverBlocked = ServerBlockedReason.differentServer;
-    await pumpShell(tester, session: session);
-    h.offline.set(true);
+    _stage.session.serverBlocked = ServerBlockedReason.differentServer;
+    await _stage.show(tester);
+    _stage.harness.offline.set(true);
     await tester.pumpAndSettle();
-    final stack = find.byKey(AppShell.bottomStackKey);
     expect(
-      find.descendant(of: stack, matching: find.byType(ServerBlockedBanner)),
+      find.descendant(
+        of: find.byType(FrameBannerColumn),
+        matching: find.byType(ServerBlockedBanner),
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('Different server'), findsOneWidget);
     expect(find.byType(OfflineBanner), findsNothing);
 
-    session.setBlocked(ServerBlockedReason.none);
+    _stage.session.setBlocked(ServerBlockedReason.none);
     await tester.pumpAndSettle();
     expect(find.textContaining('Different server'), findsNothing);
     expect(find.byType(OfflineBanner), findsOneWidget);
@@ -174,10 +146,9 @@ void main() {
   // Signed out behaves as offline too, with its own banner.
   testWidgets('a signed-out session shows its banner instead of the offline '
       'one', (tester) async {
-    final session = FakeSessionControls()
-      ..serverBlocked = ServerBlockedReason.signedOut;
-    await pumpShell(tester, session: session);
-    h.offline.set(true);
+    _stage.session.serverBlocked = ServerBlockedReason.signedOut;
+    await _stage.show(tester);
+    _stage.harness.offline.set(true);
     await tester.pumpAndSettle();
     expect(find.textContaining('Signed out'), findsOneWidget);
     expect(find.byType(OfflineBanner), findsNothing);

@@ -2,6 +2,7 @@
 // states, the local intent states, the sets several places agree on, and the
 // attention and review predicates. Pure model code: raw strings, no I/O,
 // nothing from ui/.
+import 'package:frontend/models/upload_filter.dart';
 
 /// The states of an upload run (`upload_runs.state`), exactly the schema's
 /// list.
@@ -19,6 +20,9 @@ abstract final class UploadRunKind {
   static const files = 'files';
   static const folder = 'folder';
 }
+
+/// The label of a run of picked files; a folder's run has the folder's name.
+const selectedFilesLabel = 'Selected files';
 
 /// The server's item states (an upload item's `state`).
 abstract final class ServerItemState {
@@ -58,7 +62,9 @@ abstract final class UploadIntentState {
   static const awaitingBytes = {allocated, transferring};
 }
 
-/// Ended item states: nothing is left to do.
+/// Ended item states: nothing is left to do. An Uploads row in one of them
+/// offers Dismiss. An unpacked ZIP and a failed file are not ended: the
+/// server's list brings them back once this device holds no record of them.
 const endedStates = {
   ServerItemState.imported,
   ServerItemState.duplicate,
@@ -105,6 +111,21 @@ const awaitingOrReceivingBytesStates = {
   UploadIntentState.transferring,
 };
 
+/// The states of a file the server has taken past its bytes. A file the
+/// server refused (`rejected`) or never had (`on_other_device`) is not one.
+const statesPastTheirBytes = {
+  ServerItemState.validating,
+  ServerItemState.committing,
+  ServerItemState.reviewReady,
+  ServerItemState.duplicateConflict,
+  ServerItemState.imported,
+  ServerItemState.duplicate,
+  ServerItemState.failed,
+  ServerItemState.expired,
+  ServerItemState.expanded,
+  UploadIntentState.reviewSubmitted,
+};
+
 /// States the server changes on its own (polled). `expanded` is ended:
 /// never polled, so a pruned batch cannot stall the poll.
 const serverDrivenStates = {
@@ -149,6 +170,31 @@ const doneStates = {
   ServerItemState.imported,
   ServerItemState.duplicate,
   ServerItemState.expanded,
+};
+
+/// The chip of the Uploads list an item is under by its state alone;
+/// [UploadFilter.all] = under All only.
+const uploadFilterOfState = {
+  UploadIntentState.transferring: UploadFilter.uploading,
+  ServerItemState.receiving: UploadFilter.uploading,
+  ServerItemState.validating: UploadFilter.uploading,
+  UploadIntentState.reviewSubmitted: UploadFilter.uploading,
+  ServerItemState.committing: UploadFilter.uploading,
+  UploadIntentState.allocating: UploadFilter.waiting,
+  ServerItemState.allocated: UploadFilter.waiting,
+  UploadIntentState.onOtherDevice: UploadFilter.waiting,
+  ServerItemState.reviewReady: UploadFilter.toReview,
+  ServerItemState.duplicateConflict: UploadFilter.toReview,
+  ServerItemState.failed: UploadFilter.failed,
+  UploadIntentState.rejected: UploadFilter.failed,
+  UploadIntentState.sourceChanged: UploadFilter.failed,
+  UploadIntentState.needsReselect: UploadFilter.failed,
+  ServerItemState.imported: UploadFilter.done,
+  ServerItemState.duplicate: UploadFilter.done,
+  ServerItemState.expanded: UploadFilter.done,
+  UploadIntentState.cancelling: UploadFilter.all,
+  ServerItemState.cancelled: UploadFilter.all,
+  ServerItemState.expired: UploadFilter.all,
 };
 
 /// States in which an Uploads row offers Cancel.
@@ -275,7 +321,7 @@ const serverRetryableCodes = {
 
 /// The error codes of a `review_ready` item the server will refuse again, so
 /// the user cannot fix it by confirming: it is shown as not
-/// importable, needs attention, and offers only Cancel.
+/// importable, needs attention, and cannot be reviewed.
 const serverRefusedReviewCodes = {'upload_library_changed'};
 
 bool isServerRefusedReview(String state, String? errorCode) =>
@@ -293,3 +339,26 @@ bool offersReview(String state, String? errorCode) =>
 bool needsUserAttention(String state, String? errorCode) =>
     uploadAttentionStates.contains(state) ||
     isServerRefusedReview(state, errorCode);
+
+/// Whether a row offers Upload anyway: the library already had its file, and
+/// the file was picked on this device ([bytesHere], from
+/// `UploadIntentRecord.bytesOnThisDevice`), so a stored digest tells it from
+/// any other file.
+bool offersUploadAnyway(String state, {required bool bytesHere}) =>
+    state == ServerItemState.duplicate && bytesHere;
+
+/// Whether a row offers to show its file in its folder: it is under the Failed
+/// chip, this device knows the file's [sourcePath] and it has a file manager.
+/// [waitsForFolder]: the row's run waits for its folder.
+bool offersShowFile(
+  String state,
+  String? errorCode, {
+  required String? sourcePath,
+  required bool hasFileManager,
+  required bool waitsForFolder,
+}) {
+  if (!hasFileManager || sourcePath == null || sourcePath.isEmpty) return false;
+  if (waitsForFolder && needsBytesHereStates.contains(state)) return false;
+  return uploadFilterOfState[state] == UploadFilter.failed ||
+      isServerRefusedReview(state, errorCode);
+}
