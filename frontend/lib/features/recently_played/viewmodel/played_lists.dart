@@ -76,6 +76,11 @@ class PlayedLists {
 
   bool get isDownloadedOnly => _filters.downloaded;
 
+  /// Whether the user wants only what is downloaded. Not when the filter is on
+  /// for no other reason than that the device is offline.
+  bool get wantsDownloadedOnly =>
+      _filters.downloaded && !_filters.downloadedByOffline;
+
   SnapshotPagingController<ResolvedRecent, RecentRef> operator [](
     MediaKind kind,
   ) => _pages[kind]!;
@@ -109,6 +114,18 @@ class PlayedLists {
     }
   }
 
+  void pause() {
+    for (final pages in _pages.values) {
+      pages.pause();
+    }
+  }
+
+  void resume() {
+    for (final pages in _pages.values) {
+      pages.resume();
+    }
+  }
+
   void dispose() {
     for (final pages in _pages.values) {
       pages.dispose();
@@ -127,6 +144,8 @@ final playedListsProvider = Provider.autoDispose
         onChange: ref.notifyListeners,
       );
       ref
+        ..onCancel(lists.pause)
+        ..onResume(lists.resume)
         ..onDispose(lists.dispose)
         ..listen(
           offlineModeProvider,

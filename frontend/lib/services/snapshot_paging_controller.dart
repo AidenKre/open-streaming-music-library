@@ -89,6 +89,7 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   StreamSubscription<SnapshotStaleness>? _freshness;
   StreamSubscription<List<R>>? _rowWatch;
+  bool _isPaused = false;
 
   /// The snapshot that [rows] are of; null while these are.
   HistorySnapshotToken? get token => _token;
@@ -151,8 +152,10 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     final again = _again;
     if (_disposed || again == null) return;
     _clearFailure();
-    notifyListeners();
+    // Told after it began: a listener that asks for more rows then does not
+    // have the same page read twice.
     again();
+    notifyListeners();
   }
 
   /// Forgets the rows, takes a new snapshot and starts at its first page.
@@ -172,8 +175,8 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
     if (_disposed) return;
     final hadFailed = _failed;
     final generation = _supersede();
-    if (hadFailed) notifyListeners();
     _capture(generation, max(_pageSize, _rows?.length ?? 0));
+    if (hadFailed) notifyListeners();
   }
 
   /// Has the answer of every earlier request dropped.
@@ -313,6 +316,21 @@ class SnapshotPagingController<R, K> extends ChangeNotifier {
       // A failed read leaves the rows as they were.
       onError: (Object _) {},
     );
+    if (_isPaused) watch.pause();
+  }
+
+  /// Stops following what the rows show, while nobody looks at them.
+  void pause() {
+    if (_isPaused) return;
+    _isPaused = true;
+    _rowWatch?.pause();
+  }
+
+  /// Follows the rows again, and shows what they missed since [pause].
+  void resume() {
+    if (!_isPaused) return;
+    _isPaused = false;
+    _rowWatch?.resume();
   }
 
   void _cancelWatches() {

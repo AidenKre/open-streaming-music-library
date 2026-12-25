@@ -40,8 +40,9 @@ abstract interface class RecentlyPlayedCommands {
   void pressShuffle();
 
   /// Opens the page with everything of [kind] from the page of short sections,
-  /// and that page from a section elsewhere, each with the filter of this
-  /// place. Does nothing on a page of one kind, or for a kind it has not.
+  /// and that page from a section elsewhere. Each takes the filter of this
+  /// place along, unless only being offline turned that on. Does nothing on a
+  /// page of one kind, or for a kind it has not.
   void pressSeeAll(MediaKind kind);
 
   /// Reads again every list that could not be read, from where it failed. The

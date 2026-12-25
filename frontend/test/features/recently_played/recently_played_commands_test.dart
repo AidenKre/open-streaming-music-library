@@ -308,6 +308,18 @@ void _seeAllTests() {
     });
   }
 
+  test(
+    'a filter that only being offline turned on does not go along',
+    () async {
+      final h = await RecentlyPlayedHarness.create();
+      await h.open(overview);
+      h.goOffline();
+      await h.shows(overview, (state) => state.isDownloadedOnly);
+      h.commands(overview).pressSeeAll(.albums);
+      expect(h.destinations, const [OpenSeeAll(RecentlyPlayedSeeAll(.albums))]);
+    },
+  );
+
   test('a filter that was changed since goes along, and a full list has no See '
       'all', () async {
     final h = await RecentlyPlayedHarness.create();

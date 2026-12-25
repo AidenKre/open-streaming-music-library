@@ -126,6 +126,7 @@ class _Owner {
 void main() {
   _pagingTests();
   _rowTests();
+  _pauseTests();
   _retryTests();
   _refreshTests();
   _renewTests();
@@ -204,6 +205,29 @@ void _rowTests() {
   });
 }
 
+void _pauseTests() {
+  test('while it is paused the rows are not followed, also those of a page '
+      'that comes meanwhile', () async {
+    final owner = _Owner();
+    final pager = owner.pager..startOn(_token(5));
+    await owner.answer(['a'], 1);
+    final first = owner.rowWatches.single;
+    pager.pause();
+    expect(first.changes.isPaused, isTrue);
+    pager.loadMore();
+    await owner.answer(['b'], null);
+    final second = owner.rowWatches.last;
+    expect(second.changes.isPaused, isTrue);
+    await owner.change(second, ['A', 'B']);
+    expect(pager.rows, ['a', 'b']);
+
+    pager.resume();
+    await pumpEventQueue();
+    expect(second.changes.isPaused, isFalse);
+    expect(pager.rows, ['A', 'B']);
+  });
+}
+
 void _retryTests() {
   group('retry', () {
     test('repeats a failed page once and keeps the loaded rows', () async {
@@ -225,6 +249,28 @@ void _retryTests() {
       await owner.answer(['b'], null);
       expect(pager.rows, ['a', 'b']);
     });
+
+    for (final (name, again, reads) in [
+      ('retry', (SnapshotPagingController<String, int> p) => p.retry(), 3),
+      ('renew', (SnapshotPagingController<String, int> p) => p.renew(), 2),
+    ]) {
+      test('$name reads one page also when a listener asks for more rows as '
+          'soon as it hears of it', () async {
+        final owner = _Owner();
+        final pager = owner.pager..startOn(_token(5));
+        await owner.answer(['a'], 1);
+        await owner.change(owner.rowWatches.single, []);
+        pager.loadMore();
+        await owner.fail();
+        pager.addListener(() {
+          if (pager.rows!.isEmpty) pager.loadMore();
+        });
+
+        again(pager);
+        await pumpEventQueue();
+        expect(owner.fetches, hasLength(reads));
+      });
+    }
 
     test('repeats a failed capture', () async {
       final owner = _Owner();

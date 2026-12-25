@@ -3,6 +3,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
+import 'package:frontend/features/recently_played/viewmodel/played_lists.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -278,6 +279,27 @@ void _failureTests() {
       }, everyElement(MediaKind.albums));
     },
   );
+
+  test('a short section that could not be renewed keeps its rows and says that '
+      'they are not up to date', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.open(overview);
+    h.snapshots.isFailing = (key) =>
+        (key as RecentsFilterKey).kind == MediaKind.albums;
+    h.commands(overview).takeSnapshot();
+    final state = await h.shows(
+      overview,
+      (state) => state.list(MediaKind.albums).moreStatus is ErrorStatus,
+    );
+    expect(state.names(MediaKind.albums), _sections[MediaKind.albums]);
+    expect(
+      state.list(MediaKind.albums).moreStatus,
+      const ErrorStatus(
+        message: "Couldn't update recently played.",
+        canRetry: true,
+      ),
+    );
+  });
 }
 
 void _filterTests() {
@@ -422,6 +444,28 @@ void _lifeTests() {
     closeTopPage(h.container);
     await h.container.pump();
     expect(h.isKept(overview), isFalse);
+  });
+
+  test('while a page is not drawn its lists do not follow the library, and '
+      'they catch up when it is drawn again', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.open(overview);
+    final lists = h.container.read(playedListsProvider(overview));
+    h.leave(overview);
+    await h.container.pump();
+    final before = lists[MediaKind.tracks].rows;
+    await h.rename('a2', 'Yarrow II');
+    // A read set off by the write would be over once this one is.
+    await pumpEventQueue();
+    await h.db.customSelect('SELECT 1').get();
+    await pumpEventQueue();
+    expect(lists[MediaKind.tracks].rows, same(before));
+
+    h.listen(overview);
+    await h.showsNames(overview, MediaKind.tracks, [
+      for (final name in _sections[MediaKind.tracks]!)
+        name == 'Yarrow' ? 'Yarrow II' : name,
+    ]);
   });
 
   test(

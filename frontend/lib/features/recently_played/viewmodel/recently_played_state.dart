@@ -17,6 +17,9 @@ const recentlyPlayedLoadFailedMessage = "Couldn't load recently played.";
 const recentlyPlayedRowsFailedMessage =
     "Couldn't load more of recently played.";
 
+/// Shown after the rows of a short section when they could not be renewed.
+const recentlyPlayedUpdateFailedMessage = "Couldn't update recently played.";
+
 final class RecentlyPlayedState extends ValueEqual {
   RecentlyPlayedState({
     required this.isDownloadedOnly,
@@ -102,8 +105,9 @@ final class PlayedList extends ValueEqual {
   final List<PlayedRow> rows;
 
   /// What stands after [rows]: a [LoadingStatus] while more may follow, an
-  /// [ErrorStatus] with [recentlyPlayedRowsFailedMessage] after a failed read,
-  /// else a [ReadyStatus]. A short section that has all its rows is ready.
+  /// [ErrorStatus] with [recentlyPlayedRowsFailedMessage], or on a short
+  /// section [recentlyPlayedUpdateFailedMessage], after a failed read, else a
+  /// [ReadyStatus]. A short section that has all its rows is ready.
   final LoadStatus moreStatus;
 
   @override

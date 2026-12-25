@@ -99,7 +99,8 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
       // A sync that runs already can have missed what the user waits for.
       await ref.read(trackSyncProvider.notifier).syncFreshForUserAction();
     } catch (error) {
-      // The sync line tells the user.
+      // The sync line tells of a sync that began and failed. The new snapshots
+      // below are taken either way.
       developer.log(
         'Library sync ended with ${error.runtimeType}',
         name: 'RecentlyPlayedViewModel',
@@ -142,7 +143,7 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
   @override
   void pressSeeAll(MediaKind kind) {
     if (!place.kinds.contains(kind)) return;
-    final downloadedOnly = _lists.isDownloadedOnly;
+    final downloadedOnly = _lists.wantsDownloadedOnly;
     final RecentlyPlayedPagePlace? next = switch (place) {
       RecentlyPlayedSectionPlace() => RecentlyPlayedOverview(
         downloadedOnly: downloadedOnly,

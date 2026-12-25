@@ -71,8 +71,13 @@ LoadStatus _statusOf(PlayedPages pages, {required bool isDownloadedOnly}) {
 
 LoadStatus _moreStatusOf(RecentlyPlayedPlace place, PlayedPages pages) {
   if (pages.failed) {
-    return const ErrorStatus(
-      message: recentlyPlayedRowsFailedMessage,
+    return ErrorStatus(
+      message: switch (place) {
+        // It never asks for more rows, only for new snapshots.
+        RecentlyPlayedOverview() => recentlyPlayedUpdateFailedMessage,
+        RecentlyPlayedSectionPlace() ||
+        RecentlyPlayedFullList() => recentlyPlayedRowsFailedMessage,
+      },
       canRetry: true,
     );
   }
