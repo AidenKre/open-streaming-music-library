@@ -1,3 +1,4 @@
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
@@ -46,6 +47,32 @@ class SavedQueue {
         /* as above */
       }
     }
+  }
+
+  /// Gives the queue [sessionId], which is about to start at [current], the
+  /// modes the player shows by now: they can have changed since it was written.
+  /// A null [shuffle] leaves its order as it is. Returns [current] at its place
+  /// in the order that gives.
+  Future<QueuePlaybackEntry> takeModes(
+    int sessionId,
+    QueuePlaybackEntry current, {
+    required QueueRepeatMode repeat,
+    required bool? shuffle,
+  }) async {
+    final written = (await _queue.getSessionSnapshot(sessionId))?.session;
+    if (written == null) return current;
+    if (written.repeatMode != repeat.name) {
+      await _queue.updateRepeatMode(sessionId, repeat.name);
+    }
+    if (shuffle == null || written.shuffleEnabled == shuffle) return current;
+    await _order.storeShuffle(
+      sessionId,
+      enable: shuffle,
+      orderBefore: await _queue.getPlayOrderItemIds(sessionId),
+      playingItemId: () => current.itemId,
+    );
+    return await _queue.getPlaybackEntryForItem(sessionId, current.itemId) ??
+        current;
   }
 
   /// Saves the place that is shown.
