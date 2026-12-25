@@ -3,6 +3,7 @@
 // upload_item_state.dart, and the server's names there are exactly the
 // server's own list. The expected names are written here by hand, never
 // taken from production code.
+import 'dart:convert' show LineSplitter;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 
+import '../../helpers/lib_sources.dart';
 import '../../helpers/upload_state_chips.dart';
 
 /// The server's item states, by hand.
@@ -41,8 +43,12 @@ const _localStates = {
   'on_other_device',
 };
 
-/// Where a state name may not be written as a string literal.
-const _folders = ['lib/services/uploads', 'lib/ui/uploads'];
+/// Those that conversions, deletions or the counts of the server spell the
+/// same: outside the code of the uploads they name no state.
+const _sharedWords = {'imported', 'failed', 'cancelled', 'expired', 'rejected'};
+
+/// The one place that writes them.
+const _statesPath = 'lib/models/upload_item_state.dart';
 
 /// The file of the upload runs' states, one of which, `cancelled`, is spelled
 /// as an item's, and the line that defines one: `static const name = 'value';`.
@@ -125,29 +131,25 @@ void main() {
     // A whole single- or double-quoted literal that is exactly a state name.
     final literal = RegExp('([\'"])(${names.join('|')})\\1');
     final found = <String>[];
-    var files = 0;
-    for (final folder in _folders) {
-      for (final f
-          in Directory(folder)
-              .listSync(recursive: true)
-              .whereType<File>()
-              .where((f) => f.path.endsWith('.dart'))) {
-        final path = f.path.replaceAll(r'\', '/');
-        files++;
-        final allowed = _errorCodeLines[path] ?? const <String>{};
-        final lines = f.readAsLinesSync();
-        for (var n = 0; n < lines.length; n++) {
-          final line = lines[n].trim();
-          if (line.startsWith('//')) continue; // comments, docs
-          if (allowed.contains(line)) continue;
-          if (path == _runStatesPath && _definition.hasMatch(line)) continue;
-          for (final m in literal.allMatches(line)) {
-            found.add('$path:${n + 1}: ${m.group(0)}');
-          }
+    var uploadFiles = 0;
+    for (final MapEntry(key: name, value: source) in libSources().entries) {
+      final path = 'lib/$name';
+      if (path == _statesPath || path.endsWith('.g.dart')) continue;
+      final isUploads = path.contains('/uploads/');
+      if (isUploads) uploadFiles++;
+      final allowed = _errorCodeLines[path] ?? const <String>{};
+      for (final (n, text) in const LineSplitter().convert(source).indexed) {
+        final line = text.trim();
+        if (line.startsWith('//')) continue; // comments, docs
+        if (allowed.contains(line)) continue;
+        if (path == _runStatesPath && _definition.hasMatch(line)) continue;
+        for (final m in literal.allMatches(line)) {
+          if (!isUploads && _sharedWords.contains(m.group(2))) continue;
+          found.add('$path:${n + 1}: ${m.group(0)}');
         }
       }
     }
-    expect(files, greaterThan(20), reason: 'the folders were read');
+    expect(uploadFiles, greaterThan(20), reason: 'the files were read');
     expect(found, isEmpty);
   });
 

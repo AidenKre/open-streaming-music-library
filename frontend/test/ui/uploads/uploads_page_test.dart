@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show FolderWalkResult;
+import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentRecord, UploadIntentStore;
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -811,7 +811,7 @@ void main() {
   ) async {
     await pumpPage(tester, fakeUploadsOverview(const []));
     fake.set(
-      notice: const UploadsNotice('2 files were left out', [
+      notice: UploadsNotice('2 files were left out', [
         'empty.flac: The file is empty.',
         "locked.flac: The file couldn't be read.",
       ]),
