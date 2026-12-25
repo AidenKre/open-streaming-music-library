@@ -14,17 +14,15 @@ import 'package:frontend/services/stale_downloads_provider.dart';
 
 /// Downloads of tracks of the sample library, in memory: a real queue, of which
 /// nothing starts or ends by itself.
-class ScenarioDownloads extends ChangeNotifier implements DownloadManager {
+class ScenarioDownloads implements DownloadManager {
   ScenarioDownloads({
     this.isOffline = false,
     Map<TrackUI, DownloadStatus> jobs = const {},
   }) {
-    _queue
-      ..addAll([
-        for (final MapEntry(key: track, value: status) in jobs.entries)
-          DownloadJob(track: track, quality: _quality, status: status),
-      ])
-      ..addListener(notifyListeners);
+    _queue.addAll([
+      for (final MapEntry(key: track, value: status) in jobs.entries)
+        DownloadJob(track: track, quality: _quality, status: status),
+    ]);
   }
 
   static const _quality = '192';
@@ -92,10 +90,13 @@ class ScenarioDownloads extends ChangeNotifier implements DownloadManager {
   }
 
   @override
-  void dispose() {
-    _queue.dispose();
-    super.dispose();
-  }
+  void addListener(VoidCallback listener) => _queue.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _queue.removeListener(listener);
+
+  @override
+  void dispose() => _queue.dispose();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
