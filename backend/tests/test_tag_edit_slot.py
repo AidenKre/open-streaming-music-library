@@ -453,3 +453,20 @@ def test_the_busy_body_has_the_keys_of_its_answer_keys_entry(
     assert r.status_code == 503
     entry = json.loads(ANSWER_KEYS_FILE.read_text(encoding="utf-8"))["server_busy"]
     assert sorted(r.json()["detail"]) == entry
+
+
+@pytest.mark.parametrize(("name", "codec"), [("song.wav", "pcm_s16le"), ("gone.m4a", "aac")])
+def test_an_edit_that_cannot_change_the_file_answers_that_it_never_will(
+    name: str, codec: str, open_app_client: OpenAppClient, tmp_path: Path
+) -> None:
+    with open_app_client() as client:
+        path = tmp_path / "music" / "admin" / "Art" / name
+        if codec == "pcm_s16le":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"RIFF-not-really")
+        track = _add_track(client, path, codec=codec)
+
+        r = _master_edit(client, track.uuid_id, track.revision)
+
+        assert r.status_code == 200
+        assert (r.json()["master_written"], r.json()["master_pending"]) == (False, False)

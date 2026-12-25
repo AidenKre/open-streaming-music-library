@@ -14,6 +14,11 @@ enum EditWriteMode {
       values.firstWhere((mode) => mode.wire == wire, orElse: () => dbOnly);
 }
 
+/// [fields] of an edit as the server saves them: the date sets the year too, to
+/// the four digits it starts with, and a year alone becomes the date.
+Map<String, Object?> withYearAndDate(Map<String, Object?> fields) =>
+    throw UnimplementedError();
+
 /// A persistence-neutral, in-memory description of edits to a track's editable
 /// fields. The cross-phase reuse unit: the Get Info form and the upload
 /// review drive it, and the edit outbox (`EditOutbox`) queues and sends it —

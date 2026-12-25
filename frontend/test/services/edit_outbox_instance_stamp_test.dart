@@ -1,5 +1,5 @@
 // An edit-outbox flush whose PATCH response is stamped by another server
-// instance treats that edit as not delivered:
+// instance applies nothing of that answer to the edit:
 //  * the flush stops at the first mismatching response: that edit's row,
 //    and every local catalog row, stay as before the send (not
 //    acknowledged, conflicted or rejected), whatever the status

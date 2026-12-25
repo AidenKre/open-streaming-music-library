@@ -279,5 +279,6 @@ def test_the_tag_edit_pending_swap_answer_is_not_a_busy_answer(
         "uuid_id": track.uuid_id,
         "revision": track.revision + 1,
         "master_written": False,
+        "master_pending": True,
     }
     assert "Retry-After" not in response.headers

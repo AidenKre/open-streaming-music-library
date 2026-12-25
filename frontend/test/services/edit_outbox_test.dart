@@ -115,7 +115,7 @@ ProviderContainer _container(
               segs.length == 2 &&
               segs.first == 'tracks') {
             _getCalls.add(segs[1]);
-            return onGetTrack?.call(segs[1]) ?? http.Response('', 404);
+            return onGetTrack?.call(segs[1]) ?? trackNotFound();
           }
           // GET /changes (legacy fallback) → empty page.
           return http.Response(
@@ -344,7 +344,7 @@ void main() {
       await seedTrackRow(db, 'u1', revision: 5);
       final outbox = _container(
         db,
-        onPatch: (_) async => http.Response('', 404),
+        onPatch: (_) async => trackNotFound(),
       ).read(editOutboxProvider);
 
       await outbox.enqueue(
@@ -2255,16 +2255,8 @@ void main() {
     final answers = <String, http.Response Function()>{
       '200': _ok,
       '409': () => _conflict(9),
-      '404': () => http.Response(
-        '{"detail":"Track not found"}',
-        404,
-        headers: {'content-type': 'application/json'},
-      ),
-      '410': () => http.Response(
-        '{"detail":"gone"}',
-        410,
-        headers: {'content-type': 'application/json'},
-      ),
+      '404': trackNotFound,
+      '410': () => trackNotFound(status: 410),
       '422': () => http.Response(
         jsonEncode({'detail': 'Year is locked.'}),
         422,
