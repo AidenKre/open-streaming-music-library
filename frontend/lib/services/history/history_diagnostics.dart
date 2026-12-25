@@ -56,6 +56,9 @@ class HistoryDiagnostics {
   /// track reference. A reference missing here is
   /// shown as `unknownTrackName`, never as the reference itself.
   final Map<String, String> trackNames;
+
+  /// The state in one line. Of several that hold, the most serious one.
+  String get summary => throw UnimplementedError();
 }
 
 /// The live history diagnostics: the store's counts plus the sync status,
