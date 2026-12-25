@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/downloads_lists.dart';
+import 'package:frontend/features/downloads/view/downloads_measures.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/common/page_state.dart';
@@ -45,29 +46,34 @@ class DownloadsPage extends ConsumerWidget {
     final commands = ref.watch(downloadsCommandsProvider);
     return OsmlLayoutBuilder(
       builder: (_, layout) {
-        final isWide = layout.atLeast(.wide);
+        final measures = DownloadsMeasures.of(layout);
+        final isWide = measures == .wide;
         final numbers = _numbersOf(state);
         return PageTemplate(
           PageSpec(
             title: PageTitle('Downloads', lineBelow: isWide ? null : numbers),
             exit: .back,
             body: [
-              SliverToBoxAdapter(
-                child: isWide
-                    ? _WideHead(
-                        numbers,
-                        onDownload: commands.pressDownloadMusic,
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: _downloadMusic(commands.pressDownloadMusic),
-                      ),
+              SliverPadding(
+                padding: EdgeInsets.only(
+                  left: measures.left,
+                  right: measures.right,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: isWide
+                      ? _WideHead(
+                          numbers,
+                          onDownload: commands.pressDownloadMusic,
+                        )
+                      : _downloadMusic(commands.pressDownloadMusic),
+                ),
               ),
               if (state.isOffline)
                 SliverPadding(
-                  padding: isWide
-                      ? const EdgeInsets.only(left: 48, right: 64)
-                      : const EdgeInsets.symmetric(horizontal: 18),
+                  padding: EdgeInsets.only(
+                    left: measures.left + measures.besideNotice,
+                    right: measures.right + measures.besideNotice,
+                  ),
                   sliver: const SliverToBoxAdapter(
                     child: StatusLine.running(downloadsOfflineMessage),
                   ),
@@ -77,7 +83,7 @@ class DownloadsPage extends ConsumerWidget {
                 // The state has no action and never fails.
                 onAction: (_) {},
                 onTryAgain: () {},
-                slivers: [DownloadsLists(state, commands, layout: layout)],
+                slivers: [DownloadsLists(state, commands, measures: measures)],
               ),
             ],
           ),
@@ -104,24 +110,21 @@ class _WideHead extends StatelessWidget {
   final VoidCallback onDownload;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 48, right: 64),
-    child: Row(
-      spacing: context.osml.space(.md),
-      children: [
-        Expanded(
-          child: Text(
-            numbers,
-            style: context.osml
-                .type(.body)
-                .copyWith(color: context.osml.color(.textMuted)),
-          ),
+  Widget build(BuildContext context) => Row(
+    spacing: context.osml.space(.md),
+    children: [
+      Expanded(
+        child: Text(
+          numbers,
+          style: context.osml
+              .type(.body)
+              .copyWith(color: context.osml.color(.textMuted)),
         ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 190, maxHeight: 44),
-          child: _downloadMusic(onDownload),
-        ),
-      ],
-    ),
+      ),
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 190, maxHeight: 44),
+        child: _downloadMusic(onDownload),
+      ),
+    ],
   );
 }
