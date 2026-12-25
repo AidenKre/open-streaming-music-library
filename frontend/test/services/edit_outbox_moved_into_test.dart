@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,6 +27,7 @@ void main() {
 
   _albumTests(() => h, () => server);
   _laterMoveTests(() => h, () => server);
+  _laterBatchTests(() => h, () => server);
   _artistTests(() => h, () => server);
   _lookupTests();
   _propertyTests(() => h, () => server);
@@ -160,6 +162,48 @@ void _laterMoveTests(_App app, _Server server) {
         for (final uuid in ['b', 'a', 'c', 's', 'q'])
           uuid: uuid == listed ? 'Jazz' : null,
       });
+    });
+  }
+}
+
+void _laterBatchTests(_App app, _Server server) {
+  const quintet = ArtistScope(artistId: 4);
+  for (final (name, first, later) in [
+    (
+      'an album goes before a later edit that merges another album into it',
+      (otherAlbum, 'c', {'genre': 'Jazz'}),
+      (EditOutboxHarness h) =>
+          h.editAll(firstAlbum, ['b', 'a'], {'album': 'Evening'}),
+    ),
+    (
+      'an artist goes before a later one that gives another artist their name',
+      (quintet, 'q', {'genre': 'Jazz'}),
+      (EditOutboxHarness h) => h.rename(theBand, 'Quintet'),
+    ),
+    (
+      'the name of an artist goes before a later edit that gives a track of '
+          'another one the old name',
+      (quintet, 'q', {newArtistNameField: 'Combo'}),
+      (EditOutboxHarness h) => h.editTrack('a', {'artist': 'Quintet'}),
+    ),
+  ]) {
+    test('while the server saves it, an edit of $name', () async {
+      final h = app();
+      server().add(placedTrack('q', (4, 'Quintet'), (1, 'Dawn')));
+      await h.sync();
+      final (target, listed, values) = first;
+      await h.editAll(target, [listed], values, revisions: {'q': 2});
+      await later(h);
+      final running = server().acceptOnce();
+      await h.outbox.flush();
+      expect(server().batches, hasLength(1));
+      expect(server().http.requestsMatching('PATCH'), isEmpty);
+
+      running.save();
+      await h.outbox.sendBatches();
+      await h.outbox.flush();
+      expect(server().conflicts, 0);
+      expect(await h.entries(), isEmpty);
     });
   }
 }

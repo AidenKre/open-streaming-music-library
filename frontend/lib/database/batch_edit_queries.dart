@@ -55,7 +55,7 @@ mixin _BatchEditQueries
     required int syncedTo,
     required Set<int> syncedFor,
   }) => transaction(() async {
-    final first = await _firstToSend(leavingOut);
+    final first = await _firstBatchToSend(leavingOut);
     if (first == null) return null;
     final id = first.id;
     if (!first.sent && !syncedFor.contains(id)) {
@@ -67,40 +67,46 @@ mixin _BatchEditQueries
     return ReadyBatch(id, await _batchOf(entry), sentBefore: first.sent);
   });
 
-  Future<PendingEdit?> _firstToSend(Set<int> leavingOut) async {
-    final row = await customSelect(
-      'SELECT e.* FROM pending_edits e WHERE e.batch_id IS NOT NULL '
-      "AND e.status = '${PendingEditStatus.pending}' "
-      'AND e.id NOT IN (${leavingOut.join(', ')}) '
-      'AND NOT EXISTS (SELECT 1 FROM pending_batch_tracks own '
-      'WHERE own.edit_id = e.id '
-      'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
-      'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
-      "AND earlier.status <> '${PendingEditStatus.rejected}')) "
-      'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
-      'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
-      'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
-      "AND earlier.status <> '${PendingEditStatus.rejected}')) "
-      'ORDER BY e.id LIMIT 1',
-      readsFrom: {pendingEdits, pendingBatchTracks},
-    ).getSingleOrNull();
-    return row == null ? null : pendingEdits.mapFromRow(row);
-  }
+  Future<PendingEdit?> _firstBatchToSend(Set<int> leavingOut) => _firstToSend(
+    leavingOut,
+    where:
+        'e.batch_id IS NOT NULL '
+        'AND NOT EXISTS (SELECT 1 FROM pending_batch_tracks own '
+        'WHERE own.edit_id = e.id '
+        'AND EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
+        'WHERE earlier.uuid_id = own.uuid_id AND earlier.id < e.id '
+        "AND earlier.status <> '${PendingEditStatus.rejected}')) "
+        'AND (NOT ${_isRename('e')} OR NOT EXISTS ('
+        'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
+        'AND (earlier.album_id IS NOT NULL OR ${_isRename('earlier')}) '
+        "AND earlier.status <> '${PendingEditStatus.rejected}'))",
+  );
 
-  /// The first pending track edit that is not in [leavingOut]. One waits behind
-  /// an earlier edit of its track and behind an earlier batch for the album or
-  /// artist it moves the track to; a rejected edit holds nothing up.
-  Future<PendingEdit?> nextTrackEditToSend(Set<int> leavingOut) async {
+  /// The first pending track edit that is not in [leavingOut] and does not
+  /// follow another open edit of its track.
+  Future<PendingEdit?> nextTrackEditToSend(Set<int> leavingOut) => _firstToSend(
+    leavingOut,
+    where:
+        'e.uuid_id IS NOT NULL '
+        'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
+        'WHERE earlier.uuid_id = e.uuid_id AND earlier.id < e.id '
+        "AND earlier.status <> '${PendingEditStatus.rejected}')",
+  );
+
+  /// The first pending edit `e` for which [where] holds and that is not in
+  /// [leavingOut]. One that moves a track into the album or artist of an
+  /// earlier batch waits behind that one; a rejected edit holds nothing up.
+  Future<PendingEdit?> _firstToSend(
+    Set<int> leavingOut, {
+    required String where,
+  }) async {
     final passedOver = {...leavingOut};
     while (true) {
       final row = await customSelect(
-        'SELECT e.* FROM pending_edits e WHERE e.uuid_id IS NOT NULL '
-        "AND e.status = '${PendingEditStatus.pending}' "
+        'SELECT e.* FROM pending_edits e '
+        "WHERE e.status = '${PendingEditStatus.pending}' "
         'AND e.id NOT IN (${passedOver.join(', ')}) '
-        'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
-        'WHERE earlier.uuid_id = e.uuid_id AND earlier.id < e.id '
-        "AND earlier.status <> '${PendingEditStatus.rejected}') "
-        'ORDER BY e.id LIMIT 1',
+        'AND $where ORDER BY e.id LIMIT 1',
         readsFrom: {pendingEdits, pendingBatchTracks},
       ).getSingleOrNull();
       if (row == null) return null;

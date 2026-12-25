@@ -51,9 +51,9 @@ mixin _MovedTrackQueries
     );
   }
 
-  /// Whether [edit], of a single track, moves it into the album or artist of a
-  /// batch queued before it that is still open. The batch does not list that
-  /// track, so the server would refuse it if the track were there first.
+  /// Whether [edit] moves a track into the album or artist of a batch queued
+  /// before it that is still open. That batch does not list the track, so the
+  /// server would refuse it if the track were there first.
   Future<bool> _movesIntoEarlierBatch(PendingEdit edit) async {
     if (!edit.values.keys.any(_listingFields.contains)) return false;
     final earlier =
@@ -64,18 +64,30 @@ mixin _MovedTrackQueries
                   t.status.isIn(PendingEditStatus.unsettled),
             ))
             .get();
-    final tags = {
-      ..._decodeFields(edit.originalValuesJson ?? '{}'),
-      ...edit.values,
-    };
-    return earlier.any((batch) {
-      final ofAlbum = batch.albumId != null;
-      final place = _placeOf(
-        _decodeFields(batch.originalValuesJson!),
-        ofAlbum: ofAlbum,
-      );
-      return place.artist != null && _placeOf(tags, ofAlbum: ofAlbum) == place;
-    });
+    if (earlier.isEmpty) return false;
+    final edited = await customSelect(
+      'SELECT * FROM ($_editedTracks) WHERE id = ?',
+      variables: [Variable.withInt(edit.id)],
+      readsFrom: {pendingEdits, pendingBatchTracks},
+    ).map(_trackEditOf).get();
+    final tagsAfter = [
+      for (final track in edited) {...track.before, ...track.values},
+    ];
+    return earlier.any((batch) => tagsAfter.any((t) => _isAbout(batch, t)));
+  }
+
+  /// Whether the album or artist of [batch] has a track with [tags].
+  static bool _isAbout(PendingEdit batch, Map<String, Object?> tags) {
+    final ofAlbum = batch.albumId != null;
+    final place = _placeOf(
+      _decodeFields(batch.originalValuesJson!),
+      ofAlbum: ofAlbum,
+    );
+    if (place.artist == null) return false;
+    return _placeOf(tags, ofAlbum: ofAlbum) == place ||
+        // A new name goes to every track that has the old one.
+        (batch.newArtistName != null &&
+            tagMatchKey(tags['artist'] as String?) == place.artist);
   }
 
   /// The tracks that edits of this device moved to [target] and that it lists
