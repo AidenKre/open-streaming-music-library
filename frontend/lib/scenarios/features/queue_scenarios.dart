@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/queue/queue.dart';
-import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/scenarios/fakes/queue_fakes.dart';
@@ -10,7 +9,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// The Queue tab with its real view model, over a queue in memory.
 ///
 /// - `queue_tab`: both groups, one track taken out, those added by hand
-///   cleared, and these put back by Undo.
+///   cleared, and these put back as Undo does.
 /// - `queue_empty`: nothing plays.
 List<Scenario> queueScenarios() => const [
   Scenario(name: 'queue_tab', open: _tab),
@@ -21,46 +20,42 @@ List<Scenario> queueScenarios() => const [
 const _tidewater = 23;
 
 ScenarioScreen _tab() {
+  final queue = ScenarioQueue();
   late final WidgetRef ref;
-  ToastMessage? toast;
-  ScenarioStep step(
-    String label, {
-    required String action,
-    required void Function(QueueCommands commands) press,
-  }) => ScenarioStep(
-    label: label,
-    action: action,
-    run: () async => press(ref.read(queueCommandsProvider(.tab))),
-  );
-
+  late final void Function() undo;
   return ScenarioScreen(
     home: const QueuePage(),
-    overrides: ScenarioQueue().overrides,
+    overrides: queue.overrides,
     opener: (context, screenRef) {
-      ref = screenRef
-        ..listenManual(effectsQueueProvider, (_, queue) {
-          if (queue.lastOrNull?.effect case ToastEffect(toast: final shown)) {
-            toast = shown;
-          }
-        });
+      ref = screenRef;
       return SwitchOpener(context, screenRef);
     },
     steps: [
       const ScenarioStep(label: 'Both groups', action: 'open'),
-      step(
-        'One taken out',
-        action: 'press the x of Tidewater',
-        press: (commands) => commands.removeRow(_tidewater),
+      ScenarioStep(
+        label: 'One taken out',
+        action: 'Tidewater leaves the queue',
+        run: () async => queue.remove(_tidewater),
       ),
-      step(
-        'Cleared',
-        action: 'press Clear',
-        press: (commands) => commands.pressClear(),
+      ScenarioStep(
+        label: 'Cleared',
+        action: 'the added tracks are cleared',
+        run: () async {
+          undo = queue.clearAdded();
+          ref
+              .read(effectsCommandsProvider)
+              .showToast(
+                ToastMessage(
+                  '4 added tracks cleared.',
+                  action: ToastAction(.undo, onPressed: undo),
+                ),
+              );
+        },
       ),
       ScenarioStep(
         label: 'Put back',
-        action: 'press Undo',
-        run: () async => toast!.action!.onPressed(),
+        action: 'the added tracks are put back',
+        run: () async => undo(),
       ),
     ],
   );

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/queue/queue.dart';
+import 'package:frontend/features/queue/view/queue_current_track.dart';
 import 'package:frontend/ui/common/track_row.dart';
 
 import '../../../helpers/fake_covers.dart';
@@ -14,7 +15,7 @@ import '../../../helpers/run_async_until.dart';
 import '../../../helpers/test_offline.dart';
 import '../../../ui/common/cover_stage.dart' show CoverScope;
 import '../queue_harness.dart';
-import 'queue_stage.dart' show compactWindow, rowOf;
+import 'queue_stage.dart' show compactWindow;
 
 /// The page over the real view model and a stored queue: what is on screen
 /// stays there through each change.
@@ -92,26 +93,32 @@ class _HeldStage {
     expect(tester.getTopLeft(held).dy, closeTo(top, 0.1));
   }
 
-  /// The numbers and titles of the rows of the state.
-  List<(int?, String)> get _rows => [
-    for (final row in queue.listen().rows) (row.number, row.title),
+  /// The numbers and entries of the rows of the state.
+  List<(int?, int)> get _rows => [
+    for (final row in queue.listen().rows) (row.number, row.entryId),
   ];
 
-  /// The first row on screen that is no block of the current track.
-  Finder get topRow => rowOf(
-    tester
-        .widgetList<TrackRow>(find.byType(TrackRow))
-        .map((row) => row.title)
-        .firstWhere((title) => tester.getBottomLeft(rowOf(title)).dy > 0.1),
-  );
+  /// The entry of the first row on screen that is no block of the current
+  /// track.
+  String get topEntry => tester
+      .widgetList<TrackRow>(find.byType(TrackRow))
+      .map((row) => row.id)
+      .firstWhere((id) => tester.getBottomLeft(_entry(id)).dy > 0.1);
+
+  Finder get topRow => _entry(topEntry);
 
   bool get showsCurrent => tester.any(_current.hitTestable());
 
-  Future<List<int>> get order => queue.order();
+  /// The entries in play order.
+  Future<List<int>> get order async => [...await queue.order()];
 }
 
-/// The title of the current track in its block.
-final _current = find.text('Song 40', findRichText: true);
+/// The row to come, or that has played, of the entry [id].
+Finder _entry(String id) =>
+    find.byWidgetPredicate((widget) => widget is TrackRow && widget.id == id);
+
+/// The current track in its block.
+final _current = find.byType(QueueCurrentTrack);
 
 void _changeTests() {
   testWidgets('when tracks are added above the row at the top of the screen, '
@@ -163,7 +170,9 @@ void _orderTests() {
       final order = await stage.order;
       await stage.queue.reorder([
         ...order.take(40),
-        ...order.skip(40).toList().reversed,
+        ...order.skip(50).take(15),
+        ...order.skip(40).take(10),
+        ...order.skip(65),
       ]);
     });
     await teardownTree(tester);
@@ -184,7 +193,11 @@ void _tabTests() {
 
     await stage.leave();
     await tester.runAsync(() => stage.queue.add([5, 6]));
-    await tester.runAsync(() => stage.queue.shows((state) => state.canClear));
+    await runAsyncUntil(
+      tester,
+      () => stage.queue.listen().canClear,
+      reason: 'the view model to have the added tracks',
+    );
     await stage.open();
     expect(tester.getTopLeft(row).dy, closeTo(top, 0.1));
     await teardownTree(tester);
@@ -203,13 +216,16 @@ void _manyStepsTests() {
       switch (step % 3) {
         case 0:
           await stage.holds(
-            stage.topRow,
+            stage.showsCurrent ? _current : stage.topRow,
             () => stage.queue.add([1 + random.nextInt(90)]),
           );
         case 1:
+          final played = order.take(at).where((id) => '$id' != stage.topEntry);
           await stage.holds(
             stage.topRow,
-            () => stage.queue.remove(order[random.nextInt(at)]),
+            () => stage.queue.remove(
+              played.elementAt(random.nextInt(played.length)),
+            ),
           );
         case _:
           // Only what plays keeps its place among the rest.

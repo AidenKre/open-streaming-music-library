@@ -6,8 +6,6 @@ import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
-import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -17,7 +15,8 @@ const _sessionId = 1;
 
 /// The queue that the approved drawings of the app show, in memory: the tracks
 /// that the listener added and the rest of the album, behind the current track
-/// and one of the album that has played. Nothing of it sounds.
+/// and one of the album that has played. Nothing of it sounds, and no command
+/// of the player works: what a run does to the queue it does here.
 class ScenarioQueue {
   ScenarioQueue()
     : _entries = [
@@ -49,8 +48,7 @@ class ScenarioQueue {
   /// In play order.
   final List<({int id, TrackUI track, bool isAdded})> _entries;
 
-  int? _currentId;
-  int _nextId = 101;
+  final int? _currentId;
   final _changes = StreamController<void>.broadcast();
 
   List<Override> get overrides => [
@@ -59,8 +57,32 @@ class ScenarioQueue {
       ref.onDispose(() => unawaited(_changes.close()));
       return _ScenarioQueueFacts(this);
     }),
-    queuePlayerProvider.overrideWith(() => _ScenarioQueuePlayer(this)),
+    queuePlayerProvider.overrideWithBuild((ref, _) {
+      final changes = _changes.stream.listen((_) => ref.invalidateSelf());
+      ref.onDispose(() => unawaited(changes.cancel()));
+      return _state;
+    }),
   ];
+
+  void remove(int id) {
+    _entries.removeWhere((entry) => entry.id == id);
+    _changes.add(null);
+  }
+
+  /// Takes out what was added, and gives what puts it back.
+  void Function() clearAdded() {
+    final after = _placeOf(_currentId) + 1;
+    final added = [
+      for (final entry in _entries.skip(after))
+        if (entry.isAdded) entry,
+    ];
+    _entries.removeWhere(added.contains);
+    _changes.add(null);
+    return () {
+      _entries.insertAll(after, added);
+      _changes.add(null);
+    };
+  }
 
   int _placeOf(int? id) => _entries.indexWhere((entry) => entry.id == id);
 
@@ -167,63 +189,4 @@ class _ScenarioQueueFacts implements QueueFactsRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Changes a [ScenarioQueue] as the player changes the stored one. Only what
-/// the queue's page asks for is there.
-class _ScenarioQueuePlayer extends QueuePlayer {
-  _ScenarioQueuePlayer(this._queue);
-
-  final ScenarioQueue _queue;
-
-  @override
-  AudioState build() => _queue._state;
-
-  void _tell() {
-    state = _queue._state;
-    _queue._changes.add(null);
-  }
-
-  @override
-  Future<void> skipToTrack(int itemId) async {
-    _queue._currentId = itemId;
-    _tell();
-  }
-
-  @override
-  Future<void> removeFromQueue(int itemId) async {
-    _queue._entries.removeWhere((entry) => entry.id == itemId);
-    _tell();
-  }
-
-  @override
-  Future<ClearedQueue?> clearManual() async {
-    final after = _queue._placeOf(_queue._currentId) + 1;
-    final cleared = [
-      for (final entry in _queue._entries.skip(after))
-        if (entry.isAdded) entry,
-    ];
-    _queue._entries.removeWhere(cleared.contains);
-    _tell();
-    return ClearedQueue(
-      sessionId: _sessionId,
-      entries: [
-        for (final entry in cleared)
-          (itemId: entry.id, uuid: entry.track.uuidId),
-      ],
-    );
-  }
-
-  @override
-  Future<void> restoreCleared(ClearedQueue cleared) async {
-    _queue._entries.insertAll(_queue._placeOf(_queue._currentId) + 1, [
-      for (final (itemId: _, :uuid) in cleared.entries)
-        ScenarioQueue._entry(
-          _queue._nextId++,
-          sampleLibrary.tracks.firstWhere((track) => track.uuidId == uuid),
-          isAdded: true,
-        ),
-    ]);
-    _tell();
-  }
 }

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
 import 'package:frontend/ui/common/playing_bars.dart';
 import 'package:frontend/ui/common/row_ground.dart';
+import 'package:frontend/ui/design/sign.dart';
 
 import '../../../helpers/mouse.dart';
 import '../../../helpers/pressables.dart';
@@ -17,6 +18,7 @@ void main() {
   _placementTests();
   _removeTests();
   _focusTests();
+  _focusStaysTests();
   _pressTests();
   _hoverTests();
   _positionTests();
@@ -67,7 +69,7 @@ void _wordTests() {
         queueWith(added: 0, source: count, queuedLength: length),
       ).show();
 
-      expect(find.text('QUEUE'), findsWidgets);
+      expect(find.bySemanticsLabel('Queue'), findsOneWidget);
       expect(
         find.textContaining('track'),
         line == null ? findsNothing : findsOneWidget,
@@ -143,7 +145,7 @@ void _removeTests() {
     (
       'the keyboard',
       (WidgetTester tester) async {
-        _focus(tester, 'Song 3');
+        await _focus(tester, 'Song 3');
         await pressKey(tester, LogicalKeyboardKey.enter);
       },
     ),
@@ -159,16 +161,28 @@ void _removeTests() {
   }
 }
 
+/// The focus of the x of the row called [title]; null without such a row.
+FocusNode? _focusOf(String title) {
+  final sign = find.descendant(
+    of: rowOf(title),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is Sign && widget.sign == .close,
+    ),
+  );
+  final element = sign.evaluate().firstOrNull;
+  return element == null ? null : Focus.of(element);
+}
+
 /// Puts the keyboard focus on the x of the row called [title].
-void _focus(WidgetTester tester, String title) =>
-    Focus.of(tester.element(removeOf(title))).requestFocus();
+Future<void> _focus(WidgetTester tester, String title) async {
+  _focusOf(title)!.requestFocus();
+  await tester.pump();
+}
 
 /// The title of the row whose x has the keyboard focus.
 String? _focused(WidgetTester tester) => [
   for (var index = 0; index < 8; index++)
-    if (removeOf('Song $index').evaluate().firstOrNull case final x?
-        when Focus.of(x).hasPrimaryFocus)
-      'Song $index',
+    if (_focusOf('Song $index')?.hasPrimaryFocus ?? false) 'Song $index',
 ].singleOrNull;
 
 void _focusTests() {
@@ -179,7 +193,7 @@ void _focusTests() {
       final all = queueWith(played: 1, added: 0, source: 4, place: place);
       final stage = QueueStage(tester, all);
       await stage.show();
-      _focus(tester, 'Song $removed');
+      await _focus(tester, 'Song $removed');
       await pressKey(tester, LogicalKeyboardKey.enter);
       expect(_focused(tester), 'Song $removed', reason: 'it is still there');
 
@@ -194,6 +208,35 @@ void _focusTests() {
       expect(_focused(tester), next);
     });
   }
+}
+
+void _focusStaysTests() {
+  testWidgets('a row that got the focus takes it once, and not when it is '
+      'scrolled back into view', (tester) async {
+    const place = QueuePlace(0, 0);
+    final all = queueWith(added: 0, source: 60, place: place);
+    final stage = QueueStage(tester, all);
+    await stage.show();
+    await _focus(tester, 'Song 1');
+    await pressKey(tester, LogicalKeyboardKey.enter);
+    stage.hand(
+      queueOf([
+        for (final row in all.rows)
+          if (row.entryId != entryAt(1)) row,
+      ], place: place),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(_focused(tester), 'Song 2');
+
+    for (final offset in [2000.0, 0.0]) {
+      stage.scroll.jumpTo(offset);
+      await tester.pump();
+      _focusOf('Song 2')?.unfocus();
+      await tester.pump();
+    }
+    expect(_focused(tester), isNull);
+  });
 }
 
 void _pressTests() {

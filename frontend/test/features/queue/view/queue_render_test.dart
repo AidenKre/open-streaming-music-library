@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
+import 'package:frontend/features/queue/view/queue_current_track.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart' show ShellTab;
 import 'package:frontend/models/app/toast_message.dart';
@@ -21,7 +22,8 @@ import '../../library/view/library_render_stage.dart' show approvedAlbums;
 import 'queue_stage.dart';
 
 /// The queue in the frame of the app, with the sample content of the approved
-/// pages and its parts at the places that they have there.
+/// pages and its parts at the places that they have there. In the tab they
+/// stand 94 pixels higher: the queue is a page of its own and no sheet.
 void main() {
   setUpAll(loadAppFonts);
 
@@ -171,17 +173,17 @@ void _approvedTests() {
         theme: theme,
         expectDrawn: () {
           expectTextsAt(tester, {
-            'QUEUE': const Offset(24, 122.1),
-            'NOW PLAYING': const Offset(24, 196),
-            'Night Drive': const Offset(76, 221),
+            'QUEUE': const Offset(18, 15.4),
+            'NOW PLAYING': const Offset(24, 102),
+            'Night Drive': const Offset(76, 127),
           });
           expectButtonsAt(tester, {
-            'Clear': const Rect.fromLTWH(288.8, 274, 77.2, 44),
+            'Clear': const Rect.fromLTWH(288.8, 180, 77.2, 44),
           });
           _expectRows(
             tester,
             left: 94,
-            tops: const [326, 376, 426, 476, 526, 620, 670],
+            tops: const [232, 282, 332, 382, 432, 526, 576],
             remove: 338,
           );
         },
@@ -289,7 +291,7 @@ void _playerTests() {
               reason: title,
             );
           }
-          expect(find.bySemanticsLabel('Now playing'), findsNothing);
+          expect(find.byType(QueueCurrentTrack), findsNothing);
         },
       );
     });

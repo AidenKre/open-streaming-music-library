@@ -62,7 +62,7 @@ void _drawingTests() {
       return tester.getRect(find.byKey(const ValueKey('cover')));
     }
 
-    final cover = await coverWith(number: 12);
+    final cover = await coverWith(number: 2);
     expect(cover.size, const Size(36, 36));
     expect(await coverWith(number: null), cover);
   });
