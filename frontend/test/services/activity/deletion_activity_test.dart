@@ -43,6 +43,12 @@ void _itemTests() {
           'Could not delete 3 tracks',
         ),
       };
+      const outcomes = {
+        DeleteJobPhase.unknown,
+        DeleteJobPhase.partial,
+        DeleteJobPhase.rejected,
+        DeleteJobPhase.failed,
+      };
       for (final MapEntry(key: phase, value: (severity, title))
           in expected.entries) {
         expect(_itemsFor([deleteJob('op', phase, targets: 3)]), [
@@ -54,6 +60,7 @@ void _itemTests() {
             destination: const OpenDeletionJobs(),
             endedTitle: 'Deleted 3 tracks',
             isWork: true,
+            isOutcome: outcomes.contains(phase),
           ),
         ], reason: phase.name);
       }
@@ -166,7 +173,42 @@ void _endedTests() {
   });
 }
 
+void _closedBannerTests() {
+  test('closing the notice that a deletion is checked on hides that one: what '
+      'came of the deletion has a banner of its own', () async {
+    for (final (outcome, title) in [
+      (DeleteJobPhase.partial, 'Some of 3 tracks were not deleted'),
+      (DeleteJobPhase.unknown, 'Result unknown for a deletion of 3 tracks'),
+    ]) {
+      final fakes = ActivityFakes();
+      final container = fakes.container()
+        ..listen(activityFeedProvider, (_, _) {});
+      Future<String?> bannerAt(DeleteJobPhase phase) async {
+        fakes.deletions.put([deleteJob('op', phase, targets: 3)]);
+        await container.pump();
+        final item = container.read(activityFeedProvider).single;
+        return item.dismissedFromBanner ? null : item.title;
+      }
+
+      void close() => container
+          .read(activityFeedCommandsProvider)
+          .dismissFromBanner('deletion:op');
+
+      expect(
+        await bannerAt(DeleteJobPhase.unconfirmed),
+        'Checking on a deletion of 3 tracks',
+      );
+      close();
+      expect(await bannerAt(DeleteJobPhase.unconfirmed), isNull);
+      expect(await bannerAt(outcome), title);
+      close();
+      expect(await bannerAt(outcome), isNull);
+    }
+  });
+}
+
 void main() {
+  _closedBannerTests();
   _endedTests();
   _itemTests();
   _progressTests();

@@ -11,7 +11,8 @@ import 'package:frontend/services/quality_presets.dart';
 
 /// The state of the Downloads page from what the model says ([reading]).
 DownloadsState buildDownloadsState(DownloadsReading reading) {
-  final DownloadsReading(:isOffline, :jobs) = reading;
+  final DownloadsReading(:isOffline, :isWaitingForServer, :jobs) = reading;
+  final canDownload = !isOffline && !isWaitingForServer;
   final pending = {
     for (final job in jobs)
       if (job.isPending) job.uuidId,
@@ -19,6 +20,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
   return DownloadsState(
     status: _statusOf(reading),
     isOffline: isOffline,
+    isWaitingForServer: isWaitingForServer,
     quality: qualityLabel(reading.quality),
     active: [
       for (final job in jobs)
@@ -26,13 +28,13 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
     ],
     queued: _queuedRows(reading),
     finished: [
-      for (final job in jobs) ?_finishedRow(job, isOffline: isOffline),
+      for (final job in jobs) ?_finishedRow(job, canDownload: canDownload),
     ],
     changed: [
       for (final track in reading.changed)
         _changedRow(
           track,
-          isOffline: isOffline,
+          canDownload: canDownload,
           isRedownloading: pending.contains(track.uuidId),
         ),
     ],
@@ -40,7 +42,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
       for (final track in reading.damaged ?? const <TrackUI>[])
         _damagedRow(
           track,
-          isOffline: isOffline,
+          canDownload: canDownload,
           isRedownloading: pending.contains(track.uuidId),
         ),
     ],
@@ -122,33 +124,35 @@ QueuedAlbumRow _queuedAlbumRow(
 }
 
 /// Null for a job that has not ended.
-FinishedDownloadRow? _finishedRow(DownloadJob job, {required bool isOffline}) =>
-    switch (job.status) {
-      Queued() || Active() => null,
-      Completed(:final sizeBytes) => SavedDownloadRow(
-        id: job.uuidId,
-        title: trackTitleOrUnknown(job.track.title),
-        artist: job.track.artist,
-        coverArtId: job.track.coverArtId,
-        quality: qualityLabel(job.quality),
-        unplayableCodec: job.unsupportedCodec,
-        bytes: sizeBytes,
-      ),
-      Failed(:final serverSentence, :final canRetry) => FailedDownloadRow(
-        id: job.uuidId,
-        title: trackTitleOrUnknown(job.track.title),
-        artist: job.track.artist,
-        coverArtId: job.track.coverArtId,
-        quality: qualityLabel(job.quality),
-        unplayableCodec: job.unsupportedCodec,
-        message: serverSentence ?? downloadJobFailedMessage,
-        offersTryAgain: canRetry && !isOffline,
-      ),
-    };
+FinishedDownloadRow? _finishedRow(
+  DownloadJob job, {
+  required bool canDownload,
+}) => switch (job.status) {
+  Queued() || Active() => null,
+  Completed(:final sizeBytes) => SavedDownloadRow(
+    id: job.uuidId,
+    title: trackTitleOrUnknown(job.track.title),
+    artist: job.track.artist,
+    coverArtId: job.track.coverArtId,
+    quality: qualityLabel(job.quality),
+    unplayableCodec: job.unsupportedCodec,
+    bytes: sizeBytes,
+  ),
+  Failed(:final serverSentence, :final canRetry) => FailedDownloadRow(
+    id: job.uuidId,
+    title: trackTitleOrUnknown(job.track.title),
+    artist: job.track.artist,
+    coverArtId: job.track.coverArtId,
+    quality: qualityLabel(job.quality),
+    unplayableCodec: job.unsupportedCodec,
+    message: serverSentence ?? downloadJobFailedMessage,
+    offersTryAgain: canRetry && canDownload,
+  ),
+};
 
 ChangedDownloadRow _changedRow(
   TrackUI track, {
-  required bool isOffline,
+  required bool canDownload,
   required bool isRedownloading,
 }) => ChangedDownloadRow(
   id: track.uuidId,
@@ -158,7 +162,7 @@ ChangedDownloadRow _changedRow(
   quality: qualityLabelOrNull(track.downloadedQuality),
   change: _changeOf(track),
   isRedownloading: isRedownloading,
-  offersRedownload: !isOffline && !isRedownloading,
+  offersRedownload: canDownload && !isRedownloading,
 );
 
 TrackChange _changeOf(TrackUI track) {
@@ -182,7 +186,7 @@ TrackChange _changeOf(TrackUI track) {
 
 DamagedDownloadRow _damagedRow(
   TrackUI track, {
-  required bool isOffline,
+  required bool canDownload,
   required bool isRedownloading,
 }) => DamagedDownloadRow(
   id: track.uuidId,
@@ -191,5 +195,5 @@ DamagedDownloadRow _damagedRow(
   coverArtId: track.coverArtId,
   album: track.album,
   isRedownloading: isRedownloading,
-  offersRedownload: !isOffline && !isRedownloading,
+  offersRedownload: canDownload && !isRedownloading,
 );

@@ -8,10 +8,13 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
+import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/upload_intent_record.dart';
@@ -116,6 +119,7 @@ void main() {
   _sendTests();
   _restartTests();
   _refusalTests();
+  _limitTests();
   _fileTests();
   _offerTests();
 }
@@ -290,6 +294,36 @@ void _refusalTests() {
       expect((await h.runs.find(h.token, row.runId!))!.state, 'done');
     });
   }
+}
+
+void _limitTests() {
+  test('over the storage limit, its run says once how many files were not '
+      'sent and why, also after a restart, and a run refused for another '
+      'reason does not', () async {
+    for (final (code, said) in [
+      (
+        'storage_limit_exceeded',
+        'Not uploaded, over your storage limit: 1 file',
+      ),
+      ('permission_refused', null),
+    ]) {
+      final h = await _harness();
+      h.api.onAllocate = (_) async =>
+          throw apiError(413, code, retryable: false);
+      await _seedRow(h, 'old');
+      await h.verify();
+
+      await h.manager.uploadAnyway('old');
+      await h.settlePass();
+      await _restart(h);
+      await h.settlePass();
+
+      final run = (await h.runs.forBinding(h.token)).single;
+      final byState = (await h.store.runCounts(h.token))[run.runId]!;
+      expect(notUploadedText(UploadRunSummary(run, byState)), said);
+      expect(byState, {UploadItemState.rejected: 1});
+    }
+  });
 }
 
 void _fileTests() {

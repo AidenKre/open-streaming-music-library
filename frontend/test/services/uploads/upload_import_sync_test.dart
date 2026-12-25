@@ -6,7 +6,6 @@
 // bounded number of times; it never changes the import's row.
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' show UploadIntentsCompanion;
@@ -21,6 +20,7 @@ import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
 
+import '../../helpers/forwarding_intent_store.dart';
 import '../../helpers/query_probes.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/stub_track_sync.dart';
@@ -332,7 +332,7 @@ void main() {
         );
       }
     });
-    final store = _ForwardingStore(
+    final store = ForwardingIntentStore(
       db: db,
       binding: ServerBindingRepository(db),
       clock: const SystemClock(),
@@ -425,40 +425,6 @@ void main() {
       expect(track.freshSyncs, 1);
     });
   });
-}
-
-/// The real store, recording each grouped count map as it is delivered to
-/// the import sync.
-class _ForwardingStore extends UploadIntentStore {
-  _ForwardingStore({
-    required super.db,
-    required super.binding,
-    required super.clock,
-  });
-
-  final delivered = <Map<UploadItemState, int>>[];
-  final _waiters = <(Map<UploadItemState, int>, Completer<void>)>[];
-
-  /// Completes once [counts] has been delivered (at once if it was).
-  Future<void> delivers(Map<UploadItemState, int> counts) {
-    if (delivered.any((d) => mapEquals(d, counts))) return Future.value();
-    final waiter = Completer<void>();
-    _waiters.add((counts, waiter));
-    return waiter.future;
-  }
-
-  @override
-  Stream<Map<UploadItemState, int>> watchStateCounts(String bindingToken) =>
-      super.watchStateCounts(bindingToken).map((counts) {
-        delivered.add(counts);
-        for (final w in [..._waiters]) {
-          if (mapEquals(w.$1, counts)) {
-            _waiters.remove(w);
-            w.$2.complete();
-          }
-        }
-        return counts;
-      });
 }
 
 class _Store implements UploadIntentStore {
