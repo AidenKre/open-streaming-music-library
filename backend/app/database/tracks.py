@@ -502,26 +502,10 @@ class TracksPart(DatabaseCore):
 
     # ── Edit journal (crash-safety for master-file writes) ──────────────────
 
-    def insert_journal_entry(
-        self,
-        intent: str,
-        uuid_id: str,
-        old_path: str | None = None,
-        new_path: str | None = None,
-        temp_path: str | None = None,
-        conversion_job_id: int | None = None,
-        *,
-        owner_id: int,
-    ) -> int:
-        """Record a pending destructive FS step *before* performing it. Returns
-        the journal row id so the caller can clear it once the step is durably
-        finished (or reverted)."""
-        row = JournalRow(intent, uuid_id, old_path, new_path, temp_path, conversion_job_id)
-        return self.insert_journal_entries([row], owner_id=owner_id)[0]
-
     def insert_journal_entries(self, rows: Iterable[JournalRow], *, owner_id: int) -> list[int]:
-        """``insert_journal_entry`` for several steps, recorded in one commit: the
-        row ids, in the order of ``rows``."""
+        """Record pending destructive file steps, all in one commit, *before* performing
+        them. The row ids, in the order of ``rows``: each row is deleted once its step
+        is durably finished or reverted."""
         _require_owner(owner_id)
         with self._connection(commit=True) as conn:
             return [self._insert_journal_row_in(conn, row, owner_id=owner_id) for row in rows]

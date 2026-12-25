@@ -30,7 +30,9 @@ class PageHeadExtents {
   /// page's own once that has come up to the lower edge of the slim head.
   bool isSlimAt(double offset) => switch (withSlimHead) {
     null => false,
-    final height when hasOwnEnd => offset > 0 && offset >= header - height,
+    // The end of a short list is this very offset, but for its rounding.
+    final height when hasOwnEnd =>
+      offset > 0 && offset >= header - height - precisionErrorTolerance,
     _ => offset > header - staying,
   };
 

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/library_actions.dart'
     show nothingPlaysOfflineMessage;
 import 'package:frontend/ui/common/play_shuffle_row.dart';
+import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
@@ -25,6 +26,7 @@ Future<void> _show(
   bool enabled = true,
   String? disabledBecause,
   bool isBusy = false,
+  List<FurtherButton> further = const [],
   List<String>? reports,
   double width = 390,
   double room = 356,
@@ -43,6 +45,7 @@ Future<void> _show(
           enabled: enabled,
           disabledBecause: disabledBecause,
           isBusy: isBusy,
+          further: further,
           onPlay: () => reports?.add('play'),
           onShuffle: () => reports?.add('shuffle'),
         ),
@@ -75,6 +78,7 @@ void main() {
   _spokenTests();
   _roomTests();
   _sizeTests();
+  _furtherTests();
 }
 
 void _pressTests() {
@@ -308,6 +312,66 @@ void _sizeTests() {
       });
     });
   }
+}
+
+void _furtherTests() {
+  testWidgets('further buttons stand after Shuffle, are narrower together with '
+      'it in less room, and go on in a second line before a label is broken', (
+    tester,
+  ) async {
+    useScreen(tester, size: const Size(1400, 800), pixelRatio: 1);
+    final reports = <String>[];
+    Future<List<Rect>> placesIn(double room) async {
+      await _show(
+        tester,
+        width: 1280,
+        room: room,
+        reports: reports,
+        further: [
+          for (final (label, width) in [('Play next', 120.0), ('Add', 100.0)])
+            (
+              width: width,
+              button: Button(label: label, onTap: () => reports.add(label)),
+            ),
+        ],
+      );
+      _expectWhole(tester, room: room);
+      expect(
+        linesOf(tester, playShuffleRow).map((line) => line.text),
+        containsAll(['PLAY NEXT', 'ADD']),
+      );
+      final buttons = _buttons(tester);
+      expect(buttons.keys, [
+        'button Play',
+        'button Shuffle',
+        'button Play next',
+        'button Add',
+      ]);
+      return [...buttons.values];
+    }
+
+    // Play and Shuffle are the wide ones only where all have the room.
+    expect(
+      [for (final place in await placesIn(544)) place.width],
+      [132, 150, 120, 100],
+    );
+    expect(
+      [for (final place in await placesIn(540)) place.width],
+      [104, 128, 120, 100],
+    );
+
+    final narrower = await placesIn(440);
+    expect({for (final place in narrower) place.top}, {0});
+    expect(narrower[2].width, lessThan(120));
+    expect(narrower.last.right, closeTo(440, 0.1));
+
+    final [play, shuffle, playNext, add] = await placesIn(300);
+    expect(shuffle.top, play.top);
+    expect(playNext.topLeft, Offset(0, play.bottom + 8));
+    expect(add.top, playNext.top);
+    await tester.tap(find.text('ADD'));
+    expect(reports, ['Add']);
+  });
 }
 
 /// Checks that the row keeps to its [room] and breaks neither label.

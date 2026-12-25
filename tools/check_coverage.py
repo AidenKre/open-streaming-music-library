@@ -18,6 +18,7 @@ PART_OF = re.compile(r"^part\s+of\b", re.M)
 # A coverage run records nothing for these, even when a test loaded them
 DECLARATION_ONLY = (
     "frontend/lib/api/token_permit.dart",
+    "frontend/lib/features/album/album.dart",
     "frontend/lib/features/album/album_viewmodel.dart",
     "frontend/lib/features/album/viewmodel/album_commands.dart",
     "frontend/lib/features/downloads/downloads_viewmodel.dart",

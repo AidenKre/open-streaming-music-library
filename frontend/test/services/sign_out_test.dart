@@ -466,7 +466,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: 'transferring');
+      ], state: .transferring);
       expect(await rows('upload_runs'), 1);
 
       await scope().read(sessionServiceProvider).logout();

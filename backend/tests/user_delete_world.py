@@ -17,6 +17,7 @@ import pytest
 
 from app.config import Settings
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
@@ -138,7 +139,9 @@ def _per_user_rows(world: World, uid: int, track_uuid: str, name: str) -> None:
     )
     lib.insert_conversion_job(track_uuid, "aac", "m4a", 256)
     _batch_edit_row(world, uid)
-    lib.insert_journal_entry("relocate", track_uuid, old_path=f"/nowhere/{name}-old")
+    lib.insert_journal_entries(
+        [JournalRow("relocate", track_uuid, old_path=f"/nowhere/{name}-old")]
+    )
     # add_track already wrote the identity row; OR IGNORE keeps it.
     sql(
         db,

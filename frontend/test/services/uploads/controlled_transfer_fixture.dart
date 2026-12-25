@@ -14,7 +14,6 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -95,7 +94,7 @@ class ControlledTransfer {
       allowsToken: true,
     );
     final store = UploadIntentStore(db: db, binding: binding, clock: t.clock);
-    await store.insertAll(token, intents, state: UploadIntentState.allocated);
+    await store.insertAll(token, intents, state: .allocated);
     t.api = PublishingUploadsApi();
     t.submissions = DurableSubmission(db: db, binding: binding, clock: t.clock);
     t.manager = UploadManager(

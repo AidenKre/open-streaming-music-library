@@ -4,12 +4,12 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/test_database.dart';
 
@@ -45,13 +45,7 @@ void main() {
     );
 
     await downloader.download(
-      job: DownloadJob(
-        uuidId: 'a',
-        title: 'Noon',
-        artist: 'The Band',
-        quality: '128',
-        status: const Queued(),
-      ),
+      job: trackJob('a', title: 'Noon', artist: 'The Band', quality: '128'),
       generationCheck: () => true,
       onProgress: (_) {},
       registerCanceller: (_) {},

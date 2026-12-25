@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/downloads_usage.dart';
 
-const _mb = 1024 * 1024;
-const _gb = 1024 * _mb;
+const _mb = 1000 * 1000;
+const _gb = 1000 * _mb;
 
 DownloadsUsage _taking(int? bytes) =>
     DownloadsUsage(trackCount: 70, bytes: bytes, quality: '192');
@@ -17,7 +17,7 @@ void main() {
 
 void _roomTests() {
   for (final (name, bytes, volumeBytes, text, share) in [
-    ('both are known', 352 * _mb, 32 * _gb, '352 MB of 32 GB', 0.0107421875),
+    ('both are known', 352 * _mb, 32 * _gb, '352 MB of 32 GB', 0.011),
     ('the volume is not known', 352 * _mb, null, '352 MB', null),
     ('the room they take is not known', null, 32 * _gb, null, null),
     ('neither is known', null, null, null, null),

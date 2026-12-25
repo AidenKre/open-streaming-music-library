@@ -77,8 +77,9 @@ def batch_edit_tracks(
     - 409 ``name_in_use`` (not retryable): a file no track names is already where
       the file of a track, or a folder for it, would go, or another track has that
       file name;
-    - 422: a listed track is not under the target, or the edit would leave a
-      track with no title, artist, album or album artist;
+    - 422: a listed track is not under the target, the edit would leave a
+      track with no title, artist, album or album artist, or it changes the title
+      or the track number of more than one track;
     - 413: the body is over ``BATCH_EDIT_BODY_LIMIT``; 422 for more than
       ``BATCH_EDIT_MAX_TRACKS`` tracks: a larger target cannot be batch edited;
     - 503 ``server_busy`` (retryable): a listed track's lock or the slot was not

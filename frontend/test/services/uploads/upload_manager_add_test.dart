@@ -12,6 +12,7 @@ import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -614,7 +615,7 @@ class _FailingSecondInsert extends UploadIntentStore {
   Future<void> insertAll(
     String bindingToken,
     List<NewUploadIntent> intents, {
-    required String state,
+    required UploadItemState state,
   }) {
     if (++_inserts == 2) throw StateError('the write failed');
     return super.insertAll(bindingToken, intents, state: state);

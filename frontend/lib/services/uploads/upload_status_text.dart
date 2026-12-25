@@ -14,10 +14,11 @@ import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
 import 'package:frontend/models/library_permission_text.dart'
     show libraryPermissionDeniedCode, libraryPermissionText;
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show ServerItemState, UploadIntentState, UploadRunState;
+    show UploadRunState;
 import 'package:frontend/services/uploads/upload_types.dart'
     show LeftOutReason, ReselectOutcome, RetryOutcome;
 import 'package:frontend/services/uploads/uploads_overview.dart'
@@ -133,7 +134,7 @@ const archiveFileSourceMissingText =
 /// [paused] and [bytesHere] as for [uploadStatusText] and
 /// [uploadDetailText].
 ({String status, String? detail}) uploadItemTexts(
-  String state, {
+  UploadItemState state, {
   String? errorCode,
   required bool bytesHere,
   required bool paused,
@@ -144,7 +145,7 @@ const archiveFileSourceMissingText =
   UploadHoldReason? holdReason,
 }) => (
   // Only the row being received is uploading; a waiting one still waits.
-  status: fromOtherDevice && state == ServerItemState.receiving
+  status: fromOtherDevice && state == UploadItemState.receiving
       ? otherDeviceSendingStatus
       : uploadStatusText(
           state,
@@ -175,42 +176,41 @@ String holdReasonText(UploadHoldReason? reason) => switch (reason) {
   null => 'Ready for review',
 };
 
-/// The short status of an item in [state] (a server item state or a local
-/// `UploadIntentState`), given its last [errorCode].
+/// The short status of an item in [state], given its last [errorCode].
 /// [paused]: network work is off, so a transfer isn't moving.
 /// [holdReason]: why the server holds a `review_ready` item, when known.
 String uploadStatusText(
-  String state, {
+  UploadItemState state, {
   String? errorCode,
   bool paused = false,
   UploadHoldReason? holdReason,
 }) => switch ((state, errorCode)) {
-  (ServerItemState.allocated, 'upload_slots_busy' || 'upload_write_failed') =>
+  (UploadItemState.allocated, 'upload_slots_busy' || 'upload_write_failed') =>
     'Waiting for the server',
-  (ServerItemState.allocated, 'insufficient_storage' || 'free_space_unknown') =>
+  (UploadItemState.allocated, 'insufficient_storage' || 'free_space_unknown') =>
     'Waiting for space',
-  (UploadIntentState.allocating || ServerItemState.allocated, _) => 'Queued',
-  (UploadIntentState.transferring || ServerItemState.receiving, _) =>
+  (UploadItemState.allocating || UploadItemState.allocated, _) => 'Queued',
+  (UploadItemState.transferring || UploadItemState.receiving, _) =>
     paused ? 'Paused' : 'Uploading',
-  (ServerItemState.validating, _) => 'Checking',
-  (UploadIntentState.reviewSubmitted, _) => 'Sending',
-  (ServerItemState.reviewReady, 'upload_library_changed') =>
+  (UploadItemState.validating, _) => 'Checking',
+  (UploadItemState.reviewSubmitted, _) => 'Sending',
+  (UploadItemState.reviewReady, 'upload_library_changed') =>
     "Can't be imported",
-  (ServerItemState.reviewReady, _) => holdReasonText(holdReason),
-  (ServerItemState.committing, _) => 'Importing',
-  (ServerItemState.imported, _) => 'Imported',
-  (ServerItemState.duplicate, _) => 'Already in your library',
-  (ServerItemState.expanded, _) => 'Archive unpacked',
-  (ServerItemState.failed, _) => 'Failed',
-  (ServerItemState.duplicateConflict, _) => 'Needs a decision',
-  (ServerItemState.expired, _) => 'Expired',
-  (ServerItemState.cancelled, _) => 'Cancelled',
-  (UploadIntentState.cancelling, _) => 'Cancelling',
-  (UploadIntentState.sourceChanged, _) => 'File changed',
-  (UploadIntentState.needsReselect, _) => 'Reselect file to retry',
-  (UploadIntentState.rejected, _) => 'Not accepted',
-  (UploadIntentState.onOtherDevice, _) => 'Waiting for the file',
-  _ => 'Unknown status',
+  (UploadItemState.reviewReady, _) => holdReasonText(holdReason),
+  (UploadItemState.committing, _) => 'Importing',
+  (UploadItemState.imported, _) => 'Imported',
+  (UploadItemState.duplicate, _) => 'Already in your library',
+  (UploadItemState.expanded, _) => 'Archive unpacked',
+  (UploadItemState.failed, _) => 'Failed',
+  (UploadItemState.duplicateConflict, _) => 'Needs a decision',
+  (UploadItemState.expired, _) => 'Expired',
+  (UploadItemState.cancelled, _) => 'Cancelled',
+  (UploadItemState.cancelling, _) => 'Cancelling',
+  (UploadItemState.sourceChanged, _) => 'File changed',
+  (UploadItemState.needsReselect, _) => 'Reselect file to retry',
+  (UploadItemState.rejected, _) => 'Not accepted',
+  (UploadItemState.onOtherDevice, _) => 'Waiting for the file',
+  (UploadItemState.unknown, _) => 'Unknown status',
 };
 
 /// A longer explanation for an item in [state], or null when the status
@@ -222,14 +222,14 @@ String uploadStatusText(
 /// offers a Retry for this item; false drops "Try again" from the sentences
 /// that end with it.
 String? uploadDetailText(
-  String state, {
+  UploadItemState state, {
   String? errorCode,
   bool bytesHere = true,
   bool fromArchive = false,
   bool retryOffered = true,
   String? displayName,
 }) => switch (state) {
-  ServerItemState.allocated => switch (errorCode) {
+  UploadItemState.allocated => switch (errorCode) {
     'upload_slots_busy' =>
       'The server is busy with other uploads. This one will start soon.',
     'insufficient_storage' =>
@@ -249,16 +249,16 @@ String? uploadDetailText(
   // other device is seen sending the upload (otherDeviceSendingText
   // then); also reached on the device that added it, after it lost its
   // record (a sign-out and sign-in, a reset), so name no device.
-  UploadIntentState.onOtherDevice =>
+  UploadItemState.onOtherDevice =>
     "This device cannot find this file, so it can't send it. Cancel it "
         'and add it again.',
-  UploadIntentState.needsReselect =>
+  UploadItemState.needsReselect =>
     'This app can no longer open the file. Pick the same file again to '
         'continue.',
-  UploadIntentState.sourceChanged =>
+  UploadItemState.sourceChanged =>
     'The file changed after it was picked. Pick the original file again, '
         'or cancel it and add it again.',
-  ServerItemState.failed || UploadIntentState.rejected => switch (errorCode) {
+  UploadItemState.failed || UploadItemState.rejected => switch (errorCode) {
     'upload_archive_children_held' => archiveChildrenHeldText,
     'upload_too_large' => 'This file is larger than the server accepts.',
     'upload_limit_exceeded' => 'This upload is over a limit set by the server.',
@@ -326,36 +326,52 @@ String? uploadDetailText(
     libraryPermissionDeniedCode => libraryPermissionText,
     _ => "The upload couldn't be completed.",
   },
-  ServerItemState.reviewReady => switch (errorCode) {
-    null => null,
-    // The refused copy stays on the server until cancelled. A file of an
-    // archive has no Cancel in the archive's row or file list: the
-    // archive is added again.
-    'upload_library_changed' when fromArchive =>
-      "This file could not be imported: the server's library folder was "
-          "changed outside the server. After the server's admin fixes "
-          'it, add the archive again.',
-    'upload_library_changed' =>
-      "This file could not be imported: the server's library folder was "
-          "changed outside the server. After the server's admin fixes "
-          'it, cancel this upload and add the file again.',
-    'library_folder_unusable' =>
-      "This account's music folder on the server is not usable. The "
-          "server's admin needs to fix it.",
-    _ =>
-      reviewRefusalText(errorCode) ??
-          "The import couldn't be finished. Try again.",
-  },
-  ServerItemState.duplicateConflict =>
+  UploadItemState.reviewReady => _reviewReadyText(errorCode, fromArchive),
+  UploadItemState.duplicateConflict =>
     'A matching track was added to your library after review.',
-  ServerItemState.expired when errorCode == 'upload_batch_not_found' =>
+  UploadItemState.expired when errorCode == 'upload_batch_not_found' =>
     'The server no longer has a record of this upload. Check your '
         "library, and add the file again if it isn't there.",
-  ServerItemState.expired =>
+  UploadItemState.expired =>
     'This file was kept too long without being imported. Add it again '
         'to upload it.',
-  _ => null,
+  UploadItemState.allocating => null,
+  UploadItemState.transferring => null,
+  UploadItemState.receiving => null,
+  UploadItemState.validating => null,
+  UploadItemState.reviewSubmitted => null,
+  UploadItemState.committing => null,
+  UploadItemState.imported => null,
+  UploadItemState.duplicate => null,
+  UploadItemState.expanded => null,
+  UploadItemState.cancelled => null,
+  UploadItemState.cancelling => null,
+  UploadItemState.unknown => null,
 };
+
+/// Why a file ready for review could not be imported, or null when nothing
+/// went wrong.
+String? _reviewReadyText(String? errorCode, bool fromArchive) =>
+    switch (errorCode) {
+      null => null,
+      // The refused copy stays on the server until cancelled. A file of an
+      // archive has no Cancel in the archive's row or file list: the
+      // archive is added again.
+      'upload_library_changed' when fromArchive =>
+        "This file could not be imported: the server's library folder was "
+            "changed outside the server. After the server's admin fixes "
+            'it, add the archive again.',
+      'upload_library_changed' =>
+        "This file could not be imported: the server's library folder was "
+            "changed outside the server. After the server's admin fixes "
+            'it, cancel this upload and add the file again.',
+      'library_folder_unusable' =>
+        "This account's music folder on the server is not usable. The "
+            "server's admin needs to fix it.",
+      _ =>
+        reviewRefusalText(errorCode) ??
+            "The import couldn't be finished. Try again.",
+    };
 
 /// Why a picked file was left out of an upload.
 String leftOutReasonText(LeftOutReason reason) => switch (reason) {

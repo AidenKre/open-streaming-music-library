@@ -109,6 +109,8 @@ final class AlbumHeader extends ValueEqual {
   final int? coverArtId;
   final int trackCount;
   final Duration? length;
+
+  /// As a person reads it: 'FLAC'.
   final String? codec;
   final int? sampleRateHz;
 
@@ -148,6 +150,7 @@ final class AlbumTrackRow extends ValueEqual {
     required this.artist,
     required this.download,
     required this.offersDownload,
+    required this.unsupportedCodec,
     required this.canPlay,
     required this.isPlaying,
     required this.isConverting,
@@ -170,6 +173,10 @@ final class AlbumTrackRow extends ValueEqual {
   /// Online, for a track that is neither saved nor waiting nor downloading.
   final bool offersDownload;
 
+  /// The codec of the track, as a person reads it, when this device cannot play
+  /// it.
+  final String? unsupportedCodec;
+
   /// Whether the track can play now.
   final bool canPlay;
 
@@ -190,6 +197,7 @@ final class AlbumTrackRow extends ValueEqual {
     artist,
     download,
     offersDownload,
+    unsupportedCodec,
     canPlay,
     isPlaying,
     isConverting,

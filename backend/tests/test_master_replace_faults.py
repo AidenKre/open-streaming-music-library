@@ -191,7 +191,7 @@ CASES = [
     Case(
         "W1",
         "the journal row cannot be written",
-        (("db.insert_journal_entry", "raise", {"error": busy()}),),
+        (("db.insert_journal_entries", "raise", {"error": busy()}),),
         sqlite3.OperationalError,
         E_OLD,
     ),
@@ -336,7 +336,7 @@ CASES = [
     Case(
         "W2",
         "the journal row cannot be written",
-        (("db.insert_journal_entry", "raise", {"error": busy()}),),
+        (("db.insert_journal_entries", "raise", {"error": busy()}),),
         "failed",
         C_OLD,
     ),

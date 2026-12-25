@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/track_names.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/ui/conversion_controller.dart';
@@ -158,7 +159,7 @@ class _ConversionTileState extends ConsumerState<_ConversionTile> {
     // Never the internal ID.
     final title = trackTitleOrUnknown(trackAsync.value?.title);
     final targetLabel =
-        job.targetCodec.toUpperCase() +
+        AudioCodecFamily.nameOf(job.targetCodec) +
         (job.targetBitrate != null ? ' • ${job.targetBitrate} kbps' : '');
 
     final status = job.status;

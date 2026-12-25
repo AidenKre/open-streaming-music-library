@@ -11,6 +11,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:riverpod/riverpod.dart';
@@ -55,7 +56,7 @@ void _headerTests() {
         coverArtId: 31,
         trackCount: 9,
         length: Duration(minutes: 27),
-        codec: 'flac',
+        codec: 'FLAC',
         sampleRateHz: 48000,
         downloadedCount: 3,
         downloadedBytes: 12000,
@@ -167,6 +168,7 @@ void _rowTests() {
         artist: 'Ann & Bo',
         download: DownloadSaved(quality: '128 kbps'),
         offersDownload: false,
+        unsupportedCodec: null,
         canPlay: true,
         isPlaying: false,
         isConverting: false,
@@ -180,6 +182,7 @@ void _rowTests() {
         artist: null,
         download: DownloadSaved(quality: 'Original'),
         offersDownload: false,
+        unsupportedCodec: null,
         canPlay: true,
         isPlaying: false,
         isConverting: false,
@@ -187,6 +190,22 @@ void _rowTests() {
       ),
     ]);
   });
+
+  test(
+    'a row names the codec of a track that this device cannot play',
+    () async {
+      final h = await AlbumHarness.create(
+        codecs: const CodecSupport({AudioCodecFamily.mp3}),
+      );
+      await h.writeMetadata(
+        'e',
+        const TrackmetadataCompanion(codec: Value('mp3')),
+      );
+      final state = await h.open();
+      expect(state.row('f').unsupportedCodec, 'FLAC');
+      expect(state.row('e').unsupportedCodec, isNull);
+    },
+  );
 }
 
 void _downloadMarkTests() {
@@ -660,16 +679,13 @@ void _syncTests() {
     final before = await h.open();
     expect(before.syncLine, const NoSyncLine());
     for (final (sync, line) in const [
-      (TrackSyncState(librarySyncing: true), SyncingLine()),
-      (TrackSyncState(libraryError: 'no answer'), SyncFailedLine()),
+      (TrackSyncState(library: SyncingLine()), SyncingLine()),
+      (TrackSyncState(library: SyncFailedLine()), SyncFailedLine()),
       (
-        TrackSyncState(libraryError: '403', libraryRefusal: 'Ask the owner.'),
+        TrackSyncState(library: SyncRefusedLine('Ask the owner.')),
         SyncRefusedLine('Ask the owner.'),
       ),
-      (
-        TrackSyncState(libraryError: '409', libraryServerRestored: true),
-        ServerRestoredLine(),
-      ),
+      (TrackSyncState(library: ServerRestoredLine()), ServerRestoredLine()),
     ]) {
       h.sync.set(sync);
       final state = await h.shows((state) => state.syncLine == line);
