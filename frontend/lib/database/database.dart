@@ -24,7 +24,6 @@ import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 part 'album_edit_rows.dart';
 part 'artist_rename_queries.dart';
@@ -108,19 +107,22 @@ const clearedDownloadColumns = TracksCompanion(
 
 // ── FTS5 virtual table creation statements ──────────────────────────────
 
+/// `remove_diacritics 2` also takes the marks off a letter that has two.
+const _tokenizer = "tokenize='unicode61 remove_diacritics 2'";
+
 // The search tables are contentless (`content=''`): every insert gives the
 // rowid itself (the trackmetadata rowid, the artist id, the album id).
 // `content_rowid='id'` names no column of theirs; it is kept as written.
 const _ftsStatements = [
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_tracks USING fts5("
       "title, artist_name, album_name, "
-      "content='', content_rowid='id', tokenize='unicode61')",
+      "content='', content_rowid='id', $_tokenizer)",
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_artists USING fts5("
       "name, "
-      "content='', content_rowid='id', tokenize='unicode61')",
+      "content='', content_rowid='id', $_tokenizer)",
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_albums USING fts5("
       "name, artist_name, "
-      "content='', content_rowid='id', tokenize='unicode61')",
+      "content='', content_rowid='id', $_tokenizer)",
 ];
 
 String _quoteSqlIdentifier(String identifier) {
@@ -364,14 +366,15 @@ Future<File> appDatabaseFile() async {
 
 /// Gives SQL the app's own function `indexed_text`, which is [indexedText].
 /// Every connection of an [AppDatabase] needs it, as its `setup`.
-final DatabaseSetup registerSearchFunction = (raw) => raw.createFunction(
-  functionName: 'indexed_text',
-  deterministic: true,
-  function: (arguments) {
-    final text = arguments.single as String?;
-    return text == null ? null : indexedText(text);
-  },
-);
+DatabaseSetup get registerSearchFunction =>
+    (raw) => raw.createFunction(
+      functionName: 'indexed_text',
+      deterministic: true,
+      function: (arguments) {
+        final text = arguments.single as String?;
+        return text == null ? null : indexedText(text);
+      },
+    );
 
 /// The app's database connection: a background isolate on
 /// [appDatabaseFile], opened when first used.
@@ -385,7 +388,10 @@ AppDatabaseConnection openAppDatabase() =>
 /// files, and the next use opens a fresh file at the same path.
 class AppDatabaseConnection extends QueryExecutor {
   AppDatabaseConnection(this._locate, {QueryExecutor Function(File)? open})
-    : _open = open ?? NativeDatabase.createInBackground;
+    : _open = open ?? _openInBackground;
+
+  static QueryExecutor _openInBackground(File file) =>
+      NativeDatabase.createInBackground(file, setup: registerSearchFunction);
 
   final Future<File> Function() _locate;
   final QueryExecutor Function(File) _open;

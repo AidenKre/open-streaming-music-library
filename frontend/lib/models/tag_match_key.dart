@@ -1,7 +1,8 @@
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
-/// A name as the server saves an artist's: in the one Unicode form it keeps
-/// (NFC), without white space around it. Null when nothing is left.
+/// A name as the server saves an artist's or an album's: in the one Unicode
+/// form it keeps (NFC), without white space around it. Null when nothing is
+/// left.
 String? savedName(String? value) {
   final name = value == null ? '' : unorm.nfc(value).trim();
   return name.isEmpty ? null : name;
