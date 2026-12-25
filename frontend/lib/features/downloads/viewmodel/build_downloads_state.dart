@@ -1,5 +1,6 @@
 import 'package:frontend/features/downloads/viewmodel/downloads_reading.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_state.dart';
+import 'package:frontend/features/downloads/viewmodel/track_change.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
