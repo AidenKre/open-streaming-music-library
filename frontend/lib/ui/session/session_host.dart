@@ -9,17 +9,11 @@ import 'package:frontend/ui/session_controller.dart';
 
 /// The pages that the old pages open with [openSession].
 enum SessionDestination {
-  settings,
-
   /// Reached from Settings -> Library tools.
   conversions,
 
   /// Reached from Settings -> Sync & storage.
   syncDiagnostics,
-
-  /// The Uploads page: a top-bar action, shown with the server's
-  /// `uploads` feature block.
-  uploads,
 
   /// Manage library: reached from Settings -> Library tools.
   manageLibrary,
@@ -34,10 +28,8 @@ enum SessionDestination {
 
 Destination _destinationOf(SessionDestination destination) =>
     switch (destination) {
-      SessionDestination.settings => const OpenSettings(),
       SessionDestination.conversions => const OpenConversions(),
       SessionDestination.syncDiagnostics => const OpenSyncDiagnostics(),
-      SessionDestination.uploads => const OpenUploads(),
       SessionDestination.manageLibrary => const OpenManageLibrary(),
       SessionDestination.duplicates => const OpenDuplicates(),
       SessionDestination.integrations => const OpenIntegrations(),

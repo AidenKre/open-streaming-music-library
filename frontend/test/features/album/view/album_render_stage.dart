@@ -58,7 +58,7 @@ Future<void> drawAlbum(
           motion: motion,
           child: osmlApp(
             osmlThemes[theme]!,
-            SampleFrame(
+            AppFrameWithSamples(
               isQueueOpen: isQueueOpen,
               child: const AlbumPage(album: shownAlbum),
             ),

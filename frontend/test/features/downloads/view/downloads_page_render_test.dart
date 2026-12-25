@@ -60,7 +60,10 @@ Future<void> _draw(
           covers: covers,
           offline: TestOffline(state.isOffline),
           style: .asciiFullColor,
-          child: osmlApp(.dark, const SampleFrame(child: DownloadsPage())),
+          child: osmlApp(
+            .dark,
+            const AppFrameWithSamples(child: DownloadsPage()),
+          ),
         ),
       ),
       beforeCapture: (tester) async {

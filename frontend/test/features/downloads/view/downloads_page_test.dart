@@ -1,28 +1,23 @@
+import 'package:flutter/widgets.dart' show Rect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
-import 'package:frontend/models/downloads_usage.dart';
-import 'package:frontend/playback/media_token_binding.dart';
-import 'package:frontend/services/damaged_downloads_provider.dart';
+import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
+import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/services/settings_service.dart';
-import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
-import 'package:riverpod/misc.dart' show Override;
-import 'package:riverpod/riverpod.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/design/print_piece.dart' show linesOf;
-import '../downloads_harness.dart' show SteeredDownloads, job, ofMoth;
 import 'downloads_page_stage.dart';
 
 void main() {
   setUpAll(loadAppFonts);
 
   _numberTests();
+  _columnTests();
   _commandTests();
   _clearTests();
   _sentenceTests();
@@ -30,23 +25,6 @@ void main() {
   _emptyTests();
   _offlineTests();
 }
-
-/// The real view model over [downloads], of an album of 5 tracks.
-List<Override> _over(SteeredDownloads downloads) => [
-  downloadManagerProvider.overrideWithValue(downloads),
-  streamsUnavailableNowProvider.overrideWithValue(false),
-  downloadQualityProvider.overrideWithValue('320'),
-  albumDownloadCountsProvider.overrideWith(
-    (_, _) => const AsyncData((downloaded: 0, total: 5)),
-  ),
-  staleDownloadsProvider.overrideWith((_) => Stream.value(const [])),
-  damagedDownloadsProvider.overrideWith((_) => Stream.value(const [])),
-  downloadedStatsProvider.overrideWith(
-    (_) => Stream.value(
-      const DownloadsUsage(trackCount: 0, bytes: 0, quality: null),
-    ),
-  ),
-];
 
 Finder _buttonOf(String title, String label) =>
     find.descendant(of: downloadRow(title), matching: buttonNamed(label));
@@ -56,36 +34,62 @@ void _numberTests() {
       'those in the row of an album, after a start, an end and each Cancel', (
     tester,
   ) async {
-    final downloads = SteeredDownloads();
-    void put({DownloadStatus m1 = const Queued()}) => downloads.put([
-      ofMoth('m1', status: m1),
-      ofMoth('m2'),
-      ofMoth('m3'),
-      ofMoth('m4'),
-      job('s1', title: 'Alone'),
-      job('s2', title: 'Second'),
+    final [first, ...others] = sampleLibrary
+        .tracksOf(sampleLibrary.albums[1])
+        .take(4)
+        .toList();
+    final [alone, second, ...] = sampleLibrary.singles;
+    final downloads = ScenarioDownloads(
+      jobs: {
+        for (final track in [first, ...others, alone, second])
+          track: const Queued(),
+      },
+    );
+    await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
+    await tester.pump();
+    expect(numbersOn(tester), '0 active · 6 queued · 192 kbps');
+
+    downloads.start(first);
+    await tester.pump();
+    expect(numbersOn(tester), '1 active · 5 queued · 192 kbps');
+
+    downloads.finish(first, bytes: 1000);
+    await tester.pump();
+    expect(numbersOn(tester), '0 active · 5 queued · 192 kbps');
+
+    await tester.tap(_buttonOf('Paper Hearts', 'Cancel'));
+    await tester.pump();
+    expect(numbersOn(tester), '0 active · 2 queued · 192 kbps');
+
+    await tester.tap(_buttonOf(second.title!, 'Cancel'));
+    await tester.pump();
+    expect(numbersOn(tester), '0 active · 1 queued · 192 kbps');
+    expect(downloads.state.jobs.map((job) => job.uuidId), [
+      first.uuidId,
+      alone.uuidId,
     ]);
-    put();
-    await pumpDownloads(tester, width: 390, overrides: _over(downloads));
-    await tester.pump();
-    expect(numbersOn(tester), '0 active · 6 queued · 320 kbps');
+  });
+}
 
-    put(m1: const Active(progress: 0.5));
-    await tester.pump();
-    expect(numbersOn(tester), '1 active · 5 queued · 320 kbps');
+void _columnTests() {
+  testWidgets('Finished stands below the other lists on a medium layout, and '
+      'in a column right of them on a wide one', (tester) async {
+    Rect headingOf(String name) =>
+        downloadsLines(tester).singleWhere((line) => line.text == name).rect;
 
-    put(m1: const Completed(sizeBytes: 1000));
-    await tester.pump();
-    expect(numbersOn(tester), '0 active · 5 queued · 320 kbps');
+    await showDownloads(tester, approvedDownloads, width: 800);
+    expect(
+      headingOf('FINISHED').top,
+      greaterThanOrEqualTo(tester.getRect(downloadRow('Late Moon')).bottom),
+    );
+    expect(headingOf('FINISHED').left, headingOf('ACTIVE').left);
 
-    await tester.tap(_buttonOf('Moth', 'Cancel'));
-    await tester.pump();
-    expect(numbersOn(tester), '0 active · 2 queued · 320 kbps');
-
-    await tester.tap(_buttonOf('Second', 'Cancel'));
-    await tester.pump();
-    expect(numbersOn(tester), '0 active · 1 queued · 320 kbps');
-    expect(downloads.ids, ['m1', 's1']);
+    await showDownloads(tester, approvedDownloads, width: 1280);
+    expect(
+      headingOf('FINISHED').left,
+      greaterThanOrEqualTo(tester.getRect(downloadRow('Hollow Season')).right),
+    );
+    expect(headingOf('FINISHED').top, headingOf('ACTIVE').top);
   });
 }
 

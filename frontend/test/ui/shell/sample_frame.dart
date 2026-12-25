@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
-import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 
 import '../../helpers/sample_bell.dart';
@@ -10,15 +9,13 @@ import 'app_frame_wide_samples.dart' show SampleDockedQueue;
 /// The frame of the app around a page, [child], with the sample content of the
 /// approved pages. Its sections read the providers of the player and the top
 /// bar.
-class SampleFrame extends StatelessWidget {
-  const SampleFrame({
+class AppFrameWithSamples extends StatelessWidget {
+  const AppFrameWithSamples({
     super.key,
-    this.tab = .library,
     this.isQueueOpen = false,
     required this.child,
   });
 
-  final ShellTab tab;
   final bool isQueueOpen;
   final Widget child;
 
@@ -26,7 +23,7 @@ class SampleFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AppFrame(
-    tab: tab,
+    tab: .library,
     onSelectTab: (_) {},
     queueCount: 7,
     markLettering: 'aiden music',
