@@ -5,7 +5,6 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/select_button.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -316,7 +315,7 @@ void _playRowTests() {
           libraryState(tab: tab),
           window: window,
         );
-        final row = tester.getRect(find.byType(PlayShuffleRow));
+        final row = tester.getRect(pagePlayRow);
         expect(
           row.top,
           greaterThanOrEqualTo(
@@ -370,10 +369,7 @@ void _statusTests() {
         );
 
         expect(_spoken(tester), contains(says));
-        expect(
-          find.byType(PlayShuffleRow),
-          hasPlay ? findsOneWidget : findsNothing,
-        );
+        expect(pagePlayRow, hasPlay ? findsOneWidget : findsNothing);
         expect(shownIn(tester, find.byType(LibraryPage)), 'quasar');
         await _press(tester, 'Artists');
         if (status is ErrorStatus) await _press(tester, 'Try again');
@@ -440,9 +436,7 @@ void _syncLineTests() {
         final place = tester.getRect(shown);
         expect(
           place.top,
-          greaterThanOrEqualTo(
-            tester.getRect(find.byType(PlayShuffleRow)).bottom,
-          ),
+          greaterThanOrEqualTo(tester.getRect(pagePlayRow).bottom),
         );
         expect(
           place.bottom,

@@ -65,6 +65,27 @@ Set<int> _coversOf(LibraryState state) => {
   ],
 };
 
+/// [state] on the device that [window] stands for: a phone, where '...' always
+/// shows, or a computer, where it waits for the pointer.
+LibraryState _on(Size window, LibraryState state) => LibraryState(
+  tab: state.tab,
+  sorts: state.sorts,
+  sort: state.sort,
+  searchText: state.searchText,
+  isDownloadedOnly: state.isDownloadedOnly,
+  counts: state.counts,
+  status: state.status,
+  rows: state.rows,
+  moreStatus: state.moreStatus,
+  alwaysShowsRowMenu: window == compactWindow,
+  canPlay: state.canPlay,
+  playOffReason: state.playOffReason,
+  isBusy: state.isBusy,
+  shuffleLibrary: state.shuffleLibrary,
+  syncLine: state.syncLine,
+  canRefresh: state.canRefresh,
+);
+
 /// Draws the page as [drawInSampleFrame] does, as
 /// `library_<name>_<width>w_<textScale>x.png`. The bell stands on the pages
 /// that have it on the approved ones: not on the compact albums.
@@ -87,7 +108,7 @@ Future<void> drawLibrary(
       const LibraryPage(),
       page: 'library',
       name: name,
-      overrides: libraryFakes(state),
+      overrides: libraryFakes(_on(window, state)),
       windows: [window],
       theme: theme,
       textScale: textScale,

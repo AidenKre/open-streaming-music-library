@@ -4,7 +4,6 @@ import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/ui/common/item_cover.dart';
-import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/menu.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -81,7 +80,7 @@ void _expectHead(WidgetTester tester, Size window, {required String order}) {
 /// Checks that a line that reads each of [words] begins so far from the left,
 /// and that all of them stand below Play and Shuffle.
 void _expectBelowPlay(WidgetTester tester, Map<String, double> words) {
-  final play = tester.getRect(find.byType(PlayShuffleRow));
+  final play = tester.getRect(pagePlayRow);
   for (final MapEntry(key: text, value: left) in words.entries) {
     final lines = [
       for (final line in linesReading(tester, text))

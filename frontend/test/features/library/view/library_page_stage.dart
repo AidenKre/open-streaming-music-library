@@ -14,6 +14,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/collection_download.dart';
 import 'package:frontend/models/ui/library_row.dart';
+import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_spec.dart';
@@ -158,6 +159,13 @@ LibraryState libraryState({
   shuffleLibrary: shuffleLibrary,
   syncLine: syncLine,
   canRefresh: canRefresh,
+);
+
+/// The Play and Shuffle of the page. The cards of the artists have a smaller
+/// pair of their own.
+final pagePlayRow = find.byWidgetPredicate(
+  (widget) => widget is PlayShuffleRow && widget.size == .album,
+  description: 'Play and Shuffle of the page',
 );
 
 /// The page without a row on [tab].
