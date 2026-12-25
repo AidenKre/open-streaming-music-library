@@ -294,7 +294,7 @@ Future<List<String>> _showShuffle(
   final presses = <String>[];
   await showLibraryPart(
     tester,
-    LibraryShuffleButton(
+    CompactShuffleButton(
       shuffle,
       showsWord: showsWord,
       onTap: () => presses.add('shuffle'),
@@ -316,7 +316,7 @@ void _shuffleTests() {
         showsWord: showsWord,
       );
 
-      final part = find.byType(LibraryShuffleButton);
+      final part = find.byType(CompactShuffleButton);
       expect(
         typedIn(tester, part).contains('SHUFFLE'),
         showsWord,
@@ -338,7 +338,7 @@ void _shuffleTests() {
       final spoken = spokenLabels(tester).join('\n');
       expect(spoken, contains('Shuffle downloaded'));
       expect(spoken, contains(reason));
-      await tester.tap(find.byType(LibraryShuffleButton), warnIfMissed: false);
+      await tester.tap(find.byType(CompactShuffleButton), warnIfMissed: false);
       expect(presses, isEmpty);
 
       final busy = await _showShuffle(
@@ -346,7 +346,7 @@ void _shuffleTests() {
         const LibraryShuffle(label: 'Shuffle library', isBusy: true),
         showsWord: showsWord,
       );
-      await tester.tap(find.byType(LibraryShuffleButton), warnIfMissed: false);
+      await tester.tap(find.byType(CompactShuffleButton), warnIfMissed: false);
       expect(busy, isEmpty);
     });
   }

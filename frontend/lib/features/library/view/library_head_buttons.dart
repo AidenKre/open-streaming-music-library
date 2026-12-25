@@ -10,8 +10,8 @@ const _signWidth = 52.0;
 ///
 /// A screen reader hears the label of [shuffle], 'Shuffle library', and after
 /// it why the button is off, where it is.
-class LibraryShuffleButton extends StatelessWidget {
-  const LibraryShuffleButton(
+class CompactShuffleButton extends StatelessWidget {
+  const CompactShuffleButton(
     this.shuffle, {
     super.key,
     required this.showsWord,

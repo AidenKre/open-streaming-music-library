@@ -1,5 +1,4 @@
 import 'package:frontend/features/library/library_viewmodel.dart';
-import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -17,14 +16,6 @@ extension LibraryTabWords on MediaKind {
 
   /// 'Search artists', in the search field.
   String get searchHint => 'Search ${tabLabel.toLowerCase()}';
-
-  /// '1,204 artists', '1 artist'.
-  String countLine(int count) => switch (this) {
-    .artists => countText(count, '1 artist', 'artists'),
-    .albums => countText(count, '1 album', 'albums'),
-    .singles => countText(count, '1 single', 'singles'),
-    .tracks => countText(count, '1 track', 'tracks'),
-  };
 }
 
 extension LibraryCountWords on LibraryState {

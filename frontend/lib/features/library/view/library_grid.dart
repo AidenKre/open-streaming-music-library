@@ -168,7 +168,7 @@ class _Columns {
   }
 
   factory _Columns._ofCoversOnWide(double page) {
-    final (left, right) = (46.0, 40.0);
+    final (left, right) = (46.0, 28.0);
     final (cover, widestGap, leastGap) = (140.0, 23.0, 16.0);
     final inset = CardFace.besideSquareCover(isWide: true);
     final room = page - left - right;

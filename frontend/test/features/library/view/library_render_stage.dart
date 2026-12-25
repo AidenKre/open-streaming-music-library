@@ -7,6 +7,7 @@ import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/settings_service.dart' show CoverStyle;
 
 import '../../../helpers/mouse.dart';
+import '../../../ui/common/cover_stage.dart' show untilEveryPicture;
 import '../../../ui/shell/sample_app_frame.dart';
 import 'library_page_stage.dart';
 
@@ -117,7 +118,11 @@ Future<void> drawLibrary(
       hasBell: window == wideWindow || state.tab == .artists,
       covers: _coversOf(state),
       coverStyle: coverStyle,
-      prepare: prepare,
+      prepare: (window) async {
+        await prepare?.call(window);
+        // Scrolling brings rows whose covers were not there before.
+        await untilEveryPicture(tester);
+      },
       expectDrawn: expectDrawn,
     );
   }

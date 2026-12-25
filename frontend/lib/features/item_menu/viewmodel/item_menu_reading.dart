@@ -4,6 +4,7 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -147,10 +148,10 @@ ItemMenuReading _watchArtist(
         title: artist.name,
         subtitle: joinKnownFacts([
           'Artist',
-          if (albums > 0) countText(albums, '1 album', 'albums'),
-          if (singles > 0) countText(singles, '1 single', 'singles'),
+          if (albums > 0) MediaKind.albums.countLine(albums),
+          if (singles > 0) MediaKind.singles.countLine(singles),
           if (isAnchored && counts != null)
-            countText(counts.total, '1 track', 'tracks'),
+            MediaKind.tracks.countLine(counts.total),
         ]),
         coverArtId: artist.coverArtId,
       ),

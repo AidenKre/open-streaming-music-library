@@ -68,7 +68,7 @@ class LibraryPage extends ConsumerWidget {
       headerButtons: [
         if (!isWide) ...[
           if (state.shuffleLibrary case final shuffle?)
-            LibraryShuffleButton(
+            CompactShuffleButton(
               shuffle,
               showsWord: !hasBell || layout.atLeast(.medium),
               onTap: commands.pressShuffleLibrary,

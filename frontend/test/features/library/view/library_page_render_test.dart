@@ -181,8 +181,8 @@ void _albumTests() {
 }
 
 void _besideQueueTests() {
-  testWidgets('beside the docked queue two artists and five albums stand on a '
-      'line, as on the approved pages', (tester) async {
+  testWidgets('beside the docked queue two artists stand on a line, as on the '
+      'approved page', (tester) async {
     await drawLibrary(
       tester,
       _artists,
@@ -201,6 +201,10 @@ void _besideQueueTests() {
         expect(third.left, first.left);
       },
     );
+  });
+
+  testWidgets('beside the docked queue five albums stand on a line, as on the '
+      'approved page', (tester) async {
     await drawLibrary(
       tester,
       _albums,
@@ -212,10 +216,13 @@ void _besideQueueTests() {
           for (final album in approvedAlbums.take(6))
             tester.getRect(inLibraryRow(album.id, find.byType(ItemCover))),
         ];
-        expect(covers.first.left, closeTo(46, 3));
-        expect(covers.first.width, closeTo(140, 0.1));
-        expect(covers[4].top, covers.first.top);
+        for (final (index, left) in const [46, 209, 372, 535, 698].indexed) {
+          expect(covers[index].left, closeTo(left, 0.1));
+          expect(covers[index].width, closeTo(140, 0.1));
+          expect(covers[index].top, covers.first.top);
+        }
         expect(covers[5].left, covers.first.left);
+        expect(covers[5].top, greaterThan(covers.first.bottom));
       },
     );
   });
@@ -251,22 +258,37 @@ void _sortMenuTests() {
 }
 
 void _scrolledTests() {
-  testWidgets('scrolled, the head goes away with the artists', (tester) async {
+  testWidgets('scrolled, the whole head goes away with the artists', (
+    tester,
+  ) async {
+    int linesOfHead() => const [
+      'LIBRARY',
+      'Artists',
+      'Albums',
+      'Singles',
+      'Tracks',
+      '6 artists · 23 albums · 7 singles · 219 tracks',
+      'SORT',
+      'Name A–Z',
+      'FILTER',
+      'Downloaded',
+    ].where((text) => linesReading(tester, text).isNotEmpty).length;
+
     await drawLibrary(
       tester,
       _artists,
       name: 'artists_scrolled',
       windows: const [wideWindow],
+      // Two artists on a line, as on the approved page.
+      isQueueOpen: true,
       prepare: (_) async {
+        expect(linesOfHead(), 10);
         await scrollLibraryToEnd(tester);
         await hoverLibraryRow(tester, _hovered);
       },
       expectDrawn: (_) {
-        final scrolled = libraryScroll(tester).pixels;
-        expect(scrolled, greaterThan(20));
-        for (final line in linesReading(tester, 'LIBRARY')) {
-          expect(line.top, closeTo(68.8 - scrolled, 3));
-        }
+        expect(linesOfHead(), 0);
+        expect(pagePlayRow, findsNothing);
         expect(libraryRowOf(approvedArtists.last.id), findsOneWidget);
       },
     );
