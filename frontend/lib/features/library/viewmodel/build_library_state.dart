@@ -61,7 +61,7 @@ LoadStatus _status(PagedRows<LibraryItem> rows, {required String searchText}) {
   }
   if (!rows.isSettledEmpty) return const LoadingStatus();
   return EmptyStatus(
-    message: searchText.isEmpty ? null : 'No results for “$searchText”.',
+    message: searchText.isEmpty ? null : noResultsMessage(searchText),
   );
 }
 
