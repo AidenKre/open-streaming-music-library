@@ -47,10 +47,10 @@ class UploadRecordPruner {
 
   /// One pass: the ended intents and empty final runs first, then the
   /// upload request records no remaining intent or batch references, then
-  /// the deletion records whose job the server's list of unfinished jobs,
-  /// read in this pass, does not name; when that list cannot be read, no
-  /// deletion record is pruned. A pass stopped half-way leaves only records
-  /// the next pass prunes.
+  /// the deletion records whose end is dealt with and whose job the server's
+  /// list of unfinished jobs, read in this pass, does not name; when that list
+  /// cannot be read, no deletion record is pruned. A pass stopped half-way
+  /// leaves only records the next pass prunes.
   Future<void> runOnce(String bindingToken) async {
     final cutoff =
         _now().millisecondsSinceEpoch - uploadRetention.inMilliseconds;
@@ -70,11 +70,16 @@ class UploadRecordPruner {
     );
     final unfinished = await _unfinishedDeletionJobs();
     if (unfinished == null) return;
+    final toTell = await _submissions.endsNotDealtWith(
+      bindingToken: bindingToken,
+      kind: trackDeletionSubmissionKind,
+    );
+    final kept = {...unfinished, for (final end in toTell) end.operationUuid};
     await _submissions.pruneOlderThan(
       bindingToken: bindingToken,
       kinds: const {trackDeletionSubmissionKind},
       updatedBeforeMs: cutoff,
-      keep: unfinished.contains,
+      keep: kept.contains,
     );
   }
 }

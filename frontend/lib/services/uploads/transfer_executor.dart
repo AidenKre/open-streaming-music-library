@@ -22,6 +22,7 @@ import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -635,7 +636,7 @@ class TransferExecutor {
           lastState: Value(
             dispatchable ? UploadItemState.failed.wireName : item.rawState,
           ),
-          lastErrorCode: Value(item?.error?.code ?? code),
+          lastErrorCode: Value(dispatchable ? code : item.error?.code ?? code),
           onlyIfStateIn: startable,
         );
         // A 413 at the content request leaves the item `allocated` on the
@@ -670,14 +671,10 @@ class TransferExecutor {
         if (cause is ApiException &&
             cause.statusCode == 404 &&
             (cause.errorCode == 'upload_item_not_found' ||
-                cause.errorCode == 'upload_batch_not_found')) {
-          await _intents.update(
-            token,
-            [intent.itemUuid],
-            lastState: Value(UploadItemState.expired.wireName),
-            lastErrorCode: const Value('upload_batch_not_found'),
-            onlyIfStateIn: startable,
-          );
+                cause.errorCode == batchForgottenCode)) {
+          await _intents.expireForgotten(token, [
+            intent.itemUuid,
+          ], onlyIfStateIn: startable);
           return;
         }
         if (isUnauthorized(cause)) {

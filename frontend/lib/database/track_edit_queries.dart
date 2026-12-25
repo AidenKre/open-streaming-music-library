@@ -3,24 +3,26 @@ part of 'database.dart';
 /// What an edit of one track shares with the server's version of the track.
 extension SavedEdit on PendingEdit {
   /// Whether [server] has every value of this edit. Without a field there is
-  /// nothing to tell it by.
-  bool isSavedIn(ClientTrackDto server) =>
-      values.isNotEmpty && _hasTags(server, values);
+  /// nothing to tell it by. A year alone is enough for an edit of the year:
+  /// the date can have been changed since.
+  bool isSavedIn(ClientTrackDto server) {
+    final edited = values;
+    final saved = withYearAndDate(edited);
+    return edited.isNotEmpty &&
+        _hasTags(server, {
+          for (final field in edited.keys) field: saved[field],
+        });
+  }
 
   /// Whether the tags in [server] are those from before this edit with its
-  /// values. On the server an edit of the date sets the year too, and one of
-  /// the year alone makes it the date.
+  /// values.
   bool _isOnlyChangeIn(ClientTrackDto server) {
     final original = originalValuesJson;
     if (original == null) return false;
-    final edited = values;
-    final expected = {..._decodeFields(original), ...edited};
-    if (edited.containsKey('date')) {
-      expected.remove('year');
-    } else if (edited.containsKey('year')) {
-      expected['date'] = edited['year']?.toString();
-    }
-    return _hasTags(server, expected);
+    return _hasTags(server, {
+      ..._decodeFields(original),
+      ...withYearAndDate(values),
+    });
   }
 
   /// The server stores text in the NFC form.
@@ -78,7 +80,7 @@ mixin _TrackEditQueries
         joined.id,
         PendingEditsCompanion(
           valuesJson: Value(
-            jsonEncode({...joined.values, ...edit.toPayload()}),
+            jsonEncode(joinedFields(joined.values, edit.toPayload())),
           ),
           writeMode: mode,
           updatedAt: Value(now),
@@ -102,7 +104,7 @@ mixin _TrackEditQueries
     if (answered?.serverRevision case final revision?) {
       await _buildLaterEditsOn(uuid, revision, after: answered!.id);
     }
-    await applyOptimisticTrackEdit(uuid, edit.toPayload());
+    await applyOptimisticTrackEdit(uuid, withYearAndDate(edit.toPayload()));
   });
 
   /// The write mode [edit] of the track [uuid] is queued with when the person

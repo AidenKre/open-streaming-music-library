@@ -15,6 +15,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
+import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
@@ -63,9 +64,9 @@ enum _FlushStep {
 /// answer or edit that outlives a reset (or a re-bind) changes nothing.
 ///
 /// Every flush response is checked against the bound server instance
-/// (through the bound API client): a response from another instance
-/// leaves its row untouched, stops the flush, and runs the different-server
-/// flow.
+/// (through the bound API client): nothing of a response from another instance
+/// is applied to its row, which stays marked as sent. The flush stops, and the
+/// different-server flow runs.
 class EditOutbox implements LossReporter {
   EditOutbox({
     required this.db,
@@ -334,24 +335,35 @@ class EditOutbox implements LossReporter {
   /// [bindingToken], the verified connection's binding token. Returns null,
   /// without [then], when the gate no longer carries that token (a
   /// different-server report, a new connection or a sign-out): the caller must
-  /// send nothing further.
+  /// send nothing further. The person is told once, for all the rows together,
+  /// of the files they wanted changed that the server leaves as they are.
   Future<T?> flushTrackEditsThen<T extends Object>(
     String bindingToken,
     Future<T> Function() then,
   ) async {
     final tried = <int>{};
-    while (true) {
-      final (step, result) = await mutex.run(() async {
-        final step = await _flushNext(bindingToken, tried);
-        return (step, step == _FlushStep.done ? await then() : null);
-      });
-      if (step != _FlushStep.triedOne) return result;
+    final unchangedFiles = <String>{};
+    try {
+      while (true) {
+        final (step, result) = await mutex.run(() async {
+          final step = await _flushNext(bindingToken, tried, unchangedFiles);
+          return (step, step == _FlushStep.done ? await then() : null);
+        });
+        if (step != _FlushStep.triedOne) return result;
+      }
+    } finally {
+      if (ref.mounted) ref.read(unchangedFilesToastProvider)(unchangedFiles);
     }
   }
 
   /// Sends the next row that is not in [tried]. An edit behind another one of
-  /// its track comes up once that one is saved.
-  Future<_FlushStep> _flushNext(String bindingToken, Set<int> tried) async {
+  /// its track comes up once that one is saved. Adds the track to
+  /// [unchangedFiles] when its file should have changed and never will.
+  Future<_FlushStep> _flushNext(
+    String bindingToken,
+    Set<int> tried,
+    Set<String> unchangedFiles,
+  ) async {
     if (!ref.mounted) return _FlushStep.stopped;
     if (ref.read(offlineModeProvider)) return _FlushStep.done;
     // The token may predate a reset fence (the flush waited on the mutex
@@ -377,7 +389,7 @@ class EditOutbox implements LossReporter {
     }
     tried.add(row.id);
     try {
-      await _flushOne(row, bindingToken);
+      if (await _flushOne(row, bindingToken)) unchangedFiles.add(row.uuidId!);
     } on ServerInstanceChangedException {
       // Nothing more is sent. The edit stays marked as sent: an earlier attempt
       // of the same request can have reached the bound server.
@@ -409,7 +421,10 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  Future<void> _flushOne(PendingEdit row, String bindingToken) async {
+  /// Returns whether [row] is saved in the library only, though the person
+  /// wanted its file changed too. An answer that does not say so is no reason
+  /// to think it.
+  Future<bool> _flushOne(PendingEdit row, String bindingToken) async {
     final values = row.values;
     final body = <String, dynamic>{
       ...values,
@@ -426,8 +441,12 @@ class EditOutbox implements LossReporter {
           revision: newRevision is int ? newRevision : null,
         ),
       );
+      return row.writeMode == EditWriteMode.dbAndMaster.wire &&
+          resp['master_written'] == false &&
+          resp['master_pending'] == false;
     } on ApiException catch (e) {
       await _recordRefusal(row, e, bindingToken);
+      return false;
     }
   }
 

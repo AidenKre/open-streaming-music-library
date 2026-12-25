@@ -34,6 +34,7 @@ void main() {
   _movedTogetherTests(() => h, () => server);
   _givenUpMoveTests(() => h, () => server);
   _refusedMoveTests(() => h, () => server);
+  _dateTests(() => h, () => server);
   _refusedNameTests(() => h, () => server);
   _takenRenameTests();
   _propertyTests(() => h, () => server);
@@ -304,6 +305,79 @@ void _refusedMoveTests(_App app, _Server server) {
     expect(await _saved(h, server(), 'album', ['a', 'c']), {
       'a': 'Morning',
       'c': 'Night',
+    });
+  });
+}
+
+void _dateTests(_App app, _Server server) {
+  test('a single that a new date moves to the singles of another year goes '
+      'after the waiting edit of those, also with an edit of it waiting before '
+      'them', () async {
+    server()
+      ..add(placedTrack('x', (7, 'The Band'), (12, null), 1980))
+      ..change('x', {'year': 1980, 'date': '1980'});
+    final h = app();
+    await h.sync();
+    await h.outbox.sendBatches();
+    final x = (await h.track('x')).revision!;
+    final singlesOf1980 = AlbumScope(
+      artistId: 7,
+      albumId: server().tracks['x']!.albumId,
+    );
+    h.offline = true;
+    await h.editTrack('s', {'title': 'New'});
+    await h.editAll(
+      singlesOf1980,
+      ['x'],
+      {'genre': 'Jazz'},
+      revisions: {'x': x},
+    );
+    await h.editTrack('s', {'date': '1980-05-01'});
+    h.offline = false;
+
+    await h.outbox.flush();
+
+    expect(server().conflicts, 0);
+    expect(await h.entries(), isEmpty);
+    expect(await _saved(h, server(), 'year', ['s', 'x']), {
+      's': 1980,
+      'x': 1980,
+    });
+    expect(await _saved(h, server(), 'title', ['s']), {'s': 'New'});
+    expect(await _saved(h, server(), 'genre', ['s', 'x']), {
+      's': null,
+      'x': 'Jazz',
+    });
+  });
+
+  test('a single whose new date is refused leaves the later edit of the '
+      'singles of that year', () async {
+    server()
+      ..add(placedTrack('x', (7, 'The Band'), (12, null), 1980))
+      ..change('x', {'year': 1980, 'date': '1980'});
+    final h = app();
+    await h.sync();
+    await h.outbox.sendBatches();
+    final x = (await h.track('x')).revision!;
+    final singlesOf1980 = AlbumScope(
+      artistId: 7,
+      albumId: server().tracks['x']!.albumId,
+    );
+    await h.editTrack('s', {'date': '1980-05-01'});
+    await h.editAll(
+      singlesOf1980,
+      ['x', 's'],
+      {'genre': 'Jazz'},
+      revisions: {'x': x, 's': (await h.track('s')).revision!},
+    );
+    server().patches.answerOnce((422, {'detail': 'Locked.'}));
+
+    await h.outbox.flush();
+
+    expect(server().conflicts, 0);
+    expect(await _saved(h, server(), 'genre', ['s', 'x']), {
+      's': null,
+      'x': 'Jazz',
     });
   });
 }

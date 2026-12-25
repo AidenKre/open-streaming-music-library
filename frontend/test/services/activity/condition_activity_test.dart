@@ -142,7 +142,7 @@ final List<_Case> _workLeftCases = [
       destination: OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
-      problemCount: 5,
+      count: 5,
     ),
   ),
   (
@@ -162,7 +162,7 @@ final List<_Case> _workLeftCases = [
       destination: OpenEditConflict(),
       endedTitle: 'No edit needs an answer',
       isWork: false,
-      problemCount: 3,
+      count: 3,
     ),
   ),
   (
@@ -216,6 +216,7 @@ final List<_Case> _workLeftCases = [
         destination: const OpenUploads(),
         endedTitle: 'No upload is a possible duplicate',
         isWork: false,
+        count: count,
       ),
     ),
 ];

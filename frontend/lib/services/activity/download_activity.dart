@@ -37,7 +37,7 @@ final downloadActivityProvider = Provider<List<ActivityItem>>((ref) {
         destination: const OpenDownloads(),
         endedTitle: 'No failed downloads left',
         isWork: false,
-        problemCount: failed,
+        count: failed,
       ),
   ];
 });

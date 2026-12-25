@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/database/database.dart' show PendingEditStatus;
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/track_names.dart';
@@ -129,7 +130,13 @@ class ConversionService {
     final end = await syncNotifier.syncFreshForUserAction();
     if (_refusalBySync(end) case final refusal?) return refusal;
 
-    if (await db.pendingWriteMode(uuidId) != null) {
+    final edits = await db.openEditStatusesOf(uuidId);
+    if (edits.contains(PendingEditStatus.conflicted)) {
+      return const ConversionRefused(
+        'This track has an edit in conflict. Answer it before converting.',
+      );
+    }
+    if (edits.isNotEmpty) {
       return const ConversionRefused(
         "Finish syncing this track's pending edit before converting.",
       );

@@ -50,11 +50,10 @@ final class EditWaits extends EditRefusal {
 EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
     switch ((e.statusCode, e.errorCode)) {
       (_, _unknownBatch) => const EditWaits(null),
-      (404 || 410, _) => EditTargetGone(
-        collection == null
-            ? trackGoneRejectionReason
-            : collectionGoneRejectionReason(collection),
+      (404 || 410, _) when collection != null => EditTargetGone(
+        collectionGoneRejectionReason(collection),
       ),
+      _ when e.isGoneOnServer => const EditTargetGone(trackGoneRejectionReason),
       // The same body would be refused again.
       (413, _) => const EditRejected(
         'The server did not accept this edit. It was too large.',

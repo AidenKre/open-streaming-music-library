@@ -527,6 +527,10 @@ class DurableSubmissions extends Table {
   /// UTC milliseconds.
   IntColumn get updatedAt => integer()();
 
+  /// Whether the end of the operation needs nothing more from the app or the
+  /// person. Kept for the deletions only; false for every other kind.
+  BoolColumn get endDealtWith => boolean().withDefault(const Constant(false))();
+
   @override
   List<String> get customConstraints => const ['PRIMARY KEY(operation_uuid)'];
 }

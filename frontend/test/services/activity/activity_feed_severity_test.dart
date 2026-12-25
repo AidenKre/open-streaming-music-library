@@ -112,10 +112,10 @@ ActivityItem _failed(
   title: 'Failed',
   endedTitle: 'None left',
   isWork: false,
-  problemCount: count,
+  count: count,
 );
 
-void _problemCountTests() {
+void _countTests() {
   test('a closed banner is there again when more problems are reported than '
       'the last time, not for as many or fewer', () async {
     final container = _container();
@@ -153,7 +153,7 @@ void _problemCountTests() {
                 : last.severity.index],
       );
       await _report(container, next);
-      final (before, now) = (last.problemCount, next.problemCount);
+      final (before, now) = (last.count, next.count);
       if (next.severity.index > last.severity.index) isClosed = false;
       if (before != null && now != null && now > before) isClosed = false;
       last = next;
@@ -168,5 +168,5 @@ void _problemCountTests() {
 
 void main() {
   _severityRiseTests();
-  _problemCountTests();
+  _countTests();
 }
