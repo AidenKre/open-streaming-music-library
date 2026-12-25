@@ -36,8 +36,12 @@ enum TrackEditStanding {
   /// The server has it.
   saved,
 
-  /// It is sent later.
+  /// It is sent once the app is connected to the server again.
   waiting,
+
+  /// It is sent later although the app is connected: an older edit of the track
+  /// needs an answer first, or the server could not take it now.
+  held,
 
   /// The server has a newer version of the track, or refused the edit. It is
   /// listed with the edits that need an answer.
@@ -310,9 +314,8 @@ class EditOutbox implements LossReporter {
   Future<TrackEditStanding> sendTrackEdit(String uuidId) async {
     if (!ref.mounted) return TrackEditStanding.waiting;
     final sending = flush();
-    final gate = ref.read(serverBindingGateProvider);
-    await gate.verdictSettled();
-    if (!gate.isVerifiedNow) {
+    await ref.read(serverBindingGateProvider).verdictSettled();
+    if (!_isConnected) {
       unawaited(sending);
       return TrackEditStanding.waiting;
     }
@@ -322,8 +325,9 @@ class EditOutbox implements LossReporter {
       ..limit(1);
     final settled = Completer<TrackEditStanding>();
     final watch = newest.watchSingleOrNull().map(_standingOf).listen((now) {
-      if (now == TrackEditStanding.waiting || settled.isCompleted) return;
-      settled.complete(now);
+      final isOpen =
+          now == TrackEditStanding.waiting || now == TrackEditStanding.held;
+      if (!isOpen && !settled.isCompleted) settled.complete(now);
     });
     try {
       return await Future.any([
@@ -338,9 +342,15 @@ class EditOutbox implements LossReporter {
   TrackEditStanding _standingOf(PendingEdit? newest) =>
       switch (newest?.status) {
         null => TrackEditStanding.saved,
+        PendingEditStatus.pending when _isConnected => TrackEditStanding.held,
         PendingEditStatus.pending => TrackEditStanding.waiting,
         _ => TrackEditStanding.unresolved,
       };
+
+  bool get _isConnected =>
+      ref.mounted &&
+      !ref.read(offlineModeProvider) &&
+      ref.read(serverBindingGateProvider).isVerifiedNow;
 
   /// Whether anything further may be sent.
   Future<bool> _flushTrackEdits(String token) async =>

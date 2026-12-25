@@ -10,47 +10,47 @@ import 'package:frontend/services/quality_presets.dart';
 
 /// The state of the Get info page from what the model says ([reading]) and what
 /// the page holds itself. [justSaved] is an edit that is stored already and may
-/// not be in [reading] yet. [editedFrom] is the track as it was when editing
-/// began; null while not editing.
+/// not be in [reading] yet.
 GetInfoState buildGetInfoState(
   GetInfoReading reading, {
   required MetadataEdit justSaved,
   required MetadataEdit edit,
-  required TrackUI? editedFrom,
+  required bool isEditing,
   required TagSuggestions? suggestions,
   required bool isSaving,
   required bool writesFile,
 }) {
   final GetInfoReading(:track, :tags) = reading;
-  final isEditing = editedFrom != null;
   final saved = withYearAndDate(justSaved.toPayload());
   Object? valueOf(String key) =>
       saved.containsKey(key) ? saved[key] : track.editableValue(key);
+  final stored = {for (final tag in tags) tag.key: valueOf(tag.key)};
   return GetInfoState(
     status: reading.status,
     tabName: reading.tabName,
     title: trackTitleOrUnknown(valueOf('title') as String?),
     facts: _factsOf(track),
     tags: tags,
-    stored: {for (final tag in tags) tag.key: valueOf(tag.key)},
+    stored: stored,
     edit: edit,
     suggestions: isEditing ? suggestions : null,
     isEditing: isEditing,
     isSaving: isSaving,
-    hasUnsavedChanges: isEditing && changesIn(edit, editedFrom).isNotEmpty,
+    hasUnsavedChanges: isEditing && changesIn(edit, stored).isNotEmpty,
     writesFile: writesFile,
     offersEdit: tags.isNotEmpty,
     offersConvert: reading.offersConvert,
   );
 }
 
-/// [edit] without the values that [track] has already.
-MetadataEdit changesIn(MetadataEdit edit, TrackUI track) => edit.touched.fold(
-  edit,
-  (changes, key) => (edit.values[key] ?? '') == (track.editableValue(key) ?? '')
-      ? changes.clearTouched(key)
-      : changes,
-);
+/// [edit] without the values that are [stored] already.
+MetadataEdit changesIn(MetadataEdit edit, Map<String, Object?> stored) =>
+    edit.touched.fold(
+      edit,
+      (changes, key) => (edit.values[key] ?? '') == (stored[key] ?? '')
+          ? changes.clearTouched(key)
+          : changes,
+    );
 
 GetInfoFacts _factsOf(TrackUI track) => GetInfoFacts(
   codec: AudioCodecFamily.labelOf(track.codec),

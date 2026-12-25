@@ -17,8 +17,8 @@ void main() {
 }
 
 void _standingTests() {
-  test('an edit is saved once the server has it, waits when the server is not '
-      'reached, and is unresolved when it is refused or in conflict', () async {
+  test('an edit is saved once the server has it, is held when the answer is '
+      'lost, and is unresolved when it is refused or in conflict', () async {
     final server = EditServer();
     final h = await EditOutboxHarness.onServer(testDatabase(), server);
 
@@ -27,7 +27,7 @@ void _standingTests() {
 
     server.patches.loseAnswerOnce(saved: false);
     await h.editTrack('b', {'title': 'Two'});
-    expect(await h.outbox.sendTrackEdit('b'), TrackEditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit('b'), TrackEditStanding.held);
 
     server.patches
       ..answerOnce((200, {'uuid_id': 'b', 'revision': 9}))
@@ -47,6 +47,8 @@ void _standingTests() {
     await h.editTrack('a', {'title': 'Mine'});
     await h.outbox.flush();
     await h.editTrack('a', {'genre': 'Jazz'});
+    expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.held);
+    h.offline = true;
     expect(await h.outbox.sendTrackEdit('a'), TrackEditStanding.waiting);
   });
 

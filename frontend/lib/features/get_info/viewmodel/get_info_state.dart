@@ -56,7 +56,7 @@ final class GetInfoState extends ValueEqual {
   /// for the answer to its question.
   final bool isSaving;
 
-  /// Whether [edit] differs from what the track had when Edit was pressed.
+  /// Whether [edit] differs from [stored].
   final bool hasUnsavedChanges;
 
   /// Whether a save rewrites the file on the server too.

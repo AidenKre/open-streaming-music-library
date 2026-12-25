@@ -65,7 +65,7 @@ class GetInfoViewModel extends ViewModel<GetInfoState>
       _reading,
       justSaved: _justSaved,
       edit: _edit,
-      editedFrom: _editedFrom,
+      isEditing: _editedFrom != null,
       suggestions: _suggestions,
       isSaving: _isSaving,
       writesFile: _writesFile ?? _reading.isFileWriteQueued,
@@ -89,6 +89,8 @@ class GetInfoViewModel extends ViewModel<GetInfoState>
   void pressEdit() {
     if (!state.offersEdit || state.isEditing) return;
     _editedFrom = _reading.track;
+    // The switch stays on when that write is done meanwhile.
+    if (_reading.isFileWriteQueued) _writesFile = true;
     _show();
   }
 
@@ -148,6 +150,7 @@ class GetInfoViewModel extends ViewModel<GetInfoState>
     final message = switch (await outbox.sendTrackEdit(uuid)) {
       TrackEditStanding.saved => 'Saved',
       TrackEditStanding.waiting => 'Saved — will sync when online',
+      TrackEditStanding.held => 'Saved on this device. Not on the server yet.',
       TrackEditStanding.unresolved => null,
     };
     if (message != null) effects.showToast(ToastMessage(message));
@@ -162,7 +165,7 @@ class GetInfoViewModel extends ViewModel<GetInfoState>
   /// Answers whether they are there.
   Future<bool> _store(EditOutbox outbox, String uuid) async {
     final before = _editedFrom!;
-    final changes = changesIn(_edit, before);
+    final changes = changesIn(_edit, state.stored);
     final mode = state.writesFile
         ? EditWriteMode.dbAndMaster
         : EditWriteMode.dbOnly;

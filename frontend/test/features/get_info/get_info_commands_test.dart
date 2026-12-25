@@ -5,10 +5,13 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/get_info/viewmodel/get_info_reading.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/edit_outbox.dart';
 
+import '../../helpers/run_async_until.dart';
 import 'get_info_harness.dart';
 
 void main() {
@@ -81,6 +84,19 @@ void _savedTests() {
     expect(await h.told(1), ['Saved — will sync when online']);
   });
 
+  test('an edit that waits behind one in conflict is not told to wait for a '
+      'connection', () async {
+    final h = await GetInfoHarness.create();
+    h.server.change('a', {'title': 'Theirs'});
+    await h.edit({'title': 'Midday'});
+    await h.save();
+    await h.container.read(editOutboxProvider).flush();
+    expect((await h.queued()).single.status, PendingEditStatus.conflicted);
+    await h.edit({'genre': 'Jazz'});
+    await h.save();
+    expect(await h.told(1), ['Saved on this device. Not on the server yet.']);
+  });
+
   test('Save pressed twice saves once', () async {
     final h = await GetInfoHarness.create();
     await h.edit({'title': 'Midday'});
@@ -120,6 +136,21 @@ void _changeTests() {
     },
   );
 
+  test('a value typed over a newer one is a change, also when it is the one '
+      'from before', () async {
+    final h = await GetInfoHarness.create();
+    await h.edit();
+    await h.syncTitle('Theirs', revision: 5);
+    await h.shows((state) => state.stored['title'] == 'Theirs');
+    h.type({'title': 'Noon'});
+    expect(h.state.hasUnsavedChanges, isTrue);
+    h.goOffline();
+    await h.save();
+    final queued = (await h.queued()).single;
+    expect(queued.values, {'title': 'Noon'});
+    expect(queued.baseRevision, 1);
+  });
+
   test('Cancel drops the changes without a question', () async {
     final h = await GetInfoHarness.create();
     await h.edit({'title': 'Midday'});
@@ -149,6 +180,27 @@ void _changeTests() {
 }
 
 void _fileWriteTests() {
+  test('the switch stays on while editing when the file write that waited is '
+      'done', () async {
+    final h = await GetInfoHarness.create(offline: true);
+    await h.edit({'title': 'Midday'});
+    h.commands.setWritesFile(writesFile: true);
+    await h.save();
+    h.answer(yes: true);
+    await h.shows((state) => !state.isEditing && state.writesFile);
+    h.commands.pressEdit();
+    h.goOnline();
+    await h.container.read(editOutboxProvider).flush();
+    await turnsUntil(
+      () =>
+          !h.container.read(getInfoReadingProvider(h.opened)).isFileWriteQueued,
+      reason: 'the file write to be done',
+    );
+    h.type({'title': 'Night'});
+    expect(h.state.writesFile, isTrue);
+    expect(await h.save(), isNotNull);
+  });
+
   test('a file write asks first; a no saves nothing and keeps the edit, and a '
       'yes saves it', () async {
     final h = await GetInfoHarness.create(offline: true);
