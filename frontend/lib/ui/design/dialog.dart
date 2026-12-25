@@ -132,6 +132,8 @@ class Dialog extends StatelessWidget {
           nameStep: .displayChoiceList,
           nameAlign: .center,
         ),
+        // A scrollbar, which only a mouse shows, comes close to the rows here:
+        // the rows are as wide as they were approved.
         (.choiceList, false) => const PaperMargins(
           side: 26,
           top: 13,
