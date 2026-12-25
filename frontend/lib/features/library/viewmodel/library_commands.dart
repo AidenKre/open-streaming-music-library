@@ -57,7 +57,8 @@ abstract interface class LibraryCommands {
   void retry();
 
   /// Asks for more rows. Ignored until the rows asked for before are there,
-  /// after the last row and after a failed read.
+  /// after the last row and after a failed read. While [retry] reads again, the
+  /// request waits for the answer.
   void loadMore();
 
   /// Opens the page of the artist or album [id], or plays the shown list from

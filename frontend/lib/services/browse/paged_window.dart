@@ -32,7 +32,7 @@ extension PagedRowsStatus on PagedRows<Object?> {
 /// Where the window stands on "are there more rows?".
 enum _Extent {
   /// No answer yet for the current window (after a start, a restart or a
-  /// retry). Loading, not empty.
+  /// retry).
   unsettled,
 
   /// The last answer filled the window: more rows may follow.
@@ -240,7 +240,7 @@ class PagedWindow<T> extends ChangeNotifier {
   void retry() {
     if (_disposed || _suspended) return;
     _failed = false;
-    _extent = _Extent.unsettled; // loading again: not "empty" until it answers
+    _extent = _Extent.unsettled;
     notifyListeners();
     _subscribe();
   }
