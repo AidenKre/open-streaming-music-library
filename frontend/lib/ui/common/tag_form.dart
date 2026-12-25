@@ -241,8 +241,7 @@ class _TagFieldState extends State<_TagField> {
       onChanged: _change,
       enabled: widget.enabled,
       isReadOnly: widget.isReadOnly,
-      // The keyboard an iPhone shows for a number without a sign has no key that
-      // closes it.
+      // Without a sign, an iPhone shows a keyboard that has no key to close it.
       keyboard: mostDigits == null
           ? .text
           : const .numberWithOptions(signed: true),
