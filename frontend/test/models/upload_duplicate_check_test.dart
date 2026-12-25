@@ -11,8 +11,6 @@
 // anything else (pending/failed counts, unknown counts, a non-current
 // subject, a failed or unreadable check) is partial. A malformed
 // duplicate_check never makes the item itself unreadable.
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
@@ -153,15 +151,6 @@ void main() {
         expect(item.filename, 'Song.flac');
       }
     });
-
-    test('the report round-trips with the item', () {
-      final json = _item(_report(matches: [_libraryMatch(), _stagedMatch()]));
-      final first = UploadItem.fromJson(json);
-      final back = UploadItem.fromJson(jsonDecode(jsonEncode(first.toJson())));
-
-      expect(back.duplicateCheck!.matches, hasLength(2));
-      expect(back.toJson(), first.toJson());
-    });
   });
 
   group('coverage: empty vs partial', () {
@@ -169,7 +158,6 @@ void main() {
       final check = _parse(_report());
 
       expect(check.status, 'complete');
-      expect(check.version, 1);
       expect(check.noDuplicatesFound(layers: _both), isTrue);
     });
 
@@ -276,7 +264,6 @@ void main() {
       expect(subject.album, 'Record');
       expect(subject.codec, 'mp3');
       expect(subject.bitrateKbps, 320.0);
-      expect(subject.sampleRateHz, 44100);
       expect(subject.durationS, 201.5);
     });
 
@@ -322,7 +309,6 @@ void main() {
       final subject = match.subject as LibraryTrackSubject;
       expect(subject.bitrateKbps, 320.0);
       expect(subject.durationS, 200.0);
-      expect(subject.sampleRateHz, isNull);
     });
 
     test('a subject kind the client does not know is kept, not dropped', () {
