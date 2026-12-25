@@ -6,6 +6,7 @@ import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
@@ -574,12 +575,9 @@ class PlaybackRequests {
         request = await read();
         // Nothing is written that a newer request would have to wait for.
         if (!player.isCurrentRequest(revision)) return const Superseded();
-        final state = _ref.read(queuePlayerProvider);
-        prepared = await _prepare(
-          request,
-          state.shuffle.shuffleOn,
-          state.queue.repeatMode.name,
-        );
+        final AudioState(:shuffle, :queue) = _ref.read(queuePlayerProvider);
+        final repeat = queue.repeatMode.name;
+        prepared = await _prepare(request, shuffle.shuffleOn, repeat);
       } catch (error) {
         if (!player.isCurrentRequest(revision)) return const Superseded();
         if (_rejectionOf(error) case final rejection?) return rejection;
