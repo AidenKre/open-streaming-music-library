@@ -138,6 +138,7 @@ void _busyTests() {
         ..pressPlayAll()
         ..pressPlayAll();
       await h.shows((state) => state.isBusy);
+      expect(h.state.shuffleLibrary!.isBusy, isFalse);
       h.commands
         ..pressPlayAll()
         ..pressShuffleAll()
@@ -200,6 +201,16 @@ void _offTests() {
       press();
 
       await h.shows((state) => state.shuffleLibrary?.offReason != null);
+      expect(
+        h.state.shuffleLibrary,
+        const LibraryShuffle(
+          label: 'Shuffle downloaded',
+          offReason: 'Nothing here plays offline.',
+        ),
+      );
+      h.commands.pressShuffleLibrary();
+      await h.container.pump();
+      expect(h.actions.calls, isEmpty);
       await h.finishDownload('m1');
       await h.shows(
         (state) =>
@@ -316,6 +327,25 @@ void _wholeLibraryTests() {
       expect(h.actions.lists, [_everyTrack, _everyTrack]);
     }),
   );
+
+  test('Shuffle library pressed twice starts once, and is busy until the '
+      'start has its answer', () async {
+    final h = await LibraryPageHarness.create();
+    await h.open();
+    await h.shows((state) => state.shuffleLibrary != null);
+    final gate = Completer<void>();
+    h.actions.startGate = gate.future;
+    h.commands
+      ..pressShuffleLibrary()
+      ..pressShuffleLibrary();
+    await h.shows((state) => state.isBusy);
+    expect(h.state.shuffleLibrary!.isBusy, isTrue);
+    expect(h.actions.calls, ['shuffleList']);
+
+    gate.complete();
+    await h.shows((state) => !state.isBusy);
+    expect(h.state.shuffleLibrary!.isBusy, isFalse);
+  });
 }
 
 void _noLibraryTests() {
@@ -421,12 +451,10 @@ void _rowActionTests() {
           h.commands.pressRowAction(h.id(name), kind);
         }
       }
-      for (final kind in const [
-        ItemActionKind.playNext,
-        ItemActionKind.addToQueue,
-      ]) {
+      for (final kind in offered) {
         await h.run((commands) => commands.pressRowAction(h.id(name), kind));
       }
+      expect(h.actions.calls, hasLength(offered.length));
       expect(h.actions.calls, ['playNext $scope', 'addToQueue $scope']);
     }
     expect(h.destinations, isEmpty);
