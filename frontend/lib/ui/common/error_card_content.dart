@@ -5,6 +5,7 @@ import 'package:frontend/ui/design/lettering.dart';
 import 'package:frontend/ui/design/marquee.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import 'page_state_buttons.dart';
@@ -212,11 +213,11 @@ class _ButtonsOfCard extends StatelessWidget {
       : StateButtons(buttons, minHeight: 44);
 }
 
-/// A large '!', printed twice. It is a picture: it does not grow with the text,
-/// and a screen reader skips it.
+/// A large '!', printed twice. A screen reader skips it.
 class _FailureMark extends StatelessWidget {
   const _FailureMark({required this.size});
 
+  /// Its size next to text of the plain size, with which it grows.
   final double size;
 
   static const _step = OsmlType.displayPlayer;
@@ -226,7 +227,7 @@ class _FailureMark extends StatelessWidget {
     child: MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(
-          size / context.osml.type(_step).fontSize!,
+          textScaleOf(context) * size / context.osml.type(_step).fontSize!,
         ),
       ),
       child: Lettering(

@@ -14,6 +14,7 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/download_job.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../repositories/catalog_seed.dart';
@@ -270,16 +271,16 @@ DownloadJob job(
   int? masterBytes,
   String quality = '192',
   String? unsupportedCodec,
-}) => DownloadJob(
-  uuidId: uuid,
+}) => trackJob(
+  uuid,
   title: title,
   artist: 'Ann',
   albumId: albumId,
   artistId: 4,
-  albumTitle: album,
-  coverArtId: cover,
-  duration: seconds,
-  masterSizeBytes: masterBytes,
+  album: album,
+  cover: cover,
+  seconds: seconds,
+  masterBytes: masterBytes,
   quality: quality,
   status: status,
   replacesFilePath: '/local/$uuid.flac',
@@ -297,6 +298,7 @@ DownloadJob ofAir(String uuid, {DownloadStatus status = const Queued()}) =>
 const refused = Failed(
   message: 'HTTP 403',
   serverSentence: 'Downloads are turned off for your account.',
+  isFinal: true,
 );
 const failed = Failed(message: "FileSystemException: '/local/x.partial'");
 

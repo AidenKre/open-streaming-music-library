@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'display.dart';
@@ -19,7 +21,8 @@ class PanelBox extends StatelessWidget {
 
   final String name;
 
-  /// How wide the panel is and how high it may be in the room it is given.
+  /// How wide the panel is and how high it may be in the room it is given. A
+  /// width below zero, as in a window without a size, counts as none.
   final Size Function(OsmlLayout layout, Size room) sizeIn;
 
   final Widget Function(OsmlLayout layout) builder;
@@ -36,7 +39,10 @@ class PanelBox extends StatelessWidget {
           final size = sizeIn(layout, room.biggest);
           return ConstrainedBox(
             constraints: BoxConstraints(maxHeight: size.height),
-            child: SizedBox(width: size.width, child: builder(layout)),
+            child: SizedBox(
+              width: math.max(0, size.width),
+              child: builder(layout),
+            ),
           );
         },
       ),

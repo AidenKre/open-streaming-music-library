@@ -2,6 +2,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/rule.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart' show pressKey;
@@ -20,6 +21,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _reportTests();
+  _ruledTests();
   _givenTests();
   _offTests();
 }
@@ -52,6 +54,36 @@ void _reportTests() {
         lessThanOrEqualTo(tester.getRect(roundButton(_shuffle)).left),
       );
     });
+  }
+}
+
+void _ruledTests() {
+  for (final screen in RowScreen.values) {
+    testWidgets(
+      'a press on the lowest pixels of Play and Shuffle, where the '
+      'rule of the row lies over them, is one on the button, ${screen.name}',
+      (tester) async {
+        final reports = RowReports();
+        await showRow(
+          tester,
+          sampleRow(.artist, reports, ruled: true),
+          screen: screen,
+        );
+
+        for (final label in [_play, _shuffle]) {
+          final button = tester.getRect(roundButton(label));
+          final rule = tester.getRect(find.byType(Rule));
+          for (final fromBottom in [1.0, 5.9]) {
+            final place = button.bottomCenter.translate(0, -fromBottom);
+            expect(rule.contains(place), isTrue);
+            await tester.tapAt(place);
+            await tester.pump();
+          }
+        }
+
+        expect(reports.all, ['play c9', 'play c9', 'shuffle c9', 'shuffle c9']);
+      },
+    );
   }
 }
 

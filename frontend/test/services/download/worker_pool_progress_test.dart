@@ -7,6 +7,7 @@ import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/no_server_api.dart';
 import '../../helpers/test_database.dart';
 
@@ -52,16 +53,7 @@ class _DrivenDownloader extends TrackDownloader {
 /// A pool that downloads [uuids], and its queue.
 (DownloadQueue, _DrivenDownloader) _started(List<String> uuids) {
   final queue = DownloadQueue()
-    ..addAll([
-      for (final uuid in uuids)
-        DownloadJob(
-          uuidId: uuid,
-          title: 't',
-          artist: 'a',
-          quality: '320',
-          status: const Queued(),
-        ),
-    ]);
+    ..addAll([for (final uuid in uuids) trackJob(uuid)]);
   addTearDown(queue.dispose);
   final downloader = _DrivenDownloader();
   WorkerPool(

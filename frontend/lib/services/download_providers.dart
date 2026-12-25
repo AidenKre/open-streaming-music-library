@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/database/database.dart' show DownloadCounts;
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
@@ -145,8 +147,8 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
 });
 
 /// True iff any queued/active job belongs to the scope picked by [scopeId]
-/// (e.g. `(j) => j.albumId`). One implementation shared by the album/artist
-/// variants so a fix can't land in one and miss the other.
+/// (e.g. `(j) => j.track.albumId`). One implementation shared by the album
+/// and artist variants so a fix can't land in one and miss the other.
 bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
   final manager = ref.watch(downloadManagerListenableProvider);
   return manager.state.jobs.any((j) => scopeId(j) == id && j.isPending);
@@ -154,12 +156,12 @@ bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
 
 /// True iff any queued/active jobs belong to the given album.
 final albumIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.albumId),
+  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.track.albumId),
 );
 
 /// True iff any queued/active jobs belong to the given artist.
 final artistIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.artistId),
+  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.track.artistId),
 );
 
 /// Recomputes the calling count map when a sync or a single-track refresh
@@ -178,14 +180,14 @@ void _recomputeAfterSync(Ref ref) {
 /// Cards read their own slice via [albumDownloadCountsProvider] instead of
 /// each issuing its own query.
 final _albumDownloadCountsMapProvider =
-    FutureProvider<Map<int, ({int total, int downloaded})>>((ref) async {
+    FutureProvider<Map<int, DownloadCounts>>((ref) async {
       ref.watch(downloadStatusVersionProvider);
       _recomputeAfterSync(ref);
       return ref.watch(databaseProvider).getAllAlbumDownloadCounts();
     });
 
 final _artistDownloadCountsMapProvider =
-    FutureProvider<Map<int, ({int total, int downloaded})>>((ref) async {
+    FutureProvider<Map<int, DownloadCounts>>((ref) async {
       ref.watch(downloadStatusVersionProvider);
       _recomputeAfterSync(ref);
       return ref.watch(databaseProvider).getAllArtistDownloadCounts();
@@ -194,7 +196,7 @@ final _artistDownloadCountsMapProvider =
 /// [id]'s counts in [read]. While they are counted again it has the last known
 /// ones.
 AsyncValue<({int downloaded, int total})?> _countsOf(
-  AsyncValue<Map<int, ({int total, int downloaded})>> read,
+  AsyncValue<Map<int, DownloadCounts>> read,
   int id,
 ) => switch (read.value) {
   final map? => AsyncData(_sliceCounts(map, id)),
@@ -203,7 +205,7 @@ AsyncValue<({int downloaded, int total})?> _countsOf(
 
 /// [id]'s counts, or null when the map has no entry (unknown, not 0/0).
 ({int downloaded, int total})? _sliceCounts(
-  Map<int, ({int total, int downloaded})> map,
+  Map<int, DownloadCounts> map,
   int id,
 ) {
   final entry = map[id];
@@ -245,7 +247,7 @@ final playbackAvailabilityProvider = Provider.autoDispose
       // Under a failed server check a track that is not downloaded shows what
       // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
-      final ({int total, int downloaded})? counts;
+      final DownloadCounts? counts;
       switch (scope) {
         case AlbumScope(:final albumId):
           final map = ref.watch(_albumDownloadCountsMapProvider).value;
@@ -269,11 +271,14 @@ final playbackAvailabilityProvider = Provider.autoDispose
               .availabilityOf(tracks, offline: offline);
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
-      // Album and artist counts are by download only: offline playback skips
-      // a download that this device can't decode.
+      final codecs = ref.watch(codecSupportProvider);
       return PlaybackAvailability.of(
         offline: offline,
         downloaded: counts.downloaded,
         total: counts.total,
+        undecodable: [
+          for (final MapEntry(key: codec, value: n) in counts.codecs.entries)
+            if (!codecs.canDecode(codec)) n,
+        ].sum,
       );
     });

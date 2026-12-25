@@ -247,8 +247,8 @@ void main() {
   group('advance', () {
     test('only a durable imported or duplicate result advances', () {
       for (final before in ['review_submitted', 'committing', 'review_ready']) {
-        expect(reviewAdvances(before: before, after: 'imported'), isTrue);
-        expect(reviewAdvances(before: before, after: 'duplicate'), isTrue);
+        expect(reviewAdvances(before: .of(before), after: .imported), isTrue);
+        expect(reviewAdvances(before: .of(before), after: .duplicate), isTrue);
       }
     });
 
@@ -263,7 +263,7 @@ void main() {
         'review_submitted',
       ]) {
         expect(
-          reviewAdvances(before: 'committing', after: after),
+          reviewAdvances(before: .committing, after: .of(after)),
           isFalse,
           reason: after,
         );
@@ -271,8 +271,8 @@ void main() {
     });
 
     test('an item already done does not advance again', () {
-      expect(reviewAdvances(before: 'imported', after: 'imported'), isFalse);
-      expect(reviewAdvances(before: null, after: 'imported'), isFalse);
+      expect(reviewAdvances(before: .imported, after: .imported), isFalse);
+      expect(reviewAdvances(before: null, after: .imported), isFalse);
     });
   });
 

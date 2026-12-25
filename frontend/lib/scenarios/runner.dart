@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
+import 'package:frontend/scenarios/painted_frame.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/ui/app_theme.dart';
@@ -144,11 +145,10 @@ class _NoOpener implements DestinationOpener {
 }
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
-/// steps in order. For each step: await `run`, wait until the result is drawn
-/// and its animations have ended, `print` the shot line, then wait
-/// [scenarioHold]. The run ends
-/// with exactly one of [scenarioDoneLine] or one failed line, and nothing
-/// after it.
+/// steps in order. For each step: await `run`, wait until the result is
+/// [painted] and its animations have ended, `print` the shot line, then wait
+/// [scenarioHold]. The run ends with exactly one of [scenarioDoneLine] or one
+/// failed line, and nothing after it.
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
 /// step that throws, a destination without an opener, or an error reported to
@@ -159,6 +159,7 @@ Future<void> runScenario(
   List<String> args, {
   required List<Scenario> scenarios,
   void Function(Widget app) start = runApp,
+  Future<void> Function(int frame) painted = framePainted,
   bool debug = kDebugMode,
 }) async {
   final errors = <String>[];
@@ -171,7 +172,7 @@ Future<void> runScenario(
   try {
     if (!debug) throw const _Failure('Scenarios run in a debug build only');
     final scenario = scenarioNamed(scenarios, scenarioNameFrom(args));
-    await _play(scenario, start, errors);
+    await _play(scenario, start, painted, errors);
   } on FormatException catch (e) {
     failure = e.message;
   } on Object catch (e) {
@@ -185,6 +186,7 @@ Future<void> runScenario(
 Future<void> _play(
   Scenario scenario,
   void Function(Widget app) start,
+  Future<void> Function(int frame) painted,
   List<String> errors,
 ) async {
   final screen = scenario.open();
@@ -192,21 +194,24 @@ Future<void> _play(
     throw _Failure("Scenario '${scenario.name}' has no steps");
   }
   start(scenarioApp(screen));
-  await _drawn(errors);
+  await _drawn(painted, errors);
   for (final step in screen.steps) {
     try {
       await step.run?.call();
     } on Object catch (e) {
       throw _Failure("'${step.action}' failed: $e");
     }
-    await _drawn(errors);
+    await _drawn(painted, errors);
     _log(scenarioShotLine(label: step.label, action: step.action));
     await Future<void>.delayed(scenarioHold);
     _check(errors);
   }
 }
 
-Future<void> _drawn(List<String> errors) async {
+Future<void> _drawn(
+  Future<void> Function(int frame) painted,
+  List<String> errors,
+) async {
   final binding = WidgetsBinding.instance;
   var capped = false;
   final cap = Timer(_settleCap, () => capped = true);
@@ -215,6 +220,7 @@ Future<void> _drawn(List<String> errors) async {
       await binding.endOfFrame;
       _check(errors);
     } while (binding.hasScheduledFrame && !capped);
+    await painted(binding.platformDispatcher.frameData.frameNumber);
   } finally {
     cap.cancel();
   }

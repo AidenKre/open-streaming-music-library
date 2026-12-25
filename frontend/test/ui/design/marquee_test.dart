@@ -32,6 +32,7 @@ void main() {
 
   _sizeTests();
   _positionTests();
+  _rightToLeftTests();
   _columnTests();
   _printTests();
   _cutTests();
@@ -198,6 +199,64 @@ void _positionTests() {
       _letterIn(pixels, const Rect.fromLTRB(20, 1, 120, 15)),
       closeTo(52.4, 0.6),
     );
+  });
+}
+
+void _rightToLeftTests() {
+  // As wide as [_long], its first letter at the right end. A Hebrew letter is
+  // drawn as a hollow box, this much inside of the square.
+  const hebrew = 'א              ב';
+  const inset = 1.3;
+
+  testWidgets('a long right-to-left line rests on its start, glides right to '
+      'its end and is followed by its own start', (tester) async {
+    final rest = await _after(tester, const Duration(seconds: 2), [hebrew]);
+    expect(_letterIn(rest, _part(0, 120)), closeTo(105.76 + inset, 0.6));
+
+    // 107.84 px on, as much as did not fit.
+    final end = await _after(tester, const Duration(milliseconds: 8152), [
+      hebrew,
+    ]);
+    expect(_letterIn(end, _part(0, 120)), closeTo(inset, 0.6));
+
+    // 187 px on: the last letter, and the first one 56 px behind it.
+    final round = await _after(tester, const Duration(milliseconds: 11750), [
+      hebrew,
+    ]);
+    expect(_letterIn(round, _part(0, 60)), closeTo(8.92 + inset, 0.6));
+    expect(_letterIn(round, _part(60, 120)), closeTo(79.16 + inset, 0.6));
+  });
+
+  testWidgets('a Hebrew title that ends in a Latin word rests on its Hebrew '
+      'start', (tester) async {
+    final rest = await _after(tester, const Duration(seconds: 2), [
+      'אב              C',
+    ]);
+
+    // Two letters, up to the right side.
+    expect(_letterIn(rest, _part(0, 120)), closeTo(91.52 + inset, 0.6));
+  });
+
+  testWidgets('beside a right-to-left line a column stands at the left, and at '
+      'the right only once its start has left the box', (tester) async {
+    for (final (milliseconds, right, what) in [
+      (2000, false, 'at rest nothing runs on to the right'),
+      // 170.5 px on.
+      (11000, true, 'in motion text runs on at both sides'),
+      // 231 px on: the gap is at the right side.
+      (13750, false, 'behind the end of the text is nothing'),
+    ]) {
+      final pixels = await _after(
+        tester,
+        Duration(milliseconds: milliseconds),
+        [hebrew],
+      );
+
+      final leftColours = pixels.coloursIn(onStage(_leftOfBox));
+      final rightColours = pixels.coloursIn(onStage(_rightOfBox));
+      expect(leftColours.any(isInk), isTrue, reason: what);
+      expect(rightColours.any(isInk), right, reason: what);
+    }
   });
 }
 

@@ -28,6 +28,9 @@ import 'sample_bell.dart';
 /// [moreWidths], and in a place of 840 and of 760 pixels in a wide window, as
 /// beside the docked queue.
 ///
+/// The first is also looked at in a window that has no size yet, as at a start
+/// on Android.
+///
 /// The page is placed as in the frame of the app: its [PageFrameScope] has a
 /// place for the bottom slot, which is shown below the page, and below the wide
 /// class a stand-in for the bell.
@@ -62,15 +65,17 @@ Future<void> smokePage<S>(
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   try {
     for (final MapEntry(key: name, value: state) in states.entries) {
+      Widget inFrame(double pageWidth) => ProviderScope(
+        overrides: overridesFor(state),
+        child: osmlApp(.dark, _Frame(pageWidth: pageWidth, child: page)),
+      );
+      await _smokeWithoutSize(tester, state: name, page: inFrame(0));
       for (final room in _roomsOf(moreWidths)) {
         await _smokeIn(
           tester,
           room,
           state: name,
-          page: () => ProviderScope(
-            overrides: overridesFor(state),
-            child: osmlApp(.dark, _Frame(pageWidth: room.page, child: page)),
-          ),
+          page: () => inFrame(room.page),
         );
       }
     }
@@ -156,6 +161,23 @@ Future<void> _smokeIn(
       '${(textScale * 100).round()}%:\n${faults.join('\n')}',
     );
   }
+}
+
+/// Android can start an app in a window that has no size yet.
+Future<void> _smokeWithoutSize(
+  WidgetTester tester, {
+  required String state,
+  required Widget page,
+}) async {
+  await teardownTree(tester);
+  tester.view.physicalSize = Size.zero;
+  tester.platformDispatcher.textScaleFactorTestValue = 1;
+  final errors = await _show(tester, page);
+  if (errors.isEmpty) return;
+  fail(
+    "In the state '$state', in a window without a size:\n"
+    '${errors.join('\n')}',
+  );
 }
 
 /// Draws [page] and returns what went wrong meanwhile.

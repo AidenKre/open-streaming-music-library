@@ -1,9 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/activity/upload_activity.dart';
-import 'package:frontend/services/library_sync_status.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
 
@@ -119,9 +118,9 @@ void _uploadTests() {
     final fakes = ActivityFakes();
     final container = fakes.container();
     final overview = uploadsInStates({
-      ServerItemState.failed: 1,
-      ServerItemState.duplicateConflict: 1,
-      ServerItemState.reviewReady: 3,
+      .failed: 1,
+      .duplicateConflict: 1,
+      .reviewReady: 3,
     });
     container.read(fakes.overview.notifier).set(overview);
 
@@ -146,7 +145,7 @@ void _uploadTests() {
 
     container
         .read(fakes.overview.notifier)
-        .set(uploadsInStates({ServerItemState.duplicateConflict: 2}));
+        .set(uploadsInStates({.duplicateConflict: 2}));
     expect(container.read(uploadActivityProvider), isEmpty);
   });
 }
@@ -157,30 +156,30 @@ void _librarySyncTests() {
   test('a refused library sync keeps its item, closed banner included, while '
       'the next sync runs and while offline', () async {
     final feed = FakedActivityFeed();
-    feed.conditions.sync(LibrarySyncStatus.failed, refusal: sentence);
+    feed.conditions.sync(SyncRefusedLine(sentence));
     final refused = (await feed.items()).single;
     feed.closeBanner(refused.id);
     final dismissed = await feed.items();
     expect(dismissed.single.dismissedFromBanner, isTrue);
 
-    feed.conditions.sync(LibrarySyncStatus.syncing);
+    feed.conditions.sync(const SyncingLine());
     expect(await feed.items(), dismissed);
-    feed.conditions.sync(LibrarySyncStatus.failed, refusal: sentence);
+    feed.conditions.sync(SyncRefusedLine(sentence));
     expect(await feed.items(), dismissed);
 
     // Offline the status says nothing of the last sync.
     feed.conditions
       ..offline = true
-      ..sync(LibrarySyncStatus.idle);
+      ..sync(const NoSyncLine());
     expect((await feed.items()).first, dismissed.single);
   });
 
   test('a library sync that then fails in another way leaves no item, as the '
       'library does not sync again', () async {
     final feed = FakedActivityFeed();
-    feed.conditions.sync(LibrarySyncStatus.failed, refusal: sentence);
+    feed.conditions.sync(SyncRefusedLine(sentence));
     expect(await feed.items(), hasLength(1));
-    feed.conditions.sync(LibrarySyncStatus.failed);
+    feed.conditions.sync(const SyncFailedLine());
     expect(await feed.items(), isEmpty);
   });
 }
@@ -194,12 +193,12 @@ void _restoredServerTests() {
   test('a server restored after a refusal has a banner of its own, though '
       'the one of the refusal was closed', () async {
     final feed = FakedActivityFeed();
-    feed.conditions.sync(LibrarySyncStatus.failed, refusal: refusal);
+    feed.conditions.sync(SyncRefusedLine(refusal));
     feed.closeBanner((await feed.items()).single.id);
-    feed.conditions.sync(LibrarySyncStatus.syncing);
+    feed.conditions.sync(const SyncingLine());
     await feed.items();
 
-    feed.conditions.sync(LibrarySyncStatus.serverRestored);
+    feed.conditions.sync(const ServerRestoredLine());
     final item = (await feed.items()).single;
     expect(item.detail, restored);
     expect(item.dismissedFromBanner, isFalse);
@@ -214,19 +213,19 @@ void _restoredServerTests() {
     const refused = [('library:sync', false)];
     const restoredServer = [('library:restored', false)];
 
-    feed.conditions.sync(LibrarySyncStatus.failed, refusal: refusal);
+    feed.conditions.sync(SyncRefusedLine(refusal));
     expect(await entries(), refused);
-    feed.conditions.sync(LibrarySyncStatus.serverRestored);
+    feed.conditions.sync(const ServerRestoredLine());
     expect(await entries(), restoredServer);
-    feed.conditions.sync(LibrarySyncStatus.failed, refusal: refusal);
+    feed.conditions.sync(SyncRefusedLine(refusal));
     expect(await entries(), refused);
 
-    feed.conditions.sync(LibrarySyncStatus.idle);
+    feed.conditions.sync(const NoSyncLine());
     expect(await feed.titles(), ['The library syncs again']);
-    feed.conditions.sync(LibrarySyncStatus.serverRestored);
+    feed.conditions.sync(const ServerRestoredLine());
     expect(await entries(), restoredServer);
 
-    feed.conditions.sync(LibrarySyncStatus.failed);
+    feed.conditions.sync(const SyncFailedLine());
     expect(await entries(), isEmpty);
   });
 }

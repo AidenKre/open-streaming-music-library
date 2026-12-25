@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/conversion_job.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/download/download_queue.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
 
@@ -19,9 +19,9 @@ void _largeCountTests() {
         .read(fakes.overview.notifier)
         .set(
           uploadsInStates({
-            ServerItemState.failed: _count,
-            ServerItemState.reviewReady: _count,
-            ServerItemState.duplicateConflict: _count,
+            UploadItemState.failed: _count,
+            UploadItemState.reviewReady: _count,
+            UploadItemState.duplicateConflict: _count,
           }),
         );
     fakes.deletions.put([

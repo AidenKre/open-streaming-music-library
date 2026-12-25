@@ -131,7 +131,7 @@ void main() {
     h.api.onCancel = (item) async =>
         throw apiError(409, 'upload_item_not_cancellable', retryable: false);
     await h.manager.cancel('u-2');
-    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    expect((await row('u-2'))['last_state'], 'cancelling');
     page.complete(
       UploadItemPage.fromJson({
         'items': [itemJson('u-2', batchUuid: 'u-1', state: 'review_ready')],
@@ -140,7 +140,7 @@ void main() {
     );
     await pumpEventQueue();
     // The poll's answer, read before the cancel, must not replace it.
-    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    expect((await row('u-2'))['last_state'], 'cancelling');
   });
 
   test('a lost answer for a file the server stored, then the source is '
@@ -185,7 +185,7 @@ void main() {
     }
 
     final r = await row('u-2');
-    expect(r['last_state'], ServerItemState.expired);
+    expect(r['last_state'], 'expired');
     expect(r['last_error_code'], 'upload_batch_not_found');
     expect(count('getItem u-2') - asked, 1, reason: '${h.api.calls}');
     expect(h.api.puts, hasLength(1));
@@ -346,7 +346,7 @@ void main() {
     await h.manager.addFiles([a]);
     h.deleteFile(a);
     await h.verify();
-    expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
+    expect((await row('u-2'))['last_state'], 'needs_reselect');
 
     h.writeFile(a, 'abc');
     final gate = Completer<void>();
@@ -355,12 +355,12 @@ void main() {
     final reselect = h.manager.reselect('u-2', slow);
     await slow.reading.future;
     await h.manager.cancel('u-2');
-    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    expect((await row('u-2'))['last_state'], 'cancelling');
     gate.complete();
     await reselect;
     await h.pump();
 
-    expect((await row('u-2'))['last_state'], ServerItemState.cancelled);
+    expect((await row('u-2'))['last_state'], 'cancelled');
     expect(h.api.puts, isEmpty);
     expect(h.api.openPuts, isEmpty);
   });
@@ -407,17 +407,17 @@ void main() {
     );
     await readAsked.future;
     await h.manager.cancel('u-2');
-    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    expect((await row('u-2'))['last_state'], 'cancelling');
     read.complete(UploadItem.fromJson(itemJson('u-2', state: 'review_ready')));
     await submit;
     await pumpEventQueue();
 
-    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    expect((await row('u-2'))['last_state'], 'cancelling');
     cancelAnswer.complete(
       UploadItem.fromJson(itemJson('u-2', state: 'cancelled')),
     );
     await h.pump();
-    expect((await row('u-2'))['last_state'], ServerItemState.cancelled);
+    expect((await row('u-2'))['last_state'], 'cancelled');
   });
 
   test('a limit stop that lands while a run being cancelled waits for its '

@@ -4,6 +4,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/ui/design/menu.dart';
+import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
@@ -147,6 +148,23 @@ void _flows() {
       expect(h.browser.opened, [lastfmTermsUri]);
       expect(h.state.pages, isEmpty);
       expect(h.top.isFirst, isTrue);
+      await teardownTree(tester);
+    });
+
+    testWidgets('an external link that no browser opens is told in a toast, '
+        'and one that opens is not', (tester) async {
+      final h = await SwitchHarness.pump(tester);
+      await h.open(const OpenExternalLink(LastfmTermsLink()));
+      await tester.pumpAndSettle();
+      expect(find.byType(Toast), findsNothing);
+
+      h.browser.answer = false;
+      await h.open(const OpenExternalLink(LastfmTermsLink()));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Toast>(find.byType(Toast)).title,
+        "Couldn't open your browser.",
+      );
       await teardownTree(tester);
     });
   });

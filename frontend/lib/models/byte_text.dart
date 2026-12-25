@@ -1,8 +1,8 @@
-// Text formatter for byte counts. Pure: no I/O, nothing from ui/. A size
-// under 1,024 bytes is a number of bytes ("0 bytes", "1 byte", "1,023
-// bytes"); from there on KB, MB and GB.
+// Text formatters for byte counts. Pure: no I/O, nothing from ui/.
 import 'package:frontend/models/count_text.dart';
 
+/// A size in units of 1,024: "1,023 bytes", "1.5 KB", "5.00 GB". The server
+/// writes sizes the same way.
 String formatBytes(int bytes) {
   if (bytes < 1024) return countText(bytes, '1 byte', 'bytes');
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
@@ -12,15 +12,15 @@ String formatBytes(int bytes) {
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
-/// [formatBytes] for a size told in passing: '1.5 GB', and from 10 on whole,
-/// '352 MB'.
+/// A size told in passing, in units of 1,000 as the settings of phones and
+/// computers count storage: '1.5 GB', and from 10 on whole, '352 MB'.
 String formatBytesBriefly(int bytes) {
-  if (bytes < 1024) return formatBytes(bytes);
-  var (size, unit) = (bytes / 1024, 'KB');
-  for (final larger in const ['MB', 'GB']) {
-    // From 1,023.5 on it would round to 1,024 of this unit.
-    if (size < 1023.5) break;
-    (size, unit) = (size / 1024, larger);
+  if (bytes < 1000) return countText(bytes, '1 byte', 'bytes');
+  var (size, unit) = (bytes / 1000, 'KB');
+  for (final larger in const ['MB', 'GB', 'TB']) {
+    // From 999.5 on it would round to 1,000 of this unit.
+    if (size < 999.5) break;
+    (size, unit) = (size / 1000, larger);
   }
   final tenths = (size * 10).round();
   return tenths < 100 && tenths % 10 != 0

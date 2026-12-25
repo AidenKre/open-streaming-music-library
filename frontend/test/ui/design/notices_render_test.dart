@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/dismiss_button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/more_notices_row.dart';
 import 'package:frontend/ui/design/notice_banner.dart';
+import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/design/tooltip.dart';
@@ -215,7 +216,7 @@ void _noticeSheetTests() {
     NoticeSeverity severity,
     String title, {
     String? detail,
-    double? progress,
+    WorkProgress? progress,
   }) => NoticeBanner(
     severity: severity,
     title: title,
@@ -228,7 +229,13 @@ void _noticeSheetTests() {
     'notice',
     () => [
       notice(.info, '3 downloads changed on the server'),
-      notice(.info, 'Uploading 12 files', detail: '5 are done', progress: 0.4),
+      notice(
+        .info,
+        'Uploading 12 files',
+        detail: '5 are done',
+        progress: (part: 0.4),
+      ),
+      notice(.info, 'Downloading 3 tracks', progress: (part: null)),
       notice(
         .error,
         'Different server',

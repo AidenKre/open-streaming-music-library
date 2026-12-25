@@ -349,6 +349,22 @@ void main() {
 }
 
 void _copyTextTests() {
+  test('the format is the name of the codec, not of its samples', () {
+    String formatOf(String codec) =>
+        duplicateFieldText(track('a', codec: codec), DuplicateField.format);
+
+    expect(formatOf('pcm_s16le'), 'WAV');
+    expect(formatOf('opus'), 'OPUS');
+    expect(formatOf(''), 'Unknown');
+    expect(
+      differingFields(
+        track('a', codec: 'pcm_s16le'),
+        track('b', codec: 'pcm_s24le'),
+      ),
+      isEmpty,
+    );
+  });
+
   test('the added date is the day in the given zone', () {
     final early = track(
       'a',

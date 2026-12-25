@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 import 'job_row_face.dart';
@@ -21,10 +22,6 @@ enum JobStatus {
   /// The details of the job are in the ink of its sign too.
   failed,
 }
-
-/// How far a job has come: the [part] that is done, from 0 to 1, or null while
-/// it is not known. What lies outside is shown and spoken as the nearer end.
-typedef JobProgress = ({double? part});
 
 /// Something that runs, waits or is over: a download, an upload, a conversion,
 /// a deletion.
@@ -79,7 +76,7 @@ class JobRow extends StatelessWidget {
 
   /// Null for a job that does not run. While the part is not known, there is a
   /// progress line and no percent.
-  final JobProgress? progress;
+  final WorkProgress? progress;
 
   /// At most three, each of [ButtonSize.low], the main one first.
   final List<Button> buttons;

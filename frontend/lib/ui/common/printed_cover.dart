@@ -52,7 +52,17 @@ class PrintedCover extends ImageProvider<PrintedCover> {
   ImageStreamCompleter loadImage(
     PrintedCover key,
     ImageDecoderCallback decode,
-  ) => OneFrameImageStreamCompleter(_load(decode));
+  ) {
+    final loaded = _load(decode);
+    final stream = OneFrameImageStreamCompleter(loaded);
+    // Its end finds the stream there even when nothing listens any more and
+    // the pictures in memory were dropped; an error would be reported.
+    final handle = stream.keepAlive();
+    unawaited(
+      loaded.then((_) => handle.dispose(), onError: (_) => handle.dispose()),
+    );
+    return stream;
+  }
 
   Future<ImageInfo> _load(ImageDecoderCallback decode) async {
     final clearsBefore = covers.clears;
@@ -161,7 +171,7 @@ class PrintedCover extends ImageProvider<PrintedCover> {
 
 /// The print that a cover shows, for what holds the cover on the page and draws
 /// the print once more. Null while the cover shows none: without a picture,
-/// while it loads, or in a style that is not printed.
+/// while its first print loads, or in a style that is not printed.
 class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
   PrintedCover? _followed;
   ImageStream? _stream;
@@ -176,11 +186,15 @@ class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
   @override
   ui.Image? get value => _shown?.image;
 
-  /// Takes the image of [print] as soon as it is there.
+  /// Takes the image of [print] as soon as it is there. Until then it keeps
+  /// that of the same cover in another size.
   void follow(PrintedCover? print) {
     if (print == _followed) return;
     _stream?.removeListener(_listener);
-    if (_shown != null) _take(null);
+    final isSameCover =
+        print?.coverArtId == _followed?.coverArtId &&
+        print?.print.style == _followed?.print.style;
+    if (_shown != null && !isSameCover) _take(null);
     _followed = print;
     _stream = print?.resolve(ImageConfiguration.empty)?..addListener(_listener);
   }

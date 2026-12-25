@@ -34,6 +34,17 @@ enum AudioCodecFamily {
     }
     return null;
   }
+
+  /// The user-facing name of a codec as the server reports it, also of one
+  /// outside the five; null when it is unknown.
+  static String? labelOf(String? codec) {
+    final name = codec?.trim();
+    if (name == null || name.isEmpty) return null;
+    return of(name)?.label ?? name.toUpperCase();
+  }
+
+  /// As [labelOf], for a [codec] that is known.
+  static String nameOf(String codec) => labelOf(codec) ?? codec;
 }
 
 /// Which codecs this device's playback engine can decode. just_audio bundles
@@ -77,7 +88,7 @@ class CodecSupport {
   /// null.
   String? unsupportedLabel(String? codec) {
     if (canDecode(codec)) return null;
-    return AudioCodecFamily.of(codec)?.label ?? codec?.toUpperCase();
+    return AudioCodecFamily.labelOf(codec);
   }
 
   /// The codec of [track] this device can't decode, by its user-facing

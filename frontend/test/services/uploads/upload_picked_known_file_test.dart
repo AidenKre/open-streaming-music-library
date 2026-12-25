@@ -251,10 +251,10 @@ void _countTests() {
         newIntent('unsent-$i', batch: 'b-here', index: i, runId: 'r-1'),
       newIntent('sent', batch: 'b-server', index: 0, runId: 'r-1'),
       newIntent('other-run', batch: 'b-other', runId: 'r-2'),
-    ], state: 'duplicate');
+    ], state: .duplicate);
     await h.store.insertAll(h.token, [
       newIntent('track', batch: 'b-server', index: 1, runId: 'r-1'),
-    ], state: 'imported');
+    ], state: .imported);
     await h.store.update(h.token, [
       'sent',
       'track',

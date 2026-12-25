@@ -6,6 +6,7 @@ import 'tokens.dart';
 
 /// A line typed from the left to the right edge of the room it is given, with
 /// a mark missing here and there. It is 12 pixels high, the line in the middle.
+/// A press on it reaches what is behind.
 class Rule extends StatelessWidget {
   const Rule({super.key, this.color = OsmlColor.border, this.seed = 0});
 
@@ -45,6 +46,9 @@ class _RulePainter extends CustomPainter {
           seed: seed,
         )
         ..dispose();
+
+  @override
+  bool hitTest(Offset position) => false;
 
   @override
   bool shouldRepaint(_RulePainter old) => ink != old.ink || seed != old.seed;

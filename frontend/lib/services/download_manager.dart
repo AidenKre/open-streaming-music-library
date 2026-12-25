@@ -294,16 +294,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   }) {
     final delivered = _deliveredQuality(track, requestedQuality);
     return DownloadJob(
-      uuidId: track.uuidId,
-      title: track.title,
-      artist: track.artist,
-      albumId: track.albumId,
-      artistId: track.artistId,
-      albumTitle: track.album,
-      coverArtId: track.coverArtId,
-      duration: track.duration,
-      masterSizeBytes: track.masterSizeBytes,
-      masterBitrateKbps: track.bitrateKbps,
+      track: track,
       quality: delivered.quality,
       status: const Queued(),
       replacesFilePath: replacesFilePath,
