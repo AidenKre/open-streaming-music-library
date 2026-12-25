@@ -44,7 +44,6 @@ const _browsed = {
 
 const _ofSession = {
   SessionDestination.settings: OpenSettings(),
-  SessionDestination.downloadProgress: OpenDownloads(),
   SessionDestination.conversions: OpenConversions(),
   SessionDestination.syncDiagnostics: OpenSyncDiagnostics(),
   SessionDestination.uploads: OpenUploads(),

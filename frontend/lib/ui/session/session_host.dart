@@ -11,10 +11,6 @@ import 'package:frontend/ui/session_controller.dart';
 enum SessionDestination {
   settings,
 
-  /// The Downloading page (download queue progress) — distinct from Home's
-  /// `downloaded` entry point.
-  downloadProgress,
-
   /// Reached from Settings -> Library tools.
   conversions,
 
@@ -39,7 +35,6 @@ enum SessionDestination {
 Destination _destinationOf(SessionDestination destination) =>
     switch (destination) {
       SessionDestination.settings => const OpenSettings(),
-      SessionDestination.downloadProgress => const OpenDownloads(),
       SessionDestination.conversions => const OpenConversions(),
       SessionDestination.syncDiagnostics => const OpenSyncDiagnostics(),
       SessionDestination.uploads => const OpenUploads(),

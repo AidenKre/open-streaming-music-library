@@ -3,23 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
-import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
-import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 
 import '../../../helpers/mouse.dart';
 import '../../../helpers/osml_app.dart';
 import '../../../helpers/osml_themes.dart';
 import '../../../helpers/render_capture.dart';
-import '../../../helpers/sample_bell.dart';
 import '../../../helpers/test_offline.dart';
 import '../../../ui/common/cover_stage.dart'
     show CoverScope, approvedCovers, untilEveryPicture;
 import '../../../ui/design/approved_places.dart' show approvedLetterTolerance;
 import '../../../ui/design/motion_stage.dart' show runFor;
 import '../../../ui/design/print_piece.dart' show linesOf, targetsOf;
-import '../../../ui/shell/app_frame_wide_samples.dart' show SampleDockedQueue;
+import '../../../ui/shell/sample_frame.dart';
 import '../../player/view/player_stage.dart' show playerOverrides, playerWith;
 import '../../top_bar/fake_top_bar.dart';
 import 'album_page_stage.dart';
@@ -59,7 +56,13 @@ Future<void> drawAlbum(
           offline: TestOffline(false),
           style: .asciiFullColor,
           motion: motion,
-          child: osmlApp(osmlThemes[theme]!, _Frame(isQueueOpen: isQueueOpen)),
+          child: osmlApp(
+            osmlThemes[theme]!,
+            SampleFrame(
+              isQueueOpen: isQueueOpen,
+              child: const AlbumPage(album: shownAlbum),
+            ),
+          ),
         ),
       ),
       beforeCapture: (tester) async {
@@ -79,40 +82,6 @@ final _nightDrive = playerWith(
   shuffleOn: true,
   repeatMode: .all,
 );
-
-/// The frame of the app around the page, with the sample content of the
-/// approved pages.
-class _Frame extends StatelessWidget {
-  const _Frame({required this.isQueueOpen});
-
-  final bool isQueueOpen;
-
-  static void _ignore() {}
-
-  @override
-  Widget build(BuildContext context) => AppFrame(
-    tab: .library,
-    onSelectTab: (_) {},
-    queueCount: 7,
-    markLettering: 'aiden music',
-    markLabel: 'Aiden Music',
-    bell: const SampleBell(count: 3),
-    shuffleButton: const ShuffleLibraryButton(),
-    connection: const ConnectionText(),
-    miniPlayer: (_, openPlayer) => MiniPlayerSection(onOpenPlayer: openPlayer),
-    playerControls: (_, openPlayer) =>
-        PlayerBarSection(onOpenPlayer: openPlayer),
-    onOpenPlayer: _ignore,
-    onPressNowPlaying: _ignore,
-    onPressQueue: _ignore,
-    isQueueOpen: isQueueOpen,
-    dockedQueue: const SampleDockedQueue(),
-    onAskForQueue: _ignore,
-    onQueuePlaceChanged: (_) {},
-    onBottomHeightChanged: (_) {},
-    child: const AlbumPage(album: shownAlbum),
-  );
-}
 
 /// Puts a mouse over the row of the track [id], until the end of the test.
 Future<void> hoverAlbumRow(WidgetTester tester, String id) async {

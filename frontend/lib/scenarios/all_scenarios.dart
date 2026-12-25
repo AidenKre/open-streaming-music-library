@@ -1,4 +1,5 @@
 import 'package:frontend/scenarios/features/album_scenarios.dart';
+import 'package:frontend/scenarios/features/downloads_scenarios.dart';
 import 'package:frontend/scenarios/features/integrations_scenarios.dart';
 import 'package:frontend/scenarios/features/item_menu_scenarios.dart';
 import 'package:frontend/scenarios/scenario.dart';
@@ -6,6 +7,7 @@ import 'package:frontend/scenarios/scenario.dart';
 /// One line per `features/<feature>_scenarios.dart` file.
 List<Scenario> allScenarios() => [
   ...albumScenarios(),
+  ...downloadsScenarios(),
   ...integrationsScenarios(),
   ...itemMenuScenarios(),
 ];

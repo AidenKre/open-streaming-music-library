@@ -6,7 +6,6 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/ui/conversions_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -61,7 +60,6 @@ void main() {
 
   for (final (dest, page) in [
     (SessionDestination.settings, SettingsPage),
-    (SessionDestination.downloadProgress, DownloadingPage),
     (SessionDestination.conversions, ConversionsPage),
   ]) {
     testWidgets('openSession($dest) covers the shell, back returns', (
