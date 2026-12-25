@@ -153,7 +153,7 @@ void main() {
     cache: cache ?? disk,
     authHeaders: credentials == null
         ? null
-        : {'Authorization': 'Bearer ${credentials.token}'},
+        : {'Authorization': 'Bearer ${credentials.sessionToken}'},
     mayAttachToken: () async => permit,
   );
 
@@ -340,7 +340,7 @@ void main() {
       final m = CoverArtCacheManager(
         api: _client(),
         cache: spy,
-        authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+        authHeaders: {'Authorization': 'Bearer ${_alice.sessionToken}'},
         mayAttachToken: () async => allowed,
       );
       startCoverLoad(m, 1);
@@ -361,7 +361,7 @@ void main() {
         final m = CoverArtCacheManager(
           api: _client(),
           cache: spy,
-          authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+          authHeaders: {'Authorization': 'Bearer ${_alice.sessionToken}'},
         );
         startCoverLoad(m, 42);
         await pumpEventQueue();
@@ -441,7 +441,7 @@ void main() {
         final pending = CoverArtCacheManager(
           api: _client(),
           cache: disk,
-          authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+          authHeaders: {'Authorization': 'Bearer ${_alice.sessionToken}'},
           mayAttachToken: () => gate.whenMaySendTokenTo('http://srv:1'),
         );
         final provider = pending.imageProvider(42) as CoverArtImageProvider;

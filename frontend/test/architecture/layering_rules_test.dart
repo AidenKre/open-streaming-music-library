@@ -64,21 +64,14 @@ void _expectNoIoPackages(String file) {
   }
 }
 
-/// What the rules find in a lib/ of these files, as `<file> <what it does>`.
-List<String> _offences(Map<String, String> sources) {
-  final lib = SourceTree(sources, package: 'frontend');
-  return [
-    for (final rule in layeringRules(lib))
-      for (final offence in rule.offencesIn(lib))
-        '${offence.file} ${offence.does}',
-  ];
-}
+const _offences = layeringOffences;
 
 void main() {
   _viewTests();
   _viewModelTests();
   _viewModelFilesTests();
   _viewModelShapeTests();
+  _viewModelElsewhereTests();
   _stateTypesTests();
   _fileLengthTests();
   _baseClassTests();
@@ -383,6 +376,38 @@ void _viewModelShapeTests() {
   });
 }
 
+void _viewModelElsewhereTests() {
+  test('a view model outside features/ holds no widget, nor do the files of '
+      'its folder that it imports', () {
+    const viewModel = 'ui/shell/dock_view_model.dart';
+    const state = 'ui/shell/dock_state.dart';
+    const widgets = "import 'package:flutter/widgets.dart';";
+
+    expect(
+      _offences({
+        viewModel: "$widgets ${_viewModelOf('Dock', state: 'Widget')}",
+        'ui/shell/dock.dart': widgets,
+      }),
+      ['$viewModel imports package:flutter/widgets.dart'],
+    );
+    expect(
+      _offences({
+        viewModel:
+            "import 'dock_state.dart'; import '../looks.dart';"
+            "import 'package:frontend/services/c.dart';"
+            "import 'package:riverpod/riverpod.dart';"
+            "${_viewModelOf('Dock', state: 'DockState')}",
+        state: '$widgets class DockState { final Widget child; }',
+        'ui/looks.dart': "export 'package:flutter/widgets.dart';",
+      }),
+      [
+        '$viewModel imports ui/looks.dart',
+        '$state imports package:flutter/widgets.dart',
+      ],
+    );
+  });
+}
+
 void _stateTypesTests() {
   /// What the rules say of a state with a field of a type of [file].
   List<String> holding(String file, {String imports = ''}) => _offences({
@@ -420,6 +445,26 @@ void _stateTypesTests() {
     expect(holding('models/ui/track_ui.dart'), isEmpty);
     expect(holding('features/album/held.dart'), isEmpty);
     expect(holding('services/b.dart'), hasLength(1));
+  });
+
+  test('a plain model in a state holds no type of the model either', () {
+    const recap = 'models/annual_recap.dart';
+
+    expect(
+      _offences({
+        _viewModel:
+            "import 'package:frontend/$recap';"
+            "${_viewModelOf('Album', state: 'AnnualRecap')}",
+        recap:
+            "import '../repositories/history_snapshot.dart';"
+            'class AnnualRecap { final HistorySnapshotToken token; }',
+        'repositories/history_snapshot.dart': 'class HistorySnapshotToken {}',
+      }),
+      [
+        '$recap keeps HistorySnapshotToken of '
+            'repositories/history_snapshot.dart in AnnualRecap',
+      ],
+    );
   });
 }
 
@@ -792,6 +837,7 @@ void _featureCodeTests() {
       (_viewModel, '$viewModel $code'),
       ('models/app/toast.dart', code),
       ('models/track.dart', code),
+      ('models/activity/item.dart', code),
       ('services/a.dart', code),
       (picture, '${code.replaceFirst('Money', 'CoverArtImageProvider')} $code'),
       (valueEqual, '${code.replaceFirst('Money', 'ValueEqual')} $code'),
@@ -1036,7 +1082,12 @@ final c = [b.getTracksForScope(d), b.getTracksByUuids(d), b.getTracks()];
 final e = [b.watchTracks(), b.watchAlbums(), b.watchArtists()];
 ''';
 
-    expect(_offences({'playback/a.dart': code}), [
+    const repository =
+        'class BrowseRepository {'
+        ' getTracksForScope() {} getTracksByUuids() {}'
+        ' watchTracks() {} watchAlbums() {} watchArtists() {} }';
+
+    expect(_offences({'playback/a.dart': code, libraryQueries: repository}), [
       'playback/a.dart uses BrowseRepository',
       'playback/a.dart uses browseRepositoryProvider',
       'playback/a.dart uses b.getTracksForScope',
@@ -1047,6 +1098,33 @@ final e = [b.watchTracks(), b.watchAlbums(), b.watchArtists()];
       'playback/a.dart uses b.watchArtists',
     ]);
     expect(_offences({'services/a.dart': code}), isEmpty);
+  });
+
+  test('playback names no query that the repository gains, but asks the '
+      'server for a track', () {
+    const repository = '''
+class BrowseRepository {
+  Stream<int> watchCount() => _count();
+  Future<List<int>> newestOfYear(int year);
+  Stream<int> _count() => empty;
+  Future<int?> getTrack(int id);
+}
+class Other { void pause() {} }
+''';
+
+    expect(
+      _offences({
+        libraryQueries: repository,
+        'playback/a.dart':
+            'final a = [b.watchCount(), b?.newestOfYear(1), b.pause()];'
+            'final c = [_count(), api.getTrack(1), b.getTrack(1)];',
+      }),
+      [
+        'playback/a.dart uses b.watchCount',
+        'playback/a.dart uses b.newestOfYear',
+        'playback/a.dart uses b.getTrack',
+      ],
+    );
   });
 
   test('playback reads the database only to classify a failure', () {
