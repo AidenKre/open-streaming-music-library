@@ -143,6 +143,18 @@ void _playedOnTests() {
     });
   }
 
+  test('a player that has gone on into a long deleted stretch plays the one '
+      'track left behind it', () async {
+    final uuids = ['a', 'b', for (var i = 0; i < 80; i++) 't$i', 'z'];
+    final queue = await _playedOnInto(
+      uuids,
+      deleted: uuids.sublist(0, uuids.length - 1),
+    );
+    expect(queue.engine.currentUuid, 'z');
+    expect(queue.engine.wantsPlaying, isTrue);
+    expect(queue.shown, ('z', Duration.zero, true));
+  });
+
   test('a player that has gone on into the deleted last track rests at the '
       'start of the one before it', () async {
     final queue = await _playedOnInto(['a', 'b'], deleted: ['b']);

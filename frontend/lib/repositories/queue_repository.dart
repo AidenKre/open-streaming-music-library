@@ -129,10 +129,15 @@ class QueueSessionSnapshot {
   final int totalCount;
   final QueuePlaybackEntry? currentItem;
 
+  /// Whether [currentItem] stands in for a removed entry that came after it:
+  /// nothing was left behind that one.
+  final bool isBeforeRemoved;
+
   const QueueSessionSnapshot({
     required this.session,
     required this.totalCount,
     required this.currentItem,
+    required this.isBeforeRemoved,
   });
 }
 
@@ -212,6 +217,10 @@ class QueueRepository {
   /// (null until recorded); their activation is conditional (see
   /// [activateSession]).
   final _prepared = <int, int?>{};
+
+  /// The entries that became current in place of a removed one after them. The
+  /// places do not tell: they are closed up after a removal.
+  final _landedBefore = <int>{};
 
   Future<int> createSessionFromExplicitList({
     required String sourceType,
@@ -418,6 +427,7 @@ class QueueRepository {
       session: session,
       totalCount: totalCount,
       currentItem: currentItem,
+      isBeforeRemoved: _landedBefore.contains(currentItem?.itemId),
     );
   }
 
@@ -945,6 +955,10 @@ class QueueRepository {
         if (landing != null) endedSessionIds.add(sessionId);
       }
       landings[sessionId] = landing;
+      if (landing == null) continue;
+      endedSessionIds.contains(sessionId)
+          ? _landedBefore.add(landing)
+          : _landedBefore.remove(landing);
     }
 
     await _db.customStatement(

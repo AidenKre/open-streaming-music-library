@@ -217,6 +217,29 @@ void main() {
       expect(result.endedSessionIds, {id});
     });
 
+    test('the latest removal says on which side of it the current entry '
+        'is', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      final id = await session(['a', 'b', 'c'], 'c');
+      Future<bool> isBefore() async =>
+          (await repo.getSessionSnapshot(id))!.isBeforeRemoved;
+      expect(await isBefore(), isFalse);
+
+      await repo.removeTrackUuidsFromQueues(const ['c']);
+      expect(await currentUuid(id), 'b');
+      expect(await isBefore(), isTrue);
+
+      final first = (await repo.getPlaybackEntries(id)).first;
+      await repo.updatePlaybackCursor(
+        sessionId: id,
+        currentItemId: first.itemId,
+        positionMs: 0,
+      );
+      await repo.removeTrackUuidsFromQueues(const ['a']);
+      expect(await currentUuid(id), 'b');
+      expect(await isBefore(), isFalse);
+    });
+
     test(
       'repeat-one: the next entry in the middle; ended at the end',
       () async {

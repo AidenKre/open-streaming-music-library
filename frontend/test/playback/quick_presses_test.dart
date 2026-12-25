@@ -130,13 +130,30 @@ void _deletedStretchTests() {
     });
   }
 
-  for (final (next, landing) in const [(true, 't79'), (false, 't4')]) {
-    test('with repeat of all, ${next ? 'Next' : 'Previous'} goes to $landing '
-        'when one track is left behind a long removed stretch', () async {
+  for (final repeatsAll in [false, true]) {
+    for (final (next, landing) in const [(true, 't79'), (false, 't4')]) {
+      test('with repeat ${repeatsAll ? 'of all' : 'off'}, '
+          '${next ? 'Next' : 'Previous'} goes to $landing when one track is '
+          'left behind a long removed stretch', () async {
+        final queue = await _playing(80, at: 't20');
+        if (repeatsAll) await queue.player.cycleQueueRepeatMode();
+        await queue.syncDeletes(_tracks(79).sublist(5));
+        await _press(queue, next: next);
+        await _expectPlays(queue, landing);
+      });
+    }
+  }
+
+  for (final (next, landing) in const [(true, null), (false, 't4')]) {
+    test('${next ? 'Next' : 'Previous'} goes to ${landing ?? 'nothing'} when '
+        'the one track left behind a long removed stretch is removed '
+        'too', () async {
       final queue = await _playing(80, at: 't20');
-      await queue.player.cycleQueueRepeatMode();
       await queue.syncDeletes(_tracks(79).sublist(5));
+      await queue.syncDeletes(['t79']);
+      final sound = queue.sound();
       await _press(queue, next: next);
+      if (landing == null) return expect(queue.sound(), sound);
       await _expectPlays(queue, landing);
     });
   }

@@ -92,11 +92,10 @@ class LoadedQueue {
     }
     // Nothing near it is left. The sync has made the entry behind it the
     // current one, or at the end of the queue the last one that is left.
-    final place = stored.currentItem?.playPosition ?? 0;
-    final isBefore =
-        stored.session.repeatMode != QueueRepeatMode.all.name &&
-        place == stored.totalCount - 1;
-    return (place: place, isIncluded: isForward != isBefore);
+    return (
+      place: stored.currentItem?.playPosition ?? 0,
+      isIncluded: isForward != stored.isBeforeRemoved,
+    );
   }
 
   /// Loads what the store has behind [playing] in place of what was loaded
