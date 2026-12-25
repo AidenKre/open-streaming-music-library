@@ -121,6 +121,10 @@ abstract interface class NavigationCommands {
   /// stays, and so does the shown tab.
   void popToRoot(ShellTab tab);
 
+  /// Removes every page that lies above [page] on its tab, with their scroll
+  /// offsets. The shown tab stays. Ignored unless [page] is open.
+  void closeAbove(OpenPage page);
+
   /// Ignored unless [page] is open, so one that reports while it closes leaves
   /// nothing behind.
   void setScrollOffset(OpenPage page, double offset);
@@ -156,6 +160,9 @@ class Navigation extends Notifier<NavigationState>
   void popToRoot(ShellTab tab) {
     if (state.stackOf(tab).isNotEmpty) _closeFrom(0, tab);
   }
+
+  @override
+  void closeAbove(OpenPage page) => throw UnimplementedError();
 
   @override
   void setScrollOffset(OpenPage page, double offset) {

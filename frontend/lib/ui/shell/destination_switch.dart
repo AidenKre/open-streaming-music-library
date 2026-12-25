@@ -138,6 +138,12 @@ void openDestination(
   }
 }
 
+/// Shows [tab] at its root and answers true, unless one of its pages holds
+/// changes that are not saved. Then the pages above that one are closed, and it
+/// is shown. Where it was on top already, it asks what is to become of the
+/// changes, as Back does.
+bool showTabRoot(WidgetRef ref, ShellTab tab) => throw UnimplementedError();
+
 /// Whether [page] shows what [destination] opens. An album is one page whatever
 /// artist it is named with: a track names it with its own.
 bool _isSamePage(Destination page, Destination destination) =>

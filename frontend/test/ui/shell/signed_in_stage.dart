@@ -81,6 +81,10 @@ class SignedInStage {
     ),
   ];
 
+  static const _takesUploads = AppInfo(
+    features: FeatureBlocks(uploads: UploadsFeature(version: 1)),
+  );
+
   late AppDatabase _db;
   late BrowseHarness harness;
   late bool _wasShown;
@@ -109,6 +113,7 @@ class SignedInStage {
     Size size = phoneWindow,
     EdgeInsets safeArea = EdgeInsets.zero,
     Widget? home,
+    AppInfo appInfo = _takesUploads,
     List<Override> overrides = const [],
   }) async {
     if (_wasShown && find.byType(SessionHost).evaluate().isEmpty) {
@@ -116,7 +121,9 @@ class SignedInStage {
     }
     _wasShown = true;
     setWindow(tester, size, safeArea: safeArea);
-    await tester.pumpWidget(app(home: home, overrides: overrides));
+    await tester.pumpWidget(
+      app(home: home, appInfo: appInfo, overrides: overrides),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -127,26 +134,27 @@ class SignedInStage {
   }
 
   /// The whole app, or [home] in its place.
-  Widget app({Widget? home, List<Override> overrides = const []}) =>
-      harness.wrap(
-        home ?? signedInApp(),
-        appInfo: const AppInfo(
-          features: FeatureBlocks(uploads: UploadsFeature(version: 1)),
+  Widget app({
+    Widget? home,
+    AppInfo appInfo = _takesUploads,
+    List<Override> overrides = const [],
+  }) => harness.wrap(
+    home ?? signedInApp(),
+    appInfo: appInfo,
+    overrides: [
+      apiClientProvider.overrideWithValue(
+        testApiClient(
+          '',
+          MockClient((_) async => throw Exception('no answer')),
         ),
-        overrides: [
-          apiClientProvider.overrideWithValue(
-            testApiClient(
-              '',
-              MockClient((_) async => throw Exception('no answer')),
-            ),
-          ),
-          credentialStoreTestOverride(),
-          sessionControlsProvider.overrideWithValue(session),
-          browseControlsProvider.overrideWithValue(browse),
-          homeSuggestionsControlsProvider.overrideWithValue(suggestions),
-          ...overrides,
-        ],
-      );
+      ),
+      credentialStoreTestOverride(),
+      sessionControlsProvider.overrideWithValue(session),
+      browseControlsProvider.overrideWithValue(browse),
+      homeSuggestionsControlsProvider.overrideWithValue(suggestions),
+      ...overrides,
+    ],
+  );
 
   /// Makes 'Kept Song' the current track.
   Future<void> play(WidgetTester tester) async {
