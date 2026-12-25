@@ -4,8 +4,8 @@ After an in-place write the new bytes are in place and the edit is committed;
 if the short identity mark then fails (for example a locked database), the
 journal row is kept so recovery can mark the identity. Until that row is gone
 every conversion of the track is refused and the identity worker skips it, so
-waiting for a restart turns a transient fault into a lockout. The identity
-worker, when idle, finishes such rows through the same per-intent recovery
+waiting for a restart turns a transient fault into a lockout. The journal
+finisher finishes such rows through the same per-intent recovery
 startup uses. A row is finished only when its staged temp is gone (the file
 operation is over) or it is an in-place edit's (its staged copy is replayed),
 and no writer holds the track's lock (none is in flight).
@@ -23,11 +23,11 @@ from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services import journal_recovery
+from app.services.journal_finisher import JournalFinisher
+from app.services.journal_recovery import PendingOldMasters
 from app.services.track_editor import finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _editor, _identity, _world
-from tests.identity_worker_fakes import make_worker
-from tests.identity_worker_fixtures import make_db
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
@@ -109,28 +109,39 @@ def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(
     assert _tag_write_marked(must(_identity(db, track.uuid_id)))
 
 
-# --- the worker runs it when idle -----------------------------------------------------------------
+# --- the worker that runs it ----------------------------------------------------------------------
 
 
-def test_the_idle_worker_runs_the_finisher(tmp_path: Path) -> None:
-    db = make_db(tmp_path)
-    calls = []
-    worker = make_worker(db, journal_finisher=lambda: calls.append(1) or 0)
+def test_the_finisher_goes_on_after_a_failed_pass_and_logs_a_failing_row_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    db = _db(tmp_path)
+    library = tmp_path / "music"
+    audio = library / "owner" / "a.m4a"
+    track = _add_track(db, audio, "T", "Art")
+    _lib(db).insert_journal_entries([JournalRow("inplace", track.uuid_id, old_path=str(audio))])
+    finisher = JournalFinisher(
+        db,
+        library,
+        TrackLocks(),
+        identity_signal=SpyWakeup(db, track.uuid_id),
+        pending_old_masters=PendingOldMasters(),
+    )
 
-    assert worker.process_one().outcome == "idle"
-    assert calls == [1]
-
-
-def test_a_failing_finisher_never_stops_the_worker(tmp_path: Path) -> None:
-    db = make_db(tmp_path)
-
-    def boom() -> NoReturn:
+    def locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite_error("database is locked")
 
-    worker = make_worker(db, journal_finisher=boom)
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "list_journal_entries", locked)
+        assert finisher.run_step() == 60.0
+    caplog.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(journal_recovery, "reconcile_one", locked)
+        assert [finisher.run_step() for _ in range(3)] == [60.0] * 3
+    assert len([r for r in caplog.records if "journal finish failed" in r.getMessage()]) == 1
 
-    assert worker.process_one().outcome == "idle"
-    assert worker.process_one().outcome == "idle"
+    assert finisher.run_step() == 60.0
+    assert db.list_journal_entries() == []
 
 
 def test_a_row_that_keeps_failing_is_logged_once_not_on_every_pass(

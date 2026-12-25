@@ -3,6 +3,7 @@ range of one file is never answered with the bytes of another."""
 
 import errno
 import os
+from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
@@ -12,12 +13,14 @@ import pytest
 from app.models.track import Track
 from app.services import track_editor, track_source
 from app.services.encoder_coordinator import EncodeResult
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.journal_settle import reconcile_journal
 from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
 from tests.replace_matrix_rig import fake_read
 
 FAR = 1_000_000
+BOTH = "db_and_master"
 
 
 @pytest.fixture
@@ -65,6 +68,16 @@ def _stream(rig: FileRig, track: Track, version: int | None, start: int = FAR) -
         params={} if version is None else {"v": version},
         headers={"Range": f"bytes={start}-"},
     )
+
+
+def _converted(rig: FileRig, track: Track, version: int | None = None) -> httpx.Response:
+    asked = {"quality": "128"} if version is None else {"quality": "128", "v": str(version)}
+    return rig.client.get(f"/tracks/{track.uuid_id}/stream", params=asked)
+
+
+def _encode(source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
+    dest.write_bytes(b"encoded:" + source.read_bytes())
+    return True
 
 
 def _assert_refused(response: httpx.Response) -> None:
@@ -164,6 +177,76 @@ def test_a_retagged_file_put_in_place_later_is_another_version(rig: FileRig, rec
     assert b"A longer title than before" in _stream(rig, track, 3, start=0).content
     [entry] = rig.client.get("/changes", params={"after_revision": known}).json()["changes"]
     assert entry["track"]["file_version"] == 3
+
+
+def test_requests_during_a_retag_get_the_whole_new_file(rig: FileRig) -> None:
+    track = _long_track(rig)
+    rig.patch.setattr(track_editor, "monotonic", lambda: 100.0)
+    for version, title in ((None, "Lucky"), (3, "Electioneering")):
+        retag = partial(_retitle, rig, track, title, write_mode=BOTH)
+        with rig.held_replace(track, retag) as finish:
+            rig.waits.clear()
+            rig.on_wait(finish, for_real_s=30)
+            response = _stream(rig, track, version, start=0)
+        assert (response.status_code, response.content) == (206, rig.path(track).read_bytes())
+        assert title.encode() in response.content
+        assert response.headers["X-Track-Revision"] == str(rig.track(track.uuid_id).revision)
+        assert rig.waits == [2.0]
+    assert _version(rig, track) == 3
+
+    # A download that is being converted meanwhile is converted again.
+    encodes: list[bytes] = []
+
+    def retagged_meanwhile(
+        source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS
+    ) -> bool:
+        encodes.append(source.read_bytes())
+        if len(encodes) == 1:
+            _retitle(rig, track, "Let Down", write_mode=BOTH)
+        return _encode(source, dest, bitrate, options)
+
+    rig.patch.setattr(rig.client.app.state.encoder_coordinator, "transcode_fn", retagged_meanwhile)
+    download = _converted(rig, track)
+    assert download.status_code == 200
+    assert download.content == b"encoded:" + rig.path(track).read_bytes()
+    assert [b"Let Down" in source for source in encodes] == [False, True]
+
+
+def test_a_request_that_gave_up_its_wait_for_a_retag_has_the_file_of_an_older_version(
+    rig: FileRig,
+) -> None:
+    track = _long_track(rig)
+    before = rig.path(track).read_bytes()
+    rig.patch.setattr(rig.client.app.state.encoder_coordinator, "transcode_fn", _encode)
+    now = [100.0]
+    rig.patch.setattr(track_editor, "monotonic", lambda: now[0])
+    replace, flush = os.replace, track_editor.flush_move
+    original: list[httpx.Response] = []
+    converted: list[httpx.Response] = []
+
+    def after_the_wait(source: str | Path, dest: str | Path) -> None:
+        if Path(dest) == Path(track.file_path):
+            rig.on_wait(lambda: None, for_real_s=0)
+            original.append(_stream(rig, track, 2, start=0))
+            now[0] += rig.waits[0]
+        replace(source, dest)
+
+    def in_place(dest: Path, source: Path) -> None:
+        converted.append(_converted(rig, track, 2))
+        flush(dest, source)
+
+    rig.patch.setattr(os, "replace", after_the_wait)
+    rig.patch.setattr(track_editor, "flush_move", in_place)
+    _retitle(rig, track, "A longer title than before", write_mode=BOTH)
+
+    [response] = original
+    assert (response.status_code, response.content) == (206, before)
+    assert response.headers["X-Track-Revision"] == "1"
+    assert _version(rig, track) == 3
+    # New tags are no new sound: an encode does not wait for the end of the edit.
+    [encode] = converted
+    assert encode.content == b"encoded:" + rig.path(track).read_bytes()
+    assert rig.waits == [2.0]
 
 
 def test_a_batch_that_swaps_a_file_after_the_wait_counts_it_again(rig: FileRig) -> None:

@@ -97,6 +97,11 @@ class SourceUnavailable(Exception):
     """
 
 
+class SourceChanged(Exception):
+    """The source was replaced or written to while the tool read it: the encode is
+    not kept, and a new one reads the source as it is now."""
+
+
 class SourceRefused(Exception):
     """The source may be examined but the system refuses to open it: refused
     before any tool."""

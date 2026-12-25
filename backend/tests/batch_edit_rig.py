@@ -3,8 +3,12 @@
 writer (``FileRig``)."""
 
 import json
+import os
 import sqlite3
+import threading
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -143,6 +147,7 @@ class FileRig(Rig):
         self.music = tmp_path / "music"
         self.patch = monkeypatch
         self.writer = TagWriter()
+        self.waits: list[float] = []
         monkeypatch.setattr(track_editor, "write_metadata_tags", self.writer)
 
     def add_file(
@@ -199,6 +204,46 @@ class FileRig(Rig):
         ledger = self.client.app.state.storage_ledger
         self.patch.setattr(ledger, "_floor", 0)
         self.patch.setattr(ledger, "_disk_usage", lambda _path: SimpleNamespace(free=free))
+
+    @contextmanager
+    def held_replace(
+        self, track: Track, change: Callable[[], object]
+    ) -> Iterator[Callable[[], None]]:
+        """``change`` runs in its own thread and is saved, and the track's new file is
+        held back until the function this gives is called, or the block ends."""
+        saved, go = threading.Event(), threading.Event()
+        replace = os.replace
+        master = self.path(track)
+
+        def held(source: str | Path, dest: str | Path) -> None:
+            if Path(dest) == master:
+                saved.set()
+                assert go.wait(30)
+            replace(source, dest)
+
+        worker = threading.Thread(target=change)
+        with self.patch.context() as patch:
+            patch.setattr(os, "replace", held)
+            worker.start()
+            try:
+                assert saved.wait(30)
+                yield go.set
+            finally:
+                go.set()
+                worker.join(30)
+
+    def on_wait(self, action: Callable[[], None], *, for_real_s: float) -> None:
+        """At a request's wait for the track, note its limit in ``waits`` and do
+        ``action``; the wait then ends after ``for_real_s`` at the latest."""
+        locks = self.client.app.state.track_locks
+        lock_all = type(locks).lock_all
+
+        def noted(keys: tuple[str, ...], timeout_s: float) -> AbstractContextManager[None]:
+            self.waits.append(timeout_s)
+            action()
+            return lock_all(locks, keys, for_real_s)
+
+        self.patch.setattr(locks, "lock_all", noted)
 
     def recover(self) -> None:
         """The running server's own pass over the kept journal rows."""
