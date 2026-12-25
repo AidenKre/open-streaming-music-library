@@ -137,6 +137,8 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Back').hitTestable().first);
     await tester.pumpAndSettle();
     expect(find.byType(RecentlyPlayedPage), findsNothing);
+    // What nobody watches any more is disposed by a timer after the last frame.
+    await tester.pump(const Duration(milliseconds: 1));
     expect(closed, [true]);
 
     fake.setDownloaded(false);

@@ -43,9 +43,11 @@ String _spoken(WidgetTester tester) => spokenLabels(tester).join('\n');
 Rect _placeSaying(WidgetTester tester, String message) =>
     tester.getRect(find.textContaining(message, findRichText: true).first);
 
-/// The lines typed in [part], from its top.
+/// The lines typed in [part], from its top, without what a cover that has no
+/// picture says of itself.
 List<String> _linesIn(WidgetTester tester, Finder part) => [
-  for (final line in linesOf(tester, part)) line.text,
+  for (final line in linesOf(tester, part))
+    if (line.text != 'No cover') line.text,
 ];
 
 void _headTests() {

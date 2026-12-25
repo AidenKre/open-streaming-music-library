@@ -7,6 +7,7 @@ import 'package:frontend/features/recently_played/recently_played_viewmodel.dart
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -22,7 +23,7 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/search_page.dart';
 
 import '../../helpers/fake_home_controls.dart';
-import '../../helpers/fake_recents_pager.dart' show FakePager;
+import '../../helpers/fake_recents_pager.dart' show CaptureCall, FakePager;
 import '../../helpers/pump_app.dart';
 import '../../helpers/signed_in_app.dart';
 import '../fake_listening_stats_controls.dart';
@@ -58,34 +59,42 @@ Future<void> _tapAlbum(WidgetTester tester) async {
   await tester.tap(name);
 }
 
-/// The page of the played albums, of which [_album] is the only one.
-_Opener _playedAlbums() {
-  final pager = FakePager();
-  return (
-    page: const RecentlyPlayedPage(place: RecentlyPlayedFullList(.albums)),
-    overrides: [recentsSnapshotPagerProvider.overrideWithValue(pager)],
-    open: (tester) async {
-      final capture = pager.captures.single;
-      capture.done.complete(pager.tokenFor(capture));
-      await tester.pump();
-      pager.pages.single.done.complete(
-        const SnapshotPage<ResolvedRecent, RecentRef>([
-          ResolvedRecent(
-            ref: RecentRef(
-              type: ItemKind.album,
-              ref: '20',
-              occurredAt: 1,
-              eventUuid: 'e1',
-            ),
-            entity: _album,
-          ),
-        ], null),
-      );
-      await tester.pumpAndSettle();
-      await _tapAlbum(tester);
-    },
-  );
+/// Answers at once: the look of a page that loads never comes to rest.
+class _PlayedAlbumPager extends FakePager {
+  @override
+  Future<HistorySnapshotToken> capture({
+    required bool downloadedOnly,
+    MediaKind? kind,
+  }) async =>
+      tokenFor(CaptureCall((downloadedOnly: downloadedOnly, kind: kind)));
+
+  @override
+  Future<SnapshotPageResult<ResolvedRecent, RecentRef>> page(
+    HistorySnapshotToken token,
+    RecentRef? after,
+    int limit, {
+    bool withPlays = false,
+  }) async => const SnapshotPage([
+    ResolvedRecent(
+      ref: RecentRef(
+        type: ItemKind.album,
+        ref: '20',
+        occurredAt: 1,
+        eventUuid: 'e1',
+      ),
+      entity: _album,
+    ),
+  ], null);
 }
+
+/// The page of the played albums, of which [_album] is the only one.
+_Opener _playedAlbums() => (
+  page: const RecentlyPlayedPage(place: RecentlyPlayedFullList(.albums)),
+  overrides: [
+    recentsSnapshotPagerProvider.overrideWithValue(_PlayedAlbumPager()),
+  ],
+  open: _tapAlbum,
+);
 
 final _openers = <String, _Opener Function()>{
   'the Albums page': () =>
