@@ -11,6 +11,7 @@ import pytest
 
 from app.models.track import Track
 from app.services import track_source
+from app.services.encoder_coordinator import EncodeResult
 from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
 
@@ -43,6 +44,17 @@ def _retitle(rig: FileRig, track: Track, title: str, *, write_mode: str) -> None
         },
     )
     assert response.status_code == 200, response.text
+
+
+def _retitle_without_the_file(rig: FileRig, track: Track) -> None:
+    """The edit is saved, but its file still waits in its staged copy."""
+
+    def refuse(*_paths: object) -> NoReturn:
+        raise OSError(errno.EIO, "refused")
+
+    with rig.patch.context() as patch:
+        patch.setattr(os, "replace", refuse)
+        _retitle(rig, track, "A longer title than before", write_mode="db_and_master")
 
 
 def _stream(rig: FileRig, track: Track, version: int | None, start: int = FAR) -> httpx.Response:
@@ -116,12 +128,7 @@ def test_a_saved_retag_whose_file_is_not_in_place_yet_streams_the_file_to_come(
     track = _long_track(rig)
     before = rig.path(track).read_bytes()
 
-    def refuse(*_paths: object) -> NoReturn:
-        raise OSError(errno.EIO, "refused")
-
-    with rig.patch.context() as patch:
-        patch.setattr(os, "replace", refuse)
-        _retitle(rig, track, "A longer title than before", write_mode="db_and_master")
+    _retitle_without_the_file(rig, track)
     assert rig.path(track).read_bytes() == before
     version = _version(rig, track)
     waiting = _stream(rig, track, version, start=0)
@@ -134,6 +141,23 @@ def test_a_saved_retag_whose_file_is_not_in_place_yet_streams_the_file_to_come(
     in_place = _stream(rig, track, version, start=0)
     assert waiting.status_code == in_place.status_code == 206
     assert waiting.content == in_place.content == rig.path(track).read_bytes()
+
+
+def test_a_transcoded_stream_stays_transcoded_while_the_new_file_waits(
+    rig: FileRig, tmp_path: Path
+) -> None:
+    track = _long_track(rig)
+    encoded = tmp_path / "encoded.m4a"
+    encoded.write_bytes(b"encoded")
+    _retitle_without_the_file(rig, track)
+    result = EncodeResult(path=encoded, bitrate_kbps=128, transcoded=True)
+    rig.patch.setattr(
+        rig.client.app.state.encoder_coordinator, "encode_for_stream", lambda *a, **k: result
+    )
+
+    response = _stream(rig, track, _version(rig, track), start=0)
+
+    assert (response.status_code, response.content) == (206, b"encoded")
 
 
 def test_a_retag_while_the_file_is_being_opened_is_noticed(rig: FileRig) -> None:

@@ -51,6 +51,11 @@ enum PlaybackTransitionCause {
   stop,
 }
 
+/// Whether the file of a track with the version [streamed] came before the one
+/// with [now]. Not when one of the two is unknown.
+bool isOlderFile(int? streamed, int? now) =>
+    streamed != null && now != null && streamed < now;
+
 /// Immutable identity of one created engine source, captured when the
 /// source was built. [sourceId] is unique per created source.
 class EngineSourceIdentity extends ValueEqual {
@@ -77,10 +82,7 @@ class EngineSourceIdentity extends ValueEqual {
   final int? fileVersion;
 
   /// Whether this streams an older file than the one with [version].
-  bool streamsFileBefore(int? version) {
-    final streamed = fileVersion;
-    return streamed != null && version != null && streamed < version;
-  }
+  bool streamsFileBefore(int? version) => isOlderFile(fileVersion, version);
 
   /// The source kind the engine applied when it built this source: [localPath]
   /// is set iff the engine applied `local`.

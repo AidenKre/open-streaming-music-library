@@ -91,9 +91,9 @@ import 'package:riverpod/riverpod.dart';
 ///  * The stream-quality listener hands the new preset to the engine
 ///    (`setStreamQuality`) outside the lane, no guard.
 ///  * Off-lane durable writes: the missing-download reconcile and the
-///    damage mark ([DownloadFaults]), the suspect set of
-///    `LocalSourcePolicy`, the startup prune of inactive sessions, and the
-///    deletion of a replaced session.
+///    damage mark ([DownloadFaults]), the file version of a refusal, the
+///    suspect set of `LocalSourcePolicy`, the startup prune of inactive
+///    sessions, and the deletion of a replaced session.
 ///  * [admitReplacement], [stop] and [quiesce] advance `_requestRevision`
 ///    synchronously by design; [quiesce] also closes admission synchronously.
 class QueuePlayer extends Notifier<AudioState>
@@ -373,21 +373,19 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Loads every stream of a file that the store knows a newer one of: the
-  /// current one where it stands, the others in their places. Nothing when all
-  /// are of the newest, so each version is loaded once whoever told of it.
+  /// current one where it stands unless it has ended, the others in place.
+  /// Nothing when all are the newest: each version is loaded once.
   Future<void> _loadNewFiles() async {
     // What was read before, to be added behind the window, can name old files.
     _sourceConfigVersion++;
     final sessionId = state.queue.sessionId;
-    // A stopped or ended queue takes the new ones with its next load.
-    if (sessionId == null ||
-        _stopped != null ||
-        _stoppedForServerBlock != null ||
-        state.playback.processing == EngineProcessingState.completed) {
-      return;
-    }
+    // A stopped queue takes the new ones with its next load.
+    if (_stopped != null || _stoppedForServerBlock != null) return;
+    if (sessionId == null) return;
     final entry = await _engineCurrentEntry(sessionId);
-    if (entry == null || !_player.streamsOldFileOf(entry)) {
+    if (entry == null ||
+        state.playback.processing == EngineProcessingState.completed ||
+        !_player.streamsOldFileOf(entry)) {
       return _loaded.refreshSources(sessionId);
     }
     await _reseedCurrent(

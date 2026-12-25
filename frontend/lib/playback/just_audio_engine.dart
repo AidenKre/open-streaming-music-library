@@ -1777,8 +1777,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final bare = buildTrackStreamUri(
       _streamBaseUrl,
       entry.uuidId,
-      quality: quality,
       fileVersion: fileVersion,
+      quality: quality,
     );
     final token = allowToken ? _permittedMediaToken(bare) : null;
     final uri = token == null
@@ -1786,8 +1786,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         : buildTrackStreamUri(
             _streamBaseUrl,
             entry.uuidId,
-            quality: quality,
             fileVersion: fileVersion,
+            quality: quality,
             mediaToken: token,
           );
     final configured =

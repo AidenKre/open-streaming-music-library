@@ -127,6 +127,10 @@ void _nothingToLoadTests() {
     final loads = queue.engine.seedCalls.length;
     await queue.syncBringsFile('d', 2);
     expect(queue.engine.seedCalls, hasLength(loads));
+    // Play goes on from what is loaded, so the others are of the new files.
+    await queue.syncBringsFile('a', 2);
+    expect(queue.engine.seedCalls, hasLength(loads));
+    expect((await queue.loadedVersions())['a'], 2);
 
     await queue.player.stop();
     await queue.syncBringsFile('d', 3);

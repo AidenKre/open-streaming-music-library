@@ -7,7 +7,8 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
-import '../helpers/server_binding.dart' show FixedPermit;
+import '../helpers/resting_audio_plugin.dart';
+import '../helpers/server_binding.dart' show SettablePermit;
 
 void main() {
   _refreshTests();
@@ -88,6 +89,46 @@ void _tokenTests() {
     expect(plugin.versions, ['1', '1']);
     expect(engine.streamsOldFileOf(_entry(1, version: 2)), isTrue);
   });
+
+  test('an address that only gets its token still names the file it was made '
+      'for', () async {
+    final permit = SettablePermit(allow: false);
+    final (:engine, :plugin) = await _loaded([
+      _entry(1, version: 1),
+      _entry(2, version: 1),
+    ], permit: permit);
+    expect(plugin.tokens, [null, null]);
+    engine.replaceLoadedEntriesMetadata([
+      _entry(1, version: 2),
+      _entry(2, version: 2),
+    ]);
+
+    permit.allow = true;
+    await engine.refreshWithheldMediaTokens();
+    await pumpEventQueue();
+
+    expect(plugin.tokens, ['t', 't']);
+    expect(plugin.versions, ['1', '1']);
+    expect(engine.streamsOldFileOf(_entry(1, version: 2)), isTrue);
+  });
+
+  test('a load that waits for its token names the file it was asked '
+      'for', () async {
+    final permit = SettablePermit(allow: false);
+    final (:engine, :plugin) = await _loaded([
+      _entry(1, version: 1),
+    ], permit: permit);
+
+    final seeded = engine.setSeed([_entry(1, version: 1)], currentItemId: 1);
+    engine.replaceLoadedEntriesMetadata([_entry(1, version: 2)]);
+    permit.allow = true;
+    await seeded;
+    await pumpEventQueue();
+
+    expect(plugin.tokens, ['t']);
+    expect(plugin.versions, ['1']);
+    expect(engine.streamsOldFileOf(_entry(1, version: 2)), isTrue);
+  });
 }
 
 QueuePlaybackEntry _entry(int id, {required int? version, String? filePath}) =>
@@ -105,13 +146,14 @@ QueuePlaybackEntry _entry(int id, {required int? version, String? filePath}) =>
 Future<({JustAudioEngine engine, _Plugin plugin})> _loaded(
   List<QueuePlaybackEntry> entries, {
   PlaybackSourceKind? kind,
+  SettablePermit? permit,
 }) async {
   final plugin = _Plugin();
   final engine = JustAudioEngine(
     plugin,
     streamBaseUrl: 'http://server:1',
     streamMediaToken: 't',
-    mediaTokenPermit: const FixedPermit(),
+    mediaTokenPermit: permit ?? SettablePermit(allow: true),
   );
   addTearDown(engine.dispose);
   await engine.setSeed(entries, currentItemId: 1, currentSourceKind: kind);
@@ -121,7 +163,7 @@ Future<({JustAudioEngine engine, _Plugin plugin})> _loaded(
 }
 
 /// The plugin's player: it keeps the list it is given.
-class _Plugin extends Fake implements ja.AudioPlayer {
+class _Plugin extends RestingAudioPlugin {
   var _sources = <ja.AudioSource>[];
   final _indices = StreamController<int?>.broadcast();
 
@@ -172,30 +214,7 @@ class _Plugin extends Fake implements ja.AudioPlayer {
   }
 
   @override
-  Future<void> pause() async {}
-  @override
-  Duration get position => Duration.zero;
-  @override
-  Duration? get duration => null;
-  @override
-  double get speed => 1;
-  @override
-  bool get playing => false;
-  @override
-  ja.ProcessingState get processingState => ja.ProcessingState.ready;
-  @override
   Stream<int?> get currentIndexStream => _indices.stream;
-  @override
-  Stream<Duration> get positionStream => const Stream.empty();
-  @override
-  Stream<Duration?> get durationStream => const Stream.empty();
-  @override
-  Stream<ja.PositionDiscontinuity> get positionDiscontinuityStream =>
-      const Stream.empty();
-  @override
-  Stream<ja.PlayerException> get errorStream => const Stream.empty();
-  @override
-  Stream<ja.PlayerState> get playerStateStream => const Stream.empty();
   @override
   Future<void> dispose() => _indices.close();
 }

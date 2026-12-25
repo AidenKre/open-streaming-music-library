@@ -420,7 +420,7 @@ void main() {
       await quietly(() => api.getJson(['tracks']));
       await quietly(() => c.read(boundApiClientProvider).getJson(['changes']));
       await quietly(() => c.read(tracksApiProvider).getTrack('u1'));
-      await quietly(() => trackStatusVia(c.read(tracksApiProvider), 'u1'));
+      await quietly(() => askTrackVia(c.read(tracksApiProvider), 'u1'));
       await quietly(() => c.read(jobsApiProvider).getJobs(uuidId: 'u1'));
       await quietly(() => c.read(jobsApiProvider).cancelJob(1));
       await quietly(() => c.read(conversionJobsProvider.notifier).refreshAll());

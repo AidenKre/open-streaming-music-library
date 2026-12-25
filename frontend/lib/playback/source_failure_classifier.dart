@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
+import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -68,7 +69,9 @@ class SourceFailureClassifier {
     }
     if (isOffline()) return _verdict(SourceFailureKind.transient);
     final answer = await askTrack(trackUuid);
-    if (_streamedBefore(streamedVersion, answer.fileVersion)) {
+    // Only a newer file explains the failure: loading the same one again would
+    // fail again, without an end.
+    if (isOlderFile(streamedVersion, answer.fileVersion)) {
       return (
         kind: SourceFailureKind.replacedOnServer,
         newVersion: answer.fileVersion,
@@ -80,11 +83,6 @@ class SourceFailureClassifier {
       _ => SourceFailureKind.unknown,
     });
   }
-
-  /// Only a newer file explains the failure: loading the same one again would
-  /// fail again, without an end.
-  static bool _streamedBefore(int? streamed, int? now) =>
-      streamed != null && now != null && streamed < now;
 
   static SourceFailureVerdict _verdict(SourceFailureKind kind) =>
       (kind: kind, newVersion: null);

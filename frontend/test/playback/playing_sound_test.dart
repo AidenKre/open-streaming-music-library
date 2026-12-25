@@ -9,13 +9,14 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
 import '../helpers/follow_stream.dart';
+import '../helpers/resting_audio_plugin.dart';
 import '../helpers/server_binding.dart' show SettablePermit;
 
 const _token = 'media-token-A';
 
 /// The plugin's player: it holds a playlist and reports each change of its
 /// index.
-class _Player extends Fake implements ja.AudioPlayer {
+class _Player extends RestingAudioPlugin {
   final _indices = StreamController<int?>.broadcast(sync: true);
   final _positions = StreamController<Duration>.broadcast(sync: true);
   final _jumps = StreamController<ja.PositionDiscontinuity>.broadcast(
@@ -27,14 +28,6 @@ class _Player extends Fake implements ja.AudioPlayer {
   int? currentIndex;
   @override
   Duration position = Duration.zero;
-  @override
-  Duration? get duration => null;
-  @override
-  double get speed => 1;
-  @override
-  bool get playing => false;
-  @override
-  ja.ProcessingState get processingState => ja.ProcessingState.ready;
 
   @override
   Stream<int?> get currentIndexStream => _indices.stream;
@@ -45,8 +38,6 @@ class _Player extends Fake implements ja.AudioPlayer {
       _jumps.stream;
   @override
   Stream<ja.PlayerException> get errorStream => _errors.stream;
-  @override
-  Stream<ja.PlayerState> get playerStateStream => const Stream.empty();
 
   void moveTo(int? index) {
     if (index == currentIndex) return;
@@ -100,13 +91,6 @@ class _Player extends Fake implements ja.AudioPlayer {
     this.position = position ?? Duration.zero;
     if (index != null) moveTo(index);
   }
-
-  @override
-  Future<void> pause() async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> dispose() async {}
 }
 
 QueuePlaybackEntry _entry(int itemId, {String? file}) => QueuePlaybackEntry(

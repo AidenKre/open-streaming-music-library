@@ -22,7 +22,7 @@ void main() {
       expect(depthOnly.bitDepth, 24);
     });
 
-    for (final key in ['master_size', 'bits_per_sample']) {
+    for (final key in ['master_size', 'bits_per_sample', 'file_version']) {
       test('$key: a string or a fraction is malformed', () {
         expect(() => _read({key: '24'}), throwsFormatException);
         expect(() => _read({key: 24.5}), throwsFormatException);
