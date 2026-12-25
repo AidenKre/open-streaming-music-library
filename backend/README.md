@@ -118,7 +118,7 @@ backend/
 │   │   └── database.db-shm
 │   ├── cover_art/
 │   ├── encoded_cache/       transcoded streams (ENCODED_CACHE_SIZE_GB)
-│   ├── default_cache/       the admin's pre-encoded tracks
+│   ├── default_cache/       the admin's pre-encoded tracks (no size limit)
 │   └── osml.lock
 ├── music/                   MUSIC_LIBRARY_DIR: one folder per user, music/<folder>/
 ├── import/                  IMPORT_DIR: the master admin's import folder
@@ -273,6 +273,7 @@ Each path is made absolute at start. See [Where things live on disk](#where-thin
 | --- | --- | --- | --- |
 | `STORAGE_LIMIT_DEFAULT_BYTES` | `107374182400` (100 GiB) | a size of at least 1 byte (`200G`, `1.5T`) or `none` | The storage limit of each user without one of their own. See [Storage limit](#storage-limit). |
 | `STORAGE_FREE_SPACE_FLOOR_BYTES` | `268435456` (256 MiB) | at least 0 | Free disk space the server keeps back |
+| `PRE_ENCODE_FREE_SPACE_RESERVE_BYTES` | `5368709120` (5 GiB) | at least 1073741824 (1 GiB) | Free disk space that pre-encoding leaves on top of `STORAGE_FREE_SPACE_FLOOR_BYTES` |
 | `UPLOAD_MAX_FILES_PER_BATCH` | `100` | at least 1 | Most files in one upload batch |
 | `UPLOAD_MAX_FILE_BYTES` | unset: no limit | at least 1 | Largest file accepted |
 | `UPLOAD_MAX_BATCH_BYTES` | `2147483648` (2 GiB) | at least 1 | Most bytes in one upload batch |
@@ -296,6 +297,8 @@ Archives have no limit on unpacked size or number of audio files.
 | `PREFETCH_LOOKAHEAD` | `20` | whole number | How many tracks ahead playback prefetches |
 
 The admin's tracks are pre-encoded at the admin's streaming quality as they are imported; with `original` nothing is pre-encoded. Other users' tracks are never pre-encoded.
+
+`default_cache/` has no size limit and grows with the admin's library. Pre-encoding stops while the data folder's disk has less free than `STORAGE_FREE_SPACE_FLOOR_BYTES` and `PRE_ENCODE_FREE_SPACE_RESERVE_BYTES` together, and one log line says so. Tracks still play: they are encoded when asked for, into `encoded_cache/`. Once there is room, newly imported tracks are pre-encoded again; the skipped ones follow at the next start or change of quality.
 
 ### Deleting tracks
 

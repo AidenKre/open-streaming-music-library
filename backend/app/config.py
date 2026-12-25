@@ -147,6 +147,10 @@ class Settings(BaseSettings):
     # Server-internal free-disk floor for the storage ledger; not advertised.
     storage_free_space_floor_bytes: int = Field(default=256 * 1024**2, ge=0)
 
+    # On top of that floor: what pre-encoding leaves free, so that uploads still fit once
+    # it has stopped.
+    pre_encode_free_space_reserve_bytes: int = Field(default=5 * 1024**3, ge=1024**3)
+
     # Each user's storage limit unless they have their own: bytes, 200G, 1.5T, or none for
     # no limit (core/byte_sizes.parse_size; zero or nonsense stops the start). A change
     # needs a restart.

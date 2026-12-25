@@ -168,9 +168,9 @@ class _RecordingCoordinator:
         self.outcome = outcome
         self.enqueued: list[str] = []
 
-    def enqueue_prefetch(self, uuid_id: str, quality: str) -> PrefetchOutcome:
-        self.enqueued.append(uuid_id)
-        return self.outcome
+    def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
+        self.enqueued.extend(uuids)
+        return [self.outcome for _ in uuids]
 
     def shutdown(self) -> None:
         pass

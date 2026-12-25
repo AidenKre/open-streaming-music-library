@@ -50,6 +50,7 @@ from app.services.transcoder import (
     QUALITY_BITRATES_KBPS,
     transcode_to_aac_m4a,
 )
+from app.services.warm_up_room import WarmUpRoom
 from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 
@@ -278,6 +279,7 @@ class EncoderCoordinator:
     stored_audio_lookup: Callable[[str], SourceAudio | None] | None = None
     # Closed by whoever passed it; without one the coordinator makes and closes its own.
     registry: FfmpegProcessRegistry | None = None
+    warm_up_room: WarmUpRoom = field(default_factory=WarmUpRoom)
     _executor: _PriorityPool = field(init=False)
     _registry: FfmpegProcessRegistry = field(init=False)
     _owns_registry: bool = field(init=False)
@@ -609,28 +611,10 @@ class EncoderCoordinator:
             if pool is not None:
                 pool.playback_ended()
 
-    def enqueue_prefetch(
-        self,
-        uuid_id: str,
-        quality: str,
-    ) -> "PrefetchOutcome":
-        """Schedule a background encode. Returns a [PrefetchOutcome] so
-        callers can distinguish "I actually queued work" from
-        "no-op because nothing was needed."
-        """
-        if quality == ORIGINAL_QUALITY:
-            return PrefetchOutcome.SKIPPED_ORIGINAL
-        if quality not in QUALITY_BITRATES_KBPS:
-            return PrefetchOutcome.INVALID
-        if self._has_cached(uuid_id, quality):
-            return PrefetchOutcome.ALREADY_CACHED
-        self._executor.submit(
-            self._prefetch_one,
-            uuid_id,
-            quality,
-            priority=_PriorityPool.PRIORITY_HIGH,
-        )
-        return PrefetchOutcome.QUEUED
+    def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
+        """Schedule the background encodes of one request, the track that is
+        needed first at the front, and answer each track's outcome."""
+        raise NotImplementedError
 
     def set_default_quality(self, new_quality: str) -> bool:
         """Change the default streaming quality. Returns True if warming was submitted.
