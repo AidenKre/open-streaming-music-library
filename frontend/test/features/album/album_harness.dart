@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -186,6 +187,18 @@ class AlbumHarness extends SteeredLibraryHarness {
       () => actions.calls.length > before && !state(album).isBusy,
       reason: 'an action after ${actions.calls}',
     );
+  }
+
+  /// Presses Delete downloads of Air and waits for its question.
+  Future<ConfirmPrompt> askToDelete() async {
+    final before = container.read(activePromptProvider);
+    commands().pressDeleteDownloads();
+    final question = await firstState(
+      activePromptProvider,
+      (prompt) => prompt != null && !identical(prompt, before),
+      describe: (prompt) => 'the question ${prompt?.title}',
+    );
+    return question!;
   }
 
   List<ToastMessage> get toasts => queuedToasts(container);

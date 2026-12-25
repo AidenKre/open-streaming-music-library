@@ -18,6 +18,7 @@ void main() {
   _changedTests();
   _convertedTests();
   _knownChangeTests();
+  _otherCodecTests();
   _redownloadTests();
   _damagedTests();
   _usageTests();
@@ -409,6 +410,31 @@ void _convertedTests() {
 /// The codec and bitrate of a file.
 typedef _Audio = (String? codec, num? kbps);
 
+/// What the page says of a download in [quality] that is [copy] here and
+/// [server] on the server.
+Future<TrackChange> _changeBetween(
+  String? quality,
+  _Audio copy,
+  _Audio server,
+) async {
+  final h = await DownloadsHarness.create();
+  await h.keep(
+    't6',
+    changed: true,
+    quality: quality,
+    codec: copy.$1,
+    kbps: copy.$2?.toInt(),
+  );
+  await h.writeMetadata(
+    't6',
+    TrackmetadataCompanion(
+      codec: Value(server.$1),
+      bitrateKbps: Value(server.$2?.toDouble()),
+    ),
+  );
+  return (await h.open()).changed.single.change;
+}
+
 void _knownChangeTests() {
   test('that only tags or artwork changed is said of a copy of the file itself '
       'whose codec and bitrate are known and still match', () async {
@@ -431,23 +457,43 @@ void _knownChangeTests() {
       ('original', ('flac', 900), (null, 900.0), unknown),
       ('original', ('flac', 900), ('flac', null), unknown),
     ]) {
-      final h = await DownloadsHarness.create();
-      await h.keep(
-        't6',
-        changed: true,
-        quality: quality,
-        codec: copy.$1,
-        kbps: copy.$2?.toInt(),
-      );
-      await h.writeMetadata(
-        't6',
-        TrackmetadataCompanion(
-          codec: Value(server.$1),
-          bitrateKbps: Value(server.$2?.toDouble()),
-        ),
-      );
       expect(
-        (await h.open()).changed.single.change,
+        await _changeBetween(quality, copy, server),
+        change,
+        reason: '$quality: $copy here, $server on the server',
+      );
+    }
+  });
+}
+
+void _otherCodecTests() {
+  test('that the audio changed is said of a copy in another codec also without '
+      'a bitrate, but not of one that is only spelled differently', () async {
+    const toMp3 = AudioChange(
+      downloadedCodec: 'FLAC',
+      downloadedKbps: 900,
+      downloadedBytes: null,
+      serverCodec: 'MP3',
+      serverKbps: null,
+    );
+    const toFlac = AudioChange(
+      downloadedCodec: 'AAC',
+      downloadedKbps: null,
+      downloadedBytes: null,
+      serverCodec: 'FLAC',
+      serverKbps: 901,
+    );
+    for (final (String? quality, _Audio copy, _Audio server, change) in const [
+      ('original', ('flac', 900), ('mp3', null), toMp3),
+      (null, ('aac', null), ('flac', 900.7), toFlac),
+      // The server converts for this quality, whatever its own codec.
+      ('192', ('aac', 192), ('flac', null), UnknownChange()),
+      ('original', ('FLAC', 900), ('flac', null), UnknownChange()),
+      ('original', ('pcm_s16le', 1411), ('wav', null), UnknownChange()),
+      ('original', ('flac', 900), (' ', 320.0), UnknownChange()),
+    ]) {
+      expect(
+        await _changeBetween(quality, copy, server),
         change,
         reason: '$quality: $copy here, $server on the server',
       );

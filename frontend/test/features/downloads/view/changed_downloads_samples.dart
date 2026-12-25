@@ -23,10 +23,10 @@ ChangedDownloadRow changedRow(
 );
 
 AudioChange audioChange({
-  String? codec,
+  String codec = 'AAC',
   int? kbps,
   int? bytes,
-  String? serverCodec,
+  String serverCodec = 'FLAC',
   int? serverKbps,
 }) => AudioChange(
   downloadedCodec: codec,

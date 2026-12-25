@@ -169,27 +169,27 @@ void _sentenceTests() {
       ),
       (
         '192 kbps',
-        audioChange(kbps: 190, serverCodec: 'FLAC'),
-        'The server changed the audio. Yours: 190 kbps. Now: FLAC',
-        'Server changed the audio. Yours: 190 kbps. Now: FLAC',
+        audioChange(kbps: 190),
+        'The server changed the audio. Yours: AAC, 190 kbps. Now: FLAC',
+        'Server changed the audio. Yours: AAC, 190 kbps. Now: FLAC',
       ),
       (
         'Original',
-        audioChange(codec: 'FLAC', bytes: 5184000, serverKbps: 256),
-        'The server changed the audio. Yours: FLAC, 5.2 MB. Now: 256 kbps',
-        'Server changed the audio. Yours: FLAC, 5.2 MB. Now: 256 kbps',
-      ),
-      (
-        '192 kbps',
-        audioChange(),
-        'The server changed the audio. Yours: 192 kbps',
-        'Server changed the audio. Yours: 192 kbps',
+        audioChange(
+          codec: 'FLAC',
+          bytes: 5184000,
+          serverCodec: 'MP3',
+          serverKbps: 256,
+        ),
+        'The server changed the audio. Yours: FLAC, 5.2 MB. '
+            'Now: MP3, 256 kbps',
+        'Server changed the audio. Yours: FLAC, 5.2 MB. Now: MP3, 256 kbps',
       ),
       (
         null,
         audioChange(),
-        'The server changed the audio.',
-        'Server changed the audio.',
+        'The server changed the audio. Yours: AAC. Now: FLAC',
+        'Server changed the audio. Yours: AAC. Now: FLAC',
       ),
     ]) {
       expect(await _sentencesOf(tester, quality, change), (compact, wide));
