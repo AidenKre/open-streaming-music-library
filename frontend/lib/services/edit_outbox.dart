@@ -614,8 +614,8 @@ class EditOutbox implements LossReporter {
     return true;
   }
 
-  /// "Keep my edit": rebase onto the server's current revision and re-queue. A
-  /// batch is answered as a whole.
+  /// "Keep my edit": rebase onto the server's current revision and re-queue, a
+  /// batch as a whole. A merge that a rename asks about is agreed to with it.
   Future<void> resolveKeepMine(int entryId) async {
     final token = await _captureToken();
     // Held under the shared mutex so this read-modify-write can't race a

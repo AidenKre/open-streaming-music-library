@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,6 +24,8 @@ void main() {
   _knownArtistTests();
   _unknownArtistTests();
   _agreedTests();
+  _conflictTests();
+  _laterEditTests();
   _ownNameTests();
   _propertyTests();
 }
@@ -207,6 +210,53 @@ void _agreedTests() {
       expect(await h.entries(), isEmpty);
     });
   }
+}
+
+void _conflictTests() {
+  test('a merge agreed to stays agreed when the person keeps it after a newer '
+      'version of a track', () async {
+    final server = EditServer()..add(_trackOf(4, 'Quintet', uuid: 'q'));
+    final h = await _offlineApp(server);
+    final id = await h.rename(theBand, 'Quintet');
+    server.change('b', {'genre': 'Jazz'});
+
+    await _goOnline(h);
+    final entry = await h.batchEntry(id);
+    expect((entry.status, entry.rejectionReason), ('conflicted', null));
+
+    await h.outbox.resolveKeepMine(entry.id);
+    expect(_expected(server), [4, 4]);
+    expect(server.merges, [(id: id, into: 4)]);
+    expect(await h.entries(), isEmpty);
+  });
+}
+
+void _laterEditTests() {
+  test('a rename that asks does not keep a later edit of another artist from '
+      'being saved', () async {
+    final server = EditServer()
+      ..add(_trackOf(4, 'Quintet', uuid: 'q'))
+      ..add(_trackOf(5, 'Trio', uuid: 'v'));
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    await h.sync();
+    final rename = await h.outbox.enqueueArtistRename(
+      theBand,
+      'Quintet',
+      mergeWith: null,
+      writeMode: EditWriteMode.dbOnly,
+    );
+    final later = await h.editAll(
+      const ArtistScope(artistId: 5),
+      ['v'],
+      {'genre': 'Jazz'},
+      revisions: {'v': server.tracks['v']!.revision},
+    );
+
+    // Once: a second pass would send what the first one left.
+    await h.outbox.flush();
+    await _expectAsks(h, rename!, _quintetAsks);
+    expect(server.saved, [later]);
+  });
 }
 
 void _ownNameTests() {
