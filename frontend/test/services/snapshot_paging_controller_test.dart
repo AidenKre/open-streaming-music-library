@@ -301,14 +301,16 @@ void _renewTests() {
       await owner.change(owner.rowWatches.last, ['a', 'B', 'c']);
       expect(pager.rows, ['a', 'B', 'c'], reason: 'they are still followed');
       await owner.grant(_token(8));
-      expect((pager.token, pager.rows), (_token(5), ['a', 'B', 'c']));
+      expect(pager.token, _token(5));
+      expect(pager.rows, ['a', 'B', 'c']);
       final read = owner.fetches.last;
       expect((read.token, read.after, read.limit), (_token(8), null, 3));
       pager.loadMore();
       expect(owner.fetches.last, read, reason: 'a request is under way');
 
       await owner.answer(['n', 'a', 'B'], 7);
-      expect((pager.token, pager.rows), (_token(8), ['n', 'a', 'B']));
+      expect(pager.token, _token(8));
+      expect(pager.rows, ['n', 'a', 'B']);
       expect(pager.snapshotEpoch, 0);
       expect(owner.rowWatches[1].changes.hasListener, isFalse);
       expect(owner.rowWatches.last.token, _token(8));
@@ -355,7 +357,8 @@ void _renewTests() {
         const SnapshotPage(['old'], 1),
       ));
       await pumpEventQueue();
-      expect((pager.token, pager.rows), (_token(9), ['x', 'y', 'z']));
+      expect(pager.token, _token(9));
+      expect(pager.rows, ['x', 'y', 'z']);
       expect(pager.hasMore, isFalse);
     });
   });
@@ -371,7 +374,8 @@ void _renewFailureTests() {
       owner.captures.last.answer.completeError(StateError('capture failed'));
       await pumpEventQueue();
       expect(pager.failed, isTrue);
-      expect((pager.token, pager.rows), (_token(5), ['a', 'b', 'c']));
+      expect(pager.token, _token(5));
+      expect(pager.rows, ['a', 'b', 'c']);
 
       pager.retry();
       expect(pager.failed, isFalse);
@@ -388,13 +392,15 @@ void _renewFailureTests() {
       await owner.grant(_token(8));
       await owner.fail();
       expect(pager.failed, isTrue);
-      expect((pager.token, pager.rows), (_token(5), ['a', 'b', 'c']));
+      expect(pager.token, _token(5));
+      expect(pager.rows, ['a', 'b', 'c']);
 
       pager.retry();
       final again = owner.fetches.last;
       expect((again.token, again.after, again.limit), (_token(8), null, 3));
       await owner.answer(['n', 'a', 'b'], 3);
-      expect((pager.token, pager.rows), (_token(8), ['n', 'a', 'b']));
+      expect(pager.token, _token(8));
+      expect(pager.rows, ['n', 'a', 'b']);
     });
   });
 }
