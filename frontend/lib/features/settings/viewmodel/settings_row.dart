@@ -113,20 +113,34 @@ final class ActionRow extends SettingsRow {
     required super.title,
     super.subtitle,
     super.keywords,
+    this.label,
     this.value,
     this.isRunning = false,
+    this.lockedReason,
+    this.failure,
     required this.onPressed,
   });
 
   @override
   final String id;
 
+  /// What the button beside the title says, such as 'Clear'. Without one it is
+  /// 'Change' beside a [value], and else the title itself is the button.
+  final String? label;
+
   /// What the action changes, as it is now; null when it is not known or there
   /// is no such thing.
   final String? value;
 
-  /// While it runs, a press does nothing.
+  /// While it runs or is locked, a press does nothing.
   final bool isRunning;
+
+  /// Why it cannot be done now; null when it can.
+  final String? lockedReason;
+
+  /// That it did not go well the last time, as a sentence; null when it did, or
+  /// was not done.
+  final String? failure;
   final void Function() onPressed;
 }
 

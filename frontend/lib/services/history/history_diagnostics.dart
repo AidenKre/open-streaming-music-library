@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/pending_edit_display.dart' show editTrackName;
 import 'package:frontend/providers/providers.dart';
@@ -56,6 +57,39 @@ class HistoryDiagnostics {
   /// track reference. A reference missing here is
   /// shown as `unknownTrackName`, never as the reference itself.
   final Map<String, String> trackNames;
+
+  /// The state in one line. Of several that hold, the most serious one.
+  String get summary {
+    if (serverRegressed) return 'Server history looks restored';
+    if (conflicts.isNotEmpty) {
+      return countText(
+        conflicts.length,
+        '1 conflict needs your choice',
+        'conflicts need your choice',
+      );
+    }
+    if (waitingForServerSupport) return 'Waiting for server history support';
+    if (quarantined > 0) {
+      return countText(quarantined, '1 event held back', 'events held back');
+    }
+    if (pending > 0) {
+      return countText(
+        pending,
+        '1 event waiting to upload',
+        'events waiting to upload',
+      );
+    }
+    if (lastError != null) return 'Last sync failed';
+    if (frozenListens > 0) {
+      return countText(
+        frozenListens,
+        '1 listen waiting to be saved',
+        'listens waiting to be saved',
+      );
+    }
+    if (listenError != null) return 'A listen could not be saved';
+    return 'Up to date';
+  }
 }
 
 /// The live history diagnostics: the store's counts plus the sync status,
