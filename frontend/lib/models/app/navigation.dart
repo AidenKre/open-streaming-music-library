@@ -162,7 +162,11 @@ class Navigation extends Notifier<NavigationState>
   }
 
   @override
-  void closeAbove(OpenPage page) => throw UnimplementedError();
+  void closeAbove(OpenPage page) {
+    final pages = state.openPagesOf(page.tab);
+    if (!pages.contains(page) || pages.last == page) return;
+    _closeFrom(page.place + 1, page.tab);
+  }
 
   @override
   void setScrollOffset(OpenPage page, double offset) {

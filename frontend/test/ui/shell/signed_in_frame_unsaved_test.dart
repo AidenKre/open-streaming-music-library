@@ -15,6 +15,7 @@ import 'package:frontend/ui/home/home_page.dart';
 
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
+import '../design/buttons.dart' show buttonNamed;
 import 'signed_in_stage.dart';
 
 late SignedInStage _stage;
@@ -32,10 +33,14 @@ void main() {
 const _album = OpenAlbum(AlbumScope(artistId: 2, albumId: 20));
 
 final _infoPage = find.byType(GetInfoPage);
-final _question = find.widgetWithText(osml.Dialog, 'Discard your changes?');
+final _question = find.byWidgetPredicate(
+  (widget) => widget is osml.Dialog && widget.name == 'Discard your changes?',
+);
 
 Future<void> _answer(WidgetTester tester, String label) async {
-  await tester.tap(find.descendant(of: _question, matching: find.text(label)));
+  await tester.tap(
+    find.descendant(of: _question, matching: buttonNamed(label)),
+  );
   await tester.pumpAndSettle();
 }
 
