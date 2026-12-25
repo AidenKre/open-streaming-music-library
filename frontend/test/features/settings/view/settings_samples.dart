@@ -5,6 +5,9 @@ import 'settings_page_stage.dart';
 const _on = SwitchControl(isOn: true);
 const _link = LinkControl();
 
+SettingsRowState _manage(String id) =>
+    settingsRow(id, _link, title: 'Manage downloads');
+
 /// The page of the approved pictures, whose texts are shorter on a phone. It
 /// has none of the rows that are not built, and About at the end.
 SettingsState approvedSettings({required bool isWide, String searched = ''}) {
@@ -50,7 +53,11 @@ SettingsState approvedSettings({required bool isWide, String searched = ''}) {
       notify,
       settingsRow(
         'size',
-        const ValueControl(value: '352 MB of 32 GB', share: 0.011),
+        ValueControl(
+          value: '352 MB of 32 GB',
+          share: 0.011,
+          link: _manage('manage'),
+        ),
         title: 'On this device',
         subtitle: '70 tracks downloaded at 192 kbps',
       ),
@@ -282,6 +289,37 @@ final rowKinds = <String, Map<SettingsSection, List<SettingsRowState>>>{
         title: 'All used',
       ),
     ],
+  },
+  'values_with_a_link': {
+    SettingsSection.downloads: [
+      settingsRow(
+        'with a total',
+        ValueControl(
+          value: '352 MB of 32 GB',
+          share: 0.011,
+          link: _manage('manage'),
+        ),
+        title: 'On this device',
+        subtitle: '70 tracks downloaded at 192 kbps',
+      ),
+    ],
+    SettingsSection.home: [
+      settingsRow(
+        'without a total',
+        ValueControl(value: '352 MB', link: _manage('manage without a total')),
+        title: 'On this device',
+        subtitle: '70 tracks downloaded at 192 kbps',
+      ),
+    ],
+    SettingsSection.appearance: [
+      settingsRow(
+        'without a size',
+        ValueControl(value: null, link: _manage('manage without a size')),
+        title: 'On this device',
+        subtitle: '70 tracks downloaded',
+      ),
+    ],
+    SettingsSection.syncAndStorage: [_manage('alone')],
   },
 };
 

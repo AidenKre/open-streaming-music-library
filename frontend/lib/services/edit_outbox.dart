@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart'
-    show BooleanExpressionOperators, OrderingTerm, Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -13,7 +12,6 @@ import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -285,19 +283,11 @@ class EditOutbox implements LossReporter {
     _batches.releaseAll();
   }
 
-  /// The tracks that an edit with [newArtistNameField] of [artist] lists: all
-  /// with the artist's name as Artist or Album artist, also those listed under
-  /// an artist of another name.
-  Future<List<BatchEditTrack>> tracksToRename(ArtistScope artist) =>
-      db.tracksNamingArtist(artist.artistId);
-
   /// Applies [edit] at once to every one of [tracks], which are those this
   /// device lists under [target], and to those that the person's own edits
-  /// moved there since the last sync, and queues it as one batch; an artist
-  /// gets a new name with [newArtistNameField] and [tracksToRename], which has
-  /// the moved ones already. Returns the new batch's id, or
-  /// null when nothing was queued: the edit changes nothing, the new name is
-  /// blank, or this device has none of the tracks any more.
+  /// moved there since the last sync, and queues it as one batch. Returns the
+  /// new batch's id, or null when nothing was queued: the edit changes nothing,
+  /// or this device has none of the tracks any more.
   Future<String?> enqueueBatch({
     required CollectionScope target,
     required List<BatchEditTrack> tracks,
@@ -305,36 +295,64 @@ class EditOutbox implements LossReporter {
     required EditWriteMode writeMode,
   }) async {
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return null;
-    final isRename = edit.isTouched(newArtistNameField);
-    if (isRename &&
-        savedName(edit.values[newArtistNameField] as String?) == null) {
-      return null;
-    }
+    final listed = {for (final track in tracks) track.uuidId};
+    return _queueBatch((batchId) async {
+      final moved = await db.tracksMovedInto(
+        target,
+        syncedTo: await SyncCursorStore(db).read(SyncStream.catalog),
+      );
+      return BatchFieldsEdit(
+        batchId: batchId,
+        target: target,
+        tracks: [
+          ...tracks,
+          for (final track in moved)
+            if (!listed.contains(track.uuidId)) track,
+        ],
+        values: edit.toPayload(),
+        writeMode: writeMode,
+      );
+    });
+  }
+
+  /// Gives [artist] the name [newName] at once, on every track that has the old
+  /// one as Artist or Album artist, also under an artist of another name, and
+  /// queues that as one batch. [mergeWith] is the artist who has the name
+  /// already, when the person agreed to merge the two. If it belongs to any
+  /// other artist by the time it is to be sent, the edit asks them first.
+  /// Returns what [enqueueBatch] does; null for a blank name too.
+  Future<String?> enqueueArtistRename(
+    ArtistScope artist,
+    String newName, {
+    required ArtistScope? mergeWith,
+    required EditWriteMode writeMode,
+  }) async {
+    final name = savedName(newName);
+    if (name == null) return null;
+    return _queueBatch(
+      (batchId) async => ArtistRename(
+        batchId: batchId,
+        target: artist,
+        newName: name,
+        mergeWith: mergeWith,
+        tracks: await db.tracksNamingArtist(artist.artistId),
+        writeMode: writeMode,
+      ),
+    );
+  }
+
+  /// Queues the batch [make] gives for a new id; null when there is no track.
+  Future<String?> _queueBatch(
+    Future<BatchEdit> Function(String batchId) make,
+  ) async {
     final token = await _captureToken();
     final batchId = const Uuid().v4();
     final now = ref.read(clockProvider).nowUtcMs();
-    final listed = {for (final track in tracks) track.uuidId};
     final queued = await mutex.run(
-      () => binding.runFenced(token, () async {
-        final moved = isRename
-            ? const <BatchEditTrack>[]
-            : await db.tracksMovedInto(
-                target,
-                syncedTo: await SyncCursorStore(db).read(SyncStream.catalog),
-              );
-        final batch = BatchEdit(
-          batchId: batchId,
-          target: target,
-          tracks: [
-            ...tracks,
-            for (final track in moved)
-              if (!listed.contains(track.uuidId)) track,
-          ],
-          values: edit.toPayload(),
-          writeMode: writeMode,
-        );
-        return db.queueBatchEdit(batch, now: now);
-      }),
+      () => binding.runFenced(
+        token,
+        () async => db.queueBatchEdit(await make(batchId), now: now),
+      ),
     );
     if (!queued) return null;
     _batches.releaseAll();
@@ -526,8 +544,8 @@ class EditOutbox implements LossReporter {
           () =>
               db.keepEditWaiting(row.id, maybeSaved: false, sentence: sentence),
         );
-      case EditWaits():
-        break;
+      case EditWaits() || EditWouldMerge():
+        break; // no edit of one track merges artists
     }
   }
 
@@ -596,8 +614,8 @@ class EditOutbox implements LossReporter {
     return true;
   }
 
-  /// "Keep my edit": rebase onto the server's current revision and re-queue. A
-  /// batch is answered as a whole.
+  /// "Keep my edit": rebase onto the server's current revision and re-queue, a
+  /// batch as a whole. A merge that a rename asks about is agreed to with it.
   Future<void> resolveKeepMine(int entryId) async {
     final token = await _captureToken();
     // Held under the shared mutex so this read-modify-write can't race a
@@ -724,21 +742,6 @@ class EditOutbox implements LossReporter {
     db.pendingEdits,
   )..where((t) => t.status.equals(status))).watch();
 
-  /// The server's sentences the pending edits wait with, each once.
-  Stream<List<String>> watchWaitingSentences() {
-    final query = db.selectOnly(db.pendingEdits)
-      ..addColumns([db.pendingEdits.rejectionReason])
-      ..where(
-        db.pendingEdits.status.equals(PendingEditStatus.pending) &
-            db.pendingEdits.rejectionReason.isNotNull(),
-      )
-      ..orderBy([OrderingTerm.asc(db.pendingEdits.updatedAt)]);
-    return query
-        .map((row) => row.read(db.pendingEdits.rejectionReason))
-        .watch()
-        .map(waitingEditSentences);
-  }
-
   int? _serverRevisionFrom(ApiException e) {
     final rev = e.details?['current_revision'];
     return rev is int ? rev : null;
@@ -767,8 +770,18 @@ final pendingEditCountsProvider =
 /// The server's sentences for the pending edits that wait on its admin (each
 /// once), shown under the pending-edits banner's count.
 final waitingEditSentencesProvider = StreamProvider<List<String>>((ref) {
-  return ref.watch(editOutboxProvider).watchWaitingSentences();
+  return ref
+      .watch(databaseProvider)
+      .watchEditSentences(PendingEditStatus.pending);
 });
+
+/// What the edits in conflict ask the person, each question once. One that met
+/// newer versions on the server has none.
+final editQuestionsProvider = StreamProvider<List<String>>(
+  (ref) => ref
+      .watch(databaseProvider)
+      .watchEditSentences(PendingEditStatus.conflicted),
+);
 
 /// Live list of conflicted edits for the resolution sheet.
 final conflictedEditsProvider = StreamProvider<List<PendingEdit>>((ref) {

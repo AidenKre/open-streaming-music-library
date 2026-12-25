@@ -232,6 +232,12 @@ class _ScenarioLibrary implements BrowseRepository {
   }) => _items.watchTracks(album!, limit: limit!);
 
   @override
+  Future<List<TrackUI>> getTracksForScope(
+    LibraryScope scope, {
+    required bool offline,
+  }) async => _items.tracksOf(scope);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

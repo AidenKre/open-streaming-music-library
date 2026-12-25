@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -180,21 +182,21 @@ void main() {
     });
 
     test('{tracks} returns only tracks', () async {
-      final results = await repo.search('Blue', types: {SearchType.tracks});
+      final results = await repo.search('Blue', types: {ItemKind.track});
       expect(results.tracks.map((t) => t.uuidId), ['b1']);
       expect(results.artists, isEmpty);
       expect(results.albums, isEmpty);
     });
 
     test('{artists} returns only artists', () async {
-      final results = await repo.search('Blue', types: {SearchType.artists});
+      final results = await repo.search('Blue', types: {ItemKind.artist});
       expect(results.artists.map((a) => a.name), ['Blue Artist']);
       expect(results.albums, isEmpty);
       expect(results.tracks, isEmpty);
     });
 
     test('{albums} returns only albums', () async {
-      final results = await repo.search('Blue', types: {SearchType.albums});
+      final results = await repo.search('Blue', types: {ItemKind.album});
       expect(results.albums.map((a) => a.name), ['Blue Album']);
       expect(results.artists, isEmpty);
       expect(results.tracks, isEmpty);
@@ -208,7 +210,7 @@ void main() {
     });
 
     test('downloadedOnly still applies to a single type', () async {
-      for (final type in SearchType.values) {
+      for (final type in ItemKind.values) {
         final none = await repo.search(
           'Blue',
           types: {type},
@@ -222,27 +224,30 @@ void main() {
       await _markDownloaded(db, 'b1');
       final artists = await repo.search(
         'Blue',
-        types: {SearchType.artists},
+        types: {ItemKind.artist},
         downloadedOnly: true,
       );
       expect(artists.artists.map((a) => a.name), ['Blue Artist']);
       final albums = await repo.search(
         'Blue',
-        types: {SearchType.albums},
+        types: {ItemKind.album},
         downloadedOnly: true,
       );
       expect(albums.albums.map((a) => a.name), ['Blue Album']);
       final tracks = await repo.search(
         'Blue',
-        types: {SearchType.tracks},
+        types: {ItemKind.track},
         downloadedOnly: true,
       );
       expect(tracks.tracks.map((t) => t.uuidId), ['b1']);
     });
 
-    test('a limitPerType outside 1..998 is a programming error', () async {
+    test('a limitPerType that is no number of ids for one statement is a '
+        'programming error', () async {
+      final most = await repo.search('Blue', limitPerType: idsPerStatement);
+      expect(most.tracks.map((t) => t.uuidId), ['b1']);
       // SQLite reads a negative LIMIT as "no limit".
-      for (final limit in [-1, 0, 999]) {
+      for (final limit in [-1, 0, idsPerStatement + 1]) {
         expect(
           () => repo.search('Blue', limitPerType: limit),
           throwsA(isA<AssertionError>()),
@@ -285,7 +290,7 @@ void main() {
                 .single;
         final found = await repo.search(
           'Cover',
-          types: {SearchType.artists, SearchType.albums},
+          types: {ItemKind.artist, ItemKind.album},
           downloadedOnly: downloadedOnly,
         );
         expect(browseArtist.coverArtId, downloadedOnly ? 20 : 10);
@@ -352,7 +357,7 @@ void main() {
 
     final results = await repo.search(
       'Blue',
-      types: {SearchType.tracks},
+      types: {ItemKind.track},
       limitPerType: 100,
     );
 
@@ -402,19 +407,19 @@ void main() {
       test('"$token" → $n artists, $n albums and $n tracks', () async {
         final albums = await repo.search(
           token,
-          types: {SearchType.albums},
+          types: {ItemKind.album},
           limitPerType: 100,
         );
         expect(albums.albums, hasLength(n));
         expect(albums.albums.map((a) => a.id).toSet(), hasLength(n));
         final artists = await repo.search(
           token,
-          types: {SearchType.artists},
+          types: {ItemKind.artist},
           limitPerType: 100,
         );
         final tracks = await repo.search(
           token,
-          types: {SearchType.tracks},
+          types: {ItemKind.track},
           limitPerType: 100,
         );
         expect(artists.artists, hasLength(n));
@@ -428,7 +433,7 @@ void main() {
     test('a refined query reaches a match the cap excluded', () async {
       final capped = await repo.search(
         'charlie',
-        types: {SearchType.artists},
+        types: {ItemKind.artist},
         limitPerType: 100,
       );
       final all = List.generate(101, (i) => 'charlie Artist ${i + 1}');
@@ -439,7 +444,7 @@ void main() {
       final number = excluded.single.split(' ').last;
       final refined = await repo.search(
         'charlie artist $number',
-        types: {SearchType.artists},
+        types: {ItemKind.artist},
         limitPerType: 100,
       );
       expect(refined.artists.map((a) => a.name), contains(excluded.single));
@@ -488,7 +493,7 @@ void main() {
 
       final r = await repo.search(
         'mixed',
-        types: {SearchType.artists, SearchType.albums},
+        types: {ItemKind.artist, ItemKind.album},
         limitPerType: 100,
       );
 
@@ -555,7 +560,7 @@ void main() {
 
     final unfiltered = await repo.search(
       'Blue',
-      types: {SearchType.artists},
+      types: {ItemKind.artist},
       limitPerType: 100,
     );
     expect(unfiltered.artists, hasLength(100));
@@ -567,7 +572,7 @@ void main() {
 
     final filtered = await repo.search(
       'Blue',
-      types: {SearchType.artists},
+      types: {ItemKind.artist},
       limitPerType: 100,
       downloadedOnly: true,
     );
@@ -589,7 +594,7 @@ void main() {
     await _populateFts(db);
     final results = await repo.search(
       'Blue',
-      types: {SearchType.tracks},
+      types: {ItemKind.track},
       limitPerType: 100,
     );
     final evens = {for (var i = 2; i <= 120; i += 2) 't$i'};
@@ -639,41 +644,29 @@ void main() {
       '😀',
     ];
     for (final q in inputs) {
-      for (final type in SearchType.values) {
+      for (final type in ItemKind.values) {
         final r = await repo.search(q, types: {type}, limitPerType: 100);
-        if (type != SearchType.artists) expect(r.artists, isEmpty, reason: q);
-        if (type != SearchType.albums) expect(r.albums, isEmpty, reason: q);
-        if (type != SearchType.tracks) expect(r.tracks, isEmpty, reason: q);
+        if (type != ItemKind.artist) expect(r.artists, isEmpty, reason: q);
+        if (type != ItemKind.album) expect(r.albums, isEmpty, reason: q);
+        if (type != ItemKind.track) expect(r.tracks, isEmpty, reason: q);
       }
     }
     // Operator characters are quoted away, not dropped with their term.
     for (final q in ['-roses', 'roses*', '"roses"', 'roses:']) {
-      final r = await repo.search(q, types: {SearchType.artists});
+      final r = await repo.search(q, types: {ItemKind.artist});
       expect(r.artists.map((a) => a.name), ["Guns N' Roses"], reason: q);
     }
     // Every term must match (AND), each as a prefix.
-    final both = await repo.search('gun ros', types: {SearchType.artists});
+    final both = await repo.search('gun ros', types: {ItemKind.artist});
     expect(both.artists.map((a) => a.name), ["Guns N' Roses"]);
-    final oneMissing = await repo.search(
-      'guns zzz',
-      types: {SearchType.artists},
-    );
+    final oneMissing = await repo.search('guns zzz', types: {ItemKind.artist});
     expect(oneMissing.artists, isEmpty);
     // Tokenizer behaviour the search relies on (unicode61, prefix terms).
-    final apostrophe = await repo.search(
-      "guns n'",
-      types: {SearchType.artists},
-    );
+    final apostrophe = await repo.search("guns n'", types: {ItemKind.artist});
     expect(apostrophe.artists.map((a) => a.name), ["Guns N' Roses"]);
-    final unaccented = await repo.search(
-      'beyonce',
-      types: {SearchType.artists},
-    );
+    final unaccented = await repo.search('beyonce', types: {ItemKind.artist});
     expect(unaccented.artists.map((a) => a.name), ['Beyoncé']);
-    final mixedCase = await repo.search(
-      'sWEET chi',
-      types: {SearchType.tracks},
-    );
+    final mixedCase = await repo.search('sWEET chi', types: {ItemKind.track});
     expect(mixedCase.tracks.map((t) => t.uuidId), ['g1']);
   });
   group('withFreshDownloadState', () {

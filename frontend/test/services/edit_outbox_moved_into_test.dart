@@ -4,7 +4,6 @@ import 'dart:math';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -171,19 +170,20 @@ void _laterBatchTests(_App app, _Server server) {
   for (final (name, first, later) in [
     (
       'an album goes before a later edit that merges another album into it',
-      (otherAlbum, 'c', {'genre': 'Jazz'}),
+      (EditOutboxHarness h) => h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'}),
       (EditOutboxHarness h) =>
           h.editAll(firstAlbum, ['b', 'a'], {'album': 'Evening'}),
     ),
     (
       'an artist goes before a later one that gives another artist their name',
-      (quintet, 'q', {'genre': 'Jazz'}),
+      (EditOutboxHarness h) =>
+          h.editAll(quintet, ['q'], {'genre': 'Jazz'}, revisions: {'q': 2}),
       (EditOutboxHarness h) => h.rename(theBand, 'Quintet'),
     ),
     (
       'the name of an artist goes before a later edit that gives a track of '
           'another one the old name',
-      (quintet, 'q', {newArtistNameField: 'Combo'}),
+      (EditOutboxHarness h) => h.rename(quintet, 'Combo'),
       (EditOutboxHarness h) => h.editTrack('a', {'artist': 'Quintet'}),
     ),
   ]) {
@@ -191,8 +191,7 @@ void _laterBatchTests(_App app, _Server server) {
       final h = app();
       server().add(placedTrack('q', (4, 'Quintet'), (1, 'Dawn')));
       await h.sync();
-      final (target, listed, values) = first;
-      await h.editAll(target, [listed], values, revisions: {'q': 2});
+      await first(h);
       await later(h);
       final running = server().acceptOnce();
       await h.outbox.flush();

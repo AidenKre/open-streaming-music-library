@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/repositories/home_suggestions_service.dart'
     show SuggestionRail;
 import 'package:frontend/services/app_settings.dart' show Setting;
@@ -37,8 +37,7 @@ Setting<bool> shownSettingOf(SuggestionRail rail) => switch (rail) {
 
 /// Whether the user is looking into a rail: at its start offset
 /// or scrolled in, and whether a pointer is down on it.
-@immutable
-class RailEngagement {
+class RailEngagement extends ValueEqual {
   const RailEngagement({required this.atStart, required this.pointerDown});
 
   final bool atStart;
@@ -49,13 +48,7 @@ class RailEngagement {
   bool get atRest => atStart && !pointerDown;
 
   @override
-  bool operator ==(Object other) =>
-      other is RailEngagement &&
-      other.atStart == atStart &&
-      other.pointerDown == pointerDown;
-
-  @override
-  int get hashCode => Object.hash(atStart, pointerDown);
+  List<Object?> get fields => [atStart, pointerDown];
 
   @override
   String toString() =>

@@ -11,6 +11,9 @@ final class DownloadsUsage extends ValueEqual {
     required this.quality,
   });
 
+  /// What the room they take is called.
+  static const title = 'On this device';
+
   final int trackCount;
 
   /// The room their audio files take. Null when it is not known for each.

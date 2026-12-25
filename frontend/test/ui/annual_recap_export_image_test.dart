@@ -230,7 +230,7 @@ void main() {
       expect(inImage(find.textContaining('Busiest month')), findsOneWidget);
       expect(inImage(find.text('March')), findsOneWidget);
       expect(inImage(find.textContaining('Alpha')), findsOneWidget);
-      expect(inImage(find.textContaining('Unknown title')), findsOneWidget);
+      expect(inImage(find.textContaining('Unknown track')), findsOneWidget);
       expect(inImage(find.textContaining('Epsilon')), findsOneWidget);
       expect(inImage(find.textContaining('Aria')), findsWidgets);
       expect(inImage(find.textContaining('First Light')), findsOneWidget);

@@ -731,19 +731,40 @@ void _featureCodeTests() {
     expect(_offences({'services/a.dart': code}), isEmpty);
   });
 
-  test('in features/ and models/app/ only ValueEqual declares its ==', () {
+  test('of the values only ValueEqual declares its ==, and beside it the two '
+      'pictures, which extend a class of Flutter', () {
     const code = 'class Money { bool operator ==(Object other) => true; }';
     const valueEqual = 'models/app/value_equal.dart';
+    const picture = 'providers/cover_art_cache_manager.dart';
 
     for (final (file, source) in [
       (_page, "import 'package:flutter/widgets.dart'; $code"),
       (_viewModel, '$viewModel $code'),
       ('models/app/toast.dart', code),
+      ('models/track.dart', code),
+      ('services/a.dart', code),
+      (picture, '${code.replaceFirst('Money', 'CoverArtImageProvider')} $code'),
       (valueEqual, '${code.replaceFirst('Money', 'ValueEqual')} $code'),
     ]) {
       expect(_offences({file: source}), ['$file uses Money.operator ==']);
     }
-    expect(_offences({'models/track.dart': code}), isEmpty);
+  });
+
+  test('a value class that leaves a field out of its list is told', () {
+    expect(
+      _offences({
+        'models/app/value_equal.dart': 'abstract class ValueEqual {}',
+        'services/price.dart': '''
+import '../models/app/value_equal.dart';
+class Price extends ValueEqual {
+  final int cents;
+  final String currency;
+  List<Object?> get fields => [cents];
+}
+''',
+      }),
+      ['services/price.dart leaves currency out of the fields of Price'],
+    );
   });
 }
 

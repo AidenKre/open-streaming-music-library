@@ -45,6 +45,7 @@ void main() {
   _changeTests();
   _refusedTests();
   _pressTests();
+  _linkOfAValueTests();
   _manyChangesTest();
 }
 
@@ -235,15 +236,10 @@ void _changeTests() {
     );
   });
 
-  test('a row that is locked or not available stores nothing', () async {
+  test('a row that is locked, or not on the page, stores nothing', () async {
     final page = _pageWith([
       const SwitchRow(Setting.rain, title: 'Rain', lockedReason: 'Off'),
       _themeRow(lockedReason: 'Fixed'),
-      const SwitchRow(
-        Setting.batterySaver,
-        title: 'Battery saver',
-        isAvailable: false,
-      ),
     ]);
     await page.load();
 
@@ -297,18 +293,12 @@ void _pressTests() {
         title: 'More',
         destination: OpenSyncDiagnostics(),
       ),
-      const LinkRow(
-        id: 'gone',
-        title: 'Gone',
-        isAvailable: false,
-        destination: OpenUploads(),
-      ),
       const ValueRow(id: 'server', title: 'Server', value: 'music.example'),
       _rain,
     ]);
     await page.load();
 
-    for (final row in ['more', 'gone', 'server', 'settings.rain', 'unknown']) {
+    for (final row in ['more', 'server', 'settings.rain', 'unknown']) {
       page.commands.press(row);
     }
 
@@ -388,5 +378,57 @@ void _manyChangesTest() {
     }
     expect(queuedToasts(page.container), hasLength(refused));
     expect(refused, greaterThan(10));
+  });
+}
+
+void _linkOfAValueTests() {
+  const room = ValueRow(
+    id: 'room',
+    title: 'On this device',
+    value: '8 GB',
+    link: LinkRow(
+      id: 'manage',
+      title: 'Manage downloads',
+      keywords: ['delete'],
+      destination: OpenDownloads(),
+    ),
+  );
+
+  test('the link of a value is shown with it and followed by its own id', () {
+    final page = _pageWith([room]);
+    expect(
+      page.controlOf('room'),
+      const ValueControl(
+        value: '8 GB',
+        link: SettingsRowState(
+          id: 'manage',
+          title: 'Manage downloads',
+          control: LinkControl(),
+        ),
+      ),
+    );
+
+    page.commands
+      ..press('room')
+      ..press('manage');
+    expect(
+      [
+        for (final queued in page.container.read(effectsQueueProvider))
+          queued.effect,
+      ],
+      const [DestinationEffect(OpenDownloads())],
+    );
+  });
+
+  test('a search finds a value by the title and the keywords of its link', () {
+    final page = _pageWith([room]);
+    for (final (text, found) in const [
+      ('manage', ['On this device']),
+      ('delete', ['On this device']),
+      ('room', <String>[]),
+    ]) {
+      page.commands.search(text);
+      expect(page.shownTitles, found, reason: text);
+    }
   });
 }

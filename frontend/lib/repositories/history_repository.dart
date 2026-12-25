@@ -144,7 +144,7 @@ class HistoryRepository {
     final result = await _binding.runFenced(bindingToken, () async {
       final stored = await localPayload(play.eventUuid);
       if (stored != null) {
-        if (!stored.samePayload(play)) return DraftFinalization.conflict;
+        if (stored != play) return DraftFinalization.conflict;
         await _deleteDraftRow(play.eventUuid);
         return DraftFinalization.alreadyPresent;
       }
@@ -340,9 +340,7 @@ class HistoryRepository {
     final conflicts = [
       for (final event in page.events)
         if (existing.containsKey(event.payload.eventUuid) &&
-            !_payload(
-              existing[event.payload.eventUuid]!,
-            ).samePayload(event.payload))
+            _payload(existing[event.payload.eventUuid]!) != event.payload)
           event,
     ];
     if (conflicts.isNotEmpty) throw HistoryPayloadConflict(conflicts);
@@ -389,7 +387,7 @@ class HistoryRepository {
     final local = await (_db.select(
       _db.historyEvents,
     )..where((t) => t.eventUuid.equals(uuid))).getSingle();
-    if (_payload(local).samePayload(server.payload)) return;
+    if (_payload(local) == server.payload) return;
     await _db
         .into(_db.historyConflictArchive)
         .insert(

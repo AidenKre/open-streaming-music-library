@@ -1,5 +1,5 @@
-import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 
@@ -36,7 +36,7 @@ final class RecentlyPlayedList extends PlayableList {
 final class RankingList extends PlayableList {
   const RankingList(this.kind, this.snapshot);
 
-  final RankingKind kind;
+  final ItemKind kind;
 
   /// Captured for a `StatsRange`, with the attribution counter.
   final HistorySnapshotToken snapshot;

@@ -7,9 +7,6 @@ extension StoredEdit on PendingEdit {
 
   bool get isUnsettled => PendingEditStatus.unsettled.contains(status);
 
-  /// The name a batch gives its artist; null for any other edit.
-  String? get newArtistName => values[newArtistNameField] as String?;
-
   /// Whether it changes rows of artists and albums too, not only the tags of
   /// its tracks.
   bool get showsOnRows => albumId != null || newArtistName != null;
@@ -104,7 +101,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     if (!values.keys.any(editableMetadataColumns.contains)) return;
 
     await transaction(() async {
-      final before = await readSearchBeforePage(
+      final before = await readSearchBeforeWrite(
         trackIds: uuids,
         artistIds: const {},
         albumIds: const {},
@@ -112,7 +109,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
       if (before.tracks.isEmpty) return;
 
       await _writeEditableColumns(uuids, values);
-      await applySearchDeltaOfPage(before, parentsPruned: false);
+      await applySearchDelta(before, parentsPruned: false);
     });
   }
 
@@ -125,7 +122,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     final cols = values.keys.where(editableMetadataColumns.contains).toList();
     if (cols.isEmpty) return;
     final setSql = cols.map((c) => '"$c" = ?').join(', ');
-    for (final chunk in _chunked(uuids)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       // customUpdate (not customStatement) so drift notifies `trackmetadata`
       // stream watchers — the reactive browse lists must re-render on the
       // edit.
@@ -160,17 +157,22 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         });
         if (before.isEmpty) return false;
         final target = batch.target;
-        final newName = batch.values[newArtistNameField] as String?;
-        final renamed = newName == null
+        final (rename, values) = switch (batch) {
+          ArtistRename() => (batch, const <String, Object?>{}),
+          BatchFieldsEdit(:final values) => (null, values),
+        };
+        final renamed = rename == null
             ? null
-            : await _renameValues(target.artistId, newName, before);
-        if (newName != null && renamed == null) return false;
+            : await _renameValues(target.artistId, rename.newName, before);
+        if (rename != null && renamed == null) return false;
         final id = await into(pendingEdits).insert(
           PendingEditsCompanion.insert(
             batchId: Value(batch.batchId),
             albumId: Value(target is AlbumScope ? target.albumId : null),
             artistId: Value(target.artistId),
-            valuesJson: jsonEncode(batch.values),
+            newArtistName: Value(rename?.newName),
+            agreedMergeArtistId: Value(rename?.mergeWith?.artistId),
+            valuesJson: jsonEncode(values),
             writeMode: batch.writeMode.wire,
             originalValuesJson: Value(jsonEncode(await _rowOf(target))),
             updatedAt: now,
@@ -179,22 +181,22 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         await this.batch((b) {
           b.insertAll(pendingBatchTracks, [
             for (final track in batch.tracks)
-              if (before[track.uuidId] case final values?)
+              if (before[track.uuidId] case final original?)
                 PendingBatchTracksCompanion.insert(
                   editId: id,
                   uuidId: track.uuidId,
                   baseRevision: Value(track.baseRevision),
-                  originalValuesJson: Value(jsonEncode(values)),
+                  originalValuesJson: Value(jsonEncode(original)),
                   valuesJson: Value.absentIfNull(
                     renamed == null ? null : jsonEncode(renamed[track.uuidId]),
                   ),
                 ),
           ]);
         });
-        for (final (values, uuids) in _byValues({
-          for (final uuid in before.keys) uuid: renamed?[uuid] ?? batch.values,
+        for (final (shown, uuids) in _byValues({
+          for (final uuid in before.keys) uuid: renamed?[uuid] ?? values,
         })) {
-          await applyOptimisticTrackEdits(uuids, values);
+          await applyOptimisticTrackEdits(uuids, shown);
         }
         if (target is AlbumScope || renamed != null) {
           await withRowEditsLifted(() async {});
@@ -227,16 +229,32 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return {'album': album?.name, 'artist': artist?.name, 'year': album?.year};
   }
 
-  Future<BatchEdit> _batchOf(PendingEdit entry) async => BatchEdit(
-    batchId: entry.batchId!,
-    target: _targetOf(entry),
-    tracks: [
+  Future<BatchEdit> _batchOf(PendingEdit entry) async {
+    final tracks = [
       for (final track in await _tracksOfBatch(entry.id))
         BatchEditTrack(uuidId: track.uuidId, baseRevision: track.baseRevision),
-    ],
-    values: entry.values,
-    writeMode: EditWriteMode.fromWire(entry.writeMode),
-  );
+    ];
+    final writeMode = EditWriteMode.fromWire(entry.writeMode);
+    final newName = entry.newArtistName;
+    if (newName == null) {
+      return BatchFieldsEdit(
+        batchId: entry.batchId!,
+        target: _targetOf(entry),
+        tracks: tracks,
+        values: entry.values,
+        writeMode: writeMode,
+      );
+    }
+    final agreed = entry.agreedMergeArtistId;
+    return ArtistRename(
+      batchId: entry.batchId!,
+      target: ArtistScope(artistId: entry.artistId!),
+      newName: newName,
+      mergeWith: agreed == null ? null : ArtistScope(artistId: agreed),
+      tracks: tracks,
+      writeMode: writeMode,
+    );
+  }
 
   CollectionScope _targetOf(PendingEdit batch) => switch (batch.albumId) {
     null => ArtistScope(artistId: batch.artistId!),
@@ -406,7 +424,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     final cols = editableMetadataColumns.toList();
     final select = cols.map((c) => '"$c"').join(', ');
     final read = <String, Map<String, Object?>>{};
-    for (final chunk in _chunked(uuids)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       final rows = await customSelect(
         'SELECT uuid_id, $select FROM trackmetadata '
         'WHERE uuid_id IN (${_placeholders(chunk.length)})',
@@ -519,6 +537,17 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   Stream<({int pending, int conflicted, int rejected})>
   watchPendingEditCounts() =>
       _pendingEditCountsQuery().watch().map(_editCounts);
+
+  /// The sentences kept with the edits in [status], each once, in the order the
+  /// edits were last changed.
+  Stream<List<String>> watchEditSentences(String status) {
+    final sentence = pendingEdits.rejectionReason;
+    final query = selectOnly(pendingEdits)
+      ..addColumns([sentence])
+      ..where(pendingEdits.status.equals(status) & sentence.isNotNull())
+      ..orderBy([OrderingTerm.asc(pendingEdits.updatedAt)]);
+    return query.map((row) => row.read(sentence)).watch().map(editSentences);
+  }
 
   /// One-shot form of [watchPendingEditCounts] (same definition).
   Future<({int pending, int conflicted, int rejected})> pendingEditCounts() =>

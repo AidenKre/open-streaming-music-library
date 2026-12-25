@@ -92,10 +92,18 @@ typedef SourceValue = ({String name, Set<String> types});
 /// deep: in the type arguments of any type, in records and in functions. With
 /// [hasUntypedField], an instance field of its own has no written type, so
 /// [holds] does not tell what that one is.
+///
+/// [fields] are the names of its own instance fields, and [listed] the names
+/// and words of Dart in its getter `fields`, but for those after a dot
+/// (`length` in `items.length`): `this.items` counts as `items`, and
+/// `super.fields` as `super`. [listed] is null for a type without such a
+/// getter.
 typedef SourceType = ({
   String name,
   Set<SourceName> holds,
   bool hasUntypedField,
+  Set<String> fields,
+  Set<String>? listed,
 });
 
 /// A top-level variable that is one of Riverpod's `Provider` or
@@ -474,7 +482,33 @@ SourceType _type(Token name, List<AstNode> nodes, {AstNode? body}) {
     name: name.lexeme,
     holds: _typeNamesIn([...nodes, for (final field in fields) ?field.type]),
     hasUntypedField: fields.any((field) => field.type == null),
+    fields: {
+      for (final field in fields)
+        for (final variable in field.variables) variable.name.lexeme,
+    },
+    listed: switch (body?.childEntities
+        .whereType<MethodDeclaration>()
+        .where((member) => member.isGetter && member.name.lexeme == 'fields')
+        .firstOrNull) {
+      final getter? => _ownNamesIn(getter.body),
+      null => null,
+    },
   );
+}
+
+/// The names and words of Dart in [code] that follow no dot or that of `this.`.
+Set<String> _ownNamesIn(AstNode code) {
+  final names = <String>{};
+  final end = code.endToken.next;
+  for (Token? token = code.beginToken; token != end; token = token.next) {
+    // Some words of Dart, such as `source`, can name a field.
+    if (!token!.isKeywordOrIdentifier) continue;
+    final Token(:type, :previous) = token.previous!;
+    if (!_dots.contains(type) || previous!.keyword == Keyword.THIS) {
+      names.add(token.lexeme);
+    }
+  }
+  return names;
 }
 
 /// The name of every type written in [nodes], at any depth.

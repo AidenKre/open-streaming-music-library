@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
 
 /// The recap's export image: a fixed layout, rendered apart from
@@ -200,7 +201,7 @@ class RecapExportImage extends StatelessWidget {
                                   _list('Top tracks', [
                                     for (final e in recap.topTracks)
                                       (
-                                        e.entity.title ?? 'Unknown title',
+                                        trackTitleOrUnknown(e.entity.title),
                                         e.entity.artist,
                                       ),
                                   ]),
@@ -211,7 +212,7 @@ class RecapExportImage extends StatelessWidget {
                                   _list('Top albums', [
                                     for (final e in recap.topAlbums)
                                       (
-                                        e.entity.name ?? 'Unknown album',
+                                        e.entity.name ?? unknownAlbumName,
                                         e.entity.artist,
                                       ),
                                   ]),

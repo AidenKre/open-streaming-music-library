@@ -12,10 +12,10 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The Downloads page. All it shows is the model's, so it ends with its last
@@ -95,7 +95,7 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
       _dismiss([for (final row in state.changed) row.id]);
 
   void _dismiss(List<String> ids) => _run(() async {
-    await ref.read(databaseProvider).dismissStaleDownloads(ids);
+    await ref.read(dismissStaleDownloadsProvider)(ids);
     return null;
   }, failure: _dismissFailedMessage(ids.length));
 

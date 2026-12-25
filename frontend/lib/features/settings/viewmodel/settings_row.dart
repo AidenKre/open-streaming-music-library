@@ -19,14 +19,14 @@ enum SettingsSection {
 }
 
 /// One row of the Settings page as it is now. The provider that makes a row
-/// watches what the row depends on and makes a new one when that changes.
+/// watches what the row depends on and makes a new one when that changes, or
+/// leaves it out while the page has none.
 @immutable
 sealed class SettingsRow {
   const SettingsRow({
     required this.title,
     this.subtitle,
     this.keywords = const [],
-    this.isAvailable = true,
   });
 
   /// Its own on the whole page, and the same for as long as the row is there.
@@ -37,9 +37,6 @@ sealed class SettingsRow {
 
   /// Words that a search finds the row by, beside its title.
   final List<String> keywords;
-
-  /// A row that is not available is neither shown nor found.
-  final bool isAvailable;
 }
 
 /// Shows and changes a [Setting].
@@ -49,7 +46,6 @@ sealed class DeviceSettingRow<T extends Object> extends SettingsRow {
     required super.title,
     super.subtitle,
     super.keywords,
-    super.isAvailable,
     this.lockedReason,
   });
 
@@ -68,7 +64,6 @@ final class SwitchRow extends DeviceSettingRow<bool> {
     required super.title,
     super.subtitle,
     super.keywords,
-    super.isAvailable,
     super.lockedReason,
   });
 }
@@ -80,7 +75,6 @@ final class ChoiceRow<T extends Object> extends DeviceSettingRow<T> {
     required super.title,
     super.subtitle,
     super.keywords,
-    super.isAvailable,
     super.lockedReason,
     required this.values,
     required String Function(T value) labelOf,
@@ -99,7 +93,6 @@ final class LinkRow extends SettingsRow {
     required super.title,
     super.subtitle,
     super.keywords,
-    super.isAvailable,
     this.label,
     required this.destination,
   });
@@ -120,7 +113,6 @@ final class ActionRow extends SettingsRow {
     required super.title,
     super.subtitle,
     super.keywords,
-    super.isAvailable,
     this.value,
     this.isRunning = false,
     required this.onPressed,
@@ -145,9 +137,9 @@ final class ValueRow extends SettingsRow {
     required super.title,
     super.subtitle,
     super.keywords,
-    super.isAvailable,
     required this.value,
     this.share,
+    this.link,
   }) : assert(share == null || (share >= 0 && share <= 1), 'not a share');
 
   @override
@@ -159,4 +151,8 @@ final class ValueRow extends SettingsRow {
   /// How much of a whole the value is, from 0 to 1; null when that is not known
   /// or it is no part of one.
   final double? share;
+
+  /// Leads to more about the value; null for none. On a wide layout it stands
+  /// at the end of the row, else as a row of its own below.
+  final LinkRow? link;
 }

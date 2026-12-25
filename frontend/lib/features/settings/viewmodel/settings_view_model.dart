@@ -46,13 +46,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
           if (rows.where(_isShown).toList() case final shown
               when shown.isNotEmpty)
             SettingsSectionState(section, [
-              for (final row in shown)
-                SettingsRowState(
-                  id: row.id,
-                  title: row.title,
-                  subtitle: row.subtitle,
-                  control: _controlOf(row, settings),
-                ),
+              for (final row in shown) _stateOf(row, settings),
             ]),
       ],
     );
@@ -60,12 +54,29 @@ class SettingsViewModel extends ViewModel<SettingsState>
 
   bool _isShown(SettingsRow row) {
     final wanted = _searchText.trim().toLowerCase();
-    return row.isAvailable &&
-        [
-          row.title,
-          ...row.keywords,
-        ].any((text) => text.toLowerCase().contains(wanted));
+    return [
+      for (final SettingsRow(:title, :keywords) in _withLink(row)) ...[
+        title,
+        ...keywords,
+      ],
+    ].any((text) => text.toLowerCase().contains(wanted));
   }
+
+  /// [row] and the link that it carries.
+  static List<SettingsRow> _withLink(SettingsRow row) => [
+    row,
+    if (row case ValueRow(:final link?)) link,
+  ];
+
+  SettingsRowState _stateOf(
+    SettingsRow row,
+    AsyncValue<AppSettings> settings,
+  ) => SettingsRowState(
+    id: row.id,
+    title: row.title,
+    subtitle: row.subtitle,
+    control: _controlOf(row, settings),
+  );
 
   RowControl _controlOf(SettingsRow row, AsyncValue<AppSettings> settings) =>
       switch (row) {
@@ -83,9 +94,10 @@ class SettingsViewModel extends ViewModel<SettingsState>
           value: value,
           isRunning: isRunning,
         ),
-        ValueRow(:final value, :final share) => ValueControl(
+        ValueRow(:final value, :final share, :final link) => ValueControl(
           value: value,
           share: share,
+          link: link == null ? null : _stateOf(link, settings),
         ),
       };
 
@@ -118,7 +130,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
 
   @override
   void toggle(String rowId) {
-    final row = _availableRow<SwitchRow>(rowId);
+    final row = _rowOf<SwitchRow>(rowId);
     if (row == null) return;
     final isOn = _valueOf(row, ref.read(settingsProvider));
     if (isOn != null) _change(row, !isOn);
@@ -126,13 +138,13 @@ class SettingsViewModel extends ViewModel<SettingsState>
 
   @override
   void choose(String rowId, int index) {
-    final row = _availableRow<ChoiceRow>(rowId);
+    final row = _rowOf<ChoiceRow>(rowId);
     if (row != null) _change(row, row.values[index]);
   }
 
   @override
   void press(String rowId) {
-    switch (_availableRow<SettingsRow>(rowId)) {
+    switch (_rowOf<SettingsRow>(rowId)) {
       case LinkRow(:final destination):
         ref.read(effectsCommandsProvider).open(destination);
       case ActionRow(isRunning: false, :final onPressed):
@@ -142,12 +154,13 @@ class SettingsViewModel extends ViewModel<SettingsState>
     }
   }
 
-  R? _availableRow<R extends SettingsRow>(String id) => ref
+  R? _rowOf<R extends SettingsRow>(String id) => ref
       .read(settingsRowsProvider)
       .values
       .flattened
+      .expand(_withLink)
       .whereType<R>()
-      .firstWhereOrNull((row) => row.id == id && row.isAvailable);
+      .firstWhereOrNull((row) => row.id == id);
 
   /// Does nothing while the row is locked, the settings are not read or an
   /// earlier change of the same setting is being stored.

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
@@ -41,7 +41,7 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage>
   @override
   void initState() {
     super.initState();
-    if (widget.browseAll) initRootBrowse(type: SearchType.albums);
+    if (widget.browseAll) initRootBrowse(type: ItemKind.album);
     initPagination();
   }
 

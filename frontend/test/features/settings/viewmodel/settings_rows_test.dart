@@ -4,23 +4,22 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/viewmodel/settings_rows.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/library_tool.dart';
+import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/services/device_storage.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/shell/settings_rows.dart';
+import 'package:riverpod/riverpod.dart';
 
 import '../../../helpers/activity_fakes.dart';
 import '../../../helpers/test_container.dart';
 import '../settings_harness.dart';
 
-LinkRow _link(
-  String title, {
-  List<String> keywords = const [],
-  bool isAvailable = true,
-}) => LinkRow(
+LinkRow _link(String title, {List<String> keywords = const []}) => LinkRow(
   id: 'link.$title',
   title: title,
   keywords: keywords,
-  isAvailable: isAvailable,
   destination: const OpenDownloads(),
 );
 
@@ -63,7 +62,6 @@ void _sectionTests() {
     final page = SettingsHarness(
       rows: {
         SettingsSection.playback: const [],
-        SettingsSection.home: [_link('Hidden', isAvailable: false)],
         SettingsSection.about: [_link('Privacy policy')],
       },
     );
@@ -78,6 +76,12 @@ void _sectionTests() {
     final container = testContainer(
       overrides: [
         settingsRowsOverride,
+        downloadedStatsProvider.overrideWithValue(
+          const AsyncData(
+            DownloadsUsage(trackCount: 1, bytes: 900, quality: null),
+          ),
+        ),
+        downloadsVolumeBytesProvider.overrideWithValue(const AsyncData(null)),
         libraryToolsAdvertisedProvider.overrideWithValue(true),
         duplicateReviewAdvertisedProvider.overrideWithValue(true),
         uploadsAdvertisedProvider.overrideWithValue(true),
@@ -88,9 +92,10 @@ void _sectionTests() {
         .read()
         .values
         .expand((rows) => rows)
+        .expand((row) => [row, if (row case ValueRow(:final link?)) link])
         .toList();
 
-    expect(rows, isNotEmpty);
+    expect([for (final row in rows) row.title], contains('Manage downloads'));
     expect({for (final row in rows) row.id}, hasLength(rows.length));
     expect([
       for (final row in rows)
@@ -137,8 +142,8 @@ void _toolTests() {
 }
 
 void _contributedRowTests() {
-  test("a feature's row is in its section, is found, and goes when it is not "
-      'available', () {
+  test("a feature's row is in its section, is found, and goes when the "
+      'feature leaves it out', () {
     final page = SettingsHarness(
       tools: [LibraryTool.conversions],
       rows: {
@@ -153,11 +158,7 @@ void _contributedRowTests() {
     page.commands.search('broom');
     expect(page.shownTitles, ['Tidy up']);
 
-    page.rows = {
-      SettingsSection.libraryTools: [
-        _link('Tidy up', keywords: ['broom'], isAvailable: false),
-      ],
-    };
+    page.rows = const {SettingsSection.libraryTools: []};
     expect(page.state.sections, isEmpty);
 
     page.commands.search('');
@@ -170,7 +171,6 @@ void _searchTests() {
     SettingsSection.downloads: [
       _link('Download quality', keywords: ['Bitrate', 'kbps']),
       _link('Manage downloads'),
-      _link('Changed downloads', isAvailable: false),
     ],
     SettingsSection.appearance: [
       _link('Theme', keywords: ['Dark', 'light']),

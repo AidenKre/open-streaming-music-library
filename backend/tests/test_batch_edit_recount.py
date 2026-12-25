@@ -92,7 +92,9 @@ def test_the_checks_of_a_batch_read_its_tracks_in_one_go(
     app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: Body
 ) -> None:
     rig = Rig(app_client, tmp_path)
-    rig.add("Theirs", artist="Zoot", album="Zoot Allures")
+    theirs = rig.add("Theirs", artist="Zoot", album="Zoot Allures")
+    if "new_artist_name" in edit:
+        edit = edit | {"expected_merge_artist_id": theirs.metadata.artist_id}
     statements: list[str] = []
     monkeypatch.setattr(
         "app.database.core.sqlite3.connect", trace_connections(sqlite3.connect, statements)

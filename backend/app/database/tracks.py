@@ -438,8 +438,8 @@ class TracksPart(DatabaseCore):
         The receipt (kind ``BATCH_EDIT_KIND``, operation uuid = the batch id) is
         read first: a replay returns the stored result, also when the target is
         gone by then; another request under the id raises ``OperationConflict``.
-        Then the errors of ``checked_batch``, ``AlbumNameInUse``, ``BatchPlanChanged``,
-        and ``EmptyTrackEdit`` and ``TrackPathTaken`` from the edit itself."""
+        Then the errors of ``checked_batch``, ``UnexpectedArtistMerge``, ``AlbumNameInUse``,
+        ``BatchPlanChanged``, and ``EmptyTrackEdit`` and ``TrackPathTaken`` from the edit itself."""
         owner = _require_owner(owner_id)
         copies = copies or {}
         with self._connection(commit=True, timeout=timeout, immediate=True) as conn:

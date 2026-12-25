@@ -7,7 +7,7 @@ import 'package:drift/drift.dart' show QueryExecutor, Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -59,11 +59,11 @@ typedef _Capture = FutureOr<PlayableList> Function();
 final _artistLists = <String, _Capture>{
   'recent artists': () =>
       captureRecents(_container, kinds: [MediaKind.artists]),
-  'ranked artists': () => captureRanking(_container, RankingKind.artists),
+  'ranked artists': () => captureRanking(_container, ItemKind.artist),
 };
 final _albumLists = <String, _Capture>{
   'recent albums': () => captureRecents(_container, kinds: [MediaKind.albums]),
-  'ranked albums': () => captureRanking(_container, RankingKind.albums),
+  'ranked albums': () => captureRanking(_container, ItemKind.album),
 };
 
 /// Expects that [capture]'s list has [answer] to play, and that no statement

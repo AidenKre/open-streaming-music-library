@@ -1,10 +1,12 @@
-import 'dart:math' show min;
-
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/collection_ref.dart';
 import 'package:frontend/models/history_event.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
@@ -14,15 +16,10 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
 
-/// The entity kinds a recent can be. Any other `entity_type` in history is
-/// kept in history but never surfaces as a recent.
-enum RecentEntityType { track, album, artist }
-
 /// One deduped recent: an entity and its newest clicked event. Also the
 /// keyset tuple, sorted `(occurredAt DESC, eventUuid DESC, type DESC,
 /// ref DESC)` with binary text comparison.
-@immutable
-final class RecentRef {
+final class RecentRef extends ValueEqual {
   const RecentRef({
     required this.type,
     required this.ref,
@@ -30,21 +27,14 @@ final class RecentRef {
     required this.eventUuid,
   });
 
-  final RecentEntityType type;
+  /// Any other `entity_type` in history never surfaces as a recent.
+  final ItemKind type;
   final String ref;
   final int occurredAt;
   final String eventUuid;
 
   @override
-  bool operator ==(Object other) =>
-      other is RecentRef &&
-      other.type == type &&
-      other.ref == ref &&
-      other.occurredAt == occurredAt &&
-      other.eventUuid == eventUuid;
-
-  @override
-  int get hashCode => Object.hash(type, ref, occurredAt, eventUuid);
+  List<Object?> get fields => [type, ref, occurredAt, eventUuid];
 
   @override
   String toString() => 'RecentRef(${type.name}, $ref, $occurredAt, $eventUuid)';
@@ -93,7 +83,7 @@ class RecentlyPlayedRepository {
     return [
       for (final row in rows)
         RecentRef(
-          type: RecentEntityType.values.byName(row.read<String>('entity_type')),
+          type: ItemKind.values.byName(row.read<String>('entity_type')),
           ref: row.read<String>('entity_ref'),
           occurredAt: row.read<int>('occurred_at'),
           eventUuid: row.read<String>('event_uuid'),
@@ -201,21 +191,19 @@ class RecentlyPlayedRepository {
     final albumIds = <int>[];
     final artistIds = <int>[];
     for (final r in refs) {
-      switch (r.type) {
-        case RecentEntityType.track:
-          trackUuids.add(r.ref);
-        case RecentEntityType.album:
-        case RecentEntityType.artist:
-          final parsed = CollectionRef.tryParse(
-            r.ref,
-            boundInstanceId: instanceId,
-          );
-          if (parsed == null) continue;
-          collectionIds[r] = parsed.id;
-          (r.type == RecentEntityType.album ? albumIds : artistIds).add(
-            parsed.id,
-          );
+      final ids = switch (r.type) {
+        ItemKind.track => null,
+        ItemKind.album => albumIds,
+        ItemKind.artist => artistIds,
+      };
+      if (ids == null) {
+        trackUuids.add(r.ref);
+        continue;
       }
+      final parsed = CollectionRef.tryParse(r.ref, boundInstanceId: instanceId);
+      if (parsed == null) continue;
+      collectionIds[r] = parsed.id;
+      ids.add(parsed.id);
     }
 
     final tracks = trackUuids.isEmpty
@@ -244,16 +232,16 @@ class RecentlyPlayedRepository {
     final out = <ResolvedRecent>[];
     for (final r in refs) {
       switch (r.type) {
-        case RecentEntityType.track:
+        case ItemKind.track:
           final t = trackByUuid[r.ref];
           if (t == null) continue;
           out.add(ResolvedRecent(ref: r, entity: t));
-        case RecentEntityType.album:
+        case ItemKind.album:
           final id = collectionIds[r];
           final a = id == null ? null : albumById[id];
           if (a == null) continue;
           out.add(ResolvedRecent(ref: r, entity: a));
-        case RecentEntityType.artist:
+        case ItemKind.artist:
           final id = collectionIds[r];
           final a = id == null ? null : artistById[id];
           if (a == null) continue;
@@ -342,8 +330,7 @@ class RecentlyPlayedRepository {
     MediaKind? kind,
   ) async {
     final out = <(String, String)>{};
-    for (var i = 0; i < refs.length; i += _eligibilityChunk) {
-      final chunk = refs.sublist(i, min(i + _eligibilityChunk, refs.length));
+    for (final chunk in refs.slices(idsPerStatement ~/ 2)) {
       final (sql, vars) = _restrictedEligibilitySql(
         chunk,
         downloadedOnly,
@@ -539,11 +526,7 @@ String _artistPredicate(bool downloadedOnly) {
 const _boundRef =
     "r.bound AND r.id_part GLOB '[1-9]*' AND r.id_part NOT GLOB '*[^0-9]*'";
 
-/// SQLite's default variable limit is far above this; refs are checked in
-/// chunks of it, two bound values each.
-const _eligibilityChunk = 500;
-
-/// The (type, ref) pairs among [refs] (at most [_eligibilityChunk]) that pass
+/// The (type, ref) pairs among [refs], two bound values each, that pass
 /// the eligibility rule, by the same stages as [_eligibleRefsSql] over a
 /// VALUES source instead of history. All values are bound.
 (String, List<Variable>) _restrictedEligibilitySql(

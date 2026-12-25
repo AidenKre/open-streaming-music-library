@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/design/goes_to_top.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
@@ -42,7 +42,7 @@ class _ArtistPageState extends ConsumerState<ArtistsPage>
   @override
   void initState() {
     super.initState();
-    if (widget.browseAll) initRootBrowse(type: SearchType.artists);
+    if (widget.browseAll) initRootBrowse(type: ItemKind.artist);
     initPagination();
   }
 

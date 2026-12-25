@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:frontend/api/api_client.dart' show databaseBusyCode;
-import 'package:frontend/models/batch_edit.dart' show newArtistNameField;
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:http/http.dart' as http;
 
 import 'edit_outbox_harness.dart';
 import 'library_seed.dart';
 import 'stamped_server.dart';
+
+const _newArtistName = 'new_artist_name';
+const _expectedMerge = 'expected_merge_artist_id';
 
 typedef ServerAnswer = (int, Object?);
 
@@ -70,8 +72,8 @@ class ServerTrack {
 /// on the current revision or is a conflict, a batch names every track of its
 /// target and no other, and is saved whole or not at all, and a batch id that
 /// was saved is answered with its first result. A track is listed under the
-/// artist and album its tags name. A merge of two artists gives no album
-/// another name here.
+/// artist and album its tags name. A merge of two artists that the request does
+/// not expect is refused, and one it expects gives no album another name here.
 class EditServer {
   EditServer() {
     http
@@ -104,6 +106,9 @@ class EditServer {
 
   /// The batch ids that were saved, in order.
   Iterable<String> get saved => _receipts.keys;
+
+  /// The saved batches that merged their artist into another one, in order.
+  final merges = <({String id, int into})>[];
 
   /// How often an edit was answered with a revision conflict.
   int conflicts = 0;
@@ -312,7 +317,8 @@ class EditServer {
     }
     if (target.isEmpty) return (404, {'detail': 'Album or artist not found'});
     if (!target.containsAll(listed.keys)) return _notUnderTarget;
-    final newName = body[newArtistNameField];
+    if (_unexpectedMerge(body) case final refusal?) return refusal;
+    final newName = body[_newArtistName];
     _edit({
       for (final uuid in target)
         uuid: newName == null
@@ -351,12 +357,41 @@ class EditServer {
   /// The tracks the batch [body] is about, in the order of their ids.
   Set<String> _targetOf(Map<String, dynamic> body) => {
     for (final uuid in tracks.keys.toList()..sort())
-      if (body.containsKey(newArtistNameField)
+      if (body.containsKey(_newArtistName)
           ? _tagsNaming(body['artist_id'], tracks[uuid]!).isNotEmpty
           : tracks[uuid]!.albumId == body['album_id'] ||
                 tracks[uuid]!.artistId == body['artist_id'])
         uuid,
   };
+
+  /// The refusal of a rename to the name of another artist than the one the
+  /// request expects.
+  ServerAnswer? _unexpectedMerge(Map<String, dynamic> body) {
+    final name = tagMatchKey(body[_newArtistName] as String?);
+    if (name == null) return null;
+    final other = tracks.values
+        .where(
+          (t) => t.artistId != body['artist_id'] && t._place.artist == name,
+        )
+        .firstOrNull;
+    if (other == null) return null;
+    if (other.artistId == body[_expectedMerge]) {
+      merges.add((id: body['batch_id'] as String, into: other.artistId));
+      return null;
+    }
+    return (
+      409,
+      {
+        'detail': {
+          'error': 'unexpected_artist_merge',
+          'message': 'Not expected. Nothing was changed.',
+          'retryable': false,
+          'artist_id': other.artistId,
+          'artist_name': other.fields['album_artist'] ?? other.fields['artist'],
+        },
+      },
+    );
+  }
 
   /// The tags of [track] that have the name of the artist [artistId].
   Iterable<String> _tagsNaming(Object? artistId, ServerTrack track) {
