@@ -17,7 +17,7 @@ import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/shown_toast.dart';
 
-/// Shows [child] and, above it, what a view model asks for from anywhere: it
+/// Shows [child] and, over it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
 /// the active prompt. It belongs inside the root navigator, around all that is
 /// the app.
@@ -50,7 +50,9 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// keyboard where that is higher. It leaves 10 pixels between each side and the
 /// safe area there, and is at most 754 pixels wide. On a wide layout it stands
 /// 30 pixels above and 58 from the right side, over the list of a page with two
-/// columns.
+/// columns. It lies above all that is on the root navigator, also above a
+/// question or a sheet that opens after it. The Tab key reaches its button as
+/// if it were a part of [child].
 ///
 /// The active prompt is a route of the root navigator, in the
 /// [FrameRegistration.area]. It closes when the prompt is no longer the active
@@ -71,8 +73,16 @@ class _AppRootState extends ConsumerState<AppRoot> {
   /// The frames below this, the one that came last at the end.
   final _frames = <_FrameRegistrationState>[];
 
-  /// The toast on screen, with the id that its effect had in the queue.
-  ({int id, ToastMessage message})? _toast;
+  /// The toast on screen, in the overlay of the root navigator, which keeps
+  /// what is not of a route on top of all routes.
+  OverlayEntry? _toast;
+
+  /// Around [AppRoot.child], and the parent of the toast's own focus.
+  final _focus = FocusNode(
+    debugLabel: 'app root',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
 
   /// The last question that was put on the navigator.
   _Question? _question;
@@ -118,7 +128,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
   /// The frames change while the tree is built, when this may not be marked.
   void _followFrames() => scheduleMicrotask(() {
     if (!mounted) return;
-    setState(() {});
+    _toast?.markNeedsBuild();
     if (_frame == null) {
       _playbackProblems?.close();
       _playbackProblems = null;
@@ -142,7 +152,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
     try {
       switch (effect) {
         case ToastEffect(:final toast):
-          setState(() => _toast = (id: id, message: toast));
+          _showToast(id, toast);
         case DestinationEffect(:final destination):
           _open(destination, _frame!);
       }
@@ -203,45 +213,83 @@ class _AppRootState extends ConsumerState<AppRoot> {
     unawaited(Navigator.of(context, rootNavigator: true).push(route));
   }
 
-  void _endToast(int id) {
-    if (_toast?.id == id) setState(() => _toast = null);
+  void _showToast(int id, ToastMessage message) {
+    _removeToast();
+    final toast = OverlayEntry(
+      builder: (_) => _Look(
+        child: Focus(
+          parentNode: _focus,
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          child: ShownToast(
+            id: id,
+            message: message,
+            frameHeight: _frame?.bottomHeight ?? 0,
+            onEnd: _removeToast,
+          ),
+        ),
+      ),
+    );
+    _toast = toast;
+    Navigator.of(context, rootNavigator: true).overlay!.insert(toast);
+  }
+
+  void _removeToast() {
+    _toast
+      ?..remove()
+      ..dispose();
+    _toast = null;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = ref.watch(
-      settingsProvider.select((settings) => settings.get(Setting.theme)),
-    );
-    // The name of each style is the colour of its icons.
-    final (tokens, statusBar) = switch (theme) {
-      .dark => (OsmlTokens.dark, SystemUiOverlayStyle.light),
-      .light => (OsmlTokens.light, SystemUiOverlayStyle.dark),
-    };
-    final mayMove = ref.watch(
-      allowedMotionProvider.select((allowed) => allowed.animations),
-    );
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: statusBar,
-      child: OsmlTheme(
-        tokens: tokens,
-        child: OsmlMotion(allowed: mayMove, child: _buildHosts()),
-      ),
-    );
+  void dispose() {
+    _removeToast();
+    _focus.dispose();
+    super.dispose();
   }
 
-  Widget _buildHosts() => Stack(
-    key: _themedKey,
-    fit: StackFit.passthrough,
-    children: [
-      widget.child,
-      if (_toast case (:final id, :final message))
-        ShownToast(
-          id: id,
-          message: message,
-          frameHeight: _frame?.bottomHeight ?? 0,
-          onEnd: () => _endToast(id),
-        ),
-    ],
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    // The name of each style is the colour of its icons.
+    value: switch (_themeOf(ref)) {
+      .dark => SystemUiOverlayStyle.light,
+      .light => SystemUiOverlayStyle.dark,
+    },
+    child: _Look(
+      child: Focus(
+        key: _themedKey,
+        focusNode: _focus,
+        includeSemantics: false,
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
+AppThemeChoice _themeOf(WidgetRef ref) => ref.watch(
+  settingsProvider.select((settings) => settings.get(Setting.theme)),
+);
+
+/// The [OsmlTheme] and the [OsmlMotion] that the settings ask for, around
+/// [child].
+class _Look extends ConsumerWidget {
+  const _Look({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OsmlTheme(
+    tokens: switch (_themeOf(ref)) {
+      .dark => OsmlTokens.dark,
+      .light => OsmlTokens.light,
+    },
+    child: OsmlMotion(
+      allowed: ref.watch(
+        allowedMotionProvider.select((allowed) => allowed.animations),
+      ),
+      child: child,
+    ),
   );
 }
 

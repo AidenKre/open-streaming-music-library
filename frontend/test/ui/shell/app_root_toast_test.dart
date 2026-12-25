@@ -1,12 +1,17 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/toast.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../design/buttons.dart' show buttonNamed;
-import '../design/panel_stage.dart' show compactWindow;
+import '../design/panel_stage.dart' show compactBar, compactWindow, goBack;
 import '../design/print_piece.dart' show linesOf;
 import '../design/toast_stage.dart' show letPass;
 import 'app_frame_stage.dart' show setWindow;
@@ -20,6 +25,7 @@ void main() {
   _actionTests();
   _lineTests();
   _placeTests();
+  _overPanelTests();
   _nextToastTests();
 }
 
@@ -190,6 +196,85 @@ void _placeTests() {
     expect(stage.toast, 'Queue cleared.');
     expect(stage.canPress('page'), isTrue);
     expect(stage.canPress('pause'), isTrue);
+  });
+}
+
+void _overPanelTests() {
+  final onTop = _toast.hitTestable();
+
+  testWidgets('a toast lies above an open question, whichever came first, and '
+      'above a sheet, and its button works there', (tester) async {
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    stage.bottomHeight = compactBar.bar;
+    void undo() => stage.heard.add('undone');
+    void tell() => stage.effects.showToast(
+      ToastMessage(
+        'Queue cleared.',
+        action: ToastAction(.undo, onPressed: undo),
+      ),
+    );
+    void ask() => stage.prompts.publish(stage.prompt('Delete?'));
+
+    for (final steps in [
+      [ask, tell],
+      [tell, ask],
+    ]) {
+      for (final step in steps) {
+        step();
+        await stage.settle();
+      }
+      expect(onTop, findsOneWidget);
+      expect(stage.canPress('page'), isFalse);
+
+      await tester.tap(buttonNamed('Undo'));
+      await stage.settle();
+      expect(stage.heard.where((entry) => entry == 'undone'), hasLength(1));
+      expect(stage.toast, isNull);
+      expect(stage.question, 'Delete?');
+      await goBack(tester);
+      stage.heard.clear();
+    }
+
+    await stage.openSessionSheet();
+    tell();
+    await stage.settle();
+    expect(onTop, findsOneWidget);
+  });
+
+  testWidgets('a toast that outlives the question it lay above follows the '
+      'theme, and the Tab key reaches its button from the page', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final stage = RootStage(tester)..frame = 'north';
+    await stage.show();
+    stage.bottomHeight = compactBar.bar;
+    stage.prompts.publish(stage.prompt('Delete?'));
+    await stage.settle();
+    stage.effects.showToast(
+      ToastMessage('Saved.', action: ToastAction(.undo, onPressed: () {})),
+    );
+    await stage.settle();
+    expect(onTop, findsOneWidget);
+    await goBack(tester);
+
+    await stage.container
+        .read(settingsProvider.notifier)
+        .set(Setting.theme, AppThemeChoice.light);
+    await stage.settle();
+    expect(tester.element(_toast).osml, OsmlTokens.light);
+
+    bool isReached() => Focus.of(
+      tester.element(
+        find.descendant(of: buttonNamed('Undo'), matching: find.byType(Sign)),
+      ),
+    ).hasPrimaryFocus;
+    for (var i = 0; i < 6 && !isReached(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(isReached(), isTrue);
   });
 }
 

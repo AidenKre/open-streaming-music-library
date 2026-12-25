@@ -12,14 +12,17 @@ import 'cover_printer.dart';
 import 'printed_cover.dart';
 
 /// Loads a cover through the cache and fills its box with it; what sticks out
-/// of the box is cut off. It loads the thumbnail that fits the width it is
-/// drawn at in physical pixels, or the original where none is wide enough, and
-/// decodes it at most [maxDecodedCoverPixels] wide and high.
+/// of the box is cut off. The longer side of the box, in physical pixels, says
+/// which thumbnail it loads, or the original where none is large enough, and
+/// how large that is decoded: at most [maxDecodedCoverPixels]. There are a few
+/// sizes for that, those of [coverPixelsFor], so that a box that grows pixel
+/// by pixel does not load a picture for each.
 ///
 /// Until the picture is there it shows [loading], also after a change of
-/// [coverArtId] or of the size. Without an id, and after a load that failed, it
-/// shows [missing]. A load that failed is tried again when the connection
-/// returns; others are not.
+/// [coverArtId] or of the style of the [print]. After a change of the size
+/// alone the old picture stays until the new one is there. Without an id, and
+/// after a load that failed, it shows [missing]. A load that failed is tried
+/// again when the connection returns; others are not.
 ///
 /// With a [print] it shows the print of the picture in the same way, on
 /// [coverPaper] unless a [ShownPrintScope] holds it. Where only the printing
@@ -58,13 +61,9 @@ class CoverPicture extends ConsumerStatefulWidget {
   ConsumerState<CoverPicture> createState() => _CoverPictureState();
 }
 
-/// A cover, the size it is decoded or printed at, and the style of a print.
-typedef _WantedPicture = ({
-  int coverArtId,
-  int? width,
-  int? height,
-  CoverStyle? style,
-});
+/// A cover, the width and height it is decoded or printed at, null for its own,
+/// and the style of a print.
+typedef _WantedPicture = ({int coverArtId, int? side, CoverStyle? style});
 
 class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// Gives a new load of the same cover a key of its own.
@@ -74,6 +73,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// what is shown now did not fail. Without a number only the printing failed,
   /// which a connection does not mend.
   ({_WantedPicture picture, int? reconnects})? _failed;
+
+  /// What the [Image] has on the screen, null before its first picture and
+  /// after a failure.
+  _WantedPicture? _shown;
 
   /// Names the [Image]. One that failed shows its failure until it gets a
   /// picture, whichever it is to load, so another has to take its place.
@@ -120,6 +123,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     final coverArtId = widget.coverArtId;
     if (coverArtId == null) {
       _showPrint(null);
+      _shown = null;
       return widget.missing;
     }
 
@@ -132,12 +136,14 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
       builder: (_, room) {
         final width = widget.width ?? _finite(room.maxWidth);
         final height = widget.height ?? _finite(room.maxHeight);
+        final longerSide = max(width ?? 0.0, height ?? 0.0);
         final print = widget.print;
         if (print == null) {
           final wanted = (
             coverArtId: coverArtId,
-            width: _decodedPixels(width, pixelRatio),
-            height: _decodedPixels(height, pixelRatio),
+            side: longerSide == 0
+                ? null
+                : coverPixelsFor(longerSide, pixelRatio: pixelRatio),
             style: null,
           );
           _prepareLoad(wanted, reconnects: reconnects);
@@ -145,14 +151,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
           return _image(_pictureFrom(covers, wanted), wanted, width, height);
         }
 
-        final size = coverPrintSizeFor(
-          max(width ?? 0, height ?? 0),
-          pixelRatio: pixelRatio,
-        );
+        final size = coverPrintSizeFor(longerSide, pixelRatio: pixelRatio);
         final wanted = (
           coverArtId: coverArtId,
-          width: size.width,
-          height: size.width,
+          side: size.width,
           style: print.style,
         );
         _prepareLoad(wanted, reconnects: reconnects);
@@ -175,10 +177,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     _WantedPicture wanted,
   ) => covers.imageProvider(
     wanted.coverArtId,
-    cacheWidth: wanted.width,
-    cacheHeight: wanted.height,
+    cacheWidth: wanted.side,
+    cacheHeight: wanted.side,
     retry: _retry,
-    size: CoverSize.forWidth(wanted.width),
+    size: CoverSize.forWidth(wanted.side),
   );
 
   Widget _image(
@@ -192,10 +194,16 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     width: width,
     height: height,
     fit: BoxFit.cover,
+    gaplessPlayback: true,
     // Neither builder calls setState: they run during a build.
     frameBuilder: (_, picture, frame, wasThereAtOnce) {
-      if (!wasThereAtOnce && frame == null) return widget.loading;
-      _failed = null;
+      if (wasThereAtOnce || frame != null) {
+        _failed = null;
+        _shown = wanted;
+      } else if ((_shown?.coverArtId, _shown?.style) !=
+          (wanted.coverArtId, wanted.style)) {
+        return widget.loading;
+      }
       final shown = widget.print == null || _forHolder != null
           ? picture
           : ColoredBox(color: coverPaper, child: picture);
@@ -203,6 +211,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     },
     errorBuilder: (_, error, _) {
       final hasPicture = error is CoverNotPrinted;
+      _shown = null;
       _failed = (
         picture: wanted,
         reconnects: hasPicture ? null : ref.read(coverArtReconnectsProvider),
@@ -222,7 +231,3 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
 }
 
 double? _finite(double length) => length.isFinite && length > 0 ? length : null;
-
-int? _decodedPixels(double? length, double pixelRatio) => length == null
-    ? null
-    : (length * pixelRatio).ceil().clamp(1, maxDecodedCoverPixels);

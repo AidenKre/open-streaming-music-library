@@ -4,6 +4,11 @@ import 'line_look.dart';
 import 'percent_text.dart';
 import 'printed_line.dart';
 
+/// How far work that is under way has come: the [part] that is done, from 0 to
+/// 1, or null while it is not known. What lies outside is shown and spoken as
+/// the nearer end.
+typedef WorkProgress = ({double? part});
+
 /// A line that shows how far something is: signs in the first ink up to
 /// [value] and thin dashes from there to the end.
 ///

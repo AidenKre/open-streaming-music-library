@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/printed_cover.dart';
 import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,6 +32,7 @@ void main() {
 
   _settingTests();
   _waitingTests();
+  _resizeTests();
   _leavingTests();
   _failingTests();
   _storingTests();
@@ -171,6 +173,53 @@ void _waitingTests() {
     expect(stage.prints.seeds, [1, 2]);
     expect(await _shownColours(tester), {_green});
   });
+}
+
+void _resizeTests() {
+  testWidgets(
+    'a printed cover that gets another size keeps its print until the '
+    'new one is there, also for what holds it, and one with another id or '
+    'style does not',
+    (tester) async {
+      final stage = _stage(tester);
+      final held = ShownPrint();
+      addTearDown(held.dispose);
+      Widget cover(int id) => ShownPrintScope(shown: held, child: Cover(id));
+      Future<int> untilWide(int width) async {
+        await runAsyncUntil(
+          tester,
+          () => held.value?.width == width,
+          reason: 'a print $width wide',
+        );
+        return pictureIn(tester)!.width;
+      }
+
+      await stage.show([cover(1)], size: 64);
+      await stage.untilPrinting(1);
+      stage.prints.finish(_green);
+      expect(await untilWide(64), 64);
+
+      await stage.show([cover(1)], size: 80);
+      await stage.untilPrinting(2);
+      expect(lookOf(tester), {CoverLook.picture});
+      expect((pictureIn(tester)!.width, held.value?.width), (64, 64));
+      stage.prints.finish(_blue);
+      expect(await untilWide(80), 80);
+
+      final restyled = _stage(tester, style: .asciiThemeInks);
+      await restyled.show([cover(1)], size: 80);
+      await tester.pump();
+      expect(lookOf(tester), {CoverLook.shimmer});
+      expect(held.value, isNull);
+      await restyled.untilPrinting(1);
+      restyled.prints.finish(_green);
+      expect(await untilWide(80), 80);
+
+      await restyled.show([cover(2)], size: 80);
+      expect(lookOf(tester), {CoverLook.shimmer});
+      expect(held.value, isNull);
+    },
+  );
 }
 
 void _leavingTests() {

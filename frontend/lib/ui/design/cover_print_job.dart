@@ -22,17 +22,23 @@ typedef CoverPrintSize = ({int width, int columns});
 /// red or yellow one.
 typedef CoverInks = ({Color text, Color first, Color second});
 
-/// The print for a cover drawn [width] logical pixels wide. There are a few
-/// widths of prints; it is the next one that need not be enlarged, up to the
-/// largest. A print is shown at its own width or up to an eighth smaller, so
-/// its characters are counted for a width between the two. They come out as
-/// large as they should be, give or take a tenth.
-CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) {
+/// The width in physical pixels to decode or print a cover at that is drawn
+/// [width] logical pixels wide. There are a few such widths; it is the next one
+/// that need not be enlarged, up to the largest.
+int coverPixelsFor(double width, {required double pixelRatio}) {
   final drawn = (width * pixelRatio).round();
-  final pixels = _widths.firstWhere(
+  return _widths.firstWhere(
     (width) => width >= drawn,
     orElse: () => _widths.last,
   );
+}
+
+/// The print for a cover drawn [width] logical pixels wide, of
+/// [coverPixelsFor]. A print is shown at its own width or up to an eighth
+/// smaller, so its characters are counted for a width between the two. They
+/// come out as large as they should be, give or take a tenth.
+CoverPrintSize coverPrintSizeFor(double width, {required double pixelRatio}) {
+  final pixels = coverPixelsFor(width, pixelRatio: pixelRatio);
   return (width: pixels, columns: _columnsOf(0.94 * pixels / pixelRatio));
 }
 
