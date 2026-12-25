@@ -500,7 +500,7 @@ void _placeTests() {
           queue.player.stop,
         );
         expect(older, isA<Superseded>());
-        expect(await queue.now(), ('', null));
+        expect(await queue.now(), ('ce', 'e'));
         expect(queue.engine.wantsPlaying, isFalse);
       });
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tooltip.dart';

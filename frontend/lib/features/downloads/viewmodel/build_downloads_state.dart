@@ -4,6 +4,7 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/quality_presets.dart';
 
@@ -43,6 +44,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
         ),
     ],
     usage: reading.usage,
+    volumeBytes: reading.volumeBytes,
   );
 }
 
@@ -146,10 +148,7 @@ ChangedDownloadRow _changedRow(
   title: trackTitleOrUnknown(track.title),
   artist: track.artist,
   coverArtId: track.coverArtId,
-  quality: switch (track.downloadedQuality) {
-    final quality? => qualityLabel(quality),
-    null => null,
-  },
+  quality: qualityLabelOrNull(track.downloadedQuality),
   audioChange: _audioChange(track),
   isRedownloading: isRedownloading,
   offersRedownload: !isOffline && !isRedownloading,
@@ -158,10 +157,10 @@ ChangedDownloadRow _changedRow(
 AudioChange? _audioChange(TrackUI track) => isKeptAudioCurrent(track)
     ? null
     : AudioChange(
-        downloadedCodec: track.downloadedCodec,
+        downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
         downloadedKbps: track.downloadedBitrateKbps,
         downloadedBytes: track.fileSizeBytes,
-        serverCodec: track.codec,
+        serverCodec: AudioCodecFamily.labelOf(track.codec),
         serverKbps: track.bitrateKbps?.round(),
       );
 

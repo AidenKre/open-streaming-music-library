@@ -139,6 +139,7 @@ final class ValueRow extends SettingsRow {
     super.keywords,
     required this.value,
     this.share,
+    this.link,
   }) : assert(share == null || (share >= 0 && share <= 1), 'not a share');
 
   @override
@@ -150,4 +151,8 @@ final class ValueRow extends SettingsRow {
   /// How much of a whole the value is, from 0 to 1; null when that is not known
   /// or it is no part of one.
   final double? share;
+
+  /// Leads to more about the value; null for none. On a wide layout it stands
+  /// at the end of the row, else as a row of its own below.
+  final LinkRow? link;
 }

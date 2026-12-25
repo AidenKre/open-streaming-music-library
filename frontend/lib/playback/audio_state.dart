@@ -40,6 +40,12 @@ class PlaybackSlice {
   final Duration? measuredDuration;
   final double volume;
 
+  /// Nothing sounds, loads or is about to: no queue, or a stopped one.
+  bool get isStopped =>
+      status == PlayerStatus.idle &&
+      processing == EngineProcessingState.idle &&
+      !playWhenReady;
+
   /// Best known duration: measured, else catalog, else unknown (null,
   /// never zero).
   Duration? get duration => measuredDuration ?? catalogDuration;
@@ -57,7 +63,6 @@ class PlaybackSlice {
 
   PlaybackSlice copyWith({
     TrackUI? currentTrack,
-    bool clearTrack = false,
     PlayerStatus? status,
     bool? playWhenReady,
     EngineProcessingState? processing,
@@ -67,7 +72,7 @@ class PlaybackSlice {
     double? volume,
   }) {
     return PlaybackSlice(
-      currentTrack: clearTrack ? null : (currentTrack ?? this.currentTrack),
+      currentTrack: currentTrack ?? this.currentTrack,
       status: status ?? this.status,
       playWhenReady: playWhenReady ?? this.playWhenReady,
       processing: processing ?? this.processing,
@@ -109,19 +114,15 @@ class QueueSlice {
 
   QueueSlice copyWith({
     int? sessionId,
-    bool clearSession = false,
     int? currentItemId,
-    bool clearCurrentItem = false,
     int? currentPlayPosition,
     int? totalCount,
     QueueRepeatMode? repeatMode,
     int? queueVersion,
   }) {
     return QueueSlice(
-      sessionId: clearSession ? null : (sessionId ?? this.sessionId),
-      currentItemId: clearCurrentItem
-          ? null
-          : (currentItemId ?? this.currentItemId),
+      sessionId: sessionId ?? this.sessionId,
+      currentItemId: currentItemId ?? this.currentItemId,
       currentPlayPosition: currentPlayPosition ?? this.currentPlayPosition,
       totalCount: totalCount ?? this.totalCount,
       repeatMode: repeatMode ?? this.repeatMode,

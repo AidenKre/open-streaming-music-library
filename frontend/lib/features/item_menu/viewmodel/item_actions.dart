@@ -3,6 +3,7 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_actions.dart';
 
@@ -51,6 +52,31 @@ const hoverActions = [
   (kind: ItemActionKind.playNext, label: 'Play next'),
   (kind: ItemActionKind.addToQueue, label: '+ Queue'),
 ];
+
+extension HoverAction on ItemActionKind {
+  /// Puts an item in the queue, for the kinds of [hoverActions]. Null for every
+  /// other kind.
+  Future<PlaybackOutcome> Function(
+    LibraryActionControls actions,
+    LibraryScope scope,
+  )?
+  get enqueue => switch (this) {
+    ItemActionKind.playNext => (actions, scope) => actions.playNext(scope),
+    ItemActionKind.addToQueue => (actions, scope) => actions.addToQueue(scope),
+    ItemActionKind.play ||
+    ItemActionKind.shuffle ||
+    ItemActionKind.goToAlbum ||
+    ItemActionKind.goToArtist ||
+    ItemActionKind.download ||
+    ItemActionKind.downloadAgain ||
+    ItemActionKind.deleteDownload ||
+    ItemActionKind.deleteDamagedFile ||
+    ItemActionKind.getInfo ||
+    ItemActionKind.convert ||
+    ItemActionKind.cancelConversion ||
+    ItemActionKind.removeFromQueue => null,
+  };
+}
 
 /// What [buildRowActions] has to know of an item.
 final class ItemMenuFacts extends ValueEqual {

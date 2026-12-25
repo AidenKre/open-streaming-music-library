@@ -12,14 +12,14 @@ import 'package:frontend/services/settings_service.dart';
 /// Settings page for them.
 ///
 /// Storing a setting never ends here, and until it does the page shows the new
-/// value.
-List<Override> settingsOverrides() => [
+/// value. [rows] stands for the made-up rows where it is given.
+List<Override> settingsOverrides({Override? rows}) => [
   settingsProvider.overrideWithBuild(
     (_, _) => const AppSettings().withValue(Setting.downloadQuality, '192'),
   ),
   sharedPreferencesProvider.overrideWith((_) => Completer<Never>().future),
   libraryToolsProvider.overrideWithValue(LibraryTool.values),
-  contributedSettingsRowsProvider.overrideWithValue(_rows),
+  rows ?? contributedSettingsRowsProvider.overrideWithValue(_rows),
 ];
 
 void _ignore() {}
@@ -46,6 +46,11 @@ final Map<SettingsSection, List<SettingsRow>> _rows = {
       keywords: ['download'],
       value: '352 MB of 32 GB',
       share: 0.011,
+      link: LinkRow(
+        id: 'downloads.manage',
+        title: 'Manage downloads',
+        destination: OpenDownloads(),
+      ),
     ),
   ],
   SettingsSection.home: const [

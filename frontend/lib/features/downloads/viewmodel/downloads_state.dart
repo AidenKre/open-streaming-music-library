@@ -23,6 +23,7 @@ final class DownloadsState extends ValueEqual {
     required List<ChangedDownloadRow> changed,
     required List<DamagedDownloadRow> damaged,
     required this.usage,
+    required this.volumeBytes,
   }) : active = List.unmodifiable(active),
        queued = List.unmodifiable(queued),
        finished = List.unmodifiable(finished),
@@ -57,6 +58,10 @@ final class DownloadsState extends ValueEqual {
   /// Null until it has been read.
   final DownloadsUsage? usage;
 
+  /// The size of the volume that holds the downloads. Null when it is not
+  /// known.
+  final int? volumeBytes;
+
   /// How many tracks download now.
   int get activeCount => active.length;
 
@@ -90,6 +95,7 @@ final class DownloadsState extends ValueEqual {
     changed,
     damaged,
     usage,
+    volumeBytes,
   ];
 }
 
@@ -312,8 +318,8 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   ];
 }
 
-/// The audio of a download beside that of the track on the server. What is not
-/// known is null.
+/// The audio of a download beside that of the track on the server, its codecs
+/// named as a person reads them ('FLAC'). What is not known is null.
 final class AudioChange extends ValueEqual {
   const AudioChange({
     required this.downloadedCodec,

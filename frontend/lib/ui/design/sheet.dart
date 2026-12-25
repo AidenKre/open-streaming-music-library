@@ -47,7 +47,19 @@ class Sheet extends StatelessWidget {
     this.width = SheetWidth.narrow,
     required this.child,
     this.buttons = const [],
-  });
+  }) : _isSliver = false;
+
+  /// With a [sliver] as its content, for a list that can be long: only the rows
+  /// in view are built.
+  const Sheet.sliver({
+    super.key,
+    required this.name,
+    this.showsName = true,
+    this.width = SheetWidth.narrow,
+    required Widget sliver,
+    this.buttons = const [],
+  }) : child = sliver,
+       _isSliver = true;
 
   /// What a screen reader says when the sheet opens.
   final String name;
@@ -64,6 +76,7 @@ class Sheet extends StatelessWidget {
   /// begins below the grip, 30 pixels from the top edge. The [buttons] follow
   /// without a gap.
   final Widget child;
+  final bool _isSliver;
 
   /// They stay in view at the foot of the sheet, the main one last. Those that
   /// fit stand side by side: on a phone they share the width, otherwise they
@@ -86,6 +99,7 @@ class Sheet extends StatelessWidget {
           margins: _marginsIn(layout),
           name: showsName ? name : null,
           foot: buttons.isEmpty ? null : _buttonLines(layout),
+          isSliver: _isSliver,
           child: child,
         ),
       },
@@ -121,7 +135,11 @@ class Sheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _Grip(),
-          Flexible(child: ScrollingContent(child: child)),
+          Flexible(
+            child: _isSliver
+                ? ScrollingContent.slivers(slivers: [child])
+                : ScrollingContent(child: child),
+          ),
           if (buttons.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),

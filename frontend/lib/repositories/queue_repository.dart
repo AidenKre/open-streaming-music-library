@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonEncode;
 import 'dart:developer' as developer;
 import 'dart:math' show Random;
 
@@ -425,8 +426,7 @@ class QueueRepository {
   }) async {
     final notRemoved = removedUuids.isEmpty
         ? ''
-        : ' AND qsi.uuid_id NOT IN '
-              '(${List.filled(removedUuids.length, '?').join(', ')})';
+        : ' AND qsi.uuid_id NOT $_amongIds';
     final row = await _db
         .customSelect(
           'SELECT po.item_id AS item_id '
@@ -438,7 +438,7 @@ class QueueRepository {
           variables: [
             Variable.withInt(sessionId),
             Variable.withInt(afterPlayPosition),
-            for (final u in removedUuids) Variable.withString(u),
+            if (removedUuids.isNotEmpty) _idsAsJson(removedUuids),
           ],
         )
         .getSingleOrNull();
@@ -459,13 +459,12 @@ class QueueRepository {
           'INNER JOIN queue_session_items AS qsi ON po.item_id = qsi.item_id '
           'INNER JOIN tracks AS t ON qsi.uuid_id = t.uuid_id '
           'WHERE po.session_id = ? AND po.play_position < ? '
-          'AND qsi.uuid_id NOT IN '
-          '(${List.filled(removedUuids.length, '?').join(', ')}) '
+          'AND qsi.uuid_id NOT $_amongIds '
           'ORDER BY po.play_position DESC LIMIT 1',
           variables: [
             Variable.withInt(sessionId),
             Variable.withInt(beforePlayPosition),
-            for (final u in removedUuids) Variable.withString(u),
+            _idsAsJson(removedUuids),
           ],
         )
         .getSingleOrNull();
@@ -883,7 +882,7 @@ class QueueRepository {
                   .go();
         }
         if (removed == 0) return;
-        await _compactQueueSessionPositions([sessionId]);
+        await _closeGaps([sessionId]);
         await _touchSession(sessionId);
       });
 
@@ -910,10 +909,8 @@ class QueueRepository {
       return const QueueTrackRemovalResult(affectedSessionIds: {});
     }
 
-    final placeholders = List.filled(uuids.length, '?').join(', ');
-    final itemIdSubquery =
-        'SELECT item_id FROM queue_session_items WHERE '
-        'uuid_id IN ($placeholders)';
+    const itemIdSubquery =
+        'SELECT item_id FROM queue_session_items WHERE uuid_id $_amongIds';
 
     // Land each session whose current item is being removed, before the
     // play-order rows go (the removed current's play_position is needed).
@@ -925,7 +922,7 @@ class QueueRepository {
           'LEFT JOIN queue_session_play_order AS po '
           'ON po.session_id = s.id AND po.item_id = s.current_item_id '
           'WHERE s.current_item_id IN ($itemIdSubquery)',
-          variables: [for (final u in uuids) Variable.withString(u)],
+          variables: [_idsAsJson(uuids)],
         )
         .get();
     final landings = <int, int?>{};
@@ -940,29 +937,21 @@ class QueueRepository {
         landings[sessionId] = null;
         continue;
       }
-      var landing = await _nextSurvivorItemId(
-        sessionId,
-        position,
-        removedUuids: uuids,
-      );
-      if (landing == null) {
-        if (row.read<String>('repeat_mode') == 'all') {
-          landing = await _nextSurvivorItemId(
-            sessionId,
-            -1,
-            removedUuids: uuids,
-          );
-        } else {
-          landing = await _previousSurvivorItemId(sessionId, position, uuids);
-          if (landing != null) endedSessionIds.add(sessionId);
-        }
+      Future<int?> firstAfter(int place) =>
+          _nextSurvivorItemId(sessionId, place, removedUuids: uuids);
+      var landing = await firstAfter(position);
+      if (landing == null && row.read<String>('repeat_mode') == 'all') {
+        landing = await firstAfter(-1);
+      } else if (landing == null) {
+        landing = await _previousSurvivorItemId(sessionId, position, uuids);
+        if (landing != null) endedSessionIds.add(sessionId);
       }
       landings[sessionId] = landing;
     }
 
     await _db.customStatement(
       'DELETE FROM queue_session_play_order WHERE item_id IN ($itemIdSubquery)',
-      uuids,
+      [jsonEncode(uuids)],
     );
     // Sessions whose current item is not removed keep it; removed currents
     // were landed above (NULL when nothing survives).
@@ -973,10 +962,13 @@ class QueueRepository {
         [entry.value, entry.key],
       );
     }
-    await (_db.delete(
-      _db.queueSessionItems,
-    )..where((t) => t.uuidId.isIn(uuids))).go();
-    await _compactQueueSessionPositions(affectedSessionIds.toList());
+    await _db.customUpdate(
+      'DELETE FROM queue_session_items WHERE uuid_id $_amongIds',
+      variables: [_idsAsJson(uuids)],
+      updates: {_db.queueSessionItems},
+      updateKind: UpdateKind.delete,
+    );
+    await _closeGaps(affectedSessionIds.toList());
     await _touchSessions(affectedSessionIds);
 
     return QueueTrackRemovalResult(
@@ -1090,8 +1082,9 @@ class QueueRepository {
     }),
   );
 
-  /// Deletes a prepared session that was never activated (a rejected or
-  /// superseded request). The active session is never discarded.
+  /// Deletes a session that is not in use: a prepared one that was never
+  /// activated (a rejected or superseded request) or one that was replaced.
+  /// The active session is never discarded.
   Future<bool> discardSession(int sessionId) => _fenced(() async {
     return _db.transaction(() async {
       final session =
@@ -1106,8 +1099,8 @@ class QueueRepository {
     });
   });
 
-  /// Deletes every inactive session (at startup: prepared sessions of a
-  /// previous run and queues the user replaced). Returns how many.
+  /// Deletes every inactive session (at startup: what a previous run left
+  /// behind of prepared and replaced ones). Returns how many.
   Future<int> pruneInactiveSessions() => _fenced(() async {
     return _db.transaction(() async {
       final ids =
@@ -1245,68 +1238,68 @@ class QueueRepository {
         .write(QueueSessionsCompanion(updatedAt: Value(_timestampSeconds())));
   }
 
+  /// One value for a list of any length: SQLite limits the values of a
+  /// statement.
+  static const _amongIds = 'IN (SELECT value FROM json_each(?))';
+
+  static Variable<String> _idsAsJson(List<String> ids) =>
+      Variable.withString(jsonEncode(ids));
+
   Future<Set<int>> _queueSessionsContainingTracks(List<String> uuids) async {
-    final placeholders = List.filled(uuids.length, '?').join(', ');
     final rows = await _db
         .customSelect(
           'SELECT DISTINCT session_id '
           'FROM queue_session_items '
-          'WHERE uuid_id IN ($placeholders) '
+          'WHERE uuid_id $_amongIds '
           'ORDER BY session_id',
-          variables: [for (final uuid in uuids) Variable.withString(uuid)],
+          variables: [_idsAsJson(uuids)],
         )
         .get();
 
     return rows.map((row) => row.read<int>('session_id')).toSet();
   }
 
-  Future<void> _compactQueueSessionPositions(List<int> sessionIds) async {
+  /// Closes the gaps that removed entries left in the places of
+  /// [sessionIds]. Only entries behind a gap are rewritten.
+  Future<void> _closeGaps(List<int> sessionIds) async {
     if (sessionIds.isEmpty) return;
-
-    final placeholders = List.filled(sessionIds.length, '?').join(', ');
-
-    await _db.customStatement(
-      'UPDATE queue_session_play_order '
-      'SET play_position = -(play_position + 1) '
-      'WHERE session_id IN ($placeholders)',
-      sessionIds,
+    await _closeGapsIn(
+      'queue_session_play_order',
+      place: 'play_position',
+      countedPer: 'session_id',
+      sessionIds: sessionIds,
     );
+    await _closeGapsIn(
+      'queue_session_items',
+      place: 'position',
+      countedPer: 'session_id, queue_type',
+      sessionIds: sessionIds,
+    );
+  }
+
+  /// Every entry that has to move goes to its new place through a negative
+  /// one: a place is unique while the rows are written.
+  Future<void> _closeGapsIn(
+    String table, {
+    required String place,
+    required String countedPer,
+    required List<int> sessionIds,
+  }) async {
+    final sessions = 'IN (${List.filled(sessionIds.length, '?').join(', ')})';
     await _db.customStatement(
       'WITH ranked AS ('
-      'SELECT session_id, item_id, '
-      'ROW_NUMBER() OVER ('
-      'PARTITION BY session_id '
-      'ORDER BY -play_position ASC, item_id ASC'
-      ') - 1 AS new_position '
-      'FROM queue_session_play_order '
-      'WHERE session_id IN ($placeholders)'
-      ') '
-      'UPDATE queue_session_play_order '
-      'SET play_position = ranked.new_position FROM ranked '
-      'WHERE ranked.session_id = queue_session_play_order.session_id '
-      'AND ranked.item_id = queue_session_play_order.item_id',
-      sessionIds,
-    );
-
-    await _db.customStatement(
-      'UPDATE queue_session_items '
-      'SET position = -(position + 1) '
-      'WHERE session_id IN ($placeholders)',
+      'SELECT session_id, item_id, $place AS old_place, ROW_NUMBER() OVER ('
+      'PARTITION BY $countedPer ORDER BY $place) - 1 AS new_place '
+      'FROM $table WHERE session_id $sessions) '
+      'UPDATE $table SET $place = -(ranked.new_place + 1) FROM ranked '
+      'WHERE ranked.session_id = $table.session_id '
+      'AND ranked.item_id = $table.item_id '
+      'AND ranked.new_place != ranked.old_place',
       sessionIds,
     );
     await _db.customStatement(
-      'WITH ranked AS ('
-      'SELECT item_id, '
-      'ROW_NUMBER() OVER ('
-      'PARTITION BY session_id, queue_type '
-      'ORDER BY -position ASC, item_id ASC'
-      ') - 1 AS new_position '
-      'FROM queue_session_items '
-      'WHERE session_id IN ($placeholders)'
-      ') '
-      'UPDATE queue_session_items '
-      'SET position = ranked.new_position FROM ranked '
-      'WHERE ranked.item_id = queue_session_items.item_id',
+      'UPDATE $table SET $place = -($place + 1) '
+      'WHERE session_id $sessions AND $place < 0',
       sessionIds,
     );
   }

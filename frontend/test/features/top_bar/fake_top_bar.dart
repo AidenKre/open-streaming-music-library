@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/models/library_shuffle.dart';
 
 /// Records what the views of the top bar report.
 class FakeTopBarCommands implements TopBarCommands {

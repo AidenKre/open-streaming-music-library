@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
 /// Centered explanatory text shown in place of a list that has nothing to
@@ -46,12 +47,10 @@ class LoadFailureNotice extends StatelessWidget {
     super.key,
     required this.onRetry,
     this.compact = false,
-    this.message = libraryMessage,
+    this.message = libraryLoadFailedMessage,
     this.retryKey,
     this.padForChrome = true,
   });
-
-  static const libraryMessage = "Couldn't load your library.";
 
   final VoidCallback onRetry;
   final bool compact;
