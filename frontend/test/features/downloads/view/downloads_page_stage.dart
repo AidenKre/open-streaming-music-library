@@ -7,6 +7,7 @@ import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/ui/common/job_row.dart';
+import 'package:frontend/ui/design/touch_target.dart';
 
 import '../../../helpers/fake_covers.dart';
 import '../../../helpers/osml_app.dart';
@@ -30,6 +31,7 @@ ActiveDownloadRow activeRow(
   String id,
   String title, {
   String? artist = 'Lantern Coast',
+  String quality = '192 kbps',
   double? progress,
   int? bytes,
 }) => ActiveDownloadRow(
@@ -37,7 +39,7 @@ ActiveDownloadRow activeRow(
   title: title,
   artist: artist,
   coverArtId: 4,
-  quality: '192 kbps',
+  quality: quality,
   unplayableCodec: null,
   progress: progress,
   expectedBytes: bytes,
@@ -46,6 +48,7 @@ ActiveDownloadRow activeRow(
 QueuedTrackRow queuedRow(
   String id,
   String title, {
+  String quality = '192 kbps',
   String? codec,
   int? bytes,
 }) => QueuedTrackRow(
@@ -53,7 +56,7 @@ QueuedTrackRow queuedRow(
   title: title,
   artist: 'Lantern Coast',
   coverArtId: 4,
-  quality: '192 kbps',
+  quality: quality,
   unplayableCodec: codec,
   expectedBytes: bytes,
 );
@@ -102,6 +105,8 @@ final approvedQueued = <QueuedDownloadRow>[
     coverArtId: 1,
     queuedCount: 6,
     trackCount: 9,
+    quality: '192 kbps',
+    unplayableCodec: null,
     expectedBytes: 32088000,
   ),
   queuedRow('p5', 'Open Signal', bytes: 5928000),
@@ -209,6 +214,33 @@ Future<FakeDownloadsCommands> showDownloads(
   await tester.pump();
   return commands;
 }
+
+/// Gives the page on the screen another [state].
+Future<void> changeDownloads(WidgetTester tester, DownloadsState state) async {
+  ProviderScope.containerOf(
+    tester.element(find.byType(DownloadsPage)),
+  ).read(downloadsStateProvider.notifier).state = state;
+  await tester.pump();
+}
+
+/// Gives the [button] the keyboard focus.
+Future<void> focusButton(WidgetTester tester, Finder button) async {
+  final target = find.descendant(
+    of: button,
+    matching: find.byType(TouchTarget),
+  );
+  Focus.of(tester.element(target)).requestFocus();
+  await tester.pump();
+  expect(focusedIn(button), findsOneWidget);
+}
+
+/// [whole], if the keyboard focus is on a part of it.
+Finder focusedIn(Finder whole) => find.ancestor(
+  of: find.byElementPredicate(
+    (element) => element == FocusManager.instance.primaryFocus?.context,
+  ),
+  matching: whole,
+);
 
 /// The lines of text of the page, from the corner of it.
 List<({String text, Rect rect})> downloadsLines(WidgetTester tester) =>

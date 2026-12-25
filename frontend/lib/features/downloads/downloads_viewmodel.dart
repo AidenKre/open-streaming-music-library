@@ -5,3 +5,4 @@ export 'package:frontend/features/downloads/viewmodel/downloads_reading.dart'
 export 'package:frontend/features/downloads/viewmodel/downloads_state.dart';
 export 'package:frontend/features/downloads/viewmodel/downloads_view_model.dart'
     show downloadsCommandsProvider, downloadsStateProvider;
+export 'package:frontend/features/downloads/viewmodel/track_change.dart';

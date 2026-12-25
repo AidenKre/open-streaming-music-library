@@ -1,3 +1,4 @@
+import 'package:frontend/features/downloads/viewmodel/track_change.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
@@ -201,6 +202,8 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
     required this.coverArtId,
     required this.queuedCount,
     required this.trackCount,
+    required this.quality,
+    required this.unplayableCodec,
     required this.expectedBytes,
   });
 
@@ -216,6 +219,13 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
   /// How many tracks the album has in the library; null while not known.
   final int? trackCount;
 
+  /// The quality of all its waiting tracks; null when they differ.
+  final String? quality;
+
+  /// The codecs that keep some of them from coming as the Original that was
+  /// asked for ('ALAC', 'ALAC or APE'), else null.
+  final String? unplayableCodec;
+
   @override
   final int? expectedBytes;
 
@@ -226,6 +236,8 @@ final class QueuedAlbumRow extends QueuedDownloadRow {
     coverArtId,
     queuedCount,
     trackCount,
+    quality,
+    unplayableCodec,
     expectedBytes,
   ];
 }
@@ -290,7 +302,7 @@ final class ChangedDownloadRow extends TrackDownloadRow {
     required super.artist,
     required super.coverArtId,
     required this.quality,
-    required this.audioChange,
+    required this.change,
     required this.isRedownloading,
     required this.offersRedownload,
   });
@@ -298,9 +310,7 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   /// The quality of the file here, as a person reads it.
   final String? quality;
 
-  /// Null when, as far as this device can tell, only tags or artwork changed
-  /// (`isKeptAudioCurrent`).
-  final AudioChange? audioChange;
+  final TrackChange change;
 
   /// Whether a new download of it waits or runs.
   final bool isRedownloading;
@@ -312,36 +322,9 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   List<Object?> get fields => [
     ...super.fields,
     quality,
-    audioChange,
+    change,
     isRedownloading,
     offersRedownload,
-  ];
-}
-
-/// The audio of a download beside that of the track on the server, its codecs
-/// named as a person reads them ('FLAC'). What is not known is null.
-final class AudioChange extends ValueEqual {
-  const AudioChange({
-    required this.downloadedCodec,
-    required this.downloadedKbps,
-    required this.downloadedBytes,
-    required this.serverCodec,
-    required this.serverKbps,
-  });
-
-  final String? downloadedCodec;
-  final int? downloadedKbps;
-  final int? downloadedBytes;
-  final String? serverCodec;
-  final int? serverKbps;
-
-  @override
-  List<Object?> get fields => [
-    downloadedCodec,
-    downloadedKbps,
-    downloadedBytes,
-    serverCodec,
-    serverKbps,
   ];
 }
 

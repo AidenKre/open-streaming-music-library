@@ -215,13 +215,22 @@ enum RefreshPlace {
 /// on one line, the [tabs] stand below the title.
 @immutable
 class PageTools {
-  const PageTools({this.tabs, this.search, this.sort, this.stays = false});
+  const PageTools({
+    this.tabs,
+    this.search,
+    this.sort,
+    this.sortReachesEdges = false,
+    this.stays = false,
+  });
 
   final Widget? tabs;
   final Widget? search;
 
   /// The order of the list, and its filter.
   final Widget? sort;
+
+  /// Whether [sort] is as wide as a compact page, with margins of its own.
+  final bool sortReachesEdges;
 
   /// Whether the lines with these parts stay at the top when the page scrolls,
   /// below the slim head where that is shown.

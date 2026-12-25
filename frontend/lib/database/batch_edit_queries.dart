@@ -278,8 +278,8 @@ mixin _BatchEditQueries
       (update(pendingEdits)..where((t) => t.id.equals(id))).write(values);
 
   /// The server did not save the edit [entryId] and may do so later: it waits
-  /// to be sent again, with [sentence] when the server gave one. The request of
-  /// a batch stays fixed only if one that was sent [maybeSaved] it.
+  /// to be sent again, with [sentence] when the server gave one. It stays as it
+  /// was sent only if a request for it [maybeSaved] it.
   Future<void> keepEditWaiting(
     int entryId, {
     required bool maybeSaved,
@@ -402,23 +402,6 @@ mixin _BatchEditQueries
     return synced;
   }
 
-  /// The server saved a track's edit or has its values already. [revision] is
-  /// the track's now (null: not told), [currentAsOf] as in
-  /// [recordOwnEditRevision].
-  Future<void> settleTrackEdit(
-    PendingEdit entry, {
-    required int? revision,
-    required int? currentAsOf,
-  }) => transaction(() async {
-    final uuid = entry.uuidId!;
-    if (revision != null) {
-      await recordOwnEditRevision(uuid, revision, currentAsOf: currentAsOf);
-      await _buildLaterEditsOn(uuid, revision, after: entry.id);
-      await _noteOwnMove(entry, [revision]);
-    }
-    await deleteEdit(entry.id);
-  });
-
   /// The edits of a track queued after entry [after] were made on top of it,
   /// so they build on the revision it ended with. One that was made on a still
   /// newer version, which a sync had brought, keeps that.
@@ -460,18 +443,6 @@ mixin _BatchEditQueries
       ),
     );
   });
-
-  /// The server has a newer version of the track of entry [entryId]:
-  /// [serverRevision], or null when it did not say which.
-  Future<void> setTrackEditInConflict(int entryId, int? serverRevision) =>
-      _writeEntry(
-        entryId,
-        PendingEditsCompanion(
-          status: const Value(PendingEditStatus.conflicted),
-          serverRevision: Value(serverRevision),
-          rejectionReason: const Value(null),
-        ),
-      );
 
   /// The server has newer versions of tracks of the batch: [current] is the
   /// revision of each. A track the batch did not list is one of its album or
@@ -654,9 +625,9 @@ mixin _BatchEditQueries
           )
           .get();
 
-  /// [uuid] shows what the server has. Does nothing when entry [entryId] is no
-  /// longer a "take server": a new edit took its place. Returns whether the
-  /// entry is finished, with no track left.
+  /// [uuid] shows what the server has. Does nothing when entry [entryId] is not
+  /// a "take server". Returns whether the entry is finished, with no track
+  /// left.
   Future<bool> finishTakeServer(int entryId, String uuid) =>
       transaction(() async {
         final entry =
@@ -686,9 +657,9 @@ mixin _BatchEditQueries
     if (id != null) await _buildLaterEditsOn(uuid, revision, after: id);
   }
 
-  /// A sync has just written the server's version of [uuids]. Those that a
-  /// queued batch edits show the edits that wait for them again, and undoing
-  /// one goes back to that version. The caller updates the search entries.
+  /// A sync has just written the server's version of [uuids]. They show the
+  /// edits that wait for them or are in conflict again, and undoing one goes
+  /// back to that version. The caller updates the search entries.
   Future<void> showWaitingEditsAgain(Set<String> uuids) =>
       _showWaitingEdits(uuids, onServerValues: true);
 
@@ -698,7 +669,7 @@ mixin _BatchEditQueries
     Set<String> uuids, {
     required bool onServerValues,
   }) async {
-    final edits = await _waitingEditsAroundBatches(uuids);
+    final edits = await _waitingEditsOf(uuids);
     if (edits.isEmpty) return;
     final rows = await readEditableColumnsOf(edits.keys.toSet());
     final shown = <String, Map<String, Object?>>{};
@@ -728,9 +699,8 @@ mixin _BatchEditQueries
     }
   }
 
-  /// The waiting edits, in their order, of each of [uuids] that a batch still
-  /// in the queue edits.
-  Future<Map<String, List<_TrackEdit>>> _waitingEditsAroundBatches(
+  /// The edits of each of [uuids] whose outcome is open, in their order.
+  Future<Map<String, List<_TrackEdit>>> _waitingEditsOf(
     Set<String> uuids,
   ) async {
     final edits = <String, List<_TrackEdit>>{};
@@ -739,10 +709,7 @@ mixin _BatchEditQueries
         'SELECT edit.* FROM ($_editedTracks) edit '
         'WHERE edit.uuid_id IN (${_placeholders(chunk.length)}) '
         "AND edit.status IN ('${PendingEditStatus.unsettled.join("', '")}') "
-        'AND EXISTS (SELECT 1 FROM pending_batch_tracks b '
-        'JOIN pending_edits e ON e.id = b.edit_id '
-        'WHERE b.uuid_id = edit.uuid_id '
-        "AND e.status <> '${PendingEditStatus.rejected}') ORDER BY edit.id",
+        'ORDER BY edit.id',
         variables: [for (final uuid in chunk) Variable.withString(uuid)],
         readsFrom: {pendingEdits, pendingBatchTracks},
       ).get();

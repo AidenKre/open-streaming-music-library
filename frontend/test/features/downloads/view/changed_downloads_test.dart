@@ -7,7 +7,6 @@ import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/sheet.dart';
-import 'package:frontend/ui/design/touch_target.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
@@ -23,6 +22,7 @@ void main() {
   _rowTests();
   _longListTests();
   _sentenceTests();
+  _unknownChangeTests();
   _commandTests();
   _offTests();
   _dismissTests();
@@ -102,7 +102,7 @@ void _rowTests() {
 Future<(String, String)> _sentencesOf(
   WidgetTester tester,
   String? quality,
-  AudioChange? change,
+  TrackChange change,
 ) async {
   final said = <String>[];
   for (final width in const [390.0, 1280.0]) {
@@ -143,13 +143,13 @@ void _sentenceTests() {
     for (final (quality, change, compact, wide) in [
       (
         '192 kbps',
-        null,
+        const TagsOrArtworkChange(),
         'The server changed the tags or artwork. Yours: 192 kbps',
         'Tags or artwork changed. Yours: 192 kbps',
       ),
       (
         null,
-        null,
+        const TagsOrArtworkChange(),
         'The server changed the tags or artwork.',
         'Tags or artwork changed.',
       ),
@@ -193,6 +193,21 @@ void _sentenceTests() {
       ),
     ]) {
       expect(await _sentencesOf(tester, quality, change), (compact, wide));
+    }
+  });
+}
+
+void _unknownChangeTests() {
+  testWidgets('of a change that is not known the sheet says only that there is '
+      'one, and the quality of the file here', (tester) async {
+    for (final (quality, said) in const [
+      ('192 kbps', 'The track changed on the server. Yours: 192 kbps'),
+      (null, 'The track changed on the server.'),
+    ]) {
+      expect(await _sentencesOf(tester, quality, const UnknownChange()), (
+        said,
+        said,
+      ));
     }
   });
 }
@@ -294,21 +309,13 @@ void _dismissTests() {
     await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
     await tester.pump();
     await _review(tester);
-    final focus = Focus.of(
-      tester.element(
-        find.descendant(
-          of: _buttonOf('Amber Garden', 'Dismiss'),
-          matching: find.byType(TouchTarget),
-        ),
-      ),
-    )..requestFocus();
-    await tester.pump();
-    expect(focus.hasPrimaryFocus, isTrue);
+    final button = _buttonOf('Amber Garden', 'Dismiss');
+    await focusButton(tester, button);
 
     await tester.tap(_buttonOf('Second Sky', 'Dismiss'));
     await tester.pump();
     await tester.pump();
     expect(_titlesInSheet(tester), ['Amber Garden']);
-    expect(focus.hasPrimaryFocus, isTrue);
+    expect(focusedIn(button), findsOneWidget);
   });
 }

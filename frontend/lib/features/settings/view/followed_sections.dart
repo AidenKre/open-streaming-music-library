@@ -24,17 +24,22 @@ typedef SectionPlaces = ({
 ///
 /// At the end of the page the lowest section is marked, and among sections side
 /// by side the first. One that was pressed keeps the mark until the page is
-/// scrolled, for it may be too near the end to come up to the top.
+/// scrolled or gets another width, for it may be too near the end to come up to
+/// the top.
 ///
 /// The sections that have a key are all built, and their places are counted
 /// from the uppermost one.
 class FollowedSections extends StatefulWidget {
   const FollowedSections({
     super.key,
+    required this.pageWidth,
     required this.shown,
     required this.onShowAll,
     required this.builder,
   });
+
+  /// With another one the sections may stand in other places.
+  final double pageWidth;
 
   /// The sections of the list; null while a search takes its place.
   final List<SettingsSection>? shown;
@@ -56,6 +61,21 @@ class _Goal {
   final double offset;
 }
 
+/// Moves the page to an offset, and meanwhile lets a press reach the names of
+/// the sections, which scroll with the page. `animateTo` lets none through.
+class _Glide extends DrivenScrollActivity {
+  _Glide(ScrollPositionWithSingleContext super.scroll, {required super.to})
+    : super(
+        from: scroll.pixels,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        vsync: scroll.context.vsync,
+      );
+
+  @override
+  bool get shouldIgnorePointer => false;
+}
+
 class _FollowedSectionsState extends State<FollowedSections> {
   final _keys = {
     for (final section in SettingsSection.values) section: GlobalKey(),
@@ -65,7 +85,9 @@ class _FollowedSectionsState extends State<FollowedSections> {
   late SettingsSection? _marked = widget.shown?.firstOrNull;
 
   _Goal? _goal;
-  bool _isGliding = false;
+
+  /// Where a glide that is under way leads, null while there is none.
+  _Goal? _glidingTo;
 
   /// Was pressed during a search, which is about to end.
   SettingsSection? _awaited;
@@ -73,6 +95,7 @@ class _FollowedSectionsState extends State<FollowedSections> {
   @override
   void didUpdateWidget(FollowedSections oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.pageWidth != oldWidget.pageWidth) _goal = null;
     if (widget.shown case final shown?) {
       _names = shown;
     } else {
@@ -117,7 +140,8 @@ class _FollowedSectionsState extends State<FollowedSections> {
     if (!mounted || widget.shown == null) return;
     if (_awaited case final awaited? when _names.contains(awaited)) {
       _awaited = null;
-      return _goTo(awaited);
+      // The page stops a glide that begins with a new list.
+      return _goTo(awaited, glides: false);
     }
     final marked = _keepsGoal ? _goal!.section : _sectionAtTop;
     if (marked != _marked) setState(() => _marked = marked);
@@ -126,7 +150,8 @@ class _FollowedSectionsState extends State<FollowedSections> {
   bool get _keepsGoal {
     final goal = _goal;
     if (goal == null || !_names.contains(goal.section)) return false;
-    return _isGliding || ((_scroll?.pixels ?? 0) - goal.offset).abs() < 1;
+    return _glidingTo == goal ||
+        ((_scroll?.pixels ?? 0) - goal.offset).abs() < 1;
   }
 
   SettingsSection? get _sectionAtTop {
@@ -144,11 +169,13 @@ class _FollowedSectionsState extends State<FollowedSections> {
     return last?.key;
   }
 
-  void _goTo(SettingsSection section) {
-    if (widget.shown == null) {
-      _awaited = section;
-      return widget.onShowAll();
-    }
+  void _press(SettingsSection section) {
+    if (widget.shown != null) return _goTo(section, glides: true);
+    _awaited = section;
+    widget.onShowAll();
+  }
+
+  void _goTo(SettingsSection section, {required bool glides}) {
     final scroll = _scroll;
     final top = _tops[section];
     final here = scroll?.pixels ?? 0;
@@ -160,24 +187,26 @@ class _FollowedSectionsState extends State<FollowedSections> {
       _goal = goal;
       _marked = section;
     });
-    if (goal.offset == here) return;
-    if (OsmlMotion.allowedOf(context)) {
+    if (glides && goal.offset != here && OsmlMotion.allowedOf(context)) {
       unawaited(_glideTo(goal, scroll!));
     } else {
-      scroll!.jumpTo(goal.offset);
+      _glidingTo = null;
+      // Also ends a glide to another section.
+      scroll?.jumpTo(goal.offset);
     }
   }
 
   Future<void> _glideTo(_Goal goal, ScrollPosition scroll) async {
-    _isGliding = true;
-    // Returns too when something else moves the page.
-    await scroll.animateTo(
-      goal.offset,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
+    _glidingTo = goal;
+    final glide = _Glide(
+      scroll as ScrollPositionWithSingleContext,
+      to: goal.offset,
     );
-    if (goal != _goal) return;
-    _isGliding = false;
+    scroll.beginActivity(glide);
+    // Also done when something else moves the page.
+    await glide.done;
+    if (goal != _glidingTo) return;
+    _glidingTo = null;
     _follow();
   }
 
@@ -188,7 +217,7 @@ class _FollowedSectionsState extends State<FollowedSections> {
       names: _names,
       marked: widget.shown == null ? null : _marked,
       keyOf: (section) => _keys[section]!,
-      goTo: _goTo,
+      goTo: _press,
     )),
   );
 }

@@ -16,6 +16,7 @@ void main() {
   _failedRowTests();
   _changedTests();
   _convertedTests();
+  _knownChangeTests();
   _redownloadTests();
   _damagedTests();
   _usageTests();
@@ -296,7 +297,7 @@ void _changedTests() {
         artist: 'Ann',
         coverArtId: 31,
         quality: 'Original',
-        audioChange: AudioChange(
+        change: AudioChange(
           downloadedCodec: 'FLAC',
           downloadedKbps: 900,
           downloadedBytes: 5000,
@@ -312,7 +313,7 @@ void _changedTests() {
         artist: 'Ann',
         coverArtId: null,
         quality: '256 kbps',
-        audioChange: null,
+        change: TagsOrArtworkChange(),
         isRedownloading: false,
         offersRedownload: true,
       ),
@@ -322,13 +323,7 @@ void _changedTests() {
         artist: null,
         coverArtId: null,
         quality: null,
-        audioChange: AudioChange(
-          downloadedCodec: null,
-          downloadedKbps: null,
-          downloadedBytes: null,
-          serverCodec: 'OPUS',
-          serverKbps: 96,
-        ),
+        change: UnknownChange(),
         isRedownloading: false,
         offersRedownload: true,
       ),
@@ -337,8 +332,8 @@ void _changedTests() {
 }
 
 void _convertedTests() {
-  test('a changed download that the server converted for its quality shows no '
-      'change of its audio, and a kept original does', () async {
+  test('of a changed download that the server converted only the change itself '
+      'is known, and of a kept original also that of its audio', () async {
     final h = await DownloadsHarness.create();
     for (final (id, quality) in const [('t6', '192'), ('t5', 'original')]) {
       await h.keep(
@@ -358,9 +353,9 @@ void _convertedTests() {
     }
     final state = await h.open();
     expect(
-      {for (final row in state.changed) row.id: row.audioChange},
+      {for (final row in state.changed) row.id: row.change},
       const {
-        't6': null,
+        't6': UnknownChange(),
         't5': AudioChange(
           downloadedCodec: 'AAC',
           downloadedKbps: 192,
@@ -370,6 +365,55 @@ void _convertedTests() {
         ),
       },
     );
+  });
+}
+
+/// The codec and bitrate of a file.
+typedef _Audio = (String? codec, num? kbps);
+
+void _knownChangeTests() {
+  test('that only tags or artwork changed is said of a copy of the file itself '
+      'whose codec and bitrate are known and still match', () async {
+    const unknown = UnknownChange();
+    const tags = TagsOrArtworkChange();
+    for (final (String? quality, _Audio copy, _Audio server, change) in const [
+      // Converted from a FLAC, of which the server then made another file.
+      ('192', ('aac', 192), ('aac', 256.0), unknown),
+      ('192', ('aac', 192), ('aac', 192.0), unknown),
+      ('192', ('aac', 192), ('mp3', 128.0), unknown),
+      (null, ('aac', 192), ('aac', 192.0), unknown),
+      // The server sends its own file for a quality that is not below it.
+      ('320', ('aac', 192), ('aac', 192.4), tags),
+      ('320', ('mp3', 320), ('mp3', 320.0), tags),
+      ('original', ('aac', 192), ('aac', 192.0), tags),
+      ('original', ('flac', 900), ('flac', 900.7), tags),
+      (null, ('mp3', 192), ('mp3', 192.0), tags),
+      ('original', (null, 900), ('flac', 900.0), unknown),
+      ('original', ('flac', null), ('flac', 900.0), unknown),
+      ('original', ('flac', 900), (null, 900.0), unknown),
+      ('original', ('flac', 900), ('flac', null), unknown),
+    ]) {
+      final h = await DownloadsHarness.create();
+      await h.keep(
+        't6',
+        changed: true,
+        quality: quality,
+        codec: copy.$1,
+        kbps: copy.$2?.toInt(),
+      );
+      await h.writeMetadata(
+        't6',
+        TrackmetadataCompanion(
+          codec: Value(server.$1),
+          bitrateKbps: Value(server.$2?.toDouble()),
+        ),
+      );
+      expect(
+        (await h.open()).changed.single.change,
+        change,
+        reason: '$quality: $copy here, $server on the server',
+      );
+    }
   });
 }
 

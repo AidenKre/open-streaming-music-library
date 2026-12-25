@@ -22,6 +22,8 @@ void main() {
   _clearTests();
   _sentenceTests();
   _rowTests();
+  _ownQualityTests();
+  _focusTests();
   _emptyTests();
   _offlineTests();
 }
@@ -192,6 +194,8 @@ final _oddDownloads = downloadsState(
       coverArtId: null,
       queuedCount: 2,
       trackCount: null,
+      quality: null,
+      unplayableCodec: null,
       expectedBytes: null,
     ),
     queuedRow('e', 'Open Signal'),
@@ -246,6 +250,104 @@ void _rowTests() {
       );
     });
   }
+}
+
+void _ownQualityTests() {
+  testWidgets('a download that runs or waits shows its quality only when it is '
+      'not the one under the title, and an album also which codec does not '
+      'play here', (tester) async {
+    QueuedAlbumRow album(
+      int id,
+      String title,
+      String? quality,
+      String? codec,
+    ) => QueuedAlbumRow(
+      albumId: id,
+      title: title,
+      coverArtId: null,
+      queuedCount: 2,
+      trackCount: null,
+      quality: quality,
+      unplayableCodec: codec,
+      expectedBytes: 9000000,
+    );
+    await showDownloads(
+      tester,
+      downloadsState(
+        active: [
+          activeRow('d', 'Hollow Season', quality: 'Original', bytes: 6288000),
+          activeRow('c', 'Orchard Rain', bytes: 6288000),
+        ],
+        queued: [
+          queuedRow('b', 'Open Signal', quality: 'Original', bytes: 4392000),
+          queuedRow('a', 'Late Moon', bytes: 4392000),
+          album(9, 'Moth', 'Original', null),
+          album(8, 'Air', '192 kbps', null),
+          album(7, 'Trees', '192 kbps', 'ALAC'),
+          album(6, 'Rivers', null, 'ALAC or APE'),
+          album(5, 'Stones', null, null),
+        ],
+      ),
+      width: 1280,
+    );
+    expect(
+      spokenLabels(tester),
+      containsAll([
+        'Hollow Season, In progress, Lantern Coast, 6.3 MB, Original',
+        'Orchard Rain, In progress, Lantern Coast, 6.3 MB',
+        'Open Signal, Lantern Coast, 4.4 MB, Original',
+        'Late Moon, Lantern Coast, 4.4 MB',
+        'Moth, Album, 2 tracks, 9 MB, Original',
+        'Air, Album, 2 tracks, 9 MB',
+        'Trees, Album, 2 tracks, 9 MB, 192 kbps (this device can’t play ALAC)',
+        'Rivers, Album, 2 tracks, 9 MB, this device can’t play ALAC or APE',
+        'Stones, Album, 2 tracks, 9 MB',
+      ]),
+    );
+  });
+}
+
+void _focusTests() {
+  testWidgets('a button of a download keeps the keyboard focus when a row or a '
+      'list above it goes', (tester) async {
+    final album = approvedQueued.whereType<QueuedAlbumRow>().first;
+    final tracks = [
+      queuedRow('q1', 'Open Signal'),
+      queuedRow('q2', 'Late Moon'),
+    ];
+    for (final (before, after, title, label) in [
+      (
+        downloadsState(active: approvedActive),
+        downloadsState(active: [approvedActive.last]),
+        approvedActive.last.title,
+        'Cancel',
+      ),
+      (
+        downloadsState(queued: [...tracks, album]),
+        downloadsState(queued: [tracks.last, album]),
+        album.title,
+        'Cancel',
+      ),
+      (
+        downloadsState(active: approvedActive, queued: tracks),
+        downloadsState(queued: tracks),
+        'Late Moon',
+        'Cancel',
+      ),
+      (
+        downloadsState(finished: [...approvedSaved, failedRow()]),
+        downloadsState(finished: [...approvedSaved.skip(1), failedRow()]),
+        failedRow().title,
+        'Try again',
+      ),
+    ]) {
+      await showDownloads(tester, before, width: 390);
+      final button = _buttonOf(title, label);
+      await focusButton(tester, button);
+      await changeDownloads(tester, after);
+      expect(focusedIn(button), findsOneWidget, reason: title);
+    }
+  });
 }
 
 const _oddTitles = [

@@ -1,9 +1,10 @@
 // An edit-outbox flush whose PATCH response is stamped by another server
 // instance treats that edit as not delivered:
 //  * the flush stops at the first mismatching response: that edit's row,
-//    and every local catalog row, stay exactly as before the send (not
-//    sent, acknowledged, conflicted or rejected), whatever the status
-//    (200, 409, 404, 422, 503);
+//    and every local catalog row, stay as before the send (not
+//    acknowledged, conflicted or rejected), whatever the status
+//    (200, 409, 404, 422, 503). The row counts as sent: an earlier attempt of
+//    the request can have reached the bound server;
 //  * no later pending edit is sent, and the catalog pull of the same sync
 //    does not run;
 //  * the different-server flow runs (the gate blocks), from the sync
@@ -19,6 +20,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
@@ -82,14 +84,7 @@ void main() {
 
   Future<void> syncNow() => c.read(trackSyncProvider.notifier).sync();
 
-  void expectDifferentServer() => expect(
-    controlled.gate.state,
-    isA<BindingDifferentServer>().having(
-      (s) => s.serverInstanceId,
-      'server',
-      otherInstance,
-    ),
-  );
+  void expectDifferentServer() => _expectDifferentServer(controlled.gate);
 
   final statuses = <int, Object?>{
     200: {'uuid_id': 'x', 'revision': 6, 'master_written': false},
@@ -118,7 +113,7 @@ void main() {
         isEmpty,
         reason: 'no conflict refetch, no catalog pull',
       );
-      expect(await catalogAndOutboxSnapshot(db), before);
+      expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
       expectDifferentServer();
       final state = c.read(trackSyncProvider).value!;
       expect(state.error ?? '', isNot(contains(otherInstance)));
@@ -136,7 +131,7 @@ void main() {
       await pumpEventQueue();
 
       expect(server.requestsMatching('PATCH'), hasLength(1));
-      expect(await catalogAndOutboxSnapshot(db), before);
+      expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
       expectDifferentServer();
     },
   );
@@ -192,18 +187,9 @@ void main() {
     expectDifferentServer();
   });
 
-  test('a flush queued behind the mismatching one sends nothing', () async {
-    // Both flushes hold the verified token before the first one's response is
-    // checked; the second gets the mutex after the report.
-    server.stamp = otherInstance;
-    final outbox = c.read(editOutboxProvider);
-
-    await Future.wait([outbox.flush(), outbox.flush()]);
-    await pumpEventQueue();
-
-    expect(server.requestsMatching('PATCH'), hasLength(1));
-    expectDifferentServer();
-  });
+  _undeliveredTests(
+    () => (db: db, server: server, gate: controlled.gate, c: c),
+  );
 
   test('a sync queued behind a mismatching flush sends nothing', () async {
     server.stamp = otherInstance;
@@ -225,7 +211,7 @@ void main() {
 
     final sent = server.requestsMatching('PATCH');
     expect(sent.toSet(), hasLength(1), reason: 'only the first edit tried');
-    expect(await catalogAndOutboxSnapshot(db), before);
+    expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
   });
 
   test('the bound instance (any case) flushes every edit and pulls', () async {
@@ -248,5 +234,96 @@ void main() {
     expect(server.requestsMatching('GET /changes'), hasLength(1));
     expect(await db.select(db.pendingEdits).get(), isEmpty);
     expect(controlled.gate.state, isA<BindingVerified>());
+  });
+}
+
+/// [snapshot] with the edit of [uuid] marked as one the server may have saved.
+List<Object> _maybeSaved(List<Object> snapshot, String uuid) => [
+  for (final row in snapshot)
+    row is PendingEdit && row.uuidId == uuid ? row.copyWith(sent: true) : row,
+];
+
+typedef _Parts = ({
+  AppDatabase db,
+  StampedServer server,
+  ServerBindingGate gate,
+  ProviderContainer c,
+});
+
+void _expectDifferentServer(ServerBindingGate gate) => expect(
+  gate.state,
+  isA<BindingDifferentServer>().having(
+    (s) => s.serverInstanceId,
+    'server',
+    otherInstance,
+  ),
+);
+
+/// The queue after a flush that got no answer of the bound server.
+void _undeliveredTests(_Parts Function() app) {
+  test('a flush queued behind the mismatching one sends nothing', () async {
+    final (:db, :server, :gate, :c) = app();
+    // Both flushes hold the verified token before the first one's response is
+    // checked; the second gets the mutex after the report.
+    server.stamp = otherInstance;
+    final outbox = c.read(editOutboxProvider);
+    final before = await catalogAndOutboxSnapshot(db);
+
+    await Future.wait([outbox.flush(), outbox.flush()]);
+    await pumpEventQueue();
+
+    expect(server.requestsMatching('PATCH'), hasLength(1));
+    expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
+    _expectDifferentServer(gate);
+  });
+
+  test(
+    'an edit whose first attempt may have been saved before another instance '
+    'answered is not joined by the next one',
+    () async {
+      final (:db, :server, :gate, :c) = app();
+      var attempts = 0;
+      server.onPatchTrack = (uuid, _) {
+        if (++attempts == 1) throw http.ClientException('lost');
+        server.stamp = otherInstance;
+        return (200, {'uuid_id': uuid, 'revision': 6});
+      };
+      final outbox = c.read(editOutboxProvider);
+      await outbox.flush();
+      expect(attempts, 2);
+      _expectDifferentServer(gate);
+
+      await outbox.enqueue(
+        uuidId: 'u1',
+        edit: const MetadataEdit.empty().set('title', 'Next'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 5,
+      );
+      final edits = await db.select(db.pendingEdits).get();
+      expect(
+        [
+          for (final edit in edits)
+            if (edit.uuidId == 'u1') (edit.values['title'], edit.sent),
+        ],
+        [('Mine u1', true), ('Next', false)],
+      );
+    },
+  );
+
+  test("another instance's answer after a sign-out is reported, and the queue "
+      'is left as the sign-out found it', () async {
+    final (:db, :server, :gate, :c) = app();
+    server.onPatchTrack = (_, _) async {
+      await ServerBindingRepository(db).rotate();
+      server.stamp = otherInstance;
+      return (200, {'uuid_id': 'u1', 'revision': 6});
+    };
+    final before = await catalogAndOutboxSnapshot(db);
+
+    await c.read(editOutboxProvider).flush();
+    await pumpEventQueue();
+
+    expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
+    _expectDifferentServer(gate);
   });
 }
