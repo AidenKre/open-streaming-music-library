@@ -54,9 +54,10 @@ class Dialog extends StatelessWidget {
   /// The content, as high as it likes, inside the margins of the paper. It
   /// begins 24 pixels below the [name] on a phone and 16 otherwise, in a
   /// [DialogKind.choiceList] 17 and 15. Below it 18 pixels stay free,
-  /// 14 in a [DialogKind.choiceList], also while it scrolls, before the
-  /// [buttons] or the 14 pixels with the dotted line. Content that needs more
-  /// room there brings it along.
+  /// 14 in a [DialogKind.choiceList], before the [buttons] or the 14 pixels
+  /// with the dotted line. While it scrolls the 18 stay free, but of the 14 the
+  /// upper 8 scroll with it, so that the marks and the second print of its last
+  /// frame are not cut off. Content that needs more room there brings it along.
   final Widget child;
 
   /// What must not be missed: it stays in view 16 pixels below [child], with
@@ -88,7 +89,7 @@ class Dialog extends StatelessWidget {
           isDoubleLined: _isDoubleLined,
           name: name,
           foot: _foot(context, layout, highestRemark: room.maxHeight / 3),
-          child: child,
+          child: _withRoomBelow(child),
         ),
       ),
     ),
@@ -140,10 +141,21 @@ class Dialog extends StatelessWidget {
         ),
       };
 
+  /// The part of the free pixels below what scrolls that scrolls with it.
+  double get _scrolledRoom => switch (kind) {
+    .question => 0,
+    .choiceList => 8,
+  };
+
   double get _aboveButtons => switch (kind) {
     .question => 18,
-    .choiceList => 14,
+    .choiceList => 6,
   };
+
+  Widget _withRoomBelow(Widget scrolled) => Padding(
+    padding: EdgeInsets.only(bottom: _scrolledRoom),
+    child: scrolled,
+  );
 
   double _loneButtonWidth(OsmlLayout layout) => switch (kind) {
     .question => 180,
@@ -158,10 +170,10 @@ class Dialog extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (remark case final remark?) ...[
-        const SizedBox(height: 16),
+        SizedBox(height: 16 - _scrolledRoom),
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: highestRemark),
-          child: ScrollingContent(child: remark),
+          child: ScrollingContent(child: _withRoomBelow(remark)),
         ),
       ],
       SizedBox(height: _aboveButtons),

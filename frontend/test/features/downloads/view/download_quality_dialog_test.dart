@@ -6,6 +6,7 @@ import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/torn_sheet.dart';
+import 'package:frontend/ui/design/typed_frame.dart' show frameMarksReach;
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/osml_app.dart';
@@ -162,6 +163,29 @@ void _largeTextTests() {
         }
         expect(find.text(title).hitTestable(), findsOneWidget, reason: reason);
       }
+    }
+  });
+
+  testWidgets('with the text at 130% the frame of the last quality is whole '
+      'where the list ends, also when that quality is chosen', (tester) async {
+    setTextScale(tester, 1.3);
+    for (final prompt in [approvedOnce, lastInUse]) {
+      await _show(tester, prompt, window: const Size(390, 420));
+      final list = find.byType(SingleChildScrollView);
+      await tester.drag(list, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+
+      final last = tester.getRect(
+        find.ancestor(
+          of: find.text('128 kbps'),
+          matching: find.byType(Pressable),
+        ),
+      );
+      expect(
+        tester.getRect(list).bottom - last.bottom,
+        greaterThanOrEqualTo(frameMarksReach.bottom),
+        reason: 'chosen: ${prompt.chosen}',
+      );
     }
   });
 }

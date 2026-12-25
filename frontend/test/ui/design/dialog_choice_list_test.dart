@@ -31,9 +31,11 @@ Widget _dialog(
   DialogKind kind = .choiceList,
   double height = 316,
   double buttonWidth = 90,
+  Widget? remark,
 }) => Dialog(
   name: 'Download quality',
   kind: kind,
+  remark: remark,
   buttons: [stage.part('Cancel', size: Size(buttonWidth, 44))],
   child: SizedBox(
     key: _content,
@@ -91,6 +93,21 @@ void _placeTests() {
       expect(paper.bottom - button.bottom, closeTo(below, 0.1));
     });
   }
+
+  testWidgets('a remark of a choice stands 16 pixels below its content and 14 '
+      'above the button', (tester) async {
+    const remark = ValueKey('remark');
+    final stage = PanelStage(tester);
+    await stage.show();
+    await stage.open(
+      (_) => _dialog(stage, remark: const SizedBox(key: remark, height: 30)),
+    );
+
+    final place = tester.getRect(find.byKey(remark));
+    final content = tester.getRect(find.byKey(_content));
+    expect(place.top - content.bottom, closeTo(16, 0.1));
+    expect(tester.getRect(_drawnCancel).top - place.bottom, closeTo(14, 0.1));
+  });
 }
 
 void _loneButtonTests() {
@@ -156,12 +173,17 @@ void _scrollTests() {
         greaterThanOrEqualTo(13),
         reason: '$window',
       );
-      expect(scrolled.bottom, lessThan(button.top - 13.9), reason: '$window');
+      expect(scrolled.bottom, lessThan(button.top - 5.9), reason: '$window');
 
       await tester.drag(named('top'), const Offset(0, -4000));
       await tester.pumpAndSettle();
       expect(named('end').hitTestable(), findsOneWidget, reason: '$window');
       expect(tester.getRect(_drawnCancel), button, reason: '$window');
+      expect(
+        button.top - tester.getRect(find.byKey(_content)).bottom,
+        closeTo(14, 0.1),
+        reason: '$window',
+      );
       await goBack(tester);
     }
   });

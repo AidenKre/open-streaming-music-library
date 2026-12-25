@@ -186,11 +186,29 @@ Future<Painting> _paintLined(
   return paintingOf(tester);
 }
 
+/// How many of the 140 rows of pixels from 30 to 170 below the top of a piece
+/// have some of [ink] between [left] and [right].
+int _rowsWith(
+  InkTest ink,
+  PaintedPixels pixels, {
+  required double left,
+  required double right,
+}) => {
+  for (final (:at, color: Color(:r, :g, :b)) in pixels.pixelsIn(
+    Rect.fromLTRB(left, 30, right, 170).translate(pieceMargin, pieceMargin),
+  ))
+    if (ink((r * 255).round(), (g * 255).round(), (b * 255).round())) at.dy,
+}.length;
+
 void _doubleLinedTests() {
   testWidgets('a double lined sheet has a frame in the strong ink 8 pixels '
       'inside its edge and one in the weak ink 12 pixels inside', (
     tester,
   ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
     final painting = await _paintLined(tester, tokens: plainInks);
 
     expect(tester.getSize(find.byType(TornSheet)), _size);
@@ -227,6 +245,14 @@ void _doubleLinedTests() {
         reason: '$level',
       );
     }
+
+    // '|' closes the outer upright, ':' leaves gaps in the inner one.
+    final pixels = await PaintedPixels.of(
+      tester,
+      find.byType(RepaintBoundary).first,
+    );
+    expect(_rowsWith(yellowInk, pixels, left: 6, right: 11), 140);
+    expect(_rowsWith(cyanInk, pixels, left: 10, right: 15), lessThan(100));
   });
 
   testWidgets('behind a double lined sheet the print in the second ink shows '

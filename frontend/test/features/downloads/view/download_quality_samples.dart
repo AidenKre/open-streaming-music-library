@@ -21,6 +21,14 @@ final approvedDefault = _promptOf(
   mark: 'In use',
 );
 
+/// The question for the default with the last quality in use.
+final lastInUse = _promptOf(
+  const SetDefaultQuality(),
+  chosen: '128',
+  marked: '128',
+  mark: 'In use',
+);
+
 DownloadQualityPrompt _promptOf(
   QualityPurpose purpose, {
   required String? chosen,
