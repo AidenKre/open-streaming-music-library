@@ -69,6 +69,8 @@ class _ThrowingBrowse extends BrowseRepository {
   }) => Future.error(StateError('membership read failed'));
 }
 
+const _nothingOnDevice = RejectedUnplayableOffline(isOffline: true);
+
 const _album = AlbumUI(
   id: 7,
   name: 'Test Album',
@@ -130,7 +132,7 @@ void main() {
     for (final row in ['Play Next', 'Add to Queue']) {
       testWidgets('$name, $row with nothing playable offline shows "Nothing '
           'here plays offline."', (tester) async {
-        final actions = _OutcomeActions(const RejectedUnplayableOffline());
+        final actions = _OutcomeActions(_nothingOnDevice);
         await tester.pumpWidget(_build(card(), actions));
         await tester.pumpAndSettle();
         await tester.longPress(
@@ -276,7 +278,7 @@ void main() {
       for (final row in ['Play Next', 'Add to Queue']) {
         testWidgets('$name, $row with nothing playable offline shows '
             '"Nothing here plays offline."', (tester) async {
-          final actions = _OutcomeActions(const RejectedUnplayableOffline());
+          final actions = _OutcomeActions(_nothingOnDevice);
           await tester.pumpWidget(
             harness.wrap(
               Scaffold(body: build(track)),
@@ -308,7 +310,7 @@ void main() {
       Accepted(1),
       Superseded(),
       RejectedEmpty(),
-      RejectedUnplayableOffline(),
+      _nothingOnDevice,
     ]) {
       expect(
         CollectionDetailController.messageFor(outcome),
@@ -317,7 +319,7 @@ void main() {
       );
     }
     expect(
-      playbackOutcomeMessage(const RejectedUnplayableOffline()),
+      playbackOutcomeMessage(_nothingOnDevice),
       'Nothing here plays offline.',
     );
   });

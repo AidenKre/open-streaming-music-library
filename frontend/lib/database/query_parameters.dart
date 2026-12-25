@@ -199,7 +199,8 @@ class _TrackFilter {
   final List<SearchParameter> searchParams;
   final int? artistId;
 
-  /// Needs [artistId].
+  /// Needs an [artistId], which does not count: the album may have got another
+  /// artist since that was read.
   final int? albumId;
   final Set<LibraryFilter> filters;
 

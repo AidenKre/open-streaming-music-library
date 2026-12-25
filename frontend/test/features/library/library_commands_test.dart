@@ -172,7 +172,10 @@ void _refusalTests() {
     final sentences = <String>[];
     for (final (outcome, sentence) in const [
       (RejectedEmpty(), 'Nothing to play here right now.'),
-      (RejectedUnplayableOffline(), 'Nothing here plays offline.'),
+      (
+        RejectedUnplayableOffline(isOffline: true),
+        'Nothing here plays offline.',
+      ),
       (Failed('no sound'), "Couldn't start playback."),
     ]) {
       h.actions.scopeOutcome = outcome;
@@ -238,8 +241,12 @@ void _offTests() {
     final h = await LibraryPageHarness.create(onDevice: {});
     await h.open();
     h.isServerBlocked = true;
-    final state = await h.shows((state) => !state.canPlay);
-    expect(state.playOffReason, 'Nothing here plays offline.');
+    final state = await h.shows(
+      (state) => !state.canPlay && state.shuffleLibrary?.offReason != null,
+    );
+    const reason = 'Unavailable until the server answers';
+    expect(state.playOffReason, reason);
+    expect(state.shuffleLibrary!.offReason, reason);
     expect(state.isDownloadedOnly, isFalse);
     expect(state.canRefresh, isTrue);
   });
