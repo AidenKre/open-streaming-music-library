@@ -10,6 +10,7 @@ import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -24,6 +25,7 @@ void main() {
   _goneTests();
   _destinationTests();
   _nothingPlayingTests();
+  _unsettledSyncTests();
 }
 
 void _stateTests() {
@@ -203,7 +205,7 @@ void _commandTests() {
 }
 
 void _goneTests() {
-  test('a seek that is ended once the session is gone does nothing', () {
+  test('a drag that is cancelled once the session is gone does nothing', () {
     final harness = PlayerHarness(
       playing: playingAt(const Duration(seconds: 10)),
     );
@@ -212,9 +214,7 @@ void _goneTests() {
       ..dragSeek(const Duration(seconds: 40));
     harness.container.dispose();
 
-    commands
-      ..startSeek()
-      ..releaseSeek();
+    commands.cancelSeek();
     expect(harness.player.calls, isEmpty);
   });
 }
@@ -320,5 +320,24 @@ void _nothingPlayingTests() {
 
     await harness.report(playingAt(Duration.zero));
     expect(hint(), isNull, reason: 'a track plays');
+  });
+}
+
+void _unsettledSyncTests() {
+  test('an empty library is no reason while a later sync runs or after it '
+      'failed', () async {
+    final harness = PlayerHarness();
+    final hint = playerStateProvider.select((s) => s.nothingPlayingHint);
+    harness.synced = true;
+    await harness.until(hint, NothingPlayingHint.libraryEmpty);
+
+    harness.librarySync.set(const TrackSyncState(librarySyncing: true));
+    expect(harness.state.nothingPlayingHint, isNull);
+
+    harness.librarySync.set(const TrackSyncState(libraryError: 'boom'));
+    expect(harness.state.nothingPlayingHint, isNull);
+
+    harness.librarySync.set(const TrackSyncState());
+    await harness.until(hint, NothingPlayingHint.libraryEmpty);
   });
 }

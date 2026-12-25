@@ -34,11 +34,7 @@ class NotificationsViewModel extends ViewModel<NotificationsState>
   @override
   void closePopup() {
     if (!_isPopupOpen) return;
-    final over = [
-      for (final row in state.rows)
-        if (row.isOver) row.id,
-    ];
-    over.forEach(_feed.dismissFromBanner);
+    _feed.removeEnded([for (final row in state.rows) row.id]);
     _setPopupOpen(false);
   }
 
@@ -59,13 +55,7 @@ class NotificationsViewModel extends ViewModel<NotificationsState>
   }
 
   @override
-  void dismissBanner(String id) {
-    final NotificationsState(:banner, :moreBanners) = state;
-    // The feed drops an item that is over when it is dismissed.
-    if ([?banner, ...moreBanners].any((row) => row.id == id)) {
-      _feed.dismissFromBanner(id);
-    }
-  }
+  void dismissBanner(String id) => _feed.dismissFromBanner(id);
 
   @override
   void dismissMoreBanners() {

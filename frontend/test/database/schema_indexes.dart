@@ -44,7 +44,6 @@ const schemaIndexes = {
   'idx_upload_intents_path',
   'idx_upload_intents_run',
   'idx_upload_intents_order',
-  'idx_upload_intents_top_counts',
   'idx_tracks_file_path',
   'idx_tracks_damaged_file_path',
   'idx_tracks_added_order',

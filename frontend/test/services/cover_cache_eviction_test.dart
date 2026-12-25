@@ -2,21 +2,12 @@
 // is already gone. Files and index are in memory, as in cover_cache_test.
 import 'package:file/file.dart' as fs;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/services/cover_cache.dart';
 
 import '../helpers/memory_cover_cache.dart';
 
 const _limit = 100;
 
 String _url(int id) => 'http://s/cover_art/$id';
-
-CoverDiskCache _open(MemoryCoverFiles files, MemoryCoverIndex index) =>
-    CoverDiskCache(
-      repo: index,
-      fileSystem: files,
-      fileService: FakeCoverServer(),
-      limitBytes: _limit,
-    );
 
 void main() {
   _concurrentTests();
@@ -26,8 +17,7 @@ void main() {
 void _concurrentTests() {
   group('loads at once on a full cache', () {
     test('all succeed and the cache stays under its limit', () async {
-      final files = MemoryCoverFiles();
-      final cache = _open(files, MemoryCoverIndex());
+      final MemoryCoverCache(:files, :cache) = MemoryCoverCache(limit: _limit);
       await cache.getSingleFile(_url(1));
       await cache.getSingleFile(_url(2));
       await pumpEventQueue();
@@ -43,8 +33,7 @@ void _concurrentTests() {
     });
 
     test('keep their own pictures when Clear runs alongside them', () async {
-      final files = MemoryCoverFiles();
-      final cache = _open(files, MemoryCoverIndex());
+      final MemoryCoverCache(:files, :cache) = MemoryCoverCache(limit: _limit);
       await cache.getSingleFile(_url(1));
       await cache.getSingleFile(_url(2));
       await pumpEventQueue();
@@ -66,8 +55,7 @@ void _concurrentTests() {
 void _missingFileTests() {
   group('a picture whose file is already gone', () {
     test('is dropped on eviction without failing the load', () async {
-      final files = MemoryCoverFiles();
-      final cache = _open(files, MemoryCoverIndex());
+      final MemoryCoverCache(:files, :cache) = MemoryCoverCache(limit: _limit);
       await cache.getSingleFile(_url(1));
       await cache.getSingleFile(_url(2));
       await pumpEventQueue();

@@ -60,6 +60,61 @@ def name_in_use() -> TrackEditError:
     )
 
 
+def new_path_occupied() -> TrackEditError:
+    """The code of ``name_in_use``: to a client the new name is taken either way."""
+    return TrackEditError(
+        409,
+        "name_in_use",
+        "A file is already where a track's file would go. Nothing was changed.",
+        retryable=False,
+    )
+
+
+def _named(title: str | None) -> str:
+    return f'"{title}"' if title else "a track"
+
+
+def batch_name_in_use(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "name_in_use",
+        f"Another track already has the file name {_named(title)} would get. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        409,
+        "name_in_use",
+        f"A file is already where the file of {_named(title)} would go. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_file_unreadable(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "track_file_unreadable",
+        f"The server doesn't have permission to read the file of {_named(title)}. "
+        "The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_file_not_written(uuid_id: str, title: str | None, reason: Exception) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "master_write_failed",
+        f"The file of {_named(title)} could not be written: {reason}. Nothing was changed.",
+        retryable=True,
+        uuid_id=uuid_id,
+    )
+
+
 def album_name_in_use(album_name: str) -> TrackEditError:
     return TrackEditError(
         409,

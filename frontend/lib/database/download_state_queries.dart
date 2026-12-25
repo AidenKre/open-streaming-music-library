@@ -6,15 +6,15 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// the warning re-arms if the track changes on the server again later.
   /// Unknown uuids are ignored. One statement, so there's no read-then-write
   /// window for a concurrent `/changes` upsert to slip a newer revision into
-  /// (which would silently dismiss a change the user never saw).
+  /// (which would silently dismiss a change the user never saw). The ids are
+  /// one variable, a JSON list: a long list would pass SQLite's limit.
   Future<void> dismissStaleDownloads(Iterable<String> uuidIds) async {
-    final ids = uuidIds.toSet().toList(growable: false);
+    final ids = uuidIds.toList(growable: false);
     if (ids.isEmpty) return;
-    final placeholders = List.filled(ids.length, '?').join(', ');
     await customUpdate(
       'UPDATE tracks SET stale_dismissed_at_revision = revision '
-      'WHERE uuid_id IN ($placeholders)',
-      variables: ids.map(Variable.withString).toList(),
+      'WHERE uuid_id IN (SELECT value FROM json_each(?))',
+      variables: [Variable.withString(jsonEncode(ids))],
       updates: {tracks},
       updateKind: UpdateKind.update,
     );

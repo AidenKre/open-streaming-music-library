@@ -1,20 +1,20 @@
 """The user-editable track tag fields: ``EDIT_FIELD_SPECS``, the table, and
 ``EditableFields``, its request model.
 
-``GET /app/info`` advertises the table and the client's form renders from it; the
-database's edit allowlist, and the file tag names that differ from the column's,
+``GET /app/info`` advertises the table and the client's form renders from it. The
+statements of an edit, reading and writing the file's tags, and the tags of an upload
 come from it too.
 
 To add a field, add its spec and its typed field here; the import fails when one
-of them is missing. Nothing checks the rest, which names each field by hand:
+of them is missing. These places name each field by hand:
 
-- the ``trackmetadata`` column in ``database/init.sql`` and the statements in
-  ``app/database/`` that read and write it;
-- ``TrackMetaData``, and reading and writing the file's tags in
-  ``services/metadata.py``;
-- the tags of a staged upload in ``services/upload_validation.py`` and
-  ``services/upload_commit.py``;
+- the ``trackmetadata`` column in ``database/init.sql``, and the statements in
+  ``app/database/`` that add a track and read one;
+- ``TrackMetaData``;
 - the Flutter app's database table and track models.
+
+``tests/test_edit_field_round_trip.py`` sends every field through an edit, a batch and
+an upload, and fails for one that the server's places leave out.
 
 Imports nothing of the app, so the database layer, the services and the API
 models can all import it without cycles.
@@ -38,9 +38,12 @@ class EditFieldSpec:
     (text/int/year today; e.g. a future ``image`` slots in without refactor)."""
 
     ffmpeg_key: str | None = None
-    """The file tag name when it differs from the column (``None`` = same).
-    ``year``/``date`` are special-cased by the tag writer (both target the
-    file's single ``date`` tag), not here."""
+    """The file tag name when it differs from the column (``None`` = same)."""
+
+    @property
+    def file_tag(self) -> str:
+        """The tag of the file that holds the field."""
+        return self.ffmpeg_key or self.key
 
 
 # In display order — /app/info advertises fields in this order.
@@ -49,7 +52,8 @@ EDIT_FIELD_SPECS: tuple[EditFieldSpec, ...] = (
     EditFieldSpec("artist", "Artist", "text"),
     EditFieldSpec("album", "Album", "text"),
     EditFieldSpec("album_artist", "Album Artist", "text"),
-    EditFieldSpec("year", "Year", "year"),
+    # A file has one tag for both: the date, whose first four digits are the year.
+    EditFieldSpec("year", "Year", "year", ffmpeg_key="date"),
     EditFieldSpec("date", "Date", "text"),
     EditFieldSpec("genre", "Genre", "text"),
     EditFieldSpec("track_number", "Track Number", "int", ffmpeg_key="track"),

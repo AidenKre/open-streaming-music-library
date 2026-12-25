@@ -550,6 +550,7 @@ class TestPostJobsConflicts:
             track.uuid_id,
             old_path=str(track.file_path),
             temp_path=str(staged),
+            conversion_job_id=job_id,
         )
 
         r = _post_job(client, track.uuid_id, "aac", track.revision, 192)
@@ -585,6 +586,7 @@ class TestPostJobsConflicts:
             waiting.uuid_id,
             old_path=str(waiting.file_path),
             temp_path=str(staged),
+            conversion_job_id=job_id,
         )
         track = _add_track_with_file(client, tmp_path, codec="flac")
         library.insert_journal_entry(

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 
+import 'helpers/query_probes.dart';
 import 'helpers/test_database.dart';
 
 Map<String, dynamic> _trackJson({
@@ -450,7 +451,7 @@ void main() {
     });
 
     test('getTracksByUuids reads a very long list in chunks', () async {
-      final limited = testDatabase(interceptor: _VariableLimit());
+      final limited = testDatabase(interceptor: VariableLimit());
       await insertTrack(
         limited,
         uuid: 'a',
@@ -2115,19 +2116,4 @@ void main() {
       expect(await db.artistSuggestions('200'), isEmpty);
     });
   });
-}
-
-/// Refuses a statement with more variables than SQLite's own limit.
-class _VariableLimit extends QueryInterceptor {
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    if (args.length > 32000) {
-      throw StateError('too many SQL variables: ${args.length}');
-    }
-    return super.runSelect(executor, statement, args);
-  }
 }

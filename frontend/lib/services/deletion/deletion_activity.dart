@@ -3,21 +3,30 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
+import 'package:frontend/services/live_value.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// One item for each delete job that has not completed.
+/// One item for each delete job that has not completed and whose end is not
+/// acknowledged.
 final deletionActivityProvider = Provider<List<ActivityItem>>((ref) {
   final manager = ref.watch(deleteJobsManagerProvider);
-  void onChange() => ref.invalidateSelf();
-  manager.jobs.addListener(onChange);
-  ref.onDispose(() => manager.jobs.removeListener(onChange));
+  final acknowledged = liveValue(ref, manager.acknowledged);
   return [
-    for (final job in manager.jobs.value.values)
-      if (_severityAndTitle(job.phase, _tracks(job))
-          case (final severity, final title)?)
-        _itemFor(job, severity, title),
+    for (final job in liveValue(ref, manager.jobs).values)
+      if (!acknowledged.contains(job.operationUuid))
+        if (_severityAndTitle(job.phase, _tracks(job))
+            case (final severity, final title)?)
+          _itemFor(job, severity, title),
   ];
 });
+
+/// An acknowledged end is not told again as over.
+final deletionWithdrawnIdsProvider = Provider<Set<String>>((ref) {
+  final manager = ref.watch(deleteJobsManagerProvider);
+  return {for (final op in liveValue(ref, manager.acknowledged)) _idOf(op)};
+});
+
+String _idOf(String operationUuid) => 'deletion:$operationUuid';
 
 /// The severity and the title of a job in [phase] that deletes [tracks]; null
 /// for a completed job, which has no item.
@@ -47,12 +56,14 @@ final deletionActivityProvider = Provider<List<ActivityItem>>((ref) {
 
 ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String title) =>
     ActivityItem(
-      id: 'deletion:${job.operationUuid}',
+      id: _idOf(job.operationUuid),
       kind: ActivityKind.deletion,
       severity: severity,
       title: title,
       destination: const OpenDeletionJobs(),
-      endedTitle: 'Deletion ended',
+      // Only a job that completed stops being reported without being
+      // acknowledged.
+      endedTitle: 'Deleted ${_tracks(job)}',
       isWork: true,
       progress: _progress(job),
     );

@@ -945,7 +945,7 @@ void main() {
         db,
         onPatch: (_) async => ++patches == 1
             ? http.Response(
-                jsonEncode({'detail': 'locked field'}),
+                jsonEncode({'detail': 'Year is locked.'}),
                 422,
                 headers: {'content-type': 'application/json'},
               )
@@ -999,7 +999,7 @@ void main() {
       final outbox = _container(
         db,
         onPatch: (_) async => http.Response(
-          jsonEncode({'detail': 'locked field'}),
+          jsonEncode({'detail': 'Year is locked.'}),
           422,
           headers: {'content-type': 'application/json'},
         ),
@@ -1080,7 +1080,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(
         row.rejectionReason,
-        'Rejected by the server (invalid or locked field)',
+        'The server did not accept this edit. One of its values is not valid.',
       );
     },
   );
@@ -2275,7 +2275,7 @@ void main() {
         headers: {'content-type': 'application/json'},
       ),
       '422': () => http.Response(
-        jsonEncode({'detail': 'locked field'}),
+        jsonEncode({'detail': 'Year is locked.'}),
         422,
         headers: {'content-type': 'application/json'},
       ),

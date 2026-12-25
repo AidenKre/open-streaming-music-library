@@ -7,7 +7,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:io' show Directory, File, FileSystemException;
+import 'dart:io' show Directory, FileSystemException;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart'
@@ -40,6 +40,7 @@ import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
+import 'package:frontend/services/uploads/upload_anyway.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
@@ -292,6 +293,25 @@ class UploadManager {
     timer: _timer,
   );
 
+  late final UploadAnyway _uploadAnyway = UploadAnyway(
+    intents: _intents,
+    runs: _runs,
+    submissions: _submissions,
+    binding: _binding,
+    openSource: _openSource,
+    newUuid: _newUuid,
+    newBatchUuid: _newBatchUuid,
+  );
+
+  /// The binding token of the current sign-in; null when there is none or the
+  /// manager is closed.
+  Future<String?> _signInOrNull() async =>
+      isClosed ? null : (await _binding.current())?.localBindingId;
+
+  /// [_signInOrNull], or [UploadsUnavailable].
+  Future<String> _signIn() async =>
+      await _signInOrNull() ?? (throw const UploadsUnavailable());
+
   /// Hashes the sources, leaves out the ones the server would refuse, and
   /// persists the rest as `allocating` intents plus a prepared allocation
   /// submission per batch. Throws [UploadsUnavailable] (and writes nothing)
@@ -304,11 +324,9 @@ class UploadManager {
     void Function()? onRunStored,
   }) async {
     if (isClosed) throw const UploadsUnavailable();
-    final advertised = await _feature();
-    if (advertised == null) throw const UploadsUnavailable();
+    final limits = (await _feature())?.block.limits;
     final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
-    final limits = advertised.block.limits;
+    if (limits == null || token == null) throw const UploadsUnavailable();
 
     // The setting is read at the selection and never later.
     final autoImport = _importWithoutReview();
@@ -316,7 +334,7 @@ class UploadManager {
       final created = await _runs.create(
         token,
         kind: UploadRunKind.files,
-        label: 'Selected files',
+        label: selectedFilesLabel,
         autoImport: autoImport,
         filesFound: sources.length,
         bytesFound: sources.fold<int>(0, (n, s) => n + s.length),
@@ -338,22 +356,6 @@ class UploadManager {
     audioExtensions: (await _feature())?.block.audioExtensions,
   ).walk(Directory(path), stopped: stopped, onProgress: onProgress);
 
-  /// The source of a walked file: from the size and time the walk recorded
-  /// (no second stat before the run appears; a file changed since is caught
-  /// by `unchangedSinceSelected`), else opened.
-  Future<FileUploadSource> _walkedSource(FolderWalkResult walk, File file) {
-    final stat = walk.audioFileStats[file.path];
-    if (stat == null) return _openWalked(file.path);
-    return Future.value(
-      FileUploadSource(
-        path: file.path,
-        displayName: p.basename(file.path),
-        length: stat.size,
-        mtimeMs: stat.mtimeMs,
-      ),
-    );
-  }
-
   /// Creates the `folder` run for a walked folder and prepares it as
   /// [addFiles] prepares a `files` run. A walked file that cannot be opened is
   /// left out as unreadable. Throws [UploadsUnavailable] as [addFiles] does;
@@ -365,17 +367,15 @@ class UploadManager {
     void Function()? onRunStored,
   }) async {
     if (isClosed) throw const UploadsUnavailable();
-    final advertised = await _feature();
-    if (advertised == null) throw const UploadsUnavailable();
+    final limits = (await _feature())?.block.limits;
     final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
-    final limits = advertised.block.limits;
+    if (limits == null || token == null) throw const UploadsUnavailable();
 
     final sources = <FileUploadSource>[];
     final unreadable = <String>[];
     for (final file in walk.audioFiles) {
       try {
-        sources.add(await _walkedSource(walk, file));
+        sources.add(await walk.sourceOf(file, open: _openWalked));
       } on UploadSourceUnavailable {
         unreadable.add(p.basename(file.path));
       }
@@ -626,7 +626,7 @@ class UploadManager {
     final unreadable = <String>[];
     for (final file in walk.audioFiles) {
       try {
-        sources.add(await _walkedSource(walk, file));
+        sources.add(await walk.sourceOf(file, open: _openWalked));
       } on UploadSourceUnavailable {
         unreadable.add(p.basename(file.path));
       }
@@ -650,9 +650,7 @@ class UploadManager {
     bool Function()? stopped,
     void Function(int audioFound)? onProgress,
   }) async {
-    if (isClosed) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     final run = await _runs.find(token, runId);
     final root = run?.rootPath;
     if (run == null ||
@@ -1269,8 +1267,7 @@ class UploadManager {
   /// running transfer is aborted, and the runner sends the DELETE.
   /// An item this device holds no intent for throws [UploadIntentMissing].
   Future<void> cancel(String itemUuid) async {
-    if (isClosed) return;
-    final token = (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token == null) return;
     final intent = await _intents.find(token, itemUuid);
     if (intent == null) throw const UploadIntentMissing();
@@ -1309,8 +1306,24 @@ class UploadManager {
 
   /// Takes one ended file off this device's list; the server is not told.
   Future<void> dismiss(String itemUuid) async {
-    final token = isClosed ? null : (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token != null) await _intents.dismiss(token, itemUuid);
+  }
+
+  /// Sends the file of a row the library already had again, to be imported as
+  /// a second track: see [UploadAnyway.store]. A file that is gone
+  /// (`unreadable`) or changed (`differentFile`) has to be [picked] again.
+  Future<ReselectOutcome> uploadAnyway(
+    String itemUuid, {
+    FileUploadSource? picked,
+  }) async {
+    final token = await _signInOrNull();
+    if (token == null) return ReselectOutcome.notNeeded;
+    final did = await _uploadAnyway.store(token, itemUuid, picked: picked);
+    if (did == ReselectOutcome.accepted) {
+      _runner.request('uploadAnyway', bypassBackoff: true);
+    }
+    return did;
   }
 
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
@@ -1320,8 +1333,7 @@ class UploadManager {
     String itemUuid,
     FileUploadSource source,
   ) async {
-    if (isClosed) return ReselectOutcome.notNeeded;
-    final token = (await _binding.current())?.localBindingId;
+    final token = await _signInOrNull();
     if (token == null) return ReselectOutcome.notNeeded;
     final intent = await _intents.find(token, itemUuid);
     if (intent == null ||
@@ -1329,23 +1341,12 @@ class UploadManager {
             intent.lastState != UploadIntentState.sourceChanged)) {
       return ReselectOutcome.notNeeded;
     }
-    final UploadSourceDescriptor descriptor;
-    try {
-      descriptor = await UploadSourceDescriptor.of(source);
-    } on UploadSourceUnavailable {
-      return ReselectOutcome.unreadable;
-    } on UploadSourceChanged {
-      return ReselectOutcome.changedWhileReading;
-    }
-    if (descriptor.length != intent.expectedLength ||
-        descriptor.sha256.toLowerCase() !=
-            intent.expectedSha256?.toLowerCase()) {
-      return ReselectOutcome.differentFile;
-    }
+    final (file, outcome) = await describeSameFile(intent, () async => source);
+    if (file == null) return outcome;
     await _intents.update(
       token,
       [itemUuid],
-      source: Value(descriptor),
+      source: Value(file),
       lastState: const Value(UploadIntentState.allocated),
       lastErrorCode: const Value(null),
       transferOperationUuid: Value(_newUuid()),
@@ -1357,7 +1358,7 @@ class UploadManager {
       },
     );
     _runner.request('reselect', bypassBackoff: true);
-    return ReselectOutcome.accepted;
+    return outcome;
   }
 
   /// How long a hidden Uploads page follows this device's own commits.
@@ -1394,8 +1395,7 @@ class UploadManager {
     if (featureForNetwork(await _feature()) == null) {
       throw const UploadsUnavailable();
     }
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     final intent = await _intents.find(token, itemUuid);
     if (intent == null) throw const UploadIntentMissing();
 
@@ -1526,9 +1526,7 @@ class UploadManager {
     required int reviewVersion,
     required Map<String, dynamic> body,
   }) async {
-    if (isClosed) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     var intent = await _intents.find(token, itemUuid);
     if (intent == null) {
       // An item of another device: read it from the server and adopt it. An
@@ -1597,9 +1595,7 @@ class UploadManager {
       (runId == null) != (batchUuid == null),
       'give exactly one of runId and batchUuid',
     );
-    if (isClosed) throw const UploadsUnavailable();
-    final token = (await _binding.current())?.localBindingId;
-    if (token == null) throw const UploadsUnavailable();
+    final token = await _signIn();
     final failed = {
       for (final MapEntry(:key, :value) in _polling.batches.value.entries)
         if ((value.importFailed ?? 0) > 0) key,
@@ -1907,9 +1903,7 @@ class UploadManager {
             );
           case SubmissionRejected(:final code):
             final refusedFiles = _allocating(items).length;
-            // A batch that held no file to send never stops its run.
-            final limitRun =
-                code == storageLimitExceededCode && refusedFiles > 0
+            final limitRun = await _stopsRun(batchUuid, code, refusedFiles)
                 ? runId
                 : null;
             // The run is marked stopped before the refused files are
@@ -2582,6 +2576,14 @@ class UploadManager {
     return result;
   }
 
+  /// Whether the refusal of a batch stops its run at the storage limit: not
+  /// one of a batch that held no file to send, nor one of Upload anyway, whose
+  /// refused row stays, for the row it replaced is gone.
+  Future<bool> _stopsRun(String batchUuid, String code, int files) async =>
+      code == storageLimitExceededCode &&
+      files > 0 &&
+      !await _uploadAnyway.made(batchUuid);
+
   /// Whether the batch's allocation is still to be sent: an item is
   /// `allocating`, or one was cancelled after the batch may have been sent
   /// and before the server accepted it (the frozen body includes it). A
@@ -2694,15 +2696,13 @@ class UploadManager {
     // the body is built without a run and the batch is still allocated.
     final runId = items.map((i) => i.runId).nonNulls.firstOrNull;
     final run = runId == null ? null : await _runs.find(token, runId);
-    final request = allocationRequestOf(run, items);
-    // Idempotent for the same body: covers a kill between the intent insert
-    // and the prepare.
-    await _submissions.prepare(
-      kind: 'upload_allocation',
-      operationUuid: batchUuid,
-      frozenBodyJson: request.toFrozenJson(),
-      bindingToken: token,
+    final request = allocationRequestOf(
+      run,
+      items,
+      importDuplicates: await _uploadAnyway.made(batchUuid),
     );
+    // Covers a kill between the intent insert and the prepare.
+    await freezeAllocation(_submissions, token, request);
     return _submissions.submit(
       batchUuid,
       send: (r) async {

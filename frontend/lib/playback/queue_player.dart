@@ -1093,23 +1093,23 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  /// Seek, clamped here (not in the view): negative targets go to 0, and a
-  /// known duration bounds the end. An unknown duration is no upper bound.
-  Future<void> seek(Duration requested) {
-    return _serialize(() async {
-      final position = positionWithin(requested, state.playback.duration);
-      _startRebuildRun();
-      await _seekCurrentInLane(
-        position,
-        wantPlay: state.playback.playWhenReady,
-      );
-      state = state.copyWith(
-        playback: state.playback.copyWith(position: position),
-      );
-      _sinceCursorSave = _clock.stopwatch();
-      await _persistPlaybackCursor();
-    });
-  }
+  /// Goes to [requested], or the nearer end of the track. A seek made for the
+  /// queue entry [onItemId] is dropped once another one plays.
+  Future<void> seek(Duration requested, {int? onItemId}) =>
+      _serialize(() async {
+        if (onItemId != null && onItemId != _currentItemId) return;
+        final position = positionWithin(requested, state.playback.duration);
+        _startRebuildRun();
+        await _seekCurrentInLane(
+          position,
+          wantPlay: state.playback.playWhenReady,
+        );
+        state = state.copyWith(
+          playback: state.playback.copyWith(position: position),
+        );
+        _sinceCursorSave = _clock.stopwatch();
+        await _persistPlaybackCursor();
+      });
 
   /// Applies, shows and saves a volume change as one step, so a close (Log
   /// out, a reset, a disposed scope) never leaves the engine at a volume the
@@ -1377,7 +1377,8 @@ class QueuePlayer extends Notifier<AudioState>
     return resolution;
   }
 
-  /// Publishes [issues] as their applier. A missing
+  /// Publishes [issues] as their applier, all before the first repair, so that
+  /// listeners hear of them together however long the repairs take. A missing
   /// download confirmed by a file check (resolver or playback) also stops
   /// being claimed by the catalog, so no later seed, rebuild or tap
   /// hands the engine the dead path again.
@@ -1389,11 +1390,9 @@ class QueuePlayer extends Notifier<AudioState>
     Iterable<PlaybackIssue> issues, {
     bool publish = true,
   }) async {
-    for (final issue in issues) {
-      if (publish) _issues.publish(issue);
-      if (issue is LocalFileMissing) {
-        await _reconcileMissingDownload(issue.trackUuid);
-      }
+    if (publish) issues.forEach(_issues.publish);
+    for (final issue in issues.whereType<LocalFileMissing>()) {
+      await _reconcileMissingDownload(issue.trackUuid);
     }
   }
 

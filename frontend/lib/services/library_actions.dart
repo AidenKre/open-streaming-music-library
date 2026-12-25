@@ -509,8 +509,8 @@ String? redownloadResultMessage(({int failed, int total}) r) => r.failed == 0
     ? null
     : r.failed == r.total
     ? redownloadFailedMessage
-    : "Couldn't queue re-download for ${r.failed} of ${r.total} "
-          'tracks.';
+    : "Couldn't queue re-download for ${formatCount(r.failed)} of "
+          '${formatCount(r.total)} tracks.';
 
 /// Shown when a library menu's Delete download(s) did not finish.
 String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope

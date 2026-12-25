@@ -9,8 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/gated_send.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
-import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
@@ -45,7 +44,7 @@ void main() {
   tearDown(() => h.dispose());
 
   List<Override> overrides() => [
-    libraryToolsServerBlockedProvider.overrideWith((ref) {
+    serverBlockedProvider.overrideWith((ref) {
       void changed() => ref.invalidateSelf();
       blocked.addListener(changed);
       ref.onDispose(() => blocked.removeListener(changed));

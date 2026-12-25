@@ -1,8 +1,11 @@
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -86,6 +89,7 @@ class EditOutboxHarness {
     AppDatabase db,
     EditServer server, {
     ManualTimers? timers,
+    List<Override> overrides = const [],
   }) => EditOutboxHarness(
     db,
     container: testContainer(
@@ -105,6 +109,7 @@ class EditOutboxHarness {
           ref.onDispose(outbox.dispose);
           return outbox;
         }),
+        ...overrides,
       ],
     ),
   );
@@ -114,10 +119,16 @@ class EditOutboxHarness {
     AppDatabase db,
     EditServer server, {
     ManualTimers? timers,
+    List<Override> overrides = const [],
   }) async {
     await seedTestBinding(db);
     await seedLibrary(db, outboxLibrary);
-    return EditOutboxHarness.online(db, server, timers: timers);
+    return EditOutboxHarness.online(
+      db,
+      server,
+      timers: timers,
+      overrides: overrides,
+    );
   }
 
   final AppDatabase db;
@@ -233,6 +244,29 @@ class EditOutboxHarness {
   Future<Map<int, String>> artists() async => {
     for (final row in await db.watchArtistsByName().first)
       row.read<int>('id'): row.read<String>('name'),
+  };
+
+  /// The artists and albums as their lists have them, and of each track the
+  /// ids of its artist and album and its tags.
+  Future<Map<String, Object?>> catalog() async => {
+    'artists': await artists(),
+    'albums': {
+      for (final row
+          in await db
+              .selectAlbumList(
+                ListQuery(kind: MediaKind.albums),
+                orderBy: [AlbumOrderParameter(column: 'id')],
+              )
+              .get())
+        row.read<int>('id'):
+            '${row.read<String>('name')} by ${row.read<String>('artist')}',
+    },
+    'tracks': {
+      for (final t in await db.select(db.trackmetadata).get())
+        t.uuidId:
+            '${t.artistId}/${t.albumId} '
+            '${t.artist}, ${t.albumArtist}, ${t.album}',
+    },
   };
 
   /// Name and year of each named album row, by id.
