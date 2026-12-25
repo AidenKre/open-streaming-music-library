@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/annual_recap.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/ui/annual_recap_controller.dart';
 import 'package:frontend/ui/annual_recap_export_image.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';

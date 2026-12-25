@@ -41,10 +41,6 @@
             "moor_type": "string",
             "nullable": false,
             "customConstraints": null,
-            "defaultConstraints": "UNIQUE",
-            "dialectAwareDefaultConstraints": {
-              "sqlite": "UNIQUE"
-            },
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": [
@@ -66,8 +62,7 @@
                   },
                   "stored": true
                 }
-              },
-              "unique"
+              }
             ]
           }
         ],
@@ -251,6 +246,26 @@
             "getter_name": "revision",
             "moor_type": "int",
             "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "master_size_bytes",
+            "getter_name": "masterSizeBytes",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "bit_depth",
+            "getter_name": "bitDepth",
+            "moor_type": "int",
+            "nullable": true,
             "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
@@ -937,10 +952,62 @@
         "was_declared_in_moor": false,
         "columns": [
           {
+            "name": "id",
+            "getter_name": "id",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "PRIMARY KEY AUTOINCREMENT",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "PRIMARY KEY AUTOINCREMENT"
+            },
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": [
+              "auto-increment"
+            ]
+          },
+          {
             "name": "uuid_id",
             "getter_name": "uuidId",
             "moor_type": "string",
-            "nullable": false,
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "batch_id",
+            "getter_name": "batchId",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "defaultConstraints": "UNIQUE",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "UNIQUE"
+            },
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": [
+              "unique"
+            ]
+          },
+          {
+            "name": "album_id",
+            "getter_name": "albumId",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "artist_id",
+            "getter_name": "artistId",
+            "moor_type": "int",
+            "nullable": true,
             "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
@@ -1017,6 +1084,34 @@
             "dsl_features": []
           },
           {
+            "name": "sent",
+            "getter_name": "sent",
+            "moor_type": "bool",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "CHECK (\"sent\" IN (0, 1))",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "CHECK (\"sent\" IN (0, 1))"
+            },
+            "default_dart": "const CustomExpression('0')",
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "on_own_row",
+            "getter_name": "onOwnRow",
+            "moor_type": "bool",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "CHECK (\"on_own_row\" IN (0, 1))",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "CHECK (\"on_own_row\" IN (0, 1))"
+            },
+            "default_dart": "const CustomExpression('0')",
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
             "name": "updated_at",
             "getter_name": "updatedAt",
             "moor_type": "int",
@@ -1029,14 +1124,111 @@
         ],
         "is_virtual": false,
         "without_rowid": false,
-        "constraints": [],
-        "explicit_pk": [
-          "uuid_id"
+        "constraints": [
+          "CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL))",
+          "CHECK ((batch_id IS NULL) = (artist_id IS NULL))",
+          "CHECK (album_id IS NULL OR batch_id IS NOT NULL)"
         ]
       }
     },
     {
       "id": 8,
+      "references": [
+        7
+      ],
+      "type": "table",
+      "data": {
+        "name": "pending_batch_tracks",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "edit_id",
+            "getter_name": "editId",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "REFERENCES pending_edits (id) ON DELETE CASCADE",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "REFERENCES pending_edits (id) ON DELETE CASCADE"
+            },
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": [
+              {
+                "foreign_key": {
+                  "to": {
+                    "table": "pending_edits",
+                    "column": "id"
+                  },
+                  "initially_deferred": false,
+                  "on_update": null,
+                  "on_delete": "cascade"
+                }
+              }
+            ]
+          },
+          {
+            "name": "uuid_id",
+            "getter_name": "uuidId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "base_revision",
+            "getter_name": "baseRevision",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "server_revision",
+            "getter_name": "serverRevision",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "original_values_json",
+            "getter_name": "originalValuesJson",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "values_json",
+            "getter_name": "valuesJson",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": false,
+        "constraints": [],
+        "explicit_pk": [
+          "edit_id",
+          "uuid_id"
+        ]
+      }
+    },
+    {
+      "id": 9,
       "references": [],
       "type": "table",
       "data": {
@@ -1141,7 +1333,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 10,
       "references": [],
       "type": "table",
       "data": {
@@ -1178,7 +1370,7 @@
       }
     },
     {
-      "id": 10,
+      "id": 11,
       "references": [],
       "type": "table",
       "data": {
@@ -1324,7 +1516,7 @@
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "references": [],
       "type": "table",
       "data": {
@@ -1361,7 +1553,7 @@
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "references": [],
       "type": "table",
       "data": {
@@ -1418,7 +1610,7 @@
       }
     },
     {
-      "id": 13,
+      "id": 14,
       "references": [],
       "type": "table",
       "data": {
@@ -1478,7 +1670,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 15,
       "references": [],
       "type": "table",
       "data": {
@@ -1609,7 +1801,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 16,
       "references": [],
       "type": "table",
       "data": {
@@ -1715,7 +1907,7 @@
       }
     },
     {
-      "id": 16,
+      "id": 17,
       "references": [],
       "type": "table",
       "data": {
@@ -1925,6 +2117,20 @@
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
+          },
+          {
+            "name": "dismissed",
+            "getter_name": "dismissed",
+            "moor_type": "bool",
+            "nullable": false,
+            "customConstraints": null,
+            "defaultConstraints": "CHECK (\"dismissed\" IN (0, 1))",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "CHECK (\"dismissed\" IN (0, 1))"
+            },
+            "default_dart": "const CustomExpression('0')",
+            "default_client_dart": null,
+            "dsl_features": []
           }
         ],
         "is_virtual": false,
@@ -1935,7 +2141,7 @@
       }
     },
     {
-      "id": 17,
+      "id": 18,
       "references": [],
       "type": "table",
       "data": {
@@ -2101,7 +2307,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 19,
       "references": [],
       "type": "table",
       "data": {
@@ -2211,7 +2417,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 20,
       "references": [],
       "type": "table",
       "data": {
@@ -2289,7 +2495,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 21,
       "references": [
         1
       ],
@@ -2308,7 +2514,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 22,
       "references": [
         1
       ],
@@ -2327,20 +2533,6 @@
       }
     },
     {
-      "id": 22,
-      "references": [
-        1
-      ],
-      "type": "index",
-      "data": {
-        "on": 1,
-        "name": "idx_albums_regular",
-        "sql": "CREATE UNIQUE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0",
-        "unique": true,
-        "columns": []
-      }
-    },
-    {
       "id": 23,
       "references": [
         1
@@ -2348,9 +2540,9 @@
       "type": "index",
       "data": {
         "on": 1,
-        "name": "idx_albums_singles",
-        "sql": "CREATE UNIQUE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1",
-        "unique": true,
+        "name": "idx_albums_regular",
+        "sql": "CREATE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0",
+        "unique": false,
         "columns": []
       }
     },
@@ -2382,18 +2574,27 @@
       "data": {
         "on": 2,
         "name": "idx_tracks_damaged_file_path",
-        "sql": null,
+        "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL",
         "unique": false,
-        "columns": [
-          {
-            "column": "damaged_file_path",
-            "order_by": null
-          }
-        ]
+        "columns": []
       }
     },
     {
       "id": 26,
+      "references": [
+        2
+      ],
+      "type": "index",
+      "data": {
+        "on": 2,
+        "name": "idx_tracks_added_order",
+        "sql": "CREATE INDEX idx_tracks_added_order ON tracks (created_at DESC, uuid_id)",
+        "unique": false,
+        "columns": []
+      }
+    },
+    {
+      "id": 27,
       "references": [
         3
       ],
@@ -2412,7 +2613,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 28,
       "references": [
         3
       ],
@@ -2431,7 +2632,7 @@
       }
     },
     {
-      "id": 28,
+      "id": 29,
       "references": [
         3
       ],
@@ -2450,7 +2651,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 30,
       "references": [
         3
       ],
@@ -2469,7 +2670,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 31,
       "references": [
         3
       ],
@@ -2488,7 +2689,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 32,
       "references": [
         3
       ],
@@ -2507,7 +2708,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 33,
       "references": [
         3
       ],
@@ -2526,7 +2727,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 34,
       "references": [
         3
       ],
@@ -2545,7 +2746,7 @@
       }
     },
     {
-      "id": 34,
+      "id": 35,
       "references": [
         3
       ],
@@ -2564,7 +2765,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 36,
       "references": [
         3
       ],
@@ -2578,7 +2779,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 37,
       "references": [
         3
       ],
@@ -2597,7 +2798,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 38,
       "references": [
         3
       ],
@@ -2616,7 +2817,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 39,
       "references": [
         3
       ],
@@ -2635,7 +2836,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 40,
       "references": [
         3
       ],
@@ -2654,7 +2855,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 41,
       "references": [
         3
       ],
@@ -2673,7 +2874,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 42,
       "references": [
         3
       ],
@@ -2692,7 +2893,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 43,
       "references": [
         3
       ],
@@ -2711,7 +2912,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 44,
       "references": [
         3
       ],
@@ -2730,7 +2931,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 45,
       "references": [
         3
       ],
@@ -2738,13 +2939,27 @@
       "data": {
         "on": 3,
         "name": "idx_tm_library_queue_order",
-        "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist, album, disc_number, track_number, uuid_id)",
+        "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END COLLATE NOCASE, artist_id, album IS NULL, CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END COLLATE NOCASE, CASE WHEN album IS NOT NULL THEN album_id END, disc_number, track_number, uuid_id)",
         "unique": false,
         "columns": []
       }
     },
     {
-      "id": 45,
+      "id": 46,
+      "references": [
+        3
+      ],
+      "type": "index",
+      "data": {
+        "on": 3,
+        "name": "idx_tm_title_order",
+        "sql": "CREATE INDEX idx_tm_title_order ON trackmetadata (title IS NULL, title COLLATE NOCASE, uuid_id)",
+        "unique": false,
+        "columns": []
+      }
+    },
+    {
+      "id": 47,
       "references": [
         3
       ],
@@ -2758,7 +2973,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 48,
       "references": [
         3
       ],
@@ -2772,7 +2987,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 49,
       "references": [
         5
       ],
@@ -2799,7 +3014,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 50,
       "references": [
         5
       ],
@@ -2822,7 +3037,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 51,
       "references": [
         6
       ],
@@ -2845,7 +3060,7 @@
       }
     },
     {
-      "id": 50,
+      "id": 52,
       "references": [
         6
       ],
@@ -2868,13 +3083,51 @@
       }
     },
     {
-      "id": 51,
+      "id": 53,
       "references": [
-        10
+        7
       ],
       "type": "index",
       "data": {
-        "on": 10,
+        "on": 7,
+        "name": "idx_pending_edits_uuid",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "uuid_id",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "references": [
+        8
+      ],
+      "type": "index",
+      "data": {
+        "on": 8,
+        "name": "idx_pending_batch_tracks_uuid",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "uuid_id",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "references": [
+        11
+      ],
+      "type": "index",
+      "data": {
+        "on": 11,
         "name": "idx_history_events_pending",
         "sql": null,
         "unique": false,
@@ -2891,13 +3144,13 @@
       }
     },
     {
-      "id": 52,
+      "id": 56,
       "references": [
-        10
+        11
       ],
       "type": "index",
       "data": {
-        "on": 10,
+        "on": 11,
         "name": "idx_history_events_kind_occurred",
         "sql": "CREATE INDEX idx_history_events_kind_occurred ON history_events (kind, occurred_at DESC, event_uuid DESC)",
         "unique": false,
@@ -2905,13 +3158,13 @@
       }
     },
     {
-      "id": 53,
+      "id": 57,
       "references": [
-        14
+        15
       ],
       "type": "index",
       "data": {
-        "on": 14,
+        "on": 15,
         "name": "idx_active_listens_accumulating",
         "sql": "CREATE UNIQUE INDEX idx_active_listens_accumulating ON active_listens (state) WHERE state = 'accumulating'",
         "unique": true,
@@ -2919,13 +3172,13 @@
       }
     },
     {
-      "id": 54,
+      "id": 58,
       "references": [
-        15
+        16
       ],
       "type": "index",
       "data": {
-        "on": 15,
+        "on": 16,
         "name": "idx_durable_submissions_unresolved",
         "sql": null,
         "unique": false,
@@ -2946,13 +3199,13 @@
       }
     },
     {
-      "id": 55,
+      "id": 59,
       "references": [
-        16
+        17
       ],
       "type": "index",
       "data": {
-        "on": 16,
+        "on": 17,
         "name": "idx_upload_intents_batch",
         "sql": null,
         "unique": false,
@@ -2973,13 +3226,13 @@
       }
     },
     {
-      "id": 56,
+      "id": 60,
       "references": [
-        16
+        17
       ],
       "type": "index",
       "data": {
-        "on": 16,
+        "on": 17,
         "name": "idx_upload_intents_state",
         "sql": null,
         "unique": false,
@@ -3012,13 +3265,13 @@
       }
     },
     {
-      "id": 57,
+      "id": 61,
       "references": [
-        16
+        17
       ],
       "type": "index",
       "data": {
-        "on": 16,
+        "on": 17,
         "name": "idx_upload_intents_digest",
         "sql": null,
         "unique": false,
@@ -3035,13 +3288,13 @@
       }
     },
     {
-      "id": 58,
+      "id": 62,
       "references": [
-        16
+        17
       ],
       "type": "index",
       "data": {
-        "on": 16,
+        "on": 17,
         "name": "idx_upload_intents_path",
         "sql": null,
         "unique": false,
@@ -3058,13 +3311,13 @@
       }
     },
     {
-      "id": 59,
+      "id": 63,
       "references": [
-        16
+        17
       ],
       "type": "index",
       "data": {
-        "on": 16,
+        "on": 17,
         "name": "idx_upload_intents_run",
         "sql": null,
         "unique": false,
@@ -3080,18 +3333,22 @@
           {
             "column": "last_state",
             "order_by": null
+          },
+          {
+            "column": "batch_uuid",
+            "order_by": null
           }
         ]
       }
     },
     {
-      "id": 60,
+      "id": 64,
       "references": [
-        16
+        17
       ],
       "type": "index",
       "data": {
-        "on": 16,
+        "on": 17,
         "name": "idx_upload_intents_order",
         "sql": null,
         "unique": false,
@@ -3102,6 +3359,10 @@
           },
           {
             "column": "parent_item_uuid",
+            "order_by": null
+          },
+          {
+            "column": "dismissed",
             "order_by": null
           },
           {
@@ -3119,29 +3380,6 @@
           {
             "column": "item_uuid",
             "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 61,
-      "references": [
-        16
-      ],
-      "type": "index",
-      "data": {
-        "on": 16,
-        "name": "idx_upload_intents_top_counts",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "local_binding_id",
-            "order_by": null
-          },
-          {
-            "column": "parent_item_uuid",
-            "order_by": null
           },
           {
             "column": "last_state",
@@ -3149,10 +3387,6 @@
           },
           {
             "column": "last_error_code",
-            "order_by": null
-          },
-          {
-            "column": "batch_uuid",
             "order_by": null
           },
           {
@@ -3169,7 +3403,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"artists\" (\"id\" INTEGER NOT NULL, \"name\" TEXT NOT NULL, \"name_lower\" TEXT NOT NULL GENERATED ALWAYS AS (LOWER(\"name\")) STORED UNIQUE, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"artists\" (\"id\" INTEGER NOT NULL, \"name\" TEXT NOT NULL, \"name_lower\" TEXT NOT NULL GENERATED ALWAYS AS (LOWER(\"name\")) STORED, PRIMARY KEY (\"id\"));"
         }
       ]
     },
@@ -3187,7 +3421,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"tracks\" (\"uuid_id\" TEXT NOT NULL, \"file_path\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"last_updated\" INTEGER NOT NULL, \"revision\" INTEGER NOT NULL, \"downloaded_bitrate_kbps\" INTEGER NULL, \"file_size_bytes\" INTEGER NULL, \"downloaded_quality\" TEXT NULL, \"downloaded_at_revision\" INTEGER NULL, \"downloaded_codec\" TEXT NULL, \"stale_dismissed_at_revision\" INTEGER NULL, \"damaged_file_path\" TEXT NULL, PRIMARY KEY (\"uuid_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"tracks\" (\"uuid_id\" TEXT NOT NULL, \"file_path\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"last_updated\" INTEGER NOT NULL, \"revision\" INTEGER NOT NULL, \"master_size_bytes\" INTEGER NULL, \"bit_depth\" INTEGER NULL, \"downloaded_bitrate_kbps\" INTEGER NULL, \"file_size_bytes\" INTEGER NULL, \"downloaded_quality\" TEXT NULL, \"downloaded_at_revision\" INTEGER NULL, \"downloaded_codec\" TEXT NULL, \"stale_dismissed_at_revision\" INTEGER NULL, \"damaged_file_path\" TEXT NULL, PRIMARY KEY (\"uuid_id\"));"
         }
       ]
     },
@@ -3232,7 +3466,16 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"pending_edits\" (\"uuid_id\" TEXT NOT NULL, \"values_json\" TEXT NOT NULL, \"write_mode\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"rejection_reason\" TEXT NULL, \"updated_at\" INTEGER NOT NULL, PRIMARY KEY (\"uuid_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"pending_edits\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"uuid_id\" TEXT NULL, \"batch_id\" TEXT NULL UNIQUE, \"album_id\" INTEGER NULL, \"artist_id\" INTEGER NULL, \"values_json\" TEXT NOT NULL, \"write_mode\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"status\" TEXT NOT NULL DEFAULT 'pending', \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"rejection_reason\" TEXT NULL, \"sent\" INTEGER NOT NULL DEFAULT 0 CHECK (\"sent\" IN (0, 1)), \"on_own_row\" INTEGER NOT NULL DEFAULT 0 CHECK (\"on_own_row\" IN (0, 1)), \"updated_at\" INTEGER NOT NULL, CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL)), CHECK ((batch_id IS NULL) = (artist_id IS NULL)), CHECK (album_id IS NULL OR batch_id IS NOT NULL));"
+        }
+      ]
+    },
+    {
+      "name": "pending_batch_tracks",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"pending_batch_tracks\" (\"edit_id\" INTEGER NOT NULL REFERENCES pending_edits (id) ON DELETE CASCADE, \"uuid_id\" TEXT NOT NULL, \"base_revision\" INTEGER NULL, \"server_revision\" INTEGER NULL, \"original_values_json\" TEXT NULL, \"values_json\" TEXT NULL, PRIMARY KEY (\"edit_id\", \"uuid_id\"));"
         }
       ]
     },
@@ -3313,7 +3556,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"upload_intents\" (\"item_uuid\" TEXT NOT NULL, \"batch_uuid\" TEXT NOT NULL, \"parent_item_uuid\" TEXT NULL, \"selection_index\" INTEGER NOT NULL, \"display_name\" TEXT NOT NULL, \"expected_sha256\" TEXT NULL, \"expected_length\" INTEGER NULL, \"last_state\" TEXT NOT NULL, \"last_error_code\" TEXT NULL, \"operation_uuid\" TEXT NULL, \"transfer_operation_uuid\" TEXT NULL, \"review_generation\" INTEGER NULL, \"draft_json\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"run_id\" TEXT NULL, \"source_path\" TEXT NULL, \"source_mtime_ms\" INTEGER NULL, \"last_error_retryable\" INTEGER NULL CHECK (\"last_error_retryable\" IN (0, 1)), PRIMARY KEY(item_uuid));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"upload_intents\" (\"item_uuid\" TEXT NOT NULL, \"batch_uuid\" TEXT NOT NULL, \"parent_item_uuid\" TEXT NULL, \"selection_index\" INTEGER NOT NULL, \"display_name\" TEXT NOT NULL, \"expected_sha256\" TEXT NULL, \"expected_length\" INTEGER NULL, \"last_state\" TEXT NOT NULL, \"last_error_code\" TEXT NULL, \"operation_uuid\" TEXT NULL, \"transfer_operation_uuid\" TEXT NULL, \"review_generation\" INTEGER NULL, \"draft_json\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"run_id\" TEXT NULL, \"source_path\" TEXT NULL, \"source_mtime_ms\" INTEGER NULL, \"last_error_retryable\" INTEGER NULL CHECK (\"last_error_retryable\" IN (0, 1)), \"dismissed\" INTEGER NOT NULL DEFAULT 0 CHECK (\"dismissed\" IN (0, 1)), PRIMARY KEY(item_uuid));"
         }
       ]
     },
@@ -3367,16 +3610,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE UNIQUE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0"
-        }
-      ]
-    },
-    {
-      "name": "idx_albums_singles",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE UNIQUE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1"
+          "sql": "CREATE INDEX idx_albums_regular ON albums (name_lower, artist_id) WHERE is_single_grouping = 0"
         }
       ]
     },
@@ -3394,7 +3628,16 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path)"
+          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path) WHERE damaged_file_path IS NOT NULL"
+        }
+      ]
+    },
+    {
+      "name": "idx_tracks_added_order",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_tracks_added_order ON tracks (created_at DESC, uuid_id)"
         }
       ]
     },
@@ -3565,7 +3808,16 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist, album, disc_number, track_number, uuid_id)"
+          "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END COLLATE NOCASE, artist_id, album IS NULL, CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END COLLATE NOCASE, CASE WHEN album IS NOT NULL THEN album_id END, disc_number, track_number, uuid_id)"
+        }
+      ]
+    },
+    {
+      "name": "idx_tm_title_order",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_tm_title_order ON trackmetadata (title IS NULL, title COLLATE NOCASE, uuid_id)"
         }
       ]
     },
@@ -3620,6 +3872,24 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_queue_session_play_order_session_item ON queue_session_play_order (session_id, item_id)"
+        }
+      ]
+    },
+    {
+      "name": "idx_pending_edits_uuid",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_pending_edits_uuid ON pending_edits (uuid_id)"
+        }
+      ]
+    },
+    {
+      "name": "idx_pending_batch_tracks_uuid",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_pending_batch_tracks_uuid ON pending_batch_tracks (uuid_id)"
         }
       ]
     },
@@ -3700,7 +3970,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_run ON upload_intents (local_binding_id, run_id, last_state)"
+          "sql": "CREATE INDEX idx_upload_intents_run ON upload_intents (local_binding_id, run_id, last_state, batch_uuid)"
         }
       ]
     },
@@ -3709,16 +3979,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, created_at, batch_uuid, selection_index, item_uuid)"
-        }
-      ]
-    },
-    {
-      "name": "idx_upload_intents_top_counts",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_upload_intents_top_counts ON upload_intents (local_binding_id, parent_item_uuid, last_state, last_error_code, batch_uuid, expected_sha256)"
+          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, dismissed, created_at, batch_uuid, selection_index, item_uuid, last_state, last_error_code, expected_sha256)"
         }
       ]
     }

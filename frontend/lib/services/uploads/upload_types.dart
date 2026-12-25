@@ -46,7 +46,7 @@ class LeftOutFile {
   final LeftOutReason reason;
 }
 
-/// What `UploadManager.reselect` did.
+/// What `UploadManager.reselect` or `UploadManager.uploadAnyway` did.
 enum ReselectOutcome {
   accepted,
   differentFile,
