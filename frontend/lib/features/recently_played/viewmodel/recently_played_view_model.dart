@@ -62,8 +62,7 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
 
   @override
   void setDownloadedOnly(bool value) {
-    if (place is! RecentlyPlayedSectionPlace) return;
-    if (value != _lists.isDownloadedOnly) _lists.setDownloadedOnly(value);
+    if (place is RecentlyPlayedSectionPlace) _lists.setDownloadedOnly(value);
   }
 
   @override
@@ -99,25 +98,19 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
   void pressSettings() => _goTo(const OpenSettings());
 
   @override
-  void pressPlay() => _startAll((actions, list) => actions.playList(list));
+  void pressPlay() =>
+      unawaited(_startAll((actions, list) => actions.playList(list)));
 
   @override
   void pressShuffle() =>
-      _startAll((actions, list) => actions.shuffleList(list));
+      unawaited(_startAll((actions, list) => actions.shuffleList(list)));
 
-  void _startAll(
+  Future<void> _startAll(
     Future<PlaybackOutcome> Function(LibraryActionControls, PlayableList) start,
-  ) {
-    if (!state.canPlay) return;
-    if (_reading.playable case final list?) {
-      unawaited(_startOrRenew((actions) => start(actions, list)));
-    }
-  }
-
-  Future<void> _startOrRenew(
-    Future<PlaybackOutcome> Function(LibraryActionControls) start,
   ) async {
-    final outcome = await _runner.run(start);
+    final list = _reading.playable;
+    if (!state.canPlay || list == null) return;
+    final outcome = await _runner.run((actions) => start(actions, list));
     if (outcome is RejectedExpiredSnapshot && ref.mounted) takeSnapshot();
   }
 
