@@ -131,7 +131,9 @@ mixin _BatchEditQueries
 
   /// The first pending edit `e` for which [where] holds and that is not in
   /// [leavingOut]. One that moves a track into the album or artist of an
-  /// earlier batch waits behind that one; a rejected edit holds nothing up.
+  /// earlier batch waits behind that one, and the rename of an artist behind
+  /// the edits that moved a track away from them; a rejected edit holds nothing
+  /// up.
   Future<PendingEdit?> _firstToSend(
     Set<int> leavingOut, {
     required String where,
@@ -147,7 +149,10 @@ mixin _BatchEditQueries
       ).getSingleOrNull();
       if (row == null) return null;
       final edit = await pendingEdits.mapFromRow(row);
-      if (!await _movesIntoEarlierBatch(edit)) return edit;
+      if (!await _movesIntoEarlierBatch(edit) &&
+          !await _mayGetTracksBack(edit)) {
+        return edit;
+      }
       passedOver.add(edit.id);
     }
   }
@@ -426,11 +431,15 @@ mixin _BatchEditQueries
     final entry = await (select(
       pendingEdits,
     )..where((t) => t.id.equals(id))).getSingleOrNull();
-    if (entry == null) return;
+    if (entry != null) await _undoEdit(entry, reason: reason);
+  });
+
+  /// Undoes [entry], which stays as rejected, and brings the later batches in
+  /// line with that.
+  Future<void> _undoEdit(PendingEdit entry, {String? reason}) async {
     await takeBackEdit(entry);
-    await _leaveBatchesMovedInto(entry);
     await _writeEntry(
-      id,
+      entry.id,
       PendingEditsCompanion(
         status: const Value(PendingEditStatus.rejected),
         rejectionReason: Value(reason),
@@ -438,7 +447,8 @@ mixin _BatchEditQueries
         sent: const Value(false),
       ),
     );
-  });
+    await _alignLaterBatches(entry);
+  }
 
   /// The server has newer versions of tracks of the batch: [current] is the
   /// revision of each. A track the batch did not list is one of its album or
@@ -522,13 +532,7 @@ mixin _BatchEditQueries
     final uuids = {
       for (final track in await _tracksOfBatch(entryId)) track.uuidId,
     };
-    final before = await readSearchBeforeWrite(
-      trackIds: uuids,
-      artistIds: const {},
-      albumIds: const {},
-    );
-    await _showWaitingEdits(uuids, onServerValues: false);
-    await applySearchDelta(before, parentsPruned: false);
+    await _showWaitingEditsAnew(uuids);
     return true;
   });
 
@@ -550,14 +554,7 @@ mixin _BatchEditQueries
         newName,
         await readEditableColumnsOf(joined),
       );
-      for (final MapEntry(key: uuid, value: own)
-          in (values ?? const {}).entries) {
-        await (update(pendingBatchTracks)
-              ..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuid)))
-            .write(
-              PendingBatchTracksCompanion(valuesJson: Value(jsonEncode(own))),
-            );
-      }
+      await _changeRename(entryId, from: const {}, to: values ?? const {});
     });
   }
 
@@ -595,7 +592,7 @@ mixin _BatchEditQueries
       pendingEdits,
     )..where((t) => t.id.equals(entryId))).getSingle();
     if (_MovedTrackQueries._canMove(entry)) {
-      await _leaveLaterBatches(entry, only: unnamed);
+      await _alignLaterBatchesLifted(entry, only: unnamed);
     }
     await _removeFromBatch(entryId, unnamed);
     if (await _hasTracks(entryId)) return false;
@@ -623,23 +620,31 @@ mixin _BatchEditQueries
           )
           .get();
 
-  /// [uuid] shows what the server has. Does nothing when entry [entryId] is not
+  /// [uuids] show what the server has. Does nothing when entry [entryId] is not
   /// a "take server". Returns whether the entry is finished, with no track
-  /// left.
-  Future<bool> finishTakeServer(int entryId, String uuid) =>
-      transaction(() async {
-        final entry =
-            await (select(pendingEdits)
-                  ..where((t) => t.id.equals(entryId))
-                  ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
-                .getSingleOrNull();
-        if (entry == null) return false;
-        await _leaveBatchesMovedInto(entry, only: {uuid});
-        await _removeFromBatch(entryId, {uuid});
-        if (await _hasTracks(entryId)) return false;
-        await deleteEdit(entryId);
-        return true;
-      });
+  /// left. Without [rebuildParentFts] the caller rebuilds the search entries of
+  /// artists and albums.
+  Future<bool> finishTakeServer(
+    int entryId,
+    Set<String> uuids, {
+    bool rebuildParentFts = true,
+  }) => transaction(() async {
+    final entry =
+        await (select(pendingEdits)
+              ..where((t) => t.id.equals(entryId))
+              ..where((t) => t.status.equals(PendingEditStatus.takeServer)))
+            .getSingleOrNull();
+    if (entry == null) return false;
+    await _alignLaterBatches(
+      entry,
+      only: uuids,
+      rebuildParentFts: rebuildParentFts,
+    );
+    await _removeFromBatch(entryId, uuids);
+    if (await _hasTracks(entryId)) return false;
+    await deleteEdit(entryId);
+    return true;
+  });
 
   /// The person took the server's version of [uuid], which is [revision]: the
   /// edits of it made after the one they gave up build on that version.
@@ -659,62 +664,4 @@ mixin _BatchEditQueries
   /// back to that version. The caller updates the search entries.
   Future<void> showWaitingEditsAgain(Set<String> uuids) =>
       _showWaitingEdits(uuids, onServerValues: true);
-
-  /// With [onServerValues] the rows hold none of the edits; without, whatever
-  /// they show of them is lifted first.
-  Future<void> _showWaitingEdits(
-    Set<String> uuids, {
-    required bool onServerValues,
-  }) async {
-    final edits = await _waitingEditsOf(uuids);
-    if (edits.isEmpty) return;
-    final rows = await readEditableColumnsOf(edits.keys.toSet());
-    final shown = <String, Map<String, Object?>>{};
-    for (final MapEntry(key: uuid, value: own) in edits.entries) {
-      var row = rows[uuid];
-      if (row == null) continue; // not on this device
-      if (!onServerValues) {
-        for (final edit in own.reversed) {
-          row = {
-            ...row!,
-            for (final MapEntry(key: field, value: before)
-                in edit.before.entries)
-              if (edit.values.containsKey(field) &&
-                  edit.values[field] == row[field])
-                field: before,
-          };
-        }
-      }
-      for (final edit in own) {
-        await _setSnapshot(edit, row!);
-        row = {...row, ...edit.values};
-      }
-      shown[uuid] = {for (final edit in own) ...edit.values};
-    }
-    for (final (values, tracks) in _EditOutboxQueries._byValues(shown)) {
-      await _writeEditableColumns(tracks, values);
-    }
-  }
-
-  /// The edits of each of [uuids] whose outcome is open, in their order.
-  Future<Map<String, List<_TrackEdit>>> _waitingEditsOf(
-    Set<String> uuids,
-  ) async {
-    final edits = <String, List<_TrackEdit>>{};
-    for (final chunk in uuids.slices(idsPerStatement)) {
-      final rows = await customSelect(
-        'SELECT edit.* FROM ($_editedTracks) edit '
-        'WHERE edit.uuid_id IN (${_placeholders(chunk.length)}) '
-        "AND edit.status IN ('${PendingEditStatus.unsettled.join("', '")}') "
-        'ORDER BY edit.id',
-        variables: [for (final uuid in chunk) Variable.withString(uuid)],
-        readsFrom: {pendingEdits, pendingBatchTracks},
-      ).get();
-      for (final row in rows) {
-        final edit = _trackEditOf(row);
-        (edits[edit.uuidId] ??= []).add(edit);
-      }
-    }
-    return edits;
-  }
 }

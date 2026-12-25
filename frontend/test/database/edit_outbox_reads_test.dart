@@ -28,7 +28,7 @@ void main() {
         );
     final entryId = (await h.batchEntry(id)).id;
     counter.counting = true;
-    expect(await h.db.finishTakeServer(entryId, 'a'), isFalse);
+    expect(await h.db.finishTakeServer(entryId, {'a'}), isFalse);
     expect(counter.rows, lessThanOrEqualTo(1));
     counter.counting = false;
     expect((await h.revisionsOf(id)).keys, unorderedEquals(['b', 'c', 's']));
