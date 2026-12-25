@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -149,6 +150,25 @@ void _orderTests() {
         'play tracks(z1,m2)',
         'play tracks(m2,z1)',
       ]);
+    }),
+  );
+
+  test(
+    'while a newly chosen order is still read the picks stand as in the one '
+    'before',
+    withoutShortWaits(() async {
+      final h = await _selecting();
+      h.actions.scopeOutcome = const RejectedEmpty();
+      await h.pick(MediaKind.tracks, ['Glow', 'Dust']);
+      final gate = Completer<void>();
+      h.reads.listGate = gate.future;
+      h.commands.chooseSort(LibrarySort.dateAdded);
+      await h.shows((state) => state.status == const LoadingStatus());
+      await h.run((commands) => commands.pressPlaySelected());
+      gate.complete();
+      await h.showsRows(['Coral', 'Glow', 'Ember', 'Dust', 'Beam', 'Fog']);
+      await h.run((commands) => commands.pressPlaySelected());
+      expect(h.actions.calls, ['play tracks(m2,z1)', 'play tracks(z1,m2)']);
     }),
   );
 }

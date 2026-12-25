@@ -157,21 +157,18 @@ class LibrarySelection {
   }
 
   PickedIds get _ids {
-    final items = [for (final picked in _picks.values) ...picked.values];
-    return (
-      artistIds: [
-        for (final item in items)
-          if (item case ArtistItem(:final artist)) artist.id,
-      ],
-      albumIds: [
-        for (final item in items)
-          if (item case AlbumItem(:final album)) album.id,
-      ],
-      uuids: {
-        for (final item in items)
-          if (item case TrackItem(:final id)) id,
-      },
-    );
+    final PickedIds ids = (artistIds: [], albumIds: [], uuids: {});
+    for (final item in _picks.values.expand((picked) => picked.values)) {
+      switch (item) {
+        case ArtistItem(:final artist):
+          ids.artistIds.add(artist.id);
+        case AlbumItem(:final album):
+          ids.albumIds.add(album.id);
+        case TrackItem(:final id):
+          ids.uuids.add(id);
+      }
+    }
+    return ids;
   }
 
   /// The user has changed the picks: the library is followed for those of now,

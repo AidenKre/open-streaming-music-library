@@ -13,26 +13,14 @@ import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
-
-/// Keeps what is put in the queue, once its tracks are read.
-class _KeptRequests extends PlaybackRequests {
-  _KeptRequests(super.ref, this.queued);
-
-  final List<List<String>> queued;
-
-  @override
-  Future<PlaybackOutcome> submit(PlaybackRequest request) async {
-    if (request is EnqueueOnceRead) queued.add((await request.read()).uuids);
-    return const Accepted(1);
-  }
-}
+import '../../ui/browse_harness.dart';
 
 /// The Library page and its menus with the product's own actions, over one
 /// artist with 40 tracks, of which only 't17' is on this device.
 class _OneOfForty extends SteeredLibraryHarness {
   _OneOfForty() : super(offline: false, codecs: const CodecSupport.unknown());
 
-  final queued = <List<String>>[];
+  final _audio = RecordingAudio();
 
   @override
   Override get actionsOverride =>
@@ -42,7 +30,9 @@ class _OneOfForty extends SteeredLibraryHarness {
   List<Override> get overrides => [
     ...super.overrides,
     streamsUnavailableProvider.overrideWithValue(() => false),
-    playbackRequestsProvider.overrideWith((ref) => _KeptRequests(ref, queued)),
+    playbackRequestsProvider.overrideWith(
+      (ref) => RecordingRequests(ref, _audio),
+    ),
   ];
 
   @override
@@ -61,9 +51,10 @@ class _OneOfForty extends SteeredLibraryHarness {
     await db.rebuildFtsIndexes();
   }
 
-  /// Opens the menu of the only row and presses Play next.
-  Future<List<String>> playNextFromMenu() async {
-    final before = queued.length;
+  /// Opens the menu of the only row and presses Play next. Gives what the
+  /// player was then asked for.
+  Future<Map<String, Object?>> playNextFromMenu() async {
+    final before = _audio.calls.length;
     container
         .read(libraryCommandsProvider)
         .longPressRow(
@@ -85,8 +76,8 @@ class _OneOfForty extends SteeredLibraryHarness {
           itemMenuCommandsProvider((destinations.last as OpenItemMenu).subject),
         )
         .pressAction(ItemActionKind.playNext);
-    await turnsUntil(() => queued.length > before, reason: 'a queued list');
-    return queued.last;
+    await turnsUntil(() => _audio.calls.length > before, reason: 'a request');
+    return _audio.calls.last;
   }
 }
 
@@ -107,12 +98,16 @@ void main() {
           );
 
       await shows(isDownloadedOnly: false);
-      expect(await h.playNextFromMenu(), [
-        for (var number = 1; number <= 40; number++) 't$number',
-      ]);
+      expect(await h.playNextFromMenu(), {
+        'method': 'playNext',
+        'uuids': [for (var number = 1; number <= 40; number++) 't$number'],
+      });
       h.container.read(libraryCommandsProvider).pressDownloaded();
       await shows(isDownloadedOnly: true);
-      expect(await h.playNextFromMenu(), ['t17']);
+      expect(await h.playNextFromMenu(), {
+        'method': 'playNext',
+        'uuids': ['t17'],
+      });
     }),
   );
 }

@@ -180,8 +180,8 @@ final class _DownloadingCollections extends ValueEqual {
 }
 
 /// Counts the downloads that wait or run of the tracks that deleting the
-/// downloads of a scope acts on. Those are read from the library: a job
-/// has its track as it was when the job was made.
+/// downloads of a scope acts on. Those of an album or artist are read from the
+/// library: a job has its track as it was when the job was made.
 final countUnfinishedDownloadsProvider =
     Provider<Future<int> Function(LibraryScope scope)>(
       (ref) => (scope) async {
