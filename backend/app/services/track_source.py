@@ -3,7 +3,6 @@
 import logging
 import os
 import threading
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal, overload
@@ -171,15 +170,20 @@ def _open_result(
     The master itself is waited for while a new one is about to replace it: the
     writer holds the track's lock from its save until the encodes of the old file
     are dropped. A converted file that is still not there is ``StreamFileChanging``,
-    also for an encode that is asked for by version. Any other old file or old sound
+    also for an encode that is asked for by version, and so is an encode that may
+    still be of the old file after the wait. Any other old file or old sound
     goes out as older than the row's revision; an encode outlives new tags."""
     staged = library.staged_master_copy(track.uuid_id)
     waiting = _still_waiting(staged)
     # An encode is waited for only once the new file is in place: it may be of the old
     # one, and the caller's look at the cache generation then tells.
     if staged is not None and (waiting is None) == result.transcoded:
-        with suppress(LocksBusy), track_locks.lock_all((track.uuid_id,), FILE_SWAP_WAIT_S):
-            pass
+        try:
+            with track_locks.lock_all((track.uuid_id,), FILE_SWAP_WAIT_S):
+                pass
+        except LocksBusy:
+            if result.transcoded and staged.converted:
+                raise StreamFileChanging() from None
         waiting = _still_waiting(library.staged_master_copy(track.uuid_id))
     if waiting is not None:
         if waiting.converted and (version is not None or not result.transcoded):

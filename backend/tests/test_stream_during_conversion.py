@@ -160,8 +160,10 @@ def test_a_converted_stream_of_the_new_version_never_gets_the_old_sound(rig: Swa
     assert (after.content, after.headers["X-Track-Revision"]) == (b"encoded:" + NEW, str(saved))
 
 
-def test_a_converted_stream_waits_until_the_old_sound_is_dropped(rig: SwapRig) -> None:
-    """The new file is in place, and the encode of the old one is still kept."""
+@contextmanager
+def _held_after_the_swap(rig: SwapRig) -> Iterator[Callable[[], None]]:
+    """The new file is in place, and the encode of the old one is still kept until
+    the function this gives is called, or the block ends."""
     assert rig.stream(1, quality="128").content == b"encoded:" + OLD
     in_place, go = threading.Event(), threading.Event()
     flush = conversion.flush_move
@@ -172,14 +174,30 @@ def test_a_converted_stream_waits_until_the_old_sound_is_dropped(rig: SwapRig) -
         flush(dest, source)
 
     rig.patch.setattr(conversion, "flush_move", held)
-    rig.on_wait(go.set, for_real_s=30)
     with rig.held_swap() as finish:
         finish()
-        assert in_place.wait(30)
         try:
-            response = rig.stream(2, quality="128")
+            assert in_place.wait(30)
+            yield go.set
         finally:
             go.set()
 
+
+def test_a_converted_stream_waits_until_the_old_sound_is_dropped(rig: SwapRig) -> None:
+    with _held_after_the_swap(rig) as drop:
+        rig.on_wait(drop, for_real_s=30)
+        response = rig.stream(2, quality="128")
+
     assert (response.status_code, response.content) == (200, b"encoded:" + NEW)
     assert rig.waits == [2.0]
+
+
+def test_a_converted_stream_is_told_to_try_again_while_the_old_sound_is_still_kept(
+    rig: SwapRig,
+) -> None:
+    with _held_after_the_swap(rig):
+        rig.on_wait(lambda: None, for_real_s=0)
+        _assert_told_to_try_again(rig.stream(2, quality="128"))
+        assert rig.waits == [2.0]
+
+    assert rig.stream(2, quality="128").content == b"encoded:" + NEW
