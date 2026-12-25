@@ -1,0 +1,176 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/main.dart';
+import 'package:frontend/playback/local_source_policy.dart';
+import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/download/download_reconciliation_service.dart';
+import 'package:frontend/services/download/download_status_reader.dart';
+import 'package:frontend/services/storage/owned_file_cleanup.dart';
+import 'package:path/path.dart' as p;
+
+import '../../helpers/library_seed.dart';
+import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
+
+late AppDatabase _db;
+late Directory _root;
+
+/// The app's folder before and after the system moved it.
+Directory get _old => Directory(p.join(_root.path, 'old'));
+Directory get _new => Directory(p.join(_root.path, 'new'));
+
+String _in(Directory appFiles, String name) =>
+    p.join(appFiles.path, 'tracks', name);
+
+Future<void> _write(String path) async {
+  await File(path).parent.create(recursive: true);
+  await File(path).writeAsBytes([1, 2, 3]);
+}
+
+Future<void> _record(String uuid, String path, {bool isDamaged = false}) =>
+    (_db.update(_db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+      TracksCompanion(
+        filePath: Value(path),
+        damagedFilePath: Value(isDamaged ? path : null),
+      ),
+    );
+
+Future<Map<String, (String?, String?)>> _storedPaths() async => {
+  for (final row in await _db.select(_db.tracks).get())
+    row.uuidId: (row.filePath, row.damagedFilePath),
+};
+
+Future<void> _start() => findMovedDownloads(_db, () async => _new);
+
+Future<bool> _forgetLostFiles() {
+  final reader = DownloadStatusReader();
+  addTearDown(reader.dispose);
+  return DownloadReconciliationService(
+    db: _db,
+    statusReader: reader,
+  ).reconcile();
+}
+
+void main() {
+  setUp(() async {
+    _db = testDatabase();
+    _root = await Directory.systemTemp.createTemp('moved_downloads_test_');
+    await seedLibrary(_db, [
+      for (final uuid in ['a', 'b'])
+        placedTrack(uuid, (1, 'Artist'), (1, 'Album')),
+    ]);
+  });
+  tearDown(() => _root.delete(recursive: true));
+
+  _downloadTests();
+  _cleanupTests();
+  _startTests();
+}
+
+void _downloadTests() {
+  group('the downloads of an app whose folder has moved', () {
+    test('play from the new folder and none is forgotten', () async {
+      await _write(_in(_old, 'a.m4a'));
+      await _write(_in(_old, 'b.new-7.flac'));
+      await _record('a', _in(_old, 'a.m4a'));
+      await _record('b', _in(_old, 'b.new-7.flac'));
+      await _old.rename(_new.path);
+
+      await _start();
+
+      expect(await _forgetLostFiles(), isFalse);
+      final queue = QueueRepository(_db);
+      final session = await queue.createSessionFromExplicitList(
+        sourceType: 'explicit',
+        trackUuids: ['a', 'b'],
+      );
+      final policy = LocalSourcePolicy();
+      expect(
+        [
+          for (final entry in await queue.getPlaybackEntries(session))
+            policy.localPathFor(entry),
+        ],
+        [_in(_new, 'a.m4a'), _in(_new, 'b.new-7.flac')],
+      );
+    });
+
+    test('keep the mark of a damaged one on the file it is about', () async {
+      await _write(_in(_new, 'a.m4a'));
+      await _record('a', _in(_old, 'a.m4a'), isDamaged: true);
+
+      await _start();
+
+      final path = _in(_new, 'a.m4a');
+      expect((await _storedPaths())['a'], (path, path));
+    });
+
+    test('are left at their path where the file is there or in neither '
+        'folder', () async {
+      await _write(_in(_old, 'a.m4a'));
+      await _write(_in(_new, 'a.m4a'));
+      await _record('a', _in(_old, 'a.m4a'));
+      await _record('b', _in(_old, 'b.m4a'));
+
+      await _start();
+
+      expect(await _storedPaths(), {
+        'a': (_in(_old, 'a.m4a'), null),
+        'b': (_in(_old, 'b.m4a'), null),
+      });
+      expect(await _forgetLostFiles(), isTrue);
+      expect(await _storedPaths(), {
+        'a': (_in(_old, 'a.m4a'), null),
+        'b': (null, null),
+      });
+    });
+  });
+}
+
+void _cleanupTests() {
+  test('a file that still has to be cleaned up is deleted from the new folder, '
+      'and a second start writes nothing', () async {
+    await _write(_in(_old, 'a.m4a'));
+    await _write(_in(_old, 'gone.m4a'));
+    await _record('a', _in(_old, 'a.m4a'));
+    final cleanup = OwnedFileCleanup(
+      db: _db,
+      documentsDirectory: () async => _new,
+      locks: OwnedPathLocks(),
+    );
+    final ids = await cleanup.enqueueInTransaction([
+      _in(_old, 'gone.m4a'),
+    ], localBindingId: null);
+    await _old.rename(_new.path);
+
+    await _start();
+    final written = await _db.rowsWritten();
+    await _start();
+
+    expect(await _db.rowsWritten(), written);
+    expect((await _storedPaths())['a'], (_in(_new, 'a.m4a'), null));
+    expect(await ownedFileCleanupRows(_db, ['path']), [
+      {'path': _in(_new, 'gone.m4a')},
+    ]);
+    expect(await cleanup.cleanRows(ids, bindingToken: null), {
+      ids.single: OwnedCleanupOutcome.deleted,
+    });
+    expect(File(_in(_new, 'gone.m4a')).existsSync(), isFalse);
+    expect(File(_in(_new, 'a.m4a')).existsSync(), isTrue);
+  });
+}
+
+void _startTests() {
+  test('a database of another version does not stop the start', () async {
+    final file = File(p.join(_root.path, 'database.db'));
+    final later = AppDatabase(fileExecutor(file));
+    await later.customStatement('PRAGMA user_version = 2');
+    await later.close();
+    final refused = AppDatabase(fileExecutor(file));
+    addTearDown(refused.close);
+
+    await expectLater(findMovedDownloads(refused, () async => _new), completes);
+  });
+}

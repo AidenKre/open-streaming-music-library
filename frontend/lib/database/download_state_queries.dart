@@ -93,6 +93,11 @@ mixin _DownloadStateQueries on _$AppDatabase {
     }.toList();
   }
 
+  /// Names every stored file that is gone from its path but lies under its own
+  /// name in [folder] by its path there. A file found in neither place keeps
+  /// its path.
+  Future<void> findDownloadsIn(String folder) => throw UnimplementedError();
+
   /// The usable downloads, counted again whenever one is added or deleted.
   Stream<DownloadsUsage> watchDownloadedStats() {
     return customSelect(

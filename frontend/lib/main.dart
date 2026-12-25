@@ -98,6 +98,14 @@ Future<void> main() async {
   );
 }
 
+/// Finds the downloads again when the system has given the app another folder,
+/// as iOS does at an update or a restore. A database that cannot be read does
+/// not stop the start.
+Future<void> findMovedDownloads(
+  AppDatabase db,
+  Future<Directory> Function() appFiles,
+) => throw UnimplementedError();
+
 /// Adds the licence of each typeface the app ships to the ones Flutter's
 /// licence page lists, under the name of the typeface.
 void addFontLicences() => LicenseRegistry.addLicense(() async* {
