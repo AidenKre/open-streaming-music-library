@@ -35,6 +35,7 @@ from app.services.upload_validation import ValidationFailed
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.pool_rig import no_room_question
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
@@ -644,10 +645,6 @@ def _full_database_at_the_failure(
         monkeypatch.setattr(db, name, refusing)
 
 
-def _no_room_question(path: object) -> NoReturn:
-    raise AssertionError("a refused bookkeeping write asks no room question")
-
-
 def test_full_database_defers_prepare_failure_without_rebuilding_work(
     db: OwnedTestDatabase,
     music: Path,
@@ -658,7 +655,7 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
     now = [0.0]
-    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: now[0], reader=no_room_question)
     worker = make_commit_worker(db, music, tag_writer=writer, waiting_work=waiting)
     full = [True]
     _full_database_at_the_failure(db, monkeypatch, full)
@@ -741,7 +738,7 @@ def _waiting_failure(
     writer = FakeTagWriter()
     writer.raises = OSError(errno.ENOSPC, "No space left on device")
     clock = [0.0]
-    waiting = WaitingWork(clock=lambda: clock[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: clock[0], reader=no_room_question)
     worker = make_commit_worker(db, music, tag_writer=writer, waiting_work=waiting)
     scripts.setdefault("fail_upload_commit", [])
     scripts["fail_upload_commit"].insert(0, "full")
@@ -882,7 +879,7 @@ def _unfinished_import(
         return "error" if len(calls) <= 2 else real(prepared)
 
     now = [0.0]
-    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: now[0], reader=no_room_question)
     worker = make_commit_worker(db, music, waiting_work=waiting, after_prepared=publisher)
     return commit, waiting, worker
 
