@@ -459,9 +459,8 @@ class EncoderCoordinator:
 
         Raises :class:`SourceUnavailable` when the source file can't be found,
         is a symbolic link or no longer exists, :class:`SourceRefused` when the
-        system refuses to open it before a tool would start on it, and
-        :class:`SourceChanged` when the file changed under the tool; returns
-        ``None`` when transcoding fails or an eviction dropped its result.
+        system refuses to open it, and :class:`SourceChanged`; returns ``None``
+        when transcoding fails or an eviction dropped its result.
 
         ``source_audio`` is what the caller's own read of the track row says of
         the source; without it the library is asked. A bitrate unknown there is

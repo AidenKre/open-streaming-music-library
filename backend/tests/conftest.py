@@ -1068,10 +1068,9 @@ def _data_version(observer: sqlite3.Connection) -> int:
 
 
 def _stop_background_writers(client: AppClient) -> None:
-    """Stop a started app's work monitor, after taking its one measurement in
-    line (so the ``work_status`` setting is stored), its size pass and its
-    journal finisher: nothing then writes or opens a connection behind a test. The
-    app's shutdown asks them to stop again, which does nothing to an ended thread."""
+    """Stop a started app's work monitor, after taking its one measurement in line
+    (so the ``work_status`` setting is stored), its size pass and its journal finisher:
+    nothing then works behind a test. The app's shutdown may ask them again."""
     monitor = client.app.state.work_monitor
     assert monitor.stop()
     monitor.measure()
