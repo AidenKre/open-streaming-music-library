@@ -153,7 +153,7 @@ void main() {
     cache: cache ?? disk,
     authHeaders: credentials == null
         ? null
-        : {'Authorization': 'Bearer ${credentials.token}'},
+        : {'Authorization': 'Bearer ${credentials.sessionToken}'},
     mayAttachToken: () async => permit,
   );
 

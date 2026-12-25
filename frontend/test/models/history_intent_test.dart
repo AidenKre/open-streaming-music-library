@@ -27,23 +27,26 @@ ServerBindingRecord _binding({
   userId: 1,
 );
 
+(String?, String?) _written(HistoryIntent? intent) =>
+    (intent?.entityType, intent?.entityRef);
+
 void main() {
   const album = AlbumScope(artistId: 4, albumId: 21);
   const artist = ArtistScope(artistId: 4);
 
   group('HistoryIntent.forScope: collection intents under readiness', () {
     test('an album is one album click with the bound-prefix ref', () {
-      expect(
-        HistoryIntent.forScope(album, _binding()),
-        const HistoryIntent('album', 'srv-1:21'),
-      );
+      expect(_written(HistoryIntent.forScope(album, _binding())), (
+        'album',
+        'srv-1:21',
+      ));
     });
 
     test('an artist is one artist click with the bound-prefix ref', () {
-      expect(
-        HistoryIntent.forScope(artist, _binding()),
-        const HistoryIntent('artist', 'srv-1:4'),
-      );
+      expect(_written(HistoryIntent.forScope(artist, _binding())), (
+        'artist',
+        'srv-1:4',
+      ));
     });
 
     test('before readiness, no collection click', () {

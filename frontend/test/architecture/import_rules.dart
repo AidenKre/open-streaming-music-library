@@ -418,6 +418,51 @@ class StateTypesRule extends Rule {
   }
 }
 
+/// No class of [layer] is, directly or through other types, a stand-in for
+/// - a class that extends [base],
+/// - an interface such a class `implements`, or one that a class on one of
+///   [otherHolders] does and a `Provider` offers,
+/// - or a type of the old [pages].
+///
+/// Each is known by its type, never by its name. A class that extends [base]
+/// itself is left to a [BaseClassRule].
+class StandInRule extends Rule {
+  const StandInRule(
+    this.layer, {
+    required this.base,
+    required this.otherHolders,
+    required this.pages,
+    required super.because,
+  });
+
+  final Layer layer;
+  final String base;
+  final Set<String> otherHolders;
+  final Layer pages;
+
+  /// A class `declares Fake, a stand-in for TillOrders of shop/till.dart`. What
+  /// lies behind an original is not told too.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}
+
+/// No class of [layer] takes code from a class of [from], directly or through
+/// another class: what it left out would run there.
+class BorrowedCodeRule extends Rule {
+  const BorrowedCodeRule(
+    this.layer, {
+    required this.from,
+    required super.because,
+  });
+
+  final Layer layer;
+  final Layer from;
+
+  /// A class `declares Fake, which runs the code of Till of shop/till.dart`.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}
+
 /// What is written of [type] in its file; nothing for one of a generated part.
 Iterable<SourceType> _declarationsOf(SourceTree tree, _Declared type) =>
     tree.files[type.file]!.types.where((own) => own.name == type.name);

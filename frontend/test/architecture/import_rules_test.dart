@@ -20,8 +20,11 @@ void main() {
   _holderShapeTests();
   _holderPartsTests();
   _stateTypesTests();
+  _plainModelTests();
   _untypedFieldTests();
   _fileLengthTests();
+  _standInTests();
+  _borrowedCodeTests();
 }
 
 void _importTests() {
@@ -286,25 +289,29 @@ final _stateTypes = StateTypesRule(
 );
 
 /// What the rule says of a state of type [state], declared by [source].
-List<String> _stateOffences(String source, {String state = 'TeaState'}) =>
-    _offences(_stateTypes, {
-      'shops/tea/till.dart':
-          "import 'state.dart'; import '../../stock/cups.dart';"
-          'class Till extends Holder<$state> {}'
-          'final till = NotifierProvider<Till, $state>(Till.new);',
-      'shops/tea/state.dart':
-          "import '../../stock/cups.dart'; import '../../plain/sizes.dart';"
-          "import '../milk/milk.dart'; import 'package:tea/tea.dart';"
-          '$source',
-      'shops/milk/milk.dart': 'class Milk {}',
-      'stock/cups.dart':
-          "part 'lids.dart'; part 'cups.g.dart';"
-          'class Cup {} enum Glaze { red }',
-      'stock/lids.dart': "part of 'cups.dart'; class Lid {}",
-      'stock/cups.g.dart': "part of 'cups.dart'; class CupRow {}",
-      'stock/unseen.dart': 'class Leaf {}',
-      'plain/sizes.dart': 'class Size {}',
-    });
+/// The file plain/sizes.dart, which it may hold types of, is [plain].
+List<String> _stateOffences(
+  String source, {
+  String state = 'TeaState',
+  String plain = 'class Size {}',
+}) => _offences(_stateTypes, {
+  'shops/tea/till.dart':
+      "import 'state.dart'; import '../../stock/cups.dart';"
+      'class Till extends Holder<$state> {}'
+      'final till = NotifierProvider<Till, $state>(Till.new);',
+  'shops/tea/state.dart':
+      "import '../../stock/cups.dart'; import '../../plain/sizes.dart';"
+      "import '../milk/milk.dart'; import 'package:tea/tea.dart';"
+      '$source',
+  'shops/milk/milk.dart': 'class Milk {}',
+  'stock/cups.dart':
+      "part 'lids.dart'; part 'cups.g.dart';"
+      'class Cup {} enum Glaze { red }',
+  'stock/lids.dart': "part of 'cups.dart'; class Lid {}",
+  'stock/cups.g.dart': "part of 'cups.dart'; class CupRow {}",
+  'stock/unseen.dart': 'class Leaf {}',
+  'plain/sizes.dart': "import '../stock/cups.dart'; $plain",
+});
 
 void _stateTypesTests() {
   const state = 'shops/tea/state.dart';
@@ -395,6 +402,44 @@ class NotOfTheState { final Cup cup; }
       isEmpty,
     );
     expect(_stateOffences('class TeaState { final Cup a; }'), hasLength(1));
+  });
+}
+
+void _plainModelTests() {
+  const plainFile = 'plain/sizes.dart';
+  const state = 'class TeaState { final List<Size> sizes; }';
+
+  test('a type of elsewhere is caught in what a state may hold, however '
+      'deep', () {
+    for (final (plain, holder) in [
+      ('class Size { final Cup cup; }', 'Size'),
+      (
+        'class Size { final Shape? shape; }'
+            'class Shape { final Map<String, Cup> cups; }',
+        'Shape',
+      ),
+      (
+        'sealed class Size {} class Wide extends Size { final Cup cup; }',
+        'Wide',
+      ),
+    ]) {
+      expect(_stateOffences(state, plain: plain), [
+        '$plainFile keeps Cup of stock/cups.dart in $holder (why)',
+      ], reason: plain);
+    }
+  });
+
+  test('a field without a written type is caught there too, and a type that '
+      'no state holds is let be', () {
+    expect(
+      _stateOffences(
+        state,
+        plain:
+            'class Size { final int wide; final cup = Cup(); }'
+            'class Unseen { final Cup cup; }',
+      ),
+      ['$plainFile keeps a field without a written type in Size (why)'],
+    );
   });
 }
 
@@ -592,6 +637,136 @@ final e = Box(0.5);
 ''',
       }),
       ['shop/a.dart passes 0.5 to Box (why)'],
+    );
+  });
+}
+
+/// What the rule says of the classes in play/play.dart of a shop whose till
+/// takes `Orders`, whose bell takes `Rings`, and whose old counter is a page.
+List<String> _standIns(String source) => _offences(
+  const StandInRule(
+    _play,
+    base: 'Holder',
+    otherHolders: {'Keeper'},
+    pages: _oldPages,
+    because: 'why',
+  ),
+  {
+    'play/play.dart':
+        "import '../shop/shop.dart' as shop; import '../shop/shop.dart';"
+        "import '../old/counter.dart'; import '../stock/bell.dart';"
+        '$source',
+    'shop/shop.dart': "export 'till.dart';",
+    'shop/till.dart':
+        'abstract interface class Pours {}'
+        'abstract interface class Orders implements Pours {}'
+        'abstract class Drawer extends Holder<int> {}'
+        'class Till extends Drawer implements Orders {}',
+    'old/counter.dart': 'abstract interface class Counting {} class Counter {}',
+    'stock/bell.dart':
+        'abstract interface class Rings {} abstract interface class Resets {}'
+        'class Bell extends Keeper<int> implements Rings, Resets {}'
+        'final bell = Provider<Rings>(read);'
+        'class Stock {}',
+  },
+);
+
+const _play = Layer('play', _isPlay);
+const _oldPages = Layer('old pages', _isOld);
+bool _isPlay(String target) => target.startsWith('play/');
+bool _isOld(String target) => target.startsWith('old/');
+
+void _standInTests() {
+  const file = 'play/play.dart';
+  const orders = 'Orders of shop/till.dart';
+
+  test('a stand-in is known by the type behind it, whatever their names', () {
+    for (final (source, original) in [
+      ('class A implements Orders {}', orders),
+      ('class A implements Other, shop.Orders {}', orders),
+      ('class A implements Pours {}', 'Pours of shop/till.dart'),
+      ('class A implements Till {}', 'Till of shop/till.dart'),
+      ('class A implements Drawer {}', 'Drawer of shop/till.dart'),
+      ('enum A implements Orders { a }', orders),
+      ('typedef Any = Orders; class A implements Any {}', orders),
+      ('class A implements Rings {}', 'Rings of stock/bell.dart'),
+      ('class A implements Bell {}', 'Rings of stock/bell.dart'),
+      ('class A implements Counting {}', 'Counting of old/counter.dart'),
+      ('class A extends Counter {}', 'Counter of old/counter.dart'),
+    ]) {
+      expect(_standIns(source), [
+        '$file declares A, a stand-in for $original (why)',
+      ], reason: source);
+    }
+  });
+
+  test('a stand-in is found behind other classes, each told once', () {
+    expect(
+      _standIns(
+        'class A extends B {} class B with C {} mixin C implements Orders {}',
+      ),
+      [
+        for (final name in ['A', 'B', 'C'])
+          '$file declares $name, a stand-in for $orders (why)',
+      ],
+    );
+  });
+
+  test('what no holder takes its commands by may be stood in for, and so may '
+      'a type of the same name', () {
+    expect(
+      _standIns(
+        'class A implements Resets, Stock {} class B extends Stock {}'
+        'class C implements D {} abstract class D {}',
+      ),
+      isEmpty,
+    );
+    expect(
+      _offences(
+        const StandInRule(
+          _play,
+          base: 'Holder',
+          otherHolders: {},
+          pages: _oldPages,
+          because: 'why',
+        ),
+        {
+          'shop/till.dart':
+              'class Orders {} class Till extends Holder implements Orders {}',
+          'play/a.dart': 'class Orders {} class A implements Orders {}',
+          'play/b.dart':
+              "import '../shop/till.dart'; class B implements Orders {}",
+        },
+      ),
+      ['play/b.dart declares B, a stand-in for $orders (why)'],
+    );
+  });
+}
+
+void _borrowedCodeTests() {
+  test('a class that runs the code of another layer is caught at any '
+      'distance, one that only implements it is not', () {
+    expect(
+      _offences(BorrowedCodeRule(_shop, from: _stock, because: 'why'), {
+        'stock/till.dart':
+            'class Till extends Drawer {} class Drawer {} mixin Lock {}',
+        'shop/a.dart':
+            "import '../stock/till.dart';"
+            'class A extends Till {} class B extends A {}'
+            'class C with Lock {} typedef Real = Drawer;'
+            'class D extends Real {} class E implements Till {}'
+            'class F extends G {} class G {}',
+      }),
+      [
+        for (final (name, original) in [
+          ('A', 'Till'),
+          ('B', 'Till'),
+          ('C', 'Lock'),
+          ('D', 'Drawer'),
+        ])
+          'shop/a.dart declares $name, which runs the code of $original of '
+              'stock/till.dart (why)',
+      ],
     );
   });
 }

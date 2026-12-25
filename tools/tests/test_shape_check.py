@@ -468,3 +468,10 @@ def test_a_commit_is_measured_from_where_the_branch_left_main(checkout: Checkout
     assert [c.argv for c in checkout.calls] == [
         [*SCRIPT, "--base", "HEAD-and-main", "--", "backend/app/models.py"]
     ]
+
+
+def test_the_baseline_names_only_files_that_exist() -> None:
+    root = Path(__file__).resolve().parents[2]
+    recorded = shape_check.read_baseline(root)
+    assert "backend/app/cli.py" in recorded
+    assert [path for path in recorded if not (root / path).is_file()] == []

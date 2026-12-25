@@ -527,10 +527,10 @@ void _playAndShuffleTests() {
       await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
       await actions().play(album);
       await actions().shuffle(artist);
-      expect(audio.intents, const [
-        HistoryIntent('album', 'srv-1:2'),
-        HistoryIntent('artist', 'srv-1:1'),
-      ]);
+      expect(
+        [for (final it in audio.intents) (it?.entityType, it?.entityRef)],
+        [('album', 'srv-1:2'), ('artist', 'srv-1:1')],
+      );
     });
 
     for (final (label, command)
@@ -594,10 +594,10 @@ void _outcomeTests() {
       await container
           .read(libraryActionsProvider)
           .playNext(const ArtistScope(artistId: 1));
-      expect(audio.intents, const [
-        HistoryIntent('album', 'srv-1:2'),
-        HistoryIntent('artist', 'srv-1:1'),
-      ]);
+      expect(
+        [for (final it in audio.intents) (it?.entityType, it?.entityRef)],
+        [('album', 'srv-1:2'), ('artist', 'srv-1:1')],
+      );
     });
 
     test('row taps click the tapped track and surface the outcome', () async {

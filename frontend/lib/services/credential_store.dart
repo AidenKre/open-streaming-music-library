@@ -88,6 +88,8 @@ class Credentials extends ValueEqual {
   final int userId;
   final String username;
 
+  String get sessionToken => throw UnimplementedError();
+
   Map<String, Object> toJson() => {
     'token': token,
     'media_token': mediaToken,

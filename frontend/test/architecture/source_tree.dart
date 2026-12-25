@@ -46,6 +46,9 @@ class SourceFile {
   /// In the order of the code.
   final List<SourceNumber> numbers = [];
 
+  /// In the order of the code.
+  final List<SourceMethod> methods = [];
+
   Set<String> get targets => {...imports, ...exports};
 
   /// The folder of its feature, `features/album/` for every file below it: the
@@ -128,6 +131,10 @@ typedef SourceTypeArgument = ({SourceName? name, Set<SourceName> names});
 /// shorthand. It is empty where that has no name, as in `super(8)`. [argument]
 /// is the name of a named argument.
 typedef SourceNumber = ({String literal, String call, String? argument});
+
+/// A method, getter, setter or operator that the type [type] declares, with a
+/// body or without. [names] are those of [SourceFile.names] from its own on.
+typedef SourceMethod = ({String type, String name, List<String> names});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.
