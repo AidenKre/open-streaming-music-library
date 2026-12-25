@@ -135,23 +135,6 @@ class UploadAnyway {
     );
   }
 
-  /// Writes with [writeRefused] that the server refused, for [code], a batch of
-  /// [runId] with [files] to send, where that does not stop the run. For the
-  /// storage limit only an upload made here is such a one: its run then counts
-  /// the files as not sent, in the same transaction.
-  Future<void> refuse(
-    String bindingToken,
-    String? runId, {
-    required String code,
-    required int files,
-    required Future<void> Function() writeRefused,
-  }) => _binding.runFenced(bindingToken, () async {
-    await writeRefused();
-    if (runId != null && files > 0 && code == storageLimitExceededCode) {
-      await _runs.addNotSentLimit(bindingToken, runId, files);
-    }
-  });
-
   /// Whether [batchUuid] is an upload made here. Its rows do not say so: the
   /// allocation frozen in their transaction does.
   Future<bool> made(String batchUuid) async {

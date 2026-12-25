@@ -1919,13 +1919,10 @@ class UploadManager {
                   writeRefused: writeRefused,
                 );
               } else {
-                await _uploadAnyway.refuse(
-                  token,
-                  runId,
-                  code: code,
-                  files: refusedFiles,
-                  writeRefused: writeRefused,
-                );
+                await _binding.runFenced(token, () async {
+                  await writeRefused();
+                  await _runs.countRefused(token, runId, code, refusedFiles);
+                });
               }
             } catch (_) {
               if (marked) await _unmarkLimit(token, limitRun);

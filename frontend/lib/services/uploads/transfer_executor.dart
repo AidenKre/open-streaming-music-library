@@ -647,10 +647,7 @@ class TransferExecutor {
             (code == storageLimitExceededCode ||
                 code == uploadTooLargeCode ||
                 code == libraryPermissionDeniedCode)) {
-          final runId = intent.runId;
-          if (code == storageLimitExceededCode && runId != null) {
-            await _runs.addNotSentLimit(token, runId, 1);
-          }
+          await _runs.countRefused(token, intent.runId, code, 1);
           try {
             await _api.cancelItem(intent.itemUuid, abortTrigger: _closing);
           } on ApiException {

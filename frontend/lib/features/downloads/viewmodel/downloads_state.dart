@@ -17,7 +17,7 @@ final class DownloadsState extends ValueEqual {
   DownloadsState({
     required this.status,
     required this.isOffline,
-    this.isWaitingForServer = false,
+    required this.isWaitingForServer,
     required this.quality,
     required List<ActiveDownloadRow> active,
     required List<QueuedDownloadRow> queued,
