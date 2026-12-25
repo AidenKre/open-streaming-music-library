@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/queue/queue_viewmodel.dart';
+import 'package:frontend/features/queue/viewmodel/queue_rows_window.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 
 import 'queue_harness.dart';
@@ -64,6 +67,37 @@ void _anchorTests() {
     h.scroll('Song 6', 7, last: 'Song 12');
     expect(seen.single.scrolledToCurrent, isFalse);
   });
+
+  for (final isFailing in [false, true]) {
+    final what = isFailing ? 'a failed read' : 'a page of rows';
+    test('$what that came just before a report is told, once', () async {
+      final h = await QueueHarness.create(songs: 300);
+      await h.play(at: 150);
+      final ids = (await h.showsRead()).entryIds;
+      h.scroll('Song 120', 2, last: 'Song 128');
+      h.facts.isFailing = isFailing;
+      final commands = h.commands()..loadAfter();
+      await h.container.pump();
+      final seen = <QueueState>[];
+      h.container.listen(
+        queueStateProvider(_tab),
+        (_, state) => seen.add(state),
+      );
+      // The answer has come, and nobody has read the state since.
+      final reported = Completer<void>();
+      h.container.listen(queueRowsWindowProvider(_tab), (_, _) {
+        if (reported.isCompleted) return;
+        reported.complete();
+        commands.reportTop(ids[11], 5, lastEntryId: ids[19]);
+      });
+      await reported.future;
+      await h.container.pump();
+      final state = seen.single;
+      expect(state.rows, hasLength(isFailing ? 101 : 181));
+      expect(state.afterStatus is ErrorStatus, isFailing);
+      expect(state.top, ('Song 121', 5.0));
+    });
+  }
 
   test('the place follows the reported entry through additions, removals and a '
       'shuffle, and goes to the one after it once it is gone', () async {

@@ -50,8 +50,10 @@ class QueueViewModel extends ViewModel<QueueState> implements QueueCommands {
   @override
   void reportTop(int entryId, double offset, {required int lastEntryId}) {
     _window.reportTop(entryId, offset, lastEntryId: lastEntryId);
+    // Read first: a change that has already come is told by this read.
+    final current = state;
     _isReporting = true;
-    state = state.standingAt(
+    state = current.standingAt(
       _window.place,
       scrolledToCurrent: _window.showsCurrent,
     );
