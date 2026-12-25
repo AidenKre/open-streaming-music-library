@@ -6,6 +6,18 @@ class FakeDownloadsCommands implements DownloadsCommands {
   final calls = <String>[];
 
   @override
+  Future<QualityAnswer> askQuality(QualityPurpose purpose) async {
+    calls.add('ask quality');
+    return QualityAnswer.cancelled;
+  }
+
+  @override
+  void chooseQuality(String quality) => calls.add('choose $quality');
+
+  @override
+  void cancelQuality() => calls.add('cancel quality');
+
+  @override
   void pressDownloadMusic() => calls.add('download music');
 
   @override

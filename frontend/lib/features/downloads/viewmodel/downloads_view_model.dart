@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:frontend/features/downloads/viewmodel/build_downloads_state.dart';
+import 'package:frontend/features/downloads/viewmodel/download_quality_prompt.dart';
+import 'package:frontend/features/downloads/viewmodel/download_quality_view_model.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_commands.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_reading.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_state.dart';
@@ -31,6 +33,20 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
     _reading = watchDownloadsReading(ref);
     return buildDownloadsState(_reading);
   }
+
+  @override
+  Future<QualityAnswer> askQuality(QualityPurpose purpose) =>
+      _quality.askQuality(purpose);
+
+  @override
+  void chooseQuality(String quality) => _quality.chooseQuality(quality);
+
+  @override
+  void cancelQuality() => _quality.cancelQuality();
+
+  /// Also asked from other pages, so it goes on when this ends.
+  DownloadQualityCommands get _quality =>
+      ref.read(downloadQualityCommandsProvider);
 
   @override
   void pressDownloadMusic() => ref

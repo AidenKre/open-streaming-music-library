@@ -112,3 +112,8 @@ String qualityLabel(String quality) {
 /// Null when the [quality] of a download is not known.
 String? qualityLabelOrNull(String? quality) =>
     quality == null ? null : qualityLabel(quality);
+
+/// What music in [quality] uses: 'AAC · about 144 MB an hour'. A brief one
+/// leaves out 'about'.
+String qualityUsage(String quality, {bool isBrief = false}) =>
+    throw UnimplementedError();
