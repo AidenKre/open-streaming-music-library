@@ -82,7 +82,7 @@ final class LibraryState extends ValueEqual {
   /// known yet whether anything can play.
   final String? playOffReason;
 
-  /// Whether a command that plays, queues or downloads is under way.
+  /// Whether a command that plays, queues, downloads or deletes is under way.
   final bool isBusy;
 
   /// The button for the whole library, whatever the page shows. Null while the

@@ -5,8 +5,8 @@ import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
 
 /// What the user can do on the Library page. A command that the state does not
-/// offer does nothing. So does one that plays, queues or downloads while
-/// another of these is under way.
+/// offer does nothing. So does one that plays, queues, downloads or deletes
+/// while another of these is under way.
 ///
 /// The id of a row is its `LibraryRow.id` on the tab that is shown.
 abstract interface class LibraryCommands {
