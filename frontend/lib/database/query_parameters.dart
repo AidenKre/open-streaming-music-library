@@ -110,6 +110,8 @@ class OrderParameter {
   final String column;
   final bool isAscending;
   final int? nullsAs;
+
+  /// Compares a text by [_orderText], as a name always is.
   final bool caseInsensitive;
   final bool nullsLast;
 

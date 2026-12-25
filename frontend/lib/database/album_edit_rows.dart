@@ -138,22 +138,30 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     if (albumIds.isEmpty) return;
     final ids = jsonEncode([...albumIds]);
     final underEdits = await _yearsUnderEdits(ids, leavingOut: justSynced);
-    await customUpdate(
-      'UPDATE albums SET "year" = (SELECT MAX("year") FROM ('
-      'SELECT tm."year" FROM trackmetadata tm WHERE tm.album_id = albums.id '
+    final changed = await customSelect(
+      'SELECT * FROM (SELECT a.id, a.name, a."year", '
+      '(SELECT MAX("year") FROM ('
+      'SELECT tm."year" FROM trackmetadata tm WHERE tm.album_id = a.id '
       'AND tm.uuid_id NOT IN '
       "(SELECT json_extract(value, '\$.uuid') FROM json_each(?1)) "
       "UNION ALL SELECT json_extract(value, '\$.year') FROM json_each(?1) "
-      "WHERE json_extract(value, '\$.album') = albums.id)) "
-      'WHERE is_single_grouping = 0 '
-      'AND id IN (SELECT value FROM json_each(?2))',
+      "WHERE json_extract(value, '\$.album') = a.id)) AS highest "
+      'FROM albums a WHERE a.is_single_grouping = 0 '
+      'AND a.id IN (SELECT value FROM json_each(?2))) '
+      'WHERE highest IS NOT "year"',
       variables: [
         Variable.withString(jsonEncode(underEdits)),
         Variable.withString(ids),
       ],
-      updates: {albums},
-      updateKind: UpdateKind.update,
-    );
+      readsFrom: {albums, trackmetadata},
+    ).get();
+    for (final row in changed) {
+      await _writeAlbumRow(
+        row.read<int>('id'),
+        row.read<String?>('name'),
+        row.read<int?>('highest'),
+      );
+    }
   }
 
   /// The tracks of [albumIds], a JSON list, that show the year of a queued

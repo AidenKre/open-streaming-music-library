@@ -18,6 +18,7 @@ void main() {
   _leavingTests();
   _waitingAlbumEditTests();
   _waitingTrackEditTests();
+  _givenUpEditTests();
   _randomTests();
 }
 
@@ -122,6 +123,20 @@ void _waitingTrackEditTests() {
     expect(await _years(h), {3: 2005});
     await h.syncTracks([_old], revision: 3);
     expect(await _years(h), {3: 2005});
+  });
+}
+
+void _givenUpEditTests() {
+  test('a synced year of a track counts although the edit the person gave up '
+      'for it is not finished', () async {
+    final h = await _synced([_old, _new]);
+    await h.editTrack('new', {'year': 2005});
+    final id = (await h.entries()).single.id;
+    await h.db.setTrackEditInConflict(id, 2);
+    await h.db.markTakeServer(id);
+    await h.syncTracks([_track('new', 2012)], revision: 2);
+    await h.syncTracks([_old], revision: 3);
+    expect(await _years(h), {3: 2012});
   });
 }
 

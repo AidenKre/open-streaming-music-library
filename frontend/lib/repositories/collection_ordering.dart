@@ -14,7 +14,8 @@ typedef TrackListOrder = ({
 /// rows, the queue a row tap builds, and the tracks a menu's Play next / Add
 /// to queue (`BrowseRepository.getTracksForScope`) acts on all come from here,
 /// so what a page shows is what plays. Views never pass order parameters.
-/// An artist's or album's name is ordered ignoring case and a leading "The ".
+/// Titles and names are ordered as `orderText` compares them, an artist's or
+/// album's without a leading "The ".
 abstract final class CollectionOrdering {
   /// An album's tracks: disc, then track number (missing counts as 0), then
   /// case-insensitive title, then uuid. No per-track-artist key, so a
