@@ -50,6 +50,7 @@ REGISTRY = {
     "track_tombstones": _owned(),
     "history_events": _owned(),
     "conversion_jobs": _owned(),
+    "batch_edit_jobs": _owned(),
     "edit_journal": _owned(),
     "trackmetadata": Entry(
         OWNED_THROUGH,

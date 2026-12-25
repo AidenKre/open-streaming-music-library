@@ -95,7 +95,7 @@ void main() {
     addTearDown(tester.view.reset);
     final fake = FakeHomeControls(HomeRecentsReady(entities));
     await tester.pumpWidget(
-      harness.wrap(
+      harness.wrapSignedIn(
         const HomePage(),
         offline: true,
         overrides: [homeControlsProvider.overrideWithValue(fake)],
