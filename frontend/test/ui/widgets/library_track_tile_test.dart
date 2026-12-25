@@ -56,7 +56,7 @@ void main() {
     };
   });
 
-  Widget host(Widget child, {bool offline = false}) => harness.wrap(
+  Widget host(Widget child, {bool offline = false}) => harness.wrapSignedIn(
     Scaffold(body: child),
     offline: offline,
     overrides: [libraryActionsProvider.overrideWithValue(actions)],

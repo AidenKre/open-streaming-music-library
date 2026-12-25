@@ -54,8 +54,8 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without
   /// sending anything. Rows already rejected keep their own reason;
   /// `take_server` rows are untouched. The track leaves every unsettled batch
-  /// that the server does not have; a batch without a track left is rejected
-  /// too. Run inside the transaction that deletes the tracks.
+  /// of which no request may have been saved; a batch without a track left is
+  /// rejected too. Run inside the transaction that deletes the tracks.
   Future<void> rejectUnsentEditsOfDeletedTracks(List<String> uuids) async {
     const gone = PendingEditsCompanion(
       status: Value(PendingEditStatus.rejected),
@@ -77,12 +77,15 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
               ..where((t) => t.uuidId.isIn(uuids) & t.editId.isInQuery(open)))
             .goAndReturn();
     for (final id in {for (final track in left) track.editId}) {
-      if ((await _tracksOfBatch(id)).isNotEmpty) continue;
+      if (await _hasTracks(id)) continue;
       final batch = await (select(
         pendingEdits,
       )..where((t) => t.id.equals(id))).getSingle();
       await takeBackEdit(batch);
-      await (update(pendingEdits)..where((t) => t.id.equals(id))).write(gone);
+      final reason = collectionGoneRejectionReason(_targetOf(batch));
+      await (update(pendingEdits)..where((t) => t.id.equals(id))).write(
+        gone.copyWith(rejectionReason: Value(reason)),
+      );
     }
   }
 
@@ -254,7 +257,17 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// With [only], the entry's other tracks keep it.
   Future<void> takeBackEdit(PendingEdit entry, {Set<String>? only}) =>
       transaction(() async {
-        final (own, later) = await _trackEditsFrom(entry.id);
+        await _takeBackOnTracks(entry.id, only: only);
+        if (entry.showsOnRows) {
+          await withRowEditsLifted(() async {}, leavingOut: entry.id);
+        }
+      });
+
+  /// The part of [takeBackEdit] for the tracks of entry [id]: the rows of
+  /// albums and artists stay as they are.
+  Future<void> _takeBackOnTracks(int id, {Set<String>? only}) =>
+      transaction(() async {
+        final (own, later) = await _trackEditsFrom(id);
         if (only != null) own.removeWhere((uuid, _) => !only.contains(uuid));
         final now = await readEditableColumnsOf(own.keys.toSet());
         final restored = <String, Map<String, Object?>>{};
@@ -281,18 +294,17 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         for (final (values, uuids) in _byValues(restored)) {
           await applyOptimisticTrackEdits(uuids, values);
         }
-        if (entry.showsOnRows) {
-          await withRowEditsLifted(() async {}, leavingOut: entry.id);
-        }
       });
 
   /// What entry [id] did to each of its tracks, and what the entries after it
-  /// that are not rejected did to theirs, in order; both by track. A rejected
-  /// one was undone already.
+  /// that are not rejected did to the same tracks, in order; both by track. A
+  /// rejected one was undone already.
   Future<(Map<String, _TrackEdit>, Map<String, List<_TrackEdit>>)>
   _trackEditsFrom(int id) async {
     final rows = await customSelect(
       'SELECT * FROM ($_editedTracks) WHERE original_values_json IS NOT NULL '
+      'AND uuid_id IN (SELECT uuid_id FROM pending_edits WHERE id = ?1 '
+      'UNION ALL SELECT uuid_id FROM pending_batch_tracks WHERE edit_id = ?1) '
       "AND (id = ?1 OR (id > ?1 AND status <> '${PendingEditStatus.rejected}'))"
       ' ORDER BY id',
       variables: [Variable.withInt(id)],
@@ -334,6 +346,16 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
             ..where((t) => t.editId.equals(id))
             ..orderBy([(t) => OrderingTerm.asc(t.rowId)]))
           .get();
+
+  /// Whether a batch has a track left.
+  Future<bool> _hasTracks(int id) async {
+    final track = await customSelect(
+      'SELECT 1 FROM pending_batch_tracks WHERE edit_id = ? LIMIT 1',
+      variables: [Variable.withInt(id)],
+      readsFrom: {pendingBatchTracks},
+    ).getSingleOrNull();
+    return track != null;
+  }
 
   /// Removes an entry and the tracks of a batch with it.
   Future<void> deleteEdit(int id) async {

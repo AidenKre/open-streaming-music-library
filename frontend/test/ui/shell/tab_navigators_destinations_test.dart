@@ -10,7 +10,6 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/destination_switch.dart';
 import 'package:frontend/ui/shell/tab_navigators.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,26 +47,8 @@ void main() {
   });
 
   _everyPageTest();
+  _aboveFrameTest();
   _goneTests();
-}
-
-/// Opens each destination that comes into the effects queue.
-class _EffectsHost extends ConsumerWidget {
-  const _EffectsHost({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.listen(effectsQueueProvider, (before, queue) {
-      for (final queued in queue) {
-        if (before?.contains(queued) ?? false) continue;
-        final effect = queued.effect as DestinationEffect;
-        openDestination(context, ref, effect.destination);
-      }
-    });
-    return child;
-  }
 }
 
 /// The tabs with the pages of the app, over a library with the album Air (9)
@@ -91,9 +72,7 @@ class _App {
     await tester.pumpWidget(
       _h.wrap(
         signedInApp(
-          root: _EffectsHost(
-            child: TabNavigators(rootOf: (tab) => Text('root of ${tab.name}')),
-          ),
+          root: TabNavigators(rootOf: (tab) => Text('root of ${tab.name}')),
         ),
         overrides: [
           apiClientProvider.overrideWithValue(
@@ -129,11 +108,12 @@ class _App {
 }
 
 void _everyPageTest() {
-  testWidgets('every page destination from the effects queue is open, on '
+  testWidgets('every page of a tab from the effects queue is open, on '
       'screen, and still there after a tab switch and back', (tester) async {
     final app = await _App.show(tester);
-    for (final (:destination, :page, :tab, takesPlace: _) in destinationRows) {
-      if (page == null) continue;
+    for (final (:destination, :page, :tab, :above, takesPlace: _)
+        in destinationRows) {
+      if (page == null || above) continue;
       final owner = tab ?? ShellTab.home;
       final reason = '${destination.runtimeType} with $page';
 
@@ -156,6 +136,31 @@ void _everyPageTest() {
 
       app.commands.popToRoot(owner);
       await app.selectTab(ShellTab.home);
+      expect(find.text('root of home'), findsOneWidget, reason: reason);
+    }
+    await teardownTree(tester);
+  });
+}
+
+void _aboveFrameTest() {
+  testWidgets('every page above the frame from the effects queue covers it, '
+      'and the tab below is as it was when it leaves', (tester) async {
+    final app = await _App.show(tester);
+    for (final (:destination, :page, :above, tab: _, takesPlace: _)
+        in destinationRows) {
+      if (!above) continue;
+      final reason = '${destination.runtimeType} with $page';
+
+      await app.openThroughQueue(destination);
+      final shown = find.byType(page!);
+      expect(shown, findsOneWidget, reason: reason);
+      expect(find.text('root of home'), findsNothing, reason: reason);
+      expect(app.state.tab, ShellTab.home, reason: reason);
+      expect(app.state.pages, isEmpty, reason: reason);
+
+      Navigator.of(tester.element(shown)).pop();
+      await app.draw();
+      expect(shown, findsNothing, reason: reason);
       expect(find.text('root of home'), findsOneWidget, reason: reason);
     }
     await teardownTree(tester);
