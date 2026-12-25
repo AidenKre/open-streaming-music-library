@@ -92,6 +92,27 @@ class LibraryViewModel extends ViewModel<LibraryState>
   void _onBusy(bool busy) => state = _currentState();
 
   @override
+  void openWith(OpenLibrary library) => throw UnimplementedError();
+
+  @override
+  void pressAction(PageAction action) => throw UnimplementedError();
+
+  @override
+  void pressPickFilter() => throw UnimplementedError();
+
+  @override
+  void pressDownloadPicked() => throw UnimplementedError();
+
+  @override
+  void pressDownloadPickedQuality() => throw UnimplementedError();
+
+  @override
+  void pressConvertPicked() => throw UnimplementedError();
+
+  @override
+  void pressCancelPick() => throw UnimplementedError();
+
+  @override
   void pressTab(MediaKind tab) {
     if (tab == _tab) return;
     _tab = tab;
@@ -243,9 +264,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
   void _startSelected(PickedStart start) {
     if (_selection.isEmpty) return;
     final revision = _selection.revision;
-    final readTracks = _selection.trackReader(
-      downloadedOnly: state.isDownloadedOnly,
-    );
+    final readTracks = _selection.trackReader(filter: state.filter);
     unawaited(
       _runner.run((actions) async {
         // Not only the downloaded ones: a track picked before the filter was
@@ -263,7 +282,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
     final revision = _selection.revision;
     unawaited(
       _runner.askToDeletePicked(
-        _selection.trackReader(downloadedOnly: true),
+        _selection.trackReader(filter: LibraryFilter.downloaded),
         isWanted: () => ref.mounted && revision == _selection.revision,
         onDeleted: () => _endSelecting(revision),
       ),

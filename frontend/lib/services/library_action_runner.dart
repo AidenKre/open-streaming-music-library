@@ -152,6 +152,10 @@ class LibraryActionRunner {
     return told != null;
   }
 
+  /// As [download], for the tracks that [read] gives, in the default quality.
+  Future<bool> downloadPicked(Future<List<TrackUI>> Function() read) =>
+      throw UnimplementedError();
+
   /// Asks before the [count] downloads of [scope] are deleted from this device,
   /// and deletes them once that is confirmed. The question of a collection
   /// names the unfinished downloads that go with them, so it comes once those

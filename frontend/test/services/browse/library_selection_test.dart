@@ -140,13 +140,17 @@ class _Rig {
   Future<void> show(MediaKind kind, List<String> names) async => selection
       .showRows(kind, [for (final name in names) await item(kind, name)]);
 
-  PickedItems get summary => selection.summary(downloadedOnly: false);
+  PickedItems get summary => selection.summary(filter: .all);
 
   /// The first summary with [tracks] and [downloaded].
-  Future<void> counts(int tracks, int downloaded, {bool filtered = false}) =>
+  Future<void> counts(
+    int tracks,
+    int downloaded, {
+    LibraryFilter filter = .all,
+  }) =>
       waitForEmission<PickedItems>(
         subscribe: (onValue) {
-          void look() => onValue(selection.summary(downloadedOnly: filtered));
+          void look() => onValue(selection.summary(filter: filter));
           final listening = _changes.stream.listen((_) => look());
           look();
           return () => unawaited(listening.cancel());
@@ -157,12 +161,20 @@ class _Rig {
         const Duration(seconds: 10),
         onTimeout: () => fail(
           'It stayed at '
-          '${selection.summary(downloadedOnly: filtered).fields}',
+          '${selection.summary(filter: filter).fields}',
         ),
       );
 
-  Future<List<String>> tracks({bool downloadedOnly = false}) =>
-      _uuids(selection.trackReader(downloadedOnly: downloadedOnly));
+  Future<List<String>> tracks([LibraryFilter filter = .all]) =>
+      _uuids(selection.trackReader(filter: filter));
+
+  /// The uuids of the tracks that are known to be picked.
+  List<String>? known(LibraryFilter filter) =>
+      selection.tracks(filter: filter)?.map((track) => track.uuidId).toList();
+
+  Future<void> setCodec(String uuid, String codec) =>
+      (db.update(db.trackmetadata)..where((track) => track.uuidId.equals(uuid)))
+          .write(TrackmetadataCompanion(codec: Value(codec)));
 
   Future<void> setDownloaded(String uuid, {required bool isDownloaded}) =>
       (db.update(db.tracks)..where((track) => track.uuidId.equals(uuid))).write(
@@ -179,10 +191,13 @@ void main() {
   _countTests();
   _unknownTests();
   _filterTests();
+  _eachFilterTests();
+  _refusedTests();
   _liveTests();
   _goneTests();
   _failureTests();
   _stepTests();
+  _filteredStepTests();
 }
 
 void _orderTests() {
@@ -206,7 +221,7 @@ void _orderTests() {
       final expected = ['m2', 'm1', 'z1', 'a1', 's1', 's2', 'k1', 'k2'];
       expect(await rig.tracks(), expected);
 
-      final before = rig.selection.trackReader(downloadedOnly: false);
+      final before = rig.selection.trackReader(filter: .all);
       await rig.show(MediaKind.albums, ['Air', 'Zinc']);
       await rig.toggle(MediaKind.singles, 's1');
       await rig.toggle(MediaKind.singles, 's1');
@@ -333,17 +348,74 @@ void _filterTests() {
     withoutShortWaits(() async {
       final rig = await _Rig.create();
       await rig.toggle(MediaKind.albums, 'Air');
-      await rig.counts(0, 0, filtered: true);
-      expect(rig.selection.summary(downloadedOnly: true).counts, {
+      await rig.counts(0, 0, filter: .downloaded);
+      expect(rig.selection.summary(filter: .downloaded).counts, {
         MediaKind.albums: 1,
       });
-      expect(await rig.tracks(downloadedOnly: true), isEmpty);
+      expect(await rig.tracks(.downloaded), isEmpty);
 
       await rig.toggle(MediaKind.artists, 'Bo');
       await rig.toggle(MediaKind.tracks, 'm2');
-      await rig.counts(3, 2, filtered: true);
-      expect(await rig.tracks(downloadedOnly: true), ['k1', 's2', 'm2']);
+      await rig.counts(3, 2, filter: .downloaded);
+      expect(await rig.tracks(.downloaded), ['k1', 's2', 'm2']);
       await rig.counts(6, 2);
+    }),
+  );
+}
+
+void _eachFilterTests() {
+  test(
+    'a picked album or artist is those of its tracks that the filter keeps, '
+    'each once, and a picked track is itself with every filter',
+    withoutShortWaits(() async {
+      final rig = await _Rig.create();
+      await rig.setCodec('k1', 'mp3');
+      await rig.setCodec('a1', 'mp3');
+      await rig.setCodec('m1', 'FLAC');
+      await rig.toggle(MediaKind.artists, 'Ann');
+      await rig.toggle(MediaKind.albums, 'Moth');
+      await rig.toggle(MediaKind.albums, 'Kite');
+      await rig.toggle(MediaKind.tracks, 'a1');
+      await rig.toggle(MediaKind.tracks, 's2');
+      for (final (filter, tracks, downloads) in const [
+        (LibraryFilter.all, ['m2', 'm1', 'k1', 'k2', 'a1', 's2'], 3),
+        (LibraryFilter.downloaded, ['m1', 'k1', 'a1', 's2'], 3),
+        (LibraryFilter.notOnDevice, ['m2', 'k2', 'a1', 's2'], 1),
+        (LibraryFilter.flacOnly, ['m2', 'm1', 'k2', 'a1', 's2'], 2),
+      ]) {
+        expect(await rig.tracks(filter), tracks, reason: filter.name);
+        await rig.counts(tracks.length, downloads, filter: filter);
+        expect(rig.known(filter), unorderedEquals(tracks), reason: filter.name);
+      }
+    }),
+  );
+}
+
+void _refusedTests() {
+  test(
+    'where downloaded tracks are not taken one cannot be picked, and one whose '
+    'download ends is no longer picked; its album stays',
+    withoutShortWaits(() async {
+      final rig = await _Rig.create();
+      rig.selection.clear(takesDownloaded: false);
+      final revision = rig.selection.revision;
+      await rig.toggle(MediaKind.tracks, 'm1');
+      await rig.toggle(MediaKind.singles, 's2');
+      expect(rig.selection.isEmpty, isTrue);
+      expect(rig.selection.revision, revision);
+
+      await rig.toggle(MediaKind.tracks, 'm2');
+      await rig.toggle(MediaKind.tracks, 'z1');
+      await rig.toggle(MediaKind.albums, 'Moth');
+      await rig.counts(3, 1);
+      await rig.setDownloaded('m2', isDownloaded: true);
+      await rig.counts(3, 2);
+      expect(rig.selection.idsOf(MediaKind.tracks), {'z1'});
+      expect(rig.selection.idsOf(MediaKind.albums), {'23'});
+
+      rig.selection.clear();
+      await rig.toggle(MediaKind.tracks, 'm1');
+      expect(rig.selection.idsOf(MediaKind.tracks), {'m1'});
     }),
   );
 }
@@ -466,6 +538,56 @@ void _stepTests() {
         expect(downloadedCount, anyOf(isNull, downloaded.length));
         if (random.nextBool()) {
           await rig.counts(tracks.length, downloaded.length);
+        }
+      }
+    }),
+  );
+}
+
+/// Those of the tracks of [_library] that each filter keeps, with k1 and a1 as
+/// MP3.
+const _kept = {
+  LibraryFilter.all: {'m1', 'm2', 'z1', 'k1', 'k2', 's2', 'a1', 's1'},
+  LibraryFilter.downloaded: {'m1', 'k1', 's2'},
+  LibraryFilter.notOnDevice: {'m2', 'z1', 'k2', 'a1', 's1'},
+  LibraryFilter.flacOnly: {'m1', 'm2', 'z1', 'k2', 's2', 's1'},
+};
+
+void _filteredStepTests() {
+  test(
+    'over many picks and changes of the filter the known tracks are always '
+    'those of the picks and the filter of that moment',
+    withoutShortWaits(() async {
+      final rig = await _Rig.create();
+      await rig.setCodec('k1', 'mp3');
+      await rig.setCodec('a1', 'mp3');
+      final items = {
+        for (final (kind, name) in _tracksOfRow.keys)
+          (kind, name): await rig.item(kind, name),
+      };
+      final random = Random(9);
+      final picked = <(MediaKind, String)>{};
+      for (var step = 0; step < 60; step++) {
+        final row = items.keys.elementAt(random.nextInt(items.length));
+        if (!picked.remove(row)) picked.add(row);
+        rig.selection.toggle(row.$1, items[row]!);
+        final filter = LibraryFilter.values[random.nextInt(4)];
+        final expected = {
+          for (final (kind, name) in picked)
+            ...switch (kind) {
+              MediaKind.artists || MediaKind.albums =>
+                _tracksOfRow[(kind, name)]!.intersection(_kept[filter]!),
+              MediaKind.singles || MediaKind.tracks => {name},
+            },
+        };
+        final known = rig.known(filter);
+        if (known != null) expect(known.toSet(), expected, reason: '$picked');
+        if (random.nextBool()) {
+          final downloads = expected.intersection(
+            _kept[LibraryFilter.downloaded]!,
+          );
+          await rig.counts(expected.length, downloads.length, filter: filter);
+          expect(rig.known(filter), unorderedEquals(expected));
         }
       }
     }),

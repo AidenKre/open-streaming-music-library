@@ -39,3 +39,21 @@ LoadStatus statusOfEmptyLibrary({
   ),
   _ => const LoadingStatus(),
 };
+
+/// What stands in place of a list that could not be read. With downloads on
+/// this device, [downloadedCount] so many, they can still be shuffled and, when
+/// the page [offersFilter] to narrow its lists to them, be shown.
+LoadStatus statusOfFailedLibrary({
+  required int? downloadedCount,
+  required bool offersFilter,
+}) {
+  final hasDownloads = (downloadedCount ?? 0) > 0;
+  return ErrorStatus(
+    message: libraryLoadFailedMessage,
+    canRetry: true,
+    actions: [
+      if (hasDownloads && offersFilter) PageAction.playOffline,
+      if (hasDownloads) PageAction.shuffleDownloaded,
+    ],
+  );
+}

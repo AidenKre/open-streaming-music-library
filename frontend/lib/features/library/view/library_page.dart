@@ -83,12 +83,7 @@ class LibraryPage extends ConsumerWidget {
       refreshPlace: .besideSelect,
       tools: _toolsOf(state, commands, isWide: isWide),
       select: SelectButton(isSelecting: false, enabled: false, onTap: () {}),
-      listValue: (
-        state.tab,
-        state.sort,
-        state.searchText,
-        state.isDownloadedOnly,
-      ),
+      listValue: state.listValue,
       awaitsList: switch (state.status) {
         LoadingStatus() || ErrorStatus() => true,
         EmptyStatus() || ReadyStatus() => false,
@@ -98,8 +93,7 @@ class LibraryPage extends ConsumerWidget {
         PageState(
           status: state.status,
           loading: LoadingLook(shape: state.tab == .albums ? .covers : .rows),
-          // No state of the library has an action.
-          onAction: (_) {},
+          onAction: commands.pressAction,
           onTryAgain: commands.retry,
           slivers: _rowsOf(state, commands, isWide: isWide),
         ),

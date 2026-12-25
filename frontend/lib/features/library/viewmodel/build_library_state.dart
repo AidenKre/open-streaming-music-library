@@ -1,3 +1,4 @@
+import 'package:frontend/features/library/viewmodel/library_mode.dart';
 import 'package:frontend/features/library/viewmodel/library_reading.dart';
 import 'package:frontend/features/library/viewmodel/library_sorts.dart';
 import 'package:frontend/features/library/viewmodel/library_state.dart';
@@ -22,14 +23,13 @@ LibraryState buildLibraryState(
   required LibrarySelection selection,
 }) {
   final ListQuery(:kind, :sort, :searchText, :filter) = reading.query;
-  final isDownloadedOnly = filter == LibraryFilter.downloaded;
-  final picked = selection.summary(downloadedOnly: isDownloadedOnly);
+  final picked = selection.summary(filter: filter);
   return LibraryState(
     tab: kind,
     sorts: kind.sorts,
     sort: sort,
     searchText: searchText,
-    isDownloadedOnly: isDownloadedOnly,
+    filter: filter,
     counts: reading.counts,
     status: _status(reading.rows, searchText: searchText),
     rows: [for (final item in reading.rows.items) _row(item, reading)],
@@ -45,12 +45,17 @@ LibraryState buildLibraryState(
     shuffleLibrary: reading.shuffle?.withBusy(isShufflingLibrary),
     syncLine: reading.syncLine,
     canRefresh: !reading.isOffline,
-    isSelecting: isSelecting,
+    mode: isSelecting ? const SelectMode() : const BrowseMode(),
     selectedIds: selection.idsOf(kind),
     picked: picked,
-    deleteDownloadsLabel: isDownloadedOnly
+    deleteDownloadsLabel: filter == LibraryFilter.downloaded
         ? deleteDownloadsLabel(picked.downloadedCount)
         : null,
+    offersPickAction: false,
+    pickedSize: null,
+    badges: const {},
+    onDeviceIds: const {},
+    openings: 0,
   );
 }
 
