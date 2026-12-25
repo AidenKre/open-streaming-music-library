@@ -79,6 +79,7 @@ class _Refuse implements TokenPermit {
 const _pastDebounce = Duration(milliseconds: 700);
 
 void main() {
+  _requestTests();
   // While the server is not verified the token client withholds the warm-up. It
   // is advisory: one log line, no retry, and no unhandled error (testWidgets
   // fails on one).
@@ -806,4 +807,71 @@ class _GatedQueueRepo extends _FakeQueueRepo {
       limit: limit,
     );
   }
+}
+
+void _requestTests() {
+  /// The bodies the service has sent, each as it is on the wire.
+  List<Object?> recorded() {
+    final bodies = <Object?>[];
+    _installMockClient(
+      MockClient((request) async {
+        bodies.add(jsonDecode(request.body));
+        return http.Response('', 204);
+      }),
+    );
+    return bodies;
+  }
+
+  _fakeTest('a queue of 60 tracks is sent as the 50 that come next, without a '
+      'count; a batch of downloads as all of it, with its count', (
+    tester,
+  ) async {
+    final bodies = recorded();
+    final service = QueueWarmService(
+      apiClient: _api,
+      queueRepo: _FakeQueueRepo([
+        for (var i = 0; i < 60; i++) _entry('q$i', i),
+      ]),
+    );
+    addTearDown(service.dispose);
+
+    service.scheduleWarm(sessionId: 7, currentPlayPosition: 0, quality: '256');
+    await tester.pump(_pastDebounce);
+    service.scheduleWarmUuids([
+      for (var i = 0; i < 30; i++) 'd$i',
+    ], quality: '128');
+    await tester.pump(_pastDebounce);
+
+    expect(bodies, [
+      {
+        'quality': '256',
+        'track_uuids': [for (var i = 0; i < 50; i++) 'q$i'],
+      },
+      {
+        'quality': '128',
+        'track_uuids': [for (var i = 0; i < 30; i++) 'd$i'],
+        'count': 30,
+      },
+    ]);
+  });
+
+  _fakeTest('an unexpected error from the request for downloads is logged, not '
+      'raised', (tester) async {
+    var requests = 0;
+    _installMockClient(
+      MockClient((_) async {
+        requests++;
+        throw StateError('boom');
+      }),
+    );
+    final service = QueueWarmService(
+      apiClient: _api,
+      queueRepo: _FakeQueueRepo(const []),
+    );
+    addTearDown(service.dispose);
+
+    service.scheduleWarmUuids(['a'], quality: '256');
+    await tester.pump(_pastDebounce);
+    expect(requests, 1);
+  });
 }

@@ -174,6 +174,25 @@ class EngineLoadEvent {
   final String? errorMessage;
 }
 
+/// The load of a seed failed. A load that a newer seed replaced, or that a stop
+/// ended, is no failure. Loads are never awaited by the playback lane.
+class EngineLoadFailure {
+  const EngineLoadFailure({
+    required this.seedRevision,
+    required this.source,
+    this.errorCode,
+  });
+
+  /// The playlist revision of the seed.
+  final int seedRevision;
+
+  /// The current source of the seed.
+  final EngineSourceIdentity source;
+
+  /// The plugin's own code (no HTTP status: classification is the core's job).
+  final int? errorCode;
+}
+
 /// A raw plugin failure for one source (no HTTP status: classification is
 /// the core's job). [source] is the failing source's identity, mapped through
 /// what the plugin has applied; while a transition is pending the plugin's
@@ -374,6 +393,7 @@ abstract interface class PlaybackEngine {
   Stream<int?> get currentItemIdStream;
   Stream<UnavailableAdvance> get unavailableAdvanceStream;
   Stream<EngineLoadEvent> get loadEvents;
+  Stream<EngineLoadFailure> get loadFailures;
   Stream<EngineSourceFailure> get sourceFailures;
 
   /// Typed native command failures.

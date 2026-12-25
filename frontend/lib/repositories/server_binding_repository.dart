@@ -81,6 +81,12 @@ class ServerBindingRepository {
     });
   }
 
+  Future<ServerBindingRecord> ensureBinding(
+    String baseUrl, {
+    required int userId,
+    required String instanceId,
+  }) => throw UnimplementedError();
+
   /// Records a successful verification against the bound server: fills a
   /// NULL instance id in place (keeping the token) and updates
   /// `last_base_url`. Never overwrites identity: a different known instance

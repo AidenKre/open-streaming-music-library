@@ -402,6 +402,9 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   void emitLoadEvent(EngineLoadEvent event) => _loadEventsController.add(event);
 
+  @override
+  Stream<EngineLoadFailure> get loadFailures => const Stream.empty();
+
   final _sourceFailuresController =
       StreamController<EngineSourceFailure>.broadcast();
 

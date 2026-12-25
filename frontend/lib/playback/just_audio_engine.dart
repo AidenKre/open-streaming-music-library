@@ -950,6 +950,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   @override
   Stream<EngineLoadEvent> get loadEvents => _loadEventsController.stream;
   @override
+  Stream<EngineLoadFailure> get loadFailures => throw UnimplementedError();
+  @override
   Stream<EngineSourceFailure> get sourceFailures =>
       _sourceFailuresController.stream;
   @override

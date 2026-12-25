@@ -8,6 +8,7 @@
 // re-bind (new row, new id) is a no-op.
 import 'dart:async';
 
+import 'package:drift/native.dart' show SqliteException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -15,6 +16,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import '../helpers/test_database.dart';
 
 void main() {
+  _requiredIdTests();
   late AppDatabase db;
   late ServerBindingRepository repo;
   var ids = 0;
@@ -393,4 +395,41 @@ void main() {
       expect(await rows(), isEmpty);
     });
   });
+}
+
+void _requiredIdTests() {
+  for (final missing in const ['instance_id', 'user_id']) {
+    test('a row cannot be written without its $missing', () async {
+      final db = testDatabase();
+      final values = {
+        'instance_id': "'inst-1'",
+        'user_id': '7',
+        'local_binding_id': "'token'",
+        'last_base_url': "'http://a'",
+        'bound_at': '1',
+      };
+      Future<void> insert() => db.customStatement(
+        'INSERT INTO server_binding (${values.keys.join(', ')}) '
+        'VALUES (${values.values.join(', ')})',
+      );
+
+      final value = values.remove(missing)!;
+      await expectLater(
+        insert(),
+        throwsA(
+          isA<SqliteException>().having(
+            (error) => error.message,
+            'message',
+            contains('NOT NULL constraint failed: server_binding.$missing'),
+          ),
+        ),
+      );
+      values[missing] = value;
+      await insert();
+      expect(
+        (await ServerBindingRepository(db).current())!.localBindingId,
+        'token',
+      );
+    });
+  }
 }
