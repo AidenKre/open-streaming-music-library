@@ -31,7 +31,8 @@ void _dismissedTests() {
       // A screen reader is not offered to close what cannot be closed.
       if (name != 'a screen reader') await cancel(tester);
       await tester.pumpAndSettle();
-      expect((stage.isShown, stage.commands.calls), (true, isEmpty));
+      expect(stage.isShown, isTrue);
+      expect(stage.commands.calls, isEmpty);
 
       stage.state = _ready;
       await tester.pumpAndSettle();

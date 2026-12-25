@@ -44,7 +44,8 @@ void _numberTests() {
 
       review.commands.pressRemove('a');
       final fewer = await review.shows((it) => it.status is ReadyStatus);
-      expect((fewer.ids, fewer.count), (['c', 'b'], 2));
+      expect(fewer.ids, ['c', 'b']);
+      expect(fewer.count, 2);
       expect((fewer.typedNumber, fewer.canDelete), ('', false));
       review.commands.typeNumber('3');
       expect(review.state.canDelete, isFalse);
@@ -95,20 +96,20 @@ void _trackTests() {
       expect(
         [
           for (final it in review.state.tracks)
-            (it.title, it.length, it.details, it.bytes, it.verdict),
+            (it.title, it.length, it.details.join(), it.bytes, it.verdict),
         ],
         [
           (
             'Title c',
             const Duration(minutes: 3, seconds: 21),
-            isEmpty,
+            '',
             24100000,
             'Ready to delete.',
           ),
           (
             'Title a',
             const Duration(minutes: 2, seconds: 43),
-            ['MP3'],
+            'MP3',
             null,
             'Remove missing-file catalog entry: the file is already gone from '
                 'the server, so only the catalog entry will be deleted.',
@@ -116,7 +117,7 @@ void _trackTests() {
           (
             'Title gone',
             null,
-            isEmpty,
+            '',
             null,
             "The server can't check this file, so it may refuse to delete it.",
           ),
@@ -295,6 +296,9 @@ void _syncTests() {
       (
         'brought a newer version of a listed track',
         (DeletionReviewHarness h) async {
+          h.serverSays({
+            'a': (sent) => previewTargetJson('a', sent, revision: 6),
+          });
           await h.setRevision('a', 6);
           h.endSync();
         },
@@ -311,7 +315,8 @@ void _syncTests() {
           dropped.error,
           'The library changed. Review the selection again before deleting.',
         );
-        expect((dropped.offersNewReview, dropped.ids), (true, isEmpty));
+        expect(dropped.ids, isEmpty);
+        expect(dropped.offersNewReview, isTrue);
         expect((dropped.typedNumber, dropped.canDelete), ('', false));
         review.commands.pressDelete();
 

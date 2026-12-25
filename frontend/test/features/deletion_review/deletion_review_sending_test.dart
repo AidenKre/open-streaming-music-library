@@ -131,7 +131,8 @@ void _refusedTests() {
         refused.problem,
         "This device couldn't start the deletion. Nothing was sent.",
       );
-      expect((refused.isOpen, refused.ids), (true, ['c', 'a']));
+      expect(refused.isOpen, isTrue);
+      expect(refused.ids, ['c', 'a']);
       expect((refused.typedNumber, refused.canDelete), ('2', true));
       expect(h.deletions.api.createBodies, isEmpty);
       expect(h.toasts, isEmpty);
@@ -154,6 +155,9 @@ void _refusedTests() {
       review.commands.pressDelete();
       expect(review.state.isSending, isFalse);
 
+      while (h.deletions.api.createBodies.isEmpty) {
+        await h.deletions.pump();
+      }
       answer.completeError(apiError(409, 'refused', retryable: false));
       h.deletions.api.onCreateJob = accept;
       final free = await review.shows((it) => it.problem == null);
@@ -176,7 +180,8 @@ void _refusedTests() {
       review.commands.pressDelete();
       final refused = await review.sent();
       expect(refused.problem, startsWith('An earlier deletion of some'));
-      expect((refused.isOpen, refused.ids), (true, ['a']));
+      expect(refused.isOpen, isTrue);
+      expect(refused.ids, ['a']);
       expect(h.deletions.api.createBodies, hasLength(sentBefore));
       expect(h.toasts, isEmpty);
     });

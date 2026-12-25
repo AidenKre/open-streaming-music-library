@@ -14,6 +14,7 @@ import 'deletion_review_stage.dart';
 void main() {
   _numberTests();
   _trackTests();
+  _sightTests();
   _buttonTests();
 }
 
@@ -45,6 +46,11 @@ void _numberTests() {
     final stage = DeletionReviewStage(tester, reviewSamples['several_wrong']!);
     await stage.open();
     expect(tester.widget<TextField>(_field).error, 'This review has 3 tracks.');
+    expect(
+      find.text('This review has 3 tracks.').hitTestable(),
+      findsOne,
+      reason: 'in sight',
+    );
     stage.state = reviewState(tracks: approvedTracks.sublist(1));
     await tester.pumpAndSettle();
     expect(shownIn(tester, _field), isEmpty);
@@ -81,7 +87,7 @@ void _trackTests() {
     await stage.open(window: wideWindow);
     expect(find.textContaining('3:21'), findsOne);
     expect(find.text('MP3, 320 kbps'), findsOne);
-    expect(find.text('24.1 MB · Ready to delete.'), findsOne);
+    expect(find.text('24 MB · Ready to delete.'), findsOne);
     expect(find.text('This track changed.'), findsOne);
     expect(find.textContaining(RegExp(r'\b0(:00| B)')), findsNothing);
     expect(find.text('Some tracks changed.'), findsOne);
@@ -91,6 +97,24 @@ void _trackTests() {
     await tester.tap(buttonNamed('Refresh'));
     await tester.tap(buttonNamed('Remove').first);
     expect(stage.commands.calls, ['refresh b', 'remove a']);
+  });
+}
+
+void _sightTests() {
+  testWidgets('why nothing can be deleted is brought into sight below many '
+      'tracks, also when it comes later', (tester) async {
+    final tracks = [
+      for (var n = 0; n < 40; n++) reviewedTrack('t$n', 'Track $n'),
+    ];
+    final stage = DeletionReviewStage(tester, reviewState(tracks: tracks));
+    await stage.open();
+    stage.state = reviewState(
+      tracks: tracks,
+      problem: 'An earlier deletion.',
+      asksForNumber: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('An earlier deletion.').hitTestable(), findsOne);
   });
 }
 

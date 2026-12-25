@@ -80,10 +80,11 @@ void _libraryTests() {
       review.commands.pressDelete();
       final after = await review.sent();
       expect(
-        after.problem,
+        after.error,
         "Couldn't check the other copy in the library on this device. "
         'Nothing was deleted.',
       );
+      expect(after.offersNewReview, isTrue);
       expect((after.isOpen, after.canDelete), (true, false));
       expect(await h.sent(), isEmpty);
     });
