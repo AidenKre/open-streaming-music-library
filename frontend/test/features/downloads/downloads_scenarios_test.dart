@@ -30,6 +30,10 @@ void _runTests() {
     ),
     ('downloads_offline', ['3 active · 8 queued · 192 kbps']),
     ('downloads_empty', ['0 active · 0 queued · 192 kbps']),
+    (
+      'downloads_changed_offline',
+      ['0 active · 0 queued · 192 kbps', '0 active · 0 queued · 192 kbps'],
+    ),
   ]) {
     testWidgets('the scripted run "$name" shows its downloads at each step', (
       tester,

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
 import 'package:frontend/features/downloads/view/text_beside_button.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -78,7 +79,8 @@ class DamagedDownloadsSection extends StatelessWidget {
             'it',
           )
         : (
-            '$count downloads couldn’t be played (the files look damaged)',
+            '${formatCount(count)} downloads couldn’t be played '
+                '(the files look damaged)',
             'They',
             'stream',
             'are',

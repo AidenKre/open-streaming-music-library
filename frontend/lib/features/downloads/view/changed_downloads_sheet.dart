@@ -49,6 +49,8 @@ class ChangedDownloadsSheet extends ConsumerWidget {
               style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
             )
           : OsmlLayoutBuilder(
+              // On a phone the covers begin at the edge of the heading, and a
+              // row has 2 pixels beside its cover.
               builder: (_, layout) => Transform.translate(
                 offset: layout.responsive(
                   compact: const Offset(-2, 0),

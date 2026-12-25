@@ -8,7 +8,7 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
 /// A row that shows a value. Its [link] stands at the right end of the last
-/// line of the note.
+/// line of the note, or on an empty line where there is none.
 class SettingsValueRow extends StatelessWidget {
   const SettingsValueRow(
     this.row,
