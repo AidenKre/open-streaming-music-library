@@ -257,7 +257,8 @@ class HistorySyncService {
   }
 
   /// What [error] means for the pass, the same while sending and while
-  /// reading. Null when it is none that a request is known to end in.
+  /// reading. Null for an error that no request is known to end in: the
+  /// caller rethrows it.
   PassOutcome? _failed(Object error, int? connection) {
     switch (error) {
       case ServerInstanceChangedException():

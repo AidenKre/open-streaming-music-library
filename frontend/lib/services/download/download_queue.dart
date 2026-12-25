@@ -83,7 +83,6 @@ class DownloadJob {
 
   bool get isQueued => status is Queued;
   bool get isActive => status is Active;
-  bool get isCompleted => status is Completed;
   bool get isFailed => status is Failed;
 
   /// Whether the job has ended, well or not.

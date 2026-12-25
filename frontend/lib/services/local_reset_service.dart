@@ -433,58 +433,61 @@ class LocalResetAbortedException implements Exception {
 /// once, so no later participant gets new work from it. Submissions go last:
 /// uploads and deletions send through them.
 final localQuiescablesProvider = Provider<List<Quiescable>>((ref) {
-  /// Stops what [provider] holds; never builds it just to stop it.
-  _Participant built(
+  /// Stops the service of [provider] if there is one; never builds it for
+  /// that.
+  _QuiesceStep ifBuilt<T>(
     String name,
-    ProviderBase<Object?> provider,
-    Future<void> Function() stop,
-  ) => _Participant(name, () async {
-    if (ref.exists(provider)) await stop();
+    ProviderBase<T> provider,
+    Future<void> Function(T service) stop,
+  ) => _QuiesceStep(name, () async {
+    if (ref.exists(provider)) await stop(ref.read(provider));
   });
 
   return <Quiescable>[
-    _Participant(
+    _QuiesceStep(
       'playback',
       () => ref.read(queuePlayerProvider.notifier).quiesce(),
     ),
-    built(
-      'queue-warm',
-      queueWarmServiceProvider,
-      () => ref.read(queueWarmServiceProvider).quiesce(),
-    ),
-    built(
-      'listens',
-      listenRecorderProvider,
-      () => ref.read(listenRecorderProvider).quiesce(),
-    ),
-    built(
+    ifBuilt('queue-warm', queueWarmServiceProvider, (s) => s.quiesce()),
+    ifBuilt('listens', listenRecorderProvider, (s) => s.quiesce()),
+    ifBuilt(
       'preview',
       previewPlayerProvider,
-      () => ref.read(previewPlayerProvider.notifier).quiesce(),
+      (_) => ref.read(previewPlayerProvider.notifier).quiesce(),
     ),
-    _Participant('history', () => _stopHistory(ref)),
-    built(
-      'uploads',
-      uploadManagerProvider,
-      () => ref.read(uploadManagerProvider).quiesce(),
-    ),
-    built(
-      'delete-jobs',
-      deleteJobsManagerProvider,
-      () => ref.read(deleteJobsManagerProvider).quiesce(),
-    ),
-    built(
+    _QuiesceStep('history', () => _stopHistory(ref)),
+    ifBuilt('uploads', uploadManagerProvider, (s) => s.quiesce()),
+    ifBuilt('delete-jobs', deleteJobsManagerProvider, (s) => s.quiesce()),
+    ifBuilt(
       'owned-file-cleanup',
       ownedFileCleanupRunnerProvider,
-      () => ref.read(ownedFileCleanupRunnerProvider).quiesce(),
+      (s) => s.quiesce(),
     ),
-    built(
-      'submissions',
-      durableSubmissionProvider,
-      () => ref.read(durableSubmissionProvider).quiesce(),
-    ),
+    ifBuilt('submissions', durableSubmissionProvider, (s) => s.quiesce()),
   ];
 });
+
+class _QuiesceStep implements Quiescable {
+  _QuiesceStep(this.quiesceName, this._stop);
+
+  @override
+  final String quiesceName;
+  final Future<void> Function() _stop;
+
+  @override
+  Future<void> quiesce() => _stop();
+}
+
+/// Stops the triggers of the history runner, then waits out its pass in
+/// flight. Never builds them just to stop them.
+Future<void> _stopHistory(Ref ref) async {
+  if (ref.exists(historySyncTriggersProvider)) {
+    ref.read(historySyncTriggersProvider).dispose();
+  }
+  if (ref.exists(historyRunnerProvider)) {
+    await ref.read(historyRunnerProvider).quiesce();
+  }
+}
 
 /// Contributors to the Disconnect confirmation's "will be lost" copy, in
 /// display order.
@@ -539,17 +542,6 @@ final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
 // third-party SharedPreferences, the scope rebuild replaces the transport URL).
 // Direct implementors live on the subsystem class itself.
 
-class _Participant implements Quiescable {
-  _Participant(this.quiesceName, this._stop);
-
-  @override
-  final String quiesceName;
-  final Future<void> Function() _stop;
-
-  @override
-  Future<void> quiesce() => _stop();
-}
-
 class _OfflineExitResettable implements LocalResettable {
   _OfflineExitResettable(this._ref);
   final Ref _ref;
@@ -596,17 +588,6 @@ class _PrefsClearResettable implements LocalResettable {
         'could not be cleared',
       );
     }
-  }
-}
-
-/// Stops the triggers of the history runner, then waits out its pass in
-/// flight. Never builds them just to stop them.
-Future<void> _stopHistory(Ref ref) async {
-  if (ref.exists(historySyncTriggersProvider)) {
-    ref.read(historySyncTriggersProvider).dispose();
-  }
-  if (ref.exists(historyRunnerProvider)) {
-    await ref.read(historyRunnerProvider).quiesce();
   }
 }
 
