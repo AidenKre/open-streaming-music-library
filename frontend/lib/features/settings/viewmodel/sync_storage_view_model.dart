@@ -1,5 +1,35 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart';
+import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/features/settings/viewmodel/sync_parts.dart';
 import 'package:frontend/features/settings/viewmodel/sync_storage_state.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/byte_text.dart';
+import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/device_time_text.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/ui/album_downloads.dart';
+import 'package:frontend/providers/credential_storage_status_provider.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/device_storage.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/history/history_diagnostics.dart';
+import 'package:frontend/services/last_syncs.dart';
+import 'package:frontend/services/library_actions.dart' show failureMessageOf;
+import 'package:frontend/services/library_shuffle.dart';
+import 'package:frontend/services/live_value.dart';
+import 'package:frontend/services/session/server_name.dart';
+import 'package:frontend/services/stale_downloads_provider.dart';
+import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
+import 'package:frontend/services/uploads/upload_diagnostics.dart';
+import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What the user can do on the page Sync & storage.
@@ -20,21 +50,157 @@ abstract interface class SyncStorageCommands {
 
 class SyncStorageViewModel extends ViewModel<SyncStorageState>
     implements SyncStorageCommands {
-  @override
-  SyncStorageState build() => throw UnimplementedError();
+  final _open = <SyncPart>{};
 
   @override
-  void toggleDetails(SyncPart part) => throw UnimplementedError();
+  SyncStorageState build() {
+    final times = DeviceTimeFormatter(offsetAt: ref.watch(zoneOffsetProvider));
+    return SyncStorageState(
+      parts: [for (final part in SyncPart.values) _partOf(part, times)],
+      recentSyncs: _recentSyncs(times),
+      usage: ref.watch(downloadedStatsProvider).value,
+      volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,
+      serverName: serverNameOf(ref.watch(apiClientProvider).baseUrl),
+      largestAlbums: _largestOf(ref.watch(_largestDownloadsProvider).value),
+    );
+  }
+
+  SyncPartState _partOf(SyncPart part, DeviceTimeFormatter times) {
+    final facts = switch (part) {
+      .history => historyFacts(
+        ref.watch(historyDiagnosticsProvider).value,
+        times,
+      ),
+      .signIn => signInFacts(
+        liveValue(ref, ref.watch(credentialStorageStatusProvider)),
+      ),
+      .uploads => uploadsFacts(
+        ref.watch(uploadDiagnosticsProvider).value,
+        ref.watch(uploadStateCountsProvider).value,
+      ),
+      .cleanup => cleanupFacts(
+        ref.watch(ownedFileCleanupPendingCountProvider).value,
+      ),
+    };
+    if (facts == null) return SyncPartState(part);
+    return SyncPartState(
+      part,
+      summary: facts.summary,
+      details: facts.details,
+      isOpen: facts.details != null && _open.contains(part),
+    );
+  }
+
+  List<LabelledFacts> _recentSyncs(DeviceTimeFormatter times) {
+    final syncs = ref.watch(lastSyncsProvider).value;
+    if (syncs == null) return const [];
+    final tracks = ref.watch(libraryTrackCountProvider).value;
+    final changed = ref.watch(staleDownloadsProvider).value?.length;
+    (String, String?) wordsOf(SyncJob job) => switch (job) {
+      .library => (
+        'Library',
+        tracks == null ? null : MediaKind.tracks.countLine(tracks),
+      ),
+      .history => ('Listening history', _counted(syncs.listensSent, 'sent')),
+      .downloadCheck => ('Downloads checked', _counted(changed, 'changed')),
+    };
+    return [
+      for (final job in SyncJob.values)
+        if (syncs.endedAt[job] case final endedAt?)
+          if (wordsOf(job) case (final label, final found))
+            LabelledFacts(label, [
+              times.dateTime(endedAt.millisecondsSinceEpoch),
+              ?found,
+            ]),
+    ];
+  }
+
+  static String? _counted(int? count, String word) =>
+      count == null ? null : '${formatCount(count)} $word';
+
+  static LargestAlbums? _largestOf(DownloadsByAlbum? downloads) {
+    if (downloads == null || downloads.albums.isEmpty) return null;
+    final (:albums, :albumCount) = downloads;
+    return LargestAlbums([
+      for (final album in albums)
+        LabelledFacts(album.title ?? unknownAlbumName, [
+          MediaKind.tracks.countLine(album.trackCount),
+          if (album.bytes case final bytes?) formatBytesBriefly(bytes),
+        ]),
+    ], moreCount: albumCount - albums.length);
+  }
 
   @override
-  void retryHistory() => throw UnimplementedError();
+  void toggleDetails(SyncPart part) {
+    if (!_open.remove(part)) _open.add(part);
+    ref.invalidateSelf();
+  }
 
   @override
-  void keepServerVersion(String eventUuid) => throw UnimplementedError();
+  void retryHistory() => unawaited(
+    _run(
+      ref.read(historyDiagnosticsActionsProvider).retry,
+      ref.read(effectsCommandsProvider),
+      "Couldn't retry the history sync.",
+    ),
+  );
 
   @override
-  void openDownloaded() => throw UnimplementedError();
+  void keepServerVersion(String eventUuid) {
+    final conflict = ref
+        .read(historyDiagnosticsProvider)
+        .value
+        ?.conflicts
+        .firstWhereOrNull((pair) => pair.server.payload.eventUuid == eventUuid);
+    if (conflict == null) return;
+    final actions = ref.read(historyDiagnosticsActionsProvider);
+    final effects = ref.read(effectsCommandsProvider);
+    ref
+        .read(promptCommandsProvider)
+        .publish(
+          ConfirmPrompt(
+            title: "Keep the server's version?",
+            body:
+                "This device's copy of the event is replaced with the "
+                "server's.",
+            confirmLabel: "Keep the server's version",
+            onConfirm: () => unawaited(
+              _run(
+                () => actions.keepServerVersion(conflict.server),
+                effects,
+                "Couldn't keep the server's version.",
+              ),
+            ),
+            onCancel: () {},
+          ),
+        );
+  }
+
+  /// Does [action], and has [effects] say [failure] when it does not go
+  /// through, also when the page is closed by then.
+  static Future<void> _run(
+    Future<void> Function() action,
+    EffectsCommands effects,
+    String failure,
+  ) async {
+    final message = await failureMessageOf(action, failure);
+    if (message != null) effects.showToast(ToastMessage(message));
+  }
+
+  @override
+  void openDownloaded() => ref
+      .read(effectsCommandsProvider)
+      .open(const OpenLibrary(downloadedOnly: true));
 }
+
+/// How many albums the page lists.
+const _albumLimit = 5;
+
+final _largestDownloadsProvider = StreamProvider.autoDispose<DownloadsByAlbum>(
+  (ref) => ref
+      .watch(browseRepositoryProvider)
+      .watchDownloadsByAlbum(limit: _albumLimit),
+);
 
 final syncStorageStateProvider =
     NotifierProvider.autoDispose<SyncStorageViewModel, SyncStorageState>(

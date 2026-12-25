@@ -53,7 +53,7 @@ Future<void> _draw(
 const _phoneTexts = {
   'History sync': Offset(18, 145),
   'Sign-in storage': Offset(18, 211),
-  'secure storage.': Offset(18, 250),
+  'storage.': Offset(18, 250),
   'Uploads': Offset(18, 295),
   '1 ready for review': Offset(18, 334),
   'Storage cleanup': Offset(18, 379),
@@ -72,7 +72,7 @@ const _wideTexts = {
   'Sign-in storage': Offset(48, 257),
   'Uploads': Offset(48, 321),
   'Storage cleanup': Offset(48, 385),
-  'a local reset removes them.': Offset(50, 479),
+  'local reset removes them.': Offset(50, 479),
   uploadsSentence: Offset(50, 518),
   'RECENT SYNC': Offset(50, 552),
   'Library': Offset(50, 594),

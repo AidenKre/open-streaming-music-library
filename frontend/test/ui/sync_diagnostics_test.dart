@@ -1,9 +1,10 @@
 // The summary rows of Settings "Sync & storage".
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/features/settings/settings.dart';
+import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -32,8 +33,15 @@ final _conflict = (
   server: HistoryServerEvent(payload: _payload(99), revision: 5, receivedAt: 7),
 );
 
+Widget _alone(Widget page) => signedInApp(root: page);
+
 void main() {
-  Future<void> pump(WidgetTester tester, HistoryDiagnostics diagnostics) async {
+  Future<void> pump(
+    WidgetTester tester,
+    HistoryDiagnostics diagnostics, {
+    Widget Function(Widget settings) appOf = _alone,
+    List<Override> overrides = const [],
+  }) async {
     addTearDown(() => teardownTree(tester));
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -47,10 +55,11 @@ void main() {
           historyDiagnosticsProvider.overrideWith(
             (ref) => Stream.value(diagnostics),
           ),
+          ...overrides,
         ],
         child: MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
-          home: signedInApp(root: const SettingsPage()),
+          home: appOf(const SettingsPage()),
         ),
       ),
     );
@@ -122,7 +131,16 @@ void main() {
     testWidgets('each of the four opens the page Sync & storage', (
       tester,
     ) async {
-      await pump(tester, const HistoryDiagnostics(pending: 3));
+      await pump(
+        tester,
+        const HistoryDiagnostics(pending: 3),
+        appOf: signedInAppWith,
+        overrides: [
+          syncStorageStateProvider.overrideWithBuild(
+            (_, _) => SyncStorageState(parts: const []),
+          ),
+        ],
+      );
       for (final row in const [
         'History sync',
         'Sign-in storage',
@@ -131,17 +149,12 @@ void main() {
       ]) {
         await scrollTo(tester, row);
         await tester.tap(find.text(row));
-        await tester.pump();
-        final effects = ProviderScope.containerOf(
-          tester.element(find.byType(SettingsPage)),
-        ).read(effectsQueueProvider.notifier);
-        final [queued] = effects.state;
-        expect(
-          queued.effect,
-          const DestinationEffect(OpenSyncDiagnostics()),
-          reason: row,
-        );
-        effects.acknowledge(queued.id);
+        await tester.pumpAndSettle();
+        final page = find.byType(SyncStoragePage);
+        expect(page, findsOneWidget, reason: row);
+        Navigator.of(tester.element(page)).pop();
+        await tester.pumpAndSettle();
+        expect(page, findsNothing, reason: row);
       }
     });
   });

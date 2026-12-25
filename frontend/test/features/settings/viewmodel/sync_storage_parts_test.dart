@@ -243,15 +243,14 @@ void _uploadTests() {
           (uploads(preparing: 2), null, ['2 uploads being prepared']),
           (uploads(), null, ['Nothing waiting to send']),
         ]) {
-      page.setUploads(counts, groups);
-      await page.container.pump();
+      await page.setUploads(counts, groups);
       expect(page.part(.uploads).summary, summary);
     }
   });
 
   test('the details of the uploads have every count', () async {
     final page = await SyncStorageHarness.open();
-    page.setUploads(
+    await page.setUploads(
       uploads(
         pending: 1203,
         quarantined: 2,

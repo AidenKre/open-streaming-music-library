@@ -11,8 +11,10 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/providers/credential_storage_status_provider.dart';
+import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/device_storage.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -80,6 +82,7 @@ class SyncStorageHarness extends LibraryHarness {
       apiClientProvider.overrideWithValue(noServerApi()),
     zoneOffsetProvider.overrideWithValue(pacificZone),
     settingsProvider.overrideWithBuild((_, _) => const AppSettings()),
+    downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
     historyDiagnosticsProvider.overrideWith((_) => _history.stream),
     historyDiagnosticsActionsProvider.overrideWithValue(historyActions),
     credentialStorageStatusProvider.overrideWithValue(signIn),
@@ -124,9 +127,15 @@ class SyncStorageHarness extends LibraryHarness {
   set volumeBytes(int? bytes) =>
       container.read(_volumeBytes.notifier).set(bytes);
 
-  void setUploads(UploadDiagnostics value, [Map<UploadGroup, int>? groups]) {
-    _uploadGroups.add(groups);
+  Future<void> setUploads(
+    UploadDiagnostics value, [
+    Map<UploadGroup, int>? groups,
+  ]) async {
     _uploads.add(value);
+    // What comes while the page is not up to date waits until it is.
+    await container.pump();
+    _uploadGroups.add(groups);
+    await container.pump();
   }
 
   /// A download of [uuid] with [bytes] ends well.

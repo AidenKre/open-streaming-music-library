@@ -12,9 +12,6 @@ enum SessionDestination {
   /// Reached from Settings -> Library tools.
   conversions,
 
-  /// Reached from Settings -> Sync & storage.
-  syncDiagnostics,
-
   /// Manage library: reached from Settings -> Library tools.
   manageLibrary,
 
@@ -32,7 +29,6 @@ enum SessionDestination {
 Destination _destinationOf(SessionDestination destination) =>
     switch (destination) {
       SessionDestination.conversions => const OpenConversions(),
-      SessionDestination.syncDiagnostics => const OpenSyncDiagnostics(),
       SessionDestination.manageLibrary => const OpenManageLibrary(),
       SessionDestination.duplicates => const OpenDuplicates(),
       SessionDestination.integrations => const OpenIntegrations(),

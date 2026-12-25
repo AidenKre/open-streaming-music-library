@@ -145,8 +145,8 @@ void _placeTests() {
 }
 
 void _noteTests() {
-  testWidgets('a note stands at the right end of the heading, and goes on in '
-      'more lines beside it where there is too little room', (tester) async {
+  testWidgets('a note stands at the right end of the heading, which goes on '
+      'in more lines beside it where there is too little room', (tester) async {
     await pumpPiece(
       tester,
       const Section('Downloaded, by album', note: 'Largest first'),
@@ -164,7 +164,7 @@ void _noteTests() {
 
     await pumpPiece(
       tester,
-      const Section('Downloaded, by album', note: 'Largest first of them all'),
+      const Section('Downloaded, by album', note: 'Largest first'),
       width: 250,
       textScale: 1.3,
     );

@@ -43,7 +43,7 @@ typedef SeeAll = ({String spokenLabel, VoidCallback onTap});
 /// It is as wide as the room it is given. The heading stands in the same place
 /// with and without them; at a text scale of 100% its middle is 24 pixels
 /// below the top, and the rule is 16 pixels below that. A title that is too
-/// long wraps beside 'See all >', and the section grows with it.
+/// long wraps beside them, and the section grows with it.
 ///
 /// A screen reader reads [title] as it is written, as a heading.
 class Section extends StatelessWidget {
@@ -113,6 +113,13 @@ class Section extends StatelessWidget {
               ),
               if (seeAll case final seeAll?)
                 _SeeAllAction(seeAll, ink: seeAllInk),
+              if (note case final note?)
+                Text(
+                  note,
+                  style: context.osml
+                      .type(.detail)
+                      .copyWith(color: context.osml.color(.textMuted)),
+                ),
             ],
           ),
         ),

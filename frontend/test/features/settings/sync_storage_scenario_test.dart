@@ -29,7 +29,7 @@ String _shown(WidgetTester tester) {
       'Downloads 0 tracks',
     ])
       if (words.contains(text)) text,
-    if (find.text("Keep the server's version?").evaluate().isNotEmpty) 'asks',
+    if (find.textContaining('copy of the event').evaluate().isNotEmpty) 'asks',
   ].join(', ');
 }
 
