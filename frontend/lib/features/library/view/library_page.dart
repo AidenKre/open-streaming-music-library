@@ -10,9 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// button stands left of Select, which is off: nothing can be selected here.
 ///
 /// Play and Shuffle for the whole shown list stand first in the body, while the
-/// list loads and while it has rows. The line of the sync follows, and then the
-/// rows, or what the state says in their place. The rows of artists and albums
-/// are drawn; the tabs Singles and Tracks have no rows.
+/// list loads and while it has rows. A screen reader hears what they are for:
+/// 'Play albums' and 'Shuffle albums'. The line of the sync follows, and then
+/// the rows, or what the state says in their place. The rows of artists and
+/// albums are drawn; the tabs Singles and Tracks have no rows.
 ///
 /// Another tab, order, search text or filter shows the page from its top.
 class LibraryPage extends ConsumerWidget {

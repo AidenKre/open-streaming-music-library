@@ -25,9 +25,9 @@ extension LibraryCountWords on LibraryState {
 
 /// What the page says of an artist, each line with at least one fact.
 ///
-/// The length is in whole minutes, '202 min', and one below a minute is 'Under
-/// 1 min'; it is left out when it is not known. An artist without albums, or
-/// without singles, has no word of them.
+/// The length is rounded to the nearest minute, '202 min', and one below a
+/// minute is 'Under 1 min'; it is left out when it is not known. An artist
+/// without albums, or without singles, has no word of them.
 extension ArtistFactWords on ArtistFacts {
   /// For a row: '5 albums · 7 singles' and '56 tracks · 202 min'.
   List<String> get rowLines => throw UnimplementedError();

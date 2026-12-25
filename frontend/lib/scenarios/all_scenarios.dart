@@ -2,6 +2,7 @@ import 'package:frontend/scenarios/features/album_scenarios.dart';
 import 'package:frontend/scenarios/features/downloads_scenarios.dart';
 import 'package:frontend/scenarios/features/integrations_scenarios.dart';
 import 'package:frontend/scenarios/features/item_menu_scenarios.dart';
+import 'package:frontend/scenarios/features/library_scenarios.dart';
 import 'package:frontend/scenarios/features/settings_scenarios.dart';
 import 'package:frontend/scenarios/scenario.dart';
 
@@ -11,5 +12,6 @@ List<Scenario> allScenarios() => [
   ...downloadsScenarios(),
   ...integrationsScenarios(),
   ...itemMenuScenarios(),
+  ...libraryScenarios(),
   ...settingsScenarios(),
 ];

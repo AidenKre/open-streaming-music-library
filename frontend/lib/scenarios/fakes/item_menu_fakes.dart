@@ -9,6 +9,8 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/album_summary.dart';
+import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -20,13 +22,15 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/scenarios/fakes/sample_lists.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
 
-/// The sample library as the item menus and the album page read and change it,
-/// in memory. Nothing of it sounds, and nothing is on a disk or a server.
+/// The sample library as the item menus, the album page and the library page
+/// read and change it, in memory. Nothing of it sounds, and nothing is on a
+/// disk or a server.
 class ScenarioItems {
   ScenarioItems({
     this.isOffline = false,
@@ -95,16 +99,26 @@ class ScenarioItems {
 
   /// The first [limit] tracks of [album] in its order, now and after every
   /// change.
-  Stream<List<TrackUI>> watchTracks(
-    AlbumScope album, {
-    required int limit,
-  }) async* {
-    List<TrackUI> now() => [
-      for (final track in tracksOf(album).take(limit)) ?_trackNow(track.uuidId),
-    ];
-    yield now();
-    yield* _changes.stream.map((_) => now());
+  Stream<List<TrackUI>> watchTracks(AlbumScope album, {required int limit}) =>
+      _watch(
+        () => [
+          for (final track in tracksOf(album).take(limit))
+            ?_trackNow(track.uuidId),
+        ],
+      );
+
+  /// What [read] finds in the lists of the library, now and after every change.
+  Stream<T> watchLists<T>(T Function(SampleLists lists) read) =>
+      _watch(() => read(_listsNow));
+
+  Stream<T> _watch<T>(T Function() read) async* {
+    yield read();
+    yield* _changes.stream.map((_) => read());
   }
+
+  SampleLists get _listsNow => SampleLists([
+    for (final track in sampleLibrary.tracks) ?_trackNow(track.uuidId),
+  ]);
 
   List<Override> get overrides => [
     browseRepositoryProvider.overrideWithValue(_ScenarioLibrary(this)),
@@ -144,6 +158,11 @@ class ScenarioItems {
         downloaded: downloaded,
         total: total,
       );
+    }),
+    canPlayListProvider.overrideWith((ref, list) {
+      _follow(ref);
+      final QueryList(:query) = list as QueryList;
+      return _listsNow.count(isOffline ? query.onlyDownloaded : query) > 0;
     }),
     conversionAvailableProvider.overrideWith((ref, _) => !isOffline),
     conversionJobsProvider.overrideWithBuild(
@@ -219,8 +238,9 @@ class ScenarioItems {
   }
 }
 
-/// Reads the tracks of an album from [ScenarioItems]. Anything else fails: the
-/// scenarios have it from the providers that [ScenarioItems] overrides.
+/// Reads the tracks of an album and the lists of the library page from
+/// [ScenarioItems]. Anything else fails: the scenarios have it from the
+/// providers that [ScenarioItems] overrides.
 class _ScenarioLibrary implements BrowseRepository {
   _ScenarioLibrary(this._items);
 
@@ -232,6 +252,45 @@ class _ScenarioLibrary implements BrowseRepository {
     int? limit,
     bool downloadedOnly = false,
   }) => _items.watchTracks(album!, limit: limit!);
+
+  @override
+  Stream<List<ArtistUI>> watchArtistRows(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) => _items.watchLists(
+    (lists) => lists.artists(query).skip(offset).take(limit!).toList(),
+  );
+
+  @override
+  Stream<List<AlbumUI>> watchAlbumRows(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) => _items.watchLists(
+    (lists) => lists.albums(query).skip(offset).take(limit!).toList(),
+  );
+
+  @override
+  Stream<List<TrackUI>> watchTrackRows(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) => _items.watchLists(
+    (lists) => lists.songs(query).skip(offset).take(limit!).toList(),
+  );
+
+  @override
+  Stream<int> watchCount(ListQuery query) =>
+      _items.watchLists((lists) => lists.count(query));
+
+  @override
+  Stream<Map<int, ArtistFacts>> watchArtistFacts(
+    Iterable<int> artistIds, {
+    bool downloadedOnly = false,
+  }) => _items.watchLists(
+    (lists) => lists.facts(artistIds, downloadedOnly: downloadedOnly),
+  );
 
   @override
   Future<List<TrackUI>> getTracksForScope(
