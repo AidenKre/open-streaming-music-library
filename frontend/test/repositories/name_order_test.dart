@@ -320,12 +320,12 @@ const _equalNamedAlbumsInOrder = [
 
 void _tieTests() {
   group('"The Band" and "Band"', () {
-    for (final (kind, sort, first, second) in [
-      (MediaKind.artists, LibrarySort.title, 'artist:1', 'artist:2'),
-      (MediaKind.albums, LibrarySort.title, 'album:10', 'album:20'),
-      (MediaKind.tracks, LibrarySort.artist, 'a', 'b'),
+    for (final (kind, sort, tieBreak, first, second) in [
+      (MediaKind.artists, LibrarySort.title, 'id', 'artist:1', 'artist:2'),
+      (MediaKind.albums, LibrarySort.title, 'id', 'album:10', 'album:20'),
+      (MediaKind.tracks, LibrarySort.artist, 'whole name', 'b', 'a'),
     ]) {
-      test('${kind.name}: pages of one row follow the id', () async {
+      test('${kind.name}: pages of one row follow the $tieBreak', () async {
         for (final (id, name, uuid) in [
           (2, 'Band', 'b'),
           (1, 'The Band', 'a'),
@@ -409,8 +409,8 @@ void _equalNamedArtistsTests() {
     );
 
     final rows = await _repo.watchTrackRows(byArtist).first;
-    expect(rows.map((track) => track.uuidId), ['d', 'b', 'c', 'a', 'e']);
-    expect(await _repo.getListTrackUuids(byArtist), ['d', 'b', 'c', 'a', 'e']);
+    expect(rows.map((track) => track.uuidId), ['c', 'a', 'd', 'b', 'e']);
+    expect(await _repo.getListTrackUuids(byArtist), ['c', 'a', 'd', 'b', 'e']);
   });
 }
 

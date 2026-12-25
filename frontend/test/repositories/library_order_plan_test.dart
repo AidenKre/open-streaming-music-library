@@ -99,10 +99,12 @@ Future<List<String>> _planOf(String text) async {
 }
 
 /// Expects that the one recorded statement with [text] reads the tracks in
-/// the order of [index]; only rows equal up to the uuid may still be sorted.
+/// the order of [index]; only rows that are equal up to the [sorted] terms may
+/// still be sorted.
 Future<void> _expectServedByIndex(
   String text, {
   String index = 'idx_tm_library_queue_order',
+  String sorted = 'LAST TERM',
 }) async {
   final details = await _planOf(text);
   expect(
@@ -112,15 +114,16 @@ Future<void> _expectServedByIndex(
   );
   expect(
     details.where((d) => d.contains('TEMP B-TREE')),
-    everyElement('USE TEMP B-TREE FOR LAST TERM OF ORDER BY'),
+    everyElement('USE TEMP B-TREE FOR $sorted OF ORDER BY'),
     reason: 'the index gives the order:\n$details',
   );
 }
 
 void _orderedPageTests() {
-  for (final (sort, index) in [
-    (LibrarySort.title, 'idx_tm_title_order'),
-    (LibrarySort.dateAdded, 'idx_tracks_added_order'),
+  for (final (sort, index, sorted) in [
+    (LibrarySort.title, 'idx_tm_title_order', 'LAST TERM'),
+    // What was added at one time is sorted album by album.
+    (LibrarySort.dateAdded, 'idx_tracks_added_order', 'LAST 5 TERMS'),
   ]) {
     test('the first page of the Tracks list by ${sort.name} is read in the '
         'order of $index, whatever the filter', () async {
@@ -132,7 +135,11 @@ void _orderedPageTests() {
           filter: filter,
         );
         await BrowseRepository(_db).watchTrackRows(query, limit: 100).first;
-        await _expectServedByIndex('FROM trackmetadata', index: index);
+        await _expectServedByIndex(
+          'FROM trackmetadata',
+          index: index,
+          sorted: sorted,
+        );
       }
     });
   }
