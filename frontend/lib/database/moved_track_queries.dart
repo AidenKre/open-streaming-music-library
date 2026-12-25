@@ -1,7 +1,7 @@
 part of 'database.dart';
 
-/// What tells an artist from others or an album: singles have no name, but a
-/// year.
+/// The artist, or the album of an artist, that the tags of a track name.
+/// Singles have no album name, but a year.
 typedef _Place = ({String? artist, String? album, Object? singlesOf});
 
 /// A batch behind an edit that is undone, the tracks of it that are listed
@@ -95,17 +95,6 @@ mixin _MovedTrackQueries
       },
     ]);
   }
-
-  /// The batches whose outcome is open, in their order.
-  Future<List<PendingEdit>> _openBatches() =>
-      (select(pendingEdits)
-            ..where(
-              (t) =>
-                  t.batchId.isNotNull() &
-                  t.status.isIn(PendingEditStatus.unsettled),
-            )
-            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
-          .get();
 
   /// Whether the album or artist of one of [batches] has a track with one of
   /// [tags], by the name it had when the batch was queued or by the one that

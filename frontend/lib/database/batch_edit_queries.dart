@@ -77,7 +77,7 @@ mixin _BatchEditQueries
         await _alignTracks(first);
         return _unagreedMerge(first);
       });
-      if (await _isEmptied(id)) return EmptiedBatch(id);
+      if (await _endIfEmptied(id)) return EmptiedBatch(id);
       if (merge != null) {
         await askAboutMerge(id, merge);
         return UnagreedMerge(id);
@@ -193,9 +193,9 @@ mixin _BatchEditQueries
     await deleteEdit(id);
   }
 
-  /// Whether batch [id] is over: it has gone, or it has no track left and is
-  /// rejected now.
-  Future<bool> _isEmptied(int id) async {
+  /// Rejects batch [id] if it is still there without a track. Returns whether
+  /// it is over, by that or because it has gone.
+  Future<bool> _endIfEmptied(int id) async {
     if (await _hasTracks(id)) return false;
     final entry = await (select(
       pendingEdits,

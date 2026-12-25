@@ -341,6 +341,7 @@ void _refusedNameTests(_App app, _Server server) {
       'album_artist': 'Octet',
     }, baseRevision: 2);
     await h.editAll(theBand, band, {'genre': 'Jazz'}, revisions: _revisions);
+    await h.rename(theBand, 'Nonet');
     const locked = (422, {'detail': 'Locked.'});
     server()
       ..patches.answerOnce(locked)
@@ -356,6 +357,10 @@ void _refusedNameTests(_App app, _Server server) {
     expect(await _saved(h, server(), 'genre', [...band, 'q']), {
       for (final uuid in band) uuid: 'Jazz',
       'q': null,
+    });
+    expect(await _saved(h, server(), 'artist', [...band, 'q']), {
+      for (final uuid in band) uuid: 'Nonet',
+      'q': 'Quintet',
     });
   });
 }

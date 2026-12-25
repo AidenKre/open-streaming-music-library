@@ -32,18 +32,21 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     return result;
   });
 
-  Future<List<PendingEdit>> _rowEdits() async {
-    final batches =
-        await (select(pendingEdits)
-              ..where((t) => t.batchId.isNotNull())
-              ..where((t) => t.status.isIn(PendingEditStatus.unsettled))
-              ..orderBy([(t) => OrderingTerm.asc(t.id)]))
-            .get();
-    return [
-      for (final edit in batches)
-        if (edit.showsOnRows) edit,
-    ];
-  }
+  /// The batches whose outcome is open, in their order.
+  Future<List<PendingEdit>> _openBatches() =>
+      (select(pendingEdits)
+            ..where(
+              (t) =>
+                  t.batchId.isNotNull() &
+                  t.status.isIn(PendingEditStatus.unsettled),
+            )
+            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
+
+  Future<List<PendingEdit>> _rowEdits() async => [
+    for (final edit in await _openBatches())
+      if (edit.showsOnRows) edit,
+  ];
 
   /// Gives the album's own row the name and year of [edit], and keeps those it
   /// had with the edit. Returns false, with nothing written, when the row
