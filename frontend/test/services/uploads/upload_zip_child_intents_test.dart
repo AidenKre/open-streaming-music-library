@@ -76,7 +76,7 @@ Future<UploadHarness> _archiveHarness(ValueListenable<bool> visible) async {
         mtimeMs: 1,
       ),
     ),
-  ], state: 'validating');
+  ], state: .validating);
   await h.verify();
   return h;
 }

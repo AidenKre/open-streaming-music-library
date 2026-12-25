@@ -1,11 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 
-/// A minimal FIFO async mutex (we only need this one place). Serializes the
-/// outbox's local **optimistic write** and its **flush** against the `/changes`
-/// **pull**, so a pull's blind full-row upsert can never clobber an edit that
-/// is being applied or flushed, and vice versa.
+/// A minimal FIFO async mutex.
 class AsyncMutex {
   Future<void> _tail = Future.value();
 
@@ -26,5 +23,8 @@ class AsyncMutex {
   }
 }
 
-/// Shared instance coordinating flush vs pull across the app.
+/// Serializes the outbox's local **optimistic write** and its **flush** of
+/// single tracks against the `/changes` **pull**, so a pull's blind full-row
+/// upsert can never clobber an edit that is being applied or flushed, and vice
+/// versa. A batch's request runs outside it.
 final editSyncMutexProvider = Provider<AsyncMutex>((ref) => AsyncMutex());

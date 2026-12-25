@@ -17,6 +17,7 @@ from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.services.ffmpeg_runner import (
+    NOT_FOUND,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
@@ -909,7 +910,7 @@ def does_music_pass_quick_check(file_path: Path, timeout: float | None = None) -
     except CaptureTimeout as e:
         raise ProbeUnavailable("ffprobe timed out") from e
     except FfmpegError as e:  # not found, or cannot start
-        if isinstance(e.__cause__, FileNotFoundError):
+        if e.category == NOT_FOUND:
             tell_operator(
                 "ffprobe was not found on the server's PATH: "
                 "install ffmpeg so that files can be imported."
@@ -919,8 +920,7 @@ def does_music_pass_quick_check(file_path: Path, timeout: float | None = None) -
         raise ProbeUnavailable(f"ffprobe cannot run: {e.strerror or type(e).__name__}") from e
 
     if completed_process.returncode == -signal.SIGKILL:
-        # A stop through the registry, the OOM killer: says nothing about the file.
-        raise ProbeUnavailable("ffprobe was killed")
+        raise ProbeUnavailable("ffprobe was killed")  # by a stop or the OOM killer
     if completed_process.returncode != 0:
         return False
 

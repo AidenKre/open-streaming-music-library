@@ -3,17 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/player/player.dart';
+import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/home/home_page.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
-import 'package:frontend/ui/widgets/mini_player.dart';
+import 'package:frontend/ui/shell/shell_banner_region.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/frame_parts.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
@@ -62,7 +66,7 @@ void main() {
     );
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         offline: banners,
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
@@ -86,11 +90,11 @@ void main() {
     // 330 pt: the three banners (~108 pt) exceed the 99-pt cap.
     await pumpShell(tester, size: const Size(800, 330));
     expect(tester.takeException(), isNull);
-    final region = find.byKey(AppShell.bannerRegionKey);
+    final region = find.byType(ShellBannerRegion);
     expect(tester.getSize(region).height, lessThanOrEqualTo(330 * 0.3 + 0.5));
     expect(find.text('Notifications (3)'), findsOneWidget);
-    expect(find.byType(NavigationBar).hitTestable(), findsOneWidget);
-    expect(find.byType(MiniPlayer).hitTestable(), findsOneWidget);
+    expect(frameTab('Home').hitTestable(), findsOneWidget);
+    expect(find.byType(MiniPlayerSection).hitTestable(), findsOneWidget);
     // The stale banner's Review is inside the region: scroll to it.
     final review = find.descendant(
       of: find.byType(StaleDownloadsBanner),
@@ -123,13 +127,7 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester, size: const Size(800, 400), banners: false);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text('Search'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await tapFrameTab(tester, 'Search');
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
     final error = tester.takeException();
@@ -146,11 +144,9 @@ void main() {
         .widget<TextField>(find.byType(TextField))
         .controller!
         .text;
-    final navigationRestored = find
-        .byType(NavigationBar)
-        .hitTestable()
-        .evaluate()
-        .isNotEmpty;
+    final navigationRestored = frameTab(
+      'Search',
+    ).hitTestable().evaluate().isNotEmpty;
     await teardownTree(tester);
     expect(error, isNull);
     expect(fieldIsReachable, 1);
@@ -164,7 +160,7 @@ void main() {
   ) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     ScaffoldMessenger.of(
-      tester.element(find.byType(AppShell)),
+      tester.element(find.byType(HomePage)),
     ).showSnackBar(const SnackBar(content: Text('Saved')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -181,60 +177,38 @@ void main() {
       'reachable', (tester) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     expect(tester.takeException(), isNull);
-    // The chrome stays inside the window (never extends above its top)...
-    final stack = tester.getRect(find.byKey(AppShell.bottomStackKey));
-    expect(stack.top, greaterThanOrEqualTo(0));
-    expect(stack.bottom, lessThanOrEqualTo(260.5));
-    // ... and every part of it can be reached.
-    for (final part in [find.byType(NavigationBar), find.byType(MiniPlayer)]) {
-      await tester.ensureVisible(part);
-      await tester.pumpAndSettle();
+    expect(topOfFrameBottom(tester), greaterThanOrEqualTo(0));
+    for (final part in [frameTab('Home'), find.byType(MiniPlayerSection)]) {
       expect(part.hitTestable(), findsOneWidget);
+      expect(tester.getRect(part).bottom, lessThanOrEqualTo(260.5));
     }
     await teardownTree(tester);
   });
 
-  // The stack's limit and the 30% cap use the AVAILABLE body height, so the
-  // top bar stays reachable even with every surface up.
   testWidgets('tiny window, all banners + player: the top bar stays '
       'reachable', (tester) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
     expect(tester.takeException(), isNull);
     expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
-    final bar = tester.getRect(find.byKey(AppShell.topBarKey));
-    final stack = tester.getRect(find.byKey(AppShell.bottomStackKey));
-    expect(stack.top, greaterThanOrEqualTo(bar.bottom - 0.5));
-    final region = tester.getSize(find.byKey(AppShell.bannerRegionKey)).height;
+    final bar = tester.getRect(frameTopBar);
+    expect(topOfFrameBottom(tester), greaterThanOrEqualTo(bar.bottom - 0.5));
+    final region = tester.getSize(find.byType(ShellBannerRegion)).height;
     expect(region, lessThanOrEqualTo((260 - bar.height) * 0.3 + 0.5));
     await teardownTree(tester);
   });
 
-  // With a route pushed, its own AppBar (and back button) stays reachable
-  // on a tiny window with every surface up.
-  testWidgets('tiny window, route pushed: its back button stays reachable', (
+  testWidgets('small window, page opened: its back button stays reachable', (
     tester,
   ) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
-    final nav = tester.state<NavigatorState>(
-      find
-          .descendant(
-            of: find.byType(AppShell),
-            matching: find.byType(Navigator),
-          )
-          .first,
-    );
-    unawaited(
-      nav.push(
-        MaterialPageRoute<void>(
-          builder: (_) => Scaffold(appBar: AppBar(title: const Text('Detail'))),
-        ),
-      ),
+    openAlbumDetail(
+      tester.element(find.byType(HomePage)),
+      const AlbumUI(id: 10, artistId: 1),
     );
     await tester.pumpAndSettle();
     expect(find.byType(BackButton).hitTestable(), findsOneWidget);
     final appBar = tester.getRect(find.byType(AppBar));
-    final stack = tester.getRect(find.byKey(AppShell.bottomStackKey));
-    expect(stack.top, greaterThanOrEqualTo(appBar.bottom - 0.5));
+    expect(topOfFrameBottom(tester), greaterThanOrEqualTo(appBar.bottom - 0.5));
     await teardownTree(tester);
   });
 }
