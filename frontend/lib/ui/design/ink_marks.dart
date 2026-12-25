@@ -6,6 +6,8 @@ import 'kept_characters.dart';
 import 'noise.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The one of [characters] that stands [part] of the way along them, with
 /// [part] from 0 up to 1.
 String pickCharacter(String characters, double part) =>
@@ -42,10 +44,18 @@ class MarkLine {
 /// Lays each character out once and keeps it for all its marks, on every
 /// canvas, until the fonts change. Whoever holds it disposes of it.
 class InkCharacters {
-  /// The size each character is laid out in.
-  static const _fontSize = 10.0;
+  InkCharacters() : _areLetters = false;
 
-  final _kept = KeptCharacters<(String, Color, FontWeight)>();
+  InkCharacters._letters() : _areLetters = true;
+
+  /// The size a mark is laid out in, for every size it is printed in.
+  static const _markSize = 10.0;
+
+  /// Whether each is laid out in the size it is printed in, with the line
+  /// height of a text.
+  final bool _areLetters;
+
+  final _kept = KeptCharacters<(String, double, Color, FontWeight)>();
 
   /// Prints [character] on [canvas] in the type size [size], with its middle at
   /// [center] and turned clockwise by [turn] radians.
@@ -58,14 +68,16 @@ class InkCharacters {
     required FontWeight weight,
     double turn = 0,
   }) {
+    final laidOutSize = _areLetters ? size : _markSize;
     final painter = _kept.laidOut(
-      (character, ink, weight),
+      (character, laidOutSize, ink, weight),
       () => TextSpan(
         text: character,
         style: TextStyle(
           fontFamily: OsmlTypeface.text.family,
-          fontSize: _fontSize,
+          fontSize: laidOutSize,
           fontWeight: weight,
+          height: _areLetters ? OsmlTokens.dark.type(.body).height : null,
           color: ink,
         ),
       ),
@@ -74,7 +86,7 @@ class InkCharacters {
       ..save()
       ..translate(center.dx, center.dy)
       ..rotate(turn)
-      ..scale(size / _fontSize);
+      ..scale(size / laidOutSize);
     painter.paint(canvas, -painter.size.center(Offset.zero));
     canvas.restore();
   }
@@ -95,11 +107,16 @@ class InkMarks {
     : _weight = weight,
       _characters = _kept;
 
+  /// As [InkMarks.kept], for marks that stand for letters or beside them. They
+  /// are laid out as letters are, which puts them a part of a pixel elsewhere
+  /// and keeps one layout for each size: a size that changes from frame to
+  /// frame may only take a few values, as an ink may.
   InkMarks.asLetters(this._canvas, {required FontWeight weight})
     : _weight = weight,
-      _characters = throw UnimplementedError();
+      _characters = _keptLetters;
 
   static final _kept = InkCharacters();
+  static final _keptLetters = InkCharacters._letters();
 
   final Canvas _canvas;
   final FontWeight _weight;
@@ -164,18 +181,20 @@ class InkMarks {
   }
 
   /// Fills [area] with rows of [characters] in turn, the middle of the first
-  /// mark at its top left corner. Marks with their middle in [hidden] are left
-  /// out.
+  /// mark at its top left corner. Every second row begins half a mark further
+  /// right. Marks with their middle in [hidden] are left out.
   void strikeScreen(
     String characters,
     Rect area, {
     required Color ink,
     Rect hidden = Rect.zero,
   }) {
-    for (var row = 0; row * 7 < area.height; row++) {
-      final start = row.isOdd ? 2.6 : 0.0;
-      for (var i = 0; i * 5.2 < area.width + 5.2; i++) {
-        final center = area.topLeft + Offset(start + i * 5.2, row * 7);
+    const gap = 5.2;
+    const rowGap = 7.0;
+    for (var row = 0; row * rowGap < area.height; row++) {
+      final start = row.isOdd ? gap / 2 : 0.0;
+      for (var i = 0; i * gap < area.width + gap; i++) {
+        final center = area.topLeft + Offset(start + i * gap, row * rowGap);
         if (hidden.contains(center)) continue;
         strike(characters[(i + row) % characters.length], center, 10, ink);
       }
@@ -183,6 +202,8 @@ class InkMarks {
   }
 
   void dispose() {
-    if (!identical(_characters, _kept)) _characters.dispose();
+    if (_characters != _kept && _characters != _keptLetters) {
+      _characters.dispose();
+    }
   }
 }

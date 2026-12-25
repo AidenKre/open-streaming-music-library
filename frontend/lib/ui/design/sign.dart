@@ -7,6 +7,8 @@ import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_width.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Where a second print lies, from the first.
 const _secondPrintShift = Offset(-1, 1.2);
 const _secondPrintOpacity = 0.75;
@@ -137,8 +139,8 @@ enum SignSize {
   /// In a small button, and in a small box of its own.
   extraSmall(11.6),
 
-  /// As large as the letters of a button and as far apart, for a sign that is
-  /// typed like a word: '...'.
+  /// As large as the letters of a button, in [OsmlType.detail], and as far
+  /// apart, for a sign that is typed like a word: '...'.
   word(12.66, letterSpacing: 1.4),
 
   /// The main one in the mini player.

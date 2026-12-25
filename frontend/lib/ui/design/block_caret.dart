@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 
 import 'rough_cut.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// How the block of a caret is printed: in [ink], [size] large, its edges up
 /// to [amplitude] pixels off the line, and on it the letter it covers in
 /// [paper].

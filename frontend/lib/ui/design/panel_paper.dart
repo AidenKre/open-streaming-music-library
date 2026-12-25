@@ -9,6 +9,8 @@ import 'tape.dart';
 import 'tokens.dart';
 import 'torn_sheet.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The room of a panel, and what a screen reader says when it opens: its
 /// [name].
 class PanelBox extends StatelessWidget {

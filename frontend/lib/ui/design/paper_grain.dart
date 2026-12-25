@@ -8,6 +8,8 @@ import 'osml_theme.dart';
 import 'press.dart';
 import 'printed_box.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The paper of a menu under [child]: a faint print in the colour of the text,
 /// of specks, a few streaks and small gaps in the ink. It has no ground of its
 /// own.
@@ -35,6 +37,11 @@ class PaperGrain extends StatelessWidget {
   }
 }
 
+/// How many square pixels of the paper have one speck.
+const _areaOfSpeck = 330.0;
+
+/// Specks, streaks down the paper, broken lines across it, and over them a thin
+/// tone in blobs of about 22 by 16 pixels.
 void _print(Press press, Size size, Color ink) {
   _specks(press, (Offset.zero & size).deflate(8), ink);
   _streaksDown(press, size, ink.withValues(alpha: 0.09));
@@ -49,9 +56,10 @@ void _print(Press press, Size size, Color ink) {
   );
 }
 
+/// Of 7 to 12 pixels, with 4 to 21% of the ink, most of them faint.
 void _specks(Press press, Rect area, Color ink) {
   const seed = 81;
-  final count = (area.width * area.height / 330).round();
+  final count = (area.width * area.height / _areaOfSpeck).round();
   for (var i = 0; i < count; i++) {
     final strength =
         noiseAt(i, 3, seed) * noiseAt(i, 6, seed) * noiseAt(i, 8, seed);
@@ -69,6 +77,7 @@ void _specks(Press press, Rect area, Color ink) {
   }
 }
 
+/// Three, each somewhere in a tenth of the width of its own.
 void _streaksDown(Press press, Size size, Color color) {
   final streaks = Streaks(
     color: color,
@@ -88,6 +97,7 @@ void _streaksDown(Press press, Size size, Color color) {
   }
 }
 
+/// Four, a quarter to two thirds as long as the paper is wide.
 void _linesAcross(Press press, Size size, Color ink) {
   final marks = InkMarks(press.canvas, weight: FontWeight.w400);
   for (var i = 0; i < 4; i++) {

@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import 'ink_marks.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The marks the edges of a typed frame are picked from.
 enum FrameMarks {
   /// Closed, for a field that has the focus, for a toast, and for the outer one

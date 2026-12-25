@@ -4,6 +4,8 @@ import 'field_clear_button.dart';
 import 'sign.dart';
 import 'typed_frame.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// What the sizes of a text field differ in, at the text scale 1.
 class FieldMeasures {
   const FieldMeasures._({
@@ -49,7 +51,7 @@ class FieldMeasures {
     marksUnderLabel: .broken,
     seedUnderLabel: 30,
     typeSize: 20,
-    lineHeight: 1.3,
+    lineHeight: _largeLineHeight,
     caret: Size(8.4, 21),
     caretGap: 6,
     signSize: .large,
@@ -62,7 +64,7 @@ class FieldMeasures {
     marksUnderLabel: .broken,
     seedUnderLabel: 30,
     typeSize: 24,
-    lineHeight: 1.3,
+    lineHeight: _largeLineHeight,
     caret: Size(10, 25),
     caretGap: 6,
     signSize: .large,
@@ -73,6 +75,7 @@ class FieldMeasures {
   );
 
   static const _bodyLineHeight = 1.55;
+  static const _largeLineHeight = 1.3;
 
   /// Of the frame around one line.
   final double height;

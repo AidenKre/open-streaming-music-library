@@ -7,6 +7,8 @@ import 'osml_theme.dart';
 import 'press.dart';
 import 'printed_box.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The ink of the second print of a [Slab]; [plain] has none.
 enum SlabInk { first, second, plain }
 
@@ -172,7 +174,9 @@ class _SlabType {
   final double _typeSize;
   final int _seed;
 
-  /// Rows of characters fitted to the slab, with a few missing at its sides.
+  /// Rows of characters fitted to the slab, with a few missing at its sides. A
+  /// row is about 0.74 of the type size high and a character 0.63 wide, so that
+  /// they touch.
   void rows(Color color, {Offset shift = Offset.zero}) {
     final rows = max(2, (_size.height / (_typeSize * 0.74)).round());
     final columns = max(2, (_size.width / (_typeSize * 0.63)).round());
@@ -191,6 +195,8 @@ class _SlabType {
     }
   }
 
+  /// Three in a hundred at the sides are worn: a third of these to ':', a third
+  /// to "'" and a third to nothing. Of all others every 13th is a '='.
   String? _characterAt(int column, int row, {required bool atSide}) {
     if (atSide) {
       final worn = noiseAt(column * 31 + 7, row * 17 + 3, _seed + 2);

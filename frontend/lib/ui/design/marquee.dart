@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart' show Bidi;
 
+import 'ink_marks.dart';
 import 'motion.dart';
 import 'osml_theme.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
-import 'typed_character.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 const _rest = 3.0;
 const _easing = 0.5;
@@ -421,19 +423,13 @@ class _Columns extends CustomPainter {
 
   void _type(Canvas canvas, _Column column, double x) {
     final (:size, :color, :places, fromBox: _) = column;
+    final marks = InkMarks.asLetters(canvas, weight: FontWeight.w600);
     for (final y in places) {
-      typeCharacter(
-        canvas,
-        ':',
-        Offset(x, y),
-        size: size,
-        weight: FontWeight.w600,
-        color: color,
-      );
+      marks.strike(':', Offset(x, y), size, color);
     }
   }
 
-  /// A fainter column as high as the letters.
+  /// A fainter column of three marks, as high as the letters.
   _Column _besideText() {
     final pitch = 0.395 * line.fontSize;
     final color = line.style.color!;
@@ -446,14 +442,16 @@ class _Columns extends CustomPainter {
   }
 
   /// Beside a headline the marks stay small, and more of them fill its height.
-  _Column _besideHeadline() => (
-    fromBox: 6,
-    size: 10,
-    color: muted,
-    places: [
-      for (var y = 0.13 * line.fontSize; y < 1.23 * line.fontSize; y += 10) y,
-    ],
-  );
+  _Column _besideHeadline() {
+    const size = 10.0;
+    final (first, end) = (0.13 * line.fontSize, 1.23 * line.fontSize);
+    return (
+      fromBox: 6,
+      size: size,
+      color: muted,
+      places: [for (var y = first; y < end; y += size) y],
+    );
+  }
 
   @override
   bool shouldRepaint(_Columns oldDelegate) =>

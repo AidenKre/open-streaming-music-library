@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Room of [widest] at the left and at the right of [child]. Where the child
 /// would have to break its lines for that, both sides shrink, down to 6 pixels.
 /// In a wider place the child stands in the middle.

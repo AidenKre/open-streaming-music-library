@@ -9,6 +9,8 @@ import 'kept_characters.dart';
 import 'noise.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The characters that stand for the tones of a print, from light to heavy.
 enum ToneCharacters {
   toner('.:;+x%#@'),
@@ -90,7 +92,11 @@ ui.Image printImage(
   return image;
 }
 
-/// Types characters of the text typeface on a [canvas].
+/// Types characters of the text typeface on the [canvas] of an image.
+///
+/// `InkMarks` types those that are drawn on the screen itself. These are laid
+/// out for one image and dropped with it, and so may have any size, weight and
+/// shade.
 class Press {
   Press(this.canvas);
 
@@ -206,6 +212,7 @@ class Streaks {
   /// The part of the other marks that is left out, from 0 to 1.
   final double missing;
 
+  /// Picks the marks, with the three seeds after it.
   final int seed;
 
   /// Prints line number [index] at [x], from [top] down to above [bottom].
@@ -231,21 +238,38 @@ class Streaks {
   }
 }
 
+/// The two inks that a halftone in two plates is printed in.
+enum PlateInk {
+  second(.secondInkPlate, degrees: 75),
+  first(.firstInkPlate, degrees: 15);
+
+  const PlateInk(this.color, {required double degrees}) : _degrees = degrees;
+
+  final OsmlColor color;
+
+  /// How far the grid is turned, that of each ink another way.
+  final double _degrees;
+
+  /// How far the plate of [first] is out of register, on every print. That of
+  /// [second] differs from one to the next.
+  static const firstRegister = Offset(4, 3);
+}
+
 /// A print in one ink whose characters stand on a turned grid and grow with
 /// the tone.
 class Halftone {
   const Halftone({
+    required this.plate,
     required this.color,
-    required this.degrees,
     required this.cell,
     required this.size,
     required this.seed,
   });
 
-  final Color color;
+  final PlateInk plate;
 
-  /// How far the grid is turned.
-  final double degrees;
+  /// What [plate] is in the theme.
+  final Color color;
 
   /// The distance of two characters in a row, and that of two rows.
   final Size cell;
@@ -264,7 +288,7 @@ class Halftone {
     required double Function(double u, double v) tone,
     Rect hidden = Rect.zero,
   }) {
-    final along = Offset.fromDirection(degrees * pi / 180);
+    final along = Offset.fromDirection(plate._degrees * pi / 180);
     final down = Offset(-along.dy, along.dx);
     final reach = area.size.bottomRight(Offset.zero).distance / 2;
     final columns = (reach / cell.width).ceil() + 1;

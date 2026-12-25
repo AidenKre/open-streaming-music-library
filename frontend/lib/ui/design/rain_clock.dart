@@ -17,7 +17,10 @@ double rainSecondsAt(Duration time) =>
 
 /// Counts how long the rain of a widget has fallen, ten times a second. It
 /// stands still while there is no rain, where [TickerMode] is off and while the
-/// app is in the background.
+/// app is in the background, and goes on from there.
+///
+/// It is no `MotionClock`, which has every frame of the screen drawn and begins
+/// at zero again after it was off.
 mixin RainClock<W extends StatefulWidget> on State<W> {
   static const _step = Duration(milliseconds: 100);
 

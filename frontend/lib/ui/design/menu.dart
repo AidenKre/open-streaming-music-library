@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'anchored_route.dart';
 import 'box.dart';
+import 'button.dart';
 import 'menu_line.dart';
 import 'menu_paper.dart';
 import 'osml_theme.dart';
@@ -21,6 +22,8 @@ import 'spaced_capitals.dart';
 import 'spoken_heading.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// One entry in the list of a [Menu].
 sealed class MenuItem {
@@ -433,7 +436,7 @@ class _RowsState extends State<_Rows> {
         ),
       ),
       MenuAction(:final label) => Padding(
-        padding: margins.frames - const EdgeInsets.symmetric(horizontal: 3),
+        padding: margins.frames - _pastFrame.copyWith(top: 0, bottom: 0),
         child: _ActionTarget(
           item,
           seed: 70 + label.length,
@@ -442,7 +445,7 @@ class _RowsState extends State<_Rows> {
         ),
       ),
       MenuSplit(:final left, :final right) => Padding(
-        padding: margins.frames - const EdgeInsets.symmetric(horizontal: 3),
+        padding: margins.frames - _pastFrame.copyWith(top: 0, bottom: 0),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -456,7 +459,9 @@ class _RowsState extends State<_Rows> {
         ),
       ),
       MenuChoice() => Padding(
-        padding: EdgeInsets.symmetric(horizontal: margins.choices - 4),
+        padding: EdgeInsets.symmetric(
+          horizontal: margins.choices - _pastSlab.left,
+        ),
         child: _ChoiceTarget(item, onPress: _press),
       ),
       MenuSeparator() => Padding(
@@ -473,15 +478,19 @@ class _Header extends StatelessWidget {
   final MenuHeader header;
   final _Margins margins;
 
+  /// The least heights of the head, down to its rule.
+  static const _heightWithCover = 50.0;
+  static const _heightOfTwoLines = 42.0;
+  static const _heightOfOneLine = 26.0;
+
   @override
   Widget build(BuildContext context) {
     final MenuHeader(:cover, :title, :subtitle) = header;
-    final double leastHeight;
-    if (cover != null) {
-      leastHeight = 50;
-    } else {
-      leastHeight = subtitle == null ? 26 : 42;
-    }
+    final leastHeight = switch ((cover, subtitle)) {
+      (_?, _) => _heightWithCover,
+      (null, _?) => _heightOfTwoLines,
+      (null, null) => _heightOfOneLine,
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -500,7 +509,7 @@ class _Header extends StatelessWidget {
                 spacing: 14,
                 children: [
                   if (cover != null)
-                    SizedBox.square(dimension: 44, child: cover),
+                    SizedBox.fromSize(size: Button.leastSize, child: cover),
                   Expanded(child: _lines(context.osml)),
                 ],
               ),
@@ -540,7 +549,7 @@ class _Header extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 1.5,
         children: [
-          line(header.title, .body, .text, const FontWeight(650)),
+          line(header.title, .body, .text, OsmlWeight.strong),
           if (subtitle != null)
             line(subtitle, .detail, .textMuted, FontWeight.w400),
         ],
@@ -552,15 +561,16 @@ class _Header extends StatelessWidget {
 /// Takes what an item calls, or null for nothing.
 typedef _OnPress = void Function(VoidCallback? onTap);
 
-/// The least height of a row: that of a [MenuLine] and 3 pixels above and below
-/// it.
-const _rowHeight = 44.0;
+/// How far the press target of an action reaches past its frame, and that of a
+/// choice past its slab at the sides and at the top and the bottom.
+const _pastFrame = EdgeInsets.all(3);
+const _pastSlab = EdgeInsets.symmetric(horizontal: 4, vertical: 3);
 
 bool _isHot(Set<WidgetState> states) =>
     states.contains(WidgetState.hovered) ||
     states.contains(WidgetState.focused);
 
-/// The press target of [action], which reaches 3 pixels past its frame.
+/// The press target of [action], which reaches [_pastFrame].
 class _ActionTarget extends StatelessWidget {
   const _ActionTarget(
     this.action, {
@@ -588,14 +598,14 @@ class _ActionTarget extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Pressable(
     enabled: action._isOn,
-    minHeight: _rowHeight,
+    minHeight: Button.leastSize.height,
     onTap: () => onPress(action.onTap),
     builder: (context, states) => Semantics(
       button: true,
       label: [action.label, ?action.disabledBecause].join('\n'),
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.all(3) - pastFrame,
+        padding: _pastFrame - pastFrame,
         child: HotGround(
           isHot: _isHot(states),
           child: Padding(
@@ -633,14 +643,14 @@ class _ActionTarget extends StatelessWidget {
           .type(.body)
           .copyWith(
             color: osml.color(_inks.label),
-            fontWeight: isHot ? HotGround.wordWeight : const FontWeight(480),
+            fontWeight: isHot ? OsmlWeight.strong : const FontWeight(480),
           ),
     ),
     reason: action.disabledBecause,
   );
 }
 
-/// The press target of [choice], which reaches past its slab.
+/// The press target of [choice], which reaches [_pastSlab].
 class _ChoiceTarget extends StatelessWidget {
   const _ChoiceTarget(this.choice, {required this.onPress});
 
@@ -649,7 +659,7 @@ class _ChoiceTarget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
-    minHeight: _rowHeight,
+    minHeight: Button.leastSize.height,
     onTap: () => onPress(choice.isChosen ? null : choice.onTap),
     builder: (context, states) => Semantics(
       button: true,
@@ -657,7 +667,7 @@ class _ChoiceTarget extends StatelessWidget {
       label: choice.label,
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+        padding: _pastSlab,
         child: _onGround(
           context.osml,
           isHot: _isHot(states),
@@ -686,7 +696,7 @@ class _ChoiceTarget extends StatelessWidget {
                 child: SlabLabel(
                   OsmlSign.boxTick,
                   style: style.copyWith(
-                    fontSize: 20,
+                    fontSize: osml.typeSize(.tick),
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -709,7 +719,7 @@ class _ChoiceTarget extends StatelessWidget {
             choice.label,
             style: style.copyWith(
               color: osml.color(.text),
-              fontWeight: isHot ? HotGround.wordWeight : const FontWeight(420),
+              fontWeight: isHot ? OsmlWeight.strong : const FontWeight(420),
             ),
           ),
         ),

@@ -6,6 +6,8 @@ import 'osml_theme.dart';
 import 'press.dart';
 import 'printed_box.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Two halftone plates printed under the cover [child]: one in the second
 /// plate ink to the lower left, one in the first to the lower right.
 ///
@@ -47,8 +49,8 @@ class CoverPlates extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secondPlateInk = context.osml.color(.secondInkPlate);
-    final firstPlateInk = context.osml.color(.firstInkPlate);
+    final secondPlateInk = context.osml.color(PlateInk.second.color);
+    final firstPlateInk = context.osml.color(PlateInk.first.color);
     final blend = overprintOn(context.osml.color(.background));
     return PrintedBox(
       look: (
@@ -66,12 +68,13 @@ class CoverPlates extends StatelessWidget {
           size,
           blend: blend,
           ink: (
+            plate: .second,
             color: secondPlateInk,
-            degrees: 75,
             seed: 10 * seed + 4,
             register: const Offset(-3, 4),
           ),
           outward: const Offset(-26, 30),
+          // Heaviest at the lower left corner, from 0.95 down to 0.25.
           tone: (u, v) => 0.25 + 0.7 * (1 - u) * (0.4 + 0.6 * v),
           angleAhead: 2.4,
           bandsAhead: 0.5,
@@ -80,12 +83,13 @@ class CoverPlates extends StatelessWidget {
           size,
           blend: blend,
           ink: (
+            plate: .first,
             color: firstPlateInk,
-            degrees: 15,
             seed: 10 * seed + 3,
-            register: const Offset(4, 3),
+            register: PlateInk.firstRegister,
           ),
           outward: const Offset(30, 22),
+          // Heaviest at the upper right corner.
           tone: (u, v) => 0.25 + 0.7 * u * (0.35 + 0.65 * (1 - v)),
           angleAhead: 0,
           bandsAhead: 0,
@@ -95,34 +99,43 @@ class CoverPlates extends StatelessWidget {
     );
   }
 
+  /// The width below which a cover gets the smaller characters.
+  static const _smallCover = 200.0;
+
+  /// How much the reach grows with each pixel of the width of the cover.
+  static const _reachPerPixel = 0.00292;
+
   /// A plate of the size of the cover, moved [outward] as far as the reach says
   /// and by the register of its [ink]. The angle and the bands of a plate that
   /// moves are ahead of the phase.
   Plate _plate(
     Size size, {
     required BlendMode blend,
-    required ({Color color, double degrees, int seed, Offset register}) ink,
+    required ({PlateInk plate, Color color, int seed, Offset register}) ink,
     required Offset outward,
     required double Function(double u, double v) tone,
     required double angleAhead,
     required double bandsAhead,
   }) {
-    final small = size.width < 200;
+    final small = size.width < _smallCover;
     final halftone = Halftone(
+      plate: ink.plate,
       color: ink.color,
-      degrees: ink.degrees,
       cell: small ? const Size(6.2, 8.4) : const Size(7.2, 9.6),
       size: small ? 10 : 11.5,
       seed: ink.seed,
     );
     final cover = Offset.zero & size;
-    final reach = this.reach ?? size.width * 0.00292;
+    final reach = this.reach ?? size.width * _reachPerPixel;
     final fromCover = outward * reach + ink.register;
     // Clear of the sides, as a cover may lie a little crooked.
     final hidden = cover.deflate(10 + 0.03 * size.width).shift(-fromCover);
     final phase = this.phase;
     final frame = frameAt(phase, turns: _bands);
 
+    // A wave outward from the middle of the cover swings the tone between 0.34
+    // and 1.14 of itself. Four beats on each band add a tenth and fade away
+    // before the next one.
     double banded(double u, double v) {
       final fromMiddle =
           fromCover + Offset((u - 0.5) * size.width, (v - 0.5) * size.height);
