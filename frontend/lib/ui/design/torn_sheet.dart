@@ -6,7 +6,7 @@ import 'paper_grain.dart';
 import 'rough_cut.dart';
 import 'under_print.dart';
 
-enum _Look { loose, fromBottom, failure }
+enum _Look { loose, doubleLined, fromBottom, failure }
 
 /// A sheet of paper under [child] that lies over the page, cut along the sides,
 /// with a hatched print behind it, in the first ink unless it says otherwise.
@@ -18,6 +18,14 @@ class TornSheet extends StatelessWidget {
   /// the light theme. The print shows 7 pixels past its right and its bottom
   /// edge.
   const TornSheet({super.key, required this.child}) : _look = _Look.loose;
+
+  /// As [TornSheet.new], with two frames typed inside its edge: 8 pixels from
+  /// it one of '=' and '|' in [OsmlColor.borderStrong], and 12 pixels from it
+  /// one of '-' and ':' in [OsmlColor.border]. The print shows 10 pixels past
+  /// the right and the bottom edge, and behind it a second one, of '\' in the
+  /// second ink, 16 pixels.
+  const TornSheet.doubleLined({super.key, required this.child})
+    : _look = _Look.doubleLined;
 
   /// Torn along the top only, for a sheet that stands on the bottom of the
   /// page. It has no soft shadow, the print shows 5 pixels past its right and
@@ -37,6 +45,10 @@ class TornSheet extends StatelessWidget {
   /// The room at the top of a sheet that its torn edge and the marks along it
   /// reach into. Content that scrolls begins below it.
   static const edgeRoom = SizedBox(height: 8);
+
+  /// The [edgeRoom] of a [TornSheet.doubleLined], down to below the marks of
+  /// its inner frame.
+  static const linedEdgeRoom = SizedBox(height: 16);
 
   /// How far the paper is torn at its top, how large the marks along a torn
   /// edge are, and how far below the top edge their middle is. [edgeRoom]
@@ -88,6 +100,8 @@ class _SheetPainter extends CustomPainter {
           shadow: shadow,
           hatchInk: hatchInk.withValues(alpha: 0.55),
         );
+      case .doubleLined:
+        throw UnimplementedError();
       case .fromBottom:
         paintHatchUnder(
           canvas,

@@ -30,6 +30,8 @@ typedef InkTest = bool Function(int red, int green, int blue);
 // The inks of [plainInks], also where a mark covers a part of the pixel only.
 bool blueInk(int red, int green, int blue) =>
     blue > 60 && red < 60 && green < 60;
+bool redInk(int red, int green, int blue) =>
+    red > 60 && green < 40 && blue < 40;
 bool greenInk(int red, int green, int blue) =>
     red < 60 && green > 90 && blue < 60;
 bool yellowInk(int red, int green, int blue) =>

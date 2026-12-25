@@ -5,6 +5,7 @@ import 'package:frontend/ui/design/torn_sheet.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/image_ledger.dart';
+import '../../helpers/painted_pixels.dart';
 import 'print_piece.dart';
 
 const _size = Size(300, 200);
@@ -29,6 +30,8 @@ void main() {
   _shadowTests();
   _updateTests();
   _pressTests();
+  _doubleLinedTests();
+  _doubleLinedInkTests();
   _fromBottomTests();
   _grainTests();
   _failureTests();
@@ -173,6 +176,134 @@ void _pressTests() {
   });
 }
 
+const _lined = TornSheet.doubleLined(child: SizedBox(width: 300, height: 200));
+
+Future<Painting> _paintLined(
+  WidgetTester tester, {
+  required OsmlTokens tokens,
+}) async {
+  await pumpPiece(tester, _lined, tokens: tokens);
+  return paintingOf(tester);
+}
+
+void _doubleLinedTests() {
+  testWidgets('a double lined sheet has a frame in the strong ink 8 pixels '
+      'inside its edge and one in the weak ink 12 pixels inside', (
+    tester,
+  ) async {
+    final painting = await _paintLined(tester, tokens: plainInks);
+
+    expect(tester.getSize(find.byType(TornSheet)), _size);
+    // The marks on the corners of the frame reach 3 pixels out of it, and stand
+    // a pixel low.
+    expect(
+      painting.boundsOf(cyanInk),
+      rectMoreOrLessEquals(const Rect.fromLTRB(9, 10, 291, 192), epsilon: 1.5),
+    );
+    // Clear of the marks along the torn edges.
+    final strong = painting.boundsOf(
+      yellowInk,
+      within: const Rect.fromLTRB(-5, 20, 305, 180),
+    )!;
+    expect(strong.left, closeTo(8, 2));
+    expect(strong.right, closeTo(292, 2));
+    expect(strong.height, greaterThan(150));
+    expect(
+      painting.boundsOf(
+        (red, green, blue) =>
+            yellowInk(red, green, blue) || cyanInk(red, green, blue),
+        within: const Rect.fromLTRB(17, 17, 283, 183),
+      ),
+      isNull,
+      reason: 'inside the frames',
+    );
+    for (final level in const [
+      Rect.fromLTRB(20, 7, 280, 12),
+      Rect.fromLTRB(20, 190, 280, 194),
+    ]) {
+      expect(
+        painting.boundsOf(yellowInk, within: level)!.width,
+        greaterThan(230),
+        reason: '$level',
+      );
+    }
+  });
+
+  testWidgets('behind a double lined sheet the print in the second ink shows '
+      'further out than the one in the first ink, and lies under it', (
+    tester,
+  ) async {
+    final painting = await _paintLined(tester, tokens: plainInks);
+
+    final first = painting.boundsOf(blueInk)!;
+    expect(first.right, closeTo(310, 1.5));
+    expect(first.bottom, closeTo(210, 1.5));
+    expect(first.left, inInclusiveRange(7, 19));
+    expect(first.top, inInclusiveRange(7, 19));
+    final second = painting.boundsOf(redInk)!;
+    expect(second.right, closeTo(316, 1.5));
+    expect(second.bottom, closeTo(216, 1.5));
+    expect(second.left, inInclusiveRange(12, 26));
+    expect(second.top, inInclusiveRange(12, 26));
+
+    for (final ink in [blueInk, redInk]) {
+      expect(
+        painting.boundsOf(ink, within: const Rect.fromLTRB(0, 0, 296, 194)),
+        isNull,
+        reason: 'on the paper',
+      );
+    }
+  });
+
+  testWidgets('beside a double lined sheet the first ink lies over the second '
+      'where their prints cross', (tester) async {
+    await pumpPiece(tester, _lined, tokens: plainInks);
+    final pixels = await PaintedPixels.of(
+      tester,
+      find.byType(RepaintBoundary).first,
+    );
+
+    final beside = const Rect.fromLTRB(
+      302,
+      20,
+      308,
+      190,
+    ).translate(pieceMargin, pieceMargin);
+    final crossings = [
+      for (final (at: _, :color) in pixels.pixelsIn(beside))
+        if (color.r > 0.2 && color.b > 0.2 && color.g < 0.1) color,
+    ];
+    expect(crossings, isNotEmpty);
+    final blue = crossings.where((color) => color.b > color.r).length;
+    expect(blue / crossings.length, greaterThan(0.6));
+  });
+}
+
+void _doubleLinedInkTests() {
+  testWidgets('a double lined sheet whose colours change is painted as a new '
+      'one is', (tester) async {
+    for (final OsmlColor token in [
+      .panelAlt,
+      .borderStrong,
+      .border,
+      .firstInk,
+      .secondInk,
+      .shadow,
+    ]) {
+      final after = OsmlTokens(
+        color: (t) => t == token ? const Color(0xFFFFFFFF) : plainInks.color(t),
+      );
+      final before = await _paintLined(tester, tokens: plainInks);
+      final changed = await _paintLined(tester, tokens: after);
+
+      await tester.pumpWidget(const SizedBox());
+      final fresh = await _paintLined(tester, tokens: after);
+      expect(changed.looksLike(fresh), isTrue, reason: token.name);
+      expect(changed.looksLike(before), isFalse, reason: token.name);
+    }
+  });
+}
+
 void _fromBottomTests() {
   testWidgets(
     'the print behind a sheet from the bottom shows 5 pixels past its '
@@ -279,10 +410,6 @@ void _grainTests() {
   });
 }
 
-/// Whether a pixel is of a red that stands for the error ink.
-bool _redInk(int red, int green, int blue) =>
-    red > 60 && green < 40 && blue < 40;
-
 void _failureTests() {
   const sheet = TornSheet.failure(child: SizedBox(width: 300, height: 200));
 
@@ -298,13 +425,13 @@ void _failureTests() {
 
     expect(tester.getSize(find.byType(TornSheet)), _size);
     expect(painting.boundsOf(blueInk), isNull);
-    final hatch = painting.boundsOf(_redInk)!;
+    final hatch = painting.boundsOf(redInk)!;
     expect(hatch.right, closeTo(306, 2));
     expect(hatch.bottom, closeTo(206, 2));
     expect(hatch.left, inInclusiveRange(4, 16));
     expect(hatch.top, inInclusiveRange(4, 16));
     expect(
-      painting.boundsOf(_redInk, within: const Rect.fromLTRB(0, 0, 296, 194)),
+      painting.boundsOf(redInk, within: const Rect.fromLTRB(0, 0, 296, 194)),
       isNull,
     );
   });

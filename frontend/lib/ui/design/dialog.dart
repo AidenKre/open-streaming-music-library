@@ -8,10 +8,23 @@ import 'layout.dart';
 import 'osml_theme.dart';
 import 'panel_paper.dart';
 import 'scrolling_content.dart';
+import 'torn_sheet.dart';
+
+/// What a [Dialog] asks, which decides the sheet it is printed on.
+enum DialogKind {
+  /// Something to confirm or to fill in, on a plain sheet. On a phone it has 16
+  /// pixels of page at each side, otherwise it is 440 pixels wide.
+  question,
+
+  /// A list that one entry is picked from, on a [TornSheet.doubleLined]. On a
+  /// phone the sheet and what is printed beside it have 16 pixels of page at
+  /// each side together, otherwise the sheet is 420 pixels wide. The content
+  /// stands 26 pixels inside its sides on a phone and 36 otherwise.
+  choiceList,
+}
 
 /// A question on a torn sheet of paper with tape at its upper corners, for a
-/// centred `PanelRoute`. On a phone it has 16 pixels of page at each side,
-/// otherwise it is 440 pixels wide.
+/// centred `PanelRoute`. Its [kind] says how wide it is.
 ///
 /// It is as high as its content, and leaves at least 24 pixels free at the top
 /// and at the bottom of the room it is given. Where that is not enough, the
@@ -20,6 +33,7 @@ class Dialog extends StatelessWidget {
   const Dialog({
     super.key,
     required this.name,
+    this.kind = DialogKind.question,
     this.isDestructive = false,
     required this.child,
     this.remark,
@@ -29,6 +43,8 @@ class Dialog extends StatelessWidget {
   /// Printed in the middle of the head, where it scrolls with [child], and
   /// what a screen reader says when the dialog opens.
   final String name;
+
+  final DialogKind kind;
 
   /// Whether it asks before something is deleted for good. A dotted line then
   /// stands 14 pixels above the [buttons], and stays there while the content
@@ -50,13 +66,20 @@ class Dialog extends StatelessWidget {
   /// They stay in view at the foot of the dialog, each at least 48 pixels high.
   ///
   /// One alone stands in the middle, 180 pixels wide, or wider if it needs
-  /// that. More of them stand side by side, equally wide; if one needs more
+  /// that. In a [DialogKind.choiceList] it is 160 pixels wide on a phone and
+  /// 210 otherwise, and stands 14 pixels below [child]. More of them stand side
+  /// by side, equally wide; if one needs more
   /// than its share of the width, each has a line of its own, the last one on
   /// top.
   final List<Widget> buttons;
 
   @override
-  Widget build(BuildContext context) => PanelBox(
+  Widget build(BuildContext context) => switch (kind) {
+    .question => _question(context),
+    .choiceList => throw UnimplementedError(),
+  };
+
+  Widget _question(BuildContext context) => PanelBox(
     name: name,
     sizeIn: (layout, room) => Size(
       layout.atLeast(.medium) ? 440 : room.width - 2 * 16,

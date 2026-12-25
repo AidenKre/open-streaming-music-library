@@ -92,6 +92,7 @@ class PanelPaper extends StatelessWidget {
     required this.name,
     required this.child,
     this.isSliver = false,
+    this.isDoubleLined = false,
     required this.foot,
   });
 
@@ -103,6 +104,10 @@ class PanelPaper extends StatelessWidget {
 
   /// Whether [child] is a sliver.
   final bool isSliver;
+
+  /// Whether the paper is a [TornSheet.doubleLined]. What scrolls then stays
+  /// inside its lines.
+  final bool isDoubleLined;
 
   /// What stays in view below [child]; null for nothing.
   final Widget? foot;
