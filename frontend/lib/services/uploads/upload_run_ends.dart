@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:drift/drift.dart' show Value;
@@ -14,36 +15,38 @@ class UploadRunEnds {
     required UploadIntentStore intents,
     required UploadRunStore runs,
     required ServerBindingRepository binding,
-    required bool Function() isClosed,
+    required bool Function(String runId) isStopped,
     required bool Function(String runId) isCancelled,
-    required bool Function(String runId) isLimited,
     required void Function() requestPass,
     required void Function() onRunDone,
   }) : _intents = intents,
        _runs = runs,
        _binding = binding,
-       _isClosed = isClosed,
+       _isStopped = isStopped,
        _isCancelled = isCancelled,
-       _isLimited = isLimited,
        _requestPass = requestPass,
        _onRunDone = onRunDone;
 
   final UploadIntentStore _intents;
   final UploadRunStore _runs;
   final ServerBindingRepository _binding;
-  final bool Function() _isClosed;
+
+  /// Whether the run's preparation was stopped: by the app closing, by Cancel
+  /// or at the storage limit.
+  final bool Function(String runId) _isStopped;
 
   /// Whether the person cancelled the run in this scope.
   final bool Function(String runId) _isCancelled;
-
-  /// Whether the run was stopped at the storage limit in this scope.
-  final bool Function(String runId) _isLimited;
   final void Function() _requestPass;
   final void Function() _onRunDone;
 
   /// The runs whose preparation is over but whose end could not be written,
   /// each with its sign-in.
   final _owed = <String, String>{};
+
+  /// The runs that broke off and whose new state could not be written, each
+  /// with its sign-in.
+  final _brokenOff = <String, String>{};
 
   /// The hashing of the run ended: it is `sending` while one of its intents
   /// is unfinished, else `done`. A run stopped meanwhile is left as it is.
@@ -54,7 +57,7 @@ class UploadRunEnds {
         token,
         runId,
       )).any((i) => UploadRunStore.unfinished(i.state));
-      if (!_isClosed() && !_isCancelled(runId) && !_isLimited(runId)) {
+      if (!_isStopped(runId)) {
         await _runs.update(
           token,
           runId,
@@ -72,14 +75,58 @@ class UploadRunEnds {
     }
   }
 
-  /// Ends each run still `preparing` whose [endPreparation] threw.
+  /// The preparation of [run] broke off. A folder waits to be picked again,
+  /// which continues it; a selection, which is held in memory only, is
+  /// cancelled, and its stored files are still sent. A run stopped meanwhile
+  /// is left as its stop leaves it. Never throws: what could not be written is
+  /// written by [endOwed] of the next pass.
+  Future<void> preparationBrokeOff(String token, UploadRun run) async {
+    try {
+      await _writeBrokenOff(token, run);
+    } catch (e) {
+      developer.log('${e.runtimeType}', name: 'UploadRunEnds');
+    }
+  }
+
+  Future<void> _writeBrokenOff(String token, UploadRun run) async {
+    try {
+      if (!_isStopped(run.runId)) {
+        await _runs.update(
+          token,
+          run.runId,
+          state: run.kind == UploadRunKind.folder
+              ? UploadRunState.needsFolder
+              : UploadRunState.cancelled,
+        );
+      }
+      _brokenOff.remove(run.runId);
+    } on BindingFencedException {
+      _brokenOff.remove(run.runId);
+      rethrow;
+    } catch (_) {
+      _brokenOff[run.runId] = token;
+      _requestPass();
+      rethrow;
+    }
+  }
+
+  /// Ends each run still `preparing` whose [endPreparation] threw or whose
+  /// state [preparationBrokeOff] could not write.
   Future<void> endOwed() async {
-    for (final MapEntry(key: runId, value: token) in {..._owed}.entries) {
-      final run = await _runs.find(token, runId);
-      if (run?.state == UploadRunState.preparing) {
-        await endPreparation(token, runId);
-      } else {
-        _owed.remove(runId);
+    for (final (owed, write) in [
+      (
+        _owed,
+        (String token, UploadRun run) => endPreparation(token, run.runId),
+      ),
+      (_brokenOff, _writeBrokenOff),
+    ]) {
+      for (final MapEntry(key: runId, value: token) in {...owed}.entries) {
+        final run = await _runs.find(token, runId);
+        if (run != null && run.state == UploadRunState.preparing) {
+          await write(token, run);
+        } else {
+          owed.remove(runId);
+        }
       }
     }
   }

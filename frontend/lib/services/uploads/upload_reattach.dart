@@ -7,6 +7,7 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
@@ -27,8 +28,6 @@ class ServerCheckedReattach implements ReattachLookup {
        _intents = intents,
        _token = bindingToken,
        _stopped = stopped;
-
-  static const _pageSize = 100;
 
   final ReattachLookup _waiting;
   final UploadsApi _api;
@@ -71,25 +70,15 @@ class ServerCheckedReattach implements ReattachLookup {
     }
   }
 
-  Future<List<UploadItem>> _endedItems(String batch) async {
-    final ended = <UploadItem>[];
-    final cursors = <String>{};
-    String? after;
-    do {
-      final page = await _api.listItems(
-        batch,
-        after: after,
-        limit: _pageSize,
-        wait: BindingWait.failFast,
-        abortTrigger: _stopped(),
-      );
-      ended.addAll(
-        page.items.where((i) => UploadStateGroup.ended.contains(i.state)),
-      );
-      after = page.nextAfter;
-    } while (after != null && cursors.add(after));
-    return ended;
-  }
+  Future<List<UploadItem>> _endedItems(String batch) async => [
+    await for (final items in uploadItemPages(
+      _api,
+      batch,
+      wait: BindingWait.failFast,
+      abortTrigger: _stopped(),
+    ))
+      ...items.where((i) => UploadStateGroup.ended.contains(i.state)),
+  ];
 
   Future<void> _writeForgotten(String batch) async {
     final rows = await _intents.forBatches(_token, {

@@ -256,7 +256,7 @@ void _restartTests() {
 
       final row = (await _listed(h)).single;
       final ended = await h.store
-          .watchBatch(h.token, row.batchUuid)
+          .watchPage(h.token, offset: 0, limit: 10)
           .firstWhere((rows) => rows.single.lastState == 'imported');
       expect(server.tracks, [ended.single.itemUuid]);
       expect(server.batches, [row.batchUuid]);
