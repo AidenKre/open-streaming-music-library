@@ -158,6 +158,30 @@ void _rowActionTests() {
   );
 
   test(
+    'offline the hover actions queue only a row that has something to play',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create(offline: true);
+      h.listen();
+      h.commands.pressDownloaded();
+      final state = await h.search('moth');
+      expect(state.isDownloadedOnly, isFalse);
+      h.commands
+        ..pressRowAction(MediaKind.singles, 's1', ItemActionKind.playNext)
+        ..pressRowAction(MediaKind.artists, '8', ItemActionKind.addToQueue);
+      await h.container.pump();
+      expect(h.actions.calls, isEmpty);
+      await h.run(
+        () => h.commands.pressRowAction(
+          MediaKind.tracks,
+          'm1',
+          ItemActionKind.playNext,
+        ),
+      );
+      expect(h.actions.calls, ['playNext track(m1)']);
+    }),
+  );
+
+  test(
     'a row downloads its track, unless that is on this device already',
     withoutShortWaits(() async {
       final h = await SearchHarness.create();

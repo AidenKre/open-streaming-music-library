@@ -12,13 +12,14 @@ void main() {
   _accentTests();
   _signTests();
   _searchAgreementTest();
+  _repeatTest();
 }
 
 /// [name] with the letters in brackets that [text] finds.
 String _marked(String name, String text) {
   final marked = StringBuffer();
   var at = 0;
-  for (final (:start, :end) in matchedLetters(name, text)) {
+  for (final (:start, :end) in LetterMatcher(text).matchesIn(name)) {
     marked.write('${name.substring(at, start)}[${name.substring(start, end)}]');
     at = end;
   }
@@ -53,6 +54,16 @@ void _wordTests() {
       ('moth choir', '[Moth] Light'),
       ('mo moth m', '[Moth] [Mo]on [M]en'),
     ]);
+  });
+}
+
+void _repeatTest() {
+  test('a name is looked through once, however often it is asked for', () {
+    final matcher = LetterMatcher('mo');
+    final first = matcher.matchesIn('Moth');
+    expect(first, [(start: 0, end: 2)]);
+    expect(matcher.matchesIn('Moth'), same(first));
+    expect(matcher.matchesIn('Glow'), isEmpty);
   });
 }
 
@@ -136,13 +147,14 @@ void _searchAgreementTest() {
     ]);
     final library = BrowseRepository(db);
     for (final text in texts) {
+      final matcher = LetterMatcher(text);
       final found = await library
           .watchTrackRows(ListQuery(kind: MediaKind.tracks, searchText: text))
           .first;
       expect(
         {
           for (final title in titles)
-            if (matchedLetters(title, text).isNotEmpty) title,
+            if (matcher.matchesIn(title).isNotEmpty) title,
         },
         {for (final track in found) track.title},
         reason: '"$text"',

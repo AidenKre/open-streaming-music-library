@@ -15,12 +15,12 @@ import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_refresh.dart';
+import 'package:frontend/services/library_shuffle.dart';
 
 /// What the Search page and its See all pages have in common: a Downloaded
 /// filter of their own, the refresh, the cards and the rows.
@@ -111,9 +111,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
         _setDownloaded(true);
       case PageAction.shuffleDownloaded:
         unawaited(
-          runner.run(
-            (actions) => actions.shuffleList(QueryList(downloadedLibrary)),
-          ),
+          runner.run((actions) => actions.shuffleList(downloadedLibrary)),
         );
       case PageAction.retrySync:
         pressRefresh();

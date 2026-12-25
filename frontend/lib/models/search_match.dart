@@ -6,10 +6,21 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// [end], as places in the string.
 typedef LetterRange = ({int start, int end});
 
-/// Which letters of [name] the library search finds [searchText] by, in their
-/// order and none of them twice: the first letters of words, whatever their
-/// case and accents.
-List<LetterRange> matchedLetters(String name, String searchText) {
+/// Finds the letters of names that the library search finds a text by.
+class LetterMatcher {
+  LetterMatcher(String searchText) : _searchText = searchText;
+
+  final String _searchText;
+  final _found = <String, List<LetterRange>>{};
+
+  /// Those of [name], in their order and none of them twice: the first letters
+  /// of words, whatever their case and accents. It looks through a name once,
+  /// however often it is asked.
+  List<LetterRange> matchesIn(String name) =>
+      _found[name] ??= List.unmodifiable(_matchedLetters(name, _searchText));
+}
+
+List<LetterRange> _matchedLetters(String name, String searchText) {
   final asked = savedName(searchText);
   if (asked == null) return const [];
   if (!holdsLetterOrDigit(asked)) {

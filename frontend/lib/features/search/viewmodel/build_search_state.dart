@@ -110,7 +110,7 @@ SearchRow _row(
 ) {
   // What stands in place of a missing name was not searched.
   List<LetterRange> matchesIn(String? name) =>
-      name == null ? const [] : matchedLetters(name, reading.text);
+      name == null ? const [] : reading.letters.matchesIn(name);
   return switch (item) {
     ArtistItem(:final id, :final artist) => SearchRow(
       libraryArtistRowOf(

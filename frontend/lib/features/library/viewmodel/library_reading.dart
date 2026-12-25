@@ -95,10 +95,7 @@ final _artistFactsProvider = StreamProvider.autoDispose
           watchFactsOfArtists(ref, libraryRowsProvider(query), query),
     );
 
-/// The search text of the page. It tells its listeners each time the text
-/// became another one.
-final librarySearchTextProvider = Provider.autoDispose<SearchText>((ref) {
-  final searchText = SearchText(onChanged: (_) => ref.notifyListeners());
-  ref.onDispose(searchText.dispose);
-  return searchText;
-});
+/// The search text of the page.
+final librarySearchTextProvider = Provider.autoDispose<SearchText>(
+  startSearchText,
+);

@@ -4,6 +4,7 @@ import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/models/search_match.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -41,6 +42,9 @@ typedef SearchListReading = ({
 typedef SearchReading = ({
   /// Empty when there is no search.
   String text,
+
+  /// Finds the letters of a name that [text] matches.
+  LetterMatcher letters,
   LibraryFilter filter,
 
   /// By their kind, in the order of the page; none without a search.
@@ -66,12 +70,6 @@ typedef SearchReading = ({
 extension SearchFilter on SearchReading {
   bool get isDownloadedOnly => filter == LibraryFilter.downloaded;
 }
-
-/// Every downloaded track of the library.
-final downloadedLibrary = ListQuery(
-  kind: MediaKind.tracks,
-  filter: LibraryFilter.downloaded,
-);
 
 extension SearchSectionRoom on MediaKind {
   /// How many rows a section of the Search page shows at most.
@@ -108,6 +106,7 @@ SearchReading watchSearchReading(
   };
   return (
     text: text,
+    letters: ref.watch(_letterMatcherProvider(text)),
     filter: filter,
     lists: lists,
     tracks: watchTrackMarks(ref, [
@@ -116,7 +115,7 @@ SearchReading watchSearchReading(
           if (item case TrackItem(:final track)) track,
     ]),
     libraryCount: ref.watch(libraryTrackCountProvider).value,
-    downloadedCount: ref.watch(listCountProvider(downloadedLibrary)).value,
+    downloadedCount: ref.watch(downloadedTrackCountProvider).value,
     isHiddenByFilter:
         filter != LibraryFilter.all &&
         lists.values.every((list) => list.rows.loadedEmpty) &&
@@ -128,6 +127,11 @@ SearchReading watchSearchReading(
     syncLine: ref.watch(syncLineProvider),
   );
 }
+
+/// It lasts as long as its text is shown, so that a change of the rows does not
+/// look through all their names again.
+final _letterMatcherProvider = Provider.autoDispose
+    .family<LetterMatcher, String>((_, text) => LetterMatcher(text));
 
 SearchListReading _readList(Ref ref, SearchListKey key) {
   final query = key.query;
@@ -170,13 +174,8 @@ final _artistFactsProvider = StreamProvider.autoDispose
       (ref, key) => watchFactsOfArtists(ref, searchRowsOf(key), key.query),
     );
 
-/// The search text of the Search page. It tells its listeners each time the
-/// text became another one.
-final searchTextProvider = Provider.autoDispose<SearchText>((ref) {
-  final searchText = SearchText(onChanged: (_) => ref.notifyListeners());
-  ref.onDispose(searchText.dispose);
-  return searchText;
-});
+/// The search text of the Search page.
+final searchTextProvider = Provider.autoDispose<SearchText>(startSearchText);
 
 /// What a See all page lists.
 typedef SearchSeeAllList = ({
