@@ -124,6 +124,10 @@ class ApiClient {
     );
   }
 
+  /// A client on the same URL whose requests go through [wrap]'s client.
+  ApiClient withTransport(http.Client Function(http.Client inner) wrap) =>
+      _sibling(wrap(_http));
+
   /// A sibling client (same URL, same transport, token kept) that runs
   /// [check] on the `X-Server-Instance-Id` stamp of every response before the
   /// caller sees it. Its network failures reach THIS client's listeners.
@@ -798,17 +802,11 @@ class ApiClient {
       }
       // An empty 2xx body reads as `{}`, like a literal `{}`: either comes
       // from something in front of the server, not from OSML.
-      if (data.isEmpty) {
-        return const HealthResult(
-          HealthStatus.serverError,
-          'Unexpected response from server',
-          null,
-          true,
-        );
-      }
-      return const HealthResult(
+      return HealthResult(
         HealthStatus.serverError,
         'Unexpected response from server',
+        null,
+        data.isEmpty,
       );
     } on ApiException catch (e) {
       return HealthResult(
@@ -832,8 +830,8 @@ class ApiClient {
 
   /// The original picture, or with a [size] the server's thumbnail of it.
   String coverArtUrl(int coverArtId, {CoverSize? size}) {
-    final original = '$baseUrl/cover_art/$coverArtId';
-    return size == null ? original : '$original?size=${size.pixels}';
+    final query = {if (size != null) 'size': '${size.pixels}'};
+    return _buildUri(['cover_art', '$coverArtId'], query: query).toString();
   }
 
   /// Runs [attempt] exactly once, wrapped in the per-attempt timeout. Logs
