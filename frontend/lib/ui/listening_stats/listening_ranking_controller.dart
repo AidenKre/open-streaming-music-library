@@ -11,9 +11,9 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_rank_pagers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/snapshot_paging_controller.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
-import 'package:frontend/ui/snapshot_paging_controller.dart';
 
 /// Which statistics ranking a "See all" page shows.
 enum StatsRankingKind { tracks, artists, albums }
