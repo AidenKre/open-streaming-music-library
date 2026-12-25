@@ -61,7 +61,7 @@ from app.services import (
 )
 from app.services import file_watcher as file_watcher_module
 from app.services import upload_receipt as upload_receipts
-from app.services.batch_edit_worker import BatchEditWorker
+from app.services.batch_edit_worker import batch_edit_workers
 from app.services.conversion import (
     ConversionOrchestrator,
     reconcile_conversion_jobs,
@@ -448,7 +448,7 @@ def _startup_locked() -> None:
     if settings.enable_deletion_worker:
         _start_deletion_worker(database)
     if settings.enable_batch_edit_worker:
-        _start_batch_edit_worker(database)
+        _start_batch_edit_workers(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
     # The work monitor: last of the sources it counts, after the workers that drain them.
@@ -1011,8 +1011,8 @@ def _start_deletion_worker(database: Database) -> None:
     deletion_worker.start()
 
 
-def _start_batch_edit_worker(database: Database) -> None:
-    app.state.batch_edit_worker = BatchEditWorker(
+def _start_batch_edit_workers(database: Database) -> None:
+    workers = batch_edit_workers(
         database,
         track_editor=app.state.track_editor,
         track_locks=app.state.track_locks,
@@ -1020,7 +1020,7 @@ def _start_batch_edit_worker(database: Database) -> None:
         music_library_dir=settings.music_library_dir,
         boot_id=app.state.boot_id,
     )
-    app.state.batch_edit_worker.start()
+    _start_workers(app.state, "batch_edit_worker", lambda n: workers[n], len(workers))
 
 
 def _start_identity_workers() -> None:

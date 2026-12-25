@@ -557,19 +557,25 @@ class BackgroundBatch {
 
   bool _isSaved = false;
 
-  ServerAnswer _standing(String id) =>
-      _refusal ??
-      (
-        200,
-        {
-          'batch_id': id,
-          'status': _prepared == null ? 'waiting' : 'running',
-          'track_count': _tracks,
-          'tracks_prepared': _prepared ?? 0,
-          'files_pending': null,
-          'result': null,
-        },
-      );
+  ServerAnswer _standing(String id) => (
+    200,
+    switch (_refusal) {
+      (final status, final body) => {
+        'batch_id': id,
+        'status': 'refused',
+        'status_code': status,
+        'detail': (body! as Map)['detail'],
+      },
+      null => {
+        'batch_id': id,
+        'status': _prepared == null ? 'waiting' : 'running',
+        'track_count': _tracks,
+        'tracks_prepared': _prepared ?? 0,
+        'files_pending': null,
+        'result': null,
+      },
+    },
+  );
 }
 
 /// An error of the server's own, as it sends one.
@@ -614,11 +620,18 @@ final diskFull = refusal(
 );
 
 /// Every route of the person's library answers with it before it looks at the
-/// request, and so does a batch that ended because of it.
+/// request, and a batch can end because of it.
 final folderUnusable = refusal(
   503,
   'library_folder_unusable',
   'The library folder cannot be used.',
+  retryable: false,
+);
+
+final fileUnreadable = refusal(
+  500,
+  'track_file_unreadable',
+  'The server may not read a file.',
   retryable: false,
 );
 

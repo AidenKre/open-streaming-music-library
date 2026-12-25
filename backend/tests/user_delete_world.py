@@ -182,8 +182,9 @@ def _batch_edit_row(world: World, uid: int) -> None:
     """A batch edit that waits, under the same batch id for both users."""
     sql(
         world.db,
-        "INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count) "
-        "VALUES (?, ?, ?, '{}', 300)",
+        "INSERT INTO batch_edit_jobs"
+        " (owner_id, batch_id, request_hash, request, writes_files, track_count)"
+        " VALUES (?, ?, ?, '{}', 0, 300)",
         (uid, SHARED_BATCH, "b" * 64),
     )
 
