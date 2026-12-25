@@ -40,7 +40,8 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
 const _reviewId = 'upload:review';
 
 /// How the notice of the uploads to review stands: the number it was closed at,
-/// null while it is open, and whether it has come back since an upload runs.
+/// null while it is open, and whether it has come back during the upload that
+/// runs now.
 typedef _ReviewNoticeState = ({int? closedAt, bool hasComeBack});
 
 /// The closed notice comes back when there are more than when it was closed,
@@ -65,9 +66,11 @@ class _ReviewNotice extends Notifier<_ReviewNoticeState> {
         : (closedAt: closedAt, hasComeBack: hasComeBack);
   }
 
+  /// Files that only the person can move, as one to be picked again, are left
+  /// out: they can stay for days.
   static bool _isUploading(UploadsOverview overview) =>
       overview.counts.inProgress > 0 ||
-      overview.runs.any((run) => !run.offersFolderPick && !run.nothingLeftToDo);
+      overview.runs.any((run) => run.state == UploadRunState.preparing);
 
   void close() => state = (
     closedAt: ref.read(uploadsOverviewProvider)?.counts.readyForReview,

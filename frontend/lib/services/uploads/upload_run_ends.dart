@@ -158,19 +158,20 @@ class UploadRunEnds {
 
   /// The folder of a run that waited for it was picked again and holds
   /// [filesFound]: the run is `preparing`. The files that a stop at the storage
-  /// limit deleted are tried again, so they no longer count as not sent.
+  /// limit deleted are tried again, so they no longer count as not sent; a
+  /// refused file that still has its row is not, and counts.
   Future<void> continueWithFolder(
     String token,
     String runId, {
     required int filesFound,
     required int bytesFound,
   }) => _binding.runFenced(token, () async {
-    final rejected = await _intents.forRun(
+    final refused = await _intents.forRun(
       token,
       runId,
-      states: const {UploadItemState.rejected},
+      states: const {UploadItemState.rejected, UploadItemState.failed},
     );
-    final overLimit = rejected
+    final overLimit = refused
         .where((i) => i.lastErrorCode == storageLimitExceededCode)
         .length;
     await _runs.update(

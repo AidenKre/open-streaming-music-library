@@ -2,20 +2,36 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/uploads/upload_item_rules.dart';
 
 import '../../helpers/activity_fakes.dart';
 
 const _id = 'upload:review';
 
+enum _Upload { none, preparing, sending, waitingForPick }
+
 /// The feed with a number of uploads to review, and perhaps an upload that is
-/// still sending its files.
+/// not over.
 class _Notice {
   final _feed = FakedActivityFeed();
 
-  Future<void> report(int toReview, {bool isUploading = false}) async {
-    _feed.uploads = uploadsOverview([
-      if (isUploading) uploadRun('run', filesFound: 900, queued: 1),
-    ], readyForReview: toReview);
+  Future<void> report(int toReview, [_Upload upload = _Upload.none]) async {
+    _feed.uploads = switch (upload) {
+      _Upload.none => uploadsOverview([], readyForReview: toReview),
+      _Upload.preparing => uploadsOverview([
+        uploadRun('run', state: UploadRunState.preparing, filesFound: 900),
+      ], readyForReview: toReview),
+      _Upload.sending => uploadsOverview(
+        [uploadRun('run', queued: 1)],
+        readyForReview: toReview,
+        inProgress: 1,
+      ),
+      _Upload.waitingForPick => uploadsOverview(
+        [uploadRun('run', toPickAgain: 1)],
+        readyForReview: toReview,
+        needsAttention: 1,
+      ),
+    };
     await _feed.items();
   }
 
@@ -27,8 +43,11 @@ class _Notice {
       .firstOrNull
       ?.dismissedFromBanner;
 
-  Future<bool?> isClosedAt(int toReview, {bool isUploading = false}) async {
-    await report(toReview, isUploading: isUploading);
+  Future<bool?> isClosedAt(
+    int toReview, [
+    _Upload upload = _Upload.none,
+  ]) async {
+    await report(toReview, upload);
     return isClosed();
   }
 }
@@ -59,17 +78,26 @@ void _uploadingTests() {
     final notice = _Notice();
     await notice.report(5);
     notice.close();
-    expect(await notice.isClosedAt(5, isUploading: true), isTrue);
-    expect(await notice.isClosedAt(6, isUploading: true), isFalse);
+    expect(await notice.isClosedAt(5, _Upload.preparing), isTrue);
+    expect(await notice.isClosedAt(6, _Upload.preparing), isFalse);
     notice.close();
-    expect(await notice.isClosedAt(7, isUploading: true), isTrue);
-    expect(await notice.isClosedAt(8, isUploading: true), isTrue);
+    expect(await notice.isClosedAt(7, _Upload.preparing), isTrue);
+    expect(await notice.isClosedAt(8, _Upload.sending), isTrue);
     expect(await notice.isClosedAt(8), isFalse);
 
     notice.close();
-    expect(await notice.isClosedAt(9, isUploading: true), isFalse);
+    expect(await notice.isClosedAt(9, _Upload.sending), isFalse);
     notice.close();
     expect(await notice.isClosedAt(9), isTrue);
+
+    // One that only waits for a file to be picked again holds nothing back.
+    for (final toReview in [10, 11]) {
+      expect(
+        await notice.isClosedAt(toReview, _Upload.waitingForPick),
+        isFalse,
+      );
+      notice.close();
+    }
   });
 }
 
@@ -87,7 +115,7 @@ Future<void> _checkManySteps(int seed) async {
     final toReview = random.nextInt(9);
     final isClosed = await notice.isClosedAt(
       toReview,
-      isUploading: isUploading,
+      isUploading ? _Upload.sending : _Upload.none,
     );
     final reason = 'seed $seed, step $step: $toReview, closed at $closedAt';
     final isAbove = closedAt != null && toReview > closedAt;

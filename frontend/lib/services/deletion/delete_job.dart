@@ -197,7 +197,8 @@ class DeleteJob {
   final DeleteJobPhase phase;
 
   /// Whether nothing more is awaited of a job whose end is
-  /// [DeleteJobPhase.unknown]: the app was started again since it was sent.
+  /// [DeleteJobPhase.unknown]: the app was started again since the server
+  /// accepted it.
   final bool isGivenUp;
 
   /// The frozen targets (uuid, base revision), in confirmation order; empty
