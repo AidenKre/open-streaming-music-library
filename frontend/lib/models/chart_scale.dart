@@ -4,12 +4,13 @@ import 'package:frontend/models/app/value_equal.dart';
 
 /// The unit of the numbers of a bar chart.
 enum ChartUnit {
-  minutes(60, decimals: 0),
-  hours(3600, decimals: 1),
-  days(86400, decimals: 1);
+  minutes(60, decimals: 0, label: 'Minutes'),
+  hours(3600, decimals: 1, label: 'Hours'),
+  days(86400, decimals: 1, label: 'Days');
 
-  const ChartUnit(this.seconds, {required this.decimals});
+  const ChartUnit(this.seconds, {required this.decimals, required this.label});
   final int seconds;
+  final String label;
 
   /// How many decimals its numbers have.
   final int decimals;
