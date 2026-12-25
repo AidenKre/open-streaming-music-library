@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 
@@ -52,21 +51,6 @@ void main() {
     ]);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
-  });
-
-  testWidgets('offline, an artist detail lists only albums with a download', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      harness.wrap(
-        const Scaffold(body: AlbumsPage(artistId: 3)),
-        offline: true,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Kept'), findsOneWidget);
-    expect(find.text('Remote'), findsNothing);
-    await teardownTree(tester);
   });
 
   testWidgets(

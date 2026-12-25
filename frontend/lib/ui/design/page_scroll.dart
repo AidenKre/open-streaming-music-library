@@ -37,6 +37,7 @@ class PageHeadExtents {
   };
 
   double _offsetOf(PageStart place) => switch (place) {
+    StartByBody() => 0,
     StartAtOffset(:final offset) => offset,
     StartAtRow(:final row, :final rowHeight, :final before) =>
       header +
@@ -52,7 +53,7 @@ class PageHeadExtents {
 /// the place up when it is scrolled before.
 class PageScrollController extends ScrollController {
   PageScrollController({required PageStart start, required bool awaitsList})
-    : _landing = start,
+    : _landing = start is StartByBody ? null : start,
       _awaitsList = awaitsList,
       super(
         // Near enough for the first try at the layout.

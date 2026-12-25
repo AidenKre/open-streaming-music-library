@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
+import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -23,14 +25,12 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
-import 'package:frontend/ui/manage_library/open_deletion_review.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
@@ -62,7 +62,8 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenSearch() => const ShowsTabRoot(ShellTab.search),
   OpenSeeAll() => _oldPage(_seeAllPage(destination)),
   OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
-  OpenPlayer() || OpenQueue() => _above(
+  OpenQueue() => const ShowsTabRoot(ShellTab.queue),
+  OpenPlayer() => _above(
     (above, _) => showFullPlayer(above),
     takesPlaceOfScreen: true,
   ),
@@ -75,8 +76,9 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
   OpenManageLibrary() ||
   OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
-  OpenDeletionReview(:final request) => _above(
-    (above, ref) => openDeletionReview(above, ref, request),
+  OpenDeletionReview(:final request) => RunsAction(
+    openDeletionReview(request),
+    takesPlaceOfScreen: false,
   ),
   OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
   OpenDownloads() => const OpensPage(DownloadsPage()),
@@ -104,8 +106,8 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 /// is closed.
 ///
 /// [context] is below the session host and below the frame's `PageFrameScope`,
-/// whose panel area the item menu opens in. [ref] outlives the actions started
-/// here.
+/// whose panel area the item menu and the deletion review open in. [ref]
+/// outlives the actions started here.
 void openDestination(
   BuildContext context,
   WidgetRef ref,
@@ -219,7 +221,7 @@ Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
 /// The page showing [scope]; loose tracks are in the old track list.
 OpensPage _scopePage(LibraryScope scope) => switch (scope) {
   AlbumScope() => OpensPage(AlbumPage(album: scope)),
-  ArtistScope() => _oldPage(ArtistDetailPage(scope)),
+  ArtistScope() => OpensPage(ArtistPage(artist: scope)),
   TrackScope() || TracksScope() => _oldPage(const TracksBrowsePage()),
 };
 

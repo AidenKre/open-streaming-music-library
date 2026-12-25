@@ -10,6 +10,10 @@ import 'track_row.dart';
 
 /// What a [TrackRow] says of its track. What is not known is left out.
 extension TrackRowWords on TrackRow {
+  /// Whether it is drawn as a row of a queue: the number in a narrow lane, a
+  /// smaller cover, and the length beside both lines.
+  bool get isInQueue => onRemove != null || (number != null && cover != null);
+
   String? get lengthText => switch (length) {
     null => null,
     final length => formatTrackTime(length),
@@ -24,6 +28,7 @@ extension TrackRowWords on TrackRow {
     String savedWord = 'Saved',
     bool hasDownload = true,
   }) => _states(
+    hasNext: !isInQueue,
     // 'Playing' stands in place of the mark of a saved track.
     hasDownload: hasDownload && !(isPlaying && download is DownloadSaved),
     isBrief: isBrief,
@@ -31,11 +36,12 @@ extension TrackRowWords on TrackRow {
   );
 
   List<RowWord> _states({
+    bool hasNext = true,
     bool hasDownload = true,
     bool isBrief = false,
     String savedWord = 'Saved',
   }) => [
-    if (isNext && !isPlaying)
+    if (hasNext && isNext && !isPlaying)
       const RowWord.state('Next', ink: .firstInk, isInCapitals: true),
     if (hasDownload) ?_downloadState(isBrief: isBrief, savedWord: savedWord),
     if (isConverting) const RowWord.state('Converting'),

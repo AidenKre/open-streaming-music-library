@@ -8,10 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
@@ -189,7 +189,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('artist:1')));
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumsPage), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     await teardownTree(tester);
   });
 }

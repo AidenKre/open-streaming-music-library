@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/cover.dart' show CoverShape;
 import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/design/tape.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -27,7 +28,7 @@ Future<void> _show(
   required double size,
   CoverShape shape = .square,
   bool isPlaying = false,
-  OsmlColor tapeInk = .borderStrong,
+  OsmlColor? tapeInk = .borderStrong,
   int seed = 0,
   Color? picture,
   OsmlTokens tokens = OsmlTokens.dark,
@@ -86,6 +87,7 @@ void main() {
   _turnTests();
   _inkTests();
   _tapeInkTests();
+  _untapedTests();
   _cropMarkTests();
   _labelPlaceTests();
   _labelColourTests();
@@ -174,6 +176,28 @@ void _tapeInkTests() {
       );
       expect(await has(redInk), seesGiven, reason: 'playing: $isPlaying');
       expect(await has(blueInk), seesFirst, reason: 'playing: $isPlaying');
+    }
+  });
+}
+
+void _untapedTests() {
+  testWidgets('a cover without an ink for its tape has none, also while the '
+      'item is playing, and is turned as with it', (tester) async {
+    for (final size in [56.0, 200.0]) {
+      await _show(tester, size: size, seed: 3);
+      expect(find.byType(Tape), findsOneWidget);
+      final turn = _turnOf(tester);
+      for (final isPlaying in [false, true]) {
+        await _show(
+          tester,
+          size: size,
+          seed: 3,
+          isPlaying: isPlaying,
+          tapeInk: null,
+        );
+        expect(find.byType(Tape), findsNothing);
+        expect(_turnOf(tester), closeTo(turn, 0.001));
+      }
     }
   });
 }

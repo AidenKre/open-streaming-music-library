@@ -24,6 +24,7 @@ class PageSpec {
     this.tools,
     this.select,
     this.headerEnd,
+    this.headerEndIsBesideExit = false,
     this.bottomSlot,
     this.slimHead,
     this.start,
@@ -106,6 +107,10 @@ class PageSpec {
   /// the slim head is shown.
   final Widget? headerEnd;
 
+  /// Whether [headerEnd] begins at the top of the page on a wide layout, with
+  /// [exit] over its upper left corner.
+  final bool headerEndIsBesideExit;
+
   /// Takes the place of the mini player, such as the bar of the select mode.
   final Widget? bottomSlot;
 
@@ -153,10 +158,10 @@ class PageTitle {
   final String text;
   final PageTitleKind kind;
 
-  /// Whether a [PageTitleKind.page] title stands on the first line on compact
-  /// too, right of [PageSpec.exit], and not on a line of its own below that.
-  /// Where its longest word does not fit there, it has a line of its own all
-  /// the same.
+  /// Whether a title that needs no line of its own stands on the first line on
+  /// compact too, right of [PageSpec.exit], and not on one below that. Where
+  /// its longest word does not fit there, it has a line of its own all the
+  /// same.
   final bool isBesideExit;
 
   /// A small line in spaced capitals: 'Library · Album'.
@@ -175,7 +180,11 @@ enum PageTitleKind {
 
   /// The name of what the page is about, such as an album:
   /// [OsmlType.displaySmall], on a wide layout [OsmlType.displayLarge].
-  item(hasOwnLine: true);
+  item(hasOwnLine: true),
+
+  /// The name of what the page is about in the small letters of a slim head,
+  /// where that has it, so that nothing changes when the slim head comes.
+  small(hasOwnLine: false);
 
   const PageTitleKind({required this.hasOwnLine});
 
@@ -280,6 +289,12 @@ class PageSlimHead {
 @immutable
 sealed class PageStart {
   const PageStart();
+}
+
+/// Where a sliver of the body moves the page to in the first layout, by a
+/// scroll offset correction.
+final class StartByBody extends PageStart {
+  const StartByBody();
 }
 
 /// At a scroll [offset], counted from the top of the page.

@@ -19,6 +19,7 @@ const _anchor = Rect.fromLTWH(10, 20, 300, 56);
 void main() {
   _tapTests();
   _openTests();
+  _filteredMenuTests();
   _seeAllOfflineTests();
   _rowActionTests();
 }
@@ -118,6 +119,23 @@ void _openTests() {
         h.destinations.last,
         const OpenSeeAll(search, downloadedOnly: true),
       );
+    }),
+  );
+}
+
+void _filteredMenuTests() {
+  test(
+    'the menu of a row takes only what is on the device while the filter is on',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create();
+      await h.search('moth');
+      h.commands.pressDownloaded();
+      await h.shows((state) => state.isDownloadedOnly && state.isRead);
+      h.commands.pressRowMore(MediaKind.albums, '9', _anchor);
+      const moth = AlbumScope(artistId: 9, albumId: 9);
+      expect(h.destinations, const [
+        OpenItemMenu(LibraryItemSubject(moth, downloadedOnly: true), _anchor),
+      ]);
     }),
   );
 }

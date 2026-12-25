@@ -7,24 +7,29 @@ import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/services/browse/library_rows.dart';
+import 'package:frontend/services/browse/library_selection.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_actions.dart';
 
 /// The state of the Library page from what the model says ([reading]).
 /// [isBusy] is whether anything is being started, [isShufflingLibrary] whether
-/// that is the shuffled library.
+/// that is the shuffled library. [selection] is empty unless [isSelecting].
 LibraryState buildLibraryState(
   LibraryReading reading, {
   required bool isBusy,
   required bool isShufflingLibrary,
+  required bool isSelecting,
+  required LibrarySelection selection,
 }) {
   final ListQuery(:kind, :sort, :searchText, :filter) = reading.query;
+  final isDownloadedOnly = filter == LibraryFilter.downloaded;
+  final picked = selection.summary(downloadedOnly: isDownloadedOnly);
   return LibraryState(
     tab: kind,
     sorts: kind.sorts,
     sort: sort,
     searchText: searchText,
-    isDownloadedOnly: filter == LibraryFilter.downloaded,
+    isDownloadedOnly: isDownloadedOnly,
     counts: reading.counts,
     status: _status(reading.rows, searchText: searchText),
     rows: [for (final item in reading.rows.items) _row(item, reading)],
@@ -40,6 +45,12 @@ LibraryState buildLibraryState(
     shuffleLibrary: reading.shuffle?.withBusy(isShufflingLibrary),
     syncLine: reading.syncLine,
     canRefresh: !reading.isOffline,
+    isSelecting: isSelecting,
+    selectedIds: selection.idsOf(kind),
+    picked: picked,
+    deleteDownloadsLabel: isDownloadedOnly
+        ? deleteDownloadsLabel(picked.downloadedCount)
+        : null,
   );
 }
 

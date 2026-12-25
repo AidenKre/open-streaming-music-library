@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/library/view/library_grid.dart';
+import 'package:frontend/ui/common/library_grid.dart';
 import 'package:frontend/ui/design/pressable.dart';
 
 import '../../../helpers/pressables.dart' show pressKey;

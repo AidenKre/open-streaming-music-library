@@ -9,6 +9,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
+import 'package:frontend/services/browse/library_selection.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
@@ -98,4 +99,9 @@ final _artistFactsProvider = StreamProvider.autoDispose
 /// The search text of the page.
 final librarySearchTextProvider = Provider.autoDispose<SearchText>(
   startSearchText,
+);
+
+/// What is picked on the page, on every tab.
+final librarySelectionProvider = Provider<LibrarySelection>(
+  startLibrarySelection,
 );

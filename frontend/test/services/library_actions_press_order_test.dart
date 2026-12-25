@@ -7,6 +7,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
@@ -34,6 +35,7 @@ final _actions = <String, _Action>{
 
 void main() {
   _newerRequestTests();
+  _pickedTests();
   _orderTests();
   _offlineTests();
   _failedCheckTests();
@@ -131,6 +133,59 @@ void _newerRequestTests() {
       expect(await queue.now(), ('dc', 'c'));
     });
   }
+}
+
+/// The tracks that are picked are read by the action itself.
+void _pickedTests() {
+  for (final start in PickedStart.values) {
+    test('another Play and Stop stand while the picked tracks of an older '
+        '${start.name} are read', () async {
+      for (final (name, stops, kept) in [
+        ('Play', false, ('dc', 'c')),
+        ('Stop', true, ('ce', 'e')),
+      ]) {
+        final queue = await _playingQueue();
+        final older = await queue.whileRead(
+          (actions, scope) => actions.startPicked(
+            start,
+            () => queue.container
+                .read(browseRepositoryProvider)
+                .getTracksForScope(scope, offline: false),
+          ),
+          _album,
+          stops ? queue.player.stop : () => queue.start(['d', 'c'], at: 'c'),
+        );
+        expect(older, isA<Superseded>(), reason: name);
+        expect(await queue.now(), kept, reason: name);
+      }
+    });
+  }
+
+  test('picked tracks start in the order they were read in, and a pick of '
+      'nothing starts nothing', () async {
+    for (final (start, queued) in [
+      (PickedStart.play, ('ha', 'h')),
+      (PickedStart.playNext, ('chade', 'c')),
+      (PickedStart.addToQueue, ('cdhae', 'c')),
+    ]) {
+      final queue = await _playingQueue();
+      await queue.start(['c', 'e'], at: 'c');
+      expect(
+        await queue.actions.startPicked(start, () async => const []),
+        isA<RejectedEmpty>(),
+      );
+      // Behind a track queued before, 'next' and 'end' are two places.
+      await queue.actions.addToQueue(await queue.pick(['d']));
+      expect(await queue.now(), ('cde', 'c'));
+      final outcome = await queue.actions.startPicked(
+        start,
+        () async => (await queue.pick(['h', 'a'])).tracks,
+      );
+      await queue.settled();
+      expect(outcome, isA<Accepted>());
+      expect(await queue.now(), queued, reason: start.name);
+    }
+  });
 }
 
 void _orderTests() {

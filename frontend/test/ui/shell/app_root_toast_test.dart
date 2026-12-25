@@ -69,6 +69,7 @@ void _actionTests() {
     for (final (kind, label, signs) in const [
       (ToastActionKind.undo, 'Undo', [OsmlSign.undo]),
       (ToastActionKind.tryAgain, 'Try again', <OsmlSign>[]),
+      (ToastActionKind.openDeletionHistory, 'Deletion history', <OsmlSign>[]),
     ]) {
       stage.effects.showToast(
         ToastMessage(

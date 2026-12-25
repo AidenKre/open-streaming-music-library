@@ -166,7 +166,11 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
 
   void _openRowMenu(MediaKind kind, String id, Rect anchor) {
     if (_find(kind, id)?.scope case final scope?) {
-      goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
+      final subject = LibraryItemSubject(
+        scope,
+        downloadedOnly: reading.isDownloadedOnly,
+      );
+      goTo(OpenItemMenu(subject, anchor));
     }
   }
 

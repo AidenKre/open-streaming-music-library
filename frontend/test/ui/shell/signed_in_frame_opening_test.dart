@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
+import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -20,7 +22,6 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
@@ -29,6 +30,7 @@ import 'package:frontend/ui/widgets/full_player.dart';
 import '../../helpers/frame_parts.dart';
 import '../../helpers/pump_app.dart';
 import '../design/buttons.dart' show buttonNamed;
+import 'app_frame_stage.dart' show setWindow;
 import 'signed_in_stage.dart';
 
 late SignedInStage _stage;
@@ -126,51 +128,107 @@ Finder _tabNamed(String name) {
 }
 
 void _queueTests() {
-  for (final (size, names) in [
-    (phoneWindow, ['Queue']),
-    (desktopWindow, ['Now playing', 'Queue']),
-  ]) {
-    testWidgets('at ${size.width} px ${names.join(' and ')} opens the old '
-        'player over the tab that is shown', (tester) async {
-      await _stage.show(tester, size: size);
-      await _stage.play(tester);
+  testWidgets('on a phone the tab Queue and the queue from the effects queue '
+      'show the queue, without the top bar of the frame, and leave the other '
+      'tab as it was', (tester) async {
+    await _stage.show(tester);
+    await _stage.play(tester);
+    await openTab(tester, 'Library');
+    await _openArtist(tester);
+    for (final open in [
+      () => tester.tap(frameTab('Queue')),
+      () async => effectsOf(tester).open(const OpenQueue()),
+    ]) {
+      await open();
+      await drawMotion(tester);
+      expect(find.byType(QueuePage), findsOneWidget);
+      expect(find.byType(FullPlayer), findsNothing);
+      expect(frameTopBar, findsNothing);
+      expect(navigationStateOf(tester).tab, ShellTab.queue);
+
       await openTab(tester, 'Library');
-      openArtistDetail(
-        tester.element(find.byType(ArtistsBrowsePage)),
-        const ArtistUI(id: 1, name: 'Downloaded Artist'),
-      );
+      expect(find.byType(ArtistPage), findsOneWidget);
+    }
+    await teardownTree(tester);
+  });
+
+  testWidgets('a wide window that has become narrow has the queue in its tab', (
+    tester,
+  ) async {
+    await _stage.show(tester, size: desktopWindow);
+    setWindow(tester, phoneWindow);
+    await tester.pumpAndSettle();
+    effectsOf(tester).open(const OpenQueue());
+    await drawMotion(tester);
+    expect(find.byType(QueuePage), findsOneWidget);
+    expect(find.byType(FullPlayer), findsNothing);
+    await teardownTree(tester);
+  });
+
+  testWidgets('in a wide window Now playing, Queue and the queue from the '
+      'effects queue open the old player over the tab that is shown', (
+    tester,
+  ) async {
+    await _stage.show(tester, size: desktopWindow);
+    await _stage.play(tester);
+    await openTab(tester, 'Library');
+    await _openArtist(tester);
+    for (final (name, open) in [
+      ('Now playing', () => tester.tap(buttonNamed('Now playing'))),
+      ('Queue', () => tester.tap(buttonNamed('Queue'))),
+      ('OpenQueue', () async => effectsOf(tester).open(const OpenQueue())),
+    ]) {
+      await open();
       await tester.pumpAndSettle();
-      for (final name in names) {
-        await tester.tap(
-          size == phoneWindow ? frameTab(name) : buttonNamed(name),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byType(FullPlayer), findsOneWidget, reason: name);
-        expect(navigationStateOf(tester).tab, ShellTab.library, reason: name);
-        expect(navigationStateOf(tester).pages, const [
-          OpenArtist(ArtistScope(artistId: 1)),
-        ], reason: name);
+      expect(find.byType(FullPlayer), findsOneWidget, reason: name);
+      expect(find.byType(QueuePage), findsNothing, reason: name);
+      expect(navigationStateOf(tester).tab, ShellTab.library, reason: name);
+      expect(navigationStateOf(tester).pages, const [
+        OpenArtist(ArtistScope(artistId: 2)),
+      ], reason: name);
 
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(find.byType(FullPlayer), findsNothing, reason: name);
-        expect(find.byType(ArtistDetailPage), findsOneWidget, reason: name);
-      }
-      await teardownTree(tester);
-    });
-  }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayer), findsNothing, reason: name);
+      expect(find.byType(ArtistPage), findsOneWidget, reason: name);
+    }
+    await teardownTree(tester);
+  });
 
-  for (final size in [phoneWindow, desktopWindow]) {
-    testWidgets('at ${size.width} px Queue with nothing playing opens a sheet '
-        'that says so, and Back gives the shown tab back', (tester) async {
-      await _stage.show(tester, size: size);
-      await openTab(tester, 'Library');
-      await tester.tap(
-        size == phoneWindow ? frameTab('Queue') : buttonNamed('Queue'),
-      );
+  _emptyQueueTests();
+}
+
+/// Not the artist that plays, whose page never stops moving.
+Future<void> _openArtist(WidgetTester tester) async {
+  openArtistDetail(
+    tester.element(find.byType(ArtistsBrowsePage)),
+    const ArtistUI(id: 2, name: 'Streaming Artist'),
+  );
+  await tester.pumpAndSettle();
+}
+
+void _emptyQueueTests() {
+  testWidgets('on a phone Queue with nothing playing says that nothing is '
+      'queued', (tester) async {
+    await _stage.show(tester);
+    await openTab(tester, 'Queue');
+    expect(find.textContaining('Nothing queued.').hitTestable(), findsOne);
+    await teardownTree(tester);
+  });
+
+  testWidgets('in a wide window Queue with nothing playing opens a sheet that '
+      'says so, and Back gives the shown tab back', (tester) async {
+    await _stage.show(tester, size: desktopWindow);
+    await openTab(tester, 'Library');
+    // The second one has no room for a queue beside the page.
+    for (final window in const [desktopWindow, Size(1000, 800)]) {
+      setWindow(tester, window);
+      await tester.pumpAndSettle();
+      await tester.tap(buttonNamed('Queue'));
       await tester.pumpAndSettle();
       expect(find.text('Nothing playing').hitTestable(), findsOneWidget);
       expect(tester.getSize(find.byType(FullPlayer)).height, greaterThan(0));
+      expect(find.byType(QueuePage), findsNothing);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -180,9 +238,9 @@ void _queueTests() {
       for (final name in ['Home', 'Library', 'Search']) {
         expect(_tabNamed(name).hitTestable(), findsOneWidget, reason: name);
       }
-      await teardownTree(tester);
-    });
-  }
+    }
+    await teardownTree(tester);
+  });
 }
 
 void _homeEntryTests() {
