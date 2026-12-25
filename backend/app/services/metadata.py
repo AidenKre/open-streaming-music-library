@@ -2,7 +2,7 @@ import json
 import logging
 import math
 import os
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -98,6 +98,7 @@ def write_metadata_tags(
     dest: Path,
     tags: dict[str, str | None],
     *,
+    unedited: Collection[str] = (),
     options: ToolOptions = NO_OPTIONS,
 ) -> None:
     """Copy ``source`` to ``dest`` with ``tags`` applied, audio bytes untouched.
@@ -113,6 +114,8 @@ def write_metadata_tags(
     conversion job's tag-baking pass to be cancelled — see
     ``FfmpegProcessRegistry``; ``options.input_format`` forces an upload's demuxer.
     """
+    if unedited:
+        raise NotImplementedError
     cmd = [
         "ffmpeg",
         "-hide_banner",
