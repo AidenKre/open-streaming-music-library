@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'layout.dart';
@@ -38,10 +37,6 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   OpenPanel? _openPanel;
   CapturedThemes? _themes;
 
-  /// The focus scope of the part that opened this. It still knows which of its
-  /// parts had the focus, also after the page was covered.
-  FocusScopeNode? _openerScope;
-
   /// Builds what stands over the page. Below it the layout is that of the
   /// window, the text scale is capped, and a panel that it opens is in the same
   /// [area]. The places that load in it share one wave, as [ShimmerGroup] says.
@@ -66,7 +61,6 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   /// with: null when it is cancelled or removed.
   Future<T?> openFrom(BuildContext context) {
     takeThemesFrom(context);
-    _openerScope = FocusScope.of(context, createDependency: false);
     return Navigator.of(context, rootNavigator: true).push(this);
   }
 
@@ -92,7 +86,6 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   @override
   void install() {
     super.install();
-    _openerScope ??= FocusManager.instance.primaryFocus?.nearestScope;
     _openPanel = area.enter(
       blursPage: _blursPage,
       coversPlayer: _coversPlayer,
@@ -121,24 +114,12 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   void didComplete(T? result) {
     super.didComplete(result);
     _openPanel?.leave();
-    unawaited(_returnFocus());
   }
 
   @override
   void dispose() {
     _openPanel?.leave();
     super.dispose();
-  }
-
-  /// The page takes no focus until the frame in which it is uncovered. Until
-  /// then the navigator can give it only to something around the page.
-  Future<void> _returnFocus() async {
-    await SchedulerBinding.instance.endOfFrame;
-    final opener = _openerScope;
-    final focused = FocusManager.instance.primaryFocus;
-    if (opener != null && opener.ancestors.contains(focused)) {
-      opener.requestFocus();
-    }
   }
 
   /// Closes this as back does. One that is closing or has another above it is
