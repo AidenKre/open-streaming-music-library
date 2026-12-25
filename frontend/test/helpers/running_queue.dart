@@ -15,6 +15,7 @@ import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -62,6 +63,31 @@ class _QueueStore extends QueueRepository {
   final asEditsAreWritten = <void Function()>[];
 
   HeldDeletions? held;
+
+  /// When set, the next stretch that is read to go behind the loaded one is
+  /// handed on only once it completes. [stretchRead] tells that it was read.
+  Completer<void>? heldStretch;
+  final stretchRead = Completer<void>();
+
+  @override
+  Future<List<QueuePlaybackEntry>> getPlaybackEntries(
+    int sessionId, {
+    int startPlayPosition = 0,
+    int? limit,
+  }) async {
+    final entries = await super.getPlaybackEntries(
+      sessionId,
+      startPlayPosition: startPlayPosition,
+      limit: limit,
+    );
+    final held = limit == QueueWindow.hydrationChunk ? heldStretch : null;
+    if (held != null) {
+      heldStretch = null;
+      stretchRead.complete();
+      await held.future;
+    }
+    return entries;
+  }
 
   @override
   Future<bool> discardSession(int sessionId) async {
@@ -611,6 +637,20 @@ class RunningQueue {
       for (var i = 0; i < loaded.length; i++) from + i,
     ]);
     expect(loaded, contains(engine.currentItemId));
+  }
+
+  /// Holds the next stretch that is read to go behind the loaded one, until
+  /// [release].
+  ({Future<void> read, void Function() release}) holdNextStretch() {
+    final held = _store.heldStretch = Completer<void>();
+    return (read: _store.stretchRead.future, release: held.complete);
+  }
+
+  /// Waits until the engine holds [uuid].
+  Future<void> loaded(String uuid) async {
+    while (!(await loadedVersions()).containsKey(uuid)) {
+      await Future<void>.delayed(Duration.zero);
+    }
   }
 
   /// Makes the store refuse to delete the queue entry [itemId].

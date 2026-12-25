@@ -8,12 +8,14 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/playback_engine.dart';
 
 import '../helpers/running_queue.dart';
+import '../helpers/server_binding.dart';
 
 const _place = Duration(minutes: 1, seconds: 30);
 
 void main() {
   _syncTests();
   _nothingToLoadTests();
+  _meanwhileTests();
   _refusalTests();
   _eitherOrderTests();
   _movedOnTests();
@@ -134,6 +136,50 @@ void _nothingToLoadTests() {
     expect(queue.engine.seedCalls, hasLength(loads + 1));
     expect((await queue.loadedVersions())['d'], 3);
   });
+}
+
+void _meanwhileTests() {
+  test('entries read before a new file arrived are not loaded as they '
+      'were', () async {
+    // More than the engine is given at once.
+    final uuids = [for (var i = 0; i < 100; i++) 't$i'];
+    final queue = await RunningQueue.create(uuids);
+    await queue.setFileVersions(1);
+    await queue.start(uuids, at: 't0');
+    final stretch = queue.holdNextStretch();
+    final near = (await queue.entries()).firstWhere((e) => e.uuidId == 't40');
+    await queue.player.skipToTrack(near.itemId);
+    await stretch.read;
+    await queue.syncBringsFile('t70', 2);
+
+    stretch.release();
+    await queue.loaded('t70');
+
+    expect((await queue.loadedVersions())['t70'], 2);
+  });
+
+  test('a track stopped because another server answers keeps its place when a '
+      'new file arrives', () async {
+    final queue = await _playing();
+    await _serverAnswers(queue, 'another');
+    await queue.playTo(Duration.zero);
+    final loads = queue.engine.seedCalls.length;
+
+    await queue.syncBringsFile('a', 2);
+    expect(queue.engine.seedCalls, hasLength(loads));
+
+    await _serverAnswers(queue, testInstanceId);
+    expect(queue.engine.seedCalls, hasLength(loads + 1));
+    expect(queue.engine.seedCalls.last.initialPosition, _place);
+    expect((await queue.loadedVersions())['a'], 2);
+  });
+}
+
+/// The server with [instanceId] is at the address, and the player has heard.
+Future<void> _serverAnswers(RunningQueue queue, String instanceId) async {
+  final heard = queue.nextTask('media token');
+  await verifyGate(queue.gate, url: 'http://s', instanceId: instanceId);
+  await (await heard).settled;
 }
 
 void _refusalTests() {

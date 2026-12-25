@@ -91,7 +91,6 @@ class FakePlaybackEngine implements PlaybackEngine {
     _currentLocalIndex = _loadedEntries.indexWhere(
       (entry) => entry.itemId == currentItemId,
     );
-    _builtVersions.clear();
     _build(_loadedEntries);
     _committedCurrentItemId = currentItemId;
     _position = initialPosition;
@@ -411,8 +410,7 @@ class FakePlaybackEngine implements PlaybackEngine {
       _sourceFailuresController.stream;
 
   /// A raw failure of [itemId] (default: the current item) as the real
-  /// engine reports it. [fileVersion] is that of the failed source when it is
-  /// not the loaded one any more.
+  /// engine reports it. [fileVersion] is given for a source loaded before.
   void emitSourceFailure({
     int? itemId,
     int? sourceId,
@@ -440,7 +438,7 @@ class FakePlaybackEngine implements PlaybackEngine {
                         _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
                     ? null
                     : entry.filePath,
-                fileVersion: fileVersion ?? _builtVersions[entry.itemId],
+                fileVersion: fileVersion ?? builtVersions[entry.itemId],
               ),
         uncertain: uncertain,
         errorCode: code,
@@ -487,21 +485,19 @@ class FakePlaybackEngine implements PlaybackEngine {
       _loadedEntries.any((entry) => entry.itemId == itemId);
 
   /// The version of the server's file in the address each loaded item was
-  /// built with, whatever its entry says by now.
-  Map<int, int?> get builtVersions => Map.unmodifiable(_builtVersions);
-  final Map<int, int?> _builtVersions = {};
+  /// built with, whatever its entry says by now. It keeps those of past seeds.
+  final Map<int, int?> builtVersions = {};
 
-  void _build(Iterable<QueuePlaybackEntry> entries) => _builtVersions.addAll({
+  void _build(Iterable<QueuePlaybackEntry> entries) => builtVersions.addAll({
     for (final entry in entries) entry.itemId: entry.fileVersion,
   });
 
   @override
   bool streamsOldFileOf(QueuePlaybackEntry stored) {
-    final (built, now) = (_builtVersions[stored.itemId], stored.fileVersion);
+    final built = builtVersions[stored.itemId];
     return sourceKindOf(stored.itemId) == PlaybackSourceKind.remote &&
         built != null &&
-        now != null &&
-        built < now;
+        built < (stored.fileVersion ?? 0);
   }
 
   /// Kinds a seed applied over the recorded download (by item).

@@ -124,8 +124,8 @@ class QueuePlayer extends Notifier<AudioState>
   late ShownTrackWatch _shownTrack;
   late AudioFocus _focus;
 
-  /// Bumped when stream quality or download states change, so a hydration
-  /// proposal built under the old configuration is not applied.
+  /// Bumped when the quality, a download or the server's files change, so a
+  /// hydration proposal built under the old configuration is not applied.
   int _sourceConfigVersion = 0;
 
   /// Set when an OS interruption paused playing audio; any later transport
@@ -2230,7 +2230,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// back to the stream online (never the same missing URI) or is skipped
   /// offline; a confirmed gone track is skipped; a transient stream failure
   /// is skipped offline (now, or once the app goes offline); other transient
-  /// and unknown failures never skip. A failure run that would return to an
+  /// and unknown failures never skip. A file replaced on the server is loaded
+  /// anew, whatever is current by then. A failure run that would return to an
   /// item it already skipped stops instead of looping.
   Future<void> _onSourceFailure({
     required int? itemId,
@@ -2270,8 +2271,7 @@ class QueuePlayer extends Notifier<AudioState>
       streamedVersion: source?.fileVersion,
       uncertain: false,
     );
-    // True whatever the listener did meanwhile: the source is loaded still, or
-    // is by the next Play.
+    // Stopped or moved on meanwhile: the old source would still play later.
     if (newVersion != null) return _loadNewFile(uuid, newVersion);
     // The listener moved on (every user move and new seed starts a new run)
     // or the run ended while this was checked: stale, nothing is written. A
