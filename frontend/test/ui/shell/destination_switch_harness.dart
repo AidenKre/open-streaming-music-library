@@ -145,6 +145,7 @@ final destinationRows = <DestinationRow>[
   _above(const OpenSettings(), SettingsPage),
   _above(const OpenSyncDiagnostics(), SyncDiagnosticsPage),
   _above(const OpenIntegrations(), IntegrationsPage),
+  _above(const OpenLicences(), LicensePage),
   _above(const OpenUploads(), UploadsPage),
   // A file list needs the Uploads page it is opened from.
   _above(

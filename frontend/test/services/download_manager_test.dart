@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -571,14 +572,11 @@ void main() {
     final client = MockClient((_) async => http.Response.bytes([1], 200));
     final atBound = buildManager(
       client: client,
-      deleteChunkSize: DownloadManager.maxDeleteChunkSize,
+      deleteChunkSize: idsPerStatement,
     );
     addTearDown(atBound.dispose);
     expect(
-      () => buildManager(
-        client: client,
-        deleteChunkSize: DownloadManager.maxDeleteChunkSize + 1,
-      ),
+      () => buildManager(client: client, deleteChunkSize: idsPerStatement + 1),
       throwsA(
         isA<ArgumentError>().having((e) => e.name, 'name', 'deleteChunkSize'),
       ),

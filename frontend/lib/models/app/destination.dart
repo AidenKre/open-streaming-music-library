@@ -111,6 +111,11 @@ final class OpenSyncDiagnostics extends Destination {
   const OpenSyncDiagnostics();
 }
 
+/// The licences of the typefaces and packages in the app.
+final class OpenLicences extends Destination {
+  const OpenLicences();
+}
+
 final class OpenIntegrations extends Destination {
   const OpenIntegrations();
 }

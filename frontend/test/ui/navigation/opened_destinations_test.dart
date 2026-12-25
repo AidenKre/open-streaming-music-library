@@ -51,6 +51,7 @@ const _ofSession = {
   SessionDestination.manageLibrary: OpenManageLibrary(),
   SessionDestination.duplicates: OpenDuplicates(),
   SessionDestination.integrations: OpenIntegrations(),
+  SessionDestination.licences: OpenLicences(),
 };
 
 /// What each function that opens a page in the caller's tab names.

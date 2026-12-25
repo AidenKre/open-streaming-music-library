@@ -200,6 +200,20 @@ class NamesRule extends Rule {
   }
 }
 
+/// Each class that extends [base], directly or through a class of the app,
+/// names all its instance fields in its getter `fields`: those it declares and
+/// those it takes over from other classes of the app. A getter that names
+/// `super` counts what those classes name too.
+class ListedFieldsRule extends Rule {
+  const ListedFieldsRule(this.base, {required super.because});
+
+  final String base;
+
+  /// A class `leaves colour out of the fields of Cup`.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) => throw UnimplementedError();
+}
+
 /// No file in [layer] writes a number other than 0 (see [SourceNumber]) in one
 /// of [calls], or for an argument named in [arguments], whatever is called.
 /// `Color` in [calls] stands for everything called on the class, `.all` for the

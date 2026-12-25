@@ -240,9 +240,10 @@ void main() {
       expect(tracks.tracks.map((t) => t.uuidId), ['b1']);
     });
 
-    test('a limitPerType outside 1..998 is a programming error', () async {
+    test('a limitPerType that is no number of ids for one statement is a '
+        'programming error', () async {
       // SQLite reads a negative LIMIT as "no limit".
-      for (final limit in [-1, 0, 999]) {
+      for (final limit in [-1, 0, 501]) {
         expect(
           () => repo.search('Blue', limitPerType: limit),
           throwsA(isA<AssertionError>()),

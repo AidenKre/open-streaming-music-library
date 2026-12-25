@@ -34,6 +34,9 @@ enum SessionDestination {
   /// Integrations (Last.fm): reached from Settings -> Library
   /// tools.
   integrations,
+
+  /// Reached from Settings -> About.
+  licences,
 }
 
 Destination _destinationOf(SessionDestination destination) =>
@@ -46,6 +49,7 @@ Destination _destinationOf(SessionDestination destination) =>
       SessionDestination.manageLibrary => const OpenManageLibrary(),
       SessionDestination.duplicates => const OpenDuplicates(),
       SessionDestination.integrations => const OpenIntegrations(),
+      SessionDestination.licences => const OpenLicences(),
     };
 
 /// The session route host: a navigator with [root] as its first route, below

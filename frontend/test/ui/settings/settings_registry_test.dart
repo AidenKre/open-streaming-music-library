@@ -25,6 +25,7 @@ void main() {
         ('library_tools', 'Library tools', 4),
         ('sync_storage', 'Sync & storage', 4),
         ('connection', 'Connection', 2),
+        ('about', 'About', 1),
       ],
     );
   });

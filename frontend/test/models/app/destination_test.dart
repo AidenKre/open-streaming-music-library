@@ -130,6 +130,7 @@ final List<_Case> _cases = [
   _plain(OpenSettings.new),
   _plain(OpenSyncDiagnostics.new),
   _plain(OpenIntegrations.new),
+  _plain(OpenLicences.new),
   _plain(OpenUploads.new),
   (
     make: () => OpenUploadChildren(batchUuid: 'b', itemUuid: 'i'),
