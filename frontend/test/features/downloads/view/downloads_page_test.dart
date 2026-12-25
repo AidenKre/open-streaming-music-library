@@ -342,9 +342,10 @@ void _focusTests() {
       ),
     ]) {
       await showDownloads(tester, before, width: 390);
-      await focusButton(tester, _buttonOf(title, label));
+      final button = _buttonOf(title, label);
+      await focusButton(tester, button);
       await changeDownloads(tester, after);
-      expect(focusedIn(downloadRow(title)), findsOneWidget, reason: title);
+      expect(focusedIn(button), findsOneWidget, reason: title);
     }
   });
 }

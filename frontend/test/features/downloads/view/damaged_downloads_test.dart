@@ -171,13 +171,14 @@ void _focusTests() {
       downloadsState(damaged: threeDamaged),
       width: 390,
     );
-    await focusButton(tester, _buttonOf('Lantern Gate', 'Delete file'));
+    final button = _buttonOf('Lantern Gate', 'Delete file');
+    await focusButton(tester, button);
 
     await changeDownloads(
       tester,
       downloadsState(damaged: threeDamaged.skip(1).toList()),
     );
     expect(downloadRow('Slow Light'), findsNothing);
-    expect(focusedIn(downloadRow('Lantern Gate')), findsOneWidget);
+    expect(focusedIn(button), findsOneWidget);
   });
 }
