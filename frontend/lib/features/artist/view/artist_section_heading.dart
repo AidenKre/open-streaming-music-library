@@ -130,7 +130,9 @@ class EmptyArtistSection extends StatelessWidget {
       child: Row(
         crossAxisAlignment: .start,
         children: [
-          const ExcludeSemantics(child: CrossedCoverPlace(size: _place)),
+          const ExcludeSemantics(
+            child: CrossedCoverPlace(size: _place, isTaped: false),
+          ),
           const SizedBox(width: _gap),
           Expanded(
             child: Padding(

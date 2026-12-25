@@ -171,7 +171,9 @@ class ArtistWideHead extends StatelessWidget {
               ),
               child: EmptyArtistSection(
                 .tracks,
-                reason: 'Nothing by ${header.name} is in the library.',
+                reason: state.isOffline
+                    ? null
+                    : 'Nothing by ${header.name} is in the library.',
               ),
             )
           else

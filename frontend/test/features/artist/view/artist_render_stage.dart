@@ -25,7 +25,9 @@ int get _artistCover => sampleLibrary.albums.length + _artist.id - 1;
 int _singleCover(int index) =>
     sampleLibrary.albums.length + sampleLibrary.artists.length + 7 + 3 * index;
 
-final approvedAlbums = [
+final approvedAlbums = _albums();
+
+List<LibraryAlbumRow> _albums({bool isSaved = false}) => [
   for (final album in sampleLibrary.albums)
     if (album.artistId == _artist.id)
       albumRow(
@@ -35,23 +37,32 @@ final approvedAlbums = [
         year: album.year,
         tracks: sampleLibrary.tracksOf(album).length,
         isPlaying: album.id == sampleLibrary.playing.albumId,
+        isSaved: isSaved,
       ),
 ];
 
-final approvedSingles = [
+final approvedSingles = _singles();
+
+List<LibraryTrackRow> _singles({bool isSaved = false}) => [
   for (final (index, single) in sampleLibrary.singles.indexed)
-    _row(single, cover: _singleCover(index)),
+    _row(single, cover: _singleCover(index), isSaved: isSaved),
 ];
 
 /// Album by album, and then the singles.
-final approvedTracks = [
+final approvedTracks = _tracks();
+
+List<LibraryTrackRow> _tracks({bool isSaved = false}) => [
   for (final track in sampleLibrary.tracks)
     if (track.artistId == _artist.id && track.album != null)
-      _row(track, cover: track.albumId! - 1),
-  ...approvedSingles,
+      _row(track, cover: track.albumId! - 1, isSaved: isSaved),
+  ..._singles(isSaved: isSaved),
 ];
 
-LibraryTrackRow _row(TrackUI track, {required int cover}) => trackRow(
+LibraryTrackRow _row(
+  TrackUI track, {
+  required int cover,
+  required bool isSaved,
+}) => trackRow(
   track.uuidId,
   track.title!,
   cover: cover,
@@ -59,6 +70,7 @@ LibraryTrackRow _row(TrackUI track, {required int cover}) => trackRow(
   year: track.year,
   length: Duration(seconds: track.duration!.toInt()),
   isPlaying: track.uuidId == sampleLibrary.playing.uuidId,
+  isSaved: isSaved,
 );
 
 /// The header of an artist who has just these.
@@ -79,17 +91,19 @@ ArtistHeader _headerOf(
 );
 
 /// The overview of the approved pages, with no more rows of a section than it
-/// shows.
+/// shows. Offline all of it is downloaded.
 ArtistState approvedOverview({
   bool hasAlbums = true,
   bool hasSingles = true,
   String tabName = 'Library',
   bool isOffline = false,
 }) {
-  final albums = hasAlbums ? approvedAlbums : <LibraryAlbumRow>[];
-  final singles = hasSingles ? approvedSingles : <LibraryTrackRow>[];
+  final albums = hasAlbums ? _albums(isSaved: isOffline) : <LibraryAlbumRow>[];
+  final singles = hasSingles
+      ? _singles(isSaved: isOffline)
+      : <LibraryTrackRow>[];
   final tracks = [
-    for (final track in approvedTracks)
+    for (final track in _tracks(isSaved: isOffline))
       if (track.album == null ? hasSingles : hasAlbums) track,
   ];
   return artistState(
@@ -101,23 +115,23 @@ ArtistState approvedOverview({
       tracks: [...tracks.take(12)],
     ),
     canPlay: tracks.isNotEmpty,
+    isPlaybackOn: true,
     isOffline: isOffline,
   );
 }
 
-ArtistState approvedList(ArtistSection section, {bool isOffline = false}) =>
-    artistState(
-      header: _headerOf(approvedAlbums, approvedSingles, approvedTracks),
-      content: fullList(
-        section,
-        rows: switch (section) {
-          .albums => approvedAlbums,
-          .singles => approvedSingles,
-          .tracks => approvedTracks,
-        },
-      ),
-      isOffline: isOffline,
-    );
+ArtistState approvedList(ArtistSection section) => artistState(
+  header: _headerOf(approvedAlbums, approvedSingles, approvedTracks),
+  content: fullList(
+    section,
+    rows: switch (section) {
+      .albums => approvedAlbums,
+      .singles => approvedSingles,
+      .tracks => approvedTracks,
+    },
+  ),
+  isPlaybackOn: true,
+);
 
 /// [state] where every row has its '...'.
 ArtistState _onPhone(ArtistState state) => ArtistState(
@@ -130,6 +144,7 @@ ArtistState _onPhone(ArtistState state) => ArtistState(
   alwaysShowsRowMenu: true,
   canPlay: state.canPlay,
   playOffReason: state.playOffReason,
+  isPlaybackOn: state.isPlaybackOn,
   isBusy: state.isBusy,
 );
 

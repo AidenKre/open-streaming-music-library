@@ -8,6 +8,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -45,6 +46,7 @@ typedef ArtistReading = ({
   ArtistFacts? facts,
   bool canPlay,
   String? playOffReason,
+  bool isPlaybackOn,
 
   /// Null for the overview.
   OrderedSection? open,
@@ -108,6 +110,7 @@ final artistReadingProvider = Provider.autoDispose
             .value,
         canPlay: play.canPlay,
         playOffReason: play.offReason,
+        isPlaybackOn: ref.watch(audioPlayWhenReadyProvider),
         open: open,
         lists: lists,
         albums: watchCollectionMarks(ref, items),

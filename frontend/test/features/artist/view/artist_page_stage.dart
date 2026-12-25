@@ -37,13 +37,18 @@ LibraryAlbumRow albumRow(
   int? tracks = 9,
   bool canPlay = true,
   bool isPlaying = false,
+  bool isSaved = false,
 }) => LibraryAlbumRow(
   id: id,
   coverArtId: cover,
   canPlay: canPlay,
   isPlaying: isPlaying,
-  download: const CollectionNotDownloaded(),
-  savedCounts: tracks == null ? null : (saved: 0, total: tracks),
+  download: isSaved
+      ? const CollectionDownloaded()
+      : const CollectionNotDownloaded(),
+  savedCounts: tracks == null
+      ? null
+      : (saved: isSaved ? tracks : 0, total: tracks),
   title: title,
   artist: 'Mira Velde',
   year: year,
@@ -59,6 +64,7 @@ LibraryTrackRow trackRow(
   Duration? length = const Duration(minutes: 3, seconds: 7),
   bool canPlay = true,
   bool isPlaying = false,
+  bool isSaved = false,
   bool offersDownload = false,
 }) => LibraryTrackRow(
   id: id,
@@ -70,7 +76,9 @@ LibraryTrackRow trackRow(
   album: album,
   year: year,
   length: length,
-  download: const NotDownloaded(),
+  download: isSaved
+      ? const DownloadSaved(quality: 'Original')
+      : const NotDownloaded(),
   offersDownload: offersDownload,
   unsupportedCodec: null,
   isConverting: false,
@@ -140,6 +148,7 @@ ArtistState artistState({
   bool alwaysShowsRowMenu = false,
   bool canPlay = true,
   String? playOffReason,
+  bool isPlaybackOn = false,
   bool isBusy = false,
 }) => ArtistState(
   status: status,
@@ -151,6 +160,7 @@ ArtistState artistState({
   alwaysShowsRowMenu: alwaysShowsRowMenu,
   canPlay: canPlay,
   playOffReason: playOffReason,
+  isPlaybackOn: isPlaybackOn,
   isBusy: isBusy,
 );
 
@@ -165,6 +175,7 @@ ArtistState withoutArtist(LoadStatus status) => ArtistState(
   alwaysShowsRowMenu: false,
   canPlay: false,
   playOffReason: null,
+  isPlaybackOn: false,
   isBusy: false,
 );
 

@@ -25,8 +25,10 @@ extension ArtistRows on ArtistState {
         onPress: commands.pressRowAction,
       );
 
-  /// An album with a play button on its cover. '2019 · 11 tracks' stands below
-  /// its title, without [hasTrackCount] only the year.
+  /// An album with a button on its cover that plays it, or pauses it while it
+  /// is heard. '2019 · 11 tracks' stands below its title, without
+  /// [hasTrackCount] only the year. The number gives way to how much of the
+  /// album is downloaded, for there is no room for both.
   Card albumCard(
     LibraryAlbumRow album,
     ArtistCommands commands, {
@@ -34,7 +36,10 @@ extension ArtistRows on ArtistState {
     bool hasTrackCount = true,
     bool hasMore = true,
   }) {
-    final trackCount = hasTrackCount ? trackCountOf(album) : null;
+    final download = album.download ?? const CollectionNotDownloaded();
+    final trackCount = hasTrackCount && download is CollectionNotDownloaded
+        ? trackCountOf(album)
+        : null;
     return Card(
       id: album.id,
       kind: .album,
@@ -48,12 +53,13 @@ extension ArtistRows on ArtistState {
         ]),
       ],
       isPlaying: album.isPlaying,
-      download: album.download ?? const CollectionNotDownloaded(),
+      download: download,
       canPlay: album.canPlay,
       actions: actionsOf(album, commands),
       alwaysShowsMore: alwaysShowsRowMenu,
       onTap: commands.pressAlbum,
       onPlay: commands.pressPlayAlbum,
+      onPause: isHeard(album) ? commands.pressPauseAlbum : null,
       onLongPress: commands.longPressRow,
       onRightClick: commands.rightClickRow,
       onMore: hasMore ? commands.pressRowMore : null,

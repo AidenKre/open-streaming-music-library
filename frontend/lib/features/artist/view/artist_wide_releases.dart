@@ -72,7 +72,11 @@ class ArtistWideReleases extends StatelessWidget {
     String? reason,
   }) => Padding(
     padding: EdgeInsets.fromLTRB(_emptyLeft, above, 0, _aroundEmpty - above),
-    child: EmptyArtistSection(section, reason: reason),
+    child: EmptyArtistSection(
+      section,
+      // What is not downloaded could make it false.
+      reason: state.isOffline ? null : reason,
+    ),
   );
 
   List<Widget> get _albums => [

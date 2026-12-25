@@ -1,7 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
+import 'package:frontend/features/artist/view/single_card.dart';
+import 'package:frontend/features/artist/view/singles_shelf.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/ui/common/crossed_cover_place.dart';
+import 'package:frontend/ui/design/slab.dart';
+import 'package:frontend/ui/design/tape.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
@@ -18,6 +23,10 @@ void main() {
   _emptyTests();
   _nothingTests();
   _albumPressTests();
+  _heardAlbumTests();
+  _albumLineTests();
+  _offlineTests();
+  _tapeTests();
   _hoveredAlbumTests();
   _trackTests();
   _shelfTests();
@@ -241,6 +250,104 @@ void _albumPressTests() {
   });
 }
 
+void _heardAlbumTests() {
+  testWidgets('the cover of the album that is heard has Pause in the place of '
+      'Play, and Play again while it is paused', (tester) async {
+    final albums = [
+      albumRow('b', 'Air', isPlaying: true),
+      albumRow('a', 'Oak'),
+    ];
+    for (final window in _windows) {
+      for (final content in [
+        overviewOf(albums: albums),
+        fullList(.albums, rows: albums),
+      ]) {
+        final heard = await showArtist(
+          tester,
+          artistState(content: content, isPlaybackOn: true),
+          window: window,
+        );
+        expect(buttonsOfPage(tester, 'Play Air'), isEmpty);
+        await pressOnPage(tester, 'Pause Air');
+        await pressOnPage(tester, 'Play Oak');
+        expect(_sent(heard.calls), ['pause album b', 'play album a']);
+
+        final paused = await showArtist(
+          tester,
+          artistState(content: content),
+          window: window,
+        );
+        expect(buttonsOfPage(tester, 'Pause Air'), isEmpty);
+        await pressOnPage(tester, 'Play Air');
+        expect(_sent(paused.calls), ['play album b']);
+      }
+    }
+  });
+}
+
+void _albumLineTests() {
+  testWidgets('the line below an album is never cut: it has the number of '
+      'tracks, or that the album is downloaded', (tester) async {
+    final albums = [
+      albumRow('b', 'Air', year: 2019, tracks: 11),
+      albumRow('a', 'Oak', year: 2020, tracks: 11, isSaved: true),
+    ];
+    for (final (window, content) in [
+      (wideWindow, overviewOf(albums: albums)),
+      (wideWindow, fullList(.albums, rows: albums)),
+      (compactWindow, fullList(.albums, rows: albums)),
+    ]) {
+      await showArtist(tester, artistState(content: content), window: window);
+      final words = wordsOfPage(tester).join(' ');
+      expect(words, contains('2019 · 11 tracks'));
+      expect(words, matches(RegExp('2020 +· +(Downloaded|Saved)')));
+      expect(words, isNot(contains('…')));
+    }
+  });
+}
+
+void _offlineTests() {
+  testWidgets('offline an empty section says nothing of what the library has', (
+    tester,
+  ) async {
+    for (final window in _windows) {
+      for (final (content, lines) in [
+        (overviewOf(albums: []), ['No albums']),
+        (overviewOf(singles: []), ['No singles']),
+        (overviewOf(tracks: []), ['No tracks']),
+      ]) {
+        await showArtist(
+          tester,
+          artistState(content: content, isOffline: true),
+          window: window,
+        );
+        expect(_emptyLines(tester), lines);
+      }
+    }
+  });
+}
+
+void _tapeTests() {
+  testWidgets('no tape holds the cover of a single or the place of a cover '
+      'that is not there', (tester) async {
+    for (final window in _windows) {
+      await showArtist(
+        tester,
+        artistState(content: overviewOf(albums: [])),
+        window: window,
+      );
+      for (final kind in [SingleCard, CrossedCoverPlace]) {
+        final part = find.byType(kind);
+        expect(part, findsWidgets);
+        expect(
+          find.descendant(of: part, matching: find.byType(Tape)),
+          findsNothing,
+        );
+      }
+    }
+  });
+}
+
 void _hoveredAlbumTests() {
   testWidgets('a hovered album of a wide page has Play next, + Queue and its '
       'play button side by side, none over another', (tester) async {
@@ -346,6 +453,13 @@ void _shelfTests() {
       ),
       window: compactWindow,
     );
+    final chip = tester.widget<Slab>(
+      find.descendant(
+        of: find.byType(SinglesShelf),
+        matching: find.byType(Slab),
+      ),
+    );
+    expect(chip.ink, SlabInk.plain, reason: 'it has no second print');
     final last = artistRowOf(.singles, 'a');
     expect(tester.getRect(last).left, greaterThan(compactWindow.width));
 

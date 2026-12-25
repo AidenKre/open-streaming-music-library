@@ -97,7 +97,11 @@ class ArtistCompactOverview extends StatelessWidget {
       right: _right,
       bottom: _belowEmpty,
     ),
-    child: EmptyArtistSection(section, reason: reason),
+    child: EmptyArtistSection(
+      section,
+      // What is not downloaded could make it false.
+      reason: state.isOffline ? null : reason,
+    ),
   );
 
   List<Widget> get _albums {

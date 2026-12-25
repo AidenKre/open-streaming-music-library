@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -138,6 +139,46 @@ void _albumTests() {
     await h.openList(ArtistSection.albums);
     await h.run((commands) => commands.pressPlayAlbum('26'));
     expect(h.actions.calls.last, 'play album(4,26)');
+  });
+
+  test('Pause on the album that is heard pauses the player, and on any other '
+      'album or while it is paused does nothing', () async {
+    final h = await ArtistHarness.create();
+    await h.open();
+    final current = (await h.track('f2')).track;
+    Future<ArtistState> report({required bool isPlaybackOn}) {
+      h.player.report(
+        AudioState(
+          playback: PlaybackSlice(
+            currentTrack: current,
+            playWhenReady: isPlaybackOn,
+          ),
+        ),
+      );
+      return h.shows(
+        (state) =>
+            state.album('Air').isPlaying && state.isPlaybackOn == isPlaybackOn,
+      );
+    }
+
+    final paused = await report(isPlaybackOn: false);
+    expect(paused.isHeard(paused.album('Air')), isFalse);
+    h.commands().pressPauseAlbum('25');
+    expect(h.player.calls, isEmpty);
+
+    final heard = await report(isPlaybackOn: true);
+    expect(
+      [
+        for (final album in heard.content.albums)
+          if (heard.isHeard(album)) album.title,
+      ],
+      ['Air'],
+    );
+    h.commands()
+      ..pressPauseAlbum('21')
+      ..pressPauseAlbum('25');
+    expect(h.player.calls, ['pause']);
+    expect(h.actions.calls, isEmpty);
   });
 
   test('an album of which nothing can play now cannot be played, which a '

@@ -61,6 +61,9 @@ class FakeArtistCommands implements ArtistCommands {
   void pressPlayAlbum(String id) => calls.add('play album $id');
 
   @override
+  void pressPauseAlbum(String id) => calls.add('pause album $id');
+
+  @override
   void tapTrack(ArtistSection section, String id) =>
       calls.add('tap ${section.name} $id');
 

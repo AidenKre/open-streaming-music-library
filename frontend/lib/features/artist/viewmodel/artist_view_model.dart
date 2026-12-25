@@ -17,6 +17,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
@@ -185,6 +186,13 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
     final item = _find(id);
     if (item is! AlbumItem || !_canPlay(item)) return;
     unawaited(_runner.run((actions) => actions.play(item.scope)));
+  }
+
+  @override
+  void pressPauseAlbum(String id) {
+    final isCurrent = _reading.albums[id]?.isPlaying ?? false;
+    if (!isCurrent || !_reading.isPlaybackOn) return;
+    unawaited(ref.read(queuePlayerProvider.notifier).pause());
   }
 
   @override

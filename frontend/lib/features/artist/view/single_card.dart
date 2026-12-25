@@ -100,7 +100,7 @@ class SingleCard extends StatelessWidget {
           SizedBox.square(
             dimension: _cover,
             child: ItemCover(
-              isPlaying: single.isPlaying,
+              tapeInk: null,
               seed: single.title.length,
               child: Cover(single.coverArtId, seed: single.title.length),
             ),

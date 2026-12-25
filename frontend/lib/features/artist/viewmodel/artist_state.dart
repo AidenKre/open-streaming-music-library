@@ -58,6 +58,7 @@ final class ArtistState extends ValueEqual {
     required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
+    required this.isPlaybackOn,
     required this.isBusy,
   }) : assert(!canPlay || playOffReason == null, 'only what is off has one');
 
@@ -92,10 +93,16 @@ final class ArtistState extends ValueEqual {
   /// online, or when that is not known yet.
   final String? playOffReason;
 
+  /// Whether the player plays, or will once it has loaded, and is not paused.
+  final bool isPlaybackOn;
+
   /// Whether a command that plays, queues or downloads is under way.
   final bool isBusy;
 
   bool get canRefresh => !isOffline;
+
+  /// Whether a track of [album] plays and is not paused.
+  bool isHeard(LibraryAlbumRow album) => isPlaybackOn && album.isPlaying;
 
   /// How many of the tracks of [album] the page counts. Null while that is not
   /// known.
@@ -113,6 +120,7 @@ final class ArtistState extends ValueEqual {
     alwaysShowsRowMenu,
     canPlay,
     playOffReason,
+    isPlaybackOn,
     isBusy,
   ];
 }

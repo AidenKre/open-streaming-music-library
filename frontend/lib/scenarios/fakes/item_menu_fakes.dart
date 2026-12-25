@@ -138,6 +138,10 @@ class ScenarioItems {
       _follow(ref);
       return _playing;
     }),
+    audioPlayWhenReadyProvider.overrideWith((ref) {
+      _follow(ref);
+      return _playing != null;
+    }),
     libraryTrackProvider.overrideWith((ref, uuid) {
       _follow(ref);
       return Stream.value(_trackNow(uuid));

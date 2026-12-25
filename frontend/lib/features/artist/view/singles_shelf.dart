@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/common/cover_chip.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
@@ -25,14 +25,13 @@ class _SinglesShelfState extends State<SinglesShelf> {
   static const _left = 18.0;
   static const _right = 16.0;
 
-  static const _buttonSize = 44.0;
   static const _buttonRight = 12.0;
   static const _glide = Duration(milliseconds: 240);
 
   /// From where on the line fades, from the right edge of the page, and what is
   /// left of it on the way there.
   static const _fadeWidth = 98.0;
-  static const _leftOfIt = [1.0, 0.5, 0.2, 0.05];
+  static const _leftOfIt = [1.0, 0.3, 0.12, 0.05, 0.05];
 
   @override
   void initState() {
@@ -94,14 +93,11 @@ class _SinglesShelfState extends State<SinglesShelf> {
       if (_hasMore)
         Positioned(
           right: _buttonRight,
-          child: SizedBox.square(
-            dimension: _buttonSize,
-            child: Button.signOnly(
-              sign: .seeAll,
-              label: 'More singles',
-              kind: .primary,
-              onTap: _showNext,
-            ),
+          child: CoverChip(
+            sign: .seeAll,
+            label: 'More singles',
+            isFaint: false,
+            onTap: _showNext,
           ),
         ),
     ],
