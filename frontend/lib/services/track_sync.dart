@@ -1,15 +1,19 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
+
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/download_providers.dart'
     show localCoverArtStoreProvider;
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/sync_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 class TrackSyncState {
   final bool isSyncing;
@@ -94,7 +98,13 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// still published on [state]). Used where a stale local revision would be
   /// sent to the server (e.g. the convert flow's `base_revision`) and after a
   /// server-side change the client must pick up (a finished conversion).
-  Future<bool> syncFresh() async {
+  Future<bool> syncFresh() => _syncFresh(sendsBatches: true);
+
+  /// [syncFresh] for the sender of the batches, which goes on by itself: a
+  /// failed pull must not start it again.
+  Future<bool> syncFreshBetweenBatches() => _syncFresh(sendsBatches: false);
+
+  Future<bool> _syncFresh({required bool sendsBatches}) async {
     // No verified connection: fail now rather than wait on the gate (or on a
     // run that waits on it) -- this is a user-facing, bounded call.
     if (ref.read(serverBindingGateProvider).state is! BindingVerified) {
@@ -110,7 +120,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
         continue;
       }
       if (ref.read(offlineModeProvider)) return false;
-      return _syncOnce();
+      return _syncOnce(sendsBatches: sendsBatches);
     }
     return false;
   }
@@ -134,7 +144,9 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return SyncFreshOutcome.notRun;
   }
 
-  Future<bool> _syncOnce() async {
+  Future<bool> _syncOnce({bool sendsBatches = true}) async {
+    // Null while the server's changes were not asked for.
+    SyncRun? pull;
     // Flush pending edits, then pull, in one mutex-guarded critical section:
     // no edit is queued between the two, and every edit the flush delivered
     // is on the server before the pull's blind full-row upsert reads the
@@ -142,7 +154,8 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     // or skipped it, or it is in conflict or rejected) stays in the outbox;
     // if the pull carries a newer server version of that track, the upsert
     // replaces the edit's optimistic local values, and the outbox still holds
-    // them to send or resolve later.
+    // them to send or resolve later. Only the values of a queued batch, and of
+    // the other edits of its tracks, stay on top of what the pull writes.
     final ran = await _runGuarded((service) async {
       final flushed = await ref
           .read(editOutboxProvider)
@@ -150,12 +163,18 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       // The gate moved on mid-flush (e.g. a different-server report): send
       // nothing further this pass.
       if (!flushed) return const SyncResult();
+      pull = ref.read(lastSyncsProvider.notifier).start(SyncJob.library);
       return service.syncChanges();
     }, library: true);
+    if (ran) await pull?.endedWell();
     // Finish take-server resolutions deferred while offline or mid-sync —
     // outside the critical section; refreshTrack re-takes the guards itself.
-    if (ran) {
+    if (ran && ref.mounted) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
+    }
+    // Not awaited: a batch can take minutes.
+    if (sendsBatches && ref.mounted) {
+      unawaited(ref.read(editOutboxProvider).sendBatches());
     }
     return ran;
   }
@@ -311,12 +330,9 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
           error: e.toString(),
           libraryError: library ? e.toString() : latest?.libraryError,
           // The server's own sentence when it said a retry cannot help; a
-          // refusal without a message gives null (the view's generic text),
-          // never the error code.
+          // refusal without a message gives null, never the error code.
           libraryRefusal: library
-              ? (e is ApiException && e.retryable == false
-                    ? _refusalMessage(e)
-                    : null)
+              ? (e is ApiException ? e.finalRefusalMessage : null)
               : latest?.libraryRefusal,
           // A restored server is told apart from every other failure; a Retry
           // cannot help there.
@@ -327,17 +343,6 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
       );
       return false;
     }
-  }
-
-  /// The sentence the server put in a refusal's body (`message`, else `msg`);
-  /// null when it sent none. Unlike [ApiException.detailMessage] it never
-  /// falls back to the error code, which a person must not read.
-  static String? _refusalMessage(ApiException e) {
-    for (final key in const ['message', 'msg']) {
-      final value = e.details?[key];
-      if (value is String && value.trim().isNotEmpty) return value;
-    }
-    return null;
   }
 
   /// The one publication of what a run changed (success or failure): bumps

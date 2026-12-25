@@ -6,6 +6,10 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
+
+import '../../helpers/upload_state_chips.dart';
 
 /// The server's item states, by hand.
 const _serverStates = {
@@ -70,7 +74,36 @@ Set<String> _constantValues(String className) {
   };
 }
 
+void _chipTests() {
+  test('every state the rules file names, and every derived group, is under '
+      'one chip or under All only', () {
+    expect(chipOfState.keys.toSet(), {
+      ..._serverStates,
+      ..._localStates,
+    }, reason: 'a new state needs its chip');
+    const chipOfGroup = {
+      ...chipOfState,
+      UploadIntentStore.refusedReviewGroup: UploadFilter.failed,
+      UploadIntentStore.waitingForFolderGroup: UploadFilter.waiting,
+      '${UploadIntentStore.otherDeviceGroupPrefix}b-1': UploadFilter.waiting,
+      'teleporting': UploadFilter.all,
+    };
+    for (final MapEntry(key: group, value: chip) in chipOfGroup.entries) {
+      expect(
+        {
+          for (final filter in UploadFilter.values)
+            if (UploadIntentStore.countUnder({group: 1}, filter) == 1) filter,
+        },
+        {UploadFilter.all, chip},
+        reason: group,
+      );
+    }
+  });
+}
+
 void main() {
+  _chipTests();
+
   test('the rules file names exactly the server and the local states', () {
     expect(_constantValues('ServerItemState'), _serverStates);
     expect(_constantValues('UploadIntentState'), {

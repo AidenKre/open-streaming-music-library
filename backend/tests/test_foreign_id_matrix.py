@@ -26,6 +26,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.library import Library
+from app.models.batch_edit import TrackBatchEditRequest
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
@@ -33,7 +34,7 @@ from tests.conftest import AppClient, ConfigureApp, bearer
 from tests.owned_database import add_test_user
 from tests.rows import MARKER, track_of
 from tests.track_removal import delete_track
-from tests.upload_recovery_fixtures import png
+from tests.upload_recovery_fixtures import WITH_ART, png
 
 # The query and body parameters that carry IDs.
 LISTED_QUERY_IDS = {
@@ -57,6 +58,8 @@ LISTED_BODY_IDS = {
     ("POST", "/jobs", "body"),
     ("POST", "/tracks/warm", "body"),
     ("POST", "/history", "body"),
+    # The batch edit's album or artist id and track uuids.
+    ("POST", "/tracks/batch-edit", "body"),
     # The allocation's batch and item uuids.
     ("POST", "/tracks/uploads", "body"),
     # The commit's acknowledged library tracks and staged items.
@@ -726,6 +729,28 @@ def _preview_upload_item(w: World) -> None:
     assert (r.status_code, r.content) == (200, b"alex audio")
 
 
+def _upload_item_cover(w: World) -> None:
+    # The picture inside sam's review-ready file is no picture for alex.
+    from app.services import metadata
+    from app.services.ffmpeg_runner import CaptureResult
+    from tests.tool_stand_ins import CaptureRunner
+    from tests.upload_commit_fixtures import ready_item
+
+    root = w.client.app.state.upload_receipt.uploads_root
+    theirs = ready_item(w.db, root, meta=WITH_ART, owner_id=w.sam_id)["item_uuid"]
+    mine = ready_item(w.db, root, meta=WITH_ART, owner_id=w.alex_id)["item_uuid"]
+    picture = png()
+    with pytest.MonkeyPatch.context() as patch:
+        runner = CaptureRunner({"ffmpeg": CaptureResult(0, picture, "")})
+        patch.setattr(metadata, "run_capture", runner)
+        foreign = w.request("GET", f"/tracks/uploads/items/{theirs}/cover")
+        unknown = w.request("GET", f"/tracks/uploads/items/{UNKNOWN_UPLOAD}/cover")
+        r = w.request("GET", f"/tracks/uploads/items/{mine}/cover")  # control
+    assert (foreign.status_code, unknown.status_code) == (404, 404), foreign.text
+    assert foreign.json() == unknown.json()
+    assert (r.status_code, r.content) == (200, picture)
+
+
 def _commit_body(**acks: list[str]) -> dict[str, object]:
     return {
         "operation_uuid": str(uuid.uuid4()),
@@ -865,7 +890,7 @@ def _resolve_duplicate_body(w: World) -> None:
     sql(
         w.db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-        " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        " result) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
         (w.sam_id, sams_op, "0" * 64, UNKNOWN_UPLOAD),
     )
     [mine] = [_item_reporting(w, w.alex_id, w.mine.uuid_id, b"alex body three")]
@@ -1156,7 +1181,49 @@ def _now_playing_lastfm(w: World) -> None:
     assert (r.status_code, r.content) == (202, unknown.content)
 
 
+def _batch_edit(w: World) -> None:
+    # sam's album, artist and track answer alex byte-for-byte like unknown ones.
+    mine = w.alex.get_track_by_uuid(w.mine.uuid_id)
+
+    def post(uuid_id: str, revision: int, **target: int) -> httpx.Response:
+        body = {
+            "batch_id": str(uuid.uuid4()),
+            "tracks": [{"uuid_id": uuid_id, "base_revision": revision}],
+            "genre": "Stolen",
+            **target,
+        }
+        return w.request("POST", "/tracks/batch-edit", json=body)
+
+    for key, sams in (("album_id", w.album_id), ("artist_id", w.artist_id)):
+        foreign = post(mine.uuid_id, mine.revision, **{key: sams})
+        unknown = post(mine.uuid_id, mine.revision, **{key: 999_999})
+        assert (foreign.status_code, foreign.content) == (404, unknown.content), foreign.text
+    foreign = post(w.theirs.uuid_id, w.theirs.revision, album_id=w.my_album_id)
+    unknown = post(str(uuid.uuid4()), w.theirs.revision, album_id=w.my_album_id)
+    assert (foreign.status_code, foreign.content) == (404, unknown.content), foreign.text
+    assert w.sam.get_track_by_uuid(w.theirs.uuid_id) == w.theirs
+    r = post(mine.uuid_id, mine.revision, album_id=w.my_album_id)  # control
+    assert r.status_code == 200, r.text
+
+
+def _get_batch_edit(w: World) -> None:
+    ids = {}
+    for library, track, album in (
+        (w.alex, w.mine, w.my_album_id),
+        (w.sam, w.theirs, w.album_id),
+    ):
+        ids[library] = str(uuid.uuid4())
+        listed = [{"uuid_id": track.uuid_id, "base_revision": track.revision}]
+        body = {"batch_id": ids[library], "tracks": listed, "album_id": album, "genre": "Rock"}
+        assert library.accept_batch_edit(TrackBatchEditRequest.model_validate(body)) is None
+    path = "/tracks/batch-edit/{}"
+    _same_as_unknown(w, "GET", path, ids[w.sam], "batch_edit_not_found")
+    assert w.request("GET", path.format(ids[w.alex])).status_code == 200  # control
+
+
 PROBES = {
+    ("POST", "/tracks/batch-edit", "body"): _batch_edit,
+    ("GET", "/tracks/batch-edit/{batch_id:uuid}", "batch_id"): _get_batch_edit,
     ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"): _get_track,
     ("PATCH", "/tracks/{uuid_id:uuid}", "uuid_id"): _patch_track,
     ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"): _stream,
@@ -1184,6 +1251,7 @@ PROBES = {
     ("PUT", "/tracks/uploads/items/{item_uuid:uuid}/content", "item_uuid"): _put_upload_content,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/retry", "item_uuid"): _retry_upload_item,
     ("GET", "/tracks/uploads/items/{item_uuid:uuid}/preview", "item_uuid"): _preview_upload_item,
+    ("GET", "/tracks/uploads/items/{item_uuid:uuid}/cover", "item_uuid"): _upload_item_cover,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "item_uuid"): _commit_upload_item,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "body"): _commit_upload_item_body,
     (

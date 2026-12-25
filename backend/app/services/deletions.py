@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable
 
+from app.core.api_errors import operation_conflict
 from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES, ItemDetailCode
 from app.core.invariant import not_none
 from app.core.keyset_cursor import decode_cursor, page_rows
@@ -20,7 +21,7 @@ from app.models.deletions import (
     DeletionPreviewTarget,
     JobStatus,
 )
-from app.services.deletion_errors import deletion_job_not_found, operation_conflict
+from app.services.deletion_errors import DeletionError, deletion_job_not_found
 from app.services.master_paths import check_master_in_root
 
 
@@ -138,7 +139,7 @@ def create_job(
     try:
         created = library.create_deletion_job(request, now=now)
     except OperationConflict:
-        raise operation_conflict() from None
+        raise operation_conflict(DeletionError) from None
     return created, job_out(library.get_deletion_job(str(request.operation_uuid)))
 
 

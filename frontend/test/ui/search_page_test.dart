@@ -12,10 +12,10 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
@@ -27,13 +27,13 @@ import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
-import 'fake_library_actions.dart';
 import 'fake_library_search_controls.dart';
 
 void main() {
@@ -317,7 +317,7 @@ void main() {
           album: 'Nebula',
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Quasar');
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
@@ -344,7 +344,7 @@ void main() {
 
     testWidgets('an album result opens its tracks', (tester) async {
       await seedNebula(singles: false);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Nebula');
       await tester.tap(find.byType(AlbumCard));
       await tester.pumpAndSettle();
@@ -358,7 +358,7 @@ void main() {
       tester,
     ) async {
       await seedNebula(singles: true);
-      await tester.pumpWidget(h.wrap(const SearchPage()));
+      await tester.pumpWidget(h.wrapSignedIn(const SearchPage()));
       await search(tester, 'Nebula');
       await tester.tap(find.byType(AlbumCard));
       await tester.pumpAndSettle();
@@ -460,7 +460,7 @@ void main() {
           downloaded: true,
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpWidget(_offlineSearch(h));
       await search(tester, 'Nebula');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -494,7 +494,7 @@ void main() {
           album: 'Far',
         ),
       ]);
-      await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpWidget(_offlineSearch(h));
       await search(tester, 'Quasar');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
@@ -1006,3 +1006,6 @@ class _FlakySearchRepo extends BrowseRepository {
     );
   }
 }
+
+Widget _offlineSearch(BrowseHarness harness) =>
+    harness.wrapSignedIn(const SearchPage(), offline: true);

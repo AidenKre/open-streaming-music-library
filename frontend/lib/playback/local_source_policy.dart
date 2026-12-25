@@ -1,8 +1,7 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Decides whether a queue entry plays from its download. The rule the
 /// target resolver decides with (plus its file check). The engine uses it

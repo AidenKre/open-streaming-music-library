@@ -3,7 +3,7 @@
 // block (a cached block never enables network work).
 import 'dart:async';
 
-import 'package:drift/drift.dart' show QueryExecutor, Value;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -55,25 +55,6 @@ class _FakeManager implements UploadManager {
       waitingNotifier;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Adds up the rows the database returns for statements on
-/// `upload_intents` while [counting], and keeps each one's text.
-class _IntentReads extends RowCounter {
-  _IntentReads() : super(where: (sql) => sql.contains('upload_intents'));
-
-  /// The `upload_intents` SELECTs received while [counting], in order.
-  final statements = <String>[];
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    if (counting && where!(statement)) statements.add(statement);
-    return super.runSelect(executor, statement, args);
-  }
 }
 
 const _live = AdvertisedFeature(
@@ -353,7 +334,7 @@ void main() {
     expect(read()!.availability, UploadsAvailability.available);
   });
 
-  test('a cached block never enables network actions (SC-03)', () async {
+  test('a cached block never enables network actions', () async {
     final c = container(
       feature: () async =>
           const AdvertisedFeature(UploadsFeature(version: 1), fromCache: true),
@@ -427,7 +408,7 @@ void main() {
 
   test('with 512 intents the overview reads no intent row, and one write '
       'reads none either', () async {
-    final counter = _IntentReads();
+    final counter = RowCounter(where: (sql) => sql.contains('upload_intents'));
     final db = testDatabase(interceptor: counter);
     final token = await seedTestBinding(db, reconciled: true);
     await db.batch((b) {
