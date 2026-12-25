@@ -3,8 +3,9 @@
 // `seedPlayableLibrary`; expected queues are written out by hand.
 import 'dart:async';
 
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
@@ -15,6 +16,7 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_actions.dart';
 
+import '../helpers/query_probes.dart';
 import '../helpers/running_queue.dart';
 import '../helpers/test_offline.dart';
 import '../repositories/playable_library.dart';
@@ -26,10 +28,14 @@ void main() {
   _offlineTests();
   _recordTests();
   _canPlayTests();
+  _placeTests();
 }
 
-Future<RunningQueue> _library({Set<String> downloaded = const {}}) async {
-  final queue = await RunningQueue.create([]);
+Future<RunningQueue> _library({
+  Set<String> downloaded = const {},
+  GatedSelects? gate,
+}) async {
+  final queue = await RunningQueue.create([], interceptor: gate);
   await seedPlayableTaps(await seedPlayableLibrary(queue.db));
   for (final uuid in downloaded) {
     await queue.download(uuid);
@@ -277,6 +283,36 @@ void _offlineTests() {
       expect(await queue.now(), ('bgda', 'b'));
     });
 
+    test('a list keeps its own filter and takes what is downloaded of '
+        'it', () async {
+      final queue = await _library(downloaded: {'a', 'c', 'd', 'e'});
+      await (queue.db.update(queue.db.trackmetadata)
+            ..where((t) => t.uuidId.isIn(['a', 'd', 'h'])))
+          .write(const TrackmetadataCompanion(codec: Value('flac')));
+      queue.goOffline();
+      final flac = ListQuery(
+        kind: MediaKind.tracks,
+        filter: LibraryFilter.flacOnly,
+      );
+      final elsewhere = ListQuery(
+        kind: MediaKind.tracks,
+        filter: LibraryFilter.notOnDevice,
+      );
+
+      await queue.play(QueryList(flac));
+      expect(await queue.now(), ('da', 'd'));
+      await queue.tap(flac, 'a');
+      expect(await queue.now(), ('da', 'a'));
+      await queue.expectUntouched(
+        () => queue.play(QueryList(elsewhere)),
+        isA<RejectedUnplayableOffline>(),
+      );
+      expect(
+        await queue.actions.watchCanPlay(QueryList(elsewhere)).first,
+        isFalse,
+      );
+    });
+
     test('a list with nothing on the device is unplayable, and an empty one '
         'is empty', () async {
       final queue = await _library(downloaded: {'c', 'e'});
@@ -391,5 +427,112 @@ void _canPlayTests() {
         isFalse,
       );
     });
+  });
+}
+
+/// Runs [press], holds its read of the list, asks for [newer] meanwhile and
+/// lets the read go on. Gives how both ended.
+Future<(PlaybackOutcome, T)> _whileRead<T>(
+  RunningQueue queue,
+  GatedSelects gate,
+  Future<PlaybackOutcome> Function() press,
+  Future<T> Function() newer,
+) async {
+  gate.armAt(gate.selects + 1);
+  final pressed = press();
+  await gate.reached;
+  final asked = newer();
+  gate.release();
+  final outcomes = (await pressed, await asked);
+  await queue.settled();
+  return outcomes;
+}
+
+void _placeTests() {
+  group('while the list of an older press is read,', () {
+    late GatedSelects gate;
+    late RunningQueue queue;
+    setUp(() async {
+      gate = GatedSelects(
+        where: (sql) => sql.startsWith('SELECT tm.uuid_id FROM trackmetadata'),
+      );
+      queue = await _library(gate: gate);
+    });
+
+    final list = QueryList(_byTitle);
+    final presses = <String, Future<PlaybackOutcome> Function()>{
+      'Play': () => queue.actions.playList(list),
+      'Shuffle': () => queue.actions.shuffleList(list),
+      'a tap': () async =>
+          queue.actions.playFrom(_byTitle, await queue.fixture.track('a')),
+    };
+    for (final MapEntry(key: name, value: press) in presses.entries) {
+      test('$name: another Play stands', () async {
+        final (older, _) = await _whileRead(
+          queue,
+          gate,
+          press,
+          () => queue.start(['c', 'e'], at: 'e'),
+        );
+        expect(older, isA<Superseded>());
+        expect(await queue.now(), ('ce', 'e'));
+      });
+
+      test('$name: Stop stands', () async {
+        await queue.start(['c', 'e'], at: 'e');
+        final (older, _) = await _whileRead(
+          queue,
+          gate,
+          press,
+          queue.player.stop,
+        );
+        expect(older, isA<Superseded>());
+        expect(await queue.now(), ('', null));
+        expect(queue.engine.wantsPlaying, isFalse);
+      });
+    }
+
+    test('an Add to queue goes into the queue of that list', () async {
+      final (older, _) = await _whileRead(
+        queue,
+        gate,
+        () => queue.actions.playList(
+          QueryList(ListQuery(kind: MediaKind.tracks, artistId: 3)),
+        ),
+        () => queue.addToQueue(['c']),
+      );
+      expect(older, isA<Accepted>());
+      expect(await queue.now(), ('hcf', 'h'));
+    });
+
+    test('a list that turns out empty says nothing once another Play '
+        'stands', () async {
+      final (older, _) = await _whileRead(
+        queue,
+        gate,
+        () => queue.actions.playList(
+          QueryList(ListQuery(kind: MediaKind.tracks, searchText: 'nowhere')),
+        ),
+        () => queue.start(['e'], at: 'e'),
+      );
+      expect(older, isA<Superseded>());
+      expect(await queue.now(), ('e', 'e'));
+    });
+  });
+
+  test('a list that cannot be read says nothing once another Play '
+      'stands', () async {
+    final gate = GatedSelects();
+    final queue = await _library(gate: gate);
+    final recents = await captureRecents(queue.container);
+    final unreadable = RankingList(RankingKind.tracks, recents.snapshots.first);
+    final (older, _) = await _whileRead(
+      queue,
+      gate,
+      () => queue.actions.playList(unreadable),
+      () => queue.start(['e'], at: 'e'),
+    );
+    expect(older, isA<Superseded>());
+    expect(await queue.now(), ('e', 'e'));
   });
 }

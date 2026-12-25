@@ -66,6 +66,7 @@ void _countingTests() {
           boundaryLocalId: _everyEvent,
           limit: 10,
           downloadedOnly: downloadedOnly,
+          withPlays: true,
         );
 
         expect(_playsOf(page), {
@@ -83,7 +84,9 @@ void _countingTests() {
       final seed = await _seedPlays(db);
       final repo = RecentlyPlayedRepository(db, BrowseRepository(db));
       final live = StreamIterator(
-        repo.watchRecent(kind: MediaKind.artists).map(_playsOf),
+        repo
+            .watchRecent(kind: MediaKind.artists, withPlays: true)
+            .map(_playsOf),
       );
       addTearDown(live.cancel);
 
@@ -108,12 +111,53 @@ void _statementTests() {
       boundaryLocalId: _everyEvent,
       limit: 10,
       kind: MediaKind.artists,
+      withPlays: true,
     );
 
     expect(page, hasLength(3));
-    expect(recorder.countMatching((sql) => sql.contains('seconds_played')), 1);
+    expect(recorder.countMatching(_countsPlays), 1);
+  });
+
+  test('plays are counted only for a caller that asks for them', () async {
+    final recorder = SelectRecorder(capture: true);
+    final db = testDatabase(interceptor: recorder);
+    await _seedPlays(db);
+    final repo = RecentlyPlayedRepository(db, BrowseRepository(db));
+    final refs = await repo.eligibleRefs(kind: MediaKind.artists);
+    recorder.reset();
+
+    for (final read in <Future<List<ResolvedRecent>> Function(bool)>[
+      (withPlays) =>
+          repo.watchRecent(kind: MediaKind.artists, withPlays: withPlays).first,
+      (withPlays) => repo.watchResolved(refs, withPlays: withPlays).first,
+      (withPlays) => repo.page(
+        boundaryLocalId: _everyEvent,
+        limit: 10,
+        kind: MediaKind.artists,
+        withPlays: withPlays,
+      ),
+    ]) {
+      expect(_playsOf(await read(false)), {
+        'artist:3': null,
+        'artist:1': null,
+        'artist:2': null,
+      });
+      expect(recorder.countMatching(_countsPlays), 0);
+      expect(_playsOf(await read(true)), {
+        'artist:3': 0,
+        'artist:1': 2,
+        'artist:2': 1,
+      });
+      expect(recorder.countMatching(_countsPlays), 1);
+      recorder.reset();
+    }
+
+    await repo.watchRecent().first;
+    expect(recorder.countMatching(_countsPlays), 0, reason: 'as Home reads');
   });
 }
+
+bool _countsPlays(String sql) => sql.contains('seconds_played');
 
 void main() {
   _countingTests();

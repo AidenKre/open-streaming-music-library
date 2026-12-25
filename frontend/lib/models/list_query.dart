@@ -33,7 +33,7 @@ final class ListQuery extends ValueEqual {
     this.sort = LibrarySort.title,
     this.searchText = '',
     this.filter = LibraryFilter.all,
-  }) {
+  }) : _downloadedOnly = false {
     if (sort == LibrarySort.album && kind != MediaKind.tracks) {
       throw ArgumentError.value(sort, 'sort', 'orders tracks only');
     }
@@ -41,6 +41,14 @@ final class ListQuery extends ValueEqual {
       throw ArgumentError.value(sort, 'sort', 'needs a search text');
     }
   }
+
+  ListQuery._downloadsOf(ListQuery list)
+    : kind = list.kind,
+      artistId = list.artistId,
+      sort = list.sort,
+      searchText = list.searchText,
+      filter = list.filter,
+      _downloadedOnly = true;
 
   final MediaKind kind;
 
@@ -51,18 +59,27 @@ final class ListQuery extends ValueEqual {
   /// As typed; blank keeps every row.
   final String searchText;
   final LibraryFilter filter;
+  final bool _downloadedOnly;
 
-  /// The same list with only what is downloaded, in place of its [filter].
-  ListQuery get onlyDownloaded => ListQuery(
-    kind: kind,
-    artistId: artistId,
-    sort: sort,
-    searchText: searchText,
-    filter: LibraryFilter.downloaded,
-  );
+  /// This list narrowed to what is downloaded of it.
+  ListQuery get onlyDownloaded => ListQuery._downloadsOf(this);
+
+  /// What a track has to pass to be in the list, or to bring its album or
+  /// artist into it: every one of these.
+  Set<LibraryFilter> get filters => {
+    filter,
+    if (_downloadedOnly) LibraryFilter.downloaded,
+  };
 
   @override
-  List<Object?> get fields => [kind, artistId, sort, searchText, filter];
+  List<Object?> get fields => [
+    kind,
+    artistId,
+    sort,
+    searchText,
+    filter,
+    _downloadedOnly,
+  ];
 }
 
 /// Whether a list has a track, and whether it has one with a usable file on

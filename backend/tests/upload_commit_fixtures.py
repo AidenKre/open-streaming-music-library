@@ -267,8 +267,9 @@ def accept(
     return {**staged, "op": op, "track": track, "work": work}
 
 
-def import_without_review(db: Database, staged: dict) -> dict:
-    """Mark the item's upload as Import without review (batch and item)."""
+def import_without_review(db: Database, staged: dict, *, import_duplicates: bool = False) -> dict:
+    """Mark the item's upload as Import without review (batch and item), with
+    ``import_duplicates`` as one that also imports what the library has."""
     sql_exec(
         db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
@@ -279,6 +280,12 @@ def import_without_review(db: Database, staged: dict) -> dict:
         "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
         (staged["owner_id"], staged["item_uuid"]),
     )
+    if import_duplicates:
+        sql_exec(
+            db,
+            "UPDATE upload_items SET import_duplicates = 1 WHERE owner_id = ? AND item_uuid = ?",
+            (staged["owner_id"], staged["item_uuid"]),
+        )
     return staged
 
 

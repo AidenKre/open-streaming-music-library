@@ -7,13 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/memory_cover_cache.dart';
+import '../../helpers/run_async_until.dart';
 import '../../helpers/typed_parts.dart';
 import '../design/motion_stage.dart' show isInk;
 import '../design/print_stage.dart';
@@ -102,11 +102,7 @@ void _lookTests() {
 /// The app's own cache, with the small thumbnail of cover 1 in it: [picture] as
 /// a file.
 Future<CoverArtCacheManager> _cacheOf(ui.Image picture) async {
-  final disk = CoverDiskCache(
-    repo: MemoryCoverIndex(),
-    fileSystem: MemoryCoverFiles(),
-    fileService: FakeCoverServer(),
-  );
+  final disk = MemoryCoverCache().cache;
   final file = await picture.toByteData(format: ui.ImageByteFormat.png);
   await disk.putFile(
     'http://s/cover_art/1?size=128',
@@ -338,11 +334,13 @@ void _sizeTests() {
     (128.0, 1.0, CoverSize.small, 128),
     (40.0, 3.0, CoverSize.small, 120),
     (43.0, 3.0, CoverSize.large, 129),
-    (682.0, 3.0, CoverSize.large, 2046),
-    (800.0, 3.0, CoverSize.large, 2048),
+    (513.0, 1.0, null, 513),
+    (682.0, 3.0, null, 2046),
+    (800.0, 3.0, null, 2048),
   ]) {
+    final source = size == null ? 'original' : '${size.name} thumbnail';
     testWidgets('a cover $width wide with $ratio pixels to one loads the '
-        '${size.name} thumbnail and decodes $decoded pixels', (tester) async {
+        '$source and decodes $decoded pixels', (tester) async {
       final stage = CoverStage(tester, pixelRatio: ratio);
 
       await stage.show(const [Cover(7)], size: width);
@@ -352,4 +350,25 @@ void _sizeTests() {
       ]);
     });
   }
+
+  testWidgets('a plain cover 354 wide with 3 pixels to one loads the original, '
+      'its print the large thumbnail', (tester) async {
+    final plain = CoverStage(tester, pixelRatio: 3);
+    await plain.show(const [Cover(7)], size: 354);
+    expect(plain.covers.loads, [
+      (id: 7, size: null, width: 1062, height: 1062),
+    ]);
+
+    final printed = CoverStage(tester, pixelRatio: 3, style: .asciiFullColor);
+    await printed.show(const [Cover(8)], size: 354);
+    await runAsyncUntil(
+      tester,
+      () => printed.covers.loads.isNotEmpty,
+      reason: 'the picture for the print to load',
+    );
+    // Two places of the picture for each of its 100 characters in a row.
+    expect(printed.covers.loads, [
+      (id: 8, size: CoverSize.large, width: 200, height: 200),
+    ]);
+  });
 }

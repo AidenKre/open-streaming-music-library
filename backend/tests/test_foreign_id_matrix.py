@@ -34,7 +34,7 @@ from tests.conftest import AppClient, ConfigureApp, bearer
 from tests.owned_database import add_test_user
 from tests.rows import MARKER, track_of
 from tests.track_removal import delete_track
-from tests.upload_recovery_fixtures import png
+from tests.upload_recovery_fixtures import WITH_ART, png
 
 # The query and body parameters that carry IDs.
 LISTED_QUERY_IDS = {
@@ -737,8 +737,8 @@ def _upload_item_cover(w: World) -> None:
     from tests.upload_commit_fixtures import ready_item
 
     root = w.client.app.state.upload_receipt.uploads_root
-    theirs = ready_item(w.db, root, owner_id=w.sam_id)["item_uuid"]
-    mine = ready_item(w.db, root, owner_id=w.alex_id)["item_uuid"]
+    theirs = ready_item(w.db, root, meta=WITH_ART, owner_id=w.sam_id)["item_uuid"]
+    mine = ready_item(w.db, root, meta=WITH_ART, owner_id=w.alex_id)["item_uuid"]
     picture = png()
     with pytest.MonkeyPatch.context() as patch:
         runner = CaptureRunner({"ffmpeg": CaptureResult(0, picture, "")})
