@@ -1,10 +1,14 @@
+import 'dart:math';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 
 /// Writes how upload runs end: their preparation, their last file, and a stop
-/// at the storage limit.
+/// at the storage limit, which a run whose folder is picked again leaves.
 class UploadRunEnds {
   UploadRunEnds({
     required UploadIntentStore intents,
@@ -102,8 +106,9 @@ class UploadRunEnds {
   /// [writeRefused] when given: the run's batches never sent and the refused
   /// files are deleted and counted as not sent. A run that was preparing or
   /// sending is `stopped_at_limit`, and its files not prepared count too; one
-  /// already stopped, or whose preparation broke off, keeps its state. A run
-  /// the person cancelled is left alone.
+  /// already stopped, or whose preparation broke off, keeps its state. One that
+  /// waits for its folder has none of the deleted files prepared any more. A
+  /// run the person cancelled is left alone.
   Future<void> stopAtLimit(
     String token,
     String runId,
@@ -114,15 +119,18 @@ class UploadRunEnds {
     final run = await _runs.find(token, runId);
     if (run == null) return;
     final brokeOff =
-        run.state == UploadRunState.cancelled && !_isCancelled(runId);
+        const {
+          UploadRunState.needsFolder,
+          UploadRunState.cancelled,
+        }.contains(run.state) &&
+        !_isCancelled(runId);
     final stops =
         run.state == UploadRunState.preparing ||
         run.state == UploadRunState.sending;
     if (!stops && !brokeOff && run.state != UploadRunState.stoppedAtLimit) {
       return;
     }
-    final dropped = await _intents.dropUnallocated(token, runId);
-    await _intents.dropRefusedAtLimit(token, runId);
+    final dropped = await _dropUnsent(token, run);
     final found = run.filesFound;
     final unprepared = !stops || found == null
         ? 0
@@ -134,5 +142,45 @@ class UploadRunEnds {
     if (stops) {
       await _runs.update(token, runId, state: UploadRunState.stoppedAtLimit);
     }
+  });
+
+  /// Deletes the refused files of [run] and those never sent; how many of the
+  /// latter there were. A folder that is picked again prepares them anew.
+  Future<int> _dropUnsent(String token, UploadRun run) async {
+    final dropped = await _intents.dropUnallocated(token, run.runId);
+    final refused = await _intents.dropRefusedAtLimit(token, run.runId);
+    if (run.state == UploadRunState.needsFolder) {
+      final left = (run.filesPrepared ?? 0) - dropped - refused;
+      await _runs.update(token, run.runId, filesPrepared: Value(max(0, left)));
+    }
+    return dropped;
+  }
+
+  /// The folder of a run that waited for it was picked again and holds
+  /// [filesFound]: the run is `preparing`. The files that a stop at the storage
+  /// limit deleted are tried again, so they no longer count as not sent; a
+  /// refused file that still has its row is not, and counts.
+  Future<void> continueWithFolder(
+    String token,
+    String runId, {
+    required int filesFound,
+    required int bytesFound,
+  }) => _binding.runFenced(token, () async {
+    final refused = await _intents.forRun(
+      token,
+      runId,
+      states: const {UploadItemState.rejected, UploadItemState.failed},
+    );
+    final overLimit = refused
+        .where((i) => i.lastErrorCode == storageLimitExceededCode)
+        .length;
+    await _runs.update(
+      token,
+      runId,
+      state: UploadRunState.preparing,
+      filesFound: Value(filesFound),
+      bytesFound: Value(bytesFound),
+      notSentLimit: Value(overLimit == 0 ? null : overLimit),
+    );
   });
 }

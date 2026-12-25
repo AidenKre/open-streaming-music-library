@@ -143,7 +143,7 @@ class StreamFileWaitsForRestart(TrackSourceError):
         super().__init__(
             503,
             "The track's converted file is put in place when the server is next started."
-            " Until then it plays only in Original quality.",
+            " Until then it cannot be played in this quality.",
         )
 
     def http(self) -> HTTPException:

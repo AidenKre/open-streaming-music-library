@@ -281,14 +281,15 @@ UploadsOverview uploadsOverview(
   List<UploadRunSummary> runs, {
   int needsAttention = 0,
   int readyForReview = 0,
+  int inProgress = 0,
   UploadsAvailability availability = UploadsAvailability.available,
   bool transfersPaused = false,
 }) => UploadsOverview(
   availability: availability,
   transfersPaused: transfersPaused,
   counts: UploadCounts(
-    total: needsAttention + readyForReview,
-    inProgress: 0,
+    total: needsAttention + readyForReview + inProgress,
+    inProgress: inProgress,
     readyForReview: readyForReview,
     needsAttention: needsAttention,
     done: 0,
@@ -307,8 +308,9 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
 
 /// A run whose files still to send are those it has not prepared plus the
 /// [queued] ones, which wait for the server to get their bytes, or
-/// [serverNeeds] of them, when the server's last list says that. [serverKeeps]
-/// are those a cancel keeps.
+/// [serverNeeds] of them, when the server's last list says that. [toPickAgain]
+/// wait for the person to pick them again; [serverKeeps] are those a cancel
+/// keeps.
 UploadRunSummary uploadRun(
   String runId, {
   String label = 'Album',
@@ -317,6 +319,7 @@ UploadRunSummary uploadRun(
   int? filesPrepared,
   int? notSentLimit,
   int queued = 0,
+  int toPickAgain = 0,
   int imported = 0,
   int? serverNeeds,
   int? serverKeeps,
@@ -342,6 +345,7 @@ UploadRunSummary uploadRun(
   ),
   {
     if (queued > 0) UploadItemState.allocated: queued,
+    if (toPickAgain > 0) UploadItemState.needsReselect: toPickAgain,
     if (imported > 0) UploadItemState.imported: imported,
   },
   tallyNeedBytes: serverNeeds,

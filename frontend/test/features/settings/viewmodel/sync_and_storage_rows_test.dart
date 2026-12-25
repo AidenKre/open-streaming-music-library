@@ -257,8 +257,16 @@ void _coversAgainTests() {
     page.view.pause();
     await covers.put('new', 5000000);
     navigation.open(const OpenSettings());
-    page.container.listen(settingsStateProvider, (_, _) {});
+    final shown = page.container.listen(settingsStateProvider, (_, _) {});
     await turnsUntil(() => size() == '9 MB', reason: 'the size by now');
+
+    // A third one on the same tab as the second does too.
+    navigation.open(const OpenDownloads());
+    shown.pause();
+    await covers.put('newer', 2000000);
+    navigation.open(const OpenSettings());
+    page.container.listen(settingsStateProvider, (_, _) {});
+    await turnsUntil(() => size() == '11 MB', reason: 'the size at the third');
   });
 
   test('while the size is read again the row stays as it is, also with a '
