@@ -26,7 +26,6 @@ from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 # The file helpers live in file_ops.py and are also importable from here
 # (``organizer.move_file`` ...), together with the folder locks.
 from app.services.file_ops import (  # noqa: F401
-    COPY_BLOCK_BYTES,
     FALLBACK_ERRNOS,
     HardLinkError,
     LinkUnknown,
@@ -462,7 +461,7 @@ class Organizer:
                     return None
                 placed = self._move_and_add(file_path, lost.path, source, prepared, identity, lost)
         except LossUnknown:
-            return ImportOutcome.TOOL_UNAVAILABLE
+            return self._not_now().outcome
         except DatabaseError as e:
             return self._tracks_not_read(e)
         if not isinstance(placed, Track):
@@ -525,7 +524,7 @@ class Organizer:
                     was_added = self._add_track(track, prepared.art)
                 else:
                     track.uuid_id = lost.uuid_id
-                    was_added = not_none(self.ctx.lost_tracks, "lost_tracks").file_is_back(track)
+                    was_added = not_none(self.ctx.lost_tracks, "lost_tracks").record_new_file(track)
             except TrackPathTaken:
                 if rollback_move(
                     destination_path=destination_path, original_path=file_path, source=source

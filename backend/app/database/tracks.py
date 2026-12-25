@@ -745,7 +745,7 @@ class TracksPart(DatabaseCore):
         file_path: str | None = None,
         file_size: int | None,
     ) -> int | None:
-        """Re-write the file-derived fields of an owned track (settle check)
+        """Re-write the file-derived fields of an owned track whose file changed
         in one transaction and bump its revision. Unknown stays None;
         ``file_size`` is the size of the file read, None when it cannot be read.
         The audio identity is marked stale ('settle') in the same transaction.

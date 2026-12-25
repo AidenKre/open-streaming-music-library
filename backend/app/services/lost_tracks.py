@@ -83,9 +83,9 @@ class LostTracks:
             raise LossUnknown from e
         return False
 
-    def file_is_back(self, track: Track) -> bool:
-        """Write what the file now at the track's path says of it. False when the database
-        did not take it."""
+    def record_new_file(self, track: Track) -> bool:
+        """Store the audio properties and the size of the file now at the track's path.
+        False when the database did not take them."""
         meta = track.metadata
         try:
             revision = self._library.refresh_track_audio_properties(

@@ -1,5 +1,5 @@
-"""What the tracks of a library folder say when a file is imported there: whether a
-file name is the wanted one or a numbered name made of it, and the stored audio hash."""
+"""The numbered names that tracks with one file name get in a library folder, and the
+audio hash a track row stores."""
 
 import os
 import re

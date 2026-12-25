@@ -161,7 +161,7 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 | Outcome | Where the file goes | Log line |
 | --- | --- | --- |
 | Imported | Moved into the library. An archive is deleted once every audio file in it is imported. | |
-| The same audio as a track whose own file is gone from the library | Takes the place of the lost file; the track keeps its edits, plays and lists | |
+| The same audio, artist, album and file name as a track whose own file is gone from the library | Takes the place of the lost file, once the track's audio hash is stored; the track keeps its edits, plays and lists | |
 | Refused for its content (a duplicate, a failed audio check) | `.imported/` in its import folder | `<file> of user <id> was not imported (<reason>) and was moved to .imported/.` |
 | An archive with a refused track, with no audio, or with audio the server does not import | `.imported/` | a WARNING for audio the server does not import |
 | Could not be moved to `.imported/` | Stays; tried again at the next start | `import failed: <file> of user <id> (<reason>)` |
