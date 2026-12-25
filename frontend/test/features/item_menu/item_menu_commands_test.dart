@@ -44,6 +44,7 @@ void main() {
   _toastTests();
   _failureTests();
   _questionTests();
+  _goneMenuTests();
 }
 
 void _callTests() {
@@ -363,8 +364,23 @@ void _questionTests() {
     }
   });
 
-  test('the menu is gone while its question is open, and Delete then deletes '
-      'once and tells of a failure', () async {
+  test('confirmed twice in the menu it deletes once', () async {
+    final h = await ItemMenuHarness.create();
+    h.container.listen(itemMenuStateProvider(_air), (_, _) {});
+    final question = await h.question(_air);
+
+    h.container.read(promptCommandsProvider)
+      ..confirm(question)
+      ..confirm(question);
+    await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
+    expect(h.calls, ['deleteDownloads album(4,9)']);
+    expect(h.container.read(activePromptProvider), isNull);
+  });
+}
+
+void _goneMenuTests() {
+  test('confirmed twice after the menu has gone it deletes once, and a failure '
+      'is told', () async {
     final h = await ItemMenuHarness.create();
     h.actions.downloadError = StateError('disk');
     final question = await h.question(_air);
@@ -427,6 +443,7 @@ void _questionTests() {
     test('$name deletes nothing and lets the menu go', () async {
       final h = await ItemMenuHarness.create();
       final question = await h.question(_air);
+      expect(h.container.exists(itemMenuStateProvider(_air)), isFalse);
 
       answer(h);
       h.container.read(promptCommandsProvider).confirm(question);

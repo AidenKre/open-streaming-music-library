@@ -22,6 +22,12 @@ class CollectionActionHeader extends ConsumerWidget {
   /// The detail list settled with nothing in it.
   final bool empty;
 
+  static const _spinner = SizedBox(
+    width: 20,
+    height: 20,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controls = ref.watch(collectionDetailControllerProvider(scope));
@@ -73,12 +79,7 @@ class CollectionActionHeader extends ConsumerWidget {
                       label: const Text('Shuffle'),
                     ),
                   ),
-                  if (loading)
-                    const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                  if (loading) _spinner,
                 ],
               ),
               if (note != null)

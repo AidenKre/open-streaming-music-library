@@ -3,8 +3,8 @@ part of 'database.dart';
 mixin _BrowseQueries on _$AppDatabase {
   // ── Track queries ─────────────────────────────────────────────────────
 
-  /// Keeps the tracks `tm` that are on an album and by the artist it has now, so
-  /// not those of a guest. Takes the id of the album twice.
+  /// Keeps the tracks `tm` that are on an album and by the artist it has now,
+  /// so not those of a guest. Takes the id of the album twice.
   static const _ofAlbum =
       'tm."album_id" = ? '
       'AND tm."artist_id" = (SELECT artist_id FROM albums WHERE id = ?)';

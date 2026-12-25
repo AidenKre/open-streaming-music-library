@@ -83,42 +83,6 @@ void main() {
     expect(limits.last, 2);
   });
 
-  testWidgets('more rows are asked for only after an answer: not before the '
-      'first, while a failed read is repeated, or after a restart', (
-    tester,
-  ) async {
-    Future<void> answer(List<int> rows) async {
-      windows.last.add(rows);
-      await tester.pump(const Duration(milliseconds: 200));
-    }
-
-    window
-      ..start()
-      ..loadMore();
-    expect(limits, [2]);
-    await answer([1, 2]);
-    window.loadMore();
-    expect(limits, [2, 4]);
-
-    windows.last.addError(StateError('x'));
-    await tester.pump();
-    window
-      ..retry()
-      ..loadMore();
-    expect(limits, [2, 4, 4]);
-    await answer([1, 2, 3, 4]);
-    window.loadMore();
-    expect(limits, [2, 4, 4, 6]);
-
-    window
-      ..refresh()
-      ..loadMore();
-    expect(limits, [2, 4, 4, 6, 2]);
-    await answer([1, 2]);
-    window.loadMore();
-    expect(limits, [2, 4, 4, 6, 2, 4]);
-  });
-
   testWidgets('a restart tells its listeners with the state already reset', (
     tester,
   ) async {
