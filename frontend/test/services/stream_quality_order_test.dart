@@ -125,10 +125,10 @@ void _orderTests() {
     settings.startReset();
     settings.answer();
     await first;
-    // Were it sent, it would wait for an answer here.
+    await pumpEventQueue();
+    expect(settings.sent, ['128']);
     await second;
 
-    expect(settings.sent, ['128']);
     expect(settings.now.streamQuality, '256');
   });
 }
