@@ -242,7 +242,7 @@ class ScenarioItems {
   }
 }
 
-/// Reads the tracks of an album and the lists of the library page from
+/// Reads a track, the tracks of an album and the lists of the library page from
 /// [ScenarioItems]. Anything else fails: the scenarios have it from the
 /// providers that [ScenarioItems] overrides.
 class _ScenarioLibrary implements BrowseRepository {
@@ -301,6 +301,9 @@ class _ScenarioLibrary implements BrowseRepository {
     LibraryScope scope, {
     required bool offline,
   }) async => _items.tracksOf(scope);
+
+  @override
+  Future<TrackUI?> getTrack(String uuidId) async => _items._trackNow(uuidId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

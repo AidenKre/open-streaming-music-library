@@ -3,11 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
-import 'package:frontend/ui/edit_controller.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart';
@@ -142,42 +140,7 @@ void main() {
     final row = await db.select(db.pendingEdits).getSingle();
     expect(row.baseRevision, 3);
   });
-
-  for (final offline in [false, true]) {
-    test(
-      'EditController reports where a submit stands (offline=$offline)',
-      () async {
-        final c2 = testContainer(
-          db: db,
-          offline: offline,
-          overrides: [
-            editOutboxProvider.overrideWith((ref) => _FlushSpy.forRef(ref, db)),
-          ],
-        );
-        final result = await c2
-            .read(editControlsProvider)
-            .submit(
-              _track,
-              const MetadataEdit.empty().set('title', 'X'),
-              EditWriteMode.dbOnly,
-            );
-        expect(result, offline ? EditSubmitted.offline : EditSubmitted.online);
-      },
-    );
-  }
 }
-
-const _track = TrackUI(
-  uuidId: 'u1',
-  createdAt: 0,
-  lastUpdated: 0,
-  revision: 3,
-  duration: 1,
-  bitrateKbps: null,
-  sampleRateHz: 44100,
-  channels: 2,
-  hasAlbumArt: false,
-);
 
 /// The real outbox with flush() counted (no network).
 class _FlushSpy extends EditOutbox {
@@ -187,13 +150,6 @@ class _FlushSpy extends EditOutbox {
         api: c.read(tracksApiProvider),
         mutex: c.read(editSyncMutexProvider),
         ref: c.read(_refProvider),
-      );
-  _FlushSpy.forRef(Ref ref, AppDatabase db)
-    : super(
-        db: db,
-        api: ref.read(tracksApiProvider),
-        mutex: ref.read(editSyncMutexProvider),
-        ref: ref,
       );
   int flushes = 0;
   @override

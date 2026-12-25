@@ -159,8 +159,9 @@ void _scrolledTests() {
       prepare: () => _scrollToEnd(tester),
       expectDrawn: (_) {
         // The approved page has one row in the place of three, and no row for
-        // the channels, the size, the device and the path.
-        const moreRows = 6 * 36.0;
+        // the channels, the size, the device and the path. The device takes two
+        // lines.
+        const moreRows = 6 * 36.0 + 10;
         expect(_belowInfo(tester, 'Codec'), closeTo(42, 3));
         expect(_belowInfo(tester, 'Bitrate'), closeTo(78, 3));
         expect(

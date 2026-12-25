@@ -5,9 +5,7 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/albums_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
 
@@ -105,21 +103,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Ann'), findsOneWidget);
     expect(tester.widget<AlbumsPage>(find.byType(AlbumsPage)).artistId, 4);
-    await teardownTree(tester);
-  });
-
-  testWidgets('Get info opens the track inspector', (tester) async {
-    final context = await _pumpHost(tester);
-    final track = await tester.runAsync(
-      () => BrowseRepository(_harness.db).getTrack('u1'),
-    );
-    expect(context.mounted, isTrue);
-    openTrackInfo(context, track!);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<GetInfoPage>(find.byType(GetInfoPage)).track.uuidId,
-      'u1',
-    );
     await teardownTree(tester);
   });
 

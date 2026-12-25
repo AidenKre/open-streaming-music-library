@@ -15,7 +15,6 @@ import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
@@ -375,7 +374,6 @@ void _fromAboveTests() {
     await _stage.show(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    final song = await _stage.song(tester, 'd1');
 
     openAlbumDetail(
       tester.element(find.byType(SettingsPage)),
@@ -384,15 +382,18 @@ void _fromAboveTests() {
     await tester.pumpAndSettle();
     final album = find.byType(AlbumPage);
     expect(isAboveFrame(tester, album), isTrue);
-    openTrackInfo(tester.element(album), song);
+    openArtistDetail(
+      tester.element(album),
+      const ArtistUI(id: 1, name: 'Artist'),
+    );
     await tester.pumpAndSettle();
-    final info = find.byType(GetInfoPage);
-    expect(isAboveFrame(tester, info), isTrue);
+    final artist = find.byType(ArtistDetailPage);
+    expect(isAboveFrame(tester, artist), isTrue);
     expect(navigationStateOf(tester).tab, ShellTab.home);
     expect(navigationStateOf(tester).pages, isEmpty);
 
     for (final (left, shown) in [
-      (info, album),
+      (artist, album),
       (album, find.byType(SettingsPage)),
       (find.byType(SettingsPage), find.byType(HomePage)),
     ]) {

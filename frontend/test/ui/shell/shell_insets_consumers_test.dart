@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
@@ -254,7 +256,10 @@ void _infoTests() {
     final track = await tester.runAsync(
       () => BrowseRepository(_db).getTrack('b1'),
     );
-    openTrackInfo(tester.element(find.text('Artists')), track!);
+    askForDestination(
+      tester.element(find.text('Artists')),
+      OpenGetInfo(TrackScope(track!)),
+    );
     await tester.pumpAndSettle();
     final page = find.byType(GetInfoPage);
     final scrollable = find
