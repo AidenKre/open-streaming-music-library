@@ -27,7 +27,7 @@ void _keptTests() {
     h.commands.pressNext();
     await h.showsFile('u1');
     expect(_editIn(h), isEmpty);
-    h.commands.changeTag('artist', null);
+    h.commands.changeTag('year', null);
     h.commands.pressPrevious();
     await h.showsFile('u2');
     expect(_editIn(h), {'title': 'New u2'});
@@ -35,11 +35,13 @@ void _keptTests() {
     h.review.snap = [file('u0'), file('u2'), file('u1')];
     h.commands.pressShowNewFiles();
     await h.shows((state) => state.positionText == 'File 2 of 3');
-    expect((h.fileOnScreen, _editIn(h)), ('u2', {'title': 'New u2'}));
+    expect(h.fileOnScreen, 'u2');
+    expect(_editIn(h), {'title': 'New u2'});
 
     h.cover();
     h.uncover();
-    expect((h.fileOnScreen, _editIn(h)), ('u2', {'title': 'New u2'}));
+    expect(h.fileOnScreen, 'u2');
+    expect(_editIn(h), {'title': 'New u2'});
 
     h.close();
     await h.container.pump();
@@ -49,7 +51,7 @@ void _keptTests() {
     expect(_editIn(h), {'title': 'New u2'});
     h.commands.pressNext();
     await h.showsFile('u1');
-    expect(_editIn(h), {'artist': null});
+    expect(_editIn(h), {'year': null});
   });
 
   test('however the user moves and new files come, each file keeps its own '

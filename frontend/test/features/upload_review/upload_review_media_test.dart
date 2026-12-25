@@ -24,7 +24,8 @@ void _pictureTests() {
     final h = UploadReviewHarness(files: [file('u2'), file('u1')]);
     expect((await h.opens()).picture, isNull);
     h.commands.changeTag('title', 'New');
-    h.change(file('u2', version: 2));
+    h.review.snap = [file('u2', version: 2), file('u1')];
+    h.commands.pressShowNewFiles();
     await h.shows((state) => state.file!.shown.reviewVersion == 2);
     final [(first, late)] = h.review.pictures;
     expect(first, 'u2');
@@ -80,6 +81,8 @@ void _previewTests() {
     expect(h.player.shown, isNull);
     h.commands.pressPreview();
     expect(h.player.asked.last, 'play file u1');
+    h.commands.pressPrevious();
+    expect(h.player.shown, isNull);
   });
 
   test('it stops when the page is covered, and when it is left', () async {
@@ -118,8 +121,9 @@ void _suggestionTests() {
     final h = UploadReviewHarness(files: [file('u2'), file('u1')])..open();
     await tester.pump();
     expect(h.fileOnScreen, 'u2');
+    final commands = h.commands;
     for (final text in ['M', 'Mi', 'Mir', 'Mira', 'Miran']) {
-      h.commands.changeTag('artist', text);
+      commands.changeTag('artist', text);
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(h.library.asked, isEmpty);
@@ -129,14 +133,16 @@ void _suggestionTests() {
     await tester.pump();
     expect(h.state.suggestions!.texts, ['Miranda']);
 
-    h.commands.changeTag('artist', 'Mirand');
+    commands.changeTag('artist', 'Mirand');
     await tester.pump(const Duration(milliseconds: 250));
-    h.commands.pressNext();
+    commands.pressNext();
     await tester.pump();
     expect((h.fileOnScreen, h.state.suggestions), ('u1', null));
     h.library.answer(1, ['Miranda']);
     await tester.pump();
     expect(h.state.suggestions, isNull);
     expect(h.library.asked, hasLength(2));
+    h.container.dispose();
+    await tester.pump();
   });
 }

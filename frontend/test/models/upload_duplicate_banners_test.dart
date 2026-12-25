@@ -26,7 +26,15 @@ DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
 void main() {
   _equalityTests();
   _codecNameTests();
+  _exactLibraryTests();
+  _exactLibraryRowTests();
+  _soundLibraryTests();
+  _soundLibraryTrackTests();
+  _soundAndExactTests();
+  _noMatchTests();
+}
 
+void _exactLibraryTests() {
   group('exact library match', () {
     test('headline, the existing track in words, and a decision required '
         'until Import as separate track is chosen', () {
@@ -105,7 +113,11 @@ void main() {
       expect(exact.shown, hasLength(5));
       expect(exact.moreCount, 0);
     });
+  });
+}
 
+void _exactLibraryRowTests() {
+  group('exact library match', () {
     test('a gone (or unknown) track is shown as unavailable, is never the '
         'Use existing target and still requires the decision', () {
       final item = reviewItem(
@@ -188,7 +200,9 @@ void main() {
       expect(DuplicateBanners.of(unknown).thisFile, isNull);
     });
   });
+}
 
+void _soundLibraryTests() {
   group('fingerprint library match', () {
     test('possible band: "Possibly the same song as …", advisory', () {
       final item = reviewItem(
@@ -248,7 +262,11 @@ void main() {
         'Very likely the same recording as Title — Artist (MP3, 1:02:05)',
       );
     });
+  });
+}
 
+void _soundLibraryTrackTests() {
+  group('fingerprint library match', () {
     test("Don't import resolves to the best available match: the strongest "
         'band, then the highest score, whatever the list order', () {
       final item = reviewItem(
@@ -335,7 +353,11 @@ void main() {
         isFalse,
       );
     });
+  });
+}
 
+void _soundAndExactTests() {
+  group('fingerprint library match', () {
     test('an exact and a fingerprint match: both banners; only the exact '
         'one needs a decision', () {
       final item = reviewItem(
@@ -358,7 +380,9 @@ void main() {
       expect(b.needsChoice, isFalse);
     });
   });
+}
 
+void _noMatchTests() {
   test('no matches: no banners', () {
     final b = DuplicateBanners.of(
       reviewItem('i-1', check: duplicateCheckJson()),

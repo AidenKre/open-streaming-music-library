@@ -27,7 +27,13 @@ final at1402 = DateTime(2026, 11, 12, 14, 2).millisecondsSinceEpoch ~/ 1000;
 
 void main() {
   _batchTimeTests();
+  _stagedMatchTests();
+  _otherStagedMatchTests();
+  _coverageTests();
+  _conflictTests();
+}
 
+void _stagedMatchTests() {
   group('staged matches', () {
     test('exact, same batch: "Same audio as x.flac in this upload"; a '
         'decision is required until Import both', () {
@@ -132,7 +138,11 @@ void main() {
         'Same audio as x.flac in another upload',
       );
     });
+  });
+}
 
+void _otherStagedMatchTests() {
+  group('staged matches', () {
     test('fingerprint: "Sounds like x.mp3 in this upload", advisory', () {
       final item = reviewItem(
         'i-2',
@@ -198,7 +208,9 @@ void main() {
       );
     });
   });
+}
 
+void _coverageTests() {
   group('coverage line', () {
     test('a null report is "not checked yet", never an empty report', () {
       final b = DuplicateBanners.of(reviewItem('i-1'));
@@ -296,7 +308,9 @@ void main() {
       expect(b.notes, ['Only exact copies are detected on this server']);
     });
   });
+}
 
+void _conflictTests() {
   group('duplicate_conflict', () {
     test('the new matching tracks, with Use existing on the first one still '
         'available', () {

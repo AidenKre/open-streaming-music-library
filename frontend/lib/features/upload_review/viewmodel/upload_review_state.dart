@@ -103,8 +103,8 @@ class UploadReviewState extends ValueEqual {
   ];
 }
 
-/// One file of the review, and what can be done with it while nothing is being
-/// sent.
+/// One file of the review, and what can be done with it now: nothing while an
+/// action on it is being sent.
 class ReviewedFile extends ValueEqual {
   const ReviewedFile({
     required this.shown,

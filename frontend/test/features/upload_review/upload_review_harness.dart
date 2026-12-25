@@ -287,6 +287,7 @@ class RecordedPreview extends SettablePreviewPlayer {
 
   @override
   Future<void> close() async {
+    if (!ref.mounted) return;
     show(null, PreviewStatus.idle);
     _closed?.complete();
     _closed = null;
