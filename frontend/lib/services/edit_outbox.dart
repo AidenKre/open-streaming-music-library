@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:collection/collection.dart';
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -29,6 +30,23 @@ import 'package:uuid/uuid.dart';
 
 /// What a Get info save needs before it may be submitted.
 enum EditSavePlan { noChanges, confirmMasterWrite, ready }
+
+/// Where the newest edit of a track stands once it was tried.
+enum TrackEditStanding {
+  /// The server has it.
+  saved,
+
+  /// It is sent once the app is connected to the server again.
+  waiting,
+
+  /// It is sent later although the app is connected: an older edit of the track
+  /// needs an answer first, or the server could not take it now.
+  held,
+
+  /// The server has a newer version of the track, or refused the edit. It is
+  /// listed with the edits that need an answer.
+  unresolved,
+}
 
 /// What one turn of sending the edits of single tracks did.
 enum _FlushStep {
@@ -144,6 +162,12 @@ class EditOutbox implements LossReporter {
   /// reopens with the master-write toggle on, so re-saving keeps escalating).
   Future<bool> hasPendingMasterWrite(String uuidId) async =>
       await db.pendingWriteMode(uuidId) == EditWriteMode.dbAndMaster.wire;
+
+  /// [hasPendingMasterWrite], live.
+  Stream<bool> watchPendingMasterWrite(String uuidId) => db
+      .watchPendingEditCounts()
+      .asyncMap((_) => hasPendingMasterWrite(uuidId))
+      .distinct();
 
   /// Autocomplete values for an editable field (empty for free-text fields).
   Future<List<String>> fieldSuggestions(String fieldKey, String prefix) {
@@ -282,6 +306,51 @@ class EditOutbox implements LossReporter {
   Future<void> flush() => _onVerifiedConnection((token) async {
     if (await _flushTrackEdits(token)) await _batches.send(token);
   });
+
+  /// Tries to send what waits, and tells where the newest edit of the track
+  /// [uuidId] stands as soon as it no longer waits, or once all was tried:
+  /// batches it is not behind can take minutes more. Where the server could not
+  /// be verified, which can last, the edit is said to wait.
+  Future<TrackEditStanding> sendTrackEdit(String uuidId) async {
+    if (!ref.mounted) return TrackEditStanding.waiting;
+    final sending = flush();
+    await ref.read(serverBindingGateProvider).verdictSettled();
+    if (!_isConnected) {
+      unawaited(sending);
+      return TrackEditStanding.waiting;
+    }
+    final newest = db.select(db.pendingEdits)
+      ..where((t) => t.uuidId.equals(uuidId))
+      ..orderBy([(t) => OrderingTerm.desc(t.id)])
+      ..limit(1);
+    final settled = Completer<TrackEditStanding>();
+    final watch = newest.watchSingleOrNull().map(_standingOf).listen((now) {
+      final isOpen =
+          now == TrackEditStanding.waiting || now == TrackEditStanding.held;
+      if (!isOpen && !settled.isCompleted) settled.complete(now);
+    });
+    try {
+      return await Future.any([
+        settled.future,
+        sending.then((_) async => _standingOf(await newest.getSingleOrNull())),
+      ]);
+    } finally {
+      unawaited(watch.cancel());
+    }
+  }
+
+  TrackEditStanding _standingOf(PendingEdit? newest) =>
+      switch (newest?.status) {
+        null => TrackEditStanding.saved,
+        PendingEditStatus.pending when _isConnected => TrackEditStanding.held,
+        PendingEditStatus.pending => TrackEditStanding.waiting,
+        _ => TrackEditStanding.unresolved,
+      };
+
+  bool get _isConnected =>
+      ref.mounted &&
+      !ref.read(offlineModeProvider) &&
+      ref.read(serverBindingGateProvider).isVerifiedNow;
 
   /// Whether anything further may be sent.
   Future<bool> _flushTrackEdits(String token) async =>

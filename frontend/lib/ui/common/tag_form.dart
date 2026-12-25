@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/text_field.dart';
@@ -29,10 +30,6 @@ class TagLayout {
   /// it.
   final bool isTight;
 }
-
-/// What the user may be about to type in the field [key]: the [texts] that a
-/// list below it offers.
-typedef TagSuggestions = ({String key, List<String> texts});
 
 /// The tags of a track, or of many at once, in a field each.
 ///
