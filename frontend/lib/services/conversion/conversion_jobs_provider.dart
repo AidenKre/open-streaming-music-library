@@ -10,10 +10,6 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/dismissed_conversion_failures.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// One plain `NotifierProvider<List<ConversionJob>>` -- unlike downloads
-/// (`DownloadQueue`, a `ChangeNotifier` backing DB rows outside Riverpod),
-/// the conversion job list lives entirely in this notifier's own state, so
-/// there's no "status-version" bridging notifier needed.
 final conversionJobsProvider =
     NotifierProvider<ConversionJobsNotifier, List<ConversionJob>>(
       ConversionJobsNotifier.new,
@@ -280,160 +276,164 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     }
   }
 
-  /// One poll's fetches and merge. False when a tracked job's settle lookup
-  /// failed: that job is left as it was (looked up again on the next poll,
-  /// after the failure backoff) while every other job's update is still
-  /// published.
+  /// One poll's fetches and merge. False when something of it could not be
+  /// read; what was read is still published.
   Future<bool> _pollOnce(int generation) async {
-    final api = ref.read(jobsApiProvider);
-
-    // 1. The full active set in one (paged) call -- covers every active job
-    //    regardless of how much history its track has.
-    final active = <ConversionJob>[];
-    int? cursor;
-    for (var page = 0; page < _maxActivePages; page++) {
-      final result = await api.getJobsPage(
-        status: activeJobStatuses,
-        cursor: cursor,
-        limit: activePageSize,
-        retry: false,
-      );
-      if (_disposed) return true;
-      active.addAll(result.jobs);
-      final next = result.nextCursor;
-      if (next == null || (cursor != null && next <= cursor)) break;
-      cursor = next;
-    }
+    final active = await _readPages(
+      activeJobStatuses,
+      pageSize: activePageSize,
+      maxPages: _maxActivePages,
+    );
+    if (_disposed) return true;
     if (generation == _discoveryGeneration) _discoveryPending = false;
+    final failed = await _readNewFailures(generation);
+    if (_disposed) return true;
+    final ended = await _lookUpEnded(active);
+    if (_disposed) return true;
 
-    // The failed jobs, once per refreshAll: one that failed while the app was
-    // closed is not in the state, so the settle lookups never find it. A
-    // failed lookup is tried again with the backoff; the rest of this poll
-    // is still published.
-    final failed = <ConversionJob>[];
-    var failureLookupOk = true;
-    if (_failureLookupPending && generation == _discoveryGeneration) {
-      try {
-        final fetched = <ConversionJob>[];
-        int? failedCursor;
-        for (var page = 0; page < _maxFailedPages; page++) {
-          final result = await api.getJobsPage(
-            status: failedJobStatus,
-            cursor: failedCursor,
-            limit: failedLookupPageSize,
-            retry: false,
-          );
-          if (_disposed) return true;
-          fetched.addAll(result.jobs);
-          final next = result.nextCursor;
-          if (next == null || (failedCursor != null && next <= failedCursor)) {
-            break;
-          }
-          failedCursor = next;
-        }
-        if (fetched.isNotEmpty) {
-          final stored = await ref
-              .read(dismissedConversionFailuresProvider)
-              .read();
-          if (_disposed) return true;
-          failed.addAll(
-            fetched.where((j) => j.isFailed && !stored.contains(j.jobId)),
-          );
-        }
-        if (generation == _discoveryGeneration) _failureLookupPending = false;
-      } catch (e) {
-        debugPrint('Conversion failure lookup failed: $e');
-        failureLookupOk = false;
-      }
-    }
-
-    // 2. Tracked jobs that left the active set finished in the meantime:
-    //    fetch each one's final state exactly (cursor is exclusive, so
-    //    `jobId - 1` + limit 1 returns that job if it still exists).
-    final activeIds = {for (final j in active) j.jobId};
-    final departed = state
-        .where((j) => j.isActive && !activeIds.contains(j.jobId))
-        .toList();
-    final settled = <ConversionJob>[];
-    final vanished = <int>{};
-    var allSettled = true;
-    for (final job in departed) {
-      final List<ConversionJob> found;
-      try {
-        found = await api.getJobs(
-          uuidId: job.uuidId,
-          cursor: job.jobId - 1,
-          limit: 1,
-          retry: false,
-        );
-      } catch (e) {
-        debugPrint('Conversion job settle lookup failed: $e');
-        allSettled = false;
-        if (_disposed) return true;
-        // The server is unreachable (or the app went offline): the other
-        // lookups would fail the same way, so stop sending them.
-        if (e is NetworkException || ref.read(offlineModeProvider)) break;
-        continue;
-      }
-      if (_disposed) return true;
-      final match = found.where((j) => j.jobId == job.jobId);
-      if (match.isEmpty) {
-        // Gone server-side (pruned); drop it rather than poll it forever.
-        vanished.add(job.jobId);
-      } else {
-        settled.add(match.first);
-      }
-    }
-
-    // Checked here, with no await before the merge: a conversion accepted
-    // while this poll waited supersedes a failure it fetched.
-    final superseded = <int>[];
-    failed.removeWhere((j) {
-      if (_dismissed.contains(j.jobId)) return true;
-      final later = state
-          .followedBy(active)
-          .any((o) => o.uuidId == j.uuidId && o.jobId > j.jobId);
-      if (later) superseded.add(j.jobId);
-      return later;
-    });
+    // No await from here to the publish: a conversion accepted while this poll
+    // waited supersedes a failure it fetched.
+    final superseded = [
+      for (final job in failed ?? const <ConversionJob>[])
+        if (!_dismissed.contains(job.jobId) && _isSuperseded(job, active))
+          job.jobId,
+    ];
     _dismissed.addAll(superseded);
     final before = state;
     final next = _merge(
-      before.where((j) => !vanished.contains(j.jobId)).toList(),
-      [...active, ...settled, ...failed],
+      [
+        for (final job in before)
+          if (!ended.vanished.contains(job.jobId)) job,
+      ],
+      [
+        ...active,
+        ...ended.settled,
+        for (final job in failed ?? const <ConversionJob>[])
+          if (!_dismissed.contains(job.jobId)) job,
+      ],
     );
-    final finishedOne = next.any((j) {
-      if (!j.isDone) return false;
-      final prev = before.where((p) => p.jobId == j.jobId).firstOrNull;
-      return prev != null && prev.isActive;
-    });
     _publish(next);
-    // Loaded only once the failed conversions were read too; set after the
-    // publish so the page never says there are none before its rows show.
-    if (!_disposed && generation == _discoveryGeneration) {
+    // After the publish, so the page never says there are none before its rows
+    // show.
+    if (generation == _discoveryGeneration) {
       ref
           .read(conversionsReadProvider.notifier)
           .set(
-            failureLookupOk ? ConversionsRead.loaded : ConversionsRead.failed,
+            failed == null ? ConversionsRead.failed : ConversionsRead.loaded,
           );
     }
-
-    // A finished conversion bumped the track's codec/revision server-side;
-    // pull it so stale-download detection and the next edit's base_revision
-    // see it. Once per poll, however many jobs finished together.
-    if (finishedOne && !_disposed) {
-      unawaited(
-        ref.read(trackSyncProvider.notifier).syncFresh().catchError((Object e) {
-          debugPrint('Post-conversion sync failed: $e');
-          return false;
-        }),
-      );
+    if (next.any((job) => job.isDone && _isActiveIn(before, job.jobId))) {
+      _syncLibrary();
     }
     // One after another: each save reads the stored list and writes it back.
     for (final id in superseded) {
       if (_disposed) break;
       await _saveDismissal(id);
     }
-    return allSettled && failureLookupOk;
+    return ended.isComplete && failed != null;
   }
+
+  static bool _isActiveIn(List<ConversionJob> jobs, int jobId) =>
+      jobs.any((job) => job.jobId == jobId && job.isActive);
+
+  /// Whether a later conversion of the track of [failure] is known.
+  bool _isSuperseded(ConversionJob failure, List<ConversionJob> active) => state
+      .followedBy(active)
+      .any((job) => job.uuidId == failure.uuidId && job.jobId > failure.jobId);
+
+  /// Every job with one of [statuses], up to [maxPages] pages: a cursor that
+  /// does not move on, or never ends, stops it.
+  Future<List<ConversionJob>> _readPages(
+    String statuses, {
+    required int pageSize,
+    required int maxPages,
+  }) async {
+    final api = ref.read(jobsApiProvider);
+    final jobs = <ConversionJob>[];
+    int? cursor;
+    for (var page = 0; page < maxPages; page++) {
+      final result = await api.getJobsPage(
+        status: statuses,
+        cursor: cursor,
+        limit: pageSize,
+        retry: false,
+      );
+      jobs.addAll(result.jobs);
+      final next = result.nextCursor;
+      if (_disposed || next == null || (cursor != null && next <= cursor)) {
+        break;
+      }
+      cursor = next;
+    }
+    return jobs;
+  }
+
+  /// The failed jobs that were not dismissed, when they are still to be read;
+  /// null when they could not be.
+  Future<List<ConversionJob>?> _readNewFailures(int generation) async {
+    if (!_failureLookupPending || generation != _discoveryGeneration) {
+      return const [];
+    }
+    try {
+      final failed = await _readPages(
+        failedJobStatus,
+        pageSize: failedLookupPageSize,
+        maxPages: _maxFailedPages,
+      );
+      if (_disposed) return null;
+      final dismissed = failed.isEmpty
+          ? const <int>{}
+          : await ref.read(dismissedConversionFailuresProvider).read();
+      if (generation == _discoveryGeneration) _failureLookupPending = false;
+      return [
+        for (final job in failed)
+          if (job.isFailed && !dismissed.contains(job.jobId)) job,
+      ];
+    } catch (e) {
+      debugPrint('Conversion failure lookup failed: $e');
+      return null;
+    }
+  }
+
+  /// How each job that is no longer among the [active] ones ended. One whose
+  /// lookup failed is in neither list; one the server no longer has is in
+  /// `vanished`.
+  Future<({List<ConversionJob> settled, Set<int> vanished, bool isComplete})>
+  _lookUpEnded(List<ConversionJob> active) async {
+    final api = ref.read(jobsApiProvider);
+    final settled = <ConversionJob>[];
+    final vanished = <int>{};
+    var isComplete = true;
+    for (final job in state) {
+      if (_disposed) break;
+      if (!job.isActive || _isActiveIn(active, job.jobId)) continue;
+      try {
+        // The cursor is exclusive: this is the job itself, if it still exists.
+        final found = await api.getJobs(
+          uuidId: job.uuidId,
+          cursor: job.jobId - 1,
+          limit: 1,
+          retry: false,
+        );
+        final match = found.where((j) => j.jobId == job.jobId).firstOrNull;
+        match == null ? vanished.add(job.jobId) : settled.add(match);
+      } catch (e) {
+        debugPrint('Conversion job settle lookup failed: $e');
+        isComplete = false;
+        // The other lookups would fail the same way.
+        if (_disposed || e is NetworkException) break;
+        if (ref.read(offlineModeProvider)) break;
+      }
+    }
+    return (settled: settled, vanished: vanished, isComplete: isComplete);
+  }
+
+  /// A finished conversion raised the track's revision on the server: stale
+  /// downloads and the next edit go by it.
+  void _syncLibrary() => unawaited(
+    ref.read(trackSyncProvider.notifier).syncFresh().catchError((Object e) {
+      debugPrint('Post-conversion sync failed: $e');
+      return false;
+    }),
+  );
 }
