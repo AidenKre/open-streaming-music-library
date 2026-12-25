@@ -46,12 +46,12 @@ class DeletionsViewModel extends ViewModel<DeletionsState>
     _failures = ref.watch(receiptFailuresProvider);
     if (!_isStarted) {
       _isStarted = true;
+      _awaited.addAll([
+        for (final job in _reading.jobs.values)
+          if (job.phase.hasReceipt) job.operationUuid,
+      ]);
       // Dismissed, or opened from the history, on an earlier visit.
-      _receiptIds.addAll(
-        _reading.acknowledged.where(
-          (id) => _reading.jobs[id]?.phase.hasReceipt ?? false,
-        ),
-      );
+      _receiptIds.addAll(_awaited.where(_reading.acknowledged.contains));
       _pages.readFirst();
     }
     return _currentState();

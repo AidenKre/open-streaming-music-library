@@ -68,6 +68,7 @@ void _dismissTests() => group('Dismiss', () {
 
     expect(state.first, [running]);
     expect(state.second, [done, 'elsewhere']);
+    expect(h.historyReads, [null]);
     expect(
       [...state.unfinished, ...state.receipts].map((row) => row.offersDismiss),
       everyElement(isFalse),
