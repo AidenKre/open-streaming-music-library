@@ -21,17 +21,66 @@ HistoryEventPayload _event(String uuid, {String ref = 'track-1'}) =>
       trackLength: null,
     );
 
-HistoryUploadBatch _batch(List<HistoryEventPayload> events) =>
-    HistoryUploadBatch(
-      events,
-      utf8.encode(
-        jsonEncode({
-          'events': [for (final e in events) e.toJson()],
-        }),
-      ),
-    );
+/// The body of a POST with the one event `a`, written out.
+const _bodyOfA =
+    '{"events":[{"event_uuid":"a","kind":"play","entity_type":"track",'
+    '"entity_ref":"track-1","occurred_at":1000,"seconds_played":30.5,'
+    '"track_length":null}]}';
+
+/// A server that wants a wait answers a batch.
+void _waitTests() {
+  /// Posts one event to a server that gives [answers] in turn.
+  Future<({List<String> bodies, List<Duration> waits, Object? end})> post(
+    List<http.Response> answers,
+  ) async {
+    final bodies = <String>[];
+    final waits = <Duration>[];
+    final client = testApiClient(
+      'http://srv',
+      MockClient((req) async {
+        bodies.add(req.body);
+        return answers[bodies.length - 1];
+      }),
+    )..setDelayFnForTest((wait) async => waits.add(wait));
+    final end = await HistoryApi(api: client)
+        .post(HistoryUploadBatch([_event('a')]))
+        .then<Object?>((ack) => ack, onError: (Object e) => e);
+    return (bodies: bodies, waits: waits, end: end);
+  }
+
+  http.Response busy(String wait, {String body = 'busy'}) =>
+      http.Response(body, 503, headers: {'retry-after': wait});
+
+  test('a batch is sent again after the wait the server asks for, and not '
+      'when the wait is too long or another try cannot help', () async {
+    final again = await post([
+      busy('2'),
+      http.Response('{"acknowledged":["a"]}', 200),
+    ]);
+    expect(again.end, ['a']);
+    expect(again.waits, [const Duration(seconds: 2)]);
+    expect(again.bodies, [_bodyOfA, _bodyOfA]);
+
+    for (final (answer, wait) in [
+      (busy('11'), const Duration(seconds: 11)),
+      (busy('2', body: '{"detail":{"retryable":false}}'), Duration(seconds: 2)),
+    ]) {
+      final ended = await post([answer]);
+      expect(
+        ended.end,
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'status', 503)
+            .having((e) => e.headerRetryAfter, 'wait', wait),
+      );
+      expect(ended.waits, isEmpty);
+      expect(ended.bodies, [_bodyOfA]);
+    }
+  });
+}
 
 void main() {
+  _waitTests();
+
   late List<http.Request> requests;
   late ApiClient client;
 
@@ -61,20 +110,33 @@ void main() {
             'acknowledged': ['a', 'b'],
           }),
         );
-        final batch = _batch([_event('a', ref: 'é🎵"\\'), _event('b')]);
+        final batch = HistoryUploadBatch([
+          _event('a', ref: 'é🎵"\\'),
+          _event('b'),
+        ]);
         final ack = await HistoryApi(api: client).post(batch);
         expect(ack, ['a', 'b']);
         final req = requests.single;
         expect(req.method, 'POST');
         expect(req.url.path, '/history');
-        expect(req.bodyBytes, batch.body);
+        expect(
+          utf8.decode(req.bodyBytes),
+          r'{"events":[{"event_uuid":"a","kind":"play","entity_type":"track",'
+          r'"entity_ref":"é🎵\"\\","occurred_at":1000,"seconds_played":30.5,'
+          r'"track_length":null},{"event_uuid":"b","kind":"play",'
+          r'"entity_type":"track","entity_ref":"track-1","occurred_at":1000,'
+          r'"seconds_played":30.5,"track_length":null}]}',
+        );
         expect(req.headers['content-type'], contains('application/json'));
       },
     );
 
     test('a response without an ACK list returns it as-is (null)', () async {
       serve((_) => json({'unexpected': true}));
-      expect(await HistoryApi(api: client).post(_batch([_event('a')])), isNull);
+      expect(
+        await HistoryApi(api: client).post(HistoryUploadBatch([_event('a')])),
+        isNull,
+      );
     });
 
     // The POST is idempotent by event UUID, so it is
@@ -97,11 +159,11 @@ void main() {
             });
           }),
         );
-        final batch = _batch([_event('a')]);
+        final batch = HistoryUploadBatch([_event('a')]);
         expect(await HistoryApi(api: client).post(batch), ['a']);
         expect(requests, hasLength(3));
         for (final req in requests) {
-          expect(req.bodyBytes, batch.body);
+          expect(req.body, _bodyOfA);
         }
       },
     );
@@ -118,7 +180,7 @@ void main() {
         }, 409),
       );
       await expectLater(
-        HistoryApi(api: client).post(_batch([_event('a')])),
+        HistoryApi(api: client).post(HistoryUploadBatch([_event('a')])),
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'status', 409)

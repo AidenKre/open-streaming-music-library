@@ -314,7 +314,7 @@ class LocalResetService {
       try {
         await q.quiesce().timeout(quiesceTimeout);
       } catch (e, st) {
-        failures.add(LocalResetFailure(q.runtimeType, e, st, quiesce: true));
+        failures.add(LocalResetFailure.quiesce(q.quiesceName, e, st));
       }
     }
   }
@@ -354,18 +354,28 @@ class LocalResetService {
 /// parsing strings.
 class LocalResetFailure {
   LocalResetFailure(
-    this.subsystem,
+    Type this.subsystem,
     this.error,
     this.stackTrace, {
     this.participant,
-    this.quiesce = false,
-  });
+  }) : step = '$subsystem',
+       quiesce = false;
+
+  /// The [Quiescable] named [step] failed to stop or timed out.
+  LocalResetFailure.quiesce(this.step, this.error, this.stackTrace)
+    : subsystem = null,
+      participant = null,
+      quiesce = true;
+
+  /// What the report calls the step that failed.
+  final String step;
 
   /// A quiesce step failed or timed out: the wipe still ran, and the fence
   /// keeps its late work out of the new store, so nothing was left behind.
   final bool quiesce;
 
-  final Type subsystem;
+  /// Null for a quiesce step, which has only its name.
+  final Type? subsystem;
 
   /// The participant that failed, when known (lets callers ask what was
   /// left behind, e.g. whether the database wipe failed).
@@ -374,7 +384,7 @@ class LocalResetFailure {
   final StackTrace stackTrace;
 
   @override
-  String toString() => '$subsystem: $error';
+  String toString() => '$step: $error';
 }
 
 /// Thrown by [LocalResetService.reset] when at least one subsystem failed

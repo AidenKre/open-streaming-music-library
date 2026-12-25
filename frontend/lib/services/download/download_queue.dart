@@ -86,6 +86,9 @@ class DownloadJob {
   bool get isCompleted => status is Completed;
   bool get isFailed => status is Failed;
 
+  /// Whether the job has ended, well or not.
+  bool get isFinished => throw UnimplementedError();
+
   /// Whether the job has not ended.
   bool get isPending => isQueued || isActive;
 
