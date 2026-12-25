@@ -84,7 +84,7 @@ final class ActivityItem extends ValueEqual {
   /// It is over: its adapter no longer reports it.
   final bool cleared;
 
-  /// Its banner was closed. Kept in memory only.
+  /// Its banner was closed. The feed keeps that in memory only.
   final bool dismissedFromBanner;
 
   /// This item with the two flags only the feed sets. A cleared item stands

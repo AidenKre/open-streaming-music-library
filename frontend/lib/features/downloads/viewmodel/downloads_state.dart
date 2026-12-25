@@ -292,7 +292,7 @@ final class FailedDownloadRow extends FinishedDownloadRow {
   /// The server's own sentence when it refused for good, else a general one.
   final String message;
 
-  /// Online, unless the server refused for good.
+  /// While the server can be used, unless it refused for good.
   final bool offersTryAgain;
 
   @override
@@ -320,7 +320,7 @@ final class ChangedDownloadRow extends TrackDownloadRow {
   /// Whether a new download of it waits or runs.
   final bool isRedownloading;
 
-  /// Online, unless [isRedownloading].
+  /// While the server can be used, unless [isRedownloading].
   final bool offersRedownload;
 
   @override
@@ -351,7 +351,7 @@ final class DamagedDownloadRow extends TrackDownloadRow {
   /// Whether a new download of it waits or runs.
   final bool isRedownloading;
 
-  /// Online, unless [isRedownloading].
+  /// While the server can be used, unless [isRedownloading].
   final bool offersRedownload;
 
   @override

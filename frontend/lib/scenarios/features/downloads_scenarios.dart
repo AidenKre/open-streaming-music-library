@@ -9,6 +9,7 @@ import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/fakes/settings_fakes.dart';
@@ -74,7 +75,10 @@ ScenarioScreen _screen(
   late WidgetRef ref;
   return ScenarioScreen(
     home: const DownloadsPage(),
-    overrides: downloads.overrides,
+    overrides: [
+      ...downloads.overrides,
+      offlineModeProvider.overrideWithBuild((_, _) => downloads.isOffline),
+    ],
     opener: (context, openerRef) {
       ref = openerRef;
       return SwitchOpener(context, ref);

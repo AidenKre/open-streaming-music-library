@@ -87,9 +87,13 @@ class DamagedDownloadsSection extends StatelessWidget {
             'are',
             'them',
           );
-    return state.isOffline
-        ? '$what. $they $are skipped while offline. '
-              'Re-download $them when you are back online.'
+    if (state.isOffline) {
+      return '$what. $they $are skipped while offline. '
+          'Re-download $them when you are back online.';
+    }
+    return state.isWaitingForServer
+        ? '$what. $they $are skipped until the server answers. '
+              'Re-download $them then.'
         : '$what. $they $stream until you re-download $them.';
   }
 
