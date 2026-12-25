@@ -3,55 +3,12 @@ import 'dart:ui' show CheckedState;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/tick_box.dart';
-import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
-import '../../helpers/mouse.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
 import 'collection_row_samples.dart';
 import 'track_row_stage.dart';
-
-const _buttons = ['PLAY NEXT', 'QUEUE', '...'];
-
-/// Which of [_buttons] the row has typed.
-List<String> _typedButtons(WidgetTester tester) {
-  final typed = typedOnRow(tester);
-  return [
-    for (final word in _buttons)
-      if (typed.contains(word)) word,
-  ];
-}
-
-/// Brings a mouse over the name of the row. It leaves with the end of the test.
-Future<TestGesture> _hover(WidgetTester tester, RowKind kind) async {
-  final mouse = await mouseAt(tester, placeOf(tester, kind.sampleName).center);
-  addTearDown(mouse.removePointer);
-  await tester.pump();
-  return mouse;
-}
-
-/// Asks the row for its menu in every way there is, with [_menuReports].
-Future<void> _askForMenu(WidgetTester tester, RowKind kind) async {
-  final name = placeOf(tester, kind.sampleName).center;
-  await tester.longPressAt(name);
-  await rightClickAt(tester, name);
-  await tapWords(tester, '...');
-  askSpokenRowForMoreActions(tester, kind.sampleName);
-  await pressKey(tester, LogicalKeyboardKey.tab);
-  await pressKey(tester, LogicalKeyboardKey.contextMenu);
-  await pressShiftF10(tester);
-  await dropFocus(tester);
-}
-
-const _menuReports = [
-  'long press c9',
-  'right-click c9',
-  'more c9',
-  'long press c9',
-  'right-click c9',
-  'right-click c9',
-];
 
 void main() {
   setUpAll(loadAppFonts);
@@ -77,20 +34,20 @@ void _shownTests(RowKind kind) {
         tester,
         sampleRow(kind, RowReports(), alwaysShowsMore: alwaysShowsMore),
       );
-      expect(_typedButtons(tester), atRest);
+      expect(typedButtons(tester), atRest);
 
-      final mouse = await _hover(tester, kind);
-      expect(_typedButtons(tester), _buttons);
-      final lefts = [for (final word in _buttons) placeOf(tester, word).left];
+      final mouse = await hoverOver(tester, kind.sampleName);
+      expect(typedButtons(tester), rowButtons);
+      final lefts = [for (final word in rowButtons) placeOf(tester, word).left];
       expect(lefts, [...lefts]..sort());
       await mouse.moveTo(Offset.zero);
       await tester.pump();
-      expect(_typedButtons(tester), atRest);
+      expect(typedButtons(tester), atRest);
 
       await pressKey(tester, LogicalKeyboardKey.tab);
-      expect(_typedButtons(tester), _buttons);
+      expect(typedButtons(tester), rowButtons);
       await dropFocus(tester);
-      expect(_typedButtons(tester), atRest);
+      expect(typedButtons(tester), atRest);
     });
   }
 
@@ -98,11 +55,11 @@ void _shownTests(RowKind kind) {
     tester,
   ) async {
     await showRow(tester, sampleRow(kind, RowReports()), screen: .compact);
-    expect(_typedButtons(tester), ['...']);
+    expect(typedButtons(tester), ['...']);
 
     await pressKey(tester, LogicalKeyboardKey.tab);
-    await _hover(tester, kind);
-    expect(_typedButtons(tester), ['...']);
+    await hoverOver(tester, kind.sampleName);
+    expect(typedButtons(tester), ['...']);
   });
 }
 
@@ -111,9 +68,9 @@ void _actionTests(RowKind kind) {
       'once by that action and does not open the item', (tester) async {
     final reports = RowReports();
     await showRow(tester, sampleRow(kind, reports));
-    final mouse = await _hover(tester, kind);
+    final mouse = await hoverOver(tester, kind.sampleName);
 
-    for (final word in _buttons) {
+    for (final word in rowButtons) {
       final place = placeOf(tester, word).center;
       await mouse.moveTo(place);
       await tester.pump();
@@ -151,9 +108,9 @@ void _openTests(RowKind kind) {
       'opens in every way, and its actions are not off', (tester) async {
     final reports = RowReports();
     await showRow(tester, sampleRow(kind, reports));
-    final plain = await _inkOfName(tester, kind);
+    final plain = await inkOf(tester, kind.sampleName);
     await showRow(tester, sampleRow(kind, reports, canPlay: false));
-    expect(await _inkOfName(tester, kind), lessThan(0.8 * plain));
+    expect(await inkOf(tester, kind.sampleName), lessThan(0.8 * plain));
 
     await tapWords(tester, kind.sampleName);
     tapSpokenRow(tester, kind.sampleName);
@@ -167,24 +124,15 @@ void _openTests(RowKind kind) {
   });
 }
 
-/// How strongly the name is typed.
-Future<double> _inkOfName(WidgetTester tester, RowKind kind) async {
-  final pixels = await paintedScreen(tester);
-  return pixels.inkOn(
-    OsmlTokens.dark.color(.background),
-    placeOf(tester, kind.sampleName),
-  );
-}
-
 void _menuTests(RowKind kind) {
   testWidgets('every way to the menu of the ${kind.name} row gives the id and '
       'where the whole row stands on the screen', (tester) async {
     final reports = RowReports();
     await showRow(tester, sampleRow(kind, reports), top: 300);
 
-    await _askForMenu(tester, kind);
+    await askRowForMenu(tester, kind.sampleName);
 
-    expect(reports.all, _menuReports);
+    expect(reports.all, rowMenuReports);
     final place = rowPlace(tester);
     expect((place.left, place.top, place.width), (464, 300, 758));
     for (final (index, anchor) in reports.anchors.indexed) {
@@ -199,9 +147,9 @@ void _menuTests(RowKind kind) {
   testWidgets('the ${kind.name} row of a page that wants no menu button has '
       'none, also under a mouse', (tester) async {
     await showRow(tester, sampleRow(kind, RowReports(), hasMore: false));
-    await _hover(tester, kind);
+    await hoverOver(tester, kind.sampleName);
 
-    expect(_typedButtons(tester), ['PLAY NEXT', 'QUEUE']);
+    expect(typedButtons(tester), ['PLAY NEXT', 'QUEUE']);
   });
 }
 
@@ -219,9 +167,9 @@ void _pickingTests(RowKind kind) {
           screen: screen,
         );
         await pressKey(tester, LogicalKeyboardKey.tab);
-        await _hover(tester, kind);
+        await hoverOver(tester, kind.sampleName);
 
-        expect(_typedButtons(tester), isEmpty);
+        expect(typedButtons(tester), isEmpty);
         expect(buttonPlaces(tester), isEmpty);
         expect(spokenLabels(tester), hasLength(1));
         expect(
@@ -249,7 +197,7 @@ void _groundTests(RowKind kind) {
     await showRow(tester, sampleRow(kind, reports, tickBox: .ticked));
     final ticked = await groundOfRow(tester);
     await showRow(tester, sampleRow(kind, reports));
-    await _hover(tester, kind);
+    await hoverOver(tester, kind.sampleName);
     final hovered = await groundOfRow(tester);
 
     expect(hovered, greaterThan(0.02));

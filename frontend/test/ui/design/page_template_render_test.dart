@@ -135,6 +135,7 @@ final _scenes = [
     enter: _pressRefresh,
   ),
   _Scene('large_title_without_refresh', (pages) => pages.largeTitle()),
+  _Scene('long_word', (pages) => pages.longWord),
   _Scene(
     'every_part',
     (pages) => pages.everyPart,
@@ -216,6 +217,14 @@ void _expectInWindow(
   for (final (:name, :rect) in targets) {
     expect(rect.left, greaterThanOrEqualTo(0), reason: name);
     expect(rect.right, lessThanOrEqualTo(window.width), reason: name);
+  }
+  // One that is wholly outside is no target.
+  final refresh = find.byType(RefreshButton);
+  for (var i = 0; i < refresh.evaluate().length; i++) {
+    expect(
+      tester.getRect(refresh.at(i)).right,
+      lessThanOrEqualTo(window.width),
+    );
   }
 }
 

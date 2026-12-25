@@ -15,7 +15,10 @@ import 'text_scale_cap.dart';
 /// Back, Escape and the dismiss of a screen reader cancel it: it closes with
 /// null. While a [PopScope] in it forbids that, they and [PanelArea.close]
 /// leave it open. What lies behind it, and how that takes presses, is for
-/// [buildTransitions].
+/// [buildOverPage].
+///
+/// It looks like the place that it is opened from: the themes there, which the
+/// root navigator does not have, are around all of it.
 ///
 /// The keyboard focus stays in it, and a key that nothing in it uses goes on to
 /// the handlers above the navigator. When it has gone, the focus is where it
@@ -33,6 +36,7 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   final bool _coversPlayer;
 
   OpenPanel? _openPanel;
+  CapturedThemes? _themes;
 
   /// The focus scope of the part that opened this. It still knows which of its
   /// parts had the focus, also after the page was covered.
@@ -43,9 +47,25 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
   /// [area]. The places that load in it share one wave, as [ShimmerGroup] says.
   Widget buildPanel(BuildContext context);
 
+  /// Builds [child], the panel, with what lies between it and the page, as far
+  /// as [opening] has come.
+  Widget buildOverPage(
+    BuildContext context,
+    Animation<double> opening,
+    Widget child,
+  );
+
+  /// Takes the themes of the place that [context] is in. [openFrom] does it;
+  /// who pushes this without that does it before.
+  void takeThemesFrom(BuildContext context) => _themes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context, rootNavigator: true).context,
+  );
+
   /// Opens this from the page that [context] is in, and gives what it is closed
   /// with: null when it is cancelled or removed.
   Future<T?> openFrom(BuildContext context) {
+    takeThemesFrom(context);
     _openerScope = FocusScope.of(context, createDependency: false);
     return Navigator.of(context, rootNavigator: true).push(this);
   }
@@ -137,6 +157,19 @@ abstract class AreaRoute<T> extends PopupRoute<T> {
       navigator!.removeRoute(this);
     }
     return !isActive;
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final overPage = Builder(
+      builder: (context) => buildOverPage(context, animation, child),
+    );
+    return _themes?.wrap(overPage) ?? overPage;
   }
 
   @override

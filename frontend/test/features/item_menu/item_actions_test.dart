@@ -67,30 +67,30 @@ String _line(ItemAction action) => [
 const _playNow = [
   'play: Play',
   'playNext: Play next, hover',
-  'addToQueue: Add to queue, hover',
+  'addToQueue: + Queue, hover',
 ];
 const _playOffline = [
   'play: Play, off (Nothing here plays offline.)',
   'playNext: Play next, hover, off (Nothing here plays offline.)',
-  'addToQueue: Add to queue, hover, off (Nothing here plays offline.)',
+  'addToQueue: + Queue, hover, off (Nothing here plays offline.)',
 ];
 const _playAll = [
   'play: Play',
   'shuffle: Shuffle',
   'playNext: Play next, hover',
-  'addToQueue: Add to queue, hover',
+  'addToQueue: + Queue, hover',
 ];
 const _playAllOffline = [
   'play: Play, off (Nothing here plays offline.)',
   'shuffle: Shuffle, off (Nothing here plays offline.)',
   'playNext: Play next, hover, off (Nothing here plays offline.)',
-  'addToQueue: Add to queue, hover, off (Nothing here plays offline.)',
+  'addToQueue: + Queue, hover, off (Nothing here plays offline.)',
 ];
 const _playAllUnknownOffline = [
   'play: Play, off (null)',
   'shuffle: Shuffle, off (null)',
   'playNext: Play next, hover, off (null)',
-  'addToQueue: Add to queue, hover, off (null)',
+  'addToQueue: + Queue, hover, off (null)',
 ];
 const _goToAlbum = 'goToAlbum: Go to album';
 const _goToArtist = 'goToArtist: Go to artist';

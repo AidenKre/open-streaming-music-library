@@ -12,8 +12,10 @@ import 'package:frontend/ui/shell/app_frame.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/fake_covers.dart';
+import '../../helpers/held_prints.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/painted_parts.dart';
+import '../../helpers/run_async_until.dart';
 import '../../helpers/test_offline.dart';
 import '../design/motion_stage.dart' show expectNoMoreFrames;
 import '../design/page_stage.dart';
@@ -24,17 +26,20 @@ void main() {
 
   _loadTests();
   _clockTests();
+  _printTests();
 }
 
 /// Shows a page with a cover of each of [ids], one below the other in rows of
 /// 100 pixels. It fills a compact window, unless there are covers [around] it:
-/// then it stands in the app frame of a wide one.
+/// then it stands in the app frame of a wide one. With [prints] the covers are
+/// printed, and those hold them back.
 Future<void> _showPage(
   WidgetTester tester,
   FakeCovers covers,
   List<int?> ids, {
   bool motion = false,
   _CoversInFrame? around,
+  HeldPrints? prints,
 }) {
   final offline = TestOffline(false);
   final size = around == null ? compactWindow : wideWindow;
@@ -58,6 +63,8 @@ Future<void> _showPage(
       covers: covers,
       offline: offline,
       motion: motion,
+      style: prints == null ? .plain : .asciiFullColor,
+      prints: prints?.run ?? printHere,
       child: around == null ? page : _framed(page, around),
     ),
   );
@@ -158,6 +165,51 @@ Future<void> _expectMoving(WidgetTester tester, List<int> ids) async {
   }, where: _isInApp);
   expect(built, isEmpty, reason: 'while $ids load');
   expect(painted, unorderedEquals([...ids, ...ids, ...ids]));
+}
+
+void _printTests() {
+  testWidgets('while a print is held back the page scrolls and its covers '
+      'shimmer; then those still there are printed, and none that were '
+      'scrolled away', (tester) async {
+    final prints = HeldPrints();
+    final picture = stripes();
+    final covers = FakeCovers(
+      ready: {for (var id = 1; id <= 60; id++) id: picture},
+    );
+    await _showPage(tester, covers, [
+      for (var id = 1; id <= 60; id++) id,
+    ], prints: prints);
+    await runAsyncUntil(
+      tester,
+      () => prints.jobs.isNotEmpty,
+      reason: 'the first print to begin',
+    );
+
+    Scrollable.of(tester.element(coverOf(1))).position.jumpTo(2000);
+    await tester.pump();
+    for (final id in [21, 25, 28]) {
+      expect(coverOf(id).hitTestable(), findsOne);
+      expect(lookOf(tester, coverOf(id)), {CoverLook.shimmer});
+    }
+
+    // One window of 844 pixels above the first in sight, 21, is kept too.
+    final kept = [for (var id = 12; id <= 22; id++) id];
+    for (final id in kept) {
+      prints.finish(const Color(0xFF00FF00));
+      await runAsyncUntil(
+        tester,
+        () => prints.seeds.last == id,
+        reason: 'cover $id to be printed',
+      );
+    }
+    expect(prints.seeds, [1, ...kept]);
+    await runAsyncUntil(
+      tester,
+      () => pictureIn(tester, coverOf(21)) != null,
+      reason: 'the print of cover 21 to appear',
+    );
+    expect(lookOf(tester, coverOf(22)), {CoverLook.shimmer});
+  });
 }
 
 void _clockTests() {

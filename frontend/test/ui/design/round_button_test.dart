@@ -116,30 +116,90 @@ void _signTests() {
       }
     }
   });
+
+  testWidgets('the signs of a round button are wider from each size to the '
+      'next, from that of the mini player on', (tester) async {
+    expect(RoundButtonSize.values.first, RoundButtonSize.miniPlayer);
+    for (final sign in [OsmlSign.pause, OsmlSign.next]) {
+      var before = 0.0;
+      for (final size in RoundButtonSize.values) {
+        await _shown(tester, sign, size);
+        final width = tester.getSize(find.byType(Sign)).width;
+        expect(width, greaterThan(before), reason: '${size.name} ${sign.name}');
+        before = width;
+      }
+    }
+  });
+}
+
+/// The radius of the ring around a sign that is not a main one.
+double _radiusOf(RoundButtonSize size) => switch (size) {
+  .miniPlayer => 13,
+  .small => 14,
+  .regular => 18,
+  .large => 20,
+};
+
+/// A sign that is not a main one and a main one, each with the ink of its ring
+/// and how much larger the radius of the ring is.
+const _ringSigns = <(OsmlSign, InkTest, double)>[
+  (.next, yellowInk, 0),
+  (.pause, greenInk, 1),
+];
+
+/// The size of the ring in [ink] that a button with [sign] is drawn with.
+Future<Size> _ringOf(
+  WidgetTester tester,
+  OsmlSign sign,
+  InkTest ink,
+  RoundButtonSize size, {
+  double textScale = 1,
+}) async {
+  await pumpPiece(
+    tester,
+    RoundButton(sign: sign, label: 'Start', size: size, onTap: () {}),
+    textScale: textScale,
+    tokens: plainInks,
+  );
+  return (await paintingOf(tester)).boundsOf(ink)!.size;
 }
 
 void _ringTests() {
-  testWidgets('the ring of a round button has the radius of its size and grows '
-      'with the text up to 130%', (tester) async {
-    for (final (RoundButtonSize size, radius) in [
-      (.small, 14.0),
-      (.regular, 18.0),
-      (.large, 20.0),
-    ]) {
-      for (final (textScale, grown) in [(1.0, 1.0), (1.3, 1.3), (2.0, 1.3)]) {
-        await pumpPiece(
-          tester,
-          RoundButton(sign: .next, label: 'Next', size: size, onTap: () {}),
-          textScale: textScale,
-          tokens: plainInks,
-        );
+  testWidgets('the ring of a round button has the radius of its size, a pixel '
+      'more around a main sign, and grows with the text up to 130%', (
+    tester,
+  ) async {
+    for (final (sign, ink, larger) in _ringSigns) {
+      for (final size in RoundButtonSize.values) {
+        for (final (textScale, grown) in [(1.0, 1.0), (1.3, 1.3), (2.0, 1.3)]) {
+          final ring = await _ringOf(
+            tester,
+            sign,
+            ink,
+            size,
+            textScale: textScale,
+          );
 
-        final ring = (await paintingOf(tester)).boundsOf(yellowInk)!;
-        final reason = '${size.name} at $textScale';
-        // The marks are typed on the ring, half of each outside it.
-        final across = closeTo((2 * radius + 3) * grown, 2.5);
-        expect(ring.width, across, reason: reason);
-        expect(ring.height, across, reason: reason);
+          final reason = '${size.name} ${sign.name} at $textScale';
+          // The marks are typed on the ring, half of each outside it.
+          final radius = _radiusOf(size) + larger;
+          final across = closeTo((2 * radius + 3) * grown, 2.5);
+          expect(ring.width, across, reason: reason);
+          expect(ring.height, across, reason: reason);
+        }
+      }
+    }
+  });
+
+  testWidgets('the rings of a round button are wider from each size to the '
+      'next', (tester) async {
+    for (final (sign, ink, _) in _ringSigns) {
+      var before = 0.0;
+      for (final size in RoundButtonSize.values) {
+        final ring = await _ringOf(tester, sign, ink, size);
+        final reason = '${size.name} ${sign.name}';
+        expect(ring.width, greaterThanOrEqualTo(before + 1), reason: reason);
+        before = ring.width;
       }
     }
   });

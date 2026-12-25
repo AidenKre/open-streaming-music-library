@@ -1,6 +1,7 @@
 // The cover loader: which picture is asked for and under which key, what the
 // tiles draw, and what the system's media controls are handed.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -53,6 +54,46 @@ Future<void> _load(ImageProvider provider) async {
   await pumpEventQueue();
 }
 
+/// Loads one thumbnail [loads] times from a server that at first has no room to
+/// keep it and sends the full picture, of 90 bytes, in place of its 10. The
+/// headers are the ones the server's own tests hold it to.
+Future<({List<int> lengths, int requests})> _loadsFromAFullServer(
+  int loads,
+) async {
+  final file = File('../backend/tests/contracts/cover_art_cache_control.json');
+  final headers = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  var requests = 0;
+  final client = MockClient((_) async {
+    final full = ++requests == 1;
+    return http.Response.bytes(
+      Uint8List(full ? 90 : 10),
+      200,
+      headers: {
+        'content-type': 'image/jpeg',
+        'cache-control':
+            headers[full ? 'full_picture_in_its_place' : 'thumbnail'] as String,
+      },
+    );
+  });
+  final cache = CoverDiskCache(
+    repo: MemoryCoverIndex(),
+    fileSystem: MemoryCoverFiles(),
+    fileService: HttpFileService(httpClient: client),
+  );
+  final picture =
+      CoverArtCacheManager(
+            api: _api(),
+            cache: cache,
+          ).imageProvider(7, size: CoverSize.small)
+          as CoverArtImageProvider;
+  final lengths = <int>[];
+  for (var i = 0; i < loads; i++) {
+    lengths.add(await (await picture.load()).length());
+    await pumpEventQueue();
+  }
+  return (lengths: lengths, requests: requests);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
@@ -66,6 +107,7 @@ void main() {
   _tileSizeTests();
   _tileLoadTests();
   _artworkTests();
+  _drawnCoverTests();
 }
 
 void _thumbnailTests() {
@@ -88,6 +130,11 @@ void _thumbnailTests() {
         expect(await disk.cache.getFileFromCache(key), isNotNull);
       }
       expect(await disk.cache.getFileFromCache(_url), isNull);
+
+      // A full picture in place of the thumbnail is not its entry.
+      final loads = await _loadsFromAFullServer(3);
+      expect(loads.lengths, [90, 10, 10]);
+      expect(loads.requests, 2);
     });
 
     test('sends the token for a thumbnail only when permitted', () async {
@@ -145,6 +192,45 @@ void _existingUserTests() {
     expect(tile.url, _url);
     final cached = await disk.cache.getFileFromCache(_url);
     expect(uri, Uri.file(cached!.file.path));
+  });
+}
+
+void _drawnCoverTests() {
+  const size = (width: 512, columns: 62);
+
+  test('a drawn cover is kept in the disk cache: it counts towards its size, '
+      'is read back, and Clear removes it', () async {
+    final disk = _disk(lengthOf: (_) => 40);
+    final manager = CoverArtCacheManager(api: _api(), cache: disk.cache);
+    await _load(manager.imageProvider(7));
+    final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
+    expect(key, coverCacheKey(_url, style: .asciiFullColor, size: size));
+    expect(await manager.drawnCover(key), isNull);
+
+    await manager.storeDrawnCover(key, Uint8List.fromList([1, 2, 3]));
+
+    expect(await manager.drawnCover(key), [1, 2, 3]);
+    expect(await disk.cache.sizeInBytes(), 43);
+    // The system's media controls get the original all the same.
+    final uri = await manager.resolveArtUri(hasAlbumArt: true, coverArtId: 7);
+    expect(
+      disk.files.disk.file(uri!.toFilePath()).readAsBytesSync(),
+      hasLength(40),
+    );
+
+    await manager.clear();
+    expect(await manager.drawnCover(key), isNull);
+    expect(disk.files.bytes, 0);
+    expect(disk.server.urls, [_url]);
+  });
+
+  test('without a disk cache a drawn cover is not kept', () async {
+    final manager = CoverArtCacheManager.noop(api: _api());
+    final key = manager.drawnCoverKey(7, style: .asciiFullColor, size: size);
+
+    await manager.storeDrawnCover(key, Uint8List(3));
+
+    expect(await manager.drawnCover(key), isNull);
   });
 }
 

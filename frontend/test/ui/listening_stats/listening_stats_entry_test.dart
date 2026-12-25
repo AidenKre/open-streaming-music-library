@@ -1,7 +1,7 @@
 // The Listening stats entry is a `HomeEntryPoint(listening_stats)` appended
-// to the Home entry-point list (a Home-navigator route; Year in music is
+// to the Home entry-point list (a page of the shown tab; Year in music is
 // pushed from it): it is appended after the four original entries, opens
-// the page on Home's navigator, and the page lists the links other features
+// the page on the Home tab, and the page lists the links other features
 // register (the recap's "Year in music" is one line in that list).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -56,18 +56,21 @@ void main() {
       await db.close();
     });
 
-    Widget wrap({List<ListeningStatsLink> links = const []}) => harness.wrap(
-      const HomePage(),
-      overrides: [
-        listeningStatsControllerFactoryProvider.overrideWithValue(() => fake),
-        historyDiagnosticsProvider.overrideWith(
-          (ref) => const Stream<HistoryDiagnostics>.empty(),
-        ),
-        listeningStatsLinksProvider.overrideWithValue(links),
-      ],
-    );
+    Widget wrap({List<ListeningStatsLink> links = const []}) =>
+        harness.wrapSignedIn(
+          const HomePage(),
+          overrides: [
+            listeningStatsControllerFactoryProvider.overrideWithValue(
+              () => fake,
+            ),
+            historyDiagnosticsProvider.overrideWith(
+              (ref) => const Stream<HistoryDiagnostics>.empty(),
+            ),
+            listeningStatsLinksProvider.overrideWithValue(links),
+          ],
+        );
 
-    testWidgets('the entry opens the statistics page on Home\'s navigator', (
+    testWidgets('the entry opens the statistics page on the Home tab', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(800, 1600);

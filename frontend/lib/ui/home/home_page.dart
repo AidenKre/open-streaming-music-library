@@ -323,34 +323,28 @@ final homeEntryPointsSectionSpec = HomeSectionSpec(
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key, this.onSearchActivated});
 
-  /// Select the Search tab and focus its field (the shell's job).
+  /// Select the Search tab and focus its field (the frame's job).
   final VoidCallback? onSearchActivated;
 
   @override
-  ConsumerState<HomePage> createState() => HomePageState();
+  ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class HomePageState extends ConsumerState<HomePage> {
-  final _feed = GlobalKey<SectionedFeedViewState>();
-
-  /// Shell re-tap on the visible Home root.
-  void scrollToTop() => _feed.currentState?.scrollToTop();
-
+class _HomePageState extends ConsumerState<HomePage> {
   @override
   Widget build(BuildContext context) {
     final specs = ref.watch(homeSectionsProvider);
     final hasHeader = specs.any((s) => s.id == HomeSectionIds.search);
-    // The shell's floating chrome covers the top and bottom; the feed pads
-    // itself by its insets (and scrolls behind the glass).
+    // What the frame covers of the page: the feed pads itself by it and
+    // scrolls behind it.
     final insets = ShellChromeInsets.of(context);
     return Material(
       type: MaterialType.transparency,
-      // Side safe areas (landscape notches); top/bottom are the chrome's.
+      // Side safe areas (landscape notches); top and bottom are the frame's.
       child: SafeArea(
         top: false,
         bottom: false,
         child: SectionedFeedView(
-          key: _feed,
           topPadding: insets.top,
           bottomPadding: insets.bottom,
           header: hasHeader

@@ -64,6 +64,7 @@ TrackRow _row({
   title: 'Salt Line',
   artist: artist,
   album: album,
+  columns: {if (artist != null) .artist, if (album != null) .album, .state},
   length: length,
   detail: detail,
   isPlaying: isPlaying,

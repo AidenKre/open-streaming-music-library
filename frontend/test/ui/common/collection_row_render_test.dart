@@ -22,11 +22,6 @@ void main() {
   _buttonSheetTests();
 }
 
-/// The stand-in for [picture]. It is made once the test runs.
-Widget _pictureOf(SamplePicture picture) => Builder(
-  builder: (_) => RawImage(image: sampleCover(picture), fit: BoxFit.fill),
-);
-
 void _approvedRowTests() {
   for (final page in approvedCollectionRows) {
     testApprovedPlaces<DrawnCollectionRow>(
@@ -35,7 +30,7 @@ void _approvedRowTests() {
           'stand where the approved ones do, $theme',
       page: 'collection_rows_${page.page}',
       screen: page.screen,
-      parts: page.rows(_pictureOf),
+      parts: page.rows(samplePicture),
       placeOf: (drawn) => atOwnHeight(drawn.at, drawn.row),
       expectAsApproved: (tester, shown, drawn) {
         _expectRow(tester, shown, drawn);
@@ -126,7 +121,7 @@ void _approvedCoverTests() {
 }
 
 Widget _coverOf(DrawnItemCover drawn, List<DrawnItemCover> all) {
-  final picture = _pictureOf(drawn.picture);
+  final picture = samplePicture(drawn.picture);
   return ItemCover(
     shape: drawn.shape,
     isPlaying: drawn.isPlaying,

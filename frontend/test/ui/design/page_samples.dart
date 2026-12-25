@@ -171,6 +171,20 @@ class SamplePages {
     body: _albumTracks,
   );
 
+  /// An item whose name is one word of 34 letters.
+  PageSpec get longWord => PageSpec(
+    title: const PageTitle(
+      'Supercalifragilisticexpialidocious',
+      kind: .item,
+      lineAbove: 'Library · Album',
+      lineBelow: _albumArtist,
+    ),
+    tonerPatch: const TonerPatch(),
+    exit: .back,
+    refresh: _refresh,
+    body: _albumTracks,
+  );
+
   /// Every part a page can have.
   PageSpec get everyPart => PageSpec(
     title: const PageTitle(

@@ -7,18 +7,30 @@ import 'row_press.dart';
 import 'track_row_face.dart';
 import 'track_row_words.dart';
 
+/// A column of a list of [TrackRow]s, after the one of the titles.
+enum TrackColumn {
+  artist,
+  album,
+
+  /// How the tracks stand: 'Playing', 'Saved', 'Converting', and Download.
+  state,
+}
+
 /// One track of a list.
 ///
 /// On a compact layout, and wherever it has a [cover], it has two lines: the
-/// title, and under it what else is known. Without a cover, all of it stands in
-/// one line on a wider layout. What is not given is left out.
+/// title, and under it what else is known. What is not given is left out.
+/// Without a cover, all of it stands in one line on a wider layout, in the
+/// [columns] of its list.
 ///
 /// A title that is too long scrolls while the track [isPlaying] and while the
 /// row is hovered or focused; any other is cut with '…'.
 ///
 /// Its buttons are, from left to right: Download, the [actions] while the row
-/// is hovered or the keyboard focus is in it, and '...'. On a compact layout
-/// '...' is the only one, and with a [tickBox] there is none. A press on a
+/// is hovered or the keyboard focus is in it, and '...'. Download keeps its
+/// place when the actions come; in one line where they have no room after it,
+/// they stand before it, over the title and the names. On a compact layout
+/// '...' is the only button, and with a [tickBox] there is none. A press on a
 /// button is not a tap on the row.
 ///
 /// A screen reader finds the row as one item that says its title and all it
@@ -33,6 +45,7 @@ class TrackRow extends StatelessWidget {
     required this.title,
     this.artist,
     this.album,
+    this.columns = const {TrackColumn.state},
     this.length,
     this.detail,
     this.isPlaying = false,
@@ -68,6 +81,13 @@ class TrackRow extends StatelessWidget {
 
   /// On a compact layout it is shown only where there is no [artist].
   final String? album;
+
+  /// Which columns the rows of the list have in one line, the same for all of
+  /// them, so that they line up. The cell of what this track does not have is
+  /// empty. Without a [cover] an [artist] or [album] needs its column. Without
+  /// [TrackColumn.state] the line only speaks how the track stands and has no
+  /// Download.
+  final Set<TrackColumn> columns;
 
   final Duration? length;
 
@@ -137,16 +157,26 @@ class TrackRow extends StatelessWidget {
   final ValueChanged<String>? onDownload;
 
   @override
-  Widget build(BuildContext context) => RowPress(
-    id: id,
-    spokenText: spokenText,
-    tickBox: tickBox,
-    takesTap: tickBox?.canBePicked ?? canPlay,
-    actions: actions,
-    onTap: onTap,
-    onLongPress: onLongPress,
-    onRightClick: onRightClick,
-    onMore: onMore,
-    builder: (input) => TrackRowFace(this, input),
-  );
+  Widget build(BuildContext context) {
+    assert(
+      cover != null || artist == null || columns.contains(TrackColumn.artist),
+      'The list of "$title" has no column for artists.',
+    );
+    assert(
+      cover != null || album == null || columns.contains(TrackColumn.album),
+      'The list of "$title" has no column for albums.',
+    );
+    return RowPress(
+      id: id,
+      spokenText: spokenText,
+      tickBox: tickBox,
+      takesTap: tickBox?.canBePicked ?? canPlay,
+      actions: actions,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onRightClick: onRightClick,
+      onMore: onMore,
+      builder: (input) => TrackRowFace(this, input),
+    );
+  }
 }

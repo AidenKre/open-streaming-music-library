@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/typed_width.dart';
 
 import 'row_lines.dart';
 import 'row_words.dart';
@@ -76,26 +78,60 @@ class TrackRowOnTwoLines extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => LinesBesideActions(
-    lines: (context, room) => _words(context, room.now),
-    actions: isWide && row.hasActions ? row.actions : const [],
-    areActionsShown: isActive,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, whole) {
+      final download = _downloadIn(context, whole.maxWidth);
+      return LinesBesideActions(
+        lines: (context, room) => _words(context, room, download),
+        actions: isWide && row.hasActions ? row.actions : const [],
+        areActionsShown: isActive,
+        leastLinesWidth:
+            _leastLines +
+            _barsBeside.widthAt(context) +
+            (download == null ? 0 : _widthOf(context, download)),
+      );
+    },
   );
 
-  /// The lines and what stands beside them, which gets only a part of
-  /// [width]. Where that is too little for all of it, Download is left out.
-  Widget _words(BuildContext context, double width) {
-    final downloadWidth = isWide && row.offersDownload
-        ? BesideLines.gap +
-              TrackRowDownload(row).widthAt(context) +
-              _afterDownload
-        : 0.0;
-    final beside = _beside;
-    final room = BesideLines.largestShare * width;
-    final hasDownload =
-        downloadWidth > 0 &&
-        downloadWidth + math.max(_leastBeside, beside.widthAt(context)) <= room;
-    final besideWidth = room - (hasDownload ? downloadWidth : 0);
+  /// Download as it stands beside the lines of a row [width] pixels wide where
+  /// the other words are in the second line: without its sign. Null where that
+  /// leaves too little for the lines even at rest.
+  TrackRowDownload? _downloadIn(BuildContext context, double width) {
+    if (!isWide || !row.offersDownload) return null;
+    final download = TrackRowDownload(row, hasSign: false);
+    final below = typedWidth(
+      context,
+      RowWords.spanOf(context.osml, _besideLines, step: .detail),
+    ).ceilToDouble();
+    final left =
+        width - _widthOf(context, download) - _barsBeside.widthAt(context);
+    return left >= math.max(_leastLinesAtRest, below) ? download : null;
+  }
+
+  /// The lines and what stands beside them. On a wide layout [_besideLines]
+  /// stand there where they have room also beside the actions, and else in the
+  /// second line, so that nothing changes when the actions come. There,
+  /// Download is drawn as [narrowDownload].
+  Widget _words(
+    BuildContext context,
+    LinesRoom room,
+    TrackRowDownload? narrowDownload,
+  ) {
+    final besideWidth = _beside.widthAt(context);
+    final wideDownload = isWide && row.offersDownload
+        ? TrackRowDownload(row)
+        : null;
+    bool fits(double width) =>
+        width <= BesideLines.largestShare * room.atRest &&
+        room.besideActions((open) => width + _leastLines <= open);
+    final hasRoomForAll =
+        wideDownload != null &&
+        fits(
+          _widthOf(context, wideDownload) + math.max(_leastBeside, besideWidth),
+        );
+    final download = hasRoomForAll ? wideDownload : narrowDownload;
+    final areBeside =
+        hasRoomForAll || !isWide || (download == null && fits(besideWidth));
     return Row(
       children: [
         Expanded(
@@ -107,34 +143,48 @@ class TrackRowOnTwoLines extends StatelessWidget {
                   row,
                   child: TrackRowNumber(row, width: _numberWidth),
                 ),
-              Expanded(child: _lines(_titleWidth(context, width))),
+              Expanded(
+                child: _lines(
+                  _titleWidth(context, room.now),
+                  below: areBeside ? const [] : _besideLines,
+                ),
+              ),
             ],
           ),
         ),
-        if (hasDownload)
+        if (download != null)
           Padding(
             padding: const EdgeInsets.only(
               left: BesideLines.gap,
               right: _afterDownload,
             ),
-            child: TrackRowDownload(row),
+            child: download,
           ),
-        if (besideWidth >= _leastBeside)
-          TrackRowPart(
-            row,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: besideWidth),
-              child: beside,
+        TrackRowPart(
+          row,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: isWide ? room.now : BesideLines.largestShare * room.now,
             ),
+            child: areBeside ? _beside : _barsBeside,
           ),
+        ),
       ],
     );
   }
 
   static const _afterDownload = 6.0;
 
-  /// Below this, nothing of use fits beside the lines.
+  static double _widthOf(BuildContext context, TrackRowDownload download) =>
+      BesideLines.gap + download.widthAt(context) + _afterDownload;
+
+  /// Kept for the words beside the lines where Download stands there too.
   static const _leastBeside = 60.0;
+
+  /// What the actions leave to the lines, and what Download leaves to them
+  /// while there are none.
+  static const _leastLines = 60.0;
+  static const _leastLinesAtRest = 100.0;
 
   double _titleWidth(BuildContext context, double room) {
     final scale = textScaleOf(context);
@@ -142,7 +192,8 @@ class TrackRowOnTwoLines extends StatelessWidget {
         (_beginsWithNumber ? room - _numberWidth : room);
   }
 
-  Widget _lines(double titleWidth) {
+  /// The title, and the second line with the words [below] at its end.
+  Widget _lines(double titleWidth, {required List<RowWord> below}) {
     final second = _secondLine;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -153,14 +204,17 @@ class TrackRowOnTwoLines extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: titleWidth),
           child: TrackRowTitle(row, scrolls: isActive || row.isPlaying),
         ),
-        if (second.isNotEmpty)
+        if (second.isNotEmpty || below.isNotEmpty)
           TrackRowPart(
             row,
-            child: RowWords(
-              second,
+            child: FactsAndState(
+              facts: second,
+              states: below,
               step: .detail,
               ink: row.isPlaying && !isWide ? .firstInk : .textMuted,
-              explanation: _hasStatesBeside ? null : row.codecExplanation,
+              explanation: _hasStatesBeside && below.isEmpty
+                  ? null
+                  : row.codecExplanation,
             ),
           ),
       ],
@@ -178,4 +232,8 @@ class TrackRowOnTwoLines extends StatelessWidget {
     hasGap: _besideLines.isNotEmpty,
     explanation: _hasStatesBeside ? row.codecExplanation : null,
   );
+
+  /// What is left of it where its words stand in the second line.
+  BesideLines get _barsBeside =>
+      BesideLines(const [], hasBars: _hasBars, hasGap: _hasBars);
 }

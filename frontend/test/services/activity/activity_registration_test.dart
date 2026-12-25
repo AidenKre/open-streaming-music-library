@@ -44,7 +44,7 @@ _condition(ActivityKind kind) => switch (kind) {
   ActivityKind.staleDownloads => (
     hold: (fakes, _) => fakes.conditions.staleDownloads = 1,
     end: (fakes, _) => fakes.conditions.staleDownloads = 0,
-    endedTitle: 'No changed downloads left',
+    endedTitle: 'No changed downloads to review',
   ),
   ActivityKind.editsToAnswer => (
     hold: (fakes, _) => fakes.conditions.edits(rejected: 1),

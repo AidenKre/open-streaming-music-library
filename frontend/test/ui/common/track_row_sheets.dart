@@ -13,6 +13,14 @@ final rowSheets = <String, List<TrackRow> Function(ui.Image cover)>{
   'marks': _marks,
 };
 
+/// Sheets of rows in lists with more columns, and of rows as narrow as beside
+/// the docked queue, each with the width of its rows.
+final narrowSheets =
+    <String, ({double width, List<TrackRow> Function(ui.Image cover) rows})>{
+      'with_names': (width: 758, rows: _named),
+      'beside_queue': (width: 494, rows: _besideQueue),
+    };
+
 const _long = 'A long title, Symphony No. 5 in C Minor, Op. 67 (Live, 1977)';
 
 List<TrackRow> _states(ui.Image image) {
@@ -70,10 +78,71 @@ List<TrackRow> _marks(ui.Image image) {
   ];
 }
 
+List<TrackRow> _named(ui.Image _) {
+  TrackRow row(
+    String title, {
+    String? artist = 'Mira Velde',
+    bool isPlaying = false,
+    RowDownload download = const NotDownloaded(),
+    bool offersDownload = false,
+  }) => _row(
+    title,
+    artist: artist,
+    album: 'Salt and Signal',
+    columns: const {.artist, .album, .state},
+    isPlaying: isPlaying,
+    download: download,
+    offersDownload: offersDownload,
+  );
+  const saved = DownloadSaved(quality: '192 kbps');
+  return [
+    row('With keyboard', offersDownload: true),
+    row('Under a mouse', offersDownload: true),
+    row('Download', offersDownload: true),
+    row('Saved', download: saved),
+    row('No artist', artist: null, download: saved),
+    row('No state'),
+    row('Playing', isPlaying: true),
+    row('Damaged', download: const DownloadDamaged(), offersDownload: true),
+  ];
+}
+
+List<TrackRow> _besideQueue(ui.Image image) {
+  final cover = RawImage(image: image, fit: BoxFit.fill);
+  TrackRow row(
+    String title, {
+    int? number,
+    Widget? cover,
+    RowDownload download = const NotDownloaded(),
+  }) => _row(
+    title,
+    number: number,
+    cover: cover,
+    download: download,
+    offersDownload: true,
+  );
+  return [
+    row('With the keyboard on it', cover: cover),
+    row('Under a mouse', number: 7),
+    row('A cover, Download', cover: cover),
+    row('A cover, damaged', cover: cover, download: const DownloadDamaged()),
+    row(
+      'A cover, saved',
+      cover: cover,
+      download: const DownloadSaved(quality: '192 kbps'),
+    ),
+    row('Download', number: 7),
+    row('Damaged', number: 7, download: const DownloadDamaged()),
+  ];
+}
+
 TrackRow _row(
   String title, {
   int? number = 7,
   Widget? cover,
+  String? artist,
+  String? album,
+  Set<TrackColumn> columns = const {.state},
   String? detail,
   bool isPlaying = false,
   bool isNext = false,
@@ -89,6 +158,9 @@ TrackRow _row(
   number: number,
   cover: cover,
   title: title,
+  artist: artist,
+  album: album,
+  columns: columns,
   length: const Duration(minutes: 3, seconds: 21),
   detail: detail,
   isPlaying: isPlaying,

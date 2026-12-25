@@ -19,9 +19,7 @@ class KeyedLocks[K: LockKey]:
     """Lazily-created, never-deleted per-key ``threading.Lock`` registry: two
     callers for the same key always get the identical lock object. Entries are
     never deleted so get-or-create stays race-free without a delete/recreate
-    dance; key cardinality is bounded by the library size, so growth is fine.
-    Shared by the per-uuid edit locks and the encoder coordinator's per
-    ``(uuid, quality)`` encode locks."""
+    dance; key cardinality is bounded by the library size, so growth is fine."""
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock

@@ -17,9 +17,6 @@ import 'track_row_stage.dart';
 /// Facts that do not fit beside anything on a compact row.
 const _longFacts = ['The Orchestra of the Northern Harbour Town Hall, 1977'];
 
-/// Below every row.
-const _aside = Offset(0, 399);
-
 void main() {
   setUpAll(loadAppFonts);
 
@@ -112,7 +109,7 @@ void _hoveredDetailTests() {
       'for want of room, stays there when a mouse brings the actions', (
     tester,
   ) async {
-    final mouse = await mouseAt(tester, _aside);
+    final mouse = await mouseAt(tester, belowRow);
     addTearDown(mouse.removePointer);
     final reports = RowReports();
     for (final textScale in [1.0, 1.3]) {
@@ -152,7 +149,7 @@ void _hoveredDetailTests() {
           resting,
           reason: '$width pixels wide at $textScale',
         );
-        await mouse.moveTo(_aside);
+        await mouse.moveTo(belowRow);
         await tester.pump();
       }
       expect(besideLines, {758.0: false, 1180.0: true}, reason: '$textScale');
@@ -215,7 +212,7 @@ void _hoveredDownloadTests() {
   testWidgets('a hovered album row never cuts the count of its download beside '
       'the moving bars and the actions, however narrow it is on a wide '
       'layout', (tester) async {
-    final mouse = await mouseAt(tester, _aside);
+    final mouse = await mouseAt(tester, belowRow);
     addTearDown(mouse.removePointer);
     for (final textScale in [1.0, 1.3]) {
       setTextScale(tester, textScale);
@@ -239,7 +236,7 @@ void _hoveredDownloadTests() {
           allOf(contains('3/12'), contains('PLAY NEXT')),
           reason: '$width pixels wide at $textScale',
         );
-        await mouse.moveTo(_aside);
+        await mouse.moveTo(belowRow);
         await tester.pump();
       }
     }
