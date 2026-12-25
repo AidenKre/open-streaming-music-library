@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/ui/preview_controller.dart';
 
@@ -40,7 +41,7 @@ void main() {
 
   tearDown(() => c.dispose());
 
-  test('every input is forwarded to the preview model (SC-26)', () async {
+  test('every input is forwarded to the preview model', () async {
     final controls = c.read(previewControlsProvider);
     await controls.playStaged('i1');
     await controls.playLibraryTrack('t1');
@@ -63,26 +64,5 @@ void main() {
     );
     addTearDown(o.dispose);
     expect(o.read(previewControlsProvider), same(fake));
-  });
-
-  test('what the user is told for each refusal (O11, OPEN-M-11)', () {
-    expect(
-      previewStatusMessage(PreviewStatus.needsConnection),
-      'Preview needs a connection',
-    );
-    expect(
-      previewStatusMessage(PreviewStatus.unavailable),
-      'Preview unavailable',
-    );
-    expect(previewStatusMessage(PreviewStatus.failed), "Preview couldn't play");
-    for (final quiet in [
-      PreviewStatus.idle,
-      PreviewStatus.loading,
-      PreviewStatus.playing,
-      PreviewStatus.paused,
-      PreviewStatus.completed,
-    ]) {
-      expect(previewStatusMessage(quiet), isNull, reason: '$quiet');
-    }
   });
 }

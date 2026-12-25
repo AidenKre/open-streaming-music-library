@@ -36,8 +36,10 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/devices.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 class _StillQueuePlayer extends QueuePlayer {
@@ -86,8 +88,11 @@ class _Device {
       Directory(p.join(temp.path, RecapExportFiles.folderName));
   final secure = FakeSecureBackend();
 
-  CredentialStore credentials() =>
-      CredentialStore(secure: secure, directory: support);
+  CredentialStore credentials() => FakeKeychainStore(secure, support);
+  RecapExportPlatform recapExport() => NativeRecapExportPlatform(
+    capabilities: macDevice,
+    temporaryDirectory: () async => temp,
+  );
   SessionEventLogFile sessionLog() => SessionEventLogFile(support);
 
   Future<void> fill({
@@ -170,11 +175,7 @@ void main() {
         localCoverArtStoreProvider.overrideWithValue(covers),
         downloadManagerProvider.overrideWithValue(downloads),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        recapExportPlatformProvider.overrideWithValue(
-          NativeRecapExportPlatform(
-            temporaryDirectory: () async => device.temp,
-          ),
-        ),
+        recapExportPlatformProvider.overrideWithValue(device.recapExport()),
         queuePlayerProvider.overrideWith(_StillQueuePlayer.new),
         offlineModeProvider.overrideWith(() => TestOffline(false)),
         credentialStoreProvider.overrideWithValue(device.credentials()),
@@ -196,11 +197,8 @@ void main() {
       );
 
   for (final (name, QueryExecutor Function(File) open) in [
-    (
-      'on the background isolate (as the app)',
-      NativeDatabase.createInBackground,
-    ),
-    ('on this isolate', NativeDatabase.new),
+    ('on the background isolate (as the app)', backgroundExecutor),
+    ('on this isolate', fileExecutor),
   ]) {
     test(
       '$name: Reset deletes the refused file and every other piece of '
@@ -250,7 +248,7 @@ void main() {
     await device.fill();
     await _writeOtherBuild(device.dbFile);
     final (c, _) = await launch(
-      open: NativeDatabase.createInBackground,
+      open: backgroundExecutor,
       credentials: await device.credentials().read(),
     );
     final controls = c.read(sessionControlsProvider);
@@ -272,11 +270,8 @@ void main() {
   // second Reset in the same run finishes the job, and a third (on the fresh
   // database) is an ordinary reset.
   for (final (name, QueryExecutor Function(File) open) in [
-    (
-      'on the background isolate (as the app)',
-      NativeDatabase.createInBackground,
-    ),
-    ('on this isolate', NativeDatabase.new),
+    ('on the background isolate (as the app)', backgroundExecutor),
+    ('on this isolate', fileExecutor),
   ]) {
     test(
       '$name: a discard that fails part-way can be retried in the same run',
@@ -372,19 +367,19 @@ void main() {
           case 'refused':
             await _writeOtherBuild(device.dbFile);
           case 'fresh':
-            final fresh = AppDatabase(NativeDatabase(device.dbFile));
+            final fresh = AppDatabase(fileExecutor(device.dbFile));
             await fresh.customSelect('SELECT 1').get();
             await fresh.close();
         }
 
-        final (c, db) = await launch(open: NativeDatabase.createInBackground);
+        final (c, db) = await launch(open: backgroundExecutor);
         final start = await c.read(sessionServiceProvider).resumeSavedSession();
 
         expect(start.kind, SessionStartKind.resetFinished);
         await device.expectClean();
         expect(await userVersion(db), 1);
 
-        final (next, _) = await launch(open: NativeDatabase.createInBackground);
+        final (next, _) = await launch(open: backgroundExecutor);
         final again = await next
             .read(sessionServiceProvider)
             .resumeSavedSession();

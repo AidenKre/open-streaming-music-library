@@ -20,9 +20,11 @@ import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
 
+DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
+    b.banners.singleWhere((x) => x.kind == kind);
+
 void main() {
-  DuplicateBanner bannerOf(DuplicateBanners b, DuplicateBannerKind kind) =>
-      b.banners.singleWhere((x) => x.kind == kind);
+  _codecNameTests();
 
   group('exact library match', () {
     test('headline, the existing track in words, and a decision required '
@@ -384,5 +386,48 @@ void main() {
     );
     expect(b.notes, isEmpty);
     expect(b.coverage, 'No matches among what could be compared');
+  });
+}
+
+void _codecNameTests() {
+  test('a WAV file is called WAV in every line, and a blank codec is left '
+      'out', () {
+    DuplicateBanners bannersOf(String codec) => DuplicateBanners.of(
+      reviewItem(
+        'i-1',
+        check: duplicateCheckJson(
+          matches: [
+            libraryMatchJson(
+              't-1',
+              kind: 'fingerprint',
+              band: 'strong',
+              score: 0.97,
+              title: 'Title',
+              artist: 'Artist',
+              album: 'Album',
+              codec: codec,
+              bitrateKbps: 1411,
+              durationS: 252,
+            ),
+          ],
+        ),
+        detected: {'v': 1, 'codec': codec, 'duration_s': 61.0},
+      ),
+    );
+
+    final wav = bannersOf('pcm_s16le');
+    expect(wav.thisFile, 'WAV · 1:01');
+    expect(
+      wav.banners.single.headline,
+      'Very likely the same recording as Title — Artist (WAV, 4:12)',
+    );
+    expect(
+      wav.banners.single.rows.single.details,
+      'Album · WAV · 1411 kbps · 4:12',
+    );
+
+    final blank = bannersOf('');
+    expect(blank.thisFile, '1:01');
+    expect(blank.banners.single.headline, endsWith('Artist (4:12)'));
   });
 }

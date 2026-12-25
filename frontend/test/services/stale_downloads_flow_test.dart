@@ -6,7 +6,6 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/sync_service.dart';
@@ -17,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/run_async_until.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 /// End-to-end-ish: a real `/changes` sync, a real download pipeline and the
 /// SQL stale query the banner watches, wired against one mock server.
@@ -114,12 +114,7 @@ void main() {
       coverArtStore: coverStore,
       directoryProvider: () async => tempDir,
     );
-    sync = SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: await seedTestBinding(db),
-    );
+    sync = testSyncService(db, TracksApi(api: api), await seedTestBinding(db));
     browse = BrowseRepository(db);
   });
 
@@ -136,7 +131,7 @@ void main() {
     var sawPending = false;
     await waitForEmission<List<DownloadJob>>(
       subscribe: (onValue) {
-        void listener() => onValue(manager.snapshot());
+        void listener() => onValue(manager.state.jobs);
         manager.addListener(listener);
         return () => manager.removeListener(listener);
       },

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 
 /// The in-body Play / Shuffle header of an album or artist detail page (never
 /// the browse-all lists). A view: it renders the controller's busy
@@ -16,7 +16,7 @@ class CollectionActionHeader extends ConsumerWidget {
     this.empty = false,
   });
 
-  final LibraryScope scope;
+  final CollectionScope scope;
 
   /// The detail list settled with nothing in it.
   final bool empty;
@@ -32,12 +32,10 @@ class CollectionActionHeader extends ConsumerWidget {
         final enabled = availability.canPlay && !controls.busy && !empty;
         final loading =
             controls.busy || (availability.isUnknown && !availability.canPlay);
-        final unplayable = !availability.isUnknown && !availability.canPlay;
         final note =
             controls.message ??
-            (unplayable
-                ? nothingPlaysOfflineMessage
-                : (empty ? 'No tracks to play.' : null));
+            playOffReasonOf(availability) ??
+            (empty ? 'No tracks to play.' : null);
         final enabledRetry = availability.canPlay && !empty;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
