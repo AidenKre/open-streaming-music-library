@@ -1,3 +1,4 @@
+import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -6,8 +7,13 @@ import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 
-/// The lists of the library page over [tracks] of the sample library, as the
-/// real one gives them: what was added last is at the end of the sample.
+/// The lists of the library page over [tracks] of the sample library: what was
+/// added last is at the end of the sample.
+///
+/// Artists and albums are ordered as in the real library by name, artist, year
+/// and the time they were added. The sample has no listens and no ranking of
+/// matches, so by [LibrarySort.recentlyPlayed] and [LibrarySort.bestMatch] they
+/// stand in the order of the sample. Tracks and singles always do.
 final class SampleLists {
   const SampleLists(this.tracks);
 
@@ -82,19 +88,37 @@ final class SampleLists {
 
   static int Function(ArtistUI a, ArtistUI b) _artistOrder(ListQuery query) =>
       switch (query.sort) {
-        .title => (a, b) => _sortName(a.name).compareTo(_sortName(b.name)),
+        .title ||
+        .artist ||
+        .year => (a, b) => _sortName(a.name).compareTo(_sortName(b.name)),
         .dateAdded => (a, b) => b.id.compareTo(a.id),
-        _ => (a, b) => a.id.compareTo(b.id),
+        .recentlyPlayed ||
+        .album ||
+        .bestMatch => (a, b) => a.id.compareTo(b.id),
       };
 
   static int Function(AlbumUI a, AlbumUI b) _albumOrder(ListQuery query) =>
       switch (query.sort) {
-        .title => (a, b) => a.name!.compareTo(b.name!),
-        .artist => (a, b) => a.artist!.compareTo(b.artist!),
-        .year => (a, b) => b.year!.compareTo(a.year!),
+        .title => _byTitle,
+        .artist => (a, b) => _firstThatDiffers(
+          _sortName(a.artist!).compareTo(_sortName(b.artist!)),
+          _byTitle(a, b),
+        ),
+        .year => (a, b) => _firstThatDiffers(
+          a.year!.compareTo(b.year!),
+          _byTitle(a, b),
+        ),
         .dateAdded => (a, b) => b.id.compareTo(a.id),
-        _ => (a, b) => a.id.compareTo(b.id),
+        .recentlyPlayed ||
+        .album ||
+        .bestMatch => (a, b) => a.id.compareTo(b.id),
       };
+
+  static int _byTitle(AlbumUI a, AlbumUI b) =>
+      _sortName(a.name!).compareTo(_sortName(b.name!));
+
+  static int _firstThatDiffers(int first, int next) =>
+      first == 0 ? next : first;
 
   static String _sortName(String name) =>
       name.startsWith('The ') ? name.substring(4) : name;

@@ -103,7 +103,7 @@ void _artistTests() {
           if (window == wideWindow) await hoverLibraryRow(tester, _hovered);
         },
         expectDrawn: (window) {
-          _expectHead(tester, window, order: 'Name');
+          _expectHead(tester, window, order: 'Name A–Z');
           if (window == compactWindow) {
             expectTextsAt(tester, const {'6 artists': Offset(18, 231)});
             _expectBelowPlay(tester, const {

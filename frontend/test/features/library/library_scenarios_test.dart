@@ -64,7 +64,7 @@ void _runTests() {
       [
         'Album, Northbound Light, Tessel Grey; '
             'Album, Harbour Lights, Halcyon Pier',
-        startsWith('No '),
+        'No results for “quasar”.',
         'Album, White Room, Mira Velde; Album, Signal Fires, Halcyon Pier',
       ],
     ),

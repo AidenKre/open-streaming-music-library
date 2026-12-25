@@ -17,7 +17,7 @@ extension LibraryTabSorts on MediaKind {
   /// The orders the tab offers, as its menu lists them.
   List<LibrarySortOption> get sorts => switch (this) {
     MediaKind.artists => const [
-      (sort: LibrarySort.title, label: 'Name'),
+      (sort: LibrarySort.title, label: 'Name A–Z'),
       recentlyAddedOption,
       _recentlyPlayed,
     ],

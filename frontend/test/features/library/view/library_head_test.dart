@@ -73,6 +73,17 @@ void _searchTests() {
     await _showSearch(tester, commands, searchText: 'grey');
     expect(shownIn(tester, _field), 'grey w');
     expect(commands.calls.last, 'change search text grey w');
+
+    // Deleting the last letter leaves the space before it.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'grey ',
+        selection: TextSelection.collapsed(offset: 5),
+      ),
+    );
+    await tester.pump();
+    expect(shownIn(tester, _field), 'grey ');
+    expect(commands.calls.last, 'change search text grey ');
   });
 
   testWidgets('a search text that was not typed here takes the place of what '
@@ -193,12 +204,12 @@ void _sortMenuTests() {
 
   testWidgets('the menu of the artists has their orders', (tester) async {
     await _showSort(tester, tab: .artists, window: compactWindow);
-    await tester.tap(buttonNamed('Name'));
+    await tester.tap(buttonNamed('Name A–Z'));
     await tester.pumpAndSettle();
 
     expect(_menuLines(tester), [
       'Sort by',
-      'Name, chosen',
+      'Name A–Z, chosen',
       'Recently added',
       'Recently played',
     ]);

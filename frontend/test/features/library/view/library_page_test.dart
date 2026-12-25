@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
@@ -5,6 +6,9 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_shuffle.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/ui/common/artist_card.dart';
+import 'package:frontend/ui/common/artist_row.dart';
+import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/design/select_button.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -125,13 +129,17 @@ void _compactHeadTests() {
     expect(_spoken(tester), contains('Nothing here plays offline.'));
   });
 
-  testWidgets('the word of Shuffle gives way to the bell, which stands at the '
-      'right end', (tester) async {
-    for (final (hasBell, words) in [(true, 1), (false, 2)]) {
+  testWidgets('the word of Shuffle gives way to the bell on a compact page '
+      'only, and the bell stands at the right end', (tester) async {
+    for (final (window, hasBell, words) in [
+      (compactWindow, true, 1),
+      (compactWindow, false, 2),
+      (const Size(700, 900), true, 2),
+    ]) {
       await showLibrary(
         tester,
         libraryState(),
-        window: compactWindow,
+        window: window,
         hasBell: hasBell,
       );
 
@@ -140,7 +148,7 @@ void _compactHeadTests() {
         for (final line in linesOf(tester, find.byType(LibraryPage)))
           if (line.text == 'SHUFFLE') line,
       ];
-      expect(typed, hasLength(words), reason: 'bell: $hasBell');
+      expect(typed, hasLength(words), reason: '$window, bell: $hasBell');
       final settings = tester.getRect(spokenPart('Settings'));
       if (hasBell) {
         final bell = tester.getRect(find.bySemanticsLabel('3').first);
@@ -594,10 +602,11 @@ void _lazyTests() {
         window: window,
       );
 
-      final built = find.byWidgetPredicate(
-        (part) => '${part.key}'.contains('library.row.'),
-        skipOffstage: false,
-      );
+      final row = switch (tab) {
+        .artists => window == compactWindow ? ArtistRow : ArtistCard,
+        _ => Card,
+      };
+      final built = find.byType(row, skipOffstage: false);
       expect(built.evaluate().length, inInclusiveRange(4, 200));
     }
   });
