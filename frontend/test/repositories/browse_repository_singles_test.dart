@@ -245,11 +245,14 @@ void _queryTests() {
       }
     });
 
-    test('a text of symbols only finds nothing', () async {
+    test('a text of symbols only finds the names that hold it, and none stands '
+        'for other text', () async {
       await _add('percent', title: '100% Wool');
       await _add('under', title: 'snake_case');
 
-      for (final query in ['%', '_', '"', "'", '*', '( )', '-']) {
+      expect(await _singles(query: '%'), ['percent']);
+      expect(await _singles(query: '_'), ['under']);
+      for (final query in ['"', "'", '*', '( )', '-']) {
         expect(await _singles(query: query), isEmpty, reason: query);
       }
     });

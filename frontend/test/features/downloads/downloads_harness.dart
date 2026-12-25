@@ -7,10 +7,12 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
+import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
+import 'package:frontend/ui/shell/settings_rows.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
@@ -38,6 +40,7 @@ class DownloadsHarness extends LibraryHarness {
   final downloads = SteeredDownloads();
   late final reads = HeldReads(db);
   final _quality = testValue('192');
+  final _volumeBytes = testValue<int?>(null);
   ProviderSubscription<DownloadsState>? _page;
 
   @override
@@ -45,6 +48,9 @@ class DownloadsHarness extends LibraryHarness {
     downloadManagerProvider.overrideWithValue(downloads),
     browseRepositoryProvider.overrideWithValue(reads),
     downloadQualityProvider.overrideWith((ref) => ref.watch(_quality)),
+    downloadsVolumeBytesProvider.overrideWith((ref) => ref.watch(_volumeBytes)),
+    settingsProvider.overrideWithBuild((_, _) => const AppSettings()),
+    settingsRowsOverride,
   ];
 
   @override
@@ -144,6 +150,11 @@ class DownloadsHarness extends LibraryHarness {
 
   set downloadQuality(String quality) =>
       container.read(_quality.notifier).set(quality);
+
+  /// The size of the volume that holds the downloads; null while the device
+  /// does not say.
+  set volumeBytes(int? bytes) =>
+      container.read(_volumeBytes.notifier).set(bytes);
 
   List<ToastMessage> get toasts => queuedToasts(container);
 

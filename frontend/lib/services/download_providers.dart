@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart' show DownloadCounts;
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/list_query.dart';
@@ -149,22 +150,45 @@ final downloadStatusVersionProvider = StreamProvider<int>((ref) {
   return controller.stream;
 });
 
-/// True iff any queued/active job belongs to the scope picked by [scopeId]
-/// (e.g. `(j) => j.track.albumId`). One implementation shared by the album
-/// and artist variants so a fix can't land in one and miss the other.
-bool _isDownloading(Ref ref, int id, int? Function(DownloadJob) scopeId) {
-  final manager = ref.watch(downloadManagerListenableProvider);
-  return manager.state.jobs.any((j) => scopeId(j) == id && j.isPending);
+/// The albums and artists with a track whose download waits or runs. One pass
+/// over the queue for all rows and cards that ask.
+final _downloadingCollectionsProvider = Provider<_DownloadingCollections>((
+  ref,
+) {
+  final jobs = ref.watch(downloadManagerListenableProvider).state.jobs;
+  final tracks = [
+    for (final job in jobs)
+      if (job.isPending) job.track,
+  ];
+  return _DownloadingCollections(
+    albumIds: {for (final track in tracks) ?track.albumId},
+    artistIds: {for (final track in tracks) ?track.artistId},
+  );
+});
+
+final class _DownloadingCollections extends ValueEqual {
+  const _DownloadingCollections({
+    required this.albumIds,
+    required this.artistIds,
+  });
+
+  final Set<int> albumIds;
+  final Set<int> artistIds;
+
+  @override
+  List<Object?> get fields => [albumIds, artistIds];
 }
 
 /// True iff any queued/active jobs belong to the given album.
 final albumIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, albumId) => _isDownloading(ref, albumId, (j) => j.track.albumId),
+  (ref, albumId) =>
+      ref.watch(_downloadingCollectionsProvider).albumIds.contains(albumId),
 );
 
 /// True iff any queued/active jobs belong to the given artist.
 final artistIsDownloadingProvider = Provider.family<bool, int>(
-  (ref, artistId) => _isDownloading(ref, artistId, (j) => j.track.artistId),
+  (ref, artistId) =>
+      ref.watch(_downloadingCollectionsProvider).artistIds.contains(artistId),
 );
 
 /// Recomputes the calling count map when a sync or a single-track refresh

@@ -15,7 +15,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -179,7 +178,7 @@ class _GatedLogins {
 }
 
 class _FailingDbWipe extends AppDatabase {
-  _FailingDbWipe() : super(NativeDatabase.memory());
+  _FailingDbWipe() : super(memoryExecutor());
   @override
   Future<void> resetLocalState() async {
     _events.add('wipe db (fails)');

@@ -17,6 +17,7 @@ void main() {
   _widthTests();
   _bottomPlaceTests();
   _heightTests();
+  _sliverTests();
   _buttonTests();
   _nameTests();
   _pressTests();
@@ -165,6 +166,46 @@ void _heightTests() {
     await tester.pumpAndSettle();
     expect(tester.getRect(find.byType(Display)).top, lessThan(before - 150));
   });
+}
+
+void _sliverTests() {
+  for (final place in PanelPlace.values) {
+    testWidgets('a ${place.name} sheet with a sliver is as high as its rows, '
+        'and builds only those in view of a long list', (tester) async {
+      final stage = PanelStage(tester);
+      await stage.show();
+      var built = <int>{};
+      Future<void> openWith(int count) => stage.open(
+        (_) => Sheet.sliver(
+          name: 'Reset',
+          buttons: [stage.part('Main')],
+          sliver: SliverList.builder(
+            itemCount: count,
+            itemBuilder: (_, index) {
+              built.add(index);
+              return SizedBox(height: 40, child: Text('Row $index'));
+            },
+          ),
+        ),
+        place: place,
+      );
+
+      await openWith(2);
+      final two = _paper(tester).height;
+      await goBack(tester);
+      await openWith(4);
+      expect(_paper(tester).height, two + 2 * 40);
+      await goBack(tester);
+
+      built = {};
+      await openWith(1000);
+      expect(built.length, lessThan(40));
+      expect(targetOf(tester, 'Main').bottom, lessThan(_paper(tester).bottom));
+      await tester.dragFrom(_paper(tester).center, const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(find.text('Row 0').hitTestable(), findsNothing);
+    });
+  }
 }
 
 void _buttonTests() {

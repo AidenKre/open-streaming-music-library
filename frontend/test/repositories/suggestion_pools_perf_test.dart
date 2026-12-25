@@ -17,7 +17,6 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/item_kind.dart';
@@ -29,6 +28,7 @@ import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'stats_perf_fixture.dart';
 import 'suggestion_pools_legacy.dart';
@@ -112,7 +112,7 @@ void _poolPlanTests() {
   test('no pool statement reads history_events once per candidate '
       '(no history read under a correlated subquery)', () async {
     final recorder = _Recorder();
-    final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+    final db = AppDatabase(memoryExecutor().interceptWith(recorder));
     addTearDown(db.close);
     recorder.on = true;
     await SuggestionPoolsRepository(db).load(1000, perfNowMs);
@@ -151,7 +151,7 @@ void _recentsPlanTests() {
   test('no Recently played or See all statement reads history_events once '
       'per candidate (first and late page, has-history check)', () async {
     final recorder = _Recorder();
-    final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+    final db = AppDatabase(memoryExecutor().interceptWith(recorder));
     addTearDown(db.close);
     // A tapped artist: only then a read that asks for plays reads any.
     await seedTestBinding(db, reconciled: true);
@@ -235,7 +235,7 @@ void _timingTests() {
     () async {
       final n = int.parse(_env['OSML_PERF_EVENTS'] ?? '$perfEventCount');
       final recorder = _Recorder();
-      final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+      final db = AppDatabase(memoryExecutor().interceptWith(recorder));
       addTearDown(db.close);
       final sw = Stopwatch()..start();
       final fixture = PerfFixture.generate();

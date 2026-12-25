@@ -1,9 +1,24 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryInterceptor, QueryRow;
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, QueryRow;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
+
+/// An empty in-memory database for an [AppDatabase], with the SQL function the
+/// app registers.
+QueryExecutor memoryExecutor() =>
+    NativeDatabase.memory(setup: registerSearchFunction);
+
+/// [memoryExecutor] on [file].
+QueryExecutor fileExecutor(File file) =>
+    NativeDatabase(file, setup: registerSearchFunction);
+
+/// [fileExecutor] in a background isolate, as the app opens its file.
+QueryExecutor backgroundExecutor(File file) =>
+    NativeDatabase.createInBackground(file, setup: registerSearchFunction);
 
 /// A fresh in-memory [AppDatabase], opened through the normal `onCreate`.
 /// With [interceptor] every statement goes through it, once. With
@@ -15,7 +30,7 @@ AppDatabase testDatabase({
   QueryInterceptor? interceptor,
   bool closeAtEnd = true,
 }) {
-  final memory = NativeDatabase.memory();
+  final memory = memoryExecutor();
   final db = _TestAppDatabase(
     interceptor == null ? memory : memory.interceptWith(interceptor),
   );

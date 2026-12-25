@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart'
     show QueryRow, ResultSetImplementation, Selectable, Value, Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
@@ -63,7 +62,7 @@ Future<Track> _row(AppDatabase db, String uuid) =>
 /// rebind: a reset and a new sign-in landing while the sweep runs (the
 /// statements run in the order they are issued).
 class _RebindDuringSweepDb extends AppDatabase {
-  _RebindDuringSweepDb() : super(NativeDatabase.memory());
+  _RebindDuringSweepDb() : super(memoryExecutor());
 
   bool armed = false;
 

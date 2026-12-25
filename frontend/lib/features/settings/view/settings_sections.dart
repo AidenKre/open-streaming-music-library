@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/view/settings_row_view.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/section.dart';
@@ -37,14 +38,24 @@ class SettingsSections extends StatelessWidget {
     );
   }
 
-  Widget _column(List<SettingsSectionState> sections) => Column(
-    crossAxisAlignment: .stretch,
-    children: [
-      for (final (index, section) in sections.indexed)
-        // Nearer to the row above it than two rows are to each other.
-        PulledUp(by: index == 0 ? 0 : 6, child: _section(section)),
-    ],
+  Widget _column(List<SettingsSectionState> sections) => OsmlLayoutBuilder(
+    builder: (_, layout) => Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        for (final (index, section) in sections.indexed)
+          PulledUp(
+            by: index == 0
+                ? 0
+                : _raisedBy(sections[index - 1].rows.last, layout),
+            child: _section(section),
+          ),
+      ],
+    ),
   );
+
+  /// Nearer to the row above it, [last], than two rows are to each other.
+  static double _raisedBy(SettingsRowState last, OsmlLayout layout) =>
+      6 + SettingsRowView.reachBelow(last, layout);
 
   Widget _section(SettingsSectionState section) => Column(
     key: keyOf(section.section),

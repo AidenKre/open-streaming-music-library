@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/api/api_client_provider.dart';
@@ -15,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fake_secure_backend.dart';
 import 'server_binding.dart';
 import 'test_credentials.dart';
+import 'test_database.dart';
 
 /// A server that revoked this device's token: the public paths answer, every
 /// other request is 401 `invalid_token` in the error envelope with
@@ -83,7 +83,7 @@ class RevokedSession {
   static Future<RevokedSession> create({
     List<Override> overrides = const [],
   }) async {
-    final db = AppDatabase(NativeDatabase.memory());
+    final db = AppDatabase(memoryExecutor());
     final storeDirectory = await Directory.systemTemp.createTemp(
       'revoked_session_',
     );

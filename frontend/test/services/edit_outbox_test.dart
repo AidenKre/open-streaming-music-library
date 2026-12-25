@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +31,7 @@ import '../helpers/test_database.dart';
 /// parent-FTS rebuild so a test can assert it runs once per batch, not
 /// once per row.
 class _CountingDb extends AppDatabase {
-  _CountingDb() : super(NativeDatabase.memory());
+  _CountingDb() : super(memoryExecutor());
   int parentFtsRebuilds = 0;
 
   @override

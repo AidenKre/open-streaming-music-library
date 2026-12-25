@@ -14,7 +14,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -29,6 +28,7 @@ import 'package:frontend/services/annual_recap_service.dart';
 import 'package:frontend/services/listening_stats_service.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/test_database.dart';
 import '../repositories/listening_stats_workbook.dart';
 
 const _eps = 1e-6;
@@ -145,7 +145,7 @@ void main() {
 
   setUp(() async {
     interceptor = _AfterSelect();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(interceptor));
+    db = AppDatabase(memoryExecutor().interceptWith(interceptor));
     await workbook.seed(db);
     clock = FakeClock(startUtcMs: seven.capturedNowMs);
     repo = ListeningStatsRepository(db, BrowseRepository(db));
