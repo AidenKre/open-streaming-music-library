@@ -27,6 +27,15 @@ const _bodyOfA =
     '"entity_ref":"track-1","occurred_at":1000,"seconds_played":30.5,'
     '"track_length":null}]}';
 
+/// The body of a POST with a first event whose reference needs escapes and
+/// more than one byte a character.
+const _bodyOfTwo =
+    r'{"events":[{"event_uuid":"a","kind":"play","entity_type":"track",'
+    r'"entity_ref":"é🎵\"\\","occurred_at":1000,"seconds_played":30.5,'
+    r'"track_length":null},{"event_uuid":"b","kind":"play",'
+    r'"entity_type":"track","entity_ref":"track-1","occurred_at":1000,'
+    r'"seconds_played":30.5,"track_length":null}]}';
+
 /// A server that wants a wait answers a batch.
 void _waitTests() {
   /// Posts one event to a server that gives [answers] in turn.
@@ -78,8 +87,43 @@ void _waitTests() {
   });
 }
 
+void _capabilityTests() {
+  group('AppInfo history capability', () {
+    test('advertised version 1 is supported', () {
+      final info = AppInfo.fromJson({
+        'history': {'version': 1},
+      });
+      expect(info.supportsHistory, isTrue);
+    });
+
+    test('a missing or malformed block means unsupported', () {
+      for (final json in <Map<String, dynamic>>[
+        {},
+        {'history': true},
+        {
+          'history': {'version': 'one'},
+        },
+      ]) {
+        final info = AppInfo.fromJson(json);
+        expect(info.supportsHistory, isFalse, reason: '$json');
+      }
+    });
+
+    test('the cached blob carries the block', () {
+      expect(
+        AppInfo.fromJson({
+          'history': {'version': 1},
+        }).supportsHistory,
+        isTrue,
+      );
+      expect(AppInfo.fromJson(<String, dynamic>{}).supportsHistory, isFalse);
+    });
+  });
+}
+
 void main() {
   _waitTests();
+  _capabilityTests();
 
   late List<http.Request> requests;
   late ApiClient client;
@@ -110,23 +154,15 @@ void main() {
             'acknowledged': ['a', 'b'],
           }),
         );
-        final batch = HistoryUploadBatch([
-          _event('a', ref: 'é🎵"\\'),
-          _event('b'),
-        ]);
-        final ack = await HistoryApi(api: client).post(batch);
+        final events = [_event('a', ref: 'é🎵"\\'), _event('b')];
+        final ack = await HistoryApi(
+          api: client,
+        ).post(HistoryUploadBatch(events));
         expect(ack, ['a', 'b']);
         final req = requests.single;
         expect(req.method, 'POST');
         expect(req.url.path, '/history');
-        expect(
-          utf8.decode(req.bodyBytes),
-          r'{"events":[{"event_uuid":"a","kind":"play","entity_type":"track",'
-          r'"entity_ref":"é🎵\"\\","occurred_at":1000,"seconds_played":30.5,'
-          r'"track_length":null},{"event_uuid":"b","kind":"play",'
-          r'"entity_type":"track","entity_ref":"track-1","occurred_at":1000,'
-          r'"seconds_played":30.5,"track_length":null}]}',
-        );
+        expect(utf8.decode(req.bodyBytes), _bodyOfTwo);
         expect(req.headers['content-type'], contains('application/json'));
       },
     );
@@ -292,37 +328,5 @@ void main() {
         );
       });
     }
-  });
-
-  group('AppInfo history capability', () {
-    test('advertised version 1 is supported', () {
-      final info = AppInfo.fromJson({
-        'history': {'version': 1},
-      });
-      expect(info.supportsHistory, isTrue);
-    });
-
-    test('a missing or malformed block means unsupported', () {
-      for (final json in <Map<String, dynamic>>[
-        {},
-        {'history': true},
-        {
-          'history': {'version': 'one'},
-        },
-      ]) {
-        final info = AppInfo.fromJson(json);
-        expect(info.supportsHistory, isFalse, reason: '$json');
-      }
-    });
-
-    test('the cached blob carries the block', () {
-      expect(
-        AppInfo.fromJson({
-          'history': {'version': 1},
-        }).supportsHistory,
-        isTrue,
-      );
-      expect(AppInfo.fromJson(<String, dynamic>{}).supportsHistory, isFalse);
-    });
   });
 }
