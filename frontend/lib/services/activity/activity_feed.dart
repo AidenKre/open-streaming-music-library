@@ -25,9 +25,9 @@ abstract interface class ActivityFeedCommands {
 /// - One whose id is in `activityWithdrawnIdsProvider` leaves at once.
 /// - A cleared item that is reported again is no longer cleared, and one that
 ///   had left is a new item. The banner of neither is dismissed.
-/// - A dismissed item whose report is more severe than before, counts more
-///   problems, or is the first to be an [ActivityItem.isOutcome], shows its
-///   banner again: the user has not seen the new one.
+/// - A dismissed item whose report is more severe than before, has a higher
+///   [ActivityItem.count], or is the first to be an [ActivityItem.isOutcome],
+///   shows its banner again: the user has not seen the new one.
 class ActivityFeed extends Notifier<List<ActivityItem>>
     implements ActivityFeedCommands {
   @override
@@ -108,9 +108,9 @@ List<ActivityItem> _merge(
   return merged;
 }
 
-/// Whether [report] tells a problem that the banner of [old] did not.
+/// Whether [report] tells something that the banner of [old] did not.
 bool _isWorse(ActivityItem report, ActivityItem old) {
-  final (now, before) = (report.problemCount, old.problemCount);
+  final (now, before) = (report.count, old.count);
   return report.severity.index > old.severity.index ||
       (report.isOutcome && !old.isOutcome) ||
       (now != null && before != null && now > before);

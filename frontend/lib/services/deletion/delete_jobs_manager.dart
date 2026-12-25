@@ -5,7 +5,7 @@
 // BackoffSchedule and poll accepted jobs to their end. Every apply to the
 // in-memory `jobs` is fenced by the binding token, and a target that newly
 // reaches deleted asks for one `/changes` sync. No UI here, and no Drift
-// table: jobs live in memory; only the submissions are durable.
+// table: jobs live in memory; DeletionEnds keeps their ends over a restart.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -18,6 +18,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
+import 'package:frontend/services/deletion/deletion_ends.dart';
 import 'package:frontend/services/deletion/deletion_preview.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -114,6 +115,7 @@ class DeleteJobsManager {
 
   final LibraryToolsApi _api;
   final DurableSubmission _submissions;
+  late final _ends = DeletionEnds(_submissions, _binding);
   final ServerBindingRepository _binding;
   final ServerBindingGate _gate;
   final Future<AdvertisedFeature<LibraryToolsFeature>?> Function() _feature;
@@ -265,9 +267,9 @@ class DeleteJobsManager {
     request('follow', bypassBackoff: true);
   }
 
-  /// Acknowledges the end of a job that is over or has no known end; does
-  /// nothing for one under way. The job stays in [jobs]: one with no known end
-  /// still holds a duplicate's other copy.
+  /// Acknowledges, for good, the end of a job that is over or has no known
+  /// end; does nothing for one under way. The job stays in [jobs]: one with
+  /// no known end still holds a duplicate's other copy.
   void dismiss(String operationUuid) {
     final phase = _jobs.value[operationUuid]?.phase;
     if (phase == null) return;
@@ -276,8 +278,13 @@ class DeleteJobsManager {
     }
   }
 
-  void _acknowledge(String operationUuid) => _acknowledged.value =
-      Set.unmodifiable({..._acknowledged.value, operationUuid});
+  void _acknowledge(String operationUuid) {
+    _acknowledged.value = Set.unmodifiable({
+      ..._acknowledged.value,
+      operationUuid,
+    });
+    _ends.dealtWith(operationUuid);
+  }
 
   /// Reads the server's list of unfinished jobs and loads every job not
   /// finished there (pending, running, or a status this app does not know) that
@@ -383,6 +390,7 @@ class DeleteJobsManager {
     _closed = true;
     if (!_closing.isCompleted) _closing.complete();
     await _runner.quiesce();
+    await _ends.settled;
     if (!_followFailed.isClosed) unawaited(_followFailed.close());
   }
 
@@ -471,11 +479,8 @@ class DeleteJobsManager {
     // Durable rows, not just memory: this holds after a relaunch before any
     // pass ran. A lost answer is resolved status-first, never by resending.
     final pending = {
-      for (final row in await _submissions.unresolved(
-        bindingToken: token,
-        kind: submissionKind,
-      ))
-        for (final t in _targetsOf(row.frozenBodyJson)) t.uuidId,
+      for (final row in await _unresolved(token))
+        for (final t in frozenDeletionTargets(row.frozenBodyJson)) t.uuidId,
     };
     if (preview.targets.any((t) => pending.contains(t.uuid))) {
       throw const DeletionAwaitingAnswer();
@@ -508,8 +513,19 @@ class DeleteJobsManager {
     return op;
   }
 
+  Future<List<SubmissionRecord>> _unresolved(String token) =>
+      _submissions.unresolved(bindingToken: token, kind: submissionKind);
+
+  /// Adds the ends kept from before a restart to [jobs]; every pass does so.
+  Future<void> restoreEnds() => _ends.restore((ended) {
+    if (_closed) return;
+    // A job this scope already holds is newer than its record.
+    _jobs.value = Map.unmodifiable({...ended, ..._jobs.value});
+  });
+
   Future<PassOutcome> _runPass(Set<String> reasons) async {
     if (_closed) return const PassDone();
+    await restoreEnds();
     if (_isOffline()) {
       _reportFollowedNeedConnection();
       return const PassFailed(BackoffReason.offline);
@@ -532,10 +548,7 @@ class DeleteJobsManager {
       if (token == null) return const PassDone();
       var retry = false;
       final handled = <String>{};
-      for (final row in await _submissions.unresolved(
-        bindingToken: token,
-        kind: submissionKind,
-      )) {
+      for (final row in await _unresolved(token)) {
         final op = row.operationUuid;
         if (!_jobs.value.containsKey(op)) {
           await _apply(
@@ -546,7 +559,7 @@ class DeleteJobsManager {
                 phase: row.state == SubmissionState.ambiguous
                     ? DeleteJobPhase.unconfirmed
                     : DeleteJobPhase.submitting,
-                targets: _knownTargetsOf(row.frozenBodyJson),
+                targets: knownDeletionTargets(row.frozenBodyJson),
                 submittedAtMs: row.createdAtMs,
               ),
             ),
@@ -561,7 +574,8 @@ class DeleteJobsManager {
         switch (outcome) {
           case SubmissionAccepted(:final receipt):
             final targets =
-                _jobs.value[op]?.targets ?? _knownTargetsOf(row.frozenBodyJson);
+                _jobs.value[op]?.targets ??
+                knownDeletionTargets(row.frozenBodyJson);
             final DeletionJobDto dto;
             try {
               dto = DeletionJobDto.fromJson(receipt);
@@ -592,7 +606,7 @@ class DeleteJobsManager {
                   phase: DeleteJobPhase.rejected,
                   targets:
                       _jobs.value[op]?.targets ??
-                      _knownTargetsOf(row.frozenBodyJson),
+                      knownDeletionTargets(row.frozenBodyJson),
                   rejectionCode: code,
                   rejectionMessage: _finalRefusalSentences.remove(op),
                   submittedAtMs: row.createdAtMs,
@@ -657,19 +671,23 @@ class DeleteJobsManager {
     String token,
     DeletionJobDto dto,
     List<DeletionTargetDto> targets,
-  ) => _apply(token, () {
-    final job = DeleteJob.fromDto(dto, targets);
-    final held = _jobs.value[job.operationUuid];
-    final before = {
-      for (final i in held?.items ?? const <DeleteJobItem>[]) i.uuid: i.isGone,
-    };
-    if (job.items.any((i) => i.isGone && before[i.uuid] != true)) {
-      _syncNeeded = true;
-    }
-    final opened = held == null && _followed.contains(job.operationUuid);
-    if (opened && job.phase.isTerminal) _acknowledge(job.operationUuid);
-    _putJob(job);
-  });
+  ) async {
+    await _ends.keep(dto);
+    await _apply(token, () {
+      final job = DeleteJob.fromDto(dto, targets);
+      final held = _jobs.value[job.operationUuid];
+      final before = {
+        for (final i in held?.items ?? const <DeleteJobItem>[])
+          i.uuid: i.isGone,
+      };
+      if (job.items.any((i) => i.isGone && before[i.uuid] != true)) {
+        _syncNeeded = true;
+      }
+      final opened = held == null && _followed.contains(job.operationUuid);
+      if (opened && job.phase.isTerminal) _acknowledge(job.operationUuid);
+      _putJob(job);
+    });
+  }
 
   /// Tells [followFailed] that followed job [op] could not be read, when this
   /// scope holds no job for it (one it holds is shown as it is).
@@ -879,24 +897,6 @@ class DeleteJobsManager {
   Future<void> _apply(String token, void Function() write) async {
     await _binding.runFenced(token, () async {});
     if (!_closed) write();
-  }
-
-  /// The targets of a stored request; a [FormatException] when the stored
-  /// text cannot be read (a submit then sends nothing new).
-  static List<DeletionTargetDto> _targetsOf(String? frozenBodyJson) =>
-      frozenBodyJson == null
-      ? const []
-      : DeletionJobRequestDto.targetsOfFrozenJson(frozenBodyJson);
-
-  /// [_targetsOf] for a pass: a stored request that cannot be read has no
-  /// known targets. The pass still sends it as stored (the server's answer
-  /// settles it) and goes on with the other rows.
-  static List<DeletionTargetDto> _knownTargetsOf(String? frozenBodyJson) {
-    try {
-      return _targetsOf(frozenBodyJson);
-    } on FormatException {
-      return const [];
-    }
   }
 
   static SubmissionFailureDisposition? _commonFailure(Object e) => switch (e) {

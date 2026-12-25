@@ -116,7 +116,7 @@ class DuplicateBanners {
       if (exactLib.isNotEmpty)
         DuplicateBanner(
           kind: DuplicateBannerKind.exactLibrary,
-          headline: 'This audio is already in your library',
+          headline: _exactLibraryHeadline(exactLib),
           rows: exactLib.map(_libraryRow).toList(),
           needsChoice: !chosen.contains(DuplicateGroup.library),
         ),
@@ -305,6 +305,11 @@ List<String> _notes(DuplicateCheck check) {
       "This file couldn't be checked for exact copies",
   ];
 }
+
+String _exactLibraryHeadline(List<DuplicateMatch> matches) =>
+    _firstAvailableUuid(matches) == null
+    ? 'Same audio as a track that is no longer in your library'
+    : 'This audio is already in your library';
 
 String _fingerprintHeadline(List<DuplicateMatch> sortedLibrary) {
   for (final m in sortedLibrary) {

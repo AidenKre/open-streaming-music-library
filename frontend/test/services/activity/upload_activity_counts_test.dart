@@ -36,10 +36,10 @@ ActivityItem _attention(String title, {required int count}) => ActivityItem(
   destination: const OpenUploads(),
   endedTitle: 'No upload needs attention',
   isWork: false,
-  problemCount: count,
+  count: count,
 );
 
-ActivityItem _review(String title) => ActivityItem(
+ActivityItem _review(String title, {required int count}) => ActivityItem(
   id: 'upload:review',
   kind: ActivityKind.upload,
   severity: ActivitySeverity.info,
@@ -47,6 +47,7 @@ ActivityItem _review(String title) => ActivityItem(
   destination: const OpenUploads(),
   endedTitle: 'No upload is ready for review',
   isWork: false,
+  count: count,
 );
 
 void _countTests() {
@@ -62,10 +63,10 @@ void _countTests() {
 
     test('uploads held for review are reported', () {
       expect(_itemsFor(readyForReview: 1), [
-        _review('1 upload ready for review'),
+        _review('1 upload ready for review', count: 1),
       ]);
       expect(_itemsFor(readyForReview: 1200), [
-        _review('1,200 uploads ready for review'),
+        _review('1,200 uploads ready for review', count: 1200),
       ]);
     });
 
@@ -78,7 +79,7 @@ void _countTests() {
       );
       expect(items, [
         _attention('2 uploads need attention', count: 2),
-        _review('2 uploads ready for review'),
+        _review('2 uploads ready for review', count: 2),
       ]);
     });
 

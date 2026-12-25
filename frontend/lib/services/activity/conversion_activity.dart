@@ -29,7 +29,7 @@ final conversionActivityProvider = Provider<List<ActivityItem>>((ref) {
         destination: const OpenConversions(),
         endedTitle: 'No failed conversions left',
         isWork: false,
-        problemCount: failed,
+        count: failed,
       ),
   ];
 });

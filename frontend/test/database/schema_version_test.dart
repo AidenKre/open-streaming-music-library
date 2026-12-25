@@ -1,5 +1,4 @@
 // The app database's schema version.
-//
 // Schema history was reset before the first release: version 1 is the
 // baseline and no database from before the reset is upgraded. This file
 // proves, through production initialisation on real database files:
@@ -288,6 +287,7 @@ const _submissionColumns = [
   ('error_code', 0, 0),
   ('created_at', 1, 0),
   ('updated_at', 1, 0),
+  ('end_dealt_with', 1, 0),
 ];
 
 const _intentColumns = [
