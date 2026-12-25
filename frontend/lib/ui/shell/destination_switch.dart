@@ -100,10 +100,10 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 );
 
 /// Does at once what the switch answers to [destination]: opens a page through
-/// the shared navigation, shows a tab by [showTabRoot], puts an old page on top of
-/// all that is on the session host, or runs an action. A page that is on top of
-/// the tab it belongs to, or else of the shown one, already is shown there and
-/// not opened once more.
+/// the shared navigation, shows a tab by [showTabRoot], puts an old page on top
+/// of all that is on the session host, or runs an action. A page that is on top
+/// of the tab it belongs to, or else of the shown one, already is shown there
+/// and not opened once more.
 /// Before a page or the root of a tab is shown, all that lies above the frame
 /// is closed.
 ///
@@ -138,9 +138,9 @@ void openDestination(
 }
 
 /// Shows [tab] at its root and answers true, unless one of its pages holds
-/// changes that are not saved. Then the pages above that one are closed, and it
-/// is shown. Where it was on top already, it asks what is to become of the
-/// changes, as Back does.
+/// changes that are not saved. Then the pages above that one are closed, and
+/// [tab] is shown there. Where that page was on top already, it asks what is to
+/// become of the changes, as Back does.
 bool showTabRoot(WidgetRef ref, ShellTab tab) {
   final navigation = ref.read(navigationCommandsProvider);
   final pages = ref.read(navigationProvider).openPagesOf(tab);
