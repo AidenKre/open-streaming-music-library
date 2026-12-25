@@ -96,8 +96,10 @@ class AlbumWideBody extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 9.4),
-        AlbumWidePlayRow(state, measures, commands),
-        const SizedBox(height: 13),
+        if (!state.isSelecting) ...[
+          AlbumWidePlayRow(state, measures, commands),
+          const SizedBox(height: 13),
+        ],
         AboveAlbumRule(
           room: 14,
           child: AlbumDownloadAndSelect(state, header, commands),

@@ -4,6 +4,7 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_compact_head.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
+import 'package:frontend/features/album/view/album_select_bar.dart';
 import 'package:frontend/features/album/view/album_tracks.dart';
 import 'package:frontend/features/album/view/album_wide_body.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -73,13 +74,10 @@ class AlbumPage extends ConsumerWidget {
           : AlbumCompactHead(state, header: slimHeader, commands: commands),
       slimHead: slimHeader == null
           ? null
-          : PageSlimHead(
-              title: slimHeader.title,
-              secondLine: slimHeader.artist,
-              cover: Cover(slimHeader.coverArtId),
-              listLine: slimHeader.trackLine,
-              select: state.selectButton(commands),
-            ),
+          : _slimHead(state, slimHeader, commands),
+      bottomSlot: header == null || !state.isSelecting
+          ? null
+          : AlbumSelectBar(state, header, commands, isWide: isWide),
       awaitsList: switch (state.status) {
         LoadingStatus() || ErrorStatus() => true,
         EmptyStatus() || ReadyStatus() => false,
@@ -115,6 +113,18 @@ class AlbumPage extends ConsumerWidget {
       ],
     );
   }
+
+  PageSlimHead _slimHead(
+    AlbumState state,
+    AlbumHeader header,
+    AlbumCommands commands,
+  ) => PageSlimHead(
+    title: header.title,
+    secondLine: header.artist,
+    cover: Cover(header.coverArtId),
+    listLine: header.trackLine,
+    select: state.selectButton(commands),
+  );
 
   Widget _syncLine(AlbumState state, AlbumCommands commands) => SyncLineView(
     line: state.syncLine,

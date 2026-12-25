@@ -101,7 +101,8 @@ class PageSpec {
   ///
   /// With it the [slimHead] is shown as soon as the lower edge of this has come
   /// up to that of the slim head, so that the line of the list stays where it
-  /// is.
+  /// is. The list also stays where it is when this gets another height while
+  /// the slim head is shown.
   final Widget? headerEnd;
 
   /// Takes the place of the mini player, such as the bar of the select mode.

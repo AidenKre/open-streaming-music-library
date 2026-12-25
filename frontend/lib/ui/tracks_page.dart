@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -23,19 +22,15 @@ import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
-import 'package:frontend/ui/widgets/collection_action_header.dart';
 import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/playback_notice.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 class TracksPage extends ConsumerStatefulWidget {
-  /// The album this list shows, or null for the whole library.
-  final AlbumScope? album;
-
   /// Browse-all capability (the whole library with the Downloaded chip and
-  /// in-page search), not "navigator root". Requires no album. The page owns
-  /// no chrome: `TracksBrowsePage` / the album detail route supply it.
+  /// in-page search), not "navigator root". The page owns no chrome:
+  /// `TracksBrowsePage` supplies it.
   final bool browseAll;
 
   /// Selection mode (whole-library only, so it needs [browseAll]): rows
@@ -45,14 +40,7 @@ class TracksPage extends ConsumerStatefulWidget {
   /// and window changes. Null: the normal browse page.
   final TrackSelectionControls? selection;
 
-  /// The whole library's tracks.
-  const TracksPage({super.key, this.browseAll = false, this.selection})
-    : album = null;
-
-  /// One album's tracks: a detail list, with no chip, search or selection.
-  const TracksPage.album(AlbumScope this.album, {super.key})
-    : browseAll = false,
-      selection = null;
+  const TracksPage({super.key, this.browseAll = false, this.selection});
 
   @override
   ConsumerState<TracksPage> createState() => _TracksPageState();
@@ -67,20 +55,17 @@ class _TracksPageState extends ConsumerState<TracksPage>
   int get pageSize => 50;
 
   /// The downloaded-only filter this list (and the queue built from a tap)
-  /// uses. Root: the chip. Detail sub-routes (an album's tracks) have no
-  /// chip and never filter. Whenever a list shows tracks that can't play
-  /// offline, it dims and disables them.
+  /// uses: the chip. Whenever a list shows tracks that can't play offline, it
+  /// dims and disables them.
   bool get _downloadedOnly => filters.downloaded;
-
-  AlbumScope? get _album => widget.album;
 
   @override
   void initState() {
     super.initState();
     assert(widget.selection == null || widget.browseAll);
     // Creating a Tracks browse route refreshes the library;
-    // the initial sync belongs to the session host, so details don't, and
-    // neither does Manage library's track picker (a selection list).
+    // the initial sync belongs to the session host. Manage library's track
+    // picker (a selection list) doesn't.
     if (widget.browseAll) {
       if (widget.selection == null) _refreshLibrary();
       initRootBrowse(type: SearchType.tracks);
@@ -105,17 +90,11 @@ class _TracksPageState extends ConsumerState<TracksPage>
   @override
   Stream<List<TrackUI>> watchPage({required int limit}) {
     final repo = ref.read(browseRepositoryProvider);
-    return repo.watchTracks(
-      album: _album,
-      limit: limit,
-      downloadedOnly: _downloadedOnly,
-    );
+    return repo.watchTracks(limit: limit, downloadedOnly: _downloadedOnly);
   }
 
   @override
   Widget build(BuildContext context) {
-    // Detail lists don't filter (they dim instead), so an offline flip
-    // needn't re-fetch them.
     listenForBrowseChanges();
     final _RowContext rows = (
       manager: ref.watch(downloadManagerListenableProvider),
@@ -140,8 +119,6 @@ class _TracksPageState extends ConsumerState<TracksPage>
 
     final body = Column(
       children: [
-        if (_album != null)
-          CollectionActionHeader(scope: _album!, empty: paginationLoadedEmpty),
         if (hasBrowseControls) buildBrowseHeader(hintText: 'Search tracks'),
         if (widget.browseAll && widget.selection == null)
           const LibrarySyncStatusView(showProgress: false),
@@ -203,7 +180,6 @@ class _TracksPageState extends ConsumerState<TracksPage>
                 .read(libraryActionsProvider)
                 .playQuery(
                   track,
-                  album: _album,
                   // Queue exactly what the filtered list shows.
                   downloadedOnly: _downloadedOnly,
                 ),
@@ -276,9 +252,9 @@ class _TracksPageState extends ConsumerState<TracksPage>
     final conversionJob = rows.conversionJobs
         .where((j) => j.uuidId == track.uuidId && j.isActive)
         .firstOrNull;
-    // Offline, an unfiltered list (a detail route, or the root tab with the
-    // chip switched off) keeps every row visible; LibraryTrackTile dims and
-    // disables any track that can't play (PlaybackAvailability).
+    // Offline, an unfiltered list (the chip switched off) keeps every row
+    // visible; LibraryTrackTile dims and disables any track that can't play
+    // (PlaybackAvailability).
     return LibraryTrackTile(
       track: track,
       trailing: trailing,

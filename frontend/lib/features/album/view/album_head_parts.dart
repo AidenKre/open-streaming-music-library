@@ -6,6 +6,7 @@ import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/button_lines.dart';
 import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/dotted_line.dart';
 import 'package:frontend/ui/design/menu.dart';
@@ -154,55 +155,89 @@ class _MoreButton extends StatelessWidget {
   );
 }
 
-/// 'Download album' while [state] offers it, and how much of the album is on
-/// this device.
+/// The buttons for the downloads of the album that [state] offers, and after
+/// them how much of it is on this device. Below both buttons that has a line of
+/// its own where the page is not [isWide].
 class AlbumDownloadLine extends StatelessWidget {
   const AlbumDownloadLine(
-    this.state, {
+    this.state,
+    this.header,
+    this.commands, {
     super.key,
-    required this.header,
-    required this.onDownload,
+    required this.isWide,
   });
 
   final AlbumState state;
   final AlbumHeader header;
-  final VoidCallback onDownload;
+  final AlbumCommands commands;
+  final bool isWide;
+
+  static const _besideText = 14.0;
 
   @override
   Widget build(BuildContext context) {
     final osml = context.osml;
-    return Row(
-      spacing: 14,
-      children: [
-        if (state.offersDownload)
-          SizedBox(
-            height: albumButtonHeight,
-            child: Button(
-              label: 'Download album',
-              size: .small,
-              sign: .download,
-              isBusy: state.isBusy,
-              onTap: onDownload,
+    final onDevice = Text(
+      header.onDeviceText,
+      style: osml.type(.detail).copyWith(color: osml.color(.textMuted)),
+    );
+    return Container(
+      constraints: const BoxConstraints(minHeight: albumButtonHeight),
+      alignment: .centerLeft,
+      child: state.offersDeleteDownloads
+          ? _withDelete(onDevice)
+          : Row(
+              spacing: _besideText,
+              children: [
+                if (state.offersDownload) _download,
+                Expanded(child: onDevice),
+              ],
             ),
-          ),
-        Expanded(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: albumButtonHeight),
-            child: Align(
-              alignment: .centerLeft,
-              heightFactor: 1,
-              child: Text(
-                header.onDeviceText,
-                style: osml
-                    .type(.detail)
-                    .copyWith(color: osml.color(.textMuted)),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
+
+  /// [onDevice] goes on below the buttons where it has no room beside them.
+  Widget _withDelete(Widget onDevice) => Wrap(
+    spacing: _besideText,
+    runSpacing: 8,
+    crossAxisAlignment: .center,
+    children: [
+      if (state.offersDownload)
+        ButtonLines.fromLeft(
+          widths: isWide ? const [210, 163.4] : const [188, 156],
+          spacing: 12,
+          children: [_deleteDownloads, _download],
+        )
+      else
+        _deleteDownloads,
+      if (state.offersDownload && !isWide)
+        SizedBox(width: double.infinity, child: onDevice)
+      else
+        onDevice,
+    ],
+  );
+
+  Widget get _deleteDownloads => SizedBox(
+    height: albumButtonHeight,
+    child: Button(
+      label: 'Delete downloads',
+      kind: .destructive,
+      sign: .close,
+      isBusy: state.isBusy,
+      onTap: commands.pressDeleteDownloads,
+    ),
+  );
+
+  Widget get _download => SizedBox(
+    height: albumButtonHeight,
+    child: Button(
+      label: 'Download album',
+      size: .small,
+      sign: .download,
+      isBusy: state.isBusy,
+      onTap: commands.pressDownload,
+    ),
+  );
 }
 
 /// The buttons for the list of an album. The header and the slim head have the

@@ -65,6 +65,10 @@ class AlbumTracks extends StatelessWidget {
     isConverting: row.isConverting,
     unsupportedCodec: row.unsupportedCodec,
     canPlay: row.canPlay,
+    tickBox: switch (state.isSelecting) {
+      false => null,
+      true => row.isSelected ? .ticked : .empty,
+    },
     ruled: true,
     actions: [
       if (row.canPlay)

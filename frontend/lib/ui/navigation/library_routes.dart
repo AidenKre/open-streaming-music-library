@@ -19,7 +19,7 @@ import 'package:frontend/ui/session/session_host.dart';
 void openArtistDetail(BuildContext context, ArtistUI artist) =>
     _open(context, OpenArtist(ArtistScope(artistId: artist.id)));
 
-/// An album's track list.
+/// The page of an album.
 void openAlbumDetail(BuildContext context, AlbumUI album) => _open(
   context,
   OpenAlbum(AlbumScope(artistId: album.artistId, albumId: album.id)),
