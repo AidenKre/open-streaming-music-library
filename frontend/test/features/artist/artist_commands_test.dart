@@ -141,45 +141,53 @@ void _albumTests() {
     expect(h.actions.calls.last, 'play album(4,26)');
   });
 
-  test('Pause on the album that is heard pauses the player, and on any other '
-      'album or while it is paused does nothing', () async {
-    final h = await ArtistHarness.create();
-    await h.open();
-    final current = (await h.track('f2')).track;
-    Future<ArtistState> report({required bool isPlaybackOn}) {
-      h.player.report(
-        AudioState(
-          playback: PlaybackSlice(
-            currentTrack: current,
-            playWhenReady: isPlaybackOn,
+  test(
+    'Pause on the album that is heard pauses the player, on any other album '
+    'or while it is paused it does nothing, and Play goes on after it',
+    () async {
+      final h = await ArtistHarness.create();
+      await h.open();
+      final current = (await h.track('f2')).track;
+      Future<ArtistState> report({required bool isPlaybackOn}) {
+        h.player.report(
+          AudioState(
+            playback: PlaybackSlice(
+              currentTrack: current,
+              playWhenReady: isPlaybackOn,
+            ),
           ),
-        ),
-      );
-      return h.shows(
-        (state) =>
-            state.album('Air').isPlaying && state.isPlaybackOn == isPlaybackOn,
-      );
-    }
+        );
+        return h.shows(
+          (state) =>
+              state.album('Air').isPlaying &&
+              state.isPlaybackOn == isPlaybackOn,
+        );
+      }
 
-    final paused = await report(isPlaybackOn: false);
-    expect(paused.isHeard(paused.album('Air')), isFalse);
-    h.commands().pressPauseAlbum('25');
-    expect(h.player.calls, isEmpty);
+      final paused = await report(isPlaybackOn: false);
+      expect(paused.isHeard(paused.album('Air')), isFalse);
+      h.commands().pressPauseAlbum('25');
+      expect(h.player.calls, isEmpty);
+      h.commands().pressPlayAlbum('25');
+      expect(h.player.calls, ['resume']);
+      expect(h.actions.calls, isEmpty);
+      h.player.calls.clear();
 
-    final heard = await report(isPlaybackOn: true);
-    expect(
-      [
-        for (final album in heard.content.albums)
-          if (heard.isHeard(album)) album.title,
-      ],
-      ['Air'],
-    );
-    h.commands()
-      ..pressPauseAlbum('21')
-      ..pressPauseAlbum('25');
-    expect(h.player.calls, ['pause']);
-    expect(h.actions.calls, isEmpty);
-  });
+      final heard = await report(isPlaybackOn: true);
+      expect(
+        [
+          for (final album in heard.content.albums)
+            if (heard.isHeard(album)) album.title,
+        ],
+        ['Air'],
+      );
+      h.commands()
+        ..pressPauseAlbum('21')
+        ..pressPauseAlbum('25');
+      expect(h.player.calls, ['pause']);
+      expect(h.actions.calls, isEmpty);
+    },
+  );
 
   test('an album of which nothing can play now cannot be played, which a '
       'download changes', () async {
