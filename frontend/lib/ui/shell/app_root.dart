@@ -267,8 +267,8 @@ class _AppRootState extends ConsumerState<AppRoot> {
             id: id,
             message: message,
             frameHeight: _frame?.bottomHeight ?? 0,
-            // It is still in the tree after another took its place, until
-            // the next frame.
+            // Its time runs until the next frame, also when another toast has
+            // taken its place by then.
             onEnd: () {
               if (identical(_toast, toast)) _removeToast();
             },
