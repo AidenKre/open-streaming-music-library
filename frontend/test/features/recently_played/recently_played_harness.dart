@@ -14,6 +14,7 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
@@ -312,6 +313,31 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
     matches,
     describe: _describe,
   );
+
+  /// Every state of [place] from now on, as it comes.
+  List<RecentlyPlayedState> recordStates(RecentlyPlayedPlace place) {
+    final states = <RecentlyPlayedState>[];
+    container.listen(
+      recentlyPlayedStateProvider(place),
+      (_, state) => states.add(state),
+    );
+    return states;
+  }
+
+  /// Waits until it is known whether anything in the last snapshots of [place]
+  /// can play, and the state has that.
+  Future<void> knowsWhatPlays(RecentlyPlayedPlace place) async {
+    await firstState(
+      canPlayListProvider(
+        RecentlyPlayedList([
+          for (final kind in place.kinds) lastSnapshot(kind),
+        ]),
+      ),
+      (canPlay) => canPlay != null,
+      describe: (canPlay) => 'can play: $canPlay',
+    );
+    await container.pump();
+  }
 
   RecentlyPlayedState state(RecentlyPlayedPlace place) =>
       container.read(recentlyPlayedStateProvider(place));

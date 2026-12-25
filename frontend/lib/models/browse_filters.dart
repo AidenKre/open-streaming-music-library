@@ -3,16 +3,15 @@ import 'package:frontend/models/app/value_equal.dart';
 /// How a surface's Downloaded filter reacts to connectivity.
 enum OfflineFilterPolicy {
   /// Offline switches Downloaded on; reconnecting undoes only that ON.
-  /// The root browse tabs and Search.
   autoApply,
 
-  /// Never touched by connectivity (Home's chip and See all).
+  /// Never touched by connectivity: only the user, or the page around it,
+  /// changes it.
   manual,
 }
 
-/// The filter-chip selection for one browse surface (a root browse tab,
-/// Search or Home). Session-only: it is held by the page or view model it
-/// belongs to, never global or persisted.
+/// The filter-chip selection for one browse surface. Session-only: it is held
+/// by the page or view model it belongs to, never global or persisted.
 ///
 /// Minimal on purpose — a new filter is a new field + `copyWith` arg, a chip in
 /// `FilterBar`, and its query clause. The search text is not part of it.

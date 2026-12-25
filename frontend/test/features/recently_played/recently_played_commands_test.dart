@@ -7,9 +7,11 @@ import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/recently_played/recently_played_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/repositories/recents_snapshot_pager.dart';
 
 import 'recently_played_harness.dart';
 
@@ -24,6 +26,7 @@ void main() {
   _playTests();
   _expiredPlayTests();
   _playOffTests();
+  _keptPlayTests();
   _tapTests();
   _seeAllTests();
   _menuTests();
@@ -117,6 +120,50 @@ void _expiredPlayTests() {
     expect(after.listValue, before.listValue);
   });
 
+  test('Play and Shuffle do nothing more until the new snapshots of all kinds '
+      'are shown', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.open(overview);
+    await h.shows(overview, (state) => state.canPlay);
+    await h.playLastOnes();
+    h.snapshots.asked.clear();
+    final gate = Completer<void>();
+    h.snapshots
+      ..captureGate = gate.future
+      ..isFailing = (key) => (key as RecentsFilterKey).kind == .albums;
+    h.actions.scopeOutcome = const RejectedExpiredSnapshot();
+    await h.run(overview, (commands) => commands.pressPlay());
+    void pressBoth() => h.commands(overview)
+      ..pressPlay()
+      ..pressShuffle();
+    pressBoth();
+
+    // All but the albums are new.
+    gate.complete();
+    await h.shows(
+      overview,
+      (state) =>
+          state.list(.albums).moreStatus is ErrorStatus &&
+          state.names(.artists).first == 'Echo' &&
+          state.names(.singles).first == 'Hail' &&
+          state.names(.tracks).first == 'Hail',
+    );
+    expect(h.state(overview).canPlay, isTrue);
+    pressBoth();
+    expect(h.actions.calls, ['playList']);
+    expect(h.toasts, ['This list was out of date. Try again.']);
+    expect(h.snapshots.asked, unorderedEquals(snapshotOfEach(overview)));
+
+    h.snapshots.isFailing = (_) => false;
+    h.commands(overview).retry();
+    await h.showsLastOnes(overview);
+    h.actions.scopeOutcome = const RejectedEmpty();
+    await h.run(overview, (commands) => commands.pressShuffle());
+    expect(h.startedSnapshots, [
+      for (final kind in _pageOrder) h.lastSnapshot(kind),
+    ]);
+  });
+
   test('another refusal is told and takes no new snapshot', () async {
     final h = await RecentlyPlayedHarness.create();
     await h.open(allTracks);
@@ -162,6 +209,45 @@ void _playOffTests() {
   });
 }
 
+void _keptPlayTests() {
+  test(
+    'Play stays on when the page comes back and takes new snapshots',
+    () async {
+      final h = await RecentlyPlayedHarness.create();
+      await h.open(overview);
+      await h.shows(overview, (state) => state.canPlay);
+      final states = h.recordStates(overview);
+      await h.playLastOnes();
+      h.openAndCloseSettings();
+      await h.showsLastOnes(overview);
+      await h.knowsWhatPlays(overview);
+      expect(states, isNotEmpty);
+      expect([for (final state in states) state.canPlay], everyElement(isTrue));
+    },
+  );
+
+  test(
+    'with another filter Play is off until it is known what plays',
+    () async {
+      final h = await RecentlyPlayedHarness.create(onDevice: const {});
+      await h.open(overview);
+      await h.shows(overview, (state) => state.canPlay);
+      final states = h.recordStates(overview);
+      h.commands(overview).pressDownloaded();
+      await h.shows(overview, (state) => state.isDownloadedOnly);
+      await h.showsRead(overview);
+      await h.knowsWhatPlays(overview);
+      final filtered = states.where((state) => state.isDownloadedOnly);
+      expect([for (final s in filtered) s.canPlay], everyElement(isFalse));
+
+      states.clear();
+      h.commands(overview).pressDownloaded();
+      await h.shows(overview, (state) => state.canPlay);
+      expect(states.last.isDownloadedOnly, isFalse);
+    },
+  );
+}
+
 void _tapTests() {
   test('a tap opens the artist or album, or plays the one track or single; one '
       'on a row that is not shown does nothing', () async {
@@ -194,7 +280,9 @@ void _tapTests() {
     await h.shows(allTracks, (state) => state.isDownloadedOnly);
     h.commands(allTracks).pressDownloaded();
     await h.showsNames(allTracks, .tracks, played[MediaKind.tracks]!);
-    h.commands(allTracks).tapRow(.tracks, 'a2');
+    h.commands(allTracks)
+      ..tapRow(.tracks, 'a2')
+      ..pressRowAction(.tracks, 'a2', .playNext);
     await h.run(allTracks, (commands) => commands.tapRow(.tracks, 's5'));
     expect(h.actions.calls, ['playFromList s5 @0 recents']);
   });

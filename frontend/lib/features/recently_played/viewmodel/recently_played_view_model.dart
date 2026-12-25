@@ -38,6 +38,14 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
   late RecentlyPlayedReading _reading;
   bool _isRefreshing = false;
 
+  /// The last known answer to whether anything can play, and the filter it is
+  /// for. It holds until that of new snapshots is known, so that Play does not
+  /// go off for a moment with each of them.
+  ({bool isDownloadedOnly, bool? canPlay})? _known;
+
+  /// The list that Play was refused for, as a snapshot of it had expired.
+  RecentlyPlayedList? _refused;
+
   PlayedLists get _lists => _reading.lists;
 
   @override
@@ -51,11 +59,20 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
         keepWhileOpen(ref, destination);
     }
     _reading = ref.watch(recentlyPlayedReadingProvider(place));
+    final canPlay = _reading.canPlay;
+    final isDownloadedOnly = _reading.isDownloadedOnly;
+    if (canPlay != null || _known?.isDownloadedOnly != isDownloadedOnly) {
+      _known = (isDownloadedOnly: isDownloadedOnly, canPlay: canPlay);
+    }
     return _currentState();
   }
 
-  RecentlyPlayedState _currentState() =>
-      buildRecentlyPlayedState(place, _reading, isBusy: _runner.busy);
+  RecentlyPlayedState _currentState() => buildRecentlyPlayedState(
+    place,
+    _reading,
+    canPlay: _known?.canPlay,
+    isBusy: _runner.busy,
+  );
 
   @override
   void takeSnapshot() => _lists.renew();
@@ -109,10 +126,18 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
     Future<PlaybackOutcome> Function(LibraryActionControls, PlayableList) start,
   ) async {
     final list = _reading.playable;
-    if (!state.canPlay || list == null) return;
+    if (!state.canPlay || list == null || _isRefused(list)) return;
     final outcome = await _runner.run((actions) => start(actions, list));
-    if (outcome is RejectedExpiredSnapshot && ref.mounted) takeSnapshot();
+    if (outcome is! RejectedExpiredSnapshot || !ref.mounted) return;
+    _refused = list;
+    takeSnapshot();
   }
+
+  /// Whether [list] still has a snapshot of the refused one. The new ones of a
+  /// page come in one by one.
+  bool _isRefused(RecentlyPlayedList list) => list.snapshots.any(
+    (shown) => _refused?.snapshots.any((old) => identical(old, shown)) ?? false,
+  );
 
   @override
   void pressSeeAll(MediaKind kind) {
@@ -136,7 +161,12 @@ class RecentlyPlayedViewModel extends ViewModel<RecentlyPlayedState>
 
   @override
   void loadMore() {
-    if (place is! RecentlyPlayedOverview) _lists[place.kinds.single].loadMore();
+    switch (place) {
+      case RecentlyPlayedOverview():
+        break;
+      case RecentlyPlayedSectionPlace() || RecentlyPlayedFullList():
+        _lists[place.kinds.single].loadMore();
+    }
   }
 
   /// The shown row [id] of the list of [kind] with its item; null when it has

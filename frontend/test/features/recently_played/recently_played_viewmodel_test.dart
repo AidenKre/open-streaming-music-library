@@ -35,6 +35,7 @@ void main() {
   _midnightTests();
   _followTests();
   _emptyTests();
+  _emptyOfflineTests();
   _failureTests();
   _filterTests();
   _offlineFilterTests();
@@ -178,6 +179,18 @@ void _followTests() {
     expect(h.snapshots.asked, hasLength(1));
   });
 
+  test('when every loaded row has left the library the next page is read by '
+      'itself', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.seedLongHistory();
+    final loaded = (await h.open(allTracks)).list(MediaKind.tracks).rows;
+    await h.removeFromLibrary([for (final row in loaded) row.item.id]);
+    await h.showsNames(allTracks, MediaKind.tracks, [
+      ...longNames.skip(loaded.length).take(loaded.length),
+    ]);
+    expect(h.snapshots.asked, hasLength(1));
+  });
+
   test('a loaded album and a loaded artist take a new name', () async {
     final h = await RecentlyPlayedHarness.create();
     await h.open(overview);
@@ -215,6 +228,26 @@ void _emptyTests() {
       expect({for (final l in filtered.lists) l.status}, {noDownloads});
     });
   }
+}
+
+void _emptyOfflineTests() {
+  test('offline with the filter off a history without a play gives no reason '
+      'why Play is off', () async {
+    final h = await RecentlyPlayedHarness.create(hasHistory: false);
+    await h.open(overview);
+    h.goOffline();
+    await h.shows(overview, (state) => state.isDownloadedOnly);
+    h.commands(overview).pressDownloaded();
+    await h.shows(
+      overview,
+      (state) =>
+          state.status ==
+          const EmptyStatus(message: 'No recently played items'),
+    );
+    await h.knowsWhatPlays(overview);
+    final state = h.state(overview);
+    expect((state.canPlay, state.playOffReason), (false, null));
+  });
 }
 
 void _failureTests() {

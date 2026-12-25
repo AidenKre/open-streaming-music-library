@@ -1,5 +1,5 @@
 import 'package:frontend/features/recently_played/viewmodel/recently_played_place.dart';
-import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -133,33 +133,7 @@ final playedListsProvider = Provider.autoDispose
           (_, isOffline) => lists.setOffline(isOffline),
         );
       if (place is RecentlyPlayedPagePlace) {
-        _listenForArrivals(ref, place, lists.renew);
+        listenForArrivals(ref, place.destination, lists.renew);
       }
       return lists;
     });
-
-/// Calls [onArrival] each time the page of [place] is opened once more or comes
-/// back to the front.
-void _listenForArrivals(
-  Ref ref,
-  RecentlyPlayedPagePlace place,
-  void Function() onArrival,
-) {
-  final page = place.destination;
-  ({int opened, int inFront}) countsIn(NavigationState navigation) => (
-    opened: [
-      for (final tab in ShellTab.values)
-        ...navigation.stackOf(tab).where((open) => open == page),
-    ].length,
-    inFront: navigation.frontCountOf(page),
-  );
-
-  var before = countsIn(ref.read(navigationProvider));
-  ref.listen(navigationProvider, (_, navigation) {
-    final now = countsIn(navigation);
-    final hasArrived =
-        now.opened > before.opened || now.inFront > before.inFront;
-    before = now;
-    if (hasArrived) onArrival();
-  });
-}

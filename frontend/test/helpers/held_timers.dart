@@ -6,6 +6,10 @@ import 'fake_clock.dart';
 
 /// The timers of a minute or longer, which fire as [clock] is moved with
 /// [elapse] and take no real time. Every shorter one is left as it is.
+///
+/// For code that starts its timers itself and goes by the clock, such as one
+/// that looks again every minute. Code that is handed its timers takes the
+/// `ManualTimers` of `upload_manager_harness.dart`, which a test fires by hand.
 class HeldTimers {
   HeldTimers(this.clock);
 

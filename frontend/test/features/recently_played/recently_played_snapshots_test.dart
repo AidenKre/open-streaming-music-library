@@ -25,6 +25,11 @@ typedef _Trigger = (
 final _renewals = <_Trigger>[
   ('coming back to the front', overview, (h) => h.openAndCloseSettings()),
   ('coming back to a page that was not drawn', overview, _hideAndShow),
+  (
+    'opening it on another tab',
+    overview,
+    (h) => h.navigation.open(overview.destination, tab: ShellTab.search),
+  ),
   ('takeSnapshot', overview, (h) => h.commands(overview).takeSnapshot()),
   ('takeSnapshot', home, (h) => h.commands(home).takeSnapshot()),
   ('coming back to the front', allTracks, (h) => h.openAndCloseSettings()),
@@ -269,11 +274,7 @@ Future<void> _expectKeepsPlace(
   final before = await h.showsNames(allTracks, _tracks, [
     ...longNames.take(2 * page),
   ]);
-  final states = <RecentlyPlayedState>[];
-  h.container.listen(
-    recentlyPlayedStateProvider(allTracks),
-    (_, state) => states.add(state),
-  );
+  final states = h.recordStates(allTracks);
   await h.correctPlayOf(RecentlyPlayedHarness.longId(120));
   h.snapshots.asked.clear();
   renew();

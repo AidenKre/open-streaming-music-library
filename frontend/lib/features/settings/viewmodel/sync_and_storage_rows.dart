@@ -1,6 +1,6 @@
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -14,21 +14,10 @@ import 'package:riverpod/riverpod.dart';
 final syncAndStorageRowsProvider = Provider.autoDispose<List<SettingsRow>>((
   ref,
 ) {
-  ref.listen(
-    navigationProvider.select(
-      (now) => (
-        fronts: now.frontCountOf(const OpenSettings()),
-        tabs: ShellTab.values.where(now.isInSettings).length,
-      ),
-    ),
-    (before, now) {
-      final (:fronts, :tabs) = before ?? (fronts: 0, tabs: 0);
-      // The first page to open starts the first read.
-      final isAnotherPage = tabs > 0 && now.tabs > tabs;
-      if (now.fronts > fronts || isAnotherPage) {
-        ref.read(coverCacheStatusProvider.notifier).readAgain();
-      }
-    },
+  listenForArrivals(
+    ref,
+    const OpenSettings(),
+    () => ref.read(coverCacheStatusProvider.notifier).readAgain(),
   );
   final contributed = ref.watch(contributedSettingsRowsProvider);
   return [

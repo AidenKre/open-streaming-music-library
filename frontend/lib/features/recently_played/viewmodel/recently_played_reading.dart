@@ -45,9 +45,10 @@ typedef RecentlyPlayedReading = ({
 
   /// Everything the lists of a page stand for. Null until every one of them has
   /// its snapshot, and for a section.
-  PlayableList? playable,
+  RecentlyPlayedList? playable,
 
-  /// Whether anything in [playable] can play. Null while that is not known.
+  /// Whether anything in [playable] can play. Null while that is not known, as
+  /// it is for a moment after every new snapshot.
   bool? canPlay,
 
   /// Whether the device has no connection.
@@ -84,7 +85,7 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
       );
     });
 
-PlayableList? _playableOf(RecentlyPlayedPlace place, PlayedLists lists) {
+RecentlyPlayedList? _playableOf(RecentlyPlayedPlace place, PlayedLists lists) {
   if (place is RecentlyPlayedSectionPlace) return null;
   final snapshots = [for (final kind in place.kinds) ?lists[kind].token];
   return snapshots.length == place.kinds.length
