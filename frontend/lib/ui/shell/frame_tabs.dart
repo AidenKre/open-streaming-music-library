@@ -27,7 +27,8 @@ class FrameTabs extends StatelessWidget {
     required this.onPress,
   });
 
-  final ShellTab shown;
+  /// Null: none of them is marked.
+  final ShellTab? shown;
 
   /// The number after the name of the queue; none for 0 and for null.
   final int? queueCount;

@@ -105,7 +105,12 @@ Map<SettingsSection, List<SettingsRowState>> _secondColumn(
     ),
   ],
   SettingsSection.syncAndStorage: [
-    settingsRow('sync', _link, title: 'History sync', subtitle: 'Up to date'),
+    settingsRow(
+      'sync',
+      const LinkControl(label: 'Details'),
+      title: 'History sync',
+      subtitle: 'Up to date',
+    ),
     settingsRow(
       'notifications',
       _link,
@@ -212,6 +217,12 @@ final rowKinds = <String, Map<SettingsSection, List<SettingsRowState>>>{
         _link,
         title: 'Link',
         subtitle: 'To a page with more',
+      ),
+      settingsRow(
+        'named link',
+        const LinkControl(label: 'Details'),
+        title: 'Link with a label',
+        subtitle: 'Up to date',
       ),
     ],
     SettingsSection.appearance: [

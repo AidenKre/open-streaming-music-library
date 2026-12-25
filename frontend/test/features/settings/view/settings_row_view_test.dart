@@ -85,6 +85,13 @@ void _choiceTests() {
 
       await tester.tap(spokenPart('Change Quality'));
       await tester.pumpAndSettle();
+      for (final label in control.labels) {
+        expect(
+          tester.getSemantics(spokenPart(label)),
+          isSemantics(isChecked: label == '192 kbps'),
+          reason: label,
+        );
+      }
       await tester.tap(spokenPart('96 kbps'));
       await tester.pumpAndSettle();
       expect(commands.calls, ['choose id 2']);
@@ -128,6 +135,7 @@ void _pressTests() {
   ) async {
     for (final (control, label, calls) in const [
       (LinkControl(), 'Open Quality', ['press id']),
+      (LinkControl(label: 'Details'), 'Details Quality', ['press id']),
       (ActionControl(value: 'High'), 'Change Quality', ['press id']),
       (ActionControl(), 'Quality', ['press id']),
       (ActionControl(isRunning: true), 'Quality', <String>[]),

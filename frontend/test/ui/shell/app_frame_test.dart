@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -86,6 +87,28 @@ void _tabTests() {
       }
     });
   }
+
+  testWidgets('no tab is selected while Settings is open on the shown one', (
+    tester,
+  ) async {
+    setWindow(tester, _phone);
+    final stage = FrameStage(tester);
+    await stage.show();
+    List<String> selected() => [
+      for (final tab in ShellTab.values)
+        if (spokenNode(tab.label).flagsCollection.isSelected == .isTrue)
+          tab.label,
+    ];
+    expect(selected(), ['Home']);
+
+    stage.navigation.open(const OpenSettings());
+    await tester.pumpAndSettle();
+    expect(selected(), isEmpty);
+
+    stage.tab = .library;
+    await tester.pumpAndSettle();
+    expect(selected(), ['Library']);
+  });
 
   testWidgets('a tab takes a press in all of its quarter of the width, also '
       'the shown one', (tester) async {

@@ -174,6 +174,7 @@ class _SectionStrip extends StatelessWidget {
               StripTab(section, label: section.title),
           ],
           chosen: places.marked,
+          look: .small,
           margin: 13,
           onChosen: places.goTo,
         ),

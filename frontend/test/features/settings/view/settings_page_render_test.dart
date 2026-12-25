@@ -129,7 +129,10 @@ void _expectPhoneList(WidgetTester tester) {
   });
   expectTextsAt(tester, const {
     'Search settings': Offset(62, 71),
-    'Playback': Offset(24, 122.5),
+    'Playback': Offset(24, 124),
+    'Downloads': Offset(113.2, 124),
+    'Home': Offset(210.8, 124),
+    'Appearance': Offset(266.4, 124),
     'PLAYBACK': Offset(18, 170),
     'Stream quality': Offset(20, 206),
     'Original (FLAC)': Offset(20, 227),
@@ -164,6 +167,7 @@ void _expectTwoColumns(WidgetTester tester) {
   expectButtonsAt(tester, const {
     'Change Stream quality': Rect.fromLTWH(626, 120, 118, 44),
     'Change Cover style': Rect.fromLTWH(1122, 120, 118, 44),
+    'Details History sync': Rect.fromLTWH(1150, 268, 90, 44),
     'Open Notifications': Rect.fromLTWH(1177, 322, 63, 44),
   });
   expectTextsAt(tester, const {
@@ -251,6 +255,15 @@ void _nothingFoundTests() {
         'echo',
         name: 'search_none',
         expectDrawn: () {
+          expect(
+            linesReading(
+              tester,
+              place == .phone
+                  ? 'Check the spelling or use a shorter word.'
+                  : 'Check the spelling, or use a shorter word.',
+            ),
+            hasLength(1),
+          );
           final said = linesReading(tester, 'No setting matches “echo”.');
           expect(
             said.single.topCenter,
@@ -327,7 +340,11 @@ void _otherListTests() {
           settingsRow('signOut', const ActionControl(), title: 'Sign out'),
         ],
         SettingsSection.about: [
-          settingsRow('version', const ValueControl(value: '1.0.0')),
+          settingsRow(
+            'version',
+            const ValueControl(value: '1.0.0'),
+            title: 'Version',
+          ),
         ],
       }),
       name: 'server',

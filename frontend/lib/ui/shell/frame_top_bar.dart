@@ -89,7 +89,7 @@ class WideTopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isInSettings = ref.watch(
-      navigationProvider.select((now) => now.stackOf(tab).contains(_settings)),
+      navigationProvider.select((now) => now.isInSettings(tab)),
     );
     return SizedBox(
       height: height,

@@ -2,9 +2,11 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/features/settings/view/settings_row_view.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/section.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 /// The rows that a search for [searched] finds, each under the name of its
 /// section, or that it finds none.
@@ -59,8 +61,12 @@ class _NothingFound extends StatelessWidget {
   final VoidCallback onClear;
 
   @override
-  Widget build(BuildContext context) {
-    final osml = context.osml;
+  Widget build(BuildContext context) => OsmlLayoutBuilder(
+    builder: (context, layout) =>
+        _build(context.osml, isWide: layout.atLeast(.wide)),
+  );
+
+  Widget _build(OsmlTokens osml, {required bool isWide}) {
     return Column(
       children: [
         const SizedBox(height: 72),
@@ -73,7 +79,9 @@ class _NothingFound extends StatelessWidget {
         ),
         const SizedBox(height: 9),
         Text(
-          'Check the spelling or use a shorter word.',
+          isWide
+              ? 'Check the spelling, or use a shorter word.'
+              : 'Check the spelling or use a shorter word.',
           textAlign: .center,
           style: osml.type(.detail).copyWith(color: osml.color(.textMuted)),
         ),

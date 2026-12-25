@@ -54,12 +54,12 @@ class SettingsRowView extends StatelessWidget {
         );
       case ChoiceControl():
         return _choice(control, isWide: isWide);
-      case LinkControl():
+      case LinkControl(:final label):
         return _beside(
-          _texts([?subtitle], isWide: isWide, isSmall: true),
+          _texts([?subtitle], isWide: isWide, isSmall: label == null),
           Button(
-            label: 'Open',
-            spokenLabel: 'Open $title',
+            label: label ?? 'Open',
+            spokenLabel: '${label ?? 'Open'} $title',
             kind: .textOnly,
             sign: .forward,
             onTap: () => commands.press(id),

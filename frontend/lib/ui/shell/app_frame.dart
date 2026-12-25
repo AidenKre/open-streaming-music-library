@@ -40,7 +40,8 @@ typedef PlayerPartBuilder =
 /// neither the rain nor a drip moves or asks for a frame.
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
-/// area with [child], the [banners], the mini player and the tabs.
+/// area with [child], the [banners], the mini player and the tabs. The shown
+/// tab is marked, but none while the page of [OpenSettings] is open on it.
 ///
 /// From the wide class on, from the top:
 ///
@@ -374,10 +375,19 @@ class _AppFrameState extends ConsumerState<AppFrame> {
                   : BottomBarGround(
                       child: FrameInsets(
                         insets: sidesAndBottom,
-                        child: FrameTabs(
-                          shown: widget.tab,
-                          queueCount: widget.queueCount,
-                          onPress: _selectTab,
+                        child: Consumer(
+                          builder: (_, ref, _) {
+                            final isInSettings = ref.watch(
+                              navigationProvider.select(
+                                (now) => now.isInSettings(widget.tab),
+                              ),
+                            );
+                            return FrameTabs(
+                              shown: isInSettings ? null : widget.tab,
+                              queueCount: widget.queueCount,
+                              onPress: _selectTab,
+                            );
+                          },
                         ),
                       ),
                     ),

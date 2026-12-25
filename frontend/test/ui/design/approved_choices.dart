@@ -93,6 +93,7 @@ DrawnChoices _strip(
     targets: targets,
     slab: switch (look) {
       .plain => Rect.fromLTWH(chosenWords - 8, top + 11, wordsWidth + 16, 26),
+      .small => Rect.fromLTWH(chosenWords - 8, top + 8, wordsWidth + 16, 30),
       .framed => Rect.fromLTWH(chosenLeft, top, chosenWidth, 44),
     },
     lines: [
@@ -103,7 +104,12 @@ DrawnChoices _strip(
             if (count != null) '($count)',
           ].join(' '),
           words,
-          top + (look == .framed ? 21 : 23.5),
+          top +
+              switch (look) {
+                .plain => 23.5,
+                .small => 22.4,
+                .framed => 21,
+              },
         ),
     ],
     isApprovedInLight: isApprovedInLight,
@@ -265,6 +271,23 @@ final approvedChoices = [
       ('Tracks', 4, 603, 125, 618),
     ],
     isApprovedInLight: false,
+  ),
+  _strip(
+    'settings',
+    compact,
+    .small,
+    left: 0,
+    right: 390,
+    top: 110,
+    margin: 13,
+    chosen: 'Playback',
+    tabs: const [
+      ('Playback', null, 13, 89.2, 24),
+      ('Downloads', null, 102.2, 97.6, 113.2),
+      ('Home', null, 199.8, 55.6, 210.8),
+      ('Appearance', null, 255.4, 106, 266.4),
+      ('More', null, 361.4, 55.6, 372.4),
+    ],
   ),
   for (final (name, chosen, isApprovedInLight) in [
     ('stats_week', 'Week', false),

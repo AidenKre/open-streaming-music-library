@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../helpers/typed_parts.dart';
 import 'settings_page_stage.dart';
 
 void main() {
@@ -175,7 +177,14 @@ void _searchTests() {
     final list = linksIn(sectionsWithoutServer);
     final commands = await showSettings(tester, list, window: _oneColumnWindow);
     final top = headingTop(tester, .playback);
+    OsmlColor inkOfHome() => OsmlColor.values.firstWhere(
+      (ink) =>
+          OsmlTokens.dark.color(ink) ==
+          textStylesIn(tester, sectionName(.home)).single.color,
+    );
+    expect(inkOfHome(), OsmlColor.text);
     await changeSettings(tester, settingsState(const {}, searchText: 'echo'));
+    expect(inkOfHome(), OsmlColor.textMuted);
 
     await pressSection(tester, .home);
     expect(commands.calls, ['search ""']);
