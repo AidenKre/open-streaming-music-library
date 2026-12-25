@@ -7,6 +7,7 @@ import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/sheet.dart';
+import 'package:frontend/ui/design/touch_target.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
@@ -283,5 +284,31 @@ void _dismissTests() {
     expect(_inSheet(find.text('Nothing to review')), findsOneWidget);
     expect(_inSheet(find.byType(Button)), findsNothing);
     expect(buttonNamed('Review'), findsNothing);
+  });
+
+  testWidgets('a button of the sheet keeps the keyboard focus when the row '
+      'above it goes', (tester) async {
+    final downloads = ScenarioDownloads(
+      changed: [_track('Second Sky'), _track('Amber Garden')],
+    );
+    await pumpDownloads(tester, width: 390, overrides: downloads.overrides);
+    await tester.pump();
+    await _review(tester);
+    final focus = Focus.of(
+      tester.element(
+        find.descendant(
+          of: _buttonOf('Amber Garden', 'Dismiss'),
+          matching: find.byType(TouchTarget),
+        ),
+      ),
+    )..requestFocus();
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+
+    await tester.tap(_buttonOf('Second Sky', 'Dismiss'));
+    await tester.pump();
+    await tester.pump();
+    expect(_titlesInSheet(tester), ['Amber Garden']);
+    expect(focus.hasPrimaryFocus, isTrue);
   });
 }

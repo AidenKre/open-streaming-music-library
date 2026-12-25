@@ -68,9 +68,15 @@ class ChangedDownloadsSheet extends ConsumerWidget {
       ),
       sliver: SliverList.builder(
         itemCount: rows.length,
+        // A row keeps the keyboard focus when one above it comes or goes.
+        findChildIndexCallback: (key) {
+          final index = rows.indexWhere((row) => ValueKey(row.id) == key);
+          return index < 0 ? null : index;
+        },
         // On a phone the covers begin at the edge of the heading, and a row has
         // 2 pixels beside its cover.
         itemBuilder: (_, index) => Transform.translate(
+          key: ValueKey(rows[index].id),
           offset: layout.responsive(
             compact: const Offset(-2, 0),
             medium: Offset.zero,
