@@ -464,16 +464,15 @@ void main() {
   });
 
   group('the two byte-waiting sets are listed only in the state table', () {
-    // Every `{...}` or `[...]` literal in the upload code that lists states,
+    // Every `{...}` or `[...]` literal in the code that lists states,
     // with those it holds, and the file it is in; the state table is outside.
     late final List<(String, Set<String>)> literals = () {
       final literal = RegExp(r'[\{\[][^{}\[\]]*[\}\]]');
       final name = RegExp(r'(?:UploadItemState)?\.(\w+)');
       return [
         for (final MapEntry(key: path, value: source) in libSources().entries)
-          if (path.endsWith('.dart') &&
-              (path.startsWith('services/uploads/') ||
-                  path.startsWith('ui/uploads/')))
+          if (path != 'models/upload_item_state.dart' &&
+              !path.endsWith('.g.dart'))
             for (final m in literal.allMatches(
               source.replaceAll(RegExp(r'//.*'), ''),
             ))

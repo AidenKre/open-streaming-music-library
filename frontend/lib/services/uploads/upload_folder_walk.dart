@@ -4,7 +4,8 @@ library;
 
 import 'dart:io';
 
-import 'package:frontend/models/count_text.dart' show formatCount;
+import 'package:frontend/models/byte_text.dart' show formatBytes;
+import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:path/path.dart' as p;
 
@@ -12,6 +13,67 @@ import 'package:path/path.dart' as p;
 String archivesNotIncludedText(int n) => n == 1
     ? '1 archive is not included.'
     : '${formatCount(n)} archives are not included.';
+
+/// The line while the folder [name] is read. [found]: the audio files so far,
+/// null while unknown.
+String folderReadText(String name, {required int? found}) => (found ?? 0) == 0
+    ? 'Looking for audio files in $name…'
+    : 'Looking for audio files in $name: ${formatCount(found!)} found';
+
+/// What was found in the folder [name].
+String folderFoundText(String name, FolderWalkResult walk) {
+  final files = countText(
+    walk.audioFiles.length,
+    '1 audio file',
+    'audio files',
+  );
+  return '$files (${formatBytes(walk.bytesFound)}) in $name';
+}
+
+const anotherFolderText =
+    "This isn't the folder this upload was added from. Uploading it starts a "
+    'new upload, and the waiting upload stays as it is.';
+
+/// What a folder walk can leave out, in the order it is told.
+enum FolderLeftOut {
+  unreadableFolders,
+  unreadableAudioFiles,
+  links,
+  archives,
+  otherFiles;
+
+  /// The line for those of [walk]; null when there are none.
+  String? textOf(FolderWalkResult walk) {
+    final n = switch (this) {
+      unreadableFolders => walk.unreadableFolders,
+      unreadableAudioFiles => walk.unreadableAudioFiles,
+      links => walk.linksSkipped,
+      archives => walk.archivesSkipped,
+      otherFiles => walk.otherFiles,
+    };
+    if (n <= 0) return null;
+    final count = formatCount(n);
+    return switch (this) {
+      unreadableFolders =>
+        n == 1
+            ? "1 folder couldn't be read in full, "
+                  'so not all of its files are included.'
+            : "$count folders couldn't be read in full, "
+                  'so not all of their files are included.',
+      unreadableAudioFiles =>
+        n == 1
+            ? "1 audio file couldn't be read and is not included."
+            : "$count audio files couldn't be read and are not included.",
+      links =>
+        n == 1
+            ? '1 linked folder or file is not included.'
+            : '$count linked folders or files are not included.',
+      archives => archivesNotIncludedText(n),
+      otherFiles =>
+        n == 1 ? '1 other file ignored' : '$count other files ignored',
+    };
+  }
+}
 
 /// The server's audio kinds, lower case, no dot; used when the server did not
 /// advertise a list (`uploads.audio_extensions`).

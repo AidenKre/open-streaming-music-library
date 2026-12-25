@@ -19,6 +19,7 @@ import 'package:frontend/repositories/server_binding_repository.dart'
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/uploads/dismissed_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentRecord, UploadIntentStore;
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -77,6 +78,10 @@ final uploadStateCountsProvider = StreamProvider<Map<UploadGroup, int>?>((ref) {
   }();
 });
 
+/// How many rows the Uploads list reads at once; the list keeps only the
+/// pages it has shown.
+const uploadsListPageSize = 100;
+
 /// What the Uploads list reads for the current binding: how many rows it has
 /// and one page of them. A binding that is gone
 /// gives no rows.
@@ -127,6 +132,18 @@ final uploadsListReadsProvider = Provider<UploadsListReads>(
     ref.read(serverBindingRepositoryProvider),
   ),
 );
+
+/// Finds an upload of the current binding as it is stored now; null when it is
+/// gone.
+final findUploadProvider =
+    Provider<Future<UploadIntentRecord?> Function(String itemUuid)>((ref) {
+      final store = ref.read(uploadIntentStoreProvider);
+      final binding = ref.read(serverBindingRepositoryProvider);
+      return (itemUuid) async {
+        final token = (await binding.current())?.localBindingId;
+        return token == null ? null : store.find(token, itemUuid);
+      };
+    });
 
 /// The current binding's run rows, live: it changes whenever a run row
 /// changes, whatever its counts of intents do (a run whose every file was
@@ -188,7 +205,8 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
 });
 
 /// What the Uploads page shows; null until the counts have loaded. It reads
-/// no intent row: the totals are the grouped counts of the list's rows.
+/// no intent row: the totals are the grouped counts of the list's rows. A run
+/// the person dismissed is not in it.
 final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.
@@ -201,7 +219,7 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // about the server yet, so the page waits for it rather than saying the
   // server doesn't offer uploads.
   final feature = featureAsync.value;
-  return UploadsOverview.of(
+  final overview = UploadsOverview.of(
     topLevelCounts: stateCounts.value ?? const {},
     runCounts: runCounts,
     runs: ref.watch(uploadRunsProvider).value ?? const [],
@@ -220,6 +238,7 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
     ),
     transfersPaused: ref.watch(streamsUnavailableNowProvider),
   );
+  return watchWithoutDismissed(ref, overview);
 });
 
 /// How often the usage figures are read again while an item is in progress.

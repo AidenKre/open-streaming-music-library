@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/upload_cancel_text.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show FolderWalkResult;
+    show FolderWalkResult, folderReadText;
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/ui/uploads/upload_children_page.dart';
 import 'package:frontend/ui/uploads/upload_explained.dart';
@@ -281,17 +282,13 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
             if (rowsFailed) {
               return const Padding(
                 padding: EdgeInsets.all(32),
-                child: Center(
-                  child: Text(
-                    "Couldn't read the list of uploads on this device.",
-                  ),
-                ),
+                child: Center(child: Text(uploadsUnreadableText)),
               );
             }
             if (count == 0) {
               return const Padding(
                 padding: EdgeInsets.all(32),
-                child: Center(child: Text('No uploads yet.')),
+                child: Center(child: Text(noUploadsText)),
               );
             }
             return _RowSlot(
@@ -582,13 +579,10 @@ class _Header extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        (folderWalk!.audioFound ?? 0) == 0
-                            ? 'Looking for audio files in '
-                                  '${folderWalk!.folderName}…'
-                            : 'Looking for audio files in '
-                                  '${folderWalk!.folderName}: '
-                                  '${formatCount(folderWalk!.audioFound!)} '
-                                  'found',
+                        folderReadText(
+                          folderWalk!.folderName,
+                          found: folderWalk!.audioFound,
+                        ),
                         key: const ValueKey('folder-walk-line'),
                         style: style,
                       ),
