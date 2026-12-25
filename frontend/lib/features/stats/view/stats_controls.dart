@@ -28,6 +28,9 @@ class StatsControls extends StatelessWidget {
   final StatsCommands commands;
   final StatsMeasures measures;
 
+  /// The room below the buttons where they stand above the frames.
+  static const _belowRaisedButtons = 10.0;
+
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
     child: OsmlLayoutBuilder(
@@ -74,7 +77,7 @@ class StatsControls extends StatelessWidget {
                   _lines,
                   if (!isOneLine) ...[
                     buttons,
-                    SizedBox(height: context.osml.space(.md)),
+                    const SizedBox(height: _belowRaisedButtons),
                   ],
                 ],
               ),

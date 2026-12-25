@@ -21,7 +21,7 @@ class StatsTotals extends StatelessWidget {
       padding: EdgeInsets.only(top: measures.aboveTotals),
       child: Column(
         crossAxisAlignment: .stretch,
-        spacing: context.osml.space(.xs),
+        spacing: 5,
         children: [
           for (
             var first = 0;
