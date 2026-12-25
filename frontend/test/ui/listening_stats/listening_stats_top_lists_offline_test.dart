@@ -5,6 +5,7 @@
 // page. Real Drift download state, fake statistics controller.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 
 import '../browse_harness.dart' show teardownTree;
 import 'top_lists_fixtures.dart';
@@ -58,7 +59,8 @@ void main() {
     await h.open(tester, lists(), offline: true);
     await tester.tap(inCard('album:10', 'One'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'One'), findsOneWidget);
+    final page = tester.widget<AlbumPage>(find.byType(AlbumPage));
+    expect(page.album.albumId, 10);
     expect(h.browse.audio.calls, isEmpty);
     await teardownTree(tester);
   });
