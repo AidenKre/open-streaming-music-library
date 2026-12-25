@@ -1278,7 +1278,7 @@ void _soleImporterTests() {
       "import '${target.contains(':') ? '' : 'package:frontend/'}$target';",
   ].join();
 
-  test('the audio plugins, the browser and old providers keep to one file', () {
+  test('plugins, the browser and old providers keep to their importers', () {
     for (final file in [
       'playback/queue_player.dart',
       'services/lastfm/lastfm_service.dart',
@@ -1320,7 +1320,7 @@ void _soleImporterTests() {
     );
   });
 
-  test('that file may import its own and none of the others', () {
+  test('an importer may import its own and none of the others', () {
     for (final (:importers, target: _, because: _) in soleImporters) {
       for (final importer in importers) {
         expect(_offences({importer: imports}), hasLength(kept.length - 1));
