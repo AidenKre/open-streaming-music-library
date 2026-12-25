@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/credential_storage_status.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -74,8 +75,7 @@ const _noSecretServiceSentence =
 final _uniqueBusName = RegExp(r'''(^|[\s'"]):\d+\.\d+''');
 
 /// The signed-in session's credentials: immutable, scope-bound.
-@immutable
-class Credentials {
+class Credentials extends ValueEqual {
   const Credentials({
     required this.token,
     required this.mediaToken,
@@ -125,15 +125,7 @@ class Credentials {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is Credentials &&
-      other.token == token &&
-      other.mediaToken == mediaToken &&
-      other.userId == userId &&
-      other.username == username;
-
-  @override
-  int get hashCode => Object.hash(token, mediaToken, userId, username);
+  List<Object?> get fields => [token, mediaToken, userId, username];
 
   /// Never shows either token.
   @override

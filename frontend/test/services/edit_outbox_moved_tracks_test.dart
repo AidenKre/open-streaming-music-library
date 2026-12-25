@@ -317,8 +317,8 @@ void _unreadChangesTests(_App app, _Server server) {
     expect(await h.entries(), isEmpty);
   });
 
-  test('an edit of an artist reaches its tracks after the server merged it '
-      'into an artist this device did not know', () async {
+  test('an edit of an artist reaches its tracks after the person agreed to '
+      'merge it into an artist this device did not know', () async {
     final h = app();
     server().add(
       const SeedTrack(
@@ -333,6 +333,8 @@ void _unreadChangesTests(_App app, _Server server) {
     await h.rename(theBand, 'Octet');
     await h.editAll(theBand, ['b', 'a', 'c', 's'], {'genre': 'Jazz'});
     await h.outbox.flush();
+    expect(server().batches, hasLength(1));
+    await h.outbox.resolveKeepMine((await h.entries()).first.id);
     expect(await h.entries(), isEmpty);
     expect(server().valuesOf('genre'), {
       'b': 'Jazz',

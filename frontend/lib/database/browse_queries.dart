@@ -71,11 +71,13 @@ mixin _BrowseQueries on _$AppDatabase {
     int? limit,
     int offset = 0,
   }) {
-    final byPlayed = orderBy.any((o) => o.column == 'last_played_at');
+    final joins = _OrderJoin.ofAll(orderBy.map((o) => o.column));
     final (rows, vars) = _trackRows(
       filter,
       withAlbums: albumOrder.isNotEmpty,
-      joins: byPlayed ? _playedJoin('uuid_id', 'tm.uuid_id') : '',
+      joins: [
+        for (final join in joins) join.sql('uuid_id', 'tm.uuid_id'),
+      ].join(),
     );
     var sql = 'SELECT $columns $rows';
 
@@ -94,7 +96,7 @@ mixin _BrowseQueries on _$AppDatabase {
         trackmetadata,
         tracks,
         if (albumOrder.isNotEmpty || filter.singlesOnly) albums,
-        if (byPlayed) historyEvents,
+        ..._readBy(joins),
       },
     );
   }
@@ -242,15 +244,12 @@ mixin _BrowseQueries on _$AppDatabase {
     required int offset,
   }) {
     final column = _parentOf(query.kind).trackColumn;
-    final withAddedAt = orderColumns.contains('added_at');
-    final byPlayed = orderColumns.contains('last_played_at');
+    final joins = _OrderJoin.ofAll(orderColumns);
+    final withAddedAt = joins.contains(_OrderJoin.newest);
     final (rows, vars) = _parentRows(
       query,
       '($projection)',
-      joins: [
-        if (withAddedAt) _newestJoin(column, 'a.id'),
-        if (byPlayed) _playedJoin(column, 'a.id'),
-      ].join(),
+      joins: [for (final join in joins) join.sql(column, 'a.id')].join(),
     );
     final columns = idsOnly
         ? 'a.id'
@@ -259,15 +258,21 @@ mixin _BrowseQueries on _$AppDatabase {
       'SELECT $columns $rows '
       'ORDER BY ${orderBy.join(', ')} LIMIT ? OFFSET ?',
       variables: [...vars, ..._pageVariables(limit, offset)],
-      readsFrom: {
-        albums,
-        artists,
-        trackmetadata,
-        tracks,
-        if (byPlayed) historyEvents,
-      },
+      readsFrom: {albums, artists, trackmetadata, tracks, ..._readBy(joins)},
     );
   }
+
+  /// The tables [joins] read beside those of the catalog, which every list
+  /// watches.
+  Set<ResultSetImplementation<dynamic, dynamic>> _readBy(
+    Set<_OrderJoin> joins,
+  ) => {
+    for (final join in joins)
+      ...switch (join) {
+        _OrderJoin.played => {historyEvents},
+        _OrderJoin.newest || _OrderJoin.found => const {},
+      },
+  };
 
   /// The rows of a list of albums or artists as `FROM ... WHERE ...` with its
   /// variables. [source] is the table or a projection of it, aliased `a`;
@@ -377,15 +382,11 @@ mixin _BrowseQueries on _$AppDatabase {
     ];
   }
 
-  /// The ids one statement asks about: well under SQLite's limit on
-  /// variables, which a long list would pass.
-  static const _idsPerRead = 500;
-
   Future<List<QueryRow>> getTracksByUuids(List<String> uuids) async {
     if (uuids.isEmpty) return [];
 
     final rowsByUuid = <String, QueryRow>{};
-    for (final chunk in uuids.slices(_idsPerRead)) {
+    for (final chunk in uuids.slices(idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final sql =
           'SELECT $trackSelectColumns '

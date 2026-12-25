@@ -69,6 +69,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenEditConflict() => _above((above, _) => showEditIssues(above)),
   OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
   OpenSyncDiagnostics() => const OpensAboveFrame(SyncDiagnosticsPage()),
+  OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
   OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
   OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),

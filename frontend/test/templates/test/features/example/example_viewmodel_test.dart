@@ -152,7 +152,7 @@ void _readingTests() {
         _whiteRoom,
         const ExampleState(
           status: ReadyStatus(),
-          title: 'Unknown Album',
+          title: 'Unknown album',
           trackCount: 1,
         ),
       );

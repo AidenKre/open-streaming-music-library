@@ -1,3 +1,4 @@
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
@@ -14,19 +15,13 @@ enum EngineProcessingState { idle, loading, buffering, ready, completed }
 enum EngineLoopMode { off, all, one }
 
 /// Desired transport as the engine reports it plus its processing state.
-class EngineTransportState {
+class EngineTransportState extends ValueEqual {
   const EngineTransportState(this.playing, this.processingState);
   final bool playing;
   final EngineProcessingState processingState;
 
   @override
-  bool operator ==(Object other) =>
-      other is EngineTransportState &&
-      other.playing == playing &&
-      other.processingState == processingState;
-
-  @override
-  int get hashCode => Object.hash(playing, processingState);
+  List<Object?> get fields => [playing, processingState];
 
   @override
   String toString() => 'EngineTransportState($playing, $processingState)';
@@ -58,7 +53,7 @@ enum PlaybackTransitionCause {
 
 /// Immutable identity of one created engine source, captured when the
 /// source was built. [sourceId] is unique per created source.
-class EngineSourceIdentity {
+class EngineSourceIdentity extends ValueEqual {
   const EngineSourceIdentity({
     required this.sourceId,
     required this.sessionId,
@@ -72,9 +67,8 @@ class EngineSourceIdentity {
   final String trackUuid;
 
   /// The local file this source plays, or null for a stream. Fixed for the
-  /// source's life (so not part of equality: [sourceId] already is). A
-  /// failure is classified by what the failing source actually loaded, not
-  /// by the catalog's current path.
+  /// source's life. A failure is classified by what the failing source actually
+  /// loaded, not by the catalog's current path.
   final String? localPath;
 
   /// The source kind the engine applied when it built this source: [localPath]
@@ -83,15 +77,13 @@ class EngineSourceIdentity {
       localPath != null ? PlaybackSourceKind.local : PlaybackSourceKind.remote;
 
   @override
-  bool operator ==(Object other) =>
-      other is EngineSourceIdentity &&
-      other.sourceId == sourceId &&
-      other.sessionId == sessionId &&
-      other.itemId == itemId &&
-      other.trackUuid == trackUuid;
-
-  @override
-  int get hashCode => Object.hash(sourceId, sessionId, itemId, trackUuid);
+  List<Object?> get fields => [
+    sourceId,
+    sessionId,
+    itemId,
+    trackUuid,
+    localPath,
+  ];
 
   @override
   String toString() =>
@@ -218,7 +210,7 @@ enum EngineCommandFailureReason {
 
 /// What a failed command was about, by identity only: never a URL, a token
 /// or a file path.
-class EngineCommandTarget {
+class EngineCommandTarget extends ValueEqual {
   const EngineCommandTarget({
     required this.itemId,
     required this.trackUuid,
@@ -229,14 +221,7 @@ class EngineCommandTarget {
   final PlaybackSourceKind sourceKind;
 
   @override
-  bool operator ==(Object other) =>
-      other is EngineCommandTarget &&
-      other.itemId == itemId &&
-      other.trackUuid == trackUuid &&
-      other.sourceKind == sourceKind;
-
-  @override
-  int get hashCode => Object.hash(itemId, trackUuid, sourceKind);
+  List<Object?> get fields => [itemId, trackUuid, sourceKind];
 
   @override
   String toString() => 'EngineCommandTarget(item $itemId, $sourceKind)';

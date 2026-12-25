@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:riverpod/riverpod.dart';
@@ -7,7 +8,7 @@ import 'package:riverpod/riverpod.dart';
 /// An immutable marker of "what history looked like" when a view
 /// captured it. Compared by value; a token is never mutated, a new one is
 /// captured on entry, refresh or filter change.
-class HistorySnapshotToken {
+class HistorySnapshotToken extends ValueEqual {
   const HistorySnapshotToken({
     required this.boundaryLocalId,
     required this.historyContentVersion,
@@ -36,23 +37,13 @@ class HistorySnapshotToken {
   final Object filterKey;
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is HistorySnapshotToken &&
-          other.boundaryLocalId == boundaryLocalId &&
-          other.historyContentVersion == historyContentVersion &&
-          other.catalogAttributionVersion == catalogAttributionVersion &&
-          other.capturedNowUtcMs == capturedNowUtcMs &&
-          other.filterKey == filterKey;
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     boundaryLocalId,
     historyContentVersion,
     catalogAttributionVersion,
     capturedNowUtcMs,
     filterKey,
-  );
+  ];
 
   @override
   String toString() =>

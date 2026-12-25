@@ -31,19 +31,16 @@ mixin _MovedTrackQueries
   static const _ownMoveCounter = 'own_move';
 
   /// The fields the server lists a track by; singles by their year.
-  static const _listingFields = {
-    'artist',
-    'album_artist',
-    'album',
-    'year',
-    newArtistNameField,
-  };
+  static const _listingFields = {'artist', 'album_artist', 'album', 'year'};
+
+  /// Whether [entry] can move its tracks to another artist or album.
+  static bool _canMove(PendingEdit entry) =>
+      entry.newArtistName != null ||
+      entry.values.keys.any(_listingFields.contains);
 
   /// The server saved [entry], and its tracks have [revisions] now.
   Future<void> _noteOwnMove(PendingEdit entry, Iterable<int> revisions) async {
-    if (revisions.isEmpty || !entry.values.keys.any(_listingFields.contains)) {
-      return;
-    }
+    if (revisions.isEmpty || !_canMove(entry)) return;
     await customStatement(
       'INSERT INTO local_counters (key, value) VALUES (?, ?) '
       'ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)',
@@ -55,7 +52,7 @@ mixin _MovedTrackQueries
   /// before it that is still open. That batch does not list the track, so the
   /// server would refuse it if the track were there first.
   Future<bool> _movesIntoEarlierBatch(PendingEdit edit) async {
-    if (!edit.values.keys.any(_listingFields.contains)) return false;
+    if (!_canMove(edit)) return false;
     final earlier =
         await (select(pendingEdits)..where(
               (t) =>

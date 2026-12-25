@@ -223,7 +223,7 @@ final class PlaysNext extends QueueAddition {
   final String? playingTitle;
 
   @override
-  List<Object?> get fields => [receipt, title, playingTitle];
+  List<Object?> get fields => [count, title, receipt, playingTitle];
 }
 
 /// Added by Add to queue.

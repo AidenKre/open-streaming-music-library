@@ -73,7 +73,7 @@ void _countTests(EditOutboxHarness Function() harness, _SetState set) {
     final h = harness();
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
     await set(id, const PendingEditsCompanion(rejectionReason: Value('Full.')));
-    expect(await h.outbox.watchWaitingSentences().first, ['Full.']);
+    expect(await h.waitingSentences(), ['Full.']);
   });
 
   test('a batch in conflict or rejected is one entry under the name its album '

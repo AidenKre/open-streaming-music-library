@@ -7,6 +7,7 @@ import 'package:frontend/features/player/player_viewmodel.dart'
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/seekable_length.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -213,7 +214,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
               const SizedBox(height: 24),
               // Track info
               Text(
-                track.title ?? 'Unknown Title',
+                trackTitleOrUnknown(track.title),
                 style: textTheme.headlineSmall,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -221,7 +222,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
               const SizedBox(height: 4),
               Text(
                 [
-                  track.artist ?? 'Unknown Artist',
+                  track.artist ?? unknownArtistName,
                   track.album,
                 ].where((s) => s != null).join(' — '),
                 style: textTheme.bodyMedium?.copyWith(

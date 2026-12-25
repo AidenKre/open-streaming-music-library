@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -24,7 +25,7 @@ class AlbumCard extends ConsumerWidget {
     final downloadCounts = ref.watch(albumDownloadCountsProvider(album.id));
 
     final subtitle = [
-      album.artist ?? 'Unknown Artist',
+      album.artist ?? unknownArtistName,
       if (album.year != null) album.year.toString(),
     ].join(' • ');
 
@@ -46,12 +47,12 @@ class AlbumCard extends ConsumerWidget {
           ),
         ),
       ),
-      title: isSingle ? 'Singles' : (album.name ?? 'Unknown Album'),
+      title: isSingle ? 'Singles' : (album.name ?? unknownAlbumName),
       subtitle: subtitle,
       semanticLabel: isSingle
-          ? 'Singles, by ${album.artist ?? 'Unknown Artist'}'
-          : 'Album, ${album.name ?? 'Unknown Album'}, by '
-                '${album.artist ?? 'Unknown Artist'}',
+          ? 'Singles, by ${album.artist ?? unknownArtistName}'
+          : 'Album, ${album.name ?? unknownAlbumName}, by '
+                '${album.artist ?? unknownArtistName}',
       onTap: onTap,
       dimmed: !availability.isUnknown && !availability.canPlay,
       availability: availability,

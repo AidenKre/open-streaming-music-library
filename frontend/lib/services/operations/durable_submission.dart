@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show min;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart'
     show
         BooleanExpressionOperators,
@@ -12,6 +12,7 @@ import 'package:drift/drift.dart'
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
@@ -624,8 +625,7 @@ class DurableSubmission implements Quiescable {
           if (!keep(uuid)) uuid,
       ];
       var deleted = 0;
-      for (var i = 0; i < going.length; i += 500) {
-        final chunk = going.sublist(i, min(i + 500, going.length));
+      for (final chunk in going.slices(idsPerStatement)) {
         deleted +=
             await (_db.delete(_db.durableSubmissions)..where(
                   (t) =>

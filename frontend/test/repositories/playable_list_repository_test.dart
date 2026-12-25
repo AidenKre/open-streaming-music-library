@@ -5,7 +5,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -203,9 +203,9 @@ void _recentsTests() {
 void _rankingTests() {
   group('a ranking', () {
     for (final (kind, tracks, downloaded) in [
-      (RankingKind.tracks, 'bhdf', 'bd'),
-      (RankingKind.artists, 'fhbacgde', 'bgd'),
-      (RankingKind.albums, 'bahdef', 'bd'),
+      (ItemKind.track, 'bhdf', 'bd'),
+      (ItemKind.artist, 'fhbacgde', 'bgd'),
+      (ItemKind.album, 'bahdef', 'bd'),
     ]) {
       test('of ${kind.name} plays in rank order, whatever is heard after the '
           'snapshot', () async {
@@ -240,7 +240,7 @@ void _expiryTests() {
 
     test('a ranking once a track has another artist', () async {
       await seedPlayableLibrary(_db);
-      final list = await captureRanking(_container, RankingKind.artists);
+      final list = await captureRanking(_container, ItemKind.artist);
 
       await (_db.update(_db.trackmetadata)..where((t) => t.uuidId.equals('f')))
           .write(const TrackmetadataCompanion(artistId: Value(2)));
@@ -297,8 +297,8 @@ void _lengthTests() {
       QueryList(ListQuery(kind: MediaKind.tracks)),
       await captureRecents(_container, kinds: [MediaKind.artists]),
       await captureRecents(_container, kinds: [MediaKind.tracks]),
-      await captureRanking(_container, RankingKind.tracks),
-      await captureRanking(_container, RankingKind.albums),
+      await captureRanking(_container, ItemKind.track),
+      await captureRanking(_container, ItemKind.album),
     ];
     for (final (i, list) in lists.indexed) {
       expect(await _tracks(list) == all, isTrue, reason: 'list $i');

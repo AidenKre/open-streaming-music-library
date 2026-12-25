@@ -1,9 +1,11 @@
 import 'dart:developer' as developer;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/track_names.dart';
@@ -150,9 +152,15 @@ class SyncService {
         _bindingToken,
         servedBy: response.servedBy,
         () async {
-          final searchBefore = await _readSearchBeforePage(response.changes);
+          final searchBefore = await _readSearchBefore(
+            {for (final e in response.changes) e.uuidId},
+            upserted: [for (final e in response.changes) ?e.track],
+          );
           await _applyChanges(response.changes, page);
-          await _updateSearchIndex(searchBefore, page);
+          await _updateSearchIndex(
+            searchBefore,
+            parentsPruned: page.parentRowsPruned > 0,
+          );
           if (newCursor != null) {
             await _cursors.write(SyncStream.catalog, newCursor);
           }
@@ -196,20 +204,21 @@ class SyncService {
       if (e.statusCode != 404 && e.statusCode != 410) rethrow;
     }
     await _binding.runFenced(_bindingToken, () async {
-      final before = await _db.readTrackFtsEntry(uuidId);
+      final before = await _readSearchBefore(
+        {uuidId},
+        upserted: [if (rebuildParentFts) ?dto],
+      );
       if (dto != null) {
-        await _upsertTracks([dto]);
+        effects.parentRowsPruned += await _upsertTracks([dto]);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
       } else {
         await _removeFromQueues([uuidId], effects);
         await _deleteTracks([uuidId], effects);
       }
-      // Targeted FTS maintenance: exactly one track row changed, so apply a
-      // per-row fts_tracks delta instead of the O(library) rebuild. The
-      // upsert may also have created/renamed/pruned parent rows, so
-      // re-derive just the two small parent indexes.
-      await _db.applyTrackFtsDelta(uuidId, before);
-      if (rebuildParentFts) await _db.rebuildParentFtsIndexes();
+      await _updateSearchIndex(
+        before,
+        parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
+      );
     });
     _committed.addCommitted(effects);
     await _attemptOwnedCleanup(effects.cleanupIds);
@@ -221,42 +230,30 @@ class SyncService {
     );
   }
 
-  /// The search state of what [changes] write: every entry's track, and the
-  /// artist and album ids its upserts carry.
-  Future<PageSearchBefore> _readSearchBeforePage(List<ChangeEntryDto> changes) {
-    final upserted = [
-      for (final e in changes)
-        if (e.track != null) e.track!.metadata,
-    ];
-    return _db.readSearchBeforePage(
-      trackIds: {for (final e in changes) e.uuidId},
-      artistIds: {
-        for (final m in upserted)
-          if (m.artistId != null) m.artistId!,
-      },
-      albumIds: {
-        for (final m in upserted)
-          if (m.albumId != null) m.albumId!,
-      },
-    );
-  }
+  /// The search state of what a write of [trackIds] changes. The artists and
+  /// albums it writes are those that the [upserted] tracks carry.
+  Future<SearchBeforeWrite> _readSearchBefore(
+    Set<String> trackIds, {
+    required Iterable<ClientTrackDto> upserted,
+  }) => _db.readSearchBeforeWrite(
+    trackIds: trackIds,
+    artistIds: {for (final track in upserted) ?track.metadata.artistId},
+    albumIds: {for (final track in upserted) ?track.metadata.albumId},
+  );
 
-  /// The page's search update, run in the page's transaction after its
+  /// The search update of a page or a refetch, run in its transaction after its
   /// writes. If the index turns out not to hold what the tables say (FTS5
   /// raises SQLITE_CORRUPT_VTAB, see [isSearchIndexMismatch]), the partial
   /// update is undone (it ran in a savepoint) and the three search tables are
-  /// rebuilt in full from the rows just written, so the page is saved and the
-  /// sync goes on. Any other error fails the page as before.
+  /// rebuilt in full from the rows just written, so these are saved and the
+  /// sync goes on. Any other error fails the write.
   Future<void> _updateSearchIndex(
-    PageSearchBefore before,
-    _SyncEffects page,
-  ) async {
+    SearchBeforeWrite before, {
+    required bool parentsPruned,
+  }) async {
     try {
       await _db.transaction(
-        () => _db.applySearchDeltaOfPage(
-          before,
-          parentsPruned: page.parentRowsPruned > 0,
-        ),
+        () => _db.applySearchDelta(before, parentsPruned: parentsPruned),
       );
     } on Object catch (e) {
       if (!isSearchIndexMismatch(e)) rethrow;
@@ -411,15 +408,8 @@ class SyncService {
   Future<void> _deleteTracks(List<String> uuids, _SyncEffects effects) async {
     // Child rows go first (trackmetadata before tracks). The schema declares
     // those references, but the app never turns SQLite's foreign_keys on, so
-    // nothing enforces the order (see AppDatabase). We chunk to keep the IN
-    // list bounded — SQLite accepts thousands of bind vars but huge bursts of
-    // deletes are rare and worth fragmenting for predictability.
-    const chunkSize = 200;
-    for (var i = 0; i < uuids.length; i += chunkSize) {
-      final chunk = uuids.sublist(
-        i,
-        i + chunkSize > uuids.length ? uuids.length : i + chunkSize,
-      );
+    // nothing enforces the order (see AppDatabase).
+    for (final chunk in uuids.slices(idsPerStatement)) {
       effects.deletedTrackUuids.addAll(chunk);
       await _db.transaction(() async {
         effects.cleanupIds.addAll(

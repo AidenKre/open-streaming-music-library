@@ -6,6 +6,7 @@ from .batch_edits import (
     BatchRevisionConflict,
     BatchTargetMismatch,
     BatchTargetNotFound,
+    UnexpectedArtistMerge,
 )
 from .browse import (
     AlbumOrderParameter,
@@ -61,6 +62,7 @@ __all__ = [
     "SearchParameter",
     "TrackNotFound",
     "TrackPendingDeletion",
+    "UnexpectedArtistMerge",
     "UsernameTaken",
     "server_database",
 ]

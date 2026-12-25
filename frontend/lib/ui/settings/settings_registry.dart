@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/ui/settings/about_settings.dart';
 import 'package:frontend/ui/settings/connection_settings.dart';
 import 'package:frontend/ui/settings/downloads_settings.dart';
 import 'package:frontend/ui/settings/home_settings.dart';
@@ -19,5 +20,6 @@ final settingsSectionsProvider = Provider<List<SettingsSection>>(
     libraryToolsSettings,
     syncStorageSettings(ref.watch(diagnosticsRowsProvider)),
     connectionSettings,
+    aboutSettings,
   ],
 );

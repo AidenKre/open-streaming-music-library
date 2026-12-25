@@ -97,7 +97,7 @@ void _headerTests() {
       'a stand-in', () async {
     final h = await AlbumHarness.create();
     expect((await h.open(singles)).header!.title, 'Ann - Singles');
-    expect((await h.open(nameless)).header!.title, 'Unknown Album');
+    expect((await h.open(nameless)).header!.title, 'Unknown album');
   });
 
   test('before anything is read there is no header, nothing is offered and no '

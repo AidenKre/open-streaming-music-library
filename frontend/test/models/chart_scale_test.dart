@@ -55,7 +55,7 @@ void _numberTests() {
 void _topTests() {
   group('the scale', () {
     test('has 0, half and a rounded top', () {
-      expect(_scale([24 * _minute]).labels, ['0', '13', '25']);
+      expect(_scale([24 * _minute]).labels, ['0', '15', '30']);
       expect(_scale([88 * _minute]).labels, ['0', '50', '100']);
       expect(_scale([7.9 * _hour]).labels, ['0', '4.0', '8.0']);
       expect(_scale([38 * _hour]).labels, ['0', '20.0', '40.0']);
@@ -105,8 +105,19 @@ void _topTests() {
   });
 }
 
+void _middleTests() {
+  test('the middle number of the scale is exactly half of its top, whatever '
+      'the largest value is', () {
+    for (var seconds = 1.0; seconds < 366 * _day; seconds *= 1.013) {
+      final labels = _scale([seconds]).labels.map(double.parse).toList();
+      expect(labels[1] * 2, labels[2], reason: '$seconds s');
+    }
+  });
+}
+
 void main() {
   _unitTests();
   _numberTests();
   _topTests();
+  _middleTests();
 }
