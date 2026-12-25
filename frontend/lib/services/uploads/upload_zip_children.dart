@@ -6,10 +6,9 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/models/count_text.dart' show formatCount;
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show
@@ -19,6 +18,7 @@ import 'package:frontend/services/uploads/upload_item_rules.dart'
         needsUserAttention,
         offersReview;
 import 'package:frontend/services/uploads/upload_status_text.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One file inside the archive.
 class UploadChildRow {
@@ -76,8 +76,7 @@ class ZipChildren {
     '${formatCount(valid)} valid',
     '${formatCount(failed)} failed',
     if (skipped != null)
-      '${formatCount(skipped!)} '
-          '${skipped == 1 ? 'other file' : 'other files'} ignored',
+      countText(skipped!, '1 other file ignored', 'other files ignored'),
     if (checking > 0) '${formatCount(checking)} still checking',
     if (cancelled > 0) '${formatCount(cancelled)} cancelled',
   ].join(' · ');

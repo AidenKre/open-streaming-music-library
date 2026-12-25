@@ -6,15 +6,15 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// the warning re-arms if the track changes on the server again later.
   /// Unknown uuids are ignored. One statement, so there's no read-then-write
   /// window for a concurrent `/changes` upsert to slip a newer revision into
-  /// (which would silently dismiss a change the user never saw).
+  /// (which would silently dismiss a change the user never saw). The ids are
+  /// one variable, a JSON list: a long list would pass SQLite's limit.
   Future<void> dismissStaleDownloads(Iterable<String> uuidIds) async {
-    final ids = uuidIds.toSet().toList(growable: false);
+    final ids = uuidIds.toList(growable: false);
     if (ids.isEmpty) return;
-    final placeholders = List.filled(ids.length, '?').join(', ');
     await customUpdate(
       'UPDATE tracks SET stale_dismissed_at_revision = revision '
-      'WHERE uuid_id IN ($placeholders)',
-      variables: ids.map(Variable.withString).toList(),
+      'WHERE uuid_id IN (SELECT value FROM json_each(?))',
+      variables: [Variable.withString(jsonEncode(ids))],
       updates: {tracks},
       updateKind: UpdateKind.update,
     );
@@ -84,18 +84,61 @@ mixin _DownloadStateQueries on _$AppDatabase {
     }.toList();
   }
 
-  Stream<({int count, int totalBytes})> watchDownloadedStats() {
+  /// The usable downloads, counted again whenever one is added or deleted.
+  Stream<DownloadsUsage> watchDownloadedStats() {
     return customSelect(
       'SELECT COUNT(*) AS c, '
-      'COALESCE(SUM(t.file_size_bytes), 0) AS total_bytes '
+      '${_completeSum('t.file_size_bytes')} AS bytes, '
+      '${_sharedValue('t.downloaded_quality')} AS quality '
       'FROM tracks AS t WHERE $usableDownloadPredicate',
       readsFrom: {tracks},
-    ).watch().map(
-      (rows) => (
-        count: rows.first.read<int>('c'),
-        totalBytes: rows.first.read<int>('total_bytes'),
+    ).watchSingle().map((row) {
+      final trackCount = row.read<int>('c');
+      return DownloadsUsage(
+        trackCount: trackCount,
+        // The sum of no rows is NULL, which is not unknown here.
+        bytes: trackCount == 0 ? 0 : row.readNullable<int>('bytes'),
+        quality: row.readNullable<String>('quality'),
+      );
+    });
+  }
+
+  /// Reactive rows of the downloads of each album that has one, or only of
+  /// [albumIds], for `AlbumDownloads.fromQueryRow`: the first [limit] by size,
+  /// largest first and unknown last, then in [equalSizes] order.
+  /// `album_count` is their number without the limit. The ids are one
+  /// variable, a JSON list: a long list would pass SQLite's limit on variables.
+  Stream<List<QueryRow>> watchDownloadsByAlbum({
+    required List<AlbumOrderParameter> equalSizes,
+    Iterable<int>? albumIds,
+    int? limit,
+  }) {
+    final order = [
+      _orderTerm(
+        'downloaded_bytes',
+        isAscending: false,
+        isName: false,
+        nullsLast: true,
       ),
-    );
+      for (final o in equalSizes) _albumOrderTerm(o, _albumColRef(o.column)),
+    ];
+    return customSelect(
+      'SELECT a.id, a.name, COUNT(*) AS track_count, '
+      '${_completeSum('t.file_size_bytes')} AS downloaded_bytes, '
+      'COUNT(*) OVER () AS album_count '
+      'FROM albums AS a '
+      'INNER JOIN trackmetadata AS tm ON tm.album_id = a.id '
+      'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+      'WHERE $usableDownloadPredicate AND NOT $singleGroupingPredicate '
+      '${albumIds == null ? '' : 'AND a.id IN '
+                '(SELECT value FROM json_each(?)) '}'
+      'GROUP BY a.id ORDER BY ${order.join(', ')} LIMIT ? OFFSET ?',
+      variables: [
+        if (albumIds != null) Variable.withString(jsonEncode([...albumIds])),
+        ..._pageVariables(limit, 0),
+      ],
+      readsFrom: {albums, trackmetadata, tracks},
+    ).watch();
   }
 
   /// The cover ids of [uuids] whose track has a download (a file or a kept

@@ -613,7 +613,7 @@ class TrackDownloader {
     if (header != null && header.isNotEmpty) return header;
     if (quality == originalQuality) return sourceCodec;
     final mime = contentType?.split(';').first.trim().toLowerCase();
-    if (mime == 'audio/mp4') return 'aac';
+    if (mime == 'audio/mp4') return transcodedCodec;
     return sourceCodec;
   }
 
