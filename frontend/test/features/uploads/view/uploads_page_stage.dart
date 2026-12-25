@@ -1,0 +1,277 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/uploads/uploads.dart';
+import 'package:frontend/features/uploads/uploads_viewmodel.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/models/uploads_notice.dart';
+import 'package:frontend/ui/common/job_row.dart';
+import 'package:frontend/ui/design/button.dart';
+
+import '../../../helpers/activity_fakes.dart' show TestValue, testValue;
+import '../../../helpers/fake_covers.dart';
+import '../../../helpers/osml_app.dart';
+import '../../../helpers/pump_app.dart';
+import '../../../helpers/test_offline.dart';
+import '../../../ui/common/cover_stage.dart' show CoverScope;
+import '../../../ui/design/buttons.dart' show buttonNamed;
+import '../../../ui/design/print_piece.dart' show linesOf;
+import '../fake_uploads_commands.dart';
+
+export '../../../ui/design/page_stage.dart' show compactWindow, wideWindow;
+
+const overLimitText =
+    'This upload would take your library past its storage limit. Delete '
+    "tracks or ask the server's admin to raise it.";
+
+UploadRowReady uploadRow(
+  String name,
+  UploadItemState state, {
+  required String status,
+  String? detail,
+  String? size,
+  bool isSending = false,
+  bool needsAttention = false,
+  List<UploadRowAction> actions = const [],
+  bool isOn = true,
+}) => UploadRowReady(
+  id: 'id of $name',
+  name: name,
+  state: state,
+  statusText: status,
+  detailText: detail,
+  sizeText: size,
+  isSending: isSending,
+  needsAttention: needsAttention,
+  buttons: [for (final action in actions) UploadRowButton(action, isOn: isOn)],
+);
+
+UploadRowReady sendingRow(String name) => uploadRow(
+  name,
+  .transferring,
+  status: 'Uploading',
+  isSending: true,
+  actions: const [.cancel],
+);
+
+UploadRowReady waitingRow(String name, {String size = '30.0 MB'}) => uploadRow(
+  name,
+  .allocated,
+  status: 'Queued',
+  size: size,
+  actions: const [.cancel],
+);
+
+final reviewRow = uploadRow(
+  'Late Rain.mp3',
+  .reviewReady,
+  status: 'Ready for review',
+  size: '5.4 MB',
+  actions: const [.reviewTags, .cancel],
+);
+
+/// The files of the approved pages, as the app words them and with every button
+/// that they have.
+final approvedRows = <UploadRowSlot>[
+  sendingRow('Still Air.flac'),
+  sendingRow('Open Light.flac'),
+  waitingRow('Lantern Bus.flac'),
+  reviewRow,
+  uploadRow(
+    'Winter Gate.flac',
+    .failed,
+    status: 'Failed',
+    detail: overLimitText,
+    size: '41.0 MB',
+    needsAttention: true,
+    actions: const [.showFile, .cancel],
+  ),
+  uploadRow(
+    'Low Hour.flac',
+    .imported,
+    status: 'Imported',
+    size: '29.0 MB',
+    actions: const [.dismiss],
+  ),
+  uploadRow(
+    'Copper Sky.flac',
+    .duplicate,
+    status: 'Already in your library',
+    size: '26.0 MB',
+    actions: const [.uploadAnyway, .dismiss],
+  ),
+];
+
+const _sent = {
+  0: UploadSent(sizeText: '5.3 MB of 18.0 MB', fraction: 0.3),
+  1: UploadSent(sizeText: '19.0 MB of 24.0 MB', fraction: 0.78),
+};
+
+const _approvedCounts = <UploadFilter, int>{
+  .all: 7,
+  .uploading: 2,
+  .waiting: 1,
+  .toReview: 1,
+  .failed: 1,
+  .done: 2,
+};
+
+/// The list under [filter], which has as many rows as [counts] says.
+UploadsState uploadsState({
+  LoadStatus status = const ReadyStatus(),
+  UploadFilter filter = .all,
+  Map<UploadFilter, int> counts = _approvedCounts,
+  bool isUploading = false,
+  List<String> checkLines = const [],
+  String? offReason,
+}) => UploadsState(
+  status: status,
+  filter: filter,
+  chips: [
+    for (final MapEntry(key: chip, value: count) in counts.entries)
+      UploadChip(chip, count: count, isChosen: chip == filter),
+  ],
+  rowCount: counts[filter],
+  isUploading: isUploading,
+  checkLines: checkLines,
+  offReason: offReason,
+);
+
+final approvedUploads = uploadsState(isUploading: true);
+
+final loadingUploads = uploadsState(
+  status: const LoadingStatus(),
+  counts: const {},
+);
+final emptyUploads = uploadsState(
+  status: const EmptyStatus(message: 'No uploads yet.'),
+  counts: const {.all: 0},
+);
+final unreadableUploads = uploadsState(
+  status: const ErrorStatus(
+    message: "Couldn't read the list of uploads on this device.",
+    canRetry: true,
+  ),
+  counts: const {},
+);
+
+UploadAddingState addingState({
+  bool canAdd = true,
+  bool offersAddFolder = true,
+  bool isAdding = false,
+  bool importWithoutReview = false,
+}) => UploadAddingState(
+  canAdd: canAdd,
+  offReason: null,
+  offersAddFolder: offersAddFolder,
+  isAdding: isAdding,
+  folderReadText: null,
+  question: null,
+  importWithoutReview: importWithoutReview,
+);
+
+UploadRunsState runsState([CancelRunQuestion? question]) => UploadRunsState(
+  runs: const [],
+  otherDeviceUploads: const [],
+  cancelQuestion: question,
+);
+
+/// What the view models of the page say, set by the test.
+class UploadsStage {
+  UploadsStage({
+    UploadsState? state,
+    UploadAddingState? adding,
+    UploadsNotice? notice,
+    List<UploadRowSlot>? rows,
+  }) : state = testValue(state ?? approvedUploads),
+       adding = testValue(adding ?? addingState()),
+       notice = testValue(notice),
+       rows = testValue(rows ?? approvedRows);
+
+  final NotifierProvider<TestValue<UploadsState>, UploadsState> state;
+  final NotifierProvider<TestValue<UploadAddingState>, UploadAddingState>
+  adding;
+  final NotifierProvider<TestValue<UploadsNotice?>, UploadsNotice?> notice;
+  final NotifierProvider<TestValue<List<UploadRowSlot>>, List<UploadRowSlot>>
+  rows;
+  final runs = testValue(runsState());
+  final sent = testValue(_sent);
+  final commands = FakeUploadsCommands();
+
+  late final List<Override> overrides = [
+    uploadsStateProvider.overrideWithBuild((ref, _) => ref.watch(state)),
+    uploadAddingStateProvider.overrideWithBuild((ref, _) => ref.watch(adding)),
+    uploadRunsStateProvider.overrideWithBuild((ref, _) => ref.watch(runs)),
+    uploadsNoticeProvider.overrideWithBuild((ref, _) => ref.watch(notice)),
+    uploadRowProvider.overrideWith(
+      (ref, place) => ref.watch(rows.select((rows) => rows[place.index])),
+    ),
+    uploadSentProvider.overrideWith(
+      (ref, place) => ref.watch(sent.select((sent) => sent[place.index]!)),
+    ),
+    uploadsCommandsProvider.overrideWithValue(commands),
+    uploadAddingCommandsProvider.overrideWithValue(commands),
+    uploadRunsCommandsProvider.overrideWithValue(commands),
+    uploadsNoticeCommandsProvider.overrideWithValue(commands),
+  ];
+
+  /// Shows the page alone, in a window [width] wide and as high as all its rows
+  /// need.
+  Future<void> show(WidgetTester tester, {double width = 390}) async {
+    await pumpApp(
+      tester,
+      const UploadsPage(),
+      surface: Size(width, 2400),
+      overrides: overrides,
+      wrap: (page, overrides) => ProviderScope(
+        key: UniqueKey(),
+        overrides: overrides,
+        child: CoverScope(
+          covers: FakeCovers(),
+          offline: TestOffline(false),
+          child: osmlApp(.dark, page),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  /// Has the view models of the page on the screen say [value] of [what].
+  Future<void> change<T>(
+    WidgetTester tester,
+    NotifierProvider<TestValue<T>, T> what,
+    T value,
+  ) async {
+    ProviderScope.containerOf(
+      tester.element(find.byType(UploadsPage)),
+    ).read(what.notifier).set(value);
+    await tester.pump();
+  }
+}
+
+/// The row of the file called [name].
+Finder rowOf(String name) => find.byWidgetPredicate(
+  (widget) => widget is JobRow && widget.title == name,
+  description: 'the row of $name',
+);
+
+Finder buttonOf(String name, String label) =>
+    find.descendant(of: rowOf(name), matching: buttonNamed(label));
+
+Button uploadButton(WidgetTester tester, String label) =>
+    tester.widget<Button>(buttonNamed(label));
+
+/// The lines of text of the page, from the corner of it.
+List<({String text, Rect rect})> uploadsLines(WidgetTester tester) =>
+    linesOf(tester, find.byType(UploadsPage));
+
+/// All that the page types, its lines one space apart.
+String uploadsText(WidgetTester tester) =>
+    uploadsLines(tester).map((line) => line.text).join(' ');
+
+/// How often the page types [text].
+int linesWith(WidgetTester tester, String text) =>
+    text.allMatches(uploadsText(tester)).length;
