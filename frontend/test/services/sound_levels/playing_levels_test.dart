@@ -271,7 +271,7 @@ void _failures() {
 
   test('a failure makes the levels unknown until the next sound', () async {
     final (scope, _) = await _playing();
-    scope.source.fail(StateError('no decoder'));
+    scope.source.fail(1, StateError('no decoder'));
     expect(scope.levelAt(42), isNull);
     scope.source.send(1, _s(43), 0.9);
     expect(scope.levelAt(43), isNull);
@@ -281,6 +281,20 @@ void _failures() {
     await scope.engineAt(_sound(2), 90);
     scope.source.send(2, _s(90), 0.7);
     expect(scope.levelAt(90), 0.7);
+  });
+
+  test('a failure of the sound before that comes late leaves the levels of the '
+      'one that plays', () async {
+    final (scope, _) = await _playing();
+    await scope.engineAt(_sound(2), 90);
+    scope.source.send(2, _s(90), 0.7);
+    scope.source.fail(1, StateError('no decoder'));
+    expect(scope.levelAt(90), 0.7);
+    expect(scope.source.calls, ['follow 2 at 90 s']);
+
+    scope.source.fail(2, StateError('no decoder'));
+    expect(scope.levelAt(90), isNull);
+    expect(scope.source.calls, ['follow 2 at 90 s', 'stop']);
   });
 
   test('a source that throws at every call leaves playback alone', () async {

@@ -63,17 +63,34 @@ class FakePreviewEngine implements PreviewEngine {
   @override
   Future<Duration?> load(Uri uri) {
     loads.add(uri);
+    _last = null;
     final load = Completer<Duration?>();
     _pending.add(load);
     onLoad?.call();
     return load.future;
   }
 
+  /// Like just_audio 0.10.5: a finished player that was paused reports
+  /// `(true, completed)`, before any seek has moved it.
   @override
-  Future<void> play() async => plays++;
+  Future<void> play() async {
+    plays++;
+    if (_last == const EngineTransportState(false, _completed)) {
+      emit(const EngineTransportState(true, _completed));
+    }
+  }
 
+  /// Like just_audio 0.10.5: a finished player still wants to play until it is
+  /// paused.
   @override
-  Future<void> pause() async => pauses++;
+  Future<void> pause() async {
+    pauses++;
+    if (_last == const EngineTransportState(true, _completed)) {
+      emit(const EngineTransportState(false, _completed));
+    }
+  }
+
+  static const _completed = EngineProcessingState.completed;
 
   @override
   Future<void> seek(Duration position) async => seeks.add(position);

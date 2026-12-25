@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/app/sync_line.dart';
@@ -18,9 +17,9 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
-import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
@@ -108,7 +107,8 @@ class ScenarioItems {
 
   List<Override> get overrides => [
     browseRepositoryProvider.overrideWithValue(_ScenarioLibrary(this)),
-    downloadManagerProvider.overrideWith((_) => _NoDownloadsUnderWay()),
+    // A download is there at once, so none ever waits or runs.
+    downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
     currentTrackProvider.overrideWith((ref) {
       _follow(ref);
@@ -235,25 +235,6 @@ class _ScenarioLibrary implements BrowseRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// A download in [ScenarioItems] is there at once, so none waits or runs, and
-/// there is never a change to tell a listener.
-class _NoDownloadsUnderWay implements DownloadManager {
-  @override
-  DownloadQueueState get state => const DownloadQueueState();
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
-
-  @override
-  void dispose() {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// Says that all it is asked to play was accepted, and changes the downloads
 /// and, for a track pressed in a list, the current track of [ScenarioItems]. It
 /// overrides every action: one that it left out would run on the real library
@@ -266,10 +247,10 @@ class ScenarioLibraryActions extends LibraryActions {
   final ScenarioItems _items;
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) async => _started;
+  Future<PlaybackOutcome> play(LibraryScope scope) async => _started;
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) async => _started;
+  Future<PlaybackOutcome> shuffle(CollectionScope collection) async => _started;
 
   @override
   Future<PlaybackOutcome> playNext(LibraryScope scope) async {
@@ -310,27 +291,16 @@ class ScenarioLibraryActions extends LibraryActions {
   }) async => _started;
 
   @override
-  Future<PlaybackOutcome> playQuery(
-    TrackUI track, {
-    AlbumScope? album,
-    required bool downloadedOnly,
-  }) async {
-    _items.play(track);
-    return _started;
-  }
-
-  @override
   Future<PlaybackOutcome> playList(PlayableList list) async => _started;
 
   @override
   Future<PlaybackOutcome> shuffleList(PlayableList list) async => _started;
 
   @override
-  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async =>
-      _started;
-
-  @override
-  Stream<bool> watchCanPlay(PlayableList list) => Stream.value(true);
+  Future<PlaybackOutcome> playFrom(ListQuery query, TrackUI track) async {
+    _items.play(track);
+    return _started;
+  }
 
   @override
   Future<void> download(LibraryScope scope) async => _items.addDownloads(scope);

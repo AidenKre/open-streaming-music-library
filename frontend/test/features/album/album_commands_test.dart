@@ -8,6 +8,9 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -36,6 +39,10 @@ Future<void> _select(AlbumHarness h, List<String> ids) async {
   ids.forEach(h.commands().tapRow);
   await h.shows((state) => state.selected.length == ids.length);
 }
+
+final _albumList = QueryList(
+  ListQuery.album(const AlbumScope(artistId: 4, albumId: 9)),
+);
 
 void main() {
   _startTests();
@@ -70,7 +77,8 @@ void _startTests() {
     final h = await AlbumHarness.create();
     await h.open();
     await h.run((commands) => commands.tapRow('g'));
-    expect(h.actions.calls, ['playQuery g album(4,9) downloadedOnly=false']);
+    expect(h.actions.calls, ['playFrom g']);
+    expect(h.actions.lists, [_albumList]);
   });
 }
 
@@ -114,7 +122,8 @@ void _offlineTests() {
       ..pressRowAction('f', ItemActionKind.playNext)
       ..tapRow('g');
     await turnsUntil(() => h.actions.calls.isNotEmpty, reason: 'the start');
-    expect(h.actions.calls, ['playQuery g album(4,9) downloadedOnly=false']);
+    expect(h.actions.calls, ['playFrom g']);
+    expect(h.actions.lists, [_albumList]);
   });
 }
 
@@ -150,10 +159,8 @@ void _busyTests() {
       await h.shows((state) => !state.isBusy);
       h.actions.startGate = null;
       await h.run((commands) => commands.tapRow('g'));
-      expect(h.actions.calls, [
-        'play album(4,9)',
-        'playQuery g album(4,9) downloadedOnly=false',
-      ]);
+      expect(h.actions.calls, ['play album(4,9)', 'playFrom g']);
+      expect(h.actions.lists, [_albumList]);
     });
   }
 }

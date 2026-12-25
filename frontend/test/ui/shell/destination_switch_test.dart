@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -130,14 +131,14 @@ void _listPages() {
 }
 
 void _scopePages() {
-  group('old pages of one item', () {
+  group('pages of one item', () {
     test('an album or artist, its info and its conversion open its page', () {
       for (final destination in <Destination>[
         const OpenAlbum(albumScope),
         const OpenGetInfo(albumScope),
         const OpenConvert(albumScope),
       ]) {
-        expect((pageOf(destination) as AlbumDetailPage).album, albumScope);
+        expect((pageOf(destination) as AlbumPage).album, albumScope);
       }
       for (final destination in <Destination>[
         const OpenArtist(artistScope),

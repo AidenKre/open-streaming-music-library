@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_manager.dart';
@@ -14,6 +17,12 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/playback_notice.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+
+final _downloads = ListQuery(
+  kind: MediaKind.tracks,
+  sort: LibrarySort.album,
+  filter: LibraryFilter.downloaded,
+);
 
 class DownloadedTracksPage extends ConsumerStatefulWidget {
   const DownloadedTracksPage({super.key});
@@ -126,7 +135,7 @@ class _DownloadedTracksPageState extends ConsumerState<DownloadedTracksPage>
                           this.context,
                           ref
                               .read(libraryActionsProvider)
-                              .playQuery(track, downloadedOnly: true),
+                              .playFrom(_downloads, track),
                         ),
                       );
                     },

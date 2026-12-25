@@ -12,6 +12,8 @@ void main() {
   _additionTests();
   _titleTests();
   _manyStepsTests();
+  _shuffleTests();
+  _manyShufflesTests();
 }
 
 /// The queue `a`, which plays, then `x y` added by Play next, then `b c`.
@@ -217,4 +219,77 @@ void _manyStepsTests() {
       }
     });
   }
+}
+
+/// When the engine can play on to the next entry around a press of Shuffle.
+final _moments = <String, void Function(RunningQueue queue, int itemId)>{
+  'before the player has heard of it': (queue, id) =>
+      queue.engine.commitSilently(id),
+  'while the order is written': (queue, id) =>
+      queue.moveOnAsEditsAreWritten([id]),
+  'after the order was written': (queue, id) =>
+      queue.moveOnAsNextEntryIsRead(id),
+};
+
+void _shuffleTests() {
+  for (final MapEntry(key: moment, value: moveOn) in _moments.entries) {
+    test('Shuffle leaves an entry playing that began $moment, and shuffles '
+        'only what follows it', () async {
+      final queue = await RunningQueue.create(['a', 'b', 'c', 'd', 'e']);
+      await queue.start(['a', 'b', 'c', 'd', 'e'], at: 'a');
+      final seeds = queue.engine.seedCalls.length;
+      moveOn(queue, (await queue.itemIds())[1]);
+
+      await queue.player.toggleShuffle();
+      await _expectQueue(queue, ['a', 'b', 'd', 'e', 'c'], playing: 'b');
+      expect(queue.state.shuffle.shuffleOn, isTrue);
+      expect(queue.engine.seedCalls, hasLength(seeds));
+      expect(queue.engine.seekedItems, isEmpty);
+    });
+
+    test('Shuffle off leaves an entry playing that began $moment', () async {
+      final queue = await RunningQueue.create(['a', 'b', 'c', 'd', 'e']);
+      await queue.start(['a', 'b', 'c', 'd', 'e'], at: 'a');
+      await queue.player.toggleShuffle();
+      expect(await queue.uuids(), ['a', 'c', 'd', 'e', 'b']);
+      moveOn(queue, (await queue.itemIds())[1]);
+
+      await queue.player.toggleShuffle();
+      await _expectQueue(queue, ['a', 'b', 'c', 'd', 'e'], playing: 'c');
+      expect(queue.state.shuffle.shuffleOn, isFalse);
+    });
+  }
+}
+
+void _manyShufflesTests() {
+  test('over many presses of Shuffle, each around the moment the next entry '
+      'begins to play, that one plays on and no entry is lost', () async {
+    final queue = await RunningQueue.create(sixtyTracks);
+    await queue.start(sixtyTracks, at: 'f0');
+    final random = Random(3);
+    final moments = _moments.values.toList();
+
+    for (var step = 0; step < 30; step++) {
+      final before = await queue.itemIds();
+      final at = before.indexOf(queue.engine.currentItemId!);
+      if (at + 1 >= before.length) break;
+      final next = before[at + 1];
+      moments[random.nextInt(moments.length)](queue, next);
+      await queue.player.toggleShuffle();
+      await queue.settled();
+      queue.forgetMoves();
+
+      final reason = 'step $step';
+      final after = await queue.itemIds();
+      expect(queue.engine.currentItemId, next, reason: reason);
+      expect(queue.state.queue.currentItemId, next, reason: reason);
+      expect(after.toSet(), before.toSet(), reason: reason);
+      if (queue.state.shuffle.shuffleOn) {
+        expect(after.take(at + 2), before.take(at + 2), reason: reason);
+      } else {
+        expect(after, [...after]..sort(), reason: reason);
+      }
+      await queue.expectLoadedAsStored();
+    }
+  });
 }

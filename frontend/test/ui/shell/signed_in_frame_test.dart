@@ -3,11 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
@@ -24,11 +25,11 @@ import '../browse_harness.dart' show teardownTree;
 import '../fake_home_suggestions_controls.dart';
 import 'signed_in_stage.dart';
 
-/// The album that is downloaded, on top of whatever Home shows.
-Future<void> openAlbumOnHome(WidgetTester tester) async {
-  openAlbumDetail(
+/// The artist that is downloaded, on top of whatever Home shows.
+Future<void> openArtistOnHome(WidgetTester tester) async {
+  openArtistDetail(
     tester.element(find.byType(HomePage)),
-    const AlbumUI(id: 10, artistId: 1),
+    const ArtistUI(id: 1, name: 'Downloaded Artist'),
   );
   await tester.pumpAndSettle();
 }
@@ -109,7 +110,7 @@ void _backTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kept Album'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Kept Album'), findsOneWidget);
+    expect(find.byType(AlbumPage), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -143,7 +144,7 @@ void _backTests() {
       ),
     );
     await _stage.show(tester);
-    await openAlbumOnHome(tester);
+    await openArtistOnHome(tester);
     await tapFrameTab(tester, 'Search');
     await typeSearch(tester, 'Streaming');
     await tester.tap(find.text('Streaming Artist').first);
@@ -151,11 +152,11 @@ void _backTests() {
     await tester.binding.handlePopRoute(); // Search detail -> Search root
     await tester.pumpAndSettle();
     await tapFrameTab(tester, 'Home');
-    expect(find.byType(AlbumDetailPage), findsOneWidget);
+    expect(find.byType(ArtistDetailPage), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumDetailPage), findsNothing);
+    expect(find.byType(ArtistDetailPage), findsNothing);
     expect(find.byType(HomePage), findsOneWidget);
     await tester.binding.handlePopRoute(); // at the root
     await tester.pumpAndSettle();
@@ -235,31 +236,31 @@ void _barFrameTests() {
         size: size,
         safeArea: const EdgeInsets.only(top: 47),
       );
-      final album = find.byType(AlbumDetailPage);
+      final artist = find.byType(ArtistDetailPage);
       double topOf(Finder part) => tester.getRect(part).top;
       final header = find.byType(FeedHeader);
       final headerTop = topOf(header);
 
-      openAlbumDetail(
+      openArtistDetail(
         tester.element(find.byType(HomePage)),
-        const AlbumUI(id: 10, artistId: 1),
+        const ArtistUI(id: 1, name: 'Downloaded Artist'),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(topOf(album), 0);
+      expect(topOf(artist), 0);
       expect(topOf(header), headerTop);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byType(BackButton));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(album, findsOneWidget);
+      expect(artist, findsOneWidget);
       expect(frameTopBar, findsNothing);
-      expect(topOf(album), 0);
+      expect(topOf(artist), 0);
       expect(topOf(header), headerTop);
 
       await tester.pumpAndSettle();
-      expect(album, findsNothing);
+      expect(artist, findsNothing);
       expect(frameTopBar, findsOneWidget);
       expect(topOf(header), headerTop);
       await teardownTree(tester);
@@ -270,12 +271,12 @@ void _barFrameTests() {
       'bar right', (tester) async {
     await _stage.show(tester);
     final navigation = navigationOf(tester);
-    await openAlbumOnHome(tester);
+    await openArtistOnHome(tester);
     expect(frameTopBar, findsNothing);
 
     navigation
       ..popToRoot(ShellTab.home)
-      ..open(const OpenArtist(ArtistScope(artistId: 1)));
+      ..open(const OpenArtist(ArtistScope(artistId: 2)));
     await tester.pumpAndSettle();
     expect(find.byType(ArtistDetailPage), findsOneWidget);
     expect(frameTopBar, findsNothing);
@@ -292,7 +293,7 @@ void _barFrameTests() {
     tester,
   ) async {
     await _stage.show(tester);
-    await openAlbumOnHome(tester);
+    await openArtistOnHome(tester);
     expect(frameTopBar, findsNothing);
 
     await tester.tap(frameTab('Search'));
@@ -303,7 +304,7 @@ void _barFrameTests() {
     await tester.tap(frameTab('Home'));
     await tester.pump(); // one frame
     expect(frameTopBar, findsNothing);
-    expect(find.widgetWithText(AppBar, 'Kept Album'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Downloaded Artist'), findsOneWidget);
     await tester.pumpAndSettle();
     await teardownTree(tester);
   });
@@ -414,7 +415,7 @@ void _pressAgainTests() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remote Album'));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Remote Album'), findsOneWidget);
+      expect(find.byType(AlbumPage), findsOneWidget);
       if (viaHeader) {
         await tapFrameTab(tester, 'Home');
         await tester.tap(
@@ -427,7 +428,7 @@ void _pressAgainTests() {
       } else {
         await tapFrameTab(tester, 'Search');
       }
-      expect(find.widgetWithText(AppBar, 'Remote Album'), findsNothing);
+      expect(find.byType(AlbumPage), findsNothing);
       expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsNothing);
       expect(find.byType(SearchPage), findsOneWidget);
       expect(frameTopBar, findsOneWidget);

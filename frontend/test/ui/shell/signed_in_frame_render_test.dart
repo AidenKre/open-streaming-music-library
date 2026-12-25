@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -10,7 +11,6 @@ import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,8 +25,8 @@ import 'signed_in_stage.dart';
 
 late SignedInStage _stage;
 
-/// The old pages in the frame, over its ground and its rain, with the song and
-/// the queue of the approved pages.
+/// The old pages and that of an album in the frame, over its ground and its
+/// rain, with the song and the queue of the approved pages.
 void main() {
   _stage = SignedInStage();
   _renderTests();
@@ -37,7 +37,7 @@ enum _Shown {
   home(HomePage),
   library(ArtistsBrowsePage),
   search(SearchPage),
-  album(AlbumDetailPage);
+  album(AlbumPage);
 
   const _Shown(this.page);
 
@@ -80,7 +80,11 @@ Future<void> _draw(
       final frame = tester.element(find.byType(AppFrame));
       expect(OsmlTheme.of(frame), same(osmlThemes[theme]));
       size == phoneWindow ? _expectPhoneBars(tester) : _expectWideBars(tester);
-      expect(frameTopBar, shown == .album ? findsNothing : findsOneWidget);
+      // The page of an album has a first line of its own on a phone.
+      expect(
+        frameTopBar,
+        shown == .album && size == phoneWindow ? findsNothing : findsOneWidget,
+      );
       expect(tester.getRect(frameGround), Offset.zero & size);
       expect(isRaining(tester), isTrue);
     },

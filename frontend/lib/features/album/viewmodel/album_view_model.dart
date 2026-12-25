@@ -13,6 +13,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
@@ -73,7 +74,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   @override
   void pressShuffle() {
     if (state.isSelecting) return;
-    _start((actions, scope) => actions.shuffle(scope));
+    _start((actions, _) => actions.shuffle(album));
   }
 
   @override
@@ -191,11 +192,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     } else if (found.row.canPlay) {
       unawaited(
         _runner.run(
-          (actions) => actions.playQuery(
-            found.track,
-            album: album,
-            downloadedOnly: false,
-          ),
+          (actions) => actions.playFrom(ListQuery.album(album), found.track),
         ),
       );
     }

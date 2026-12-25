@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
 import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
@@ -21,122 +23,130 @@ import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 
+late AppDatabase _db;
+late BrowseHarness _h;
+
 /// Every surface in the frame pads its end by what covers it there, so its last
 /// item is reachable above the bars and the banners.
 void main() {
-  late AppDatabase db;
-  late BrowseHarness h;
-
   setUp(() async {
-    db = testDatabase(closeAtEnd: false);
-    await seedLibrary(db, [
-      // Artist 1: 20 single-track albums (artist detail grid).
-      for (var i = 1; i <= 20; i++)
-        SeedTrack(
-          uuid: 'a$i',
-          title: 'Song A$i',
-          artistId: 1,
-          artist: 'Ann',
-          albumId: i,
-          album: 'Album $i',
-          downloaded: i <= 12,
-        ),
-      // Artist 2: one album with 30 tracks (album detail list).
-      for (var i = 1; i <= 30; i++)
-        SeedTrack(
-          uuid: 'b$i',
-          title: 'Song B$i',
-          artistId: 2,
-          artist: 'Bo',
-          albumId: 100,
-          album: 'Big',
-          trackNumber: i,
-          downloaded: i <= 10,
-        ),
-      // 40 more artists (Artists browse > one window).
-      for (var i = 1; i <= 40; i++)
-        SeedTrack(
-          uuid: 'c$i',
-          title: 'Song C$i',
-          artistId: 10 + i,
-          artist: 'Artist $i',
-          albumId: 200 + i,
-          album: 'Cee $i',
-        ),
-    ]);
-    h = await BrowseHarness.create(db);
+    _db = testDatabase(closeAtEnd: false);
+    await seedLibrary(_db, _tracks);
+    _h = await BrowseHarness.create(_db);
   });
 
   tearDown(() async {
-    await db.close();
-    await h.dispose();
+    await _db.close();
+    await _h.dispose();
   });
 
-  Future<void> pumpShell(WidgetTester tester) async {
-    await tester.pumpWidget(
-      h.wrap(
-        signedInApp(),
-        overrides: [
-          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-        ],
-      ),
-    );
+  _browseTests();
+  _detailTests();
+  _infoTests();
+}
+
+final _tracks = [
+  // Artist 1: 20 single-track albums (artist detail grid).
+  for (var i = 1; i <= 20; i++)
+    SeedTrack(
+      uuid: 'a$i',
+      title: 'Song A$i',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: i,
+      album: 'Album $i',
+      downloaded: i <= 12,
+    ),
+  // Artist 2: one album with 30 tracks (album detail list).
+  for (var i = 1; i <= 30; i++)
+    SeedTrack(
+      uuid: 'b$i',
+      title: 'Song B$i',
+      artistId: 2,
+      artist: 'Bo',
+      albumId: 100,
+      album: 'Big',
+      trackNumber: i,
+      downloaded: i <= 10,
+    ),
+  // 40 more artists (Artists browse > one window).
+  for (var i = 1; i <= 40; i++)
+    SeedTrack(
+      uuid: 'c$i',
+      title: 'Song C$i',
+      artistId: 10 + i,
+      artist: 'Artist $i',
+      albumId: 200 + i,
+      album: 'Cee $i',
+    ),
+];
+
+Future<void> _pumpShell(WidgetTester tester) async {
+  await tester.pumpWidget(
+    _h.wrap(
+      signedInApp(),
+      overrides: [
+        sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+      ],
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Page to the true end (growing windows), then check the last item. Each
+/// jump to the end is followed by a settle and a fresh read of the extent:
+/// the scroll goes on while the extent grows, and ends only after a jump at
+/// the settled extent with nothing pending. [pager] is the paged page whose
+/// mounted state says whether its window still has more, is loading or has
+/// failed; without it (search results, a list shorter than a page) the
+/// settled extent alone says the end was reached.
+Future<void> _expectLastAboveChrome(
+  WidgetTester tester,
+  Finder within,
+  Finder items, {
+  Finder? pager,
+}) async {
+  final scrollable = find
+      .descendant(of: within, matching: find.byType(Scrollable))
+      .last;
+  bool pending() {
+    if (pager == null) return false;
+    final page = tester.state(pager) as CursorPaginationMixin<Object?>;
+    return page.hasMore || page.isLoading || page.paginationFailed;
+  }
+
+  var atEnd = false;
+  for (var jumps = 0; jumps < 8 && !atEnd; jumps++) {
+    final pos = tester.state<ScrollableState>(scrollable).position;
+    final extent = pos.maxScrollExtent;
+    pos.jumpTo(extent);
     await tester.pumpAndSettle();
+    final settled = tester.state<ScrollableState>(scrollable).position;
+    atEnd = settled.maxScrollExtent == extent && !pending();
   }
+  expect(atEnd, isTrue, reason: 'the list never reached its terminal rows');
+  final last = tester.getRect(
+    find.descendant(of: within, matching: items).last,
+  );
+  final chromeTop = topOfFrameBottom(tester);
+  expect(
+    last.bottom,
+    lessThanOrEqualTo(chromeTop + 0.5),
+    reason: 'last item ${last.bottom} vs chrome top $chromeTop',
+  );
+}
 
-  /// Page to the true end (growing windows), then check the last item. Each
-  /// jump to the end is followed by a settle and a fresh read of the extent:
-  /// the scroll goes on while the extent grows, and ends only after a jump at
-  /// the settled extent with nothing pending. [pager] is the paged page whose
-  /// mounted state says whether its window still has more, is loading or has
-  /// failed; without it (search results, a list shorter than a page) the
-  /// settled extent alone says the end was reached.
-  Future<void> expectLastAboveChrome(
-    WidgetTester tester,
-    Finder within,
-    Finder items, {
-    Finder? pager,
-  }) async {
-    final scrollable = find
-        .descendant(of: within, matching: find.byType(Scrollable))
-        .last;
-    bool pending() {
-      if (pager == null) return false;
-      final page = tester.state(pager) as CursorPaginationMixin<Object?>;
-      return page.hasMore || page.isLoading || page.paginationFailed;
-    }
+Future<void> _openEntry(WidgetTester tester, String label) async {
+  // The entry card ('Downloaded' is also the Home chip's label).
+  await tester.tap(find.byKey(ValueKey('entry.${label.toLowerCase()}')));
+  await tester.pumpAndSettle();
+}
 
-    var atEnd = false;
-    for (var jumps = 0; jumps < 8 && !atEnd; jumps++) {
-      final pos = tester.state<ScrollableState>(scrollable).position;
-      final extent = pos.maxScrollExtent;
-      pos.jumpTo(extent);
-      await tester.pumpAndSettle();
-      final settled = tester.state<ScrollableState>(scrollable).position;
-      atEnd = settled.maxScrollExtent == extent && !pending();
-    }
-    expect(atEnd, isTrue, reason: 'the list never reached its terminal rows');
-    final last = tester.getRect(
-      find.descendant(of: within, matching: items).last,
-    );
-    final chromeTop = topOfFrameBottom(tester);
-    expect(
-      last.bottom,
-      lessThanOrEqualTo(chromeTop + 0.5),
-      reason: 'last item ${last.bottom} vs chrome top $chromeTop',
-    );
-  }
-
-  Future<void> openEntry(WidgetTester tester, String label) async {
-    // The entry card ('Downloaded' is also the Home chip's label).
-    await tester.tap(find.byKey(ValueKey('entry.${label.toLowerCase()}')));
-    await tester.pumpAndSettle();
-  }
-
+void _browseTests() {
   testWidgets('Artists browse grid', (tester) async {
-    await pumpShell(tester);
-    await openEntry(tester, 'Artists');
-    await expectLastAboveChrome(
+    await _pumpShell(tester);
+    await _openEntry(tester, 'Artists');
+    await _expectLastAboveChrome(
       tester,
       find.byType(ArtistsBrowsePage),
       find.byType(LibraryCard),
@@ -146,9 +156,9 @@ void main() {
   });
 
   testWidgets('Albums browse grid', (tester) async {
-    await pumpShell(tester);
-    await openEntry(tester, 'Albums');
-    await expectLastAboveChrome(
+    await _pumpShell(tester);
+    await _openEntry(tester, 'Albums');
+    await _expectLastAboveChrome(
       tester,
       find.byType(AlbumsBrowsePage),
       find.byType(LibraryCard),
@@ -158,9 +168,9 @@ void main() {
   });
 
   testWidgets('Tracks browse list and its search results', (tester) async {
-    await pumpShell(tester);
-    await openEntry(tester, 'Tracks');
-    await expectLastAboveChrome(
+    await _pumpShell(tester);
+    await _openEntry(tester, 'Tracks');
+    await _expectLastAboveChrome(
       tester,
       find.byType(TracksBrowsePage),
       find.byType(TrackTile),
@@ -172,7 +182,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
-    await expectLastAboveChrome(
+    await _expectLastAboveChrome(
       tester,
       find.byType(TracksBrowsePage),
       find.byType(TrackTile),
@@ -181,22 +191,24 @@ void main() {
   });
 
   testWidgets('Downloaded list', (tester) async {
-    await pumpShell(tester);
-    await openEntry(tester, 'Downloaded');
-    await expectLastAboveChrome(
+    await _pumpShell(tester);
+    await _openEntry(tester, 'Downloaded');
+    await _expectLastAboveChrome(
       tester,
       find.byType(DownloadedTracksPage),
       find.byType(TrackTile),
     );
     await teardownTree(tester);
   });
+}
 
+void _detailTests() {
   testWidgets('artist detail grid and album detail list', (tester) async {
-    await pumpShell(tester);
-    await openEntry(tester, 'Artists');
+    await _pumpShell(tester);
+    await _openEntry(tester, 'Artists');
     await tester.tap(find.text('Ann'));
     await tester.pumpAndSettle();
-    await expectLastAboveChrome(
+    await _expectLastAboveChrome(
       tester,
       find.byType(AlbumsPage).last,
       find.byType(LibraryCard),
@@ -217,19 +229,30 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Big'));
     await tester.pumpAndSettle();
-    await expectLastAboveChrome(
-      tester,
-      find.byType(TracksPage).last,
-      find.byType(TrackTile),
-      pager: find.byType(TracksPage).last,
+    final album = find.byType(AlbumPage);
+    // The list of the page, and no other, is what is scrolled.
+    expect(
+      find.descendant(of: album, matching: find.byType(Scrollable)),
+      findsOneWidget,
+    );
+    await _expectLastAboveChrome(tester, album, find.byType(TrackRow));
+    expect(
+      tester
+          .widget<TrackRow>(
+            find.descendant(of: album, matching: find.byType(TrackRow)).last,
+          )
+          .title,
+      'Song B30',
     );
     await teardownTree(tester);
   });
+}
 
+void _infoTests() {
   testWidgets('Get info: the last row is reachable', (tester) async {
-    await pumpShell(tester);
+    await _pumpShell(tester);
     final track = await tester.runAsync(
-      () => BrowseRepository(db).getTrack('b1'),
+      () => BrowseRepository(_db).getTrack('b1'),
     );
     openTrackInfo(tester.element(find.text('Artists')), track!);
     await tester.pumpAndSettle();

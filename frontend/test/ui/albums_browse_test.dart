@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
@@ -160,10 +161,9 @@ void main() {
     await pump(tester);
     await tester.tap(find.text('Quartz'));
     await tester.pumpAndSettle();
-    final page = tester.widget<TracksPage>(find.byType(TracksPage));
     expect(
-      (page.album?.artistId, page.album?.albumId, page.browseAll),
-      (3, 30, false),
+      tester.widget<AlbumPage>(find.byType(AlbumPage)).album,
+      const AlbumScope(artistId: 3, albumId: 30),
     );
     expect(find.byType(FilterBar), findsNothing);
     await teardownTree(tester);
@@ -240,8 +240,10 @@ void main() {
       );
       await tester.tap(bo);
       await tester.pumpAndSettle();
-      final d = tester.widget<TracksPage>(find.byType(TracksPage));
-      expect((d.album?.albumId, d.album?.artistId), (20, 2));
+      expect(
+        tester.widget<AlbumPage>(find.byType(AlbumPage)).album,
+        const AlbumScope(artistId: 2, albumId: 20),
+      );
       await teardownTree(tester);
     });
   });
@@ -270,10 +272,7 @@ void main() {
 
     await tester.tap(card(30));
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<TracksPage>(find.byType(TracksPage)).album?.albumId,
-      30,
-    );
+    expect(tester.widget<AlbumPage>(find.byType(AlbumPage)).album.albumId, 30);
     await teardownTree(tester);
   });
 

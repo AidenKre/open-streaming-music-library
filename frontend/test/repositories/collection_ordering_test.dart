@@ -2,17 +2,16 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/repositories/collection_ordering.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
-/// Ordering primitives shared by the browse watch queries and the queue
-/// insert (real in-memory SQLite). Expected orders are written out by hand,
+/// Ordering primitives shared by the browse watch queries and the queues built
+/// of a list (real in-memory SQLite). Expected orders are written out by hand,
 /// never derived from the SQL under test.
 void main() {
   late AppDatabase db;
@@ -97,16 +96,11 @@ void main() {
     });
 
     test('a queue built from the query has the same order', () async {
-      final repo = QueueRepository(db);
-      final sessionId = await repo.createSessionFromQuery(
-        sourceType: 'album',
-        sourceArtistId: 1,
-        sourceAlbumId: 1,
-        currentUuid: 't1',
+      final uuids = await db.getListTrackUuids(
+        ListQuery.album(const AlbumScope(artistId: 1, albumId: 1)),
         orderBy: order(),
       );
-      final entries = await repo.getPlaybackEntries(sessionId);
-      expect(entries.map((e) => e.uuidId), expected);
+      expect(uuids, expected);
     });
   });
 
@@ -236,16 +230,10 @@ void main() {
             trackNumber: 1,
           ),
         ]);
-        final repo = QueueRepository(db);
-        final sessionId = await repo.createSessionFromQuery(
-          sourceType: 'album',
-          sourceArtistId: 9,
-          sourceAlbumId: 5,
-          currentUuid: 'a-second',
-          orderBy: CollectionOrdering.albumTracks,
+        final uuids = await BrowseRepository(db).getListTrackUuids(
+          ListQuery.album(const AlbumScope(artistId: 9, albumId: 5)),
         );
-        final entries = await repo.getPlaybackEntries(sessionId);
-        expect(entries.map((e) => e.uuidId), ['z-first', 'a-second']);
+        expect(uuids, ['z-first', 'a-second']);
       },
     );
 

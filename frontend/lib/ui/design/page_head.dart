@@ -133,6 +133,10 @@ class RenderPageHead extends RenderSliver
         ? 0.0
         : _padding + stayingHeight;
     final withSlimHead = _padding + slimHeight + stayingHeight;
+    final offset = constraints.scrollOffset;
+    // A header that changes out of sight must not move the list.
+    final isOutOfSight = _hasOwnEnd && _extents.isSlimAt(offset);
+    final growth = isOutOfSight ? header - _extents.header : 0.0;
     _extents
       ..padding = _padding
       ..header = header
@@ -140,7 +144,11 @@ class RenderPageHead extends RenderSliver
       ..hasOwnEnd = _hasOwnEnd
       ..withSlimHead = childForSlot(.slim) == null ? null : withSlimHead;
 
-    final offset = constraints.scrollOffset;
+    if (growth != 0) {
+      geometry = SliverGeometry(scrollOffsetCorrection: growth);
+      return;
+    }
+
     _isSlim = _extents.isSlimAt(offset);
     _put(.above, _padding - offset);
     _put(

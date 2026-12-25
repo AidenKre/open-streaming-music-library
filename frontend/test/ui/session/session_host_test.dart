@@ -5,8 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/ui/conversions_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
@@ -59,37 +60,32 @@ void main() {
     return nested;
   }
 
-  for (final (dest, page) in [
-    (SessionDestination.settings, SettingsPage),
-    (SessionDestination.downloadProgress, DownloadingPage),
-    (SessionDestination.conversions, ConversionsPage),
-  ]) {
-    testWidgets('openSession($dest) covers the shell, back returns', (
-      tester,
-    ) async {
-      final ctx = await pumpHost(tester);
-      openSession(ctx, dest);
-      await tester.pumpAndSettle();
-      expect(find.byType(page), findsOneWidget);
-      // The shell's tab navigator did not get the route: it sits above it.
-      expect(find.text('shell', skipOffstage: false), findsOneWidget);
-      expect(find.text('shell'), findsNothing);
-      // System back pops the session destination first.
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(page), findsNothing);
-      expect(find.text('shell'), findsOneWidget);
-      await teardownTree(tester);
-    });
-  }
+  testWidgets('openSession(SessionDestination.conversions) covers the shell, '
+      'back returns', (tester) async {
+    final ctx = await pumpHost(tester);
+    openSession(ctx, SessionDestination.conversions);
+    await tester.pumpAndSettle();
+    expect(find.byType(ConversionsPage), findsOneWidget);
+    // The shell's tab navigator did not get the route: it sits above it.
+    expect(find.text('shell', skipOffstage: false), findsOneWidget);
+    expect(find.text('shell'), findsNothing);
+    // System back pops the session destination first.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ConversionsPage), findsNothing);
+    expect(find.text('shell'), findsOneWidget);
+    await teardownTree(tester);
+  });
 
   // Back dispatch: Escape follows system back's order.
   testWidgets('Escape pops session routes in order, then stops at the shell', (
     tester,
   ) async {
     final ctx = await pumpHost(tester);
-    openSession(ctx, SessionDestination.settings);
+    askForDestination(ctx, const OpenSettings());
     await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.text('shell'), findsNothing);
     openSession(ctx, SessionDestination.conversions);
     await tester.pumpAndSettle();
     expect(find.byType(ConversionsPage), findsOneWidget);

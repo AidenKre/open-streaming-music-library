@@ -6,7 +6,9 @@ import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/navigation.dart' show ShellTab;
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
+import 'package:frontend/ui/shell/shown_toast.dart';
 
 import '../../features/player/view/player_stage.dart'
     show playerOverrides, playerWith;
@@ -25,8 +27,9 @@ import '../design/print_piece.dart' show linesOf, targetsOf;
 import 'app_frame_wide_samples.dart' show SampleDockedQueue;
 
 /// Draws [child] in the frame of the app, as the approved pages have it, in
-/// each of [windows], as `<page>_<name>_<width>w_1x.png`. Once the covers are
-/// there and [prepare] is done, [time] goes by and [expectDrawn] looks at it.
+/// each of [windows], as `<page>_<name>_<width>w_<textScale>x.png`. Once the
+/// covers are there and [prepare] is done, [time] goes by and [expectDrawn]
+/// looks at it. [toast] is shown over the frame where the app shows one.
 Future<void> drawInSampleFrame(
   WidgetTester tester,
   Widget child, {
@@ -36,14 +39,19 @@ Future<void> drawInSampleFrame(
   List<Override> overrides = const [],
   List<Size> windows = const [compactWindow, wideWindow],
   String theme = 'dark',
+  double textScale = 1,
   PlayerState? player,
+  int queueCount = 7,
+  ToastMessage? toast,
   bool isQueueOpen = false,
+  bool isOffline = false,
+  Set<int> covers = const {0},
   bool motion = false,
   Duration time = Duration.zero,
   Future<void> Function(Size window)? prepare,
   required void Function(Size window) expectDrawn,
 }) async {
-  final covers = await approvedCovers(tester, {0});
+  final pictures = await approvedCovers(tester, covers);
   for (final window in windows) {
     await captureRenders(
       tester,
@@ -51,20 +59,30 @@ Future<void> drawInSampleFrame(
       state: name,
       widths: [window.width],
       height: window.height,
+      textScales: [textScale],
       builder: (_) => ProviderScope(
         overrides: [
           ...overrides,
           ...playerOverrides(player ?? _nightDrive),
-          ...topBarFakes(topBarSamples['online']!),
+          ...topBarFakes(topBarSamples[isOffline ? 'offline' : 'online']!),
         ],
         child: CoverScope(
-          covers: covers,
-          offline: TestOffline(false),
+          covers: pictures,
+          offline: TestOffline(isOffline),
           style: .asciiFullColor,
           motion: motion,
           child: osmlApp(
             osmlThemes[theme]!,
-            _SampleFrame(tab: tab, isQueueOpen: isQueueOpen, child: child),
+            _UnderToast(
+              toast,
+              frame: (onHeight) => _SampleFrame(
+                tab: tab,
+                queueCount: queueCount,
+                isQueueOpen: isQueueOpen,
+                onBottomHeightChanged: onHeight,
+                child: child,
+              ),
+            ),
           ),
         ),
       ),
@@ -86,17 +104,53 @@ final _nightDrive = playerWith(
   repeatMode: .all,
 );
 
+/// Shows [toast], if any, over a frame, which is given what takes the height of
+/// its bars.
+class _UnderToast extends StatefulWidget {
+  const _UnderToast(this.toast, {required this.frame});
+
+  final ToastMessage? toast;
+  final Widget Function(ValueChanged<double> onHeight) frame;
+
+  @override
+  State<_UnderToast> createState() => _UnderToastState();
+}
+
+class _UnderToastState extends State<_UnderToast> {
+  double _frameHeight = 0;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(
+        child: widget.frame((height) => setState(() => _frameHeight = height)),
+      ),
+      if (widget.toast case final message?)
+        ShownToast(
+          id: 1,
+          message: message,
+          frameHeight: _frameHeight,
+          onEnd: () {},
+        ),
+    ],
+  );
+}
+
 /// The frame of the app around a page, with the sample content of the approved
 /// pages.
 class _SampleFrame extends StatelessWidget {
   const _SampleFrame({
     required this.tab,
+    required this.queueCount,
     required this.isQueueOpen,
+    required this.onBottomHeightChanged,
     required this.child,
   });
 
   final ShellTab tab;
+  final int queueCount;
   final bool isQueueOpen;
+  final ValueChanged<double> onBottomHeightChanged;
   final Widget child;
 
   static void _ignore() {}
@@ -105,7 +159,7 @@ class _SampleFrame extends StatelessWidget {
   Widget build(BuildContext context) => AppFrame(
     tab: tab,
     onSelectTab: (_) {},
-    queueCount: 7,
+    queueCount: queueCount,
     markLettering: 'aiden music',
     markLabel: 'Aiden Music',
     bell: const SampleBell(count: 3),
@@ -121,7 +175,7 @@ class _SampleFrame extends StatelessWidget {
     dockedQueue: const SampleDockedQueue(),
     onAskForQueue: _ignore,
     onQueuePlaceChanged: (_) {},
-    onBottomHeightChanged: (_) {},
+    onBottomHeightChanged: onBottomHeightChanged,
     child: child,
   );
 }
