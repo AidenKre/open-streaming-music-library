@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -47,8 +48,10 @@ void _oneTopBarTests() {
       navigationOf(tester).selectTab(ShellTab.home);
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
-        // The new page of an album has no AppBar.
-        if (page == null || page == AlbumPage) continue;
+        // The new pages have no AppBar.
+        if (page == null || page == AlbumPage || page == DownloadsPage) {
+          continue;
+        }
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
         await drawMotion(tester);

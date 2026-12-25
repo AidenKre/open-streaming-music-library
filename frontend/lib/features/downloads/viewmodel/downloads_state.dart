@@ -7,6 +7,11 @@ import 'package:frontend/models/downloads_usage.dart';
 const noDownloadsMessage = 'No downloads yet.';
 const nothingDownloadingMessage = 'Nothing is downloading.';
 
+/// Shown on the page while [DownloadsState.isOffline], whether or not anything
+/// waits.
+const downloadsOfflineMessage =
+    'Offline. Downloads wait until the server can be reached.';
+
 final class DownloadsState extends ValueEqual {
   DownloadsState({
     required this.status,

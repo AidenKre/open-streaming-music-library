@@ -98,7 +98,9 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
     final before = oldWidget.spec.listValue;
     if (value == before) return;
     _places[before] = _scroll!.place;
-    final earlier = _hasSteppedBack ? _places[value] : null;
+    final earlier = _hasSteppedBack || widget.spec.returnsToPlace
+        ? _places[value]
+        : null;
     _hasSteppedBack = false;
     _land(earlier ?? _top);
   }

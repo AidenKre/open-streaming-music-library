@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
-import 'package:frontend/features/album/view/pulled_up.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/common/play_shuffle_row.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/dotted_line.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/select_button.dart';

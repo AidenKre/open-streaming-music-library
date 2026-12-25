@@ -40,6 +40,9 @@ enum TabStripLook {
   /// crooked.
   plain,
 
+  /// Smaller words in a line, for the parts of one page.
+  small,
+
   /// A typed frame round each tab, the chosen one a slab as large as a frame.
   framed,
 }
@@ -64,6 +67,8 @@ enum TabStripLook {
 ///   and 16 where the strip would have to scroll otherwise. The tabs touch.
 ///   The words are in [OsmlColor.textMuted], those with a count in
 ///   [OsmlColor.text];
+/// - a small one is as wide as its words and 22 pixels, always. The tabs touch,
+///   and the words are in [OsmlColor.text];
 /// - a framed one has 7 pixels beside its label and is 6 from the next one, 4
 ///   where the strip would have to scroll otherwise. On a wide layout that is
 ///   17, 12 and 4. The words are in [OsmlColor.text].
@@ -133,6 +138,9 @@ extension on TabStripLook {
           usual: (side: usual, between: 0),
           tight: (side: 8, between: 0),
         );
+      case .small:
+        const spacing = (side: 11.0, between: 0.0);
+        return (wordsAfterMargin: 11, usual: spacing, tight: spacing);
       case .framed:
         final side = layout.responsive<double>(compact: 7, wide: 17);
         final between = layout.responsive<double>(compact: 6, wide: 12);
@@ -150,7 +158,7 @@ extension on TabStripLook {
       if (tab.count case final count?) '($count)',
     ].join(' ');
     return switch (this) {
-      .plain => words,
+      .plain || .small => words,
       .framed => words.toUpperCase(),
     };
   }
@@ -159,7 +167,7 @@ extension on TabStripLook {
     if (isChosen) return .textInverse;
     return switch (this) {
       .plain => tab.count == null ? .textMuted : .text,
-      .framed => .text,
+      .small || .framed => .text,
     };
   }
 
@@ -172,6 +180,13 @@ extension on TabStripLook {
               .copyWith(
                 fontSize: 15.03,
                 fontWeight: isChosen ? FontWeight.w700 : const FontWeight(320),
+              ),
+        .small =>
+          osml
+              .type(.body)
+              .copyWith(
+                fontSize: 13.3,
+                fontWeight: isChosen ? FontWeight.w700 : FontWeight.w400,
               ),
         .framed => ButtonLettering.regular.styleIn(osml, isHeavy: isChosen),
       };
@@ -456,11 +471,31 @@ class _TabFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (look) {
-    .plain => _plain(context),
+    .plain => _onSmallSlab(
+      context,
+      below: 4,
+      slabHeight: 26,
+      slabInk: .first,
+      seed: 13,
+    ),
+    .small => _onSmallSlab(
+      context,
+      below: 2,
+      slabHeight: 30,
+      slabInk: .second,
+      seed: 9,
+    ),
     .framed => _framed(context),
   };
 
-  Widget _plain(BuildContext context) {
+  /// Slab and words stand a little below the middle, by half of [below].
+  Widget _onSmallSlab(
+    BuildContext context, {
+    required double below,
+    required double slabHeight,
+    required SlabInk slabInk,
+    required int seed,
+  }) {
     final typed = Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Center(child: _type(context)),
@@ -468,15 +503,19 @@ class _TabFace extends StatelessWidget {
     return PressedGround(
       isPressed: isPressed,
       child: Padding(
-        // Slab and words stand a little below the middle.
-        padding: const EdgeInsets.only(top: 4),
+        padding: EdgeInsets.only(top: below),
         child: isChosen
             ? Center(
                 child: SlabTurn(
                   child: SizedBox(
                     width: width - 2 * side + 16,
-                    height: 26 * textScaleOf(context),
-                    child: Slab(nearSecondPrint: true, seed: 13, child: typed),
+                    height: slabHeight * textScaleOf(context),
+                    child: Slab(
+                      ink: slabInk,
+                      nearSecondPrint: true,
+                      seed: seed,
+                      child: typed,
+                    ),
                   ),
                 ),
               )

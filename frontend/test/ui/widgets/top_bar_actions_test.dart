@@ -4,10 +4,9 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/ui/downloading_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
@@ -70,13 +69,13 @@ void main() {
         overrides: [
           topBarActionsProvider.overrideWithValue([
             TopBarAction(
-              destination: SessionDestination.downloadProgress,
+              destination: const OpenDownloads(),
               icon: Icons.download,
               tooltip: 'Downloads',
               isAvailable: off,
             ),
             const TopBarAction(
-              destination: SessionDestination.settings,
+              destination: OpenSettings(),
               icon: Icons.settings,
               tooltip: 'Settings',
             ),
@@ -95,17 +94,15 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('Downloads opens the Downloading page above the shell', (
-    tester,
-  ) async {
+  testWidgets('Downloads asks for its page on the shown tab, and covers '
+      'nothing', (tester) async {
     await tester.pumpWidget(shell());
     await tester.tap(find.byTooltip('Downloads'));
     await tester.pumpAndSettle();
-    expect(find.byType(DownloadingPage), findsOneWidget);
-    expect(find.text('tab root'), findsNothing);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('tab root'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.text('tab root')),
+    );
+    expect(container.read(navigationProvider).pages, const [OpenDownloads()]);
     await teardownTree(tester);
   });
 

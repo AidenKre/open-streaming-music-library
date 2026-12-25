@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -13,7 +14,6 @@ import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
@@ -40,6 +40,7 @@ const _remoteAlbum = OpenAlbum(AlbumScope(artistId: 2, albumId: 20));
 void main() {
   _stage = SignedInStage();
   _topBarTests();
+  _downloadsTests();
   _queueTests();
   _homeEntryTests();
   _throughQueueTests();
@@ -49,13 +50,12 @@ void main() {
 
 void _topBarTests() {
   for (final size in [phoneWindow, desktopWindow]) {
-    testWidgets('at ${size.width} px each button of the top bar opens its page '
-        'over the whole frame, and Back returns to the tab', (tester) async {
+    testWidgets('at ${size.width} px Settings and Uploads open over the '
+        'whole frame, and Back returns to the tab', (tester) async {
       await _stage.show(tester, size: size);
       await openTab(tester, 'Search');
       for (final (name, type) in const [
         ('Settings', SettingsPage),
-        ('Downloads', DownloadingPage),
         ('Uploads', UploadsPage),
       ]) {
         await tester.tap(find.byTooltip(name));
@@ -85,6 +85,29 @@ void _topBarTests() {
     expect(isAboveFrame(tester, find.byType(SettingsPage)), isTrue);
     await teardownTree(tester);
   });
+}
+
+void _downloadsTests() {
+  for (final size in [phoneWindow, desktopWindow]) {
+    testWidgets('at ${size.width} px Downloads opens its page inside the frame '
+        'on the shown tab, and its Back returns to the tab', (tester) async {
+      await _stage.show(tester, size: size);
+      await openTab(tester, 'Search');
+      await tester.tap(find.byTooltip('Downloads'));
+      await drawMotion(tester);
+      final page = find.byType(DownloadsPage);
+      expect(isAboveFrame(tester, page), isFalse);
+      expect(navigationStateOf(tester).tab, ShellTab.search);
+      expect(navigationStateOf(tester).pages, const [OpenDownloads()]);
+
+      await tester.tap(buttonNamed('Back'));
+      await drawMotion(tester);
+      expect(page, findsNothing);
+      expect(navigationStateOf(tester).pages, isEmpty);
+      expect(find.byType(SearchPage), findsOneWidget);
+      await teardownTree(tester);
+    });
+  }
 }
 
 /// Presses the tab or, in a wide frame, the link called [name].

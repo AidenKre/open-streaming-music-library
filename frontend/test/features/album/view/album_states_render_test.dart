@@ -286,7 +286,7 @@ void _offlineTests() {
         canRefresh: false,
       ),
       name: 'offline',
-      connection: 'offline',
+      isOffline: true,
       prepare: (window) async {
         if (window == compactWindow) await scrollAlbumTo(tester, 300);
       },

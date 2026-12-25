@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/album/view/beside_staying_column.dart';
+import 'package:frontend/ui/design/beside_staying_column.dart';
 
-import '../../../helpers/pump_app.dart';
-import '../../../ui/design/page_stage.dart' show rowAt, rowHeight, pageRows;
+import '../../helpers/pump_app.dart';
+import 'page_stage.dart' show rowAt, rowHeight, pageRows;
 
 void main() {
   _placeTests();

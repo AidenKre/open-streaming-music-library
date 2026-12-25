@@ -28,6 +28,7 @@ class PageSpec {
     this.slimHead,
     this.start,
     this.listValue,
+    this.returnsToPlace = false,
     this.awaitsList = false,
     required this.body,
   }) : assert(
@@ -119,6 +120,11 @@ class PageSpec {
   /// it is changed by [onBack], by the frame after that, the page goes to the
   /// offset at which it last had the new value.
   final Object? listValue;
+
+  /// Whether the page goes to the offset at which it last had this [listValue]
+  /// however that is changed: for the whole list, which a search or a filter
+  /// leaves for a while.
+  final bool returnsToPlace;
 
   /// Whether the [body] only stands in for a list that is still to come: while
   /// that loads, and while it could not be loaded.

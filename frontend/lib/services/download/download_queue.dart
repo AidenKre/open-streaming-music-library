@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -139,9 +138,6 @@ class DownloadQueue extends ChangeNotifier {
   bool _disposed = false;
 
   DownloadQueueState get state => _state;
-
-  UnmodifiableListView<DownloadJob> snapshot() =>
-      UnmodifiableListView(_state.jobs);
 
   /// Appends [additions] to the queue. Caller is responsible for filtering
   /// duplicates / already-downloaded tracks before calling.

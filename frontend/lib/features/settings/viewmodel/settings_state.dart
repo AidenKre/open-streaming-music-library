@@ -90,10 +90,13 @@ final class ChoiceControl extends RowControl {
 
 /// Takes `press`, which opens another page.
 final class LinkControl extends RowControl {
-  const LinkControl();
+  const LinkControl({this.label});
+
+  /// What the link says in place of 'Open'; null when it says that.
+  final String? label;
 
   @override
-  List<Object?> get fields => const [];
+  List<Object?> get fields => [label];
 }
 
 /// Takes `press`, but not while it runs.
