@@ -40,6 +40,7 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/operations/submission_failure_rules.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/transfer_executor.dart';
 import 'package:frontend/services/uploads/upload_anyway.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
@@ -52,8 +53,10 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_other_device.dart';
 import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
+import 'package:frontend/services/uploads/upload_reattach.dart';
 import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
+import 'package:frontend/services/uploads/upload_run_ends.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
@@ -439,7 +442,7 @@ class UploadManager {
       rethrow;
     }
     _preparations.remove(run.runId);
-    await _endPreparation(token, run.runId);
+    await _runEnds.endPreparation(token, run.runId);
     return AddFilesResult(batchUuids: batchUuids, leftOut: leftOut);
   }
 
@@ -515,23 +518,32 @@ class UploadManager {
     UploadLimits limits,
     String reason,
     String runId,
-  ) => UploadPreparation(
-    shortcut: _shortcut,
-    known: _known,
-    reattach: _reattach,
-    digestCache: _digestCache,
-    askAgain: _askAgain,
-    bindingToken: token,
-    limits: limits,
-    intents: _intents,
-    runs: _runs,
-    submissions: _submissions,
-    clock: _clock,
-    onBatchStored: () => _runner.request(reason),
-    newUuid: _newUuid,
-    newBatchUuid: _newBatchUuid,
-    onWaitingForServer: (waiting) => _setWaitingForServer(runId, waiting),
-  );
+  ) {
+    late final UploadPreparation preparation;
+    return preparation = UploadPreparation(
+      shortcut: _shortcut,
+      known: _known,
+      reattach: ServerCheckedReattach(
+        waiting: _reattach,
+        api: _api,
+        intents: _intents,
+        bindingToken: token,
+        stopped: () => preparation.stopped,
+      ),
+      digestCache: _digestCache,
+      askAgain: _askAgain,
+      bindingToken: token,
+      limits: limits,
+      intents: _intents,
+      runs: _runs,
+      submissions: _submissions,
+      clock: _clock,
+      onBatchStored: () => _runner.request(reason),
+      newUuid: _newUuid,
+      newBatchUuid: _newBatchUuid,
+      onWaitingForServer: (waiting) => _setWaitingForServer(runId, waiting),
+    );
+  }
 
   /// A `folder` run an earlier manager left `preparing` (Windows, Linux),
   /// or one whose folder was picked again ([walked]): its preparation is
@@ -553,7 +565,7 @@ class UploadManager {
           (preparation, current, _) =>
               _walkAndPrepare(token, preparation, current, walked),
         )) {
-          await _endPreparation(token, run.runId);
+          await _runEnds.endPreparation(token, run.runId);
         }
       } catch (e, st) {
         developer.log(
@@ -919,13 +931,10 @@ class UploadManager {
   final _limitedRuns = <String>{};
 
   /// An allocation of [runId] was refused for the storage limit: the run
-  /// stops preparing and allocating and goes to `stopped_at_limit`; its
-  /// stored batches not yet allocated and the refused batch's files are
-  /// deleted; `not_sent_limit` takes the refused batch's [refusedFiles],
-  /// those batches' files and the files not yet prepared. Batches already
-  /// allocated are still sent. A run the person cancelled keeps its state.
-  /// [writeRefused], when given, writes the refused files inside the stop's
-  /// own transaction: a stop that does not commit leaves them to be sent
+  /// stops preparing and allocating, and [UploadRunEnds.stopAtLimit] writes it
+  /// with the refused batch's [refusedFiles]. Batches already allocated are
+  /// still sent. [writeRefused], when given, writes the refused files in the
+  /// stop's own transaction: a stop that does not commit leaves them to be sent
   /// again, so the next pass replays the refusal and stops the run.
   Future<void> _stopRunAtLimit(
     String token,
@@ -942,37 +951,7 @@ class UploadManager {
         await running.done;
       } catch (_) {}
     }
-    await _binding.runFenced(token, () async {
-      if (writeRefused != null) await writeRefused();
-      final run = await _runs.find(token, runId);
-      if (run != null && run.state == UploadRunState.stoppedAtLimit) {
-        // A later batch of the run refused as well (an answer that was lost
-        // and the batch sent again): its files join the count, and the
-        // state is already written.
-        await _runs.addNotSentLimit(token, runId, refusedFiles);
-        await _intents.dropRefusedAtLimit(token, runId);
-        return;
-      }
-      if (run == null ||
-          (run.state != UploadRunState.preparing &&
-              run.state != UploadRunState.sending)) {
-        return;
-      }
-      final dropped = await _intents.dropUnallocated(token, runId);
-      // The refused batch's files are counted below; they are not kept as
-      // rows as well.
-      await _intents.dropRefusedAtLimit(token, runId);
-      final found = run.filesFound;
-      final unprepared = found == null
-          ? 0
-          : (found - (run.filesPrepared ?? 0)).clamp(0, found);
-      await _runs.addNotSentLimit(
-        token,
-        runId,
-        refusedFiles + dropped + unprepared,
-      );
-      await _runs.update(token, runId, state: UploadRunState.stoppedAtLimit);
-    });
+    await _runEnds.stopAtLimit(token, runId, refusedFiles, writeRefused);
   }
 
   /// A stop at the limit that did not get to write: the run is no longer
@@ -985,7 +964,7 @@ class UploadManager {
     try {
       final run = await _runs.find(token, runId);
       if (run?.state != UploadRunState.preparing) return;
-      await _endPreparation(token, runId);
+      await _runEnds.endPreparation(token, runId);
     } catch (e) {
       developer.log('${e.runtimeType}', name: 'UploadManager');
     }
@@ -1000,45 +979,21 @@ class UploadManager {
     return state == null || state == SubmissionState.prepared;
   }
 
-  /// Whether an intent in [state] is unfinished
-  /// ([UploadRunStore.finishedStates]).
-  static bool _unfinished(UploadItemState state) =>
-      UploadRunStore.unfinished(state);
+  late final _runEnds = UploadRunEnds(
+    intents: _intents,
+    runs: _runs,
+    binding: _binding,
+    isClosed: () => isClosed,
+    isCancelled: _cancelledRuns.contains,
+    isLimited: _limitedRuns.contains,
+    requestPass: () => _runner.request('end'),
+    // The run's last tally is read once more after its last file.
+    onRunDone: _polling.listAgain,
+  );
 
-  /// The hashing of the run ended: it is `sending` while one of its intents
-  /// is unfinished, else `done`. A run stopped meanwhile is left as it is.
-  Future<void> _endPreparation(String token, String runId) async {
-    final open = (await _intents.forRun(
-      token,
-      runId,
-    )).any((i) => _unfinished(i.state));
-    if (isClosed ||
-        _cancelledRuns.contains(runId) ||
-        _limitedRuns.contains(runId)) {
-      return;
-    }
-    await _runs.update(
-      token,
-      runId,
-      state: open ? UploadRunState.sending : UploadRunState.done,
-    );
-  }
-
-  /// A `sending` run with no unfinished intent left is `done`.
-  Future<void> _settleRuns(String token) async {
-    final sending = [
-      for (final r in await _runs.forBinding(token))
-        if (r.state == UploadRunState.sending) r.runId,
-    ];
-    if (sending.isEmpty) return;
-    final counts = await _intents.runCounts(token);
-    for (final runId in sending) {
-      final open = (counts[runId] ?? const {}).keys.any(_unfinished);
-      if (open || _cancelledRuns.contains(runId)) continue;
-      await _runs.update(token, runId, state: UploadRunState.done);
-      // The run's last tally is read once more after its last file.
-      _polling.listAgain();
-    }
+  Future<void> _endPreparations() async {
+    await _endLostPreparations();
+    await _runEnds.endOwed();
   }
 
   /// Once, at this manager's first pass: a `files` run left `preparing` by
@@ -1093,7 +1048,7 @@ class UploadManager {
               counts ??= await _intents.runCounts(token);
               final byState = counts[run.runId] ?? const {};
               final open = byState.entries.any(
-                (e) => e.value > 0 && _unfinished(e.key),
+                (e) => e.value > 0 && UploadRunStore.unfinished(e.key),
               );
               await _runs.update(
                 token,
@@ -1419,11 +1374,11 @@ class UploadManager {
         final took =
             (await _intents.find(token, itemUuid))?.lastState == item.rawState;
         final runId = intent.runId;
-        if (!took || runId == null || !_unfinished(item.state)) {
+        if (!took || runId == null || !UploadRunStore.unfinished(item.state)) {
           return (took, false);
         }
         // A finished upload with a file moving again is sending: the hidden
-        // poll follows it and _settleRuns ends it again. Only over done.
+        // poll follows it and UploadRunEnds.settle ends it. Only over done.
         if ((await _runs.find(token, runId))?.state != UploadRunState.done) {
           return (took, false);
         }
@@ -1730,7 +1685,7 @@ class UploadManager {
   /// One pass: allocates every batch that still has `allocating` intents.
   Future<PassOutcome> _runPass(Set<String> reasons) async {
     try {
-      await _endLostPreparations();
+      await _endPreparations();
     } on BindingFencedException {
       return const PassDone();
     }
@@ -1992,7 +1947,7 @@ class UploadManager {
             return _parked();
         }
       }
-      await _settleRuns(token);
+      await _runEnds.settle(token);
       // The free slots start now; a slot that waits makes the pass come
       // back when it may send. A slot's wait is no failure: the pass's own
       // backoff does not climb and other requests still run a pass.
@@ -2512,11 +2467,9 @@ class UploadManager {
     required Set<UploadItemState> onlyIfStateIn,
   }) async {
     if (!isBatchForgotten(e)) return false;
-    await _intents.update(
+    await _intents.expireForgotten(
       token,
       itemUuids,
-      lastState: Value(UploadItemState.expired.wireName),
-      lastErrorCode: const Value('upload_batch_not_found'),
       onlyIfStateIn: onlyIfStateIn,
     );
     return true;

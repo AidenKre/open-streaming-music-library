@@ -1208,22 +1208,22 @@ void main() {
       );
     });
 
-    test('a write to a row of a listed batch is emitted again', () async {
+    testWidgets('a write to a listed batch is emitted again', (tester) async {
       await store.insertAll(token, [
         _intent('a', 0),
         _intent('c', 0, batch: 'b-2'),
       ], state: .allocating);
       final seen = <List<UploadIntentRecord>>[];
       final sub = store.watchBatches(token, ['b-1', 'b-2']).listen(seen.add);
-      addTearDown(sub.cancel);
-      await pumpEventQueue();
+      await tester.pump();
       expect(seen, hasLength(1));
 
       await store.update(token, ['c'], lastState: const Value('allocated'));
-      await pumpEventQueue();
-
+      await tester.pump(UploadIntentStore.countGap);
       final c = seen.last.singleWhere((r) => r.itemUuid == 'c');
       expect(c.lastState, 'allocated');
+      unawaited(sub.cancel());
+      await tester.pump();
     });
 
     test('more batches than one statement binds: one statement over this '

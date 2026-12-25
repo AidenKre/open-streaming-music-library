@@ -390,6 +390,9 @@ class UploadPreparation {
     if (_resumed && !_stopping) await _writeCounts(always: true);
   }
 
+  /// Completes with [stop].
+  Future<void> get stopped => _stopped.future;
+
   /// Ends preparation after the current file's step, and a wait to ask the
   /// server again at once: nothing more is asked or queued.
   void stop() {
@@ -449,18 +452,20 @@ class UploadPreparation {
     }
     if (!_held.add(key)) return _leaveOut(source, null);
     final waiting = await _reattach.waitingIntentFor(key.sha256, key.length);
-    if (waiting != null) {
-      await _reattachTo(waiting, source, key);
-      // The row it took belongs to another run: this run counts the file as
-      // one left out, and its notice says it is sent with the earlier upload.
-      _onLeftOut?.call(
-        LeftOutFile(source.displayName, LeftOutReason.sentWithEarlierUpload),
-      );
-      _leftOut++;
-      _prepared++;
-      return _writeCounts();
-    }
+    if (waiting != null) return _joinEarlier(waiting, source, key);
     _pending.add(_Prepared(source, key));
+  }
+
+  /// [source] is sent with the earlier upload that [itemUuid] belongs to: this
+  /// run counts it as one left out, and its notice says so.
+  Future<void> _joinEarlier(
+    String itemUuid,
+    FileUploadSource source,
+    ({String sha256, int length}) key,
+  ) async {
+    if (_stopping) return;
+    await _reattachTo(itemUuid, source, key);
+    await _leaveOut(source, LeftOutReason.sentWithEarlierUpload);
   }
 
   /// A resumed run's file it already holds: not read, asked about or

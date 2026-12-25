@@ -418,7 +418,7 @@ void main() {
       expect(
         find.text(
           '40 files that are queued or uploading will be cancelled. '
-          '60 files that already finished uploading are kept.',
+          '60 files are kept.',
         ),
         findsOneWidget,
       );
@@ -449,7 +449,7 @@ void main() {
       expect(
         find.text(
           '50 files that are queued or uploading will be cancelled. '
-          '10 files that already finished uploading are kept.',
+          '10 files are kept.',
         ),
         findsOneWidget,
       );
@@ -462,7 +462,7 @@ void main() {
       expect(
         find.text(
           '49 files that are queued or uploading will be cancelled. '
-          '11 files that already finished uploading are kept.',
+          '11 files are kept.',
         ),
         findsOneWidget,
       );
@@ -492,7 +492,7 @@ void main() {
       await tester.pump();
       expect(
         find.text(
-          'Every file of this upload has finished uploading. '
+          'No file of this upload is queued or uploading. '
           'Nothing is left to cancel.',
         ),
         findsOneWidget,
