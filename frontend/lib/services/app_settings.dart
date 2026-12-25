@@ -14,7 +14,8 @@ enum CoverStyle {
   /// ASCII characters in the picture's colours, toned down.
   asciiMutedColor,
 
-  /// ASCII characters in the two ink colours of the app's theme.
+  /// ASCII characters in the text colour and the two ink colours of the dark
+  /// theme, whichever theme the app has.
   asciiThemeInks,
 
   /// The picture itself.

@@ -14,6 +14,8 @@ import 'print_stage.dart';
 const _phone = Size(390, 844);
 const _desktop = Size(1280, 800);
 
+final _ground = find.byType(PageGround);
+
 /// The ground over the whole screen, with [over] on it.
 Future<void> _show(
   WidgetTester tester, {
@@ -58,18 +60,6 @@ Future<Uint8List> _fresh(
   return _seen(tester, width);
 }
 
-/// How often what draws the ground is painted while [act] runs.
-Future<int> _paintsDuring(
-  WidgetTester tester,
-  Future<void> Function() act,
-) async {
-  final painted = await partsPaintedDuring(act);
-  final grounds = tester.renderObjectList(find.byType(PageGround)).toList();
-  return painted
-      .where((part) => grounds.any((ground) => isWithin(part, ground)))
-      .length;
-}
-
 /// A page that is longer than the screen.
 Widget _page(Color color) => ListView(
   children: [
@@ -110,14 +100,15 @@ void _onceTests() {
       ),
     );
 
-    final first = await _paintsDuring(
+    final first = await paintsDuring(
       tester,
+      _ground,
       () => _show(tester, over: [pages]),
     );
     expect(first, greaterThan(0), reason: 'the counter sees the first paint');
     expect(images.made, 1);
 
-    final later = await _paintsDuring(tester, () async {
+    final later = await paintsDuring(tester, _ground, () async {
       await tester.drag(find.byType(ListView), const Offset(0, -300));
       await tester.pumpAndSettle();
       navigator.currentState!.push(route(const Color(0xFF208040))).ignore();
@@ -147,7 +138,7 @@ void _onceTests() {
     );
     await showBox(20);
 
-    final paints = await _paintsDuring(tester, () async {
+    final paints = await paintsDuring(tester, _ground, () async {
       await showBox(60);
       await showBox(100);
     });

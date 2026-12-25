@@ -38,18 +38,33 @@ Future<SyncResult> syncEntries(
   String bindingToken,
   List<Map<String, Object?>> entries, {
   QueueRepository? queueRepository,
+}) => syncPages(db, bindingToken, [entries], queueRepository: queueRepository);
+
+/// [syncEntries] with several [pages], each with an entry at least.
+/// [betweenPages] runs whenever a page is saved and the next is not sent yet;
+/// an error it throws is a failed request to the sync, so it only records what
+/// it sees.
+Future<SyncResult> syncPages(
+  AppDatabase db,
+  String bindingToken,
+  List<List<Map<String, Object?>>> pages, {
+  Future<void> Function()? betweenPages,
+  QueueRepository? queueRepository,
 }) {
+  var sent = 0;
   final api = testApiClient(
     'http://test',
     MockClient((request) async {
       if (request.url.path != '/changes') {
         throw StateError('Unexpected sync request: ${request.url}');
       }
+      if (sent > 0) await betweenPages?.call();
+      final page = pages[sent++];
       return http.Response(
         jsonEncode({
-          'changes': entries,
-          'nextCursor': null,
-          'latestRevision': entries.last['revision'],
+          'changes': page,
+          'nextCursor': sent < pages.length ? page.last['revision'] : null,
+          'latestRevision': pages.last.last['revision'],
         }),
         200,
         headers: {'content-type': 'application/json'},

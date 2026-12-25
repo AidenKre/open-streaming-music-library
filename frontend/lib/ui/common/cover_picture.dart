@@ -21,8 +21,9 @@ import 'printed_cover.dart';
 /// shows [missing]. A load that failed is tried again when the connection
 /// returns; others are not.
 ///
-/// With a [print] it shows the print of the picture in the same way. Where only
-/// the printing failed it shows the picture itself.
+/// With a [print] it shows the print of the picture in the same way, on
+/// [coverPaper] unless a [ShownPrintScope] holds it. Where only the printing
+/// failed it shows the picture itself.
 class CoverPicture extends ConsumerStatefulWidget {
   const CoverPicture(
     this.coverArtId, {
@@ -81,19 +82,23 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// The print that is shown or loading, null without one.
   PrintedCover? _print;
 
+  /// What the holder of the cover is told about [_print], null without one.
+  ShownPrint? _forHolder;
+
   @override
   void dispose() {
     _showPrint(null);
     super.dispose();
   }
 
-  /// Tells the printer which print is on the screen now.
+  /// Tells the printer and the holder which print is on the screen now.
   void _showPrint(PrintedCover? print) {
     final old = _print;
     if (print == old) return;
     print?.printer.show(print);
     old?.printer.leave(old);
     _print = print;
+    _forHolder?.follow(print);
   }
 
   /// Leaves a failure behind when [wanted] is another picture, or when the
@@ -111,6 +116,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
 
   @override
   Widget build(BuildContext context) {
+    _forHolder = ShownPrintScope.maybeOf(context);
     final coverArtId = widget.coverArtId;
     if (coverArtId == null) {
       _showPrint(null);
@@ -190,7 +196,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     frameBuilder: (_, picture, frame, wasThereAtOnce) {
       if (!wasThereAtOnce && frame == null) return widget.loading;
       _failed = null;
-      return widget.frame?.call(picture) ?? picture;
+      final shown = widget.print == null || _forHolder != null
+          ? picture
+          : ColoredBox(color: coverPaper, child: picture);
+      return widget.frame?.call(shown) ?? shown;
     },
     errorBuilder: (_, error, _) {
       final hasPicture = error is CoverNotPrinted;

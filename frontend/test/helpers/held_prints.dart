@@ -25,16 +25,14 @@ class HeldPrints {
     return print.future;
   }
 
-  /// Ends the open print with one that is all [color].
+  /// Ends the open print with one that is all [color], clear where that is.
   void finish(Color color) {
-    final Color(:r, :g, :b) = color;
+    final Color(:a, :r, :g, :b) = color;
     final width = jobs.last.size.width;
     _open.removeLast().complete(
       Uint8List.fromList([
-        for (var pixel = 0; pixel < width * width; pixel++) ...[
-          for (final part in [r, g, b]) (part * 255).round(),
-          255,
-        ],
+        for (var pixel = 0; pixel < width * width; pixel++)
+          for (final part in [a * r, a * g, a * b, a]) (part * 255).round(),
       ]),
     );
   }

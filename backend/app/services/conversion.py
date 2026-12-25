@@ -1411,7 +1411,7 @@ class ConversionOrchestrator:
         logger.warning("could not place the converted master of %s", uuid_id)
         if refused.reason == MoveRefused.PATH_RECORDED:
             return ConversionFailed(TARGET_TRACK_TAKEN_ERROR, retryable=False)
-        if os.path.lexists(dest):
+        if refused.reason == MoveRefused.OCCUPIED:
             return ConversionFailed(TARGET_FILE_TAKEN_ERROR, retryable=False)
         return ConversionFailed(PLACEMENT_FAILED_ERROR)
 

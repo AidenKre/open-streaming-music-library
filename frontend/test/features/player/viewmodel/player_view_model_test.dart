@@ -21,6 +21,7 @@ void main() {
   _loadingTests();
   _codecTests();
   _commandTests();
+  _goneTests();
   _destinationTests();
   _nothingPlayingTests();
 }
@@ -198,6 +199,23 @@ void _commandTests() {
       send(harness.commands);
       expect(harness.player.calls, [call]);
     }
+  });
+}
+
+void _goneTests() {
+  test('a seek that is ended once the session is gone does nothing', () {
+    final harness = PlayerHarness(
+      playing: playingAt(const Duration(seconds: 10)),
+    );
+    final commands = harness.commands
+      ..startSeek()
+      ..dragSeek(const Duration(seconds: 40));
+    harness.container.dispose();
+
+    commands
+      ..startSeek()
+      ..releaseSeek();
+    expect(harness.player.calls, isEmpty);
   });
 }
 
