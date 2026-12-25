@@ -68,12 +68,23 @@ class SourceFailureClassifier {
     }
     if (isOffline()) return _verdict(SourceFailureKind.transient);
     final answer = await askTrack(trackUuid);
+    if (_streamedBefore(streamedVersion, answer.fileVersion)) {
+      return (
+        kind: SourceFailureKind.replacedOnServer,
+        newVersion: answer.fileVersion,
+      );
+    }
     return _verdict(switch (answer.status) {
       404 || 410 => SourceFailureKind.gone,
       null || >= 500 => SourceFailureKind.transient,
       _ => SourceFailureKind.unknown,
     });
   }
+
+  /// Only a newer file explains the failure: loading the same one again would
+  /// fail again, without an end.
+  static bool _streamedBefore(int? streamed, int? now) =>
+      streamed != null && now != null && streamed < now;
 
   static SourceFailureVerdict _verdict(SourceFailureKind kind) =>
       (kind: kind, newVersion: null);

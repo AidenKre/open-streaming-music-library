@@ -25,7 +25,7 @@ from app.database.core import TrackPathTaken
 from app.database.track_writes import AudioColumns, ConversionResult
 from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
-from tests.rows import running_conversion_job
+from tests.rows import must, running_conversion_job
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.track_editor_fixtures import _add_track
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values, stale_path_rows
@@ -468,7 +468,7 @@ SETS = r"\b{}\b\"?\s*="
 # Every place a statement writes ``tracks.file_path``: (file, function).
 PATH_WRITERS = {
     ("app/database/library_writes.py", "_insert_track_in"),
-    ("app/database/library_writes.py", "_set_track_path_in"),
+    ("app/database/library_writes.py", "_record_new_file_in"),
     ("scripts/identity_benchmark.py", "_build"),
 }
 FOLDED_COLUMNS = ("file_path_fold", "file_folder_fold")
@@ -479,9 +479,7 @@ SIZE_COLUMN = "file_size"
 SIZE_WRITERS = {
     ("app/database/library_writes.py", "_insert_track_in"),
     ("app/database/revisions.py", "_record_file_facts_in"),
-    ("app/database/library_writes.py", "_set_track_path_in"),
-    ("app/database/tracks.py", "_update_track_metadata"),
-    ("app/database/library_writes.py", "_apply_conversion_result"),
+    ("app/database/library_writes.py", "_record_new_file_in"),
     ("scripts/identity_benchmark.py", "_build"),
 }
 
@@ -613,8 +611,8 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold() -> None:
     ):
         assert _writes_tracks(statement) and _writes_path(statement), statement
         assert not _writes_column(statement, "file_path_fold"), statement
-    joined = ast.parse('"UPDATE tracks " + "SET file_path = ? " + where').body[0].value
-    assert _writes_tracks(_text(joined)) and _writes_path(_text(joined))
+    joined = must(_text(ast.parse('"UPDATE tracks " + "SET file_path = ? " + where').body[0].value))
+    assert _writes_tracks(joined) and _writes_path(joined)
     for other in (
         "INSERT INTO track_tombstones (uuid_id) VALUES (?)",
         "UPDATE tracks_old SET x = 1",

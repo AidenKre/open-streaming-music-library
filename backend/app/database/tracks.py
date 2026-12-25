@@ -45,7 +45,6 @@ from app.database.track_writes import (
     ConversionJobNotRunning,
     JournalRow,
     _SizeUnchanged,
-    _with_path,
 )
 from app.models.batch_edit import TrackBatchEditRequest
 from app.models.edit_fields import EDIT_FIELD_SPECS
@@ -311,10 +310,7 @@ class TracksPart(DatabaseCore):
             new["album_artist"],
         )
 
-        if new_file_path is not None:
-            self._set_track_path_in(conn, uuid_id, new_file_path, file_size=_with_path(file_size))
-        elif file_size is not SIZE_UNCHANGED:
-            conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (file_size, uuid_id))
+        self._record_new_file_in(conn, uuid_id, new_file_path, file_size=file_size)
 
         return self._bump_track_revision(conn, uuid_id)
 
@@ -549,6 +545,21 @@ class TracksPart(DatabaseCore):
                 ).fetchone()
                 is not None
             )
+
+    def staged_master_copy(self, uuid_id: str, *, owner_id: Owner) -> str | None:
+        """The file that the row already describes but that is not in the master's
+        place yet: the copy a same-path replace has still to move there."""
+        suffix, params = _and_owner("owner_id", owner_id)
+        with self._connection() as conn:
+            row = conn.execute(
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT temp_path FROM edit_journal WHERE uuid_id = ? "  # noqa: S608
+                "AND new_path IS NULL AND temp_path IS NOT NULL"
+                + suffix
+                + " ORDER BY id DESC LIMIT 1",
+                (uuid_id, *params),
+            ).fetchone()
+        return None if row is None else row["temp_path"]
 
     def delete_journal_entry(self, entry_id: int, *, owner_id: int) -> None:
         _require_owner(owner_id)

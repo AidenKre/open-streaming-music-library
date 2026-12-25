@@ -76,6 +76,12 @@ class EngineSourceIdentity extends ValueEqual {
   /// local file, or when it was unknown.
   final int? fileVersion;
 
+  /// Whether this streams an older file than the one with [version].
+  bool streamsFileBefore(int? version) {
+    final streamed = fileVersion;
+    return streamed != null && version != null && streamed < version;
+  }
+
   /// The source kind the engine applied when it built this source: [localPath]
   /// is set iff the engine applied `local`.
   PlaybackSourceKind get sourceKind =>
@@ -321,7 +327,7 @@ abstract interface class PlaybackEngine {
   void replaceLoadedEntriesMetadata(List<QueuePlaybackEntry> updatedEntries);
 
   /// Rebuilds sources whose local-file vs. stream availability changed, and
-  /// streams of a file the server has replaced.
+  /// streams of a file the server has replaced, except the current one.
   Future<void> refreshLoadedSourcesForAvailabilityChanges(
     List<QueuePlaybackEntry> updatedEntries,
   );
