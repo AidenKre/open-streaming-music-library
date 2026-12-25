@@ -16,7 +16,7 @@ class CollectionActionHeader extends ConsumerWidget {
     this.empty = false,
   });
 
-  final LibraryScope scope;
+  final CollectionScope scope;
 
   /// The detail list settled with nothing in it.
   final bool empty;

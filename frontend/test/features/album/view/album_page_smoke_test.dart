@@ -104,4 +104,23 @@ final _states = {
     ],
   ),
   'busy': albumState(isBusy: true),
+  'nothing on the device': unsavedAlbum(),
+  'all on the device': albumState(
+    header: withSaved(11, bytes: 60000000, quality: '192 kbps'),
+    offersDownload: false,
+  ),
+  'a part of an unknown size on the device': albumState(header: withSaved(4)),
+  'offline, with a part on the device': albumState(
+    offersDownload: false,
+    canRefresh: false,
+  ),
+  'selecting, with nothing selected': selectingAlbum({}),
+  'selecting, with long names': albumState(
+    header: longNames,
+    rows: [
+      albumRow('a', number: 1, title: longTitle, isSelected: true),
+      albumRow('b', number: 2, title: 'Cannot play', canPlay: false),
+    ],
+    isSelecting: true,
+  ),
 };

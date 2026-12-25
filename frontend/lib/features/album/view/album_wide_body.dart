@@ -5,6 +5,7 @@ import 'package:frontend/features/album/view/album_facts_line.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/album/view/album_wide_buttons.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
+import 'package:frontend/features/album/view/head_above_list.dart';
 import 'package:frontend/ui/design/beside_staying_column.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/cover_plates.dart';
@@ -59,7 +60,7 @@ class AlbumWideBody extends StatelessWidget {
       padding: EdgeInsets.only(right: measures.right - _rowReach),
       sliver: SliverMainAxisGroup(
         slivers: [
-          SliverToBoxAdapter(
+          HeadAboveList(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: _rowReach),
               child: Column(
@@ -96,8 +97,10 @@ class AlbumWideBody extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 9.4),
-        AlbumWidePlayRow(state, measures, commands),
-        const SizedBox(height: 13),
+        if (!state.isSelecting) ...[
+          AlbumWidePlayRow(state, measures, commands),
+          const SizedBox(height: 13),
+        ],
         AboveAlbumRule(
           room: 14,
           child: AlbumDownloadAndSelect(state, header, commands),

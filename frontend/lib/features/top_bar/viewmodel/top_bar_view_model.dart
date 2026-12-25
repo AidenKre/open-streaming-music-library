@@ -7,6 +7,7 @@ import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/shuffle_library_label.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_sync_status.dart';
@@ -30,7 +31,7 @@ class TopBarViewModel extends ViewModel<TopBarState> implements TopBarCommands {
       isOffline: ref.watch(streamsUnavailableNowProvider),
       isSynced: ref.watch(libraryCatalogSyncedProvider).value ?? false,
       trackCount: ref.watch(_trackCountProvider).value,
-      canPlay: ref.watch(_canPlayProvider).value,
+      canPlay: ref.watch(canPlayListProvider(_library)),
     );
     return _currentState();
   }
@@ -76,10 +77,6 @@ final _library = QueryList(_everyTrack);
 
 final _trackCountProvider = StreamProvider.autoDispose<int>(
   (ref) => ref.watch(browseRepositoryProvider).watchCount(_everyTrack),
-);
-
-final _canPlayProvider = StreamProvider.autoDispose<bool>(
-  (ref) => ref.watch(libraryActionsProvider).watchCanPlay(_library),
 );
 
 final topBarStateProvider = NotifierProvider<TopBarViewModel, TopBarState>(

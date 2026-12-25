@@ -38,11 +38,7 @@ void main() {
       const Scaffold(body: ArtistsPage(browseAll: true)),
       'artists@100',
     ),
-    (
-      'Tracks root',
-      const Scaffold(body: TracksPage(browseAll: true)),
-      'tracks@100',
-    ),
+    ('Tracks root', const Scaffold(body: TracksPage()), 'tracks@100'),
     // The all-Albums browse searches albums only.
     (
       'Albums browse',

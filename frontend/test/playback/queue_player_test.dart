@@ -13,6 +13,8 @@ import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
@@ -73,6 +75,13 @@ import '../helpers/sync_tombstone.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
+
+const _album = AlbumScope(artistId: 1, albumId: 1);
+final _everyTrack = ListQuery(kind: MediaKind.tracks);
+final _downloads = ListQuery(
+  kind: MediaKind.tracks,
+  filter: LibraryFilter.downloaded,
+);
 
 void main() {
   late AppDatabase db;
@@ -3721,14 +3730,7 @@ void main() {
         uuids: ['a', 'b', 'c'],
       );
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: await fixture.track('a'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('a'));
       await Future<void>.delayed(Duration.zero);
       return notifier;
     }
@@ -3759,14 +3761,7 @@ void main() {
         // A command issued in the same turn, before quiesce settles, is
         // refused.
         final sessionsBefore = await sessionCount();
-        await playFromQueue(
-          c,
-          track: await fixture.track('b'),
-          sourceType: 'album',
-          artistId: 1,
-          albumId: 1,
-          orderParams: [OrderParameter(column: 'track_number')],
-        );
+        await playFromAlbum(c, _album, await fixture.track('b'));
         await quiescing;
         expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
         expect(await sessionCount(), sessionsBefore);
@@ -3808,14 +3803,7 @@ void main() {
       await notifier.toggleShuffle();
       await addToQueue(c, [await fixture.track('c')]);
       await playNext(c, [await fixture.track('c')]);
-      await playFromQueue(
-        c,
-        track: await fixture.track('c'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('c'));
       final volumeBefore = fakePlayer.lastVolume;
       await notifier.setVolume(0.13);
       await notifier.quiesce(); // idempotent
@@ -3851,14 +3839,7 @@ void main() {
         uuids: ['a', 'b', 'c'],
       );
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: await fixture.track('a'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('a'));
       // A play request prepares outside the lane, so lane work here is a
       // skip on the existing session; a request still preparing is
       // superseded by the closure instead.
@@ -3891,14 +3872,7 @@ void main() {
         uuids: ['a', 'b', 'c'],
       );
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: await fixture.track('a'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('a'));
       await Future<void>.delayed(Duration.zero);
       return notifier;
     }
@@ -4092,7 +4066,7 @@ void main() {
     });
   });
 
-  test('playFromQueue seeds only a bounded initial player queue', () async {
+  test('a tap in an album seeds only a bounded initial player queue', () async {
     await fixture.insertAlbum(
       artist: 'Artist',
       album: 'Album',
@@ -4102,14 +4076,7 @@ void main() {
 
     final c = createContainer();
     c.read(queuePlayerProvider.notifier);
-    await playFromQueue(
-      c,
-      track: startTrack,
-      sourceType: 'album',
-      artistId: 1,
-      albumId: 1,
-      orderParams: [OrderParameter(column: 'track_number')],
-    );
+    await playFromAlbum(c, _album, startTrack);
     await Future<void>.delayed(Duration.zero);
 
     final snapshot = await repo.getSessionSnapshot(
@@ -4136,14 +4103,7 @@ void main() {
 
       final c = createContainer();
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: startTrack,
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, startTrack);
       await Future<void>.delayed(Duration.zero);
 
       final currentItemId = c.read(queuePlayerProvider).queue.currentItemId;
@@ -4178,14 +4138,7 @@ void main() {
 
       final c = createContainer(random: Random(1));
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: startTrack,
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, startTrack);
       await Future<void>.delayed(Duration.zero);
 
       final canonicalOrder = (await sessionTracksOf(
@@ -4245,14 +4198,7 @@ void main() {
 
     final c = createContainer();
     final notifier = c.read(queuePlayerProvider.notifier);
-    await playFromQueue(
-      c,
-      track: startTrack,
-      sourceType: 'album',
-      artistId: 1,
-      albumId: 1,
-      orderParams: [OrderParameter(column: 'track_number')],
-    );
+    await playFromAlbum(c, _album, startTrack);
     await Future<void>.delayed(Duration.zero);
 
     final queueTracks = await sessionTracksOf(c);
@@ -5096,14 +5042,7 @@ void main() {
         final c = createContainer(offline: true);
         final notifier = c.read(queuePlayerProvider.notifier);
         final startTrack = await fixture.track('track-1');
-        await playFromQueue(
-          c,
-          track: startTrack,
-          sourceType: 'album',
-          artistId: 1,
-          albumId: 1,
-          orderParams: [OrderParameter(column: 'track_number')],
-        );
+        await playFromAlbum(c, _album, startTrack);
         await Future<void>.delayed(Duration.zero);
 
         // Confirm the loaded window doesn't already contain track-119 — the
@@ -6369,28 +6308,6 @@ void main() {
         );
         expect(c.read(shuffleProvider), isTrue, reason: 'state untouched');
         expect(fakePlayer.seedCalls, hasLength(seeds));
-        await pumpEventQueue();
-        expect(await clicks(), isEmpty);
-      },
-    );
-
-    test(
-      'a scope that is not an album or artist fails without a click',
-      () async {
-        await fixture.insertSingles(['a']);
-        final c = createContainer();
-        final outcome = await c
-            .read(playbackRequestsProvider)
-            .submit(
-              const PlayCollection(
-                TracksScope([]),
-                ['a'],
-                shuffle: ShuffleStart.canonical,
-                intent: albumIntent,
-              ),
-            );
-        expect(outcome, isA<Failed>());
-        expect(fakePlayer.seedCalls, isEmpty);
         await pumpEventQueue();
         expect(await clicks(), isEmpty);
       },
@@ -7772,14 +7689,6 @@ void main() {
           ['a', 'b'],
           0,
           ListSource('search'),
-          intent: HistoryIntent.track('a'),
-        ),
-      ),
-      (
-        'PlayQuery',
-        const PlayQuery(
-          source: BrowseSource('library'),
-          currentUuid: 'a',
           intent: HistoryIntent.track('a'),
         ),
       ),
@@ -10967,14 +10876,7 @@ void main() {
           uuids: album,
         );
         final c = createContainer(random: Random(1));
-        await playFromQueue(
-          c,
-          track: await fixture.track('d'),
-          sourceType: 'album',
-          artistId: 1,
-          albumId: 1,
-          orderParams: [OrderParameter(column: 'track_number')],
-        );
+        await playFromAlbum(c, _album, await fixture.track('d'));
         await pumpEventQueue();
         return (c, c.read(queuePlayerProvider).queue.sessionId!);
       }
@@ -11341,27 +11243,16 @@ void main() {
     test('a real "nothing to queue" is still RejectedEmpty: no track left, or '
         'the tapped track not among them', () async {
       final (c, before) = await playingAB();
-      final requests = c.read(playbackRequestsProvider);
+      final actions = c.read(libraryActionsProvider);
+      final tapped = await fixture.track('c');
       expect(
-        await requests.submit(
-          const PlayQuery(
-            source: BrowseSource('library'),
-            currentUuid: 'c',
-            downloadedOnly: true,
-          ),
-        ),
+        await actions.playFrom(_downloads, tapped),
         isA<RejectedEmpty>(),
         reason: 'nothing downloaded',
       );
       await markDownloaded('b', '/dl/b');
       expect(
-        await requests.submit(
-          const PlayQuery(
-            source: BrowseSource('library'),
-            currentUuid: 'c',
-            downloadedOnly: true,
-          ),
-        ),
+        await actions.playFrom(_downloads, tapped),
         isA<RejectedEmpty>(),
         reason: 'the tapped track is not downloaded',
       );
@@ -11371,7 +11262,7 @@ void main() {
     // The nine pages that show a failed row tap's message
     // (showPlaybackOutcome: Tracks twice, Search, Home recents and
     // suggestions, See all, statistics, ranking, Downloaded) all start it
-    // through LibraryActions.playFromList or playQuery and show
+    // through LibraryActions.playFromList or playFrom and show
     // playbackOutcomeMessage of the outcome unchanged.
     group('the row-tap pages\' message', () {
       for (final (name, error) in [
@@ -11397,7 +11288,7 @@ void main() {
             arm();
             expect(
               playbackOutcomeMessage(
-                await actions.playQuery(track, downloadedOnly: false),
+                await actions.playFrom(_everyTrack, track),
               ),
               "Couldn't start playback.",
             );
@@ -11409,7 +11300,7 @@ void main() {
         final (c, _) = await playingAB();
         final outcome = await c
             .read(libraryActionsProvider)
-            .playQuery(await fixture.track('c'), downloadedOnly: true);
+            .playFrom(_downloads, await fixture.track('c'));
         expect(
           playbackOutcomeMessage(outcome),
           'Nothing to play here right now.',

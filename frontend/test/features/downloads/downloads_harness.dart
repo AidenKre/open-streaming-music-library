@@ -5,6 +5,7 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -13,7 +14,7 @@ import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
-import '../../helpers/activity_fakes.dart';
+import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/download_job.dart';
 import '../../helpers/library_harness.dart';
 import '../../helpers/queued_toasts.dart';
@@ -149,24 +150,18 @@ class DownloadsHarness extends LibraryHarness {
   List<String> get toastTexts => [for (final toast in toasts) toast.message];
 }
 
-/// A download manager over a real [DownloadQueue], which records the calls that
-/// need the server or the disk.
-class SteeredDownloads extends FakeDownloadManager {
-  late DownloadQueue _queue = _queueOf(const []);
+/// The downloads of the scenarios, with the jobs that a test puts there. It
+/// records the calls that need the server or the disk.
+class SteeredDownloads extends ScenarioDownloads {
+  SteeredDownloads() : this._(DownloadQueue());
 
-  DownloadQueue _queueOf(List<DownloadJob> jobs) => DownloadQueue()
-    ..addAll(jobs)
-    ..addListener(notifyListeners);
+  SteeredDownloads._(this._jobs) : super(queue: _jobs);
 
-  @override
-  DownloadQueueState get state => _queue.state;
+  final DownloadQueue _jobs;
 
-  @override
-  void put(List<DownloadJob> jobs) {
-    _queue.dispose();
-    _queue = _queueOf(jobs);
-    notifyListeners();
-  }
+  void put(List<DownloadJob> jobs) => _jobs
+    ..clearAll()
+    ..addAll(jobs);
 
   final calls = <String>[];
 
@@ -190,23 +185,6 @@ class SteeredDownloads extends FakeDownloadManager {
     await gate;
     if (error != null) throw error;
   }
-
-  @override
-  void cancelQueued(String uuidId) => _queue.cancelQueued(uuidId);
-
-  @override
-  void cancelQueuedJobs(Iterable<String> uuidIds) =>
-      _queue.cancelQueuedJobs(uuidIds);
-
-  @override
-  Future<void> cancelActive(String uuidId) async {
-    if (state.active.any((job) => job.uuidId == uuidId)) {
-      _queue.removeJob(uuidId);
-    }
-  }
-
-  @override
-  void clearFinished() => _queue.clearFinished();
 
   @override
   Future<bool> retryFailed(String uuidId) async {

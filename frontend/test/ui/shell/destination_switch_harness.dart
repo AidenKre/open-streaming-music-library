@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -17,7 +19,6 @@ import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
-import 'package:frontend/ui/downloading_page.dart';
 import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
@@ -120,7 +121,7 @@ final destinationRows = <DestinationRow>[
     TracksBrowsePage,
     tab: .library,
   ),
-  _page(const OpenAlbum(albumScope), AlbumDetailPage),
+  _page(const OpenAlbum(albumScope), AlbumPage),
   _page(const OpenArtist(artistScope), ArtistDetailPage),
   _page(const OpenRecentlyPlayed(), SeeAllRecentsPage),
   _page(const OpenRecentlyAdded(), TracksBrowsePage),
@@ -138,7 +139,7 @@ final destinationRows = <DestinationRow>[
     SearchPage,
   ),
   _page(OpenGetInfo(songScope), GetInfoPage),
-  _page(const OpenGetInfo(albumScope), AlbumDetailPage),
+  _page(const OpenGetInfo(albumScope), AlbumPage),
   _action(const OpenEditConflict(), takesPlace: false),
   _action(const OpenPlayer(), takesPlace: true),
   _action(const OpenQueue(), takesPlace: true),
@@ -156,7 +157,7 @@ final destinationRows = <DestinationRow>[
   _action(OpenDeletionReview(deletion), takesPlace: false),
   _above(const OpenDeletionJobs(), ManageLibraryPage),
   _above(const OpenDuplicates(), DuplicatesPage),
-  _above(const OpenDownloads(), DownloadingPage),
+  _page(const OpenDownloads(), DownloadsPage),
   _above(const OpenConversions(), ConversionsPage),
   _action(OpenConvert(songScope), takesPlace: false),
   _page(const OpenConvert(artistScope), ArtistDetailPage),

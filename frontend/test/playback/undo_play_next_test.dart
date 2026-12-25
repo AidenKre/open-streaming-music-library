@@ -138,21 +138,26 @@ void _storedEditTests() {
       ),
     ]) {
       test('${position.name} after the queue has ended is accepted when $label '
-          'fails, and the next add moves on', () async {
+          'fails once, and the added track plays', () async {
         final queue = await RunningQueue.create(['a', 'x', 'y']);
         await queue.start(['a'], at: 'a');
         await queue.playToTheEnd();
         final issues = queue.collectIssues();
         fail(queue);
 
-        final accepted = await queue.submit(Enqueue(const ['x'], position));
+        late Accepted accepted;
+        await queue.moved(() async {
+          accepted = await queue.submit(Enqueue(const ['x'], position));
+        });
         expect(accepted.addition, isNull);
         expect(issues, [isA<PlaybackTaskFailed>()]);
         expect(await queue.uuids(), ['a', 'x']);
-        expect(queue.engine.currentUuid, 'a');
+        expect(queue.engine.currentUuid, 'x');
 
-        await queue.moved(() => queue.submit(Enqueue(const ['y'], position)));
-        expect(queue.engine.currentUuid, (await queue.uuids())[1]);
+        final next = await queue.submit(Enqueue(const ['y'], position));
+        expect(next.addition, isNotNull, reason: 'the end was left');
+        expect(await queue.uuids(), ['a', 'x', 'y']);
+        expect(queue.engine.currentUuid, 'x');
         expect(issues, hasLength(1));
       });
     }

@@ -12,7 +12,7 @@ const albumCompactLeft = 18.0;
 const albumCompactRight = 16.0;
 
 /// The header of an album in one column, from the cover to the line of its
-/// tracks.
+/// tracks. In select mode it has no buttons that play or download.
 class AlbumCompactHead extends StatelessWidget {
   const AlbumCompactHead(
     this.state, {
@@ -59,14 +59,12 @@ class AlbumCompactHead extends StatelessWidget {
           artistStep: .body,
           overlap: 3.5,
         ),
-        const SizedBox(height: 6),
-        AlbumPlayRow(state, commands),
-        const SizedBox(height: 10),
-        AlbumDownloadLine(
-          state,
-          header: header,
-          onDownload: commands.pressDownload,
-        ),
+        if (!state.isSelecting) ...[
+          const SizedBox(height: 6),
+          AlbumPlayRow(state, commands),
+          const SizedBox(height: 10),
+          AlbumDownloadLine(state, header, commands, isWide: false),
+        ],
         const SizedBox(height: 8),
         AboveAlbumRule(room: 3, child: _listLine),
       ],

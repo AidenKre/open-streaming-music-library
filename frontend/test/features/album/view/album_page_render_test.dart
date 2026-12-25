@@ -58,7 +58,7 @@ void _readyTests() {
         '$theme theme', (tester) async {
       await drawAlbum(
         tester,
-        albumState(),
+        unsavedAlbum(),
         name: 'ready_$theme',
         theme: theme,
         prepare: _hoverOnWide(tester),
@@ -88,7 +88,7 @@ void _expectCompactPlaces(WidgetTester tester) {
     '2019 · 11 tracks · 41 min · FLAC': Offset(20, 422),
     'SALT AND SIGNAL': Offset(18, 447.8),
     'Mira Velde': Offset(20, 482),
-    '4 of 11 on this device': Offset(185.2, 573),
+    '0 of 11 on this device': Offset(185.2, 573),
     'TRACKS  ·  11': Offset(18, 628),
     'Salt Line': Offset(50, 670),
     '3:21': Offset(50, 688),
@@ -118,7 +118,7 @@ void _expectWidePlaces(WidgetTester tester) {
     'LIBRARY  ·  ALBUM': Offset(472, 104),
     'SALT AND SIGNAL': Offset(470, 118.2),
     'Mira Velde': Offset(472, 186),
-    '4 of 11 on this device': Offset(649.4, 287),
+    '0 of 11 on this device': Offset(649.4, 287),
     'Salt Line': Offset(546, 350),
     'Distant Tide': Offset(546, 658),
     'PLAY NEXT': Offset(967, 438),
@@ -143,7 +143,7 @@ void _besideQueueTests() {
       'that play or queue stand on one line', (tester) async {
     await drawAlbum(
       tester,
-      albumState(),
+      unsavedAlbum(),
       name: 'ready_docked',
       windows: const [wideWindow],
       isQueueOpen: true,
@@ -180,16 +180,6 @@ void _besideQueueTests() {
   });
 }
 
-/// Scrolls until the slim head has just come, which alone has the title of the
-/// album in small letters.
-Future<void> _scrollToSlimHead(WidgetTester tester) async {
-  for (var offset = 500.0; offset <= 640; offset += 4) {
-    await scrollAlbumTo(tester, offset);
-    if (linesReading(tester, 'Salt and Signal').isNotEmpty) return;
-  }
-  fail('The slim head has not come.');
-}
-
 void _expectSlimHead(WidgetTester tester) {
   expectButtonsAt(tester, const {
     'Back': Rect.fromLTWH(10, 4, 95.8, 44),
@@ -210,7 +200,7 @@ void _scrolledTests() {
       albumState(),
       name: 'scrolled',
       windows: const [compactWindow],
-      prepare: (_) => _scrollToSlimHead(tester),
+      prepare: (_) => scrollToSlimHead(tester),
       expectDrawn: (_) {
         _expectSlimHead(tester);
         double topOf(String title) => linesReading(tester, title).first.top;
@@ -261,7 +251,7 @@ Future<void> _drawLongRows(
   motion: true,
   time: time,
   prepare: (_) => window == compactWindow
-      ? _scrollToSlimHead(tester)
+      ? scrollToSlimHead(tester)
       : hoverAlbumRow(tester, _hovered),
   expectDrawn: (_) {
     if (window == compactWindow) {
@@ -434,6 +424,8 @@ void _nothingOfferedTests() {
     await drawAlbum(
       tester,
       albumState(
+        header: withSaved(0),
+        rows: unsavedRows,
         canPlay: false,
         playOffReason: reason,
         offersDownload: false,

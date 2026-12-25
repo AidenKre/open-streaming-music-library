@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -92,12 +93,12 @@ void _themeTests() {
     await tester.tap(find.text('Kept Album'));
     await tester.pumpAndSettle();
     final frame = find.byType(AppFrame);
-    final page = tester.element(find.byType(AlbumDetailPage));
+    final page = tester.element(find.byType(AlbumPage));
     expect(_tokensAt(tester, frame), same(OsmlTokens.dark));
 
     await _choose(tester, AppThemeChoice.light);
     expect(_tokensAt(tester, frame), same(OsmlTokens.light));
-    expect(tester.element(find.byType(AlbumDetailPage)), same(page));
+    expect(tester.element(find.byType(AlbumPage)), same(page));
     expect(_stage.session.calls, ['start', 'activated']);
 
     scopeOf(tester)
@@ -140,16 +141,14 @@ void _statusBarTests() {
       await _choose(tester, theme);
       expectIcons(icons);
 
-      effectsOf(
-        tester,
-      ).open(const OpenAlbum(AlbumScope(artistId: 1, albumId: 10)));
+      effectsOf(tester).open(const OpenArtist(ArtistScope(artistId: 1)));
       await tester.pumpAndSettle();
-      expect(find.byType(AlbumDetailPage), findsOneWidget);
+      expect(find.byType(ArtistDetailPage), findsOneWidget);
       expectIcons(Brightness.dark);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byType(AlbumDetailPage), findsNothing);
+      expect(find.byType(ArtistDetailPage), findsNothing);
       expectIcons(icons);
 
       _stage.session.set(SessionPhase.serverAddress);

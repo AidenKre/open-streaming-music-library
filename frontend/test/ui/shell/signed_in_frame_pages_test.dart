@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -46,7 +48,10 @@ void _oneTopBarTests() {
       navigationOf(tester).selectTab(ShellTab.home);
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
-        if (page == null) continue;
+        // The new pages have no AppBar.
+        if (page == null || page == AlbumPage || page == DownloadsPage) {
+          continue;
+        }
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
         await drawMotion(tester);
@@ -165,7 +170,7 @@ void _keptPlaceTests() {
     expect(find.widgetWithText(TextField, 'Kept'), findsOneWidget);
 
     await tapFrameTab(tester, 'Library');
-    expect(find.byType(AlbumDetailPage), findsOneWidget);
+    expect(find.byType(AlbumPage), findsOneWidget);
     expect(navigationStateOf(tester).pages, const [
       OpenArtist(ArtistScope(artistId: 2)),
       OpenAlbum(AlbumScope(artistId: 2, albumId: 20)),
@@ -216,12 +221,10 @@ void _messageTests() {
       await tester.pumpAndSettle();
       for (final (page, words) in [
         (HomePage, 'a message of Home'),
-        (AlbumDetailPage, 'a message of the album'),
+        (ArtistDetailPage, 'a message of the artist'),
       ]) {
-        if (page == AlbumDetailPage) {
-          effectsOf(
-            tester,
-          ).open(const OpenAlbum(AlbumScope(artistId: 1, albumId: 10)));
+        if (page == ArtistDetailPage) {
+          effectsOf(tester).open(const OpenArtist(ArtistScope(artistId: 1)));
           await tester.pumpAndSettle();
         }
         final messenger = ScaffoldMessenger.of(

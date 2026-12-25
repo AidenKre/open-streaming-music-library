@@ -208,10 +208,11 @@ abstract final class CollectionOrdering {
       };
 
   /// The order of the tracks or singles of [query].
-  static TrackListOrder tracksListedBy(ListQuery query) =>
-      query.sort == LibrarySort.album && query.artistId != null
-      ? artistTracks
-      : (albums: const [], tracks: _tracksSortedBy(query.sort));
+  static TrackListOrder tracksListedBy(ListQuery query) => switch (query) {
+    ListQuery(albumId: _?) => (albums: const [], tracks: albumTracks),
+    ListQuery(sort: LibrarySort.album, artistId: _?) => artistTracks,
+    _ => (albums: const [], tracks: _tracksSortedBy(query.sort)),
+  };
 
   static List<OrderParameter> _tracksSortedBy(LibrarySort sort) =>
       switch (sort) {

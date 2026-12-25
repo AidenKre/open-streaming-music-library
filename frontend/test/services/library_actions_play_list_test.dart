@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
@@ -14,6 +15,7 @@ import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 
 import '../helpers/query_probes.dart';
@@ -29,6 +31,7 @@ void main() {
   _recordTests();
   _canPlayTests();
   _placeTests();
+  _albumTapTests();
 }
 
 Future<RunningQueue> _library({
@@ -62,6 +65,16 @@ extension on RunningQueue {
 
   Future<PlaybackOutcome> tap(ListQuery query, String uuid) async =>
       ended(actions.playFrom(query, await fixture.track(uuid)));
+
+  /// Whether [list] can play, from when that is known.
+  Stream<bool> watchCanPlay(PlayableList list) => Stream.multi((answers) {
+    final heard = container.listen(canPlayListProvider(list), (_, canPlay) {
+      if (canPlay != null) answers.add(canPlay);
+    }, fireImmediately: true);
+    answers.onCancel = heard.close;
+  });
+
+  Future<bool> canPlay(PlayableList list) => watchCanPlay(list).first;
 
   /// The queue in play order as one text, then the playing track.
   Future<(String, String?)> now() async =>
@@ -233,7 +246,7 @@ void _nothingStartsTests() {
             isA<RejectedExpiredSnapshot>(),
           );
         }
-        expect(await queue.actions.watchCanPlay(list).first, isTrue);
+        expect(await queue.canPlay(list), isTrue);
       }
       expect(
         playbackOutcomeMessage(const RejectedExpiredSnapshot()),
@@ -307,10 +320,7 @@ void _offlineTests() {
         () => queue.play(QueryList(elsewhere)),
         isA<RejectedUnplayableOffline>(),
       );
-      expect(
-        await queue.actions.watchCanPlay(QueryList(elsewhere)).first,
-        isFalse,
-      );
+      expect(await queue.canPlay(QueryList(elsewhere)), isFalse);
     });
 
     test('a list with nothing on the device is unplayable, and an empty one '
@@ -387,15 +397,18 @@ void _canPlayTests() {
         final list = await capture(queue);
         final offline =
             queue.container.read(offlineModeProvider.notifier) as TestOffline;
-        final answers = StreamIterator(queue.actions.watchCanPlay(list));
+        final answers = StreamIterator(queue.watchCanPlay(list));
         addTearDown(answers.cancel);
         Future<bool> next() async {
           expect(await answers.moveNext(), isTrue);
           return answers.current;
         }
 
-        // Another page that used the actions closes meanwhile.
-        final page = queue.container.listen(libraryActionsProvider, (_, _) {});
+        // Another page that shows the list closes meanwhile.
+        final page = queue.container.listen(
+          canPlayListProvider(list),
+          (_, _) {},
+        );
         expect(await next(), isTrue);
         page.close();
         offline.set(true);
@@ -414,7 +427,7 @@ void _canPlayTests() {
       final downloads = QueryList(
         ListQuery(kind: MediaKind.artists, filter: _downloaded),
       );
-      final answers = StreamIterator(queue.actions.watchCanPlay(downloads));
+      final answers = StreamIterator(queue.watchCanPlay(downloads));
       addTearDown(answers.cancel);
 
       await answers.moveNext();
@@ -422,10 +435,14 @@ void _canPlayTests() {
       await queue.download('h');
       await answers.moveNext();
       expect(answers.current, isTrue);
-      expect(
-        await queue.actions.watchCanPlay(RecentlyPlayedList(const [])).first,
-        isFalse,
-      );
+      expect(await queue.canPlay(RecentlyPlayedList(const [])), isFalse);
+    });
+
+    test('is unknown until the list has been read', () async {
+      final queue = await _library();
+      final list = QueryList(_byTitle);
+      expect(queue.container.read(canPlayListProvider(list)), isNull);
+      expect(await queue.canPlay(list), isTrue);
     });
   });
 }
@@ -534,5 +551,44 @@ void _placeTests() {
     );
     expect(older, isA<Superseded>());
     expect(await queue.now(), ('e', 'e'));
+  });
+}
+
+void _albumTapTests() {
+  /// Cleo's Night Swim, in its order: b a.
+  const nightSwim = AlbumScope(artistId: 1, albumId: 10);
+
+  test('a tap in an album queues that album in its own order and names '
+      'it', () async {
+    final queue = await _library();
+    expect(await queue.tap(ListQuery.album(nightSwim), 'a'), isA<Accepted>());
+
+    expect(await queue.now(), ('ba', 'a'));
+    final session = (await queue.repo.getActiveSession())!;
+    expect(
+      (session.sourceType, session.sourceArtistId, session.sourceAlbumId),
+      ('album', 1, 10),
+    );
+  });
+
+  test('a tap in an album keeps its filter, and a track of another album '
+      'starts nothing', () async {
+    final queue = await _library(downloaded: {'a', 'c'});
+    final downloads = ListQuery.album(nightSwim, filter: _downloaded);
+    await queue.tap(downloads, 'a');
+    expect(await queue.now(), ('a', 'a'));
+    await queue.expectUntouched(
+      () => queue.tap(downloads, 'c'),
+      isA<RejectedEmpty>(),
+    );
+  });
+
+  test('two albums are two lists', () {
+    final query = ListQuery.album(nightSwim);
+    expect(query, ListQuery.album(nightSwim));
+    expect(
+      query,
+      isNot(ListQuery.album(const AlbumScope(artistId: 1, albumId: 11))),
+    );
   });
 }

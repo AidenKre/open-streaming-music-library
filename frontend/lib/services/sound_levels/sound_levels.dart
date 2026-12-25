@@ -2,6 +2,14 @@ import 'package:frontend/models/sound_levels.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// The source failed with [error] at the sound [soundId].
+final class SoundLevelsFailure implements Exception {
+  const SoundLevelsFailure(this.soundId, this.error);
+
+  final int soundId;
+  final Object error;
+}
+
 /// Computes the levels of the sound that plays, on this device.
 ///
 /// Playback never waits for it. It computes and fetches nothing before
@@ -9,8 +17,8 @@ import 'package:riverpod/riverpod.dart';
 abstract interface class SoundLevels {
   /// Can be listened to again after a subscription ended. Levels are sent
   /// before the sound reaches their place, less than [LevelBuffer.span] ahead,
-  /// and none while the source has none. An error says that it failed at the
-  /// sound it follows.
+  /// and none while the source has none. Every error is a
+  /// [SoundLevelsFailure]; it can arrive once another sound is followed.
   Stream<StampedLevels> get levels;
 
   /// Starts to compute the levels of [sound] from [position], in place of the

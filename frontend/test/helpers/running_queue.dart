@@ -40,11 +40,15 @@ class _QueueStore extends QueueRepository {
   _QueueStore(super.db, {super.random});
 
   bool failMetadataReadAfterRemoval = false;
-  bool failMetadataReadAfterAdd = false;
-  bool _failMetadataRead = false;
+  int failedMetadataReadsAfterAdd = 0;
+  int _failedMetadataReads = 0;
   int? failTrackReadExceptOf;
   bool failOrderWrite = false;
   void Function()? asNextWriteBegins;
+  void Function()? asNextEntryIsRead;
+
+  /// The tracks of every queue that was written, oldest first.
+  final createdQueues = <String>[];
 
   /// Each is called once, as the rows of an edit have been written and its
   /// transaction is still open.
@@ -63,10 +67,47 @@ class _QueueStore extends QueueRepository {
       });
 
   @override
+  Future<int> createSessionFromExplicitList({
+    required String sourceType,
+    int? sourceArtistId,
+    int? sourceAlbumId,
+    required List<String> trackUuids,
+    int currentIndex = 0,
+    String repeatMode = 'off',
+    bool shuffleEnabled = false,
+    bool activate = true,
+    List<int>? playOrder,
+  }) {
+    createdQueues.add(trackUuids.join());
+    return super.createSessionFromExplicitList(
+      sourceType: sourceType,
+      sourceArtistId: sourceArtistId,
+      sourceAlbumId: sourceAlbumId,
+      trackUuids: trackUuids,
+      currentIndex: currentIndex,
+      repeatMode: repeatMode,
+      shuffleEnabled: shuffleEnabled,
+      activate: activate,
+      playOrder: playOrder,
+    );
+  }
+
+  @override
+  Future<QueuePlaybackEntry?> getPlaybackEntryForItem(
+    int sessionId,
+    int itemId,
+  ) async {
+    final entry = await super.getPlaybackEntryForItem(sessionId, itemId);
+    asNextEntryIsRead?.call();
+    asNextEntryIsRead = null;
+    return entry;
+  }
+
+  @override
   Future<void> removeItems(int sessionId, List<int> itemIds) async {
     await super.removeItems(sessionId, itemIds);
     _editWritten();
-    _failMetadataRead = failMetadataReadAfterRemoval;
+    _failedMetadataReads = failMetadataReadAfterRemoval ? 1 : 0;
     failMetadataReadAfterRemoval = false;
   }
 
@@ -78,8 +119,8 @@ class _QueueStore extends QueueRepository {
     }
     await super.replacePlayOrder(sessionId, itemIds);
     _editWritten();
-    _failMetadataRead = failMetadataReadAfterAdd;
-    failMetadataReadAfterAdd = false;
+    _failedMetadataReads = failedMetadataReadsAfterAdd;
+    failedMetadataReadsAfterAdd = 0;
   }
 
   @override
@@ -87,8 +128,8 @@ class _QueueStore extends QueueRepository {
     int sessionId,
     Iterable<int> itemIds,
   ) async {
-    if (_failMetadataRead) {
-      _failMetadataRead = false;
+    if (_failedMetadataReads > 0) {
+      _failedMetadataReads--;
       throw StateError('metadata read refused');
     }
     return super.getPlaybackEntriesForItemIds(sessionId, itemIds);
@@ -287,8 +328,17 @@ class RunningQueue {
         for (final itemId in itemIds) () => engine.commitSilently(itemId),
       ]);
 
+  /// The engine plays on to the entry [itemId] during the next read of a single
+  /// entry of the queue. The player has not heard of it yet.
+  void moveOnAsNextEntryIsRead(int itemId) =>
+      _store.asNextEntryIsRead = () => engine.commitSilently(itemId);
+
   /// Takes back what of [moveOnAsEditsAreWritten] no edit has come to.
   void forgetMoves() => _store.asEditsAreWritten.clear();
+
+  /// The tracks of every queue that was written, each as one text, oldest
+  /// first.
+  List<String> get createdQueues => _store.createdQueues;
 
   /// The stored queue in play order.
   Future<List<QueuePlaybackEntry>> entries() async {
@@ -352,9 +402,10 @@ class RunningQueue {
   void failMetadataReadAfterRemoval() =>
       _store.failMetadataReadAfterRemoval = true;
 
-  /// After the next add, the first read of what the store holds of the loaded
-  /// entries fails.
-  void failMetadataReadAfterAdd() => _store.failMetadataReadAfterAdd = true;
+  /// After the next add, the first [times] reads of what the store holds of
+  /// the loaded entries fail.
+  void failMetadataReadAfterAdd({int times = 1}) =>
+      _store.failedMetadataReadsAfterAdd = times;
 
   /// The next read of a track other than the playing one fails.
   void failNextTitleRead() =>

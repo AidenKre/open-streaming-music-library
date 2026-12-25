@@ -108,7 +108,8 @@ class TrackRow extends StatelessWidget {
   /// Progress and quality are left out while they are unknown. A compact layout
   /// has no room for the quality, and in a wide row with a [cover] and no
   /// [number] a saved track is 'Downloaded'. While it [isPlaying], that it is
-  /// saved is only spoken.
+  /// saved is only spoken, and so it is in a line of [columns] with a
+  /// [tickBox].
   final RowDownload download;
 
   /// Shown as 'Converting'.

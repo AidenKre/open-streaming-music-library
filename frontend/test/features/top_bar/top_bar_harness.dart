@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/track_sync.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -30,7 +32,7 @@ class TopBarHarness extends LibraryHarness {
       isSynced: isSynced,
       tracks: tracks,
     );
-    harness.actions.canPlay = canPlay;
+    harness.canPlay = canPlay;
     await harness.start();
     harness.container
       ..listen(libraryCatalogSyncedProvider, (_, _) {})
@@ -46,8 +48,19 @@ class TopBarHarness extends LibraryHarness {
   final List<String> _tracks;
   final _states = <TopBarState>[];
 
+  final _canPlay = ValueNotifier<bool?>(null);
+
+  /// Whether the whole library can play. Null: not known yet.
+  set canPlay(bool? value) => _canPlay.value = value;
+
   @override
-  List<Override> get overrides => const [];
+  List<Override> get overrides => [
+    canPlayListProvider.overrideWith((ref, _) {
+      _canPlay.addListener(ref.invalidateSelf);
+      ref.onDispose(() => _canPlay.removeListener(ref.invalidateSelf));
+      return _canPlay.value;
+    }),
+  ];
 
   @override
   Future<void> seed(CatalogSeed seed) async {

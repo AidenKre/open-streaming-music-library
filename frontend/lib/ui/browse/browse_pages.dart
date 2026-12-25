@@ -54,5 +54,5 @@ class TracksBrowsePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      const _BrowseRoute(title: 'Tracks', body: TracksPage(browseAll: true));
+      const _BrowseRoute(title: 'Tracks', body: TracksPage());
 }

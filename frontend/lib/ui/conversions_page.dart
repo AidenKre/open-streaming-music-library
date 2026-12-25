@@ -10,10 +10,9 @@ import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/conversions_controller.dart';
 import 'package:frontend/ui/convert_flow.dart';
 
-/// Monitor/cancel view of conversion jobs -- structural mirror of
-/// `downloading_page.dart`. Only starts a job via a failed row's Retry,
-/// which runs the same convert flow as the per-track context menu's
-/// "Convert…" entry (`convert_flow.dart`) with the target preselected.
+/// Monitor/cancel view of conversion jobs. Only starts a job via a failed
+/// row's Retry, which runs the same convert flow as the per-track context
+/// menu's "Convert…" entry (`convert_flow.dart`) with the target preselected.
 class ConversionsPage extends ConsumerWidget {
   const ConversionsPage({super.key});
 

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../helpers/frame_parts.dart';
@@ -19,6 +19,22 @@ FakeHomeSuggestionsControls _suggestions(Ref ref) {
   final fake = FakeHomeSuggestionsControls();
   ref.onDispose(fake.dispose);
   return fake;
+}
+
+/// The row of the track [title], once the page of the album is scrolled to it.
+Future<Finder> _trackOfAlbum(WidgetTester tester, String title) async {
+  final row = find.text(title);
+  await tester.scrollUntilVisible(
+    row,
+    100,
+    scrollable: find
+        .descendant(
+          of: find.byType(AlbumPage),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  return row;
 }
 
 /// The signed-in frame over a real in-memory DB, checking how the filter pieces
@@ -139,10 +155,10 @@ void main() {
 
     await tester.tap(find.text('Kept Album'));
     await tester.pumpAndSettle();
-    expect(find.byType(TracksPage), findsOneWidget);
+    expect(find.byType(AlbumPage), findsOneWidget);
     expect(find.byType(FilterBar), findsNothing);
     expect(find.byType(TextField), findsNothing);
-    expect(find.text('Kept Song'), findsOneWidget);
+    expect(await _trackOfAlbum(tester, 'Kept Song'), findsOneWidget);
     await teardownTree(tester);
   });
 

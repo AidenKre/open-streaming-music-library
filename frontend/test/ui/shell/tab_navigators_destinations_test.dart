@@ -19,6 +19,7 @@ import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../design/buttons.dart' show buttonNamed;
 import '../fake_session_controls.dart';
 import 'destination_switch_harness.dart' show destinationRows;
 
@@ -171,15 +172,23 @@ void _goneTests() {
   testWidgets('an album or artist that is not in the library shows a sentence, '
       'and Back leaves it', (tester) async {
     final app = await _App.show(tester);
-    for (final (destination, sentence) in const [
-      (OpenAlbum(AlbumScope(artistId: 4, albumId: 77)), albumGoneMessage),
-      (OpenArtist(ArtistScope(artistId: 77)), artistGoneMessage),
+    for (final (destination, sentence, back) in [
+      (
+        const OpenAlbum(AlbumScope(artistId: 4, albumId: 77)),
+        albumGoneMessage,
+        buttonNamed('Back').hitTestable(),
+      ),
+      (
+        const OpenArtist(ArtistScope(artistId: 77)),
+        artistGoneMessage,
+        find.byTooltip('Back'),
+      ),
     ]) {
       await app.openThroughQueue(destination);
       expect(app.state.pages, [destination]);
       expect(find.text(sentence), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(back);
       await app.draw();
       expect(app.state.pages, isEmpty);
       expect(find.text(sentence, skipOffstage: false), findsNothing);
