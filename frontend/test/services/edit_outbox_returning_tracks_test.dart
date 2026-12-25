@@ -16,6 +16,7 @@ import '../helpers/test_database.dart';
 const _quintet = ArtistScope(artistId: 4);
 const _locked = (422, {'detail': 'Locked.'});
 const _toOther = {'artist': 'Other', 'album_artist': 'Other'};
+const _toSolo = {'artist': 'Solo', 'album_artist': 'Solo'};
 
 void main() {
   late EditServer server;
@@ -104,11 +105,37 @@ void _refusedMoveTests(_App app, _Server server) {
     );
   }
 
+  for (final (name, move) in [
+    ('both its artist names', _toSolo),
+    ('its Artist alone', {'artist': 'Solo'}),
+  ]) {
+    test(
+      'a track that is refused another artist for $name shows the album name '
+      'that a later merge of its artist gives',
+      () async {
+        final h = app();
+        server().add(placedTrack('y', (5, 'Other'), (12, 'Yard')));
+        await h.sync();
+        await h.outbox.sendBatches();
+        await h.edit('q', move);
+        await h.rename(_quintet, 'Other');
+        server()
+          ..patches.answerOnce(_locked)
+          ..answerOnce(diskFull);
+        await h.outbox.flush();
+
+        expect(await h.tagsOf(['q']), {'q': ('Other', 'Other')});
+        expect(await h.shown('q', 'album'), 'Yard (Quintet)');
+        expect(await h.shown('y', 'album'), 'Yard');
+      },
+    );
+  }
+
   test('a track that comes back to an artist gets the last of two later new '
       'names, and one that comes back to another artist gets none', () async {
     final h = app();
     await h.edit('q', _toOther);
-    await h.edit('z', {'artist': 'Solo', 'album_artist': 'Solo'});
+    await h.edit('z', _toSolo);
     await h.rename(_quintet, 'Combo');
     await h.rename(_quintet, 'Trio');
     server()
@@ -229,8 +256,8 @@ void _oneTagTests(_App app, _Server server) {
 }
 
 /// How often the search entries of artists and albums are rebuilt while the
-/// person takes the server's version of [count] tracks that an edit moved to
-/// an artist whose new name waits.
+/// person takes the server's version of [count] tracks. The edit they give up
+/// names an artist whose new name waits.
 Future<int> _rebuildsOfTakeServer(int count) async {
   final rebuilds = CustomStatementCounter(
     where: (sql) => sql.contains("VALUES('delete-all')"),

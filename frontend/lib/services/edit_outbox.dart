@@ -50,7 +50,8 @@ enum _FlushStep {
 /// asks about those the server saves in the background. An edit waits behind
 /// each earlier open one of the same track. One that moves a track also waits
 /// behind an earlier batch for the album or artist it moves it to, and the new
-/// name of an artist behind the earlier edits that moved a track away from them.
+/// name of an artist behind the earlier edits that moved a track away from
+/// them.
 ///
 /// What the person does is written at once, in one transaction. Only a request
 /// that sends an edit or reads changes takes a turn on [mutex].

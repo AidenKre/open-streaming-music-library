@@ -308,6 +308,7 @@ mixin _MovedTrackQueries
       for (final MapEntry(key: uuid, value: values) in to.entries)
         if (!same.equals(values, from[uuid])) uuid,
     };
+    if (changed.isEmpty) return changed;
     await _takeBackOnTracks(id, only: changed);
     for (final chunk in changed.slices(idsPerStatement)) {
       final here = await (select(
