@@ -91,6 +91,25 @@ class RecordingQueuePlayer extends QueuePlayer {
   @override
   Future<void> removeFromQueue(int itemId) => _onEntry('remove $itemId');
 
+  /// What the next Clears answer with; null, as when there is nothing to clear,
+  /// without one.
+  Future<ClearedQueue?>? clearAnswer;
+
+  /// What was put back, oldest first.
+  final restored = <ClearedQueue>[];
+
+  @override
+  Future<ClearedQueue?> clearManual() {
+    calls.add('clear');
+    return clearAnswer ?? Future.value();
+  }
+
+  @override
+  Future<void> restoreCleared(ClearedQueue cleared) {
+    restored.add(cleared);
+    return _onEntry('restore');
+  }
+
   @override
   Future<void> setVolume(double volume) async => calls.add('volume $volume');
 
