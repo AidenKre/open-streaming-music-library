@@ -154,7 +154,7 @@ void _coverTests() {
     final sources = SyncAndStorageSources();
     final page = await _open(sources);
     final covers = sources.covers;
-    expect(_row(page, _coversId).subtitle, 'Downloaded covers are kept');
+    expect(_row(page, _coversId).subtitle, 'Downloaded covers stay');
     expect(page.controlOf(_coversId), const ActionControl(label: 'Clear'));
 
     covers.sizes.single.complete(48300000);

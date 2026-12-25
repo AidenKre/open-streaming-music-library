@@ -87,6 +87,7 @@ class SettingsRowView extends StatelessWidget {
           _RowButton(
             title,
             label: label ?? _change,
+            leadsOn: label == null,
             isWide: isWide,
             enabled: control.lockedReason == null,
             isBusy: control.isRunning,
@@ -111,6 +112,7 @@ class SettingsRowView extends StatelessWidget {
         builder: (context) => _RowButton(
           row.title,
           label: _change,
+          leadsOn: true,
           isWide: isWide,
           enabled: lockedReason == null,
           onTap: () => openChoices(
@@ -245,6 +247,7 @@ class _RowButton extends StatelessWidget {
   const _RowButton(
     this.title, {
     required this.label,
+    required this.leadsOn,
     required this.isWide,
     this.enabled = true,
     this.isBusy = false,
@@ -253,6 +256,9 @@ class _RowButton extends StatelessWidget {
 
   final String title;
   final String label;
+
+  /// Whether a press opens something, which a sign tells on compact.
+  final bool leadsOn;
   final bool isWide;
   final bool enabled;
   final bool isBusy;
@@ -265,7 +271,7 @@ class _RowButton extends StatelessWidget {
       label: label,
       spokenLabel: '$label $title',
       kind: isWide ? .outlined : .textOnly,
-      sign: isWide ? null : .forward,
+      sign: leadsOn && !isWide ? .forward : null,
       enabled: enabled,
       isBusy: isBusy,
       onTap: onTap,

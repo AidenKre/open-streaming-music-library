@@ -73,7 +73,7 @@ ActionRow _coversRow(
 }) => ActionRow(
   id: 'syncAndStorage.covers',
   title: 'Cover cache',
-  subtitle: 'Downloaded covers are kept',
+  subtitle: 'Downloaded covers stay',
   keywords: const ['artwork', 'pictures', 'storage'],
   label: 'Clear',
   value: switch (status.bytes) {

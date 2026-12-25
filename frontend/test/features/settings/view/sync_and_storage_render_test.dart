@@ -128,7 +128,7 @@ void _idleTests() {
             'Clear Cover cache': Rect.fromLTWH(1122, 430, 118, 44),
           });
           expect(
-            linesReading(tester, '48 MB  ·  Downloaded covers are kept'),
+            linesReading(tester, '48 MB  ·  Downloaded covers stay'),
             hasLength(1),
           );
         },
@@ -194,7 +194,7 @@ void _stateTests() {
       ServerRestoredLine.sentence,
     ),
     ('offline', NoSyncLine(), true, 48300000, 'Unavailable while offline'),
-    ('unknown', NoSyncLine(), false, null, 'Downloaded covers are kept'),
+    ('unknown', NoSyncLine(), false, null, 'Downloaded covers stay'),
   ]) {
     for (final isWide in const [false, true]) {
       testWidgets('$name, ${isWide ? 'wide' : 'on a phone'}', (tester) async {
