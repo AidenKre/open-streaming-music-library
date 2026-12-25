@@ -54,6 +54,6 @@ List<Override> qualityFakes(
 }) => [
   downloadQualityPromptProvider.overrideWithBuild((_, _) => prompt),
   downloadQualityCommandsProvider.overrideWithValue(
-    commands ?? FakeDownloadsCommands(),
+    commands ?? FakeDownloadQualityCommands(),
   ),
 ];

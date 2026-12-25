@@ -25,7 +25,7 @@ void main() {
 
 final _dialog = find.byType(DownloadQualityDialog);
 
-Future<FakeDownloadsCommands> _show(
+Future<FakeDownloadQualityCommands> _show(
   WidgetTester tester,
   DownloadQualityPrompt prompt, {
   Size window = compactWindow,
@@ -34,7 +34,7 @@ Future<FakeDownloadsCommands> _show(
     ..devicePixelRatio = 1
     ..physicalSize = window;
   addTearDown(tester.view.reset);
-  final commands = FakeDownloadsCommands();
+  final commands = FakeDownloadQualityCommands();
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),

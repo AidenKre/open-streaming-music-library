@@ -18,7 +18,7 @@ abstract interface class DownloadQualityCommands {
 /// What the user can do on the Downloads page. A command that the state does
 /// not offer does nothing. What did not go through is told in a toast, also
 /// when the page has gone by then.
-abstract interface class DownloadsCommands implements DownloadQualityCommands {
+abstract interface class DownloadsCommands {
   /// Opens the library to pick what to download.
   void pressDownloadMusic();
 

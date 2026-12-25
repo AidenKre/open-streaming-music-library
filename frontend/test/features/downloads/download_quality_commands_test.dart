@@ -10,7 +10,6 @@ import '../../helpers/fake_library_actions.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/test_container.dart';
 import '../settings/settings_harness.dart' show HeldSettings;
-import 'downloads_harness.dart';
 
 const _album = AlbumScope(artistId: 4, albumId: 9);
 const _artist = ArtistScope(artistId: 4);
@@ -23,7 +22,6 @@ void main() {
   _onceTests();
   _cancelTests();
   _nextQuestionTests();
-  _pageTests();
 }
 
 /// The questions over settings whose writes wait for the test, with 192 kbps
@@ -301,25 +299,5 @@ void _nextQuestionTests() {
     expect(q.prompt?.purpose, _default);
     q.commands.cancelQuality();
     expect(await next, QualityAnswer.cancelled);
-  });
-}
-
-void _pageTests() {
-  test('a question of the Downloads page is still answered when the page has '
-      'gone', () async {
-    final h = await DownloadsHarness.create();
-    h.listen();
-    final answer = h.commands.askQuality(_once);
-    h.leave();
-    await h.container.pump();
-    expect(h.container.read(downloadQualityPromptProvider)?.purpose, _once);
-
-    h.commands.chooseQuality('320');
-    expect(await answer, QualityAnswer.done);
-    expect(h.actions.calls, ['downloadAtQuality album(4,9) 320']);
-
-    final cancelled = h.commands.askQuality(_default);
-    h.commands.cancelQuality();
-    expect(await cancelled, QualityAnswer.cancelled);
   });
 }
