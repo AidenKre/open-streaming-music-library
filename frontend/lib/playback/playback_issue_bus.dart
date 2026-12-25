@@ -56,6 +56,9 @@ final class PlaybackSourceFailed extends PlaybackIssue {
     this.errorCode,
     this.errorMessage,
   });
+
+  /// Null while the player only suspects the failure and cannot name its track.
+  /// One that stopped playback is then published again with its track.
   final String? trackUuid;
   final SourceFailureKind kind;
   final int? errorCode;

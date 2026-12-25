@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
@@ -52,17 +53,23 @@ void setWindow(
 /// Every one of them keeps clear of the safe areas that it is told of.
 ///
 /// The shown tab is that of the app's own navigation. The queue opens when the
-/// frame asks for it.
+/// frame asks for it. The settings let it rain only where that is asked for.
 class FrameStage {
-  FrameStage(this._tester, {List<double> banners = const []})
-    : banners = [for (final height in banners) ValueNotifier(height)] {
+  FrameStage(
+    this._tester, {
+    List<double> banners = const [],
+    bool allowsRain = false,
+  }) : banners = [for (final height in banners) ValueNotifier(height)],
+       container = testContainer(
+         settings: const AppSettings().withValue(Setting.rain, allowsRain),
+       ) {
     addTearDown(typed.dispose);
     addTearDown(focus.dispose);
   }
 
   final WidgetTester _tester;
 
-  final container = testContainer();
+  final ProviderContainer container;
   int? queueCount;
   bool showsTopBar = false;
   bool isPlaying = true;
@@ -167,7 +174,7 @@ class FrameStage {
     tab: tab,
     onSelectTab: (tab) => heard.add('tab ${tab.name}'),
     queueCount: queueCount,
-    showsTopBar: showsTopBar,
+    topBar: showsTopBar ? .always : .wideOnly,
     markLettering: 'north radio',
     markLabel: 'The North Radio',
     topBarActions: [

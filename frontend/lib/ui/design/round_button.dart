@@ -9,7 +9,14 @@ import 'text_scale_cap.dart';
 import 'tokens.dart';
 
 enum RoundButtonSize {
-  /// In a player bar.
+  /// In the mini player.
+  miniPlayer(
+    ringRadius: 13,
+    sign: SignSize.miniPlayer,
+    mainSign: SignSize.miniPlayerMain,
+  ),
+
+  /// In the player bar of a wide frame.
   small(ringRadius: 14, sign: SignSize.mini, mainSign: SignSize.small),
 
   /// On the compact player, and for the play buttons of an artist in a list.
@@ -176,13 +183,14 @@ class _RingPainter extends CustomPainter {
     required Color ink,
     required int seed,
   }) {
+    final (gap, size) = radius < 14 * scale ? (3.3, 5.6) : (3.7, 6.4);
     marks
       ..strikeRing(
         characters,
         middle,
         radius: radius,
-        gap: 3.7 * scale,
-        size: 6.4 * scale,
+        gap: gap * scale,
+        size: size * scale,
         ink: ink,
         seed: seed,
       )

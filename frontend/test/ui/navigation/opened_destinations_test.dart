@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
-import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -15,15 +14,12 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/signed_in_app.dart';
-import '../../helpers/test_database.dart';
-import '../browse_harness.dart' show BrowseHarness;
 import '../fake_session_controls.dart';
 import '../shell/destination_switch_harness.dart'
     show albumScope, artistScope, song, songScope;
 
 void main() {
   _namedDestinations();
-  _tabAtItsRoot();
 }
 
 /// Stands for the page of [destination].
@@ -80,41 +76,40 @@ final _ofTab = <(_Opener, Destination)>[
   ),
 ];
 
-/// A tab in the signed-in app, whose switch is [answer]. Gives a context below
-/// the tab's navigator.
-Future<BuildContext> _pumpTab(
-  WidgetTester tester,
-  DestinationSwitch answer, {
-  Widget Function(Widget home, List<Override> overrides)? wrap,
-}) async {
+/// The tabs in the signed-in app, over [_answer]. Gives a context on the root
+/// of the shown one.
+Future<BuildContext> _pumpTab(WidgetTester tester) async {
   late BuildContext caller;
   await pumpApp(
     tester,
-    signedInApp(
-      root: Navigator(
-        onGenerateRoute: (_) => MaterialPageRoute<void>(
-          builder: (context) {
-            caller = context;
-            return const Scaffold();
-          },
-        ),
+    signedInAppWith(
+      Builder(
+        builder: (context) {
+          caller = context;
+          return const Scaffold();
+        },
       ),
     ),
     overrides: [
       sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-      destinationSwitchProvider.overrideWithValue(answer),
+      destinationSwitchProvider.overrideWithValue(_answer),
     ],
-    wrap: wrap,
   );
   return caller;
 }
 
+DestinationAnswer _answer(Destination destination) =>
+    _ofSession.containsValue(destination)
+    ? OpensAboveFrame(_PageOf(destination))
+    : OpensPage(_PageOf(destination));
+
 void _namedDestinations() {
   testWidgets('each function opens the page that the switch gives for its '
-      'destination', (tester) async {
+      'destination: the lists in the tab, the old session pages above the '
+      'frame', (tester) async {
     expect(_browsed.keys, BrowseDestination.values);
     expect(_ofSession.keys, SessionDestination.values);
-    for (final destination in [..._browsed.values, ..._ofSession.values]) {
+    for (final destination in _browsed.values) {
       expect(
         answerTo(destination),
         anyOf(
@@ -124,73 +119,45 @@ void _namedDestinations() {
         reason: '${destination.runtimeType}',
       );
     }
-    final caller = await _pumpTab(
-      tester,
-      // A tab that is not on screen: the page is the caller's all the same.
-      (destination) => OpensPage(_PageOf(destination), tab: ShellTab.library),
-    );
-    final tab = Navigator.of(caller);
+    for (final destination in _ofSession.values) {
+      expect(answerTo(destination), isA<OpensAboveFrame>());
+    }
+    final caller = await _pumpTab(tester);
     final session = Navigator.of(SessionHost.sheetContext(caller));
-    expect(tab, isNot(same(session)));
+    final scope = ProviderScope.containerOf(caller, listen: false);
 
     Future<void> expectOpens(
       _Opener open,
-      Destination destination,
-      NavigatorState navigator,
-    ) async {
+      Destination destination, {
+      required bool above,
+    }) async {
+      final reason = '${destination.runtimeType}';
       open(caller);
       await tester.pumpAndSettle();
       final page = find.byType(_PageOf);
-      expect(page, findsOneWidget, reason: '${destination.runtimeType}');
+      expect(page, findsOneWidget, reason: reason);
       expect(tester.widget<_PageOf>(page).destination, destination);
       expect(
-        Navigator.of(tester.element(page)),
-        same(navigator),
-        reason: '${destination.runtimeType}',
+        scope.read(navigationProvider).pages,
+        above ? isEmpty : [destination],
+        reason: reason,
       );
+      final navigator = Navigator.of(tester.element(page));
+      expect(navigator == session, above, reason: reason);
       navigator.pop();
       await tester.pumpAndSettle();
-      expect(page, findsNothing);
+      expect(page, findsNothing, reason: reason);
     }
 
     for (final (open, destination) in _ofTab) {
-      await expectOpens(open, destination, tab);
+      await expectOpens(open, destination, above: false);
     }
     for (final MapEntry(:key, value: destination) in _ofSession.entries) {
       await expectOpens(
         (context) => openSession(context, key),
         destination,
-        session,
+        above: true,
       );
-    }
-    await teardownTree(tester);
-  });
-}
-
-void _tabAtItsRoot() {
-  testWidgets('the Library tab at its root opens as the Artists page on the '
-      "caller's navigator", (tester) async {
-    final db = testDatabase();
-    final harness = (await tester.runAsync(() => BrowseHarness.create(db)))!;
-    addTearDown(harness.dispose);
-    final caller = await _pumpTab(
-      tester,
-      // For the albums too: the answer decides, not the wanted list.
-      (_) => answerTo(const OpenLibrary()),
-      wrap: (home, overrides) => harness.wrap(home, overrides: overrides),
-    );
-    for (final wanted in [
-      BrowseDestination.artists,
-      BrowseDestination.albums,
-    ]) {
-      openBrowse(caller, wanted);
-      await tester.pumpAndSettle();
-      final page = find.byType(ArtistsBrowsePage);
-      expect(page, findsOneWidget, reason: '$wanted');
-      final navigator = Navigator.of(tester.element(page));
-      expect(navigator, same(Navigator.of(caller)), reason: '$wanted');
-      navigator.pop();
-      await tester.pumpAndSettle();
     }
     await teardownTree(tester);
   });

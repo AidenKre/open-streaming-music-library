@@ -19,6 +19,7 @@ import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
+import '../../helpers/frame_parts.dart';
 import '../../helpers/lib_sources.dart';
 import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
@@ -82,12 +83,7 @@ void main() {
       await tester.tap(find.text('Manage library'));
       await tester.pumpAndSettle();
       expect(find.byType(ManageLibraryPage), findsOneWidget);
-      expect(
-        ModalRoute.of(
-          tester.element(find.byType(ManageLibraryPage)),
-        )!.settings.name,
-        'session/manageLibrary',
-      );
+      expect(isAboveFrame(tester, find.byType(ManageLibraryPage)), isTrue);
       await teardownTree(tester);
     });
   });

@@ -60,13 +60,12 @@ class PanelRoute<T> extends AreaRoute<T> {
   );
 
   @override
-  Widget buildTransitions(
+  Widget buildOverPage(
     BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
+    Animation<double> opening,
     Widget child,
   ) => FadeTransition(
-    opacity: animation,
+    opacity: opening,
     child: _OverScrim(area: area, place: place, onCancel: cancel, child: child),
   );
 }
