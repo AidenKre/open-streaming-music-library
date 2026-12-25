@@ -16,8 +16,9 @@ enum LibraryTile {
 
   /// The frame of an artist, for a wide layout: 376 pixels wide, the first one
   /// 48 pixels from the left edge of the page, and as many beside each other,
-  /// 32 pixels apart, as fit in its margins. They are narrower where one more
-  /// fits then, but no narrower than 360, and where not even one fits.
+  /// 32 pixels apart, as end 34 pixels before its right edge. They are narrower
+  /// where one more fits then, but no narrower than 360, and where not even one
+  /// fits.
   artistCard,
 }
 
@@ -153,8 +154,9 @@ class _Columns {
       };
 
   factory _Columns._ofArtistCards(double page) {
-    final (left, widest, narrowest, gap) = (48.0, 376.0, 360.0, 32.0);
-    final room = page - left - _right;
+    final (left, right) = (48.0, 34.0);
+    final (widest, narrowest, gap) = (376.0, 360.0, 32.0);
+    final room = page - left - right;
     final count = _countIn(room, least: narrowest, gap: gap);
     return _Columns(
       count: count,
@@ -166,9 +168,10 @@ class _Columns {
   }
 
   factory _Columns._ofCoversOnWide(double page) {
-    final (left, cover, widestGap, leastGap) = (46.0, 140.0, 23.0, 16.0);
+    final (left, right) = (46.0, 40.0);
+    final (cover, widestGap, leastGap) = (140.0, 23.0, 16.0);
     final inset = CardFace.besideSquareCover(isWide: true);
-    final room = page - left - _right;
+    final room = page - left - right;
     final count = _countIn(room, least: cover, gap: leastGap);
     final gap = count == 1
         ? widestGap
@@ -196,9 +199,6 @@ class _Columns {
       belowLine: 7,
     );
   }
-
-  /// The right margin of a wide page.
-  static const _right = 40.0;
 
   /// How many tiles that are at least [least] wide have the [room], one at
   /// least.
