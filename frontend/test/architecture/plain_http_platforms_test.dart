@@ -16,7 +16,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-const _androidMain = 'android/app/src/main/AndroidManifest.xml';
+import '../helpers/android_manifest.dart';
 
 /// Every source set's manifest except the main one (debug, profile, and any
 /// build type or flavor added later).
@@ -27,15 +27,6 @@ List<String> _androidOverlays() => [
       '${dir.path}/AndroidManifest.xml',
 ]..removeWhere((p) => p.endsWith('/main/AndroidManifest.xml'));
 const _applePlists = ['ios/Runner/Info.plist', 'macos/Runner/Info.plist'];
-
-/// The opening `<application …>` tag of [manifest], or null.
-String? _applicationTag(String manifest) =>
-    RegExp(r'<application\b[^>]*>').firstMatch(manifest)?.group(0);
-
-/// The value of `android:[name]` in [tag], or null when absent.
-String? _androidAttribute(String tag, String name) => RegExp(
-  'android:${RegExp.escape(name)}\\s*=\\s*"([^"]*)"',
-).firstMatch(tag)?.group(1);
 
 /// The ATS dictionary as key → `true`/`false` (other value types as their
 /// element name), or null when the plist has no ATS entry.
@@ -56,12 +47,12 @@ Map<String, String>? _atsEntries(String plist) {
 void main() {
   group('Android', () {
     late String manifest;
-    setUp(() => manifest = File(_androidMain).readAsStringSync());
+    setUp(() => manifest = readAndroidManifest());
 
     test('the main manifest allows plain HTTP app-wide', () {
-      final tag = _applicationTag(manifest);
+      final tag = applicationTag(manifest);
       expect(tag, isNotNull);
-      expect(_androidAttribute(tag!, 'usesCleartextTraffic'), 'true');
+      expect(androidAttribute(tag!, 'usesCleartextTraffic'), 'true');
     });
 
     test('no network security config replaces that setting', () {
@@ -97,8 +88,8 @@ void main() {
 
   test('the readers see a change', () {
     expect(
-      _androidAttribute(
-        _applicationTag(
+      androidAttribute(
+        applicationTag(
           '<manifest><application android:usesCleartextTraffic="false" '
           'android:label="x"></application></manifest>',
         )!,
