@@ -31,6 +31,7 @@ void main() {
   _openTests();
   _menuTests();
   _rowActionTests();
+  _unplayableTrackTests();
   _rowDownloadTests();
 }
 
@@ -458,6 +459,32 @@ void _rowActionTests() {
       expect(h.actions.calls, ['playNext $scope', 'addToQueue $scope']);
     }
     expect(h.destinations, isEmpty);
+  });
+}
+
+void _unplayableTrackTests() {
+  test('offline a track that is not on the device is neither played nor '
+      'queued', () async {
+    final h = await LibraryPageHarness.create();
+    await h.open();
+    h.goOffline();
+    await h.showsRows(['Ann']);
+    h.commands.pressDownloaded();
+    await h.shows((state) => !state.isDownloadedOnly);
+    await h.show(MediaKind.tracks);
+    expect(h.state.row('Ember').canPlay, isFalse);
+
+    h.commands.tapRow(h.id('Ember'));
+    await h.container.pump();
+    for (final action in hoverActions) {
+      h.commands.pressRowAction(h.id('Ember'), action.kind);
+      await h.container.pump();
+    }
+    expect(h.actions.calls, isEmpty);
+    expect(h.toasts, isEmpty);
+
+    await h.run((commands) => commands.tapRow(h.id('Dust')));
+    expect(h.actions.calls, ['playFrom m2']);
   });
 }
 
