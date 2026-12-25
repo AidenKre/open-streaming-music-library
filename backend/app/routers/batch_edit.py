@@ -17,7 +17,7 @@ from app.models.batch_edit import (
     TrackBatchEditRequest,
 )
 from app.routers.tracks import tag_edit_slot
-from app.services.batch_edit_worker import BatchEditWorker, run_batch_edit
+from app.services.batch_edit_worker import run_batch_edit
 from app.services.tag_edit_answers import batch_edit_errors
 from app.services.track_edit_errors import batch_edit_not_found
 from app.services.track_locks import TAG_EDIT_WAIT_S
@@ -30,17 +30,6 @@ BATCH_EDIT_BODY_LIMIT = 4 * 1024 * 1024
 BATCH_EDIT_INLINE_LIMIT = 200
 
 router = APIRouter()
-
-
-def _wake_workers(request: Request) -> None:
-    state = request.app.state
-    workers: tuple[BatchEditWorker | None, ...] = (
-        state.batch_edit_worker,
-        state.library_edit_worker,
-    )
-    for worker in workers:
-        if worker is not None:
-            worker.wake()
 
 
 @router.post(
@@ -108,7 +97,8 @@ def batch_edit_tracks(
             if saved is not None:
                 unfinished = library.unfinished_batch_files(saved)
                 return batch_answer(str(request.batch_id), saved, unfinished)
-            _wake_workers(http_request)
+            for worker in http_request.app.state.batch_edit_worker or ():
+                worker.wake()
             accepted = BatchEditAccepted(batch_id=str(request.batch_id))
             return JSONResponse(accepted.model_dump(), status_code=202)
         with tag_edit_slot(http_request, library, request.write_mode) as slot:

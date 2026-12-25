@@ -58,8 +58,8 @@ class KeyedLocks[K: LockKey]:
             yield
 
     def wait_until_free(self, keys: Iterable[K], timeout_s: float) -> None:
-        """Wait, holding no lock, until each of ``keys`` was seen free, or for
-        ``timeout_s``. Another caller may have taken one again by then."""
+        """Wait until each of ``keys`` was seen free, or for ``timeout_s``. Each lock
+        is given back as soon as it is taken, so another caller may have it by then."""
         deadline = self._clock() + timeout_s
         for key in sorted(set(keys)):
             lock = self.lock_for(key)

@@ -311,8 +311,9 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn: sqlite3.Co
 0, 1);
         INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, owner_id)
             VALUES ('u', 'aac', 'm4a', 1);
-        INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count)
-            VALUES (1, 'b', 'h', '{}', 1);
+        INSERT INTO batch_edit_jobs
+            (owner_id, batch_id, request_hash, request, writes_files, track_count)
+            VALUES (1, 'b', 'h', '{}', 0, 1);
         INSERT INTO history_events VALUES ('e', 1, 'listen', 'track', 'u', 0, 1, 2, 0, 1);
         INSERT INTO history_hook_failures (subscriber, event_uuid, error, created_at)
             VALUES ('s', 'e', 'x', 0);

@@ -140,14 +140,15 @@ def test_the_end_of_an_edit_wakes_the_other_worker_for_the_persons_next_one(
 
 def test_an_accepted_edit_wakes_both_workers(people: PeopleRig) -> None:
     woken: list[str] = []
-    for name in ("batch_edit_worker", "library_edit_worker"):
-        worker = people.worker if name == "batch_edit_worker" else people.library_worker
+    workers = [people.worker, people.library_worker]
+    for worker in workers:
+        name = worker.thread_name
         people.patch.setattr(worker, "wake", lambda name=name: woken.append(name))
-        people.patch.setattr(people.client.app.state, name, worker)
+    people.patch.setattr(people.client.app.state, "batch_edit_worker", workers)
 
     people.accept(people.body(people.album(), genre="Rock"))
 
-    assert sorted(woken) == ["batch_edit_worker", "library_edit_worker"]
+    assert woken == [worker.thread_name for worker in workers]
 
 
 def test_the_running_server_saves_an_edit_beside_a_held_one_and_a_stop_ends_both_workers(
@@ -169,8 +170,7 @@ def test_the_running_server_saves_an_edit_beside_a_held_one_and_a_stop_ends_both
 
     monkeypatch.setattr(TrackEditor, "apply_batch_edit", watched)
     with open_app_client(env={"ENABLE_BATCH_EDIT_WORKER": "true"}) as client:
-        state = client.app.state
-        workers = [state.batch_edit_worker, state.library_edit_worker]
+        workers = client.app.state.batch_edit_worker
         people = PeopleRig(client, tmp_path, monkeypatch)
         sams = [people.add(name, owner_id=people.sam) for name in ("Airbag", "Lucky")]
         mine = people.body(people.album(), genre="Rock")

@@ -134,7 +134,7 @@ def test_a_batch_at_the_limit_is_answered_and_one_track_more_is_accepted(jobs: J
     jobs.patch.setattr(jobs.worker, "wake", lambda: woken.append(jobs.rows() == 1))
 
     with jobs.patch.context() as running:
-        running.setattr(jobs.client.app.state, "batch_edit_worker", jobs.worker)
+        running.setattr(jobs.client.app.state, "batch_edit_worker", [jobs.worker])
         answered = jobs.post(small | {"genre": "Pop"})
         assert (answered.status_code, answered.json()["changed_count"]) == (200, 2)
         assert woken == []
@@ -751,7 +751,7 @@ def test_the_running_server_takes_an_accepted_batch(
     monkeypatch.setattr(TrackEditor, "apply_batch_edit", watched)
     with open_app_client(env={"ENABLE_BATCH_EDIT_WORKER": "true"}) as client:
         jobs = JobRig(client, tmp_path, monkeypatch)
-        worker = client.app.state.batch_edit_worker
+        workers = client.app.state.batch_edit_worker
         album = jobs.album()
         body = jobs.file_body(album, album="OKNOTOK")
 
@@ -760,5 +760,5 @@ def test_the_running_server_takes_an_accepted_batch(
         assert ended.wait(WAIT_S)
         assert jobs.status(body)["status"] == "saved"
         assert [jobs.tags(t)["album"] for t in album] == ["OKNOTOK"] * 3
-        assert worker.is_alive()
-    assert not worker.is_alive()
+        assert all(worker.is_alive() for worker in workers)
+    assert not any(worker.is_alive() for worker in workers)
