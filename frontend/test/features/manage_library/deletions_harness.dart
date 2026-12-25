@@ -47,6 +47,11 @@ class DeletionsHarness extends LibraryHarness {
       await h.deletions.manager.quiesce();
       h.deletions.gate.dispose();
     });
+    h.deletions.clock.jumpWallClock(
+      Duration(
+        milliseconds: decemberSecond * 1000 - h.deletions.clock.nowUtcMs(),
+      ),
+    );
     if (isVerified) await h.deletions.verify();
     h.api
       ..onCreateJob = h._accept

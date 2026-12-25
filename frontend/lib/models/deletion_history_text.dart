@@ -15,3 +15,13 @@ const deletionTracksFailedText = "Couldn't load the tracks of this deletion.";
 const deletionResultUnknownText =
     "The server has no record of this deletion any more, so the app can't tell "
     'which tracks were deleted.';
+
+/// The known ones of [titles] on one line, which its place cuts at the end;
+/// null when none is known.
+String? trackNamesText(Iterable<String?> titles) {
+  final known = [
+    for (final title in titles)
+      if (title != null && title.trim().isNotEmpty) title.trim(),
+  ];
+  return known.isEmpty ? null : known.join(', ');
+}

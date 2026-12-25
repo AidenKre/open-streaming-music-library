@@ -64,12 +64,10 @@ void _firstPartTests() => group('the first part', () {
       'has', () async {
     final h = await DeletionsHarness.create();
     final answer = Completer<Never>();
-    final accept = h.api.onCreateJob;
     h.api.onCreateJob = (_) => answer.future;
     final sending = await h.deletions.submitAll([('a', 1)]);
     h.serverHas('left', 'running', createdAt: decemberSecond + 5);
     h.serverHas('right', 'running', createdAt: decemberSecond + 9);
-    h.api.onCreateJob = accept;
 
     h.openPage();
     final state = await h.shows((state) => state.unfinished.length == 3);

@@ -104,6 +104,31 @@ void _moreTests() => group('more receipts', () {
   });
 });
 
+void _closedTests() => group('a page that was closed', () {
+  test('drops the answer it was waiting for, which the next visit does not '
+      'show', () async {
+    final h = await DeletionsHarness.create();
+    h.serverHas('before', 'succeeded', createdAt: 5);
+    final gate = Completer<void>();
+    h
+      ..historyGate = gate.future
+      ..openPage();
+    await h.historyAsked(1);
+
+    await h.closePage();
+    h.api.serverJobs.clear();
+    h.serverHas('after', 'succeeded', createdAt: 9);
+    h.states.clear();
+    h.historyGate = null;
+    h.openPage();
+    gate.complete();
+    final state = await h.showsRead();
+
+    expect(state.second, ['after']);
+    expect(h.states.expand((state) => state.second), isNot(contains('before')));
+  });
+});
+
 void _connectionTests() => group('a list that could not be read', () {
   test('a list that could not be asked for is read when the server is '
       'verified', () async {
@@ -201,4 +226,5 @@ void _connectionTests() => group('a list that could not be read', () {
 void main() {
   _moreTests();
   _connectionTests();
+  _closedTests();
 }
