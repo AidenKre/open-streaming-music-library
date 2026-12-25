@@ -31,10 +31,14 @@ class StatsPeriodButtons extends StatelessWidget {
   static const _beforeJump = 2.0;
 
   /// How wide all of it is in one line at [context], which is below an
-  /// [OsmlTextScaleCap].
+  /// [OsmlTextScaleCap]. For all time that is the least width of the buttons,
+  /// so that the day stands on the line that they have.
   double widthAt(BuildContext context, OsmlLayout layout) {
     final period = state.period;
-    if (period == null) return 0;
+    if (period == null) {
+      return 2 * (_signWidth + measures.periodGap) +
+          measures.periodWidth * textScaleOf(context);
+    }
     return 2 * _signWidth +
         3 * measures.periodGap +
         _periodWidthAt(context, _chooserOf(period), layout) +

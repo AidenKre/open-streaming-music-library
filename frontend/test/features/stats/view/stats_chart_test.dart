@@ -8,6 +8,7 @@ import '../../../helpers/app_fonts.dart';
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/print_piece.dart';
 import 'stats_page_stage.dart';
+import 'stats_samples.dart';
 
 void main() {
   setUpAll(loadAppFonts);
@@ -32,11 +33,7 @@ final _day = StatsChart(
   bars: [
     for (var hour = 0; hour < 24; hour++)
       StatsBar(
-        label: switch (hour) {
-          0 => '12 AM',
-          12 => '12 PM',
-          _ => '${hour % 12}:00',
-        },
+        label: hoursOfDay[hour],
         number: switch (hour) {
           7 => '10',
           13 => '28',
@@ -106,6 +103,16 @@ void _columnTests() {
     final [_, short] = barsOnPage(tester);
     expect((short.isEmpty, short.rect.height), (false, 3));
     expect(linesReading(tester, '0'), hasLength(2));
+
+    await _show(
+      tester,
+      chartOf([
+        for (var month = 1; month <= 11; month++) statsBar('M$month', '100', 1),
+        statsBar('M12', '0', 0.001),
+      ]),
+    );
+    final row = barsOnPage(tester).last;
+    expect((row.isEmpty, row.rect.width), (false, 3));
   });
 }
 
@@ -113,7 +120,10 @@ void _dayAxisTests() {
   testWidgets('a wide page has a column for all 24 hours and names every '
       'third', (tester) async {
     await _show(tester, _day, window: wideWindow);
-    expect(barsOnPage(tester), hasLength(24));
+    final bars = barsOnPage(tester);
+    expect(bars, hasLength(24));
+    // So many stand close together.
+    expect(bars[1].rect.left - bars[0].rect.right, closeTo(5, 0.1));
     final words = wordsOnPage(tester);
     expect(words.where(RegExp(r'^(\d+:00|12 [AP]M)$').hasMatch), [
       '12 AM',

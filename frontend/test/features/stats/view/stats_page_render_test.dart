@@ -157,6 +157,23 @@ void _dockedTests() {
       },
     );
   });
+
+  testWidgets('beside the open queue the day of the first listen stands where '
+      'the buttons do', (tester) async {
+    await _draw(
+      tester,
+      approvedStats['all_time']!,
+      name: 'all_time_docked',
+      windows: const [wideWindow],
+      isQueueOpen: true,
+      expectDrawn: (_) {
+        expectTextsAt(tester, const {
+          'DAY': Offset(65, 203),
+          'Since 14 Mar 2024': Offset(650, 144),
+        });
+      },
+    );
+  });
 }
 
 void _heavyTests() {

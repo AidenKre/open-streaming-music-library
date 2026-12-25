@@ -61,15 +61,15 @@ StatsState _sample(
   ),
 );
 
-final _hours = [
+/// The names of the 24 hours of a day.
+final hoursOfDay = [
   for (var hour = 0; hour < 24; hour++)
-    switch (hour) {
-      0 => '12 AM',
-      12 => '12 PM',
-      _ => '${hour % 12}:00',
-    },
+    hourOnAxis(
+      hour * Duration.millisecondsPerHour,
+      offsetAt: (_) => Duration.zero,
+    ),
 ];
-const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+final _weekdays = weekdaysFrom(DateTime.monday);
 const _months = [
   ...['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
   ...['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -131,7 +131,7 @@ final approvedStats = {
 StatsState _day(List<double> minutes, {required List<String> totals}) =>
     _sample(
       .day,
-      _chart(minutes, unit: .minutes, per: 'hour', labels: _hours),
+      _chart(minutes, unit: .minutes, per: 'hour', labels: hoursOfDay),
       period: ('Tue 1 Dec 2026', 'Tue 1 Dec'),
       totals: totals,
     );

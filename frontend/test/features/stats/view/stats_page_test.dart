@@ -1,11 +1,17 @@
 // What the page shows around the chart, and what its buttons ask for.
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../fake_stats_commands.dart';
 import 'stats_page_stage.dart';
+import 'stats_samples.dart';
 
 void main() {
   setUpAll(loadAppFonts);
@@ -17,6 +23,7 @@ void main() {
   _refreshTests();
   _lineTests();
   _statusTests();
+  _placeTests();
   _totalsTests();
 }
 
@@ -205,6 +212,50 @@ void _statusTests() {
     await pressOnPage(tester, 'button Try again');
     expect(commands.calls, ['retry']);
   });
+}
+
+void _placeTests() {
+  for (final (name, status) in [
+    ('load again', const LoadingStatus()),
+    (
+      'could not be read',
+      const ErrorStatus(message: statsLoadFailedMessage, canRetry: true),
+    ),
+  ]) {
+    testWidgets('the page comes back where it was after numbers that $name', (
+      tester,
+    ) async {
+      final shown = StateProvider<StatsState>((_) => heavyDay);
+      await showOnStatsStage(
+        tester,
+        const StatsPage(),
+        // Lower than the page, so that it scrolls.
+        window: const Size(390, 600),
+        overrides: [
+          statsStateProvider.overrideWithBuild((ref, _) => ref.watch(shown)),
+          statsCommandsProvider.overrideWithValue(FakeStatsCommands()),
+        ],
+      );
+      Future<void> show(StatsState state) async {
+        ProviderScope.containerOf(
+          tester.element(find.byType(StatsPage)),
+        ).read(shown.notifier).state = state;
+        await tester.pump();
+        await tester.pump();
+      }
+
+      final atTop = barsOnPage(tester).first.rect.top;
+      await tester.drag(find.byType(StatsPage), const Offset(0, -60));
+      await tester.pump();
+      final before = barsOnPage(tester).first.rect.top;
+      expect(before, lessThan(atTop - 20));
+
+      await show(statsState(status: status));
+      expect(barsOnPage(tester), isEmpty);
+      await show(heavyDay);
+      expect(barsOnPage(tester).first.rect.top, closeTo(before, 0.1));
+    });
+  }
 }
 
 void _totalsTests() {
