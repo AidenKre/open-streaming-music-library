@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/session_service.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -65,11 +64,6 @@ void main() {
     ('Tracks browse', const TracksBrowsePage() as Widget, 1),
     ('Artists browse', const ArtistsBrowsePage(), 0),
     ('Albums browse', const AlbumsBrowsePage(), 0),
-    (
-      'artist detail (albums)',
-      const Scaffold(body: AlbumsPage(artistId: 1)),
-      0,
-    ),
   ]) {
     testWidgets('$name refreshes the library $expected time(s) when created', (
       tester,

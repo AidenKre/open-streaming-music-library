@@ -102,11 +102,12 @@ void _tapTests() {
     await h.run((commands) => commands.tapTrack(ArtistSection.singles, 's1'));
     expect(await h.startedTracks(), ['s3', 's1', 's5', 's2', 's4']);
 
-    // The last single, a single and an album: none is where it is tapped.
+    // The last single, also as the last track, and an album: none is where it
+    // is tapped.
     h.commands()
       ..pressBack()
       ..tapTrack(ArtistSection.singles, 's1')
-      ..tapTrack(ArtistSection.tracks, 's5')
+      ..tapTrack(ArtistSection.tracks, 's1')
       ..tapTrack(ArtistSection.albums, '21');
     await h.run((commands) => commands.tapTrack(ArtistSection.singles, 's2'));
     expect(await h.startedTracks(), ['s5', 's4', 's3', 's2', 's1']);

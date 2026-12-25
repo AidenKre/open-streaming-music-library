@@ -26,6 +26,7 @@ ArtistState buildArtistState(ArtistReading reading, {required bool isBusy}) {
           ),
     content: _content(reading),
     isOffline: reading.isOffline,
+    alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
     canPlay: artist != null && reading.canPlay,
     playOffReason: artist == null ? null : reading.playOffReason,
     isBusy: isBusy,

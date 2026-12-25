@@ -24,7 +24,7 @@ enum ArtistSection {
   /// The singles too.
   tracks(
     MediaKind.tracks,
-    overviewLength: 4,
+    overviewLength: 12,
     sorts: [albumOption, titleOption, yearOption, recentlyAddedOption],
   );
 
@@ -37,6 +37,7 @@ enum ArtistSection {
   final MediaKind kind;
 
   /// How many rows the overview shows at most: the first ones by [firstSort].
+  /// A page with less room shows fewer of them.
   final int overviewLength;
 
   /// The orders the full list offers, as its menu lists them.
@@ -54,6 +55,7 @@ final class ArtistState extends ValueEqual {
     required this.header,
     required this.content,
     required this.isOffline,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -80,6 +82,9 @@ final class ArtistState extends ValueEqual {
   /// what is on this device.
   final bool isOffline;
 
+  /// Whether the '...' of a row does not wait for a pointer over the row.
+  final bool alwaysShowsRowMenu;
+
   /// Whether Play and Shuffle are on, for the artist or the full list.
   final bool canPlay;
 
@@ -105,6 +110,7 @@ final class ArtistState extends ValueEqual {
     header,
     content,
     isOffline,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,

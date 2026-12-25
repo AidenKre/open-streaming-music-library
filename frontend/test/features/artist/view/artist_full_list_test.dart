@@ -39,7 +39,8 @@ void _backTests() {
       final commands = await showArtist(
         tester,
         overview,
-        window: compactWindow,
+        // So low that the overview scrolls.
+        window: const Size(390, 500),
       );
       await scrollArtistTo(tester, 40);
 

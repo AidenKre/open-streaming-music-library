@@ -22,6 +22,10 @@ class TrackRowFace extends StatelessWidget {
 
   bool get _hasCover => row.cover != null;
 
+  /// A row with a cover is on one line where its list has a column of names.
+  bool get _isOnOneLine =>
+      _isWide && (!_hasCover || row.columns.any((column) => column != .state));
+
   bool get _hasMore => input.hasMoreWhile(isPicking: _isPicking);
 
   int get _seed => row.number ?? row.title.length;
@@ -29,8 +33,10 @@ class TrackRowFace extends StatelessWidget {
   TrackRowLead get _lead => TrackRowLead(row, isWide: _isWide);
 
   RowEmphasis get _emphasis {
-    // Among covers the bars alone tell which one is playing.
-    final isPlayingLine = row.isPlaying && !_hasCover && !_isPicking;
+    // Among rows with a cover on two lines the bars alone tell which one is
+    // playing.
+    final isPlayingLine =
+        row.isPlaying && (!_hasCover || _isOnOneLine) && !_isPicking;
     return isPlayingLine ? .full : input.emphasisOf(row.tickBox);
   }
 
@@ -47,7 +53,7 @@ class TrackRowFace extends StatelessWidget {
   }
 
   double get _right {
-    if (_isWide && _hasMore && !_hasCover) return 10;
+    if (_isOnOneLine && _hasMore) return 10;
     final right = CoverRowMeasures.right(isWide: _isWide, hasMore: _hasMore);
     // A compact row with a number ends 4 pixels nearer to the edge.
     return _isWide || row.number == null ? right : right - 4;
@@ -59,7 +65,7 @@ class TrackRowFace extends StatelessWidget {
     emphasis: _emphasis,
     groundInsets: _groundInsets,
     seed: _seed,
-    minHeight: _hasCover ? CoverRowMeasures.minHeight : 48,
+    minHeight: _hasCover && !_isOnOneLine ? CoverRowMeasures.minHeight : 48,
     // It runs from the title on.
     rule: row.ruled && _isWide
         ? (
@@ -80,7 +86,7 @@ class TrackRowFace extends StatelessWidget {
     ),
   );
 
-  Widget _body() => _isWide && !_hasCover
+  Widget _body() => _isOnOneLine
       ? TrackRowOnOneLine(row, isActive: input.isActive)
       : TrackRowOnTwoLines(row, isWide: _isWide, isActive: input.isActive);
 
@@ -90,7 +96,7 @@ class TrackRowFace extends StatelessWidget {
       isPicking: _isPicking,
     );
     final onTap = input.onMore!;
-    if (_hasCover || !_isWide) {
+    if (!_isOnOneLine) {
       return RowMoreSlot.besideCover(
         isWide: _isWide,
         isShown: isShown,

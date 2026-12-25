@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -30,7 +31,6 @@ import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
@@ -219,7 +219,7 @@ Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
 /// The page showing [scope]; loose tracks are in the old track list.
 OpensPage _scopePage(LibraryScope scope) => switch (scope) {
   AlbumScope() => OpensPage(AlbumPage(album: scope)),
-  ArtistScope() => _oldPage(ArtistDetailPage(scope)),
+  ArtistScope() => OpensPage(ArtistPage(artist: scope)),
   TrackScope() || TracksScope() => _oldPage(const TracksBrowsePage()),
 };
 

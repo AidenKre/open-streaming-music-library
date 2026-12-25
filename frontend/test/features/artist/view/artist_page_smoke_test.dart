@@ -64,6 +64,15 @@ final _tracks = [
   trackRow('a', 'To download', album: 'Air', offersDownload: true),
 ];
 
+/// Without years: a wide row types its year smaller where large text leaves it
+/// no room beside the title, which the harness takes for a text that did not
+/// grow.
+final _singles = [
+  trackRow('c', longTitle, year: null, isPlaying: true),
+  trackRow('b', 'Facts unknown', year: null, length: null),
+  trackRow('a', 'Cannot play', year: null, canPlay: false),
+];
+
 final _overviewStates = {
   'loading': withoutArtist(const LoadingStatus()),
   'gone': withoutArtist(
@@ -97,7 +106,11 @@ final _fullListStates = {
       header: _longHeader,
       content: fullList(
         section,
-        rows: section == .albums ? _albums : _tracks,
+        rows: switch (section) {
+          .albums => _albums,
+          .singles => _singles,
+          .tracks => _tracks,
+        },
         moreStatus: const LoadingStatus(),
       ),
       syncLine: const SyncRefusedLine('Ask the owner.'),

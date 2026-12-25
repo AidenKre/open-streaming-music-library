@@ -24,6 +24,7 @@ class PageSpec {
     this.tools,
     this.select,
     this.headerEnd,
+    this.headerEndIsBesideExit = false,
     this.bottomSlot,
     this.slimHead,
     this.start,
@@ -105,6 +106,10 @@ class PageSpec {
   /// is. The list also stays where it is when this gets another height while
   /// the slim head is shown.
   final Widget? headerEnd;
+
+  /// Whether [headerEnd] begins at the top of the page on a wide layout, with
+  /// [exit] over its upper left corner.
+  final bool headerEndIsBesideExit;
 
   /// Takes the place of the mini player, such as the bar of the select mode.
   final Widget? bottomSlot;

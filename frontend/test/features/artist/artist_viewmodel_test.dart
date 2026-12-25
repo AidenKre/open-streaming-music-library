@@ -25,11 +25,15 @@ const _loadFailed = ErrorStatus(
 );
 const _gone = EmptyStatus(message: 'This artist is no longer in your library.');
 
-/// Ann's overview: seven albums and five singles do not all fit.
+/// Ann's overview: seven albums, five singles and 13 tracks do not
+/// all fit.
 const _overview = [
   ['Moth', 'Air', 'Bark', 'Fern', 'Elm', 'Dune'],
   ['Kite', 'Ivy', 'Jade', 'Hail'],
-  ['Quill', 'Yarrow', 'Wren', 'Vine'],
+  [
+    ...['Quill', 'Yarrow', 'Wren', 'Vine', 'Umber', 'Thorn', 'Sand', 'Reed'],
+    ...['Kite', 'Ivy', 'Jade', 'Hail'],
+  ],
 ];
 
 /// Every order of every full list of Ann's, the first one first.

@@ -65,7 +65,10 @@ class TrackRowOnOneLine extends StatelessWidget {
     return CustomMultiChildLayout(
       delegate: TrackRowCells(
         columnWidth: hasNames
-            ? math.min(250, width / (1 + columns.length))
+            ? math.min(
+                row.cover == null ? 250 : 326,
+                width / (1 + columns.length),
+              )
             : math.min(164 * textScaleOf(context), 0.6 * width),
         columns: columns,
         titleGap: row.isPlaying ? 0 : 10,

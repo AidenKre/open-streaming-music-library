@@ -13,6 +13,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -34,6 +35,9 @@ typedef ArtistReading = ({
   String tabName,
   SyncLine syncLine,
   bool isOffline,
+
+  /// Whether people use touch here, where nothing can hover over a row.
+  bool alwaysShowsRowMenu,
   AsyncValue<ArtistUI?> artist,
 
   /// Whether the artist was looked up and the library does not have them.
@@ -92,6 +96,9 @@ final artistReadingProvider = Provider.autoDispose
         ),
         syncLine: ref.watch(syncLineProvider),
         isOffline: isOffline,
+        alwaysShowsRowMenu: ref
+            .watch(capabilitiesProvider)
+            .showsRowMenuButtonAlways,
         artist: found,
         isGone: found.isGone,
         facts: ref

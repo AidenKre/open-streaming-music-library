@@ -98,7 +98,7 @@ ArtistState approvedOverview({
     content: overviewOf(
       albums: [...albums.take(6)],
       singles: [...singles.take(4)],
-      tracks: [...tracks.take(4)],
+      tracks: [...tracks.take(12)],
     ),
     canPlay: tracks.isNotEmpty,
     isOffline: isOffline,
@@ -118,6 +118,20 @@ ArtistState approvedList(ArtistSection section, {bool isOffline = false}) =>
       ),
       isOffline: isOffline,
     );
+
+/// [state] where every row has its '...'.
+ArtistState _onPhone(ArtistState state) => ArtistState(
+  status: state.status,
+  tabName: state.tabName,
+  syncLine: state.syncLine,
+  header: state.header,
+  content: state.content,
+  isOffline: state.isOffline,
+  alwaysShowsRowMenu: true,
+  canPlay: state.canPlay,
+  playOffReason: state.playOffReason,
+  isBusy: state.isBusy,
+);
 
 Set<int> _coversOf(ArtistState state) => {
   // That of the track that plays.
@@ -155,7 +169,7 @@ Future<void> drawArtist(
       page: 'artist',
       name: name,
       tab: window == compactWindow ? .search : .library,
-      overrides: artistFakes(state),
+      overrides: artistFakes(window == compactWindow ? _onPhone(state) : state),
       windows: [window],
       theme: theme,
       player: player,

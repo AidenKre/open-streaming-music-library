@@ -97,7 +97,7 @@ void _sectionTests() {
         'See all 56 tracks',
       ]) {
         final [heading] = buttonsOfPage(tester, name);
-        expect(heading.height, greaterThanOrEqualTo(44));
+        expect(heading.height, closeTo(44, 0.1));
         await pressOnPage(tester, name);
       }
       expect(commands.calls, [

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -14,7 +15,6 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 
@@ -145,7 +145,7 @@ void _scopePages() {
         const OpenGetInfo(artistScope),
         const OpenConvert(artistScope),
       ]) {
-        expect((pageOf(destination) as ArtistDetailPage).artist, artistScope);
+        expect((pageOf(destination) as ArtistPage).artist, artistScope);
       }
     });
 

@@ -7,6 +7,7 @@ import 'osml_theme.dart';
 import 'page_head_line.dart';
 import 'page_spec.dart';
 import 'page_title_line.dart';
+import 'small_title.dart';
 import 'spaced_capitals.dart';
 import 'tokens.dart';
 import 'toner_patch.dart';
@@ -70,7 +71,10 @@ class PageTitleBlock extends StatelessWidget {
         measures: _measuresOf(context),
         parts: {
           if (title case final title?)
-            .title: Display(title.text, step: _stepOf(title.kind)),
+            .title: switch (title.kind) {
+              .page || .item => Display(title.text, step: _stepOf(title.kind)),
+              .small => Semantics(header: true, child: SmallTitle(title.text)),
+            },
           .refresh: ?refresh,
           .tabs: ?tools?.tabs,
           .tabsLine: ?tools?.tabsLine,
@@ -86,7 +90,7 @@ class PageTitleBlock extends StatelessWidget {
   OsmlType _stepOf(PageTitleKind kind) => switch (kind) {
     .page => place.isWide ? .display : .displayCompact,
     .item => place.isWide ? .displayLarge : .displaySmall,
-    .small => throw UnimplementedError(),
+    .small => .body,
   };
 
   TitleLineMeasures _measuresOf(BuildContext context) {
@@ -96,6 +100,9 @@ class PageTitleBlock extends StatelessWidget {
       lineHeight =
           MediaQuery.textScalerOf(context).scale(style.fontSize!) *
           style.height!;
+      // As high as its letters are laid out, to stand just where the slim head
+      // has it.
+      if (title.kind == .small) lineHeight = lineHeight.roundToDouble();
     }
     final height = place.isFirst
         ? headLineRoom.minHeight
@@ -110,6 +117,8 @@ class PageTitleBlock extends StatelessWidget {
   /// How far below the middle of the buttons on the first line a title stands.
   double get _titleShift {
     if (!place.isFirst) return 0;
+    // As in the slim head.
+    if (title?.kind == .small) return 1.5;
     if (!place.isAfterExit) return 6;
     return place.isWide ? -4 : -2;
   }

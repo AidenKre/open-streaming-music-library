@@ -39,7 +39,7 @@ void _smallTitleTests() {
     final stage = PageStage(tester);
     await stage.show(_artist(name));
     expect(tester.takeException(), isNull);
-    final title = tester.renderObject<RenderBox>(find.text(name));
+    final title = tester.renderObject<RenderBox>(find.text(name).hitTestable());
     expect(title.size.height, greaterThan(30));
     expect(
       title.localToGlobal(Offset.zero).dx + title.size.width,

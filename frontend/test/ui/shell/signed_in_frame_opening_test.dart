@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/item_menu/view/item_menu_view.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -20,7 +21,6 @@ import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
@@ -135,9 +135,10 @@ void _queueTests() {
       await _stage.show(tester, size: size);
       await _stage.play(tester);
       await openTab(tester, 'Library');
+      // Not the artist that plays, whose page never stops moving.
       openArtistDetail(
         tester.element(find.byType(ArtistsBrowsePage)),
-        const ArtistUI(id: 1, name: 'Downloaded Artist'),
+        const ArtistUI(id: 2, name: 'Streaming Artist'),
       );
       await tester.pumpAndSettle();
       for (final name in names) {
@@ -148,13 +149,13 @@ void _queueTests() {
         expect(find.byType(FullPlayer), findsOneWidget, reason: name);
         expect(navigationStateOf(tester).tab, ShellTab.library, reason: name);
         expect(navigationStateOf(tester).pages, const [
-          OpenArtist(ArtistScope(artistId: 1)),
+          OpenArtist(ArtistScope(artistId: 2)),
         ], reason: name);
 
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(FullPlayer), findsNothing, reason: name);
-        expect(find.byType(ArtistDetailPage), findsOneWidget, reason: name);
+        expect(find.byType(ArtistPage), findsOneWidget, reason: name);
       }
       await teardownTree(tester);
     });

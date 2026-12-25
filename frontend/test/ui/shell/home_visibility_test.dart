@@ -6,13 +6,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 
 import '../../helpers/app_lifecycle.dart';
 import '../../helpers/counting_browse.dart';
@@ -61,7 +61,7 @@ void main() {
       const ArtistUI(id: 1, name: 'Downloaded Artist'),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistDetailPage), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
   }
 
   /// Only changes matter: collapse repeats.
@@ -89,7 +89,7 @@ void main() {
     log.visible.clear();
     await openArtist(tester);
     expect(transitions(), [false]);
-    await tester.tap(find.byType(BackButton));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(transitions(), [false, true]);
     await teardownTree(tester);
@@ -102,7 +102,7 @@ void main() {
     await openArtist(tester);
     log.visible.clear();
     await tapFrameTab(tester, 'Home');
-    expect(find.byType(ArtistDetailPage), findsNothing);
+    expect(find.byType(ArtistPage), findsNothing);
     expect(transitions(), [true]);
     await teardownTree(tester);
   });

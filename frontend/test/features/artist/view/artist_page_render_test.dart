@@ -22,6 +22,7 @@ void main() {
   _songListTests();
   _scrolledTests();
   _sortMenuTests();
+  _hoveredAlbumTests();
   _offlineTests();
 }
 
@@ -282,8 +283,12 @@ void _scrolledTests() {
       prepare: (_) =>
           scrollArtistTo(tester, artistScroll(tester).maxScrollExtent),
       expectDrawn: (_) {
-        expect(artistScroll(tester).pixels, greaterThan(20));
         expectTextsAt(tester, const {'Mira Velde': Offset(144, 17)});
+        expect(
+          find.bySemanticsLabel('Play artist').hitTestable(),
+          findsNothing,
+        );
+        expect(artistRowOf(.tracks, approvedTracks[11].id), findsOneWidget);
       },
     );
   });
@@ -301,6 +306,24 @@ void _sortMenuTests() {
         await tester.pumpAndSettle();
       },
       expectDrawn: (_) => expect(linesReading(tester, 'SORT BY'), hasLength(1)),
+    );
+  });
+}
+
+void _hoveredAlbumTests() {
+  testWidgets('an album under the pointer keeps its play button free of the '
+      'other two', (tester) async {
+    await drawArtist(
+      tester,
+      approvedOverview(),
+      name: 'hovered_album',
+      windows: const [wideWindow],
+      prepare: (_) =>
+          hoverArtistRow(tester, artistRowOf(.albums, approvedAlbums[1].id)),
+      expectDrawn: (_) {
+        expect(linesReading(tester, 'PLAY NEXT'), hasLength(1));
+        expect(linesReading(tester, '+ QUEUE'), hasLength(1));
+      },
     );
   });
 }
