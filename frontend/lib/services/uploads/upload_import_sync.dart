@@ -4,15 +4,14 @@
 // review page is open. Model code: nothing from ui/.
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show reviewResolvedStates;
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
+import 'package:riverpod/riverpod.dart';
 
 /// Runs the library sync on the shared background runner. A sync that did
 /// not run (false) or threw is tried again on the runner's backoff, at most
@@ -94,9 +93,9 @@ class UploadImportSync {
   /// thrown to the caller. (An arrival in the same event as the pruning of an
   /// arrived record is seen at the next one; the owed sync and the ordinary
   /// catalog sync still bring the tracks.)
-  void onStateCounts(Map<String, int> stateCounts) {
+  void onStateCounts(Map<UploadItemState, int> stateCounts) {
     var arrived = 0;
-    for (final state in reviewResolvedStates) {
+    for (final state in UploadStateGroup.reviewResolved.states) {
       arrived += stateCounts[state] ?? 0;
     }
     final before = _lastArrived;
@@ -165,7 +164,7 @@ final uploadImportSyncProvider = Provider<UploadImportSync>((ref) {
   // Read while building: the work below runs later, possibly after dispose.
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
-  StreamSubscription<Map<String, int>>? sub;
+  StreamSubscription<Map<UploadItemState, int>>? sub;
   var disposed = false;
   ref.onDispose(() {
     disposed = true;

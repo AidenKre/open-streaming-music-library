@@ -309,7 +309,7 @@ BYSTANDERS = {
 # Database methods that change the database (each call is a step) ...
 DB_WRITES = frozenset(
     {
-        "insert_journal_entry",
+        "insert_journal_entries",
         "delete_journal_entry",
         "apply_track_metadata_edit",
         "complete_conversion_job",

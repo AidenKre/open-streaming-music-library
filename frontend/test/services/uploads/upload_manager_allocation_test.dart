@@ -19,7 +19,6 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
@@ -103,7 +102,7 @@ void main() {
     await h.pump();
 
     final rows = await h.intents();
-    expect(rows.single['last_state'], UploadIntentState.rejected);
+    expect(rows.single['last_state'], 'rejected');
     expect(rows.single['last_error_code'], 'upload_limit_exceeded');
     expect((await h.submissions()).single['state'], 'rejected');
 
@@ -396,7 +395,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     await h.verify();
     h.manager.start();
@@ -476,7 +475,7 @@ void main() {
           ),
           runId: run.runId,
         ),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     final records = await store.forBinding(h.token);
     final shuffled = [records[2], records[0], records[1]];
     final expected =
