@@ -15,10 +15,13 @@ import 'package:riverpod/riverpod.dart';
 /// withdraws any, the ids it withdraws now.
 ({Provider<List<ActivityItem>> items, Provider<Set<String>>? withdrawnIds})
 _adapterOf(ActivityKind kind) => switch (kind) {
-  ActivityKind.upload => (items: uploadActivityProvider, withdrawnIds: null),
+  ActivityKind.upload => (
+    items: uploadActivityProvider,
+    withdrawnIds: uploadWithdrawnIdsProvider,
+  ),
   ActivityKind.deletion => (
     items: deletionActivityProvider,
-    withdrawnIds: null,
+    withdrawnIds: deletionWithdrawnIdsProvider,
   ),
   ActivityKind.conversion => (
     items: conversionActivityProvider,

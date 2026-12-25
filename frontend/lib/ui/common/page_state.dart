@@ -64,7 +64,8 @@ class LoadingLook {
 /// the focus by Tab and by a press on its paper. A screen reader hears the
 /// whole title.
 ///
-/// Where `OsmlMotion` does not allow motion, shimmer and glint stand still.
+/// Where `OsmlMotion` does not allow motion, shimmer and glint stand still, and
+/// a title that is too long wraps.
 class PageState extends StatelessWidget {
   const PageState({
     super.key,

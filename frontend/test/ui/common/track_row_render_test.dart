@@ -32,6 +32,7 @@ void main() {
 
   _approvedTests();
   _sheetTests();
+  _narrowSheetTests();
 }
 
 void _approvedTests() {
@@ -40,9 +41,7 @@ void _approvedTests() {
       testWidgets('the track rows of the ${page.name} page at '
           '${page.screen.width.round()} stand where the approved ones do, '
           '$theme', (tester) async {
-        final rows = page.rows(
-          (picture) => RawImage(image: sampleCover(picture), fit: BoxFit.fill),
-        );
+        final rows = page.rows(samplePicture);
         for (final MapEntry(key: name, value: time)
             in approvedFrameTimes.entries) {
           if (!page.moves && time > Duration.zero) break;
@@ -242,3 +241,25 @@ Future<void> _testSheet(
   expectRow: (index, row) =>
       expectActionsWhereActive(tester, index, row, isWide: screen == .wide),
 );
+
+void _narrowSheetTests() {
+  for (final MapEntry(key: name, value: (:width, :rows))
+      in narrowSheets.entries) {
+    for (final theme in osmlThemes.keys) {
+      testWidgets(
+        'track rows $name have room for their actions beside Download, at '
+        'both text sizes, $theme',
+        (tester) => drawRowSheet(
+          tester,
+          'track_row_$name',
+          rows(sampleCover()),
+          screen: RowScreen.wide.size,
+          width: width,
+          theme: theme,
+          expectRow: (index, row) =>
+              expectActionsWhereActive(tester, index, row, isWide: true),
+        ),
+      );
+    }
+  }
+}

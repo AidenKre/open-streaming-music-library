@@ -9,6 +9,7 @@ class PageFrameScope extends StatelessWidget {
   const PageFrameScope({
     super.key,
     this.place,
+    this.isInView,
     this.startOffset,
     this.onOffset,
     this.toTopCount,
@@ -19,6 +20,9 @@ class PageFrameScope extends StatelessWidget {
   });
 
   final BottomSlotPlace? place;
+
+  /// Whether the page is the one that the frame shows, also under a panel.
+  final bool? isInView;
 
   /// The scroll offset at which the page starts.
   final double? startOffset;
@@ -44,6 +48,12 @@ class PageFrameScope extends StatelessWidget {
   /// [context] rebuilds when it is another place, not when its content changes.
   static BottomSlotPlace? placeOf(BuildContext context) =>
       _PageFrame.of(context, _Part.place)?.place;
+
+  /// The [isInView], or true; [context] rebuilds when it changes.
+  static bool isInViewOf(BuildContext context) => _isInViewOf(context) ?? true;
+
+  static bool? _isInViewOf(BuildContext context) =>
+      _PageFrame.of(context, _Part.isInView)?.isInView;
 
   /// The [startOffset], or null; [context] rebuilds when it changes.
   static double? startOffsetOf(BuildContext context) =>
@@ -82,6 +92,7 @@ class PageFrameScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _PageFrame(
     place: place ?? placeOf(context),
+    isInView: isInView ?? _isInViewOf(context),
     startOffset: startOffset ?? startOffsetOf(context),
     onOffset: onOffset ?? _PageFrame.of(context, _Part.onOffset)?.onOffset,
     toTopCount: toTopCount ?? toTopCountOf(context),
@@ -94,6 +105,7 @@ class PageFrameScope extends StatelessWidget {
 
 enum _Part {
   place,
+  isInView,
   startOffset,
   onOffset,
   toTopCount,
@@ -106,6 +118,7 @@ enum _Part {
 class _PageFrame extends InheritedModel<_Part> {
   const _PageFrame({
     required this.place,
+    required this.isInView,
     required this.startOffset,
     required this.onOffset,
     required this.toTopCount,
@@ -116,6 +129,7 @@ class _PageFrame extends InheritedModel<_Part> {
   });
 
   final BottomSlotPlace? place;
+  final bool? isInView;
   final double? startOffset;
   final ValueChanged<double>? onOffset;
   final int? toTopCount;
@@ -132,6 +146,7 @@ class _PageFrame extends InheritedModel<_Part> {
 
   Object? _valueOf(_Part part) => switch (part) {
     _Part.place => place,
+    _Part.isInView => isInView,
     _Part.startOffset => startOffset,
     _Part.onOffset => onOffset,
     _Part.toTopCount => toTopCount,
@@ -154,8 +169,9 @@ class _PageFrame extends InheritedModel<_Part> {
 /// Where the frame shows the bottom slot of a page. The frame keeps one, gives
 /// it to its [PageFrameScope] and shows it with a [BottomSlotView].
 ///
-/// It holds one widget at a time: that of the last page that gave one and,
-/// when that page takes it back or goes, that of the one before.
+/// It holds one widget at a time: that of the page in view. Where several are,
+/// it is that of the last one that gave one and, when that page takes it back
+/// or goes, that of the one before.
 class BottomSlotPlace {
   /// What the pages gave, in the order of their turns.
   final _slots = <_PageBottomSlotState, Widget>{};
@@ -257,7 +273,8 @@ class _BottomSlotViewState extends State<BottomSlotView> {
 }
 
 /// Shows [child], and holds [slot] in the [PageFrameScope.place] above for as
-/// long as this is in the tree. Without a place [slot] is not shown.
+/// long as this is in the tree and [PageFrameScope.isInView]. Without a place
+/// [slot] is not shown.
 ///
 /// [slot] is built below the [BottomSlotView]: it finds the inherited widgets
 /// of the frame, not those of the page. A new [slot] takes the turn of the one
@@ -278,20 +295,24 @@ class PageBottomSlot extends StatefulWidget {
 
 class _PageBottomSlotState extends State<PageBottomSlot> {
   BottomSlotPlace? _place;
+  bool _isInView = true;
+
+  void _give() => _place?._give(this, _isInView ? widget.slot : null);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _isInView = PageFrameScope.isInViewOf(context);
     final place = PageFrameScope.placeOf(context);
-    if (place == _place) return;
-    _place?._forget(this);
-    _place = place?.._give(this, widget.slot);
+    if (place != _place) _place?._forget(this);
+    _place = place;
+    _give();
   }
 
   @override
   void didUpdateWidget(PageBottomSlot oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _place?._give(this, widget.slot);
+    _give();
   }
 
   // [dispose] comes after the frame is drawn, this before.

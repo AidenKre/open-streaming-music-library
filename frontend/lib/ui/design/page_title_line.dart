@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -58,7 +59,8 @@ typedef PatchPlace = ({
 ///
 /// It is as wide as the room it is given. Where the whole title, the tabs and
 /// the search do not fit beside each other, the tabs go below the title. A
-/// title that is too long also then wraps between its words.
+/// title that is too long also then wraps between its words, and one word that
+/// is too long breaks.
 class PageTitleLine
     extends SlottedMultiChildRenderObjectWidget<PageTitleLinePart, RenderBox> {
   const PageTitleLine({super.key, required this.measures, required this.parts});
@@ -179,8 +181,7 @@ class RenderPageTitleLine extends RenderBox
   }
 
   /// Lays out the title and the refresh button, with [beforeEnd] left free
-  /// before [end], and returns the room they take. The title is never narrower
-  /// than its longest word.
+  /// before [end], and returns the room they take.
   Rect _layOutTitle({required double end, required double beforeEnd}) {
     final refresh = _layOut(.refresh, constraints.maxWidth);
     var area = Rect.zero;
@@ -189,9 +190,14 @@ class RenderPageTitleLine extends RenderBox
         beforeEnd,
         refresh.isEmpty ? 0.0 : _beforeRefresh + refresh.width,
       );
+      final room = math.max(0.0, end - afterTitle);
+      final longestWord = title.getMinIntrinsicWidth(double.infinity);
+      // The room is a sum, which may be a rounding error too narrow for a word
+      // that just fits.
+      final isWordCut = longestWord > room + precisionErrorTolerance;
       final titleSize = _layOut(
         .title,
-        math.max(title.getMinIntrinsicWidth(double.infinity), end - afterTitle),
+        isWordCut ? room : math.max(longestWord, room),
       );
       _put(title, 0, _measures.titleTop);
       area = _placeOf(title).offset & titleSize;

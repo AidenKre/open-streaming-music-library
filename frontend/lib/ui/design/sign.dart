@@ -128,7 +128,10 @@ class _Mark {
 
 /// The sizes a sign is drawn at, smallest first.
 enum SignSize {
-  /// In the small round buttons of a player bar.
+  /// In the round buttons of the mini player.
+  miniPlayer(9.6, letterSpacing: -0.3),
+
+  /// In the round buttons of the player bar of a wide frame.
   mini(10),
 
   /// In a small button, and in a small box of its own.
@@ -137,6 +140,9 @@ enum SignSize {
   /// As large as the letters of a button and as far apart, for a sign that is
   /// typed like a word: '...'.
   word(12.66, letterSpacing: 1.4),
+
+  /// The main one in the mini player.
+  miniPlayerMain(13.3, letterSpacing: -0.4),
 
   /// Beside the words of any other button and of a menu, alone in a button
   /// without a ground, in most round buttons, and for what clears a field.
@@ -156,7 +162,8 @@ enum SignSize {
 
   final double _pixels;
 
-  /// The room after each character, at the text scale 1.
+  /// The room after each character, at the text scale 1; below 0 they stand
+  /// closer together than typed.
   final double _spacing;
 }
 

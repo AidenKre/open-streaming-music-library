@@ -18,7 +18,8 @@ enum ActivityKind {
   /// Unsent edits in conflict or refused, which the user has to resolve.
   editsToAnswer,
 
-  /// Unsent edits that go out by themselves.
+  /// Unsent edits that go out by themselves, some perhaps only once the
+  /// server's admin has acted.
   waitingEdits,
   possibleDuplicates,
 }
@@ -27,9 +28,9 @@ enum ActivitySeverity { info, warning, error }
 
 /// One entry of the activity feed.
 ///
-/// An adapter reports the work that is not over, the conditions that hold and
-/// the counts above 0. It leaves [cleared] and [dismissedFromBanner] false;
-/// only the feed sets them.
+/// An adapter reports the work that is not over or did not do all it was asked
+/// to, the conditions that hold and the counts above 0. It leaves [cleared] and
+/// [dismissedFromBanner] false; only the feed sets them.
 final class ActivityItem extends ValueEqual {
   const ActivityItem({
     required this.id,

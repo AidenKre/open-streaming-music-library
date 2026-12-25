@@ -122,7 +122,8 @@ def patch_track(
     ``server_busy`` when another edit, a batch or a conversion holds the track for
     longer than ``TAG_EDIT_WAIT_S``. The DB layer's typed conflicts map to HTTP
     status codes. A track pending deletion is refused with 409
-    ``track_pending_deletion``."""
+    ``track_pending_deletion``, a new path that is another track's or holds a file no
+    track names with 409 ``name_in_use``."""
     track_uuid = str(uuid_id)
     track_editor: TrackEditor = http_request.app.state.track_editor
     track_locks: TrackLocks = http_request.app.state.track_locks
