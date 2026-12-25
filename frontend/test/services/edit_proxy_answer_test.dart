@@ -17,6 +17,8 @@ const _proxyPage = '404 page not found';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _waitingEditTests();
+  _waitingBatchTests();
+  _maybeSavedBatchTests();
   _takeServerTests();
 }
 
@@ -46,6 +48,72 @@ void _waitingEditTests() {
     expect(await h.entries(), isEmpty);
     expect(server.valuesOf('title')['c'], 'Late');
     expect(server.valuesOf('genre')['b'], 'Jazz');
+  });
+}
+
+const _sendsBatch = 'POST /tracks/batch-edit';
+
+void _waitingBatchTests() {
+  test('an edit of an album waits and stays on screen while a proxy answers '
+      'that it is not found and the sync works, and is saved after '
+      'that', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    server.http
+      ..proxyPage = _proxyPage
+      ..proxiedRequests = _sendsBatch;
+    final id = await h.editAll(
+      firstAlbum,
+      ['b', 'a'],
+      {'album': 'Sunrise', 'genre': 'Jazz'},
+    );
+    await h.outbox.flush();
+    await h.sync();
+    await h.outbox.sendBatches();
+    expect(
+      server.http.requestsMatching(_sendsBatch),
+      hasLength(greaterThan(1)),
+    );
+    final entry = await h.batchEntry(id);
+    expect((entry.status, entry.rejectionReason), ('pending', null));
+    expect((await h.albumRows())[3]?.$1, 'Sunrise');
+    expect(await h.shownOnAll('genre'), {
+      'b': 'Jazz',
+      'a': 'Jazz',
+      'c': null,
+      's': null,
+    });
+
+    server.http.proxyPage = null;
+    await h.outbox.flush();
+    expect(await h.entries(), isEmpty);
+    expect(server.saved, [id]);
+    expect(server.valuesOf('album')['a'], 'Sunrise');
+  });
+}
+
+void _maybeSavedBatchTests() {
+  test('an edit of an album that was saved without an answer is sent again as '
+      'it was after a proxy answered that it is not found', () async {
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    server.loseAnswerOnce(saved: true);
+    await h.outbox.flush();
+    server.http
+      ..proxyPage = _proxyPage
+      ..proxiedRequests = _sendsBatch;
+    await h.outbox.flush();
+    server.change('b', {'genre': 'Theirs'});
+
+    server.http.proxyPage = null;
+    await h.outbox.flush();
+    expect(server.batches, hasLength(2));
+    expect(server.batches.last, server.batches.first);
+    expect(server.saved, [id]);
+    expect(server.conflicts, 0);
+    expect(await h.entries(), isEmpty);
+    expect(server.valuesOf('genre')['b'], 'Theirs');
   });
 }
 

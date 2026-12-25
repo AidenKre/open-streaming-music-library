@@ -27,6 +27,10 @@ class StampedServer {
   /// server answers.
   String? proxyPage;
 
+  /// How the requests start that get [proxyPage], as in [requests]. Empty: all
+  /// of them.
+  String proxiedRequests = '';
+
   /// Every request received, as `METHOD /path`.
   final requests = <String>[];
 
@@ -77,8 +81,11 @@ class StampedServer {
     baseUrl,
     MockClient((req) async {
       final segs = req.url.pathSegments;
-      requests.add('${req.method} /${segs.join('/')}');
-      if (proxyPage case final page?) return http.Response(page, 404);
+      final request = '${req.method} /${segs.join('/')}';
+      requests.add(request);
+      if (proxyPage case final page? when request.startsWith(proxiedRequests)) {
+        return http.Response(page, 404);
+      }
       if (req.method == 'PATCH' && segs.length == 2 && segs[0] == 'tracks') {
         final (status, body) = await onPatchTrack(
           segs[1],

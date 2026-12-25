@@ -149,7 +149,9 @@ class EditServer {
     final running = BackgroundBatch._(this);
     _batchAnswers._next.add((save) {
       final id = batches.last['batch_id'] as String;
-      _background[id] = running.._save = save;
+      _background[id] = running
+        .._id = id
+        .._save = save;
       return (202, {'batch_id': id});
     });
     return running;
@@ -519,6 +521,7 @@ class BackgroundBatch {
   BackgroundBatch._(this._server);
 
   final EditServer _server;
+  late final String _id;
   ServerAnswer Function()? _save;
   ServerAnswer? _refusal;
   int? _prepared;
@@ -532,11 +535,13 @@ class BackgroundBatch {
 
   /// Saves it, with [filesLeft] files still to write.
   void save({int filesLeft = 0}) {
+    // The result says which files are written.
+    _server.filesLeft[_id] = filesLeft;
     final (status, result) = _save!();
     if (status == 200) {
       _isSaved = true;
-      _server.filesLeft[(result! as Map)['batch_id'] as String] = filesLeft;
     } else {
+      _server.filesLeft.remove(_id);
       _refusal = (status, result);
     }
   }
