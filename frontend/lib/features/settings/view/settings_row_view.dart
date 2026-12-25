@@ -44,7 +44,8 @@ class SettingsRowView extends StatelessWidget {
   );
 
   Widget _rowIn({required bool isWide}) {
-    final SettingsRowState(:id, :title, :subtitle, :control) = row;
+    final SettingsRowState(:id, :title, :control) = row;
+    final subtitle = _subtitle(isWide: isWide);
     switch (control) {
       case SwitchControl():
         return _switch(control, isWide: isWide);
@@ -72,20 +73,22 @@ class SettingsRowView extends StatelessWidget {
           ),
         );
       case ActionControl(value: null, :final isRunning):
-        return _action(isRunning: isRunning);
+        return _action(subtitle, isRunning: isRunning);
       case ValueControl():
         return _value(control, isWide: isWide);
     }
   }
 
+  String? _subtitle({required bool isWide}) =>
+      isWide ? row.subtitle : row.compactSubtitle ?? row.subtitle;
+
   Widget _switch(SwitchControl control, {required bool isWide}) {
-    final SwitchControl(:isOn, :lockedReason, :compactSubtitle) = control;
-    final subtitle = isWide ? null : compactSubtitle;
+    final SwitchControl(:isOn, :lockedReason) = control;
     return SwitchRowGround(
       control,
       row: _beside(
         _texts(
-          [?(subtitle ?? row.subtitle)],
+          [?_subtitle(isWide: isWide)],
           isWide: isWide,
           lockedReason: lockedReason,
         ),
@@ -106,7 +109,7 @@ class SettingsRowView extends StatelessWidget {
     final chosen = chosenIndex == null ? null : labels[chosenIndex];
     return _beside(
       _texts(
-        [?chosen, ?row.subtitle],
+        [?chosen, ?_subtitle(isWide: isWide)],
         isWide: isWide,
         lockedReason: lockedReason,
       ),
@@ -168,7 +171,7 @@ class SettingsRowView extends StatelessWidget {
   );
 
   /// An action that has nothing to show is its button.
-  Widget _action({required bool isRunning}) => ConstrainedBox(
+  Widget _action(String? subtitle, {required bool isRunning}) => ConstrainedBox(
     constraints: _room,
     child: Column(
       crossAxisAlignment: .start,
@@ -178,8 +181,7 @@ class SettingsRowView extends StatelessWidget {
           isBusy: isRunning,
           onTap: () => commands.press(row.id),
         ),
-        if (row.subtitle case final subtitle?)
-          SettingsRowNote(subtitle, searched: searched),
+        if (subtitle != null) SettingsRowNote(subtitle, searched: searched),
       ],
     ),
   );
@@ -190,6 +192,7 @@ class SettingsRowView extends StatelessWidget {
     final value = SettingsValueRow(
       row,
       control,
+      subtitle: _subtitle(isWide: isWide),
       searched: searched,
       link: link == null || !isWide
           ? null

@@ -27,6 +27,7 @@ String _shown(WidgetTester tester) {
       'Dark',
       'Light',
       'Off while Battery saver is on.',
+      'Off while Reduce motion is on.',
     ])
       if (seen(text) > 0) text,
     '${seen('Off')} off',
@@ -54,8 +55,8 @@ void _runTests() {
       'in dark colours, Dark, 2 off',
       'in light colours, Light, 2 off',
       'in light colours, Light, 3 off',
-      'in light colours, Light, 2 off',
-      'in light colours, Light, Off while Battery saver is on., 1 off',
+      'in light colours, Light, Off while Battery saver is on., 2 off',
+      'in light colours, Light, Off while Reduce motion is on., 1 off',
       'in light colours, Dark, Light, 0 off',
     ]);
   });

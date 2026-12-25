@@ -74,7 +74,7 @@ Future<void> untilEveryPicture(WidgetTester tester) => runAsyncUntil(
 
 /// What covers find above them in the app: [covers] as their cache, whether the
 /// app is [offline], the [style] they are drawn in, what runs their [prints],
-/// and whether things may move. It never rains behind them.
+/// and whether things may move and rain may fall.
 class CoverScope extends StatelessWidget {
   const CoverScope({
     super.key,
@@ -83,6 +83,7 @@ class CoverScope extends StatelessWidget {
     this.style = .plain,
     this.prints = printHere,
     this.motion = false,
+    this.rains = false,
     required this.child,
   });
 
@@ -94,6 +95,7 @@ class CoverScope extends StatelessWidget {
 
   final CoverPrintRunner prints;
   final bool motion;
+  final bool rains;
   final Widget child;
 
   @override
@@ -105,7 +107,7 @@ class CoverScope extends StatelessWidget {
       coverPrintRunnerProvider.overrideWithValue(prints),
       allowedMotionProvider.overrideWithValue(
         AllowedMotion(
-          rain: false,
+          rain: rains,
           animations: motion,
           visualizer: motion,
           reduceMotion: .off,

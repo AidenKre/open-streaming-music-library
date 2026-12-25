@@ -75,6 +75,7 @@ class SettingsViewModel extends ViewModel<SettingsState>
     id: row.id,
     title: row.title,
     subtitle: row.subtitle,
+    compactSubtitle: row.compactSubtitle,
     control: _controlOf(row, settings),
   );
 
@@ -103,7 +104,6 @@ class SettingsViewModel extends ViewModel<SettingsState>
     return SwitchControl(
       isOn: isOn,
       lockedReason: _lockedReasonOf(row, settings),
-      compactSubtitle: row.compactSubtitle,
       standsOut: row.standsOutWhenOn && (isOn ?? false),
     );
   }

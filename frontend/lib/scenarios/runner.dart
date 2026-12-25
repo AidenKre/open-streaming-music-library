@@ -9,6 +9,7 @@ import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/painted_frame.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/allowed_motion.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/app_theme.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -44,18 +45,24 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 /// [screen] under its overrides, in the themes of the app and with no debug
 /// banner. It stands in an [AppRoot], which shows the questions and toasts and
 /// hands the destinations to the opener of [screen]. The page stands on the
-/// ground of the theme. The parts of the design layer do not move.
+/// ground of the theme. The parts of the design layer do not move, whatever the
+/// settings are.
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: [
     ...screen.overrides,
-    allowedMotionProvider.overrideWithValue(
-      const AllowedMotion(
+    allowedMotionProvider.overrideWith((ref) {
+      final asSet = allowedMotionBy(
+        ref.watch(settingsProvider),
+        systemReducesMotion: false,
+      );
+      return AllowedMotion(
         rain: false,
         animations: false,
         visualizer: false,
-        reduceMotion: .off,
-      ),
-    ),
+        reduceMotion: asSet.reduceMotion,
+        stoppedBy: asSet.stoppedBy,
+      );
+    }),
   ],
   child: MaterialApp(
     debugShowCheckedModeBanner: false,

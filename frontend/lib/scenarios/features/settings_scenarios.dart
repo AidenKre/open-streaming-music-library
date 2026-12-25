@@ -16,8 +16,9 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 ///
 /// `settings_appearance`: the page with the rows of Appearance at its top. 'As
 /// set' is how it opens. The light theme is chosen for 'Light'; then rain is
-/// turned off for 'Rain off', reduce motion on for 'Reduced', and battery saver
-/// on for 'Saving', which also holds rain. For 'Themes' the themes are opened.
+/// turned off for 'Rain off', battery saver on for 'Saving', and reduce motion
+/// on for 'Reduced', each of which holds rain. For 'Themes' the themes are
+/// opened.
 List<Scenario> settingsScenarios() => const [
   Scenario(name: 'settings', open: _settings),
   Scenario(name: 'settings_appearance', open: _settingsAppearance),
@@ -102,8 +103,8 @@ ScenarioScreen _settingsAppearance() {
         },
       ),
       turnOver('Rain off', Setting.rain),
-      turnOver('Reduced', Setting.reduceMotion),
       turnOver('Saving', Setting.batterySaver),
+      turnOver('Reduced', Setting.reduceMotion),
       ScenarioStep(
         label: 'Themes',
         action: 'open the themes',

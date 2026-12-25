@@ -28,7 +28,10 @@ List<SettingsRow> _rowsOf(
       ),
     ...contributed,
   ],
-  SettingsSection.appearance => ref.watch(appearanceRowsProvider),
+  SettingsSection.appearance => [
+    ...contributed,
+    ...ref.watch(appearanceRowsProvider),
+  ],
   SettingsSection.playback ||
   SettingsSection.downloads ||
   SettingsSection.home ||

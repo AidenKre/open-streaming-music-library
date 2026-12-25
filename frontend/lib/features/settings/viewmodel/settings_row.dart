@@ -26,6 +26,7 @@ sealed class SettingsRow {
   const SettingsRow({
     required this.title,
     this.subtitle,
+    this.compactSubtitle,
     this.keywords = const [],
   });
 
@@ -34,6 +35,10 @@ sealed class SettingsRow {
 
   final String title;
   final String? subtitle;
+
+  /// Said in place of [subtitle] on a compact layout, where that would not end
+  /// before the control; null when it does.
+  final String? compactSubtitle;
 
   /// Words that a search finds the row by, beside its title.
   final List<String> keywords;
@@ -45,6 +50,7 @@ sealed class DeviceSettingRow<T extends Object> extends SettingsRow {
     this.setting, {
     required super.title,
     super.subtitle,
+    super.compactSubtitle,
     super.keywords,
     this.lockedReason,
   });
@@ -63,7 +69,7 @@ final class SwitchRow extends DeviceSettingRow<bool> {
     super.setting, {
     required super.title,
     super.subtitle,
-    this.compactSubtitle,
+    super.compactSubtitle,
     super.keywords,
     super.lockedReason,
     this.forcedValue,
@@ -72,10 +78,6 @@ final class SwitchRow extends DeviceSettingRow<bool> {
          forcedValue == null || lockedReason != null,
          'A row says why it does not show what is stored.',
        );
-
-  /// Said in place of [subtitle] on a compact layout, where that would not end
-  /// before the switch; null when it does.
-  final String? compactSubtitle;
 
   /// What holds in place of the stored value while the row is locked; null when
   /// the stored one does.

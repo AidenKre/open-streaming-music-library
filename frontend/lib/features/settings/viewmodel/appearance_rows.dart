@@ -1,27 +1,24 @@
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/services/allowed_motion.dart';
-import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The rows of Appearance in display order, those of other features first.
+/// The page's own rows of Appearance in display order.
 final appearanceRowsProvider = Provider.autoDispose<List<SettingsRow>>((ref) {
-  final contributed = ref.watch(contributedSettingsRowsProvider);
-  final reduceMotion = ref.watch(
-    allowedMotionProvider.select((allowed) => allowed.reduceMotion),
-  );
-  final savesBattery = ref.watch(
-    settingsProvider.select((settings) => settings.get(Setting.batterySaver)),
+  final (reduceMotion, stoppedBy) = ref.watch(
+    allowedMotionProvider.select(
+      (allowed) => (allowed.reduceMotion, allowed.stoppedBy),
+    ),
   );
   return [
-    ...?contributed[SettingsSection.appearance],
     _reduceMotionRow(reduceMotion),
     _themeRow,
     _rainRow(
-      offBecause: reduceMotion != ReduceMotion.off
-          ? 'Off while Reduce motion is on.'
-          : savesBattery
-          ? 'Off while Battery saver is on.'
-          : null,
+      offBecause: switch (stoppedBy) {
+        MotionStop.reduceMotion => 'Off while Reduce motion is on.',
+        MotionStop.batterySaver => 'Off while Battery saver is on.',
+        null => null,
+      },
     ),
     _batterySaverRow,
   ];

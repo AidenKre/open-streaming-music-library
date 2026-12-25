@@ -100,10 +100,8 @@ void _shownTests() {
         id: 'settings.reduceMotion',
         title: 'Reduce motion',
         subtitle: 'Stops the drift and the moving bars',
-        control: SwitchControl(
-          isOn: false,
-          compactSubtitle: 'Stops drift and moving bars',
-        ),
+        compactSubtitle: 'Stops drift and moving bars',
+        control: SwitchControl(isOn: false),
       ),
       SettingsRowState(
         id: 'settings.theme',

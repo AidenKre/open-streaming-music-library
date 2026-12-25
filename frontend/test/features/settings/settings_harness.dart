@@ -61,10 +61,7 @@ class SettingsHarness {
         settingsProvider.overrideWith(() => this.settings),
         libraryToolsProvider.overrideWithValue(tools),
         contributedSettingsRowsProvider.overrideWith((ref) => ref.watch(_rows)),
-        if (!ownAppearance)
-          appearanceRowsProvider.overrideWith(
-            (ref) => ref.watch(_rows)[SettingsSection.appearance] ?? [],
-          ),
+        if (!ownAppearance) appearanceRowsProvider.overrideWithValue(const []),
         ...overrides,
       ],
     );

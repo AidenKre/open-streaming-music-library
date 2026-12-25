@@ -200,12 +200,9 @@ final rowKinds = <String, Map<SettingsSection, List<SettingsRowState>>>{
     SettingsSection.appearance: [
       settingsRow(
         'marked',
-        const SwitchControl(
-          isOn: true,
-          standsOut: true,
-          compactSubtitle: 'Short words',
-        ),
+        const SwitchControl(isOn: true, standsOut: true),
         title: 'Marked',
+        compactSubtitle: 'Short words',
         subtitle: 'Longer words for a wide page',
       ),
       settingsRow('beside marked', _on, title: 'Turned on'),

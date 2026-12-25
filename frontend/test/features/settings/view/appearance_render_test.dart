@@ -4,6 +4,7 @@ import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/ui/design/tokens.dart';
@@ -26,8 +27,8 @@ void main() {
 }
 
 /// The page of the approved pictures with the rows that [settings] make, which
-/// stand below the approved row of the cover style.
-Future<SettingsState> _pageOf(
+/// stand below the approved row of the cover style, and whether it then rains.
+Future<({SettingsState state, bool rains})> _pageOf(
   AppSettings settings, {
   required bool isWide,
   required bool systemReducesMotion,
@@ -43,7 +44,7 @@ Future<SettingsState> _pageOf(
   );
   await page.load();
   await page.container.pump();
-  return settingsState({
+  final state = settingsState({
     for (final SettingsSectionState(:section, :rows) in approvedSettings(
       isWide: isWide,
     ).sections)
@@ -51,6 +52,7 @@ Future<SettingsState> _pageOf(
           ? [rows.first, ...page.state.sections.single.rows]
           : rows,
   });
+  return (state: state, rains: page.container.read(allowedMotionProvider).rain);
 }
 
 Future<void> _draw(
@@ -63,9 +65,12 @@ Future<void> _draw(
   bool isQueueOpen = false,
   required void Function() expectDrawn,
 }) async {
-  final state = await tester.runAsync(
+  final drawn = await tester.runAsync(
     () => _pageOf(
-      settings,
+      settings.withValue(
+        Setting.theme,
+        theme == 'light' ? AppThemeChoice.light : AppThemeChoice.dark,
+      ),
       isWide: isWide,
       systemReducesMotion: systemReducesMotion,
     ),
@@ -77,7 +82,7 @@ Future<void> _draw(
     name: name,
     tab: .home,
     overrides: [
-      ...settingsFakes(state!),
+      ...settingsFakes(drawn!.state),
       navigationProvider.overrideWithBuild(
         (_, _) => const NavigationState(
           tab: .home,
@@ -90,11 +95,22 @@ Future<void> _draw(
     windows: [isWide ? wideWindow : compactWindow],
     theme: theme,
     isQueueOpen: isQueueOpen,
+    rains: drawn.rains,
     prepare: (_) async {
-      if (!isWide || isQueueOpen) await pressSection(tester, .appearance);
+      if (!isWide || isQueueOpen) await _pressAppearance(tester);
     },
     expectDrawn: (_) => expectDrawn(),
   );
+}
+
+/// Shows the section. The rain never stands still, so nothing waits for that.
+Future<void> _pressAppearance(WidgetTester tester) async {
+  final name = sectionName(.appearance);
+  await tester.ensureVisible(name);
+  await tester.pump();
+  await tester.tap(name);
+  await tester.pump();
+  await tester.pump();
 }
 
 const _defaults = AppSettings();
@@ -146,6 +162,7 @@ void _phoneTests() {
               theme,
               isMarked: name == 'reduced',
             );
+            _expectMarked(tester, .rain, theme, isMarked: false);
           },
         );
       });
@@ -184,6 +201,7 @@ void _wideTests() {
               theme,
               isMarked: name == 'reduced',
             );
+            _expectMarked(tester, .rain, theme, isMarked: false);
           },
         );
       });
