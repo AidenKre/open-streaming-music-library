@@ -28,6 +28,7 @@ from app.library import Library
 from app.models.track import Track
 from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
+from app.services.track_locks import TrackLocks
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -526,7 +527,11 @@ def test_the_same_refused_open_twice_writes_one_warning_in_all(
         for _ in range(2):
             with pytest.raises(track_source.StreamFileRefused):
                 track_source.open_track_source(
-                    library, track.uuid_id, "original", coordinator=coordinator
+                    library,
+                    track.uuid_id,
+                    "original",
+                    coordinator=coordinator,
+                    track_locks=TrackLocks(),
                 )
 
     [line] = _warnings(caplog)
@@ -548,7 +553,13 @@ def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(
     monkeypatch.setattr(track_source, "_open_source", failing)
 
     with caplog.at_level(logging.WARNING), pytest.raises(track_source.TrackSourceError):
-        track_source.open_track_source(library, track.uuid_id, "original", coordinator=coordinator)
+        track_source.open_track_source(
+            library,
+            track.uuid_id,
+            "original",
+            coordinator=coordinator,
+            track_locks=TrackLocks(),
+        )
 
     assert _warnings(caplog) == ["track file could not be opened: OSError"]
 

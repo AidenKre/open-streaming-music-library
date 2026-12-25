@@ -726,7 +726,7 @@ def test_a_failing_step_and_every_recovery_path(
         if finished and case.survived is not None:
             expect = case.survived
         if edited:
-            expect = replace(expect, bumps=expect.bumps + 1, identity="stale", title="Next")
+            expect = replace(expect, bumps=expect.bumps + edited, identity="stale", title="Next")
     world.recorder.begin("start")
     world.start_up()
 
@@ -990,7 +990,7 @@ def test_an_interruption_after_a_refused_same_file_swap_that_the_server_survives
     _finished, edited = meet_at_runtime(world, path, held)
 
     if edited:
-        expect = replace(expect, bumps=expect.bumps + 1, identity="stale", title="Next")
+        expect = replace(expect, bumps=expect.bumps + edited, identity="stale", title="Next")
     world.recorder.begin("start")
     world.start_up()
     check_final(world, expect)
@@ -1305,7 +1305,7 @@ def test_an_edit_whose_staged_copy_was_lost_keeps_the_file_it_has(
     if path != "start":
         _finished, edited = meet_at_runtime(world, path, held=False)
         if edited:
-            expect = Expect(DB_ONLY, 2, "stale", title="Next")
+            expect = Expect(DB_ONLY, 1 + edited, "stale", title="Next")
     world.recorder.begin("start")
     world.start_up()
 

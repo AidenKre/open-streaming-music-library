@@ -34,9 +34,10 @@ import uuid as uuid_lib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.core.invariant import not_none
+from app.core.media_types import is_lossy
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal
 from app.services.encoded_cache import EncodedCache
@@ -133,8 +134,8 @@ class EncodeResult:
 
     ``transcoded=True``  — an AAC m4a was produced; ``path`` points to it.
     ``transcoded=False`` — the source file is returned as-is (ORIGINAL_QUALITY
-    was requested, or the source bitrate was already ≤ the requested bitrate
-    making transcoding pointless). Callers must use the source codec's MIME
+    was requested, or a lossy source's bitrate was already ≤ the requested
+    bitrate, making transcoding pointless). Callers must use the source codec's MIME
     type, not ``audio/mp4``, when ``transcoded`` is False.
     """
 
@@ -143,6 +144,13 @@ class EncodeResult:
     # ffprobe reported no bitrate for).
     bitrate_kbps: int | None
     transcoded: bool
+
+
+class SourceAudio(NamedTuple):
+    """What the library knows of a track's own file; None: unknown."""
+
+    codec: str | None
+    bitrate_kbps: int | None
 
 
 @dataclass(frozen=True)
@@ -266,8 +274,8 @@ class EncoderCoordinator:
     # Conversions and warm-up run on it; a stream's or
     # prefetch's transcode counts on it as playback.
     pool: WorkPool | None = None
-    # uuid -> stored bitrate in kbps, or None; spares a warm-up the probe.
-    stored_bitrate_lookup: Callable[[str], int | None] | None = None
+    # What the library knows of a track's file; it spares a background encode the probe.
+    stored_audio_lookup: Callable[[str], SourceAudio | None] | None = None
     # Closed by whoever passed it; without one the coordinator makes and closes its own.
     registry: FfmpegProcessRegistry | None = None
     _executor: _PriorityPool = field(init=False)
@@ -449,10 +457,8 @@ class EncoderCoordinator:
         the system refuses to open it before a tool would start on it; returns
         ``None`` only when transcoding fails.
 
-        ``source_bitrate_kbps`` is an optional hint used to skip transcoding
-        when the source is already at or below the requested bitrate. Callers
-        with the value in hand (e.g. from the DB) should pass it; background
-        workers can pass None and the coordinator will ffprobe the source file.
+        ``source_bitrate_kbps`` spares the look for the source's own bitrate: in
+        the library, else in the file.
 
         ``source_path`` lets callers that already hold the source path (e.g. the
         streaming endpoint, which just queried the track row) skip the redundant
@@ -516,28 +522,10 @@ class EncoderCoordinator:
                 raise SourceUnavailable(uuid_id)
             _refuse_a_linked_master(uuid_id, source)
             _refuse_a_missing_master(uuid_id, source)
-            # A passthrough known from the hint starts no tool and makes no look.
-            if not (source_bitrate_kbps and source_bitrate_kbps <= bitrate):
-                refused = read_refusal(source)
-                if refused is not None:
-                    raise SourceRefused(uuid_id, refused) from refused
-
-            # Resolve source bitrate: use caller-supplied hint if available,
-            # otherwise ffprobe. Runs inside the lock so we probe at most once
-            # per (uuid, quality) even under concurrent requests.
             options = self._tool_options(held)
-            effective_source_bitrate = source_bitrate_kbps
-            if effective_source_bitrate is None:
-                effective_source_bitrate = get_audio_bitrate_kbps(source, options=options)
-
-            # Passthrough: source is already at or below the requested bitrate.
-            # Transcoding would not improve quality and would waste CPU + space.
-            if effective_source_bitrate and effective_source_bitrate <= bitrate:
-                return EncodeResult(
-                    path=source,
-                    bitrate_kbps=effective_source_bitrate,
-                    transcoded=False,
-                )
+            sent_at = self._sent_as_it_is(uuid_id, source, bitrate, source_bitrate_kbps, options)
+            if sent_at is not None:
+                return EncodeResult(path=source, bitrate_kbps=sent_at, transcoded=False)
 
             scratch = self._scratch_dir / f"{uuid_lib.uuid4().hex}.m4a"
             signature_before = file_signature(source)
@@ -557,6 +545,39 @@ class EncoderCoordinator:
             if cached_path is None:
                 return None  # encoded from a since-replaced master; the client retries
             return EncodeResult(path=cached_path, bitrate_kbps=bitrate, transcoded=True)
+
+    def _sent_as_it_is(
+        self,
+        uuid_id: str,
+        source: Path,
+        preset_kbps: int,
+        source_kbps: int | None,
+        options: ToolOptions,
+    ) -> int | None:
+        """The bitrate of a source that is sent as it is at ``preset_kbps``, or None:
+        it is converted. A lossy source (or one of unknown codec) at or below the
+        preset would gain nothing. Any other is converted, however low its bitrate:
+        not every device plays its codec. Runs under the key's lock: one probe at
+        most. Raises :class:`SourceRefused` before a tool would start on it."""
+        stored = self._stored_audio(uuid_id)
+        may_pass = stored.codec is None or is_lossy(stored.codec)
+        if source_kbps is None:
+            source_kbps = stored.bitrate_kbps
+        # Known to pass: no tool starts, so there is no look at the file.
+        if may_pass and source_kbps and source_kbps <= preset_kbps:
+            return source_kbps
+        refused = read_refusal(source)
+        if refused is not None:
+            raise SourceRefused(uuid_id, refused) from refused
+        if may_pass and source_kbps is None:
+            source_kbps = get_audio_bitrate_kbps(source, options=options)
+            if source_kbps and source_kbps <= preset_kbps:
+                return source_kbps
+        return None
+
+    def _stored_audio(self, uuid_id: str) -> SourceAudio:
+        stored = None if self.stored_audio_lookup is None else self.stored_audio_lookup(uuid_id)
+        return SourceAudio(None, None) if stored is None else stored
 
     def _tool_options(self, held: Slot | ToolLane) -> ToolOptions:
         """One encode's tool options: registered for the stop, at low priority
@@ -762,15 +783,9 @@ class EncoderCoordinator:
         if generation != current_generation:
             return
         try:
-            stored_bitrate = (
-                self.stored_bitrate_lookup(uuid_id)
-                if self.stored_bitrate_lookup is not None
-                else None
-            )
             self.encode_for_stream(
                 uuid_id,
                 quality,
-                stored_bitrate,
                 owner_id=self.admin_owner_id,
                 cause=EncodeCause.WARMUP,
                 held=slot,

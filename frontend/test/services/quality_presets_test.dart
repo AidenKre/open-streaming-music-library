@@ -6,6 +6,7 @@ import 'package:frontend/services/quality_presets.dart';
 void main() {
   _expectedBytesTests();
   _keptAudioTests();
+  _losslessTests();
 
   group('isValidQuality', () {
     test('accepts every preset', () {
@@ -75,6 +76,7 @@ void _expectedBytesTests() {
           quality: quality,
           duration: duration,
           masterSizeBytes: masterSizeBytes,
+          masterCodec: null,
           masterBitrateKbps: null,
         ),
         bytes,
@@ -101,12 +103,51 @@ void _expectedBytesTests() {
           quality: quality,
           duration: 240,
           masterSizeBytes: masterSizeBytes,
+          masterCodec: 'mp3',
           masterBitrateKbps: kbps,
         ),
         bytes,
         reason: '$quality of $kbps kbps, $masterSizeBytes bytes',
       );
     }
+  });
+}
+
+void _losslessTests() {
+  test('a preset converts a lossless file of any bitrate, so a download is not '
+      'the size of the original', () {
+    for (final (codec, bytes) in const [
+      ('alac', 2400000),
+      ('flac', 2400000),
+      ('pcm_u8', 2400000),
+      ('mp3', 2250000),
+      ('aac', 2250000),
+      (null, 2250000),
+    ]) {
+      expect(
+        expectedDownloadBytes(
+          quality: '320',
+          duration: 60,
+          masterSizeBytes: 2250000,
+          masterCodec: codec,
+          masterBitrateKbps: 300,
+        ),
+        bytes,
+        reason: '$codec',
+      );
+    }
+  });
+
+  test('a file converted from a lossless one of a low bitrate stays current '
+      'until the audio changes', () {
+    expect(
+      isKeptAudioCurrent(_kept('320', ('aac', 320), ('alac', 300.0))),
+      isTrue,
+    );
+    expect(
+      isKeptAudioCurrent(_kept('320', ('alac', 300), ('aac', 300.0))),
+      isFalse,
+    );
   });
 }
 

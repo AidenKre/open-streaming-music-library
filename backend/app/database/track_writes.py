@@ -80,6 +80,14 @@ class JournalRow(NamedTuple):
     conversion_job_id: int | None = None
 
 
+class StagedMaster(NamedTuple):
+    """The new file of a saved edit or conversion, while its journal row stands."""
+
+    path: str
+    converted: bool
+    """Other audio than the file it replaces, not only other tags."""
+
+
 class ConversionJobActive(Exception):
     """A conversion is already queued or running for this uuid."""
 
