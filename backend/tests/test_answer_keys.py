@@ -34,7 +34,11 @@ from app.models.uploads import (
     UploadUsageOut,
 )
 from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit_errors import batch_revision_conflict, name_in_use
+from app.services.track_edit_errors import (
+    batch_revision_conflict,
+    name_in_use,
+    unexpected_artist_merge,
+)
 from app.services.upload_errors import upload_storage_refused
 
 ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
@@ -76,6 +80,7 @@ ANSWER_KEY_BODIES: dict[str, list[str]] = {
         "sizes_unknown",
         "used_bytes",
     ],
+    "unexpected_artist_merge": ["artist_id", "artist_name", "error", "message", "retryable"],
 }
 
 
@@ -176,3 +181,8 @@ def test_the_conflict_of_a_batch_edit_has_the_listed_keys_as_has_each_track_in_i
     assert sorted(detail) == ANSWER_KEY_BODIES["batch_revision_conflict"]
     [track] = detail["conflicts"]
     assert sorted(track) == ANSWER_KEY_BODIES["batch_revision_conflict_track"]
+
+
+def test_the_refused_merge_body_has_the_keys_of_the_error_the_edit_builds() -> None:
+    detail = unexpected_artist_merge(4, "Nonet").to_http().detail
+    assert sorted(detail) == ANSWER_KEY_BODIES["unexpected_artist_merge"]

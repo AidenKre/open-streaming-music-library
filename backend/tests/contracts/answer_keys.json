@@ -160,5 +160,12 @@
     "retryable",
     "sizes_unknown",
     "used_bytes"
+  ],
+  "unexpected_artist_merge": [
+    "artist_id",
+    "artist_name",
+    "error",
+    "message",
+    "retryable"
   ]
 }

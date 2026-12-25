@@ -79,7 +79,7 @@ def test_the_shared_helper_skips_and_changes_no_mode_where_chmod_does_not_deny(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(chmod_denial, "chmod_denies", lambda: False)
-    tmp_path.chmod(0o711)
+    before = _mode(tmp_path)
 
     with (
         pytest.raises(pytest.skip.Exception, match="chmod does not deny access here"),
@@ -87,13 +87,11 @@ def test_the_shared_helper_skips_and_changes_no_mode_where_chmod_does_not_deny(
     ):
         pytest.fail("the test went on without the permission taken away")
 
-    assert _mode(tmp_path) == 0o711
+    assert _mode(tmp_path) == before
 
 
-def test_the_shared_helper_gives_back_the_mode_also_after_a_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(chmod_denial, "chmod_denies", lambda: True)
+@pytest.mark.requires_chmod_denial
+def test_the_shared_helper_gives_back_the_mode_also_after_a_failure(tmp_path: Path) -> None:
     tmp_path.chmod(0o711)
 
     with pytest.raises(LookupError), without_access(tmp_path):

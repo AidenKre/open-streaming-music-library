@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'answer_keys.dart';
 import 'edit_server.dart';
+import 'library_seed.dart';
 
 const _album = <String, dynamic>{
   'batch_id': 'batch-1',
@@ -36,6 +37,7 @@ void main() {
   _savedTests();
   _backgroundTests();
   _conflictTests();
+  _refusedMergeTests();
 }
 
 void _savedTests() {
@@ -106,5 +108,37 @@ void _conflictTests() {
     expectAnswerKeys('batch_revision_conflict', detail);
     final [track] = _listIn(detail, 'conflicts');
     expectAnswerKeys('batch_revision_conflict_track', track);
+  });
+}
+
+void _refusedMergeTests() {
+  test('a rename to the name of another artist is refused with the keys the '
+      'server lists', () async {
+    final server = EditServer()
+      ..add(
+        const SeedTrack(
+          uuid: 'n',
+          title: 'Night',
+          artistId: 4,
+          artist: 'Nonet',
+          albumId: 12,
+          album: 'Stars',
+        ),
+      );
+    final (status, answer) = await _send(server, {
+      'batch_id': 'batch-1',
+      'artist_id': 7,
+      'new_artist_name': 'Nonet',
+      'expected_merge_artist_id': null,
+      'tracks': [
+        for (final track in server.tracks.values)
+          if (track.artistId == 7)
+            {'uuid_id': track.seed.uuid, 'base_revision': track.revision},
+      ],
+      'write_mode': 'db_only',
+    });
+
+    expect(status, 409);
+    expectAnswerKeys('unexpected_artist_merge', answer['detail'] as _Json);
   });
 }
