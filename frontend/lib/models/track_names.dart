@@ -17,10 +17,9 @@ bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
 
 /// The names a deleted track is shown with: the first non-empty one of the
 /// name this device remembered, the local track's, and the server's copy;
-/// the title falls back to [trackTitleOrUnknown], the artist to null (no
-/// artist line). An empty string or one of only spaces counts as unknown at
-/// each place.
-({String title, String? artist}) deletedTrackNames({
+/// null where none is known. An empty string or one of only spaces counts as
+/// unknown at each place.
+({String? title, String? artist}) deletedTrackNames({
   String? rememberedTitle,
   String? rememberedArtist,
   String? localTitle,
@@ -36,9 +35,7 @@ bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
   }
 
   return (
-    title: trackTitleOrUnknown(
-      firstNonEmpty([rememberedTitle, localTitle, serverTitle]),
-    ),
+    title: firstNonEmpty([rememberedTitle, localTitle, serverTitle]),
     artist: firstNonEmpty([rememberedArtist, localArtist, serverArtist]),
   );
 }
