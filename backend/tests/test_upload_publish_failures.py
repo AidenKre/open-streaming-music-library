@@ -11,7 +11,6 @@ file removed, created art released, outcome ``"failed"``; crash seam
 import errno
 import json
 import os
-import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator
@@ -30,6 +29,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.upload_commit_fixtures import (
     FakeArt,
@@ -434,7 +434,7 @@ def test_a_full_database_while_publishing_is_recorded_as_a_full_disk(
     commit, _ = setup(db, music)
 
     def full(**kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "publish_upload_commit", full)
 

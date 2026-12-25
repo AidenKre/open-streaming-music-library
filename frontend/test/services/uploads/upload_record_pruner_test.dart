@@ -8,12 +8,13 @@ import 'dart:async';
 import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
-import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 
 import '../../helpers/delete_jobs_harness.dart' show DeleteJobsHarness;
 import '../../helpers/fake_clock.dart';
@@ -132,7 +133,7 @@ void main() {
   }) async {
     await intent(
       item,
-      state: ServerItemState.imported,
+      state: 'imported',
       updatedAt: updatedAt,
       batch: batch,
       run: run,
@@ -178,29 +179,29 @@ void main() {
   test('a review_ready upload is kept at any age, and so is every state '
       'that is not ended, failed or rejected', () async {
     final kept = [
-      ServerItemState.reviewReady,
-      ServerItemState.duplicateConflict,
-      ServerItemState.allocated,
-      ServerItemState.receiving,
-      ServerItemState.validating,
-      ServerItemState.committing,
-      UploadIntentState.allocating,
-      UploadIntentState.transferring,
-      UploadIntentState.sourceChanged,
-      UploadIntentState.needsReselect,
-      UploadIntentState.cancelling,
-      UploadIntentState.reviewSubmitted,
-      UploadIntentState.onOtherDevice,
+      'review_ready',
+      'duplicate_conflict',
+      'allocated',
+      'receiving',
+      'validating',
+      'committing',
+      'allocating',
+      'transferring',
+      'source_changed',
+      'needs_reselect',
+      'cancelling',
+      'review_submitted',
+      'on_other_device',
     ];
     for (final state in kept) {
       await intent('item-$state', state: state, updatedAt: daysAgo(400));
     }
     final ended = [
-      ...endedStates,
-      ServerItemState.failed,
-      UploadIntentState.rejected,
+      ...UploadStateGroup.ended.states.wireNames,
+      'failed',
+      'rejected',
       // An unpacked ZIP with no file of it left.
-      ServerItemState.expanded,
+      'expanded',
     ];
     for (final state in ended) {
       await intent('item-$state', state: state, updatedAt: daysAgo(400));
@@ -224,7 +225,7 @@ void main() {
           [
             item,
             '$item.flac',
-            ServerItemState.reviewReady,
+            'review_ready',
             parent,
             token,
             daysAgo(400),
@@ -235,7 +236,7 @@ void main() {
     Future<void> zip({required int updatedAt}) async {
       await intent(
         'zip-1',
-        state: ServerItemState.expanded,
+        state: 'expanded',
         updatedAt: updatedAt,
         transfer: 'transfer-zip-1',
       );
@@ -315,7 +316,7 @@ void main() {
     await importedWithRecords('item-1', updatedAt: daysAgo(31));
     await intent(
       'item-2',
-      state: ServerItemState.reviewReady,
+      state: 'review_ready',
       updatedAt: daysAgo(31),
       operation: 'review-item-2',
       transfer: 'transfer-item-2',
@@ -342,7 +343,7 @@ void main() {
     );
     await intent(
       'item-other',
-      state: ServerItemState.imported,
+      state: 'imported',
       updatedAt: daysAgo(400),
       batch: 'batch-other',
       run: 'run-other',
@@ -530,7 +531,7 @@ void main() {
         'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
         'display_name, last_state, local_binding_id, created_at, updated_at) '
         "VALUES (?, 'batch-1', 0, 'a.flac', ?, ?, ?, ?)",
-        [item, ServerItemState.imported, h.token, updatedAt, updatedAt],
+        [item, 'imported', h.token, updatedAt, updatedAt],
       );
     }
 
@@ -547,7 +548,7 @@ void main() {
       tester,
     ) async {
       final h = await UploadHarness.create();
-      expect(UploadManager.pruneInterval, const Duration(days: 1));
+      expect(UploadRecordPruner.interval, const Duration(days: 1));
 
       await oldImported(h, 'item-a');
       await h.manager.quiesce();
@@ -585,7 +586,7 @@ void main() {
       'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
       'display_name, last_state, local_binding_id, created_at, updated_at) '
       "VALUES ('item-a', 'batch-1', 0, 'a.flac', ?, ?, ?, ?)",
-      [ServerItemState.imported, h.token, updatedAt, updatedAt],
+      ['imported', h.token, updatedAt, updatedAt],
     );
     await h.db.customStatement(
       'INSERT INTO durable_submissions (operation_uuid, kind, '
