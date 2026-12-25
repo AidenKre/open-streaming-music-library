@@ -11,6 +11,7 @@ import 'package:frontend/playback/source_failure_classifier.dart';
 import '../helpers/no_server_api.dart';
 
 void main() {
+  _versionTests();
   final files = <String>{};
   final known = <String>{};
   final statuses = <String, int?>{};
@@ -29,16 +30,16 @@ void main() {
     classifier = SourceFailureClassifier(
       fileExists: (path) async => files.contains(path),
       trackKnownLocally: (uuid) async => known.contains(uuid),
-      fetchTrackStatus: (uuid) async {
+      askTrack: (uuid) async {
         probes++;
-        return statuses[uuid];
+        return (status: statuses[uuid], fileVersion: null);
       },
       isOffline: () => offline,
     );
   });
 
   Future<SourceFailureKind> classify({String? path, bool uncertain = false}) =>
-      classifier.classify(trackUuid: 't', filePath: path, uncertain: uncertain);
+      _kind(classifier, path: path, uncertain: uncertain);
 
   test('a recorded file that is not on disk is missingLocalFile', () async {
     expect(await classify(path: '/gone'), SourceFailureKind.missingLocalFile);
@@ -107,35 +108,27 @@ void main() {
 
   group('the bounded track check (production mapping)', () {
     test('an answer maps to 200, an HTTP rejection to its status', () async {
-      expect(await trackStatusVia(_Api(() async => _dto()), 't'), 200);
+      expect(await _status(_Api(() async => _dto())), 200);
       expect(
-        await trackStatusVia(
-          _Api(() async => throw ApiException(404, 'gone')),
-          't',
-        ),
+        await _status(_Api(() async => throw ApiException(404, 'gone'))),
         404,
       );
       expect(
-        await trackStatusVia(
-          _Api(() async => throw ApiException(410, 'gone')),
-          't',
-        ),
+        await _status(_Api(() async => throw ApiException(410, 'gone'))),
         410,
       );
     });
 
     test('no answer (network failure, timeout) is null, never gone', () async {
       expect(
-        await trackStatusVia(
+        await _status(
           _Api(() async => throw NetworkException('down', attemptsMade: 1)),
-          't',
         ),
         isNull,
       );
       expect(
-        await trackStatusVia(
+        await _status(
           _Api(() => Completer<ClientTrackDto>().future),
-          't',
           timeout: const Duration(milliseconds: 1),
         ),
         isNull,
@@ -144,8 +137,60 @@ void main() {
   });
 }
 
-ClientTrackDto _dto() => ClientTrackDto.fromJson({
+Future<SourceFailureKind> _kind(
+  SourceFailureClassifier classifier, {
+  required String? path,
+  required bool uncertain,
+}) async {
+  final verdict = await classifier.classify(
+    trackUuid: 't',
+    filePath: path,
+    streamedVersion: null,
+    uncertain: uncertain,
+  );
+  return verdict.kind;
+}
+
+Future<int?> _status(
+  TracksApi api, {
+  Duration timeout = const Duration(seconds: 5),
+}) async => (await askTrackVia(api, 't', timeout: timeout)).status;
+
+/// What a failed stream of the file [streamed] means when the server answers
+/// with [now].
+Future<SourceFailureVerdict> _verdictOn(int? streamed, {required int? now}) =>
+    SourceFailureClassifier(
+      fileExists: (_) async => false,
+      trackKnownLocally: (_) async => true,
+      askTrack: (uuid) => askTrackVia(_Api(() async => _dto(now)), uuid),
+      isOffline: () => false,
+    ).classify(
+      trackUuid: 't',
+      filePath: null,
+      streamedVersion: streamed,
+      uncertain: false,
+    );
+
+void _versionTests() {
+  test('a stream of a file the server has replaced is told with the new '
+      'version', () async {
+    expect(await _verdictOn(3, now: 5), (
+      kind: SourceFailureKind.replacedOnServer,
+      newVersion: 5,
+    ));
+    // The file is the same, or nothing is known of one of the two.
+    for (final (streamed, now) in [(5, 5), (5, 4), (null, 5), (5, null)]) {
+      expect(await _verdictOn(streamed, now: now), (
+        kind: SourceFailureKind.unknown,
+        newVersion: null,
+      ), reason: '$streamed, $now');
+    }
+  });
+}
+
+ClientTrackDto _dto([int? fileVersion]) => ClientTrackDto.fromJson({
   'uuid_id': 't',
+  'file_version': fileVersion,
   'created_at': 1,
   'last_updated': 1,
   'revision': 1,
