@@ -32,7 +32,8 @@ import 'app_frame_wide_samples.dart' show SampleDockedQueue;
 /// covers are there and [prepare] is done, [time] goes by and [expectDrawn]
 /// looks at it. Where it [rains], nothing waits for the page to stand still.
 /// [toast] is shown over the frame where the app shows one. Without [hasBell]
-/// the frame has no bell, as on some approved pages.
+/// the frame has no bell, as on some approved pages. [dockedQueue] is what
+/// stands in the panel for the queue while [isQueueOpen].
 Future<void> drawInSampleFrame(
   WidgetTester tester,
   Widget child, {
@@ -47,6 +48,7 @@ Future<void> drawInSampleFrame(
   int queueCount = 7,
   ToastMessage? toast,
   bool isQueueOpen = false,
+  Widget dockedQueue = const SampleDockedQueue(),
   bool isOffline = false,
   bool hasBell = true,
   Set<int> covers = const {0},
@@ -86,6 +88,7 @@ Future<void> drawInSampleFrame(
                 tab: tab,
                 queueCount: queueCount,
                 isQueueOpen: isQueueOpen,
+                dockedQueue: dockedQueue,
                 hasBell: hasBell,
                 onBottomHeightChanged: onHeight,
                 child: child,
@@ -151,6 +154,7 @@ class _SampleFrame extends StatelessWidget {
     required this.tab,
     required this.queueCount,
     required this.isQueueOpen,
+    required this.dockedQueue,
     required this.hasBell,
     required this.onBottomHeightChanged,
     required this.child,
@@ -159,6 +163,7 @@ class _SampleFrame extends StatelessWidget {
   final ShellTab tab;
   final int queueCount;
   final bool isQueueOpen;
+  final Widget dockedQueue;
   final bool hasBell;
   final ValueChanged<double> onBottomHeightChanged;
   final Widget child;
@@ -182,7 +187,7 @@ class _SampleFrame extends StatelessWidget {
     onPressNowPlaying: _ignore,
     onPressQueue: _ignore,
     isQueueOpen: isQueueOpen,
-    dockedQueue: const SampleDockedQueue(),
+    dockedQueue: dockedQueue,
     onAskForQueue: _ignore,
     onQueuePlaceChanged: (_) {},
     onBottomHeightChanged: onBottomHeightChanged,
