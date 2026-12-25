@@ -12,8 +12,9 @@ import 'package:frontend/ui/design/section.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 
 /// The last tracks that were added, as a section of Home, for a narrow column:
-/// four at most, each with its artist and how long ago it came. With no music
-/// in the library it takes no room.
+/// four at most, each with its artist and how long ago it came. A later read
+/// that failed is said below them. With no music in the library it takes no
+/// room.
 class RecentlyAddedSection extends ConsumerWidget {
   const RecentlyAddedSection({super.key, required this.onSeeAll});
 
@@ -37,12 +38,7 @@ class RecentlyAddedSection extends ConsumerWidget {
             child: RowShimmer(seed: seed),
           ),
       ],
-      ErrorStatus(:final message, :final canRetry) => [
-        StatusLine.failed(
-          message,
-          action: canRetry ? (label: 'Try again', onTap: commands.retry) : null,
-        ),
-      ],
+      final ErrorStatus failure => [_failed(failure, commands)],
       EmptyStatus(:final message?) => [
         Text(
           message,
@@ -67,6 +63,14 @@ class RecentlyAddedSection extends ConsumerWidget {
     );
   }
 
+  StatusLine _failed(ErrorStatus failure, RecentlyAddedCommands commands) =>
+      StatusLine.failed(
+        failure.message,
+        action: failure.canRetry
+            ? (label: 'Try again', onTap: commands.retry)
+            : null,
+      );
+
   List<Widget> _tracks(
     RecentlyAddedState state,
     RecentlyAddedCommands commands,
@@ -85,6 +89,8 @@ class RecentlyAddedSection extends ConsumerWidget {
               hasMore: false,
             ),
           ),
+      if (state.moreStatus case final ErrorStatus failure)
+        _failed(failure, commands),
     ];
   }
 }

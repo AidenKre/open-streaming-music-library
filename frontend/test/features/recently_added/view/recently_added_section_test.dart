@@ -15,6 +15,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _rowTests();
+  _failedReadTests();
   _withoutRowsTests();
 }
 
@@ -78,6 +79,27 @@ void _rowTests() {
     await tester.tap(addedRowOf(.tracks, '5'));
     await rightClickAt(tester, tester.getCenter(addedRowOf(.tracks, '7')));
     expect(commands.calls, ['tap tracks 5', 'right click tracks 7']);
+  });
+}
+
+void _failedReadTests() {
+  testWidgets('a later read that fails is said below the rows, and can be '
+      'tried again', (tester) async {
+    final commands = await _show(
+      tester,
+      addedState(
+        content: listOf(.tracks),
+        moreStatus: const ErrorStatus(
+          message: libraryRowsFailedMessage,
+          canRetry: true,
+        ),
+      ),
+    );
+    final message = tester.getRect(find.text(libraryRowsFailedMessage));
+    final lastRow = tester.getRect(addedRowOf(.tracks, twoTracks.last.row.id));
+    expect(message.top, greaterThanOrEqualTo(lastRow.bottom));
+    await pressButton(tester, 'Try again');
+    expect(commands.calls, ['retry']);
   });
 }
 
