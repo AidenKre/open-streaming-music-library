@@ -150,11 +150,19 @@ void _repeatOneTests() {
 
     final changed = await queue.syncDeletes(['c']);
     await queue.player.skipNext();
-    await _expectPlays(queue, 'b', Duration.zero, loads: loads);
+    await queue.settled();
+    expect((queue.shown.$1, queue.shown.$2), ('b', Duration.zero));
+    expect(queue.engine.currentUuid, 'b');
+    expect(queue.engine.wantsPlaying, isTrue);
+    expect(queue.engine.seedCalls, hasLength(loads + 1));
     expect(await queue.storedPlace(), ('b', 0));
 
+    await queue.playTo(_place);
     await queue.player.reconcileAfterSyncQueueMutation(changed);
-    await _expectPlays(queue, 'b', Duration.zero, loads: loads);
+    await queue.settled();
+    expect(queue.shown, ('b', _place, true));
+    expect(queue.engine.seedCalls, hasLength(loads + 1));
+    await queue.expectLoadedAsStored();
   });
 }
 

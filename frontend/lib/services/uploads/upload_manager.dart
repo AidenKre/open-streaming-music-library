@@ -689,13 +689,13 @@ class UploadManager {
       }
       // A Stop pressed while the lock was awaited still writes nothing.
       if (isClosed || (stopped?.call() ?? false)) return false;
-      await _runs.update(
+      await _runEnds.continueWithFolder(
         token,
         runId,
-        state: UploadRunState.preparing,
-        filesFound: Value(walk.audioFiles.length),
-        bytesFound: Value(walk.bytesFound),
+        filesFound: walk.audioFiles.length,
+        bytesFound: walk.bytesFound,
       );
+      _limitedRuns.remove(runId);
       _ownRuns.add(runId);
       _resumeFolderRun(token, limits, now, walked: walk);
       return true;
@@ -927,7 +927,7 @@ class UploadManager {
   };
 
   /// The runs stopped at the storage limit in this scope: nothing more of
-  /// them is prepared, and none of their batches not yet sent is allocated.
+  /// them is prepared or allocated until their folder is picked again.
   final _limitedRuns = <String>{};
 
   /// An allocation of [runId] was refused for the storage limit: the run

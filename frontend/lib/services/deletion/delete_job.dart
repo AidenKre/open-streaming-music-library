@@ -31,7 +31,8 @@ enum DeleteJobPhase {
 
   /// Accepted, but the server no longer knows the job (its database was
   /// restored from an older backup): what happened to it is unknown. Not
-  /// polled again; not finished, so it still holds a duplicate's other copy.
+  /// polled again; not finished, so it still holds a duplicate's other copy
+  /// until it is given up ([DeleteJob.isGivenUp]).
   unknown;
 
   /// The phase of a job whose [status] is the server's; one this app does not
@@ -160,6 +161,7 @@ class DeleteJob {
     required this.operationUuid,
     required this.phase,
     required this.targets,
+    this.isGivenUp = false,
     this.items = const [],
     this.rejectionCode,
     this.rejectionMessage,
@@ -181,8 +183,22 @@ class DeleteJob {
     createdAt: dto.createdAt,
   );
 
+  /// This job once the server no longer knows it: its last outcomes are stale.
+  DeleteJob forgotten({required bool isGivenUp}) => DeleteJob(
+    operationUuid: operationUuid,
+    phase: DeleteJobPhase.unknown,
+    isGivenUp: isGivenUp,
+    targets: targets,
+    createdAt: createdAt,
+    submittedAtMs: submittedAtMs,
+  );
+
   final String operationUuid;
   final DeleteJobPhase phase;
+
+  /// Whether nothing more is awaited of a job whose end is
+  /// [DeleteJobPhase.unknown]: the app was started again since it was sent.
+  final bool isGivenUp;
 
   /// The frozen targets (uuid, base revision), in confirmation order; empty
   /// for a job known only from the server's receipt list until its first

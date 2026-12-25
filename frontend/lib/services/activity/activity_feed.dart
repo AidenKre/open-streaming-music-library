@@ -28,6 +28,8 @@ abstract interface class ActivityFeedCommands {
 /// - A dismissed item whose report is more severe than before, has a higher
 ///   [ActivityItem.count], or is the first to be an [ActivityItem.isOutcome],
 ///   shows its banner again: the user has not seen the new one.
+/// - An item that [ActivityItem.staysClosed] has no banner, also as a new item,
+///   and shows it again once its adapter no longer says so.
 class ActivityFeed extends Notifier<List<ActivityItem>>
     implements ActivityFeedCommands {
   @override
@@ -54,7 +56,9 @@ class ActivityFeed extends Notifier<List<ActivityItem>>
   }
 
   List<ActivityItem> _reports() => [
-    for (final source in ref.read(activitySourcesProvider)) ...ref.read(source),
+    for (final source in ref.read(activitySourcesProvider))
+      for (final item in ref.read(source))
+        item.flagged(cleared: false, dismissedFromBanner: item.staysClosed),
   ];
 
   @override
@@ -96,7 +100,10 @@ List<ActivityItem> _merge(
         report.flagged(
           cleared: false,
           dismissedFromBanner:
-              old.dismissedFromBanner && !_isWorse(report, old),
+              report.staysClosed ||
+              (old.dismissedFromBanner &&
+                  !old.staysClosed &&
+                  !_isWorse(report, old)),
         ),
       );
     } else if ((old.isWork || !old.dismissedFromBanner) &&

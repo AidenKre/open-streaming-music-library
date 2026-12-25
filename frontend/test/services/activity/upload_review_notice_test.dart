@@ -94,7 +94,7 @@ Future<void> _checkManySteps(int seed) async {
     if (closedAt != null && isClosed == false) {
       expect(isAbove, isTrue, reason: reason);
       closedAt = null;
-      openings++;
+      if (isUploading) openings++;
     }
     expect(
       closedAt != null && isAbove && !isUploading,

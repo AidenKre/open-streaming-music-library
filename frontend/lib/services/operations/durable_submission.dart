@@ -52,7 +52,19 @@ class SubmissionRecord {
   final String? errorCode;
   final int createdAtMs;
   final int updatedAtMs;
+
+  /// The server's own sentence for a rejection that was kept with one.
+  String? get refusalSentence =>
+      state == SubmissionState.rejected ? _sentenceIn(receiptJson) : null;
 }
+
+Map<String, dynamic>? _receiptOfRefusal(String? sentence) =>
+    sentence == null ? null : {'sentence': sentence};
+
+/// Reads what [_receiptOfRefusal] made.
+String? _sentenceIn(String? receiptJson) => receiptJson == null
+    ? null
+    : (jsonDecode(receiptJson) as Map<String, dynamic>)['sentence'] as String?;
 
 /// [DurableSubmission.prepare] was called again for a stored operation with
 /// a different kind or body. The stored (frozen) body is never replaced.
@@ -111,8 +123,11 @@ final class SubmissionAccepted extends SubmissionOutcome {
 }
 
 final class SubmissionRejected extends SubmissionOutcome {
-  const SubmissionRejected(this.code);
+  const SubmissionRejected(this.code, {this.sentence});
   final String code;
+
+  /// The server's own sentence for it, when the caller's hook gave one.
+  final String? sentence;
 }
 
 /// The request may or may not have reached the server; the next submit
@@ -159,11 +174,12 @@ final class LeaveSubmissionUntouched extends SubmissionFailureDisposition {
   const LeaveSubmissionUntouched();
 }
 
-/// The row becomes `rejected` with [code]; the outcome is
-/// [SubmissionRejected].
+/// The row becomes `rejected` with [code] and the server's own [sentence];
+/// the outcome is [SubmissionRejected].
 final class SubmissionTerminal extends SubmissionFailureDisposition {
-  const SubmissionTerminal(this.code);
+  const SubmissionTerminal(this.code, {this.sentence});
   final String code;
+  final String? sentence;
 }
 
 /// The row becomes `ambiguous` with [code]; the outcome is
@@ -357,7 +373,10 @@ class DurableSubmission implements Quiescable {
           jsonDecode(row.receiptJson!) as Map<String, dynamic>,
         );
       case SubmissionState.rejected:
-        return SubmissionRejected(row.errorCode ?? 'rejected');
+        return SubmissionRejected(
+          row.errorCode ?? 'rejected',
+          sentence: _sentenceIn(row.receiptJson),
+        );
       case SubmissionState.sent || SubmissionState.ambiguous:
         final resolved = await _resolveByStatus(row, status, onFailure);
         if (resolved != null) return resolved;
@@ -484,9 +503,14 @@ class DurableSubmission implements Quiescable {
           });
         }
         Error.throwWithStackTrace(error, trace);
-      case SubmissionTerminal(:final code):
-        await _write(row, state: SubmissionState.rejected, errorCode: code);
-        return SubmissionRejected(code);
+      case SubmissionTerminal(:final code, :final sentence):
+        await _write(
+          row,
+          state: SubmissionState.rejected,
+          receipt: _receiptOfRefusal(sentence),
+          errorCode: code,
+        );
+        return SubmissionRejected(code, sentence: sentence);
       case SubmissionAmbiguousAs(:final code):
         await _write(row, state: SubmissionState.ambiguous, errorCode: code);
         return SubmissionAmbiguous(error);
