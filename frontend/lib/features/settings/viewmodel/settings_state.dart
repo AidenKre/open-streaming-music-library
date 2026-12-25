@@ -1,0 +1,126 @@
+import 'package:frontend/features/settings/viewmodel/settings_row.dart';
+import 'package:frontend/models/app/value_equal.dart';
+
+/// The Settings page as a view draws it.
+final class SettingsState extends ValueEqual {
+  SettingsState({
+    required this.searchText,
+    required List<SettingsSectionState> sections,
+  }) : sections = List.unmodifiable(sections);
+
+  /// As the user typed it.
+  final String searchText;
+
+  /// The sections with a row that the search finds, in display order.
+  final List<SettingsSectionState> sections;
+
+  @override
+  List<Object?> get fields => [searchText, sections];
+}
+
+final class SettingsSectionState extends ValueEqual {
+  SettingsSectionState(this.section, List<SettingsRowState> rows)
+    : rows = List.unmodifiable(rows);
+
+  final SettingsSection section;
+
+  /// Never empty.
+  final List<SettingsRowState> rows;
+
+  @override
+  List<Object?> get fields => [section, rows];
+}
+
+final class SettingsRowState extends ValueEqual {
+  const SettingsRowState({
+    required this.id,
+    required this.title,
+    this.subtitle,
+    required this.control,
+  });
+
+  /// What the commands call the row.
+  final String id;
+  final String title;
+  final String? subtitle;
+  final RowControl control;
+
+  @override
+  List<Object?> get fields => [id, title, subtitle, control];
+}
+
+/// What a row shows beside its title, and which command it takes.
+sealed class RowControl extends ValueEqual {
+  const RowControl();
+}
+
+/// Takes `toggle`.
+final class SwitchControl extends RowControl {
+  const SwitchControl({required this.isOn, this.lockedReason});
+
+  /// Null: not known.
+  final bool? isOn;
+
+  /// Why it cannot be changed now; null when it can.
+  final String? lockedReason;
+
+  @override
+  List<Object?> get fields => [isOn, lockedReason];
+}
+
+/// Takes `choose`.
+final class ChoiceControl extends RowControl {
+  ChoiceControl({
+    required List<String> labels,
+    required this.chosenIndex,
+    this.lockedReason,
+  }) : labels = List.unmodifiable(labels);
+
+  final List<String> labels;
+
+  /// The place in [labels]; null when it is not known or not one of them.
+  final int? chosenIndex;
+
+  /// Why it cannot be changed now; null when it can.
+  final String? lockedReason;
+
+  @override
+  List<Object?> get fields => [labels, chosenIndex, lockedReason];
+}
+
+/// Takes `press`, which opens another page.
+final class LinkControl extends RowControl {
+  const LinkControl({this.label});
+
+  /// What the link says in place of 'Open'; null when it says that.
+  final String? label;
+
+  @override
+  List<Object?> get fields => [label];
+}
+
+/// Takes `press`, but not while it runs.
+final class ActionControl extends RowControl {
+  const ActionControl({this.value, this.isRunning = false});
+
+  /// Null: there is none to show.
+  final String? value;
+  final bool isRunning;
+
+  @override
+  List<Object?> get fields => [value, isRunning];
+}
+
+/// Takes no command.
+final class ValueControl extends RowControl {
+  const ValueControl({required this.value, this.share});
+
+  /// Null: not known.
+  final String? value;
+
+  /// From 0 to 1; null when there is none to show.
+  final double? share;
+
+  @override
+  List<Object?> get fields => [value, share];
+}

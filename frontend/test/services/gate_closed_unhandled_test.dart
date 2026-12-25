@@ -30,7 +30,6 @@ import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -44,6 +43,7 @@ import 'package:frontend/services/operations/gate_wait.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -274,9 +274,7 @@ ProviderContainer _reviewScope(
   Stream<List<UploadIntentRecord>> intents = const Stream.empty(),
 }) => ProviderContainer(
   overrides: [
-    libraryToolsServerBlockedProvider.overrideWith(
-      (ref) => ServerBlockedReason.none,
-    ),
+    serverBlockedProvider.overrideWith((ref) => ServerBlockedReason.none),
     uploadReviewProvider.overrideWithValue(review),
     appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
     previewControlsProvider.overrideWithValue(_Preview()),
@@ -284,7 +282,7 @@ ProviderContainer _reviewScope(
     uploadsOverviewProvider.overrideWith(
       (ref) => fakeUploadsOverview(const []),
     ),
-    uploadedTrackProvider.overrideWith(
+    libraryTrackProvider.overrideWith(
       (ref, uuid) => const Stream<TrackUI?>.empty(),
     ),
   ],
@@ -574,7 +572,7 @@ void main() {
           final gate = _WatchedGate(db);
           final c = ProviderContainer(
             overrides: [
-              libraryToolsServerBlockedProvider.overrideWith(
+              serverBlockedProvider.overrideWith(
                 (ref) => ServerBlockedReason.none,
               ),
               uploadReviewProvider.overrideWithValue(_Review(gate)),
@@ -586,7 +584,7 @@ void main() {
               uploadsOverviewProvider.overrideWith(
                 (ref) => fakeUploadsOverview(const []),
               ),
-              uploadedTrackProvider.overrideWith(
+              libraryTrackProvider.overrideWith(
                 (ref, uuid) => const Stream<TrackUI?>.empty(),
               ),
             ],
@@ -654,7 +652,7 @@ void main() {
             uploadsApiProvider.overrideWithValue(api),
             uploadManagerProvider.overrideWithValue(_NoBatches()),
             uploadStateCountsProvider.overrideWith(
-              (ref) => const Stream<Map<String, int>>.empty(),
+              (ref) => const Stream.empty(),
             ),
           ],
         );

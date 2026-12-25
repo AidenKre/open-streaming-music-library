@@ -25,6 +25,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import HoldReason
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS, tag_match_key
 from app.database.database import Database
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.services import audio_identity, upload_errors
 from app.services.audio_identity import (
     AudioIdentity,
@@ -268,17 +269,7 @@ def probe_upload(
         "sample_rate_hz": meta.sample_rate_hz,
         "channels": meta.channels,
         "has_album_art": bool(meta.has_album_art),
-        "tags": {
-            "title": meta.title,
-            "artist": meta.artist,
-            "album": meta.album,
-            "album_artist": meta.album_artist,
-            "date": meta.date,
-            "year": meta.year,
-            "genre": meta.genre,
-            "track_number": meta.track_number,
-            "disc_number": meta.disc_number,
-        },
+        "tags": {spec.key: getattr(meta, spec.key) for spec in EDIT_FIELD_SPECS},
     }
 
 
@@ -448,18 +439,19 @@ def decide_fast_upload(
     exact_state: str,
     report_ok: bool,
     extension: str | None,
+    import_duplicates: bool,
 ) -> FastDecision:
     """What to do with a checked file of an Import without review upload; pure, so a Retry
     meets the same rules. A library track with the same audio and the same title, artist and
     album skips it; same audio with other tags, missing tags or an incomplete check holds it
-    (``HoldReason``); anything else is imported."""
+    (``HoldReason``); anything else is imported. With ``import_duplicates`` no match counts."""
+    if import_duplicates:
+        exact_matches = ()
     tags = detected_tags or {}
     file_key = tuple(tag_match_key(tags.get(name)) for name in ("title", "artist", "album"))
     for match in exact_matches:
-        if (
-            tuple(tag_match_key(value) for value in (match.title, match.artist, match.album))
-            == file_key
-        ):
+        copy = (match.title, match.artist, match.album)
+        if tuple(tag_match_key(value) for value in copy) == file_key:
             return FastDecision("skip", track_uuid=match.track_uuid)
     if exact_matches:
         return FastDecision("hold", hold_reason=HoldReason.SAME_AUDIO_OTHER_TAGS)
@@ -595,12 +587,10 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     def _fast_upload(
         self, claimed: dict, detected_json: str, stored: Mapping[str, Any]
     ) -> tuple[_Decide, _CommitFields]:
-        """The ``decide`` and ``commit_fields`` handed to
-        ``finish_upload_validation`` for an item of an Import without review
-        upload: ``decide`` runs ``decide_fast_upload`` on the library copies and
-        the report found under the lock, with the file's tags, its exact state
-        and its extension; ``commit_fields`` freezes a server-made commit: empty
-        edits, no tags written, nothing acknowledged."""
+        """The ``decide`` and ``commit_fields`` handed to ``finish_upload_validation`` for an
+        item of an Import without review upload: ``decide`` runs ``decide_fast_upload`` on the
+        library copies and the report found under the lock; ``commit_fields`` freezes a
+        server-made commit: empty edits, no tags written, nothing acknowledged."""
         detected = json.loads(detected_json)
 
         def decide(exact_matches: Sequence[ExactMatchTags], report_json: str) -> FastDecision:
@@ -610,6 +600,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 exact_state=stored["exact_state"],
                 report_ok=json.loads(report_json)["status"] == "complete",
                 extension=validated_extension(detected),
+                import_duplicates=bool(claimed["import_duplicates"]),
             )
 
         def commit_fields(row: dict, operation_uuid: str, new_uuid: str) -> dict:

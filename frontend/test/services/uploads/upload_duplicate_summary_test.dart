@@ -20,7 +20,7 @@ void main() {
   UploadItem clean(String uuid) =>
       reviewItem(uuid, check: duplicateCheckJson());
 
-  test('library and within-upload counts, as in the spec example', () {
+  test('library and within-upload counts', () {
     final items = [
       reviewItem(
         'a',
