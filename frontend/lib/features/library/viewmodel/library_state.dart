@@ -76,9 +76,9 @@ final class LibraryState extends ValueEqual {
   /// Whether Play and Shuffle are on for the whole list.
   final bool canPlay;
 
-  /// Why they are off: nothing in the list plays offline. Null when they are
-  /// on, when the list has no tracks online, and when it is not known yet
-  /// whether anything can play.
+  /// Why they are off: only downloads can play now and the list has none. Null
+  /// when they are on, when the list has no tracks online, and when it is not
+  /// known yet whether anything can play.
   final String? playOffReason;
 
   /// Whether a command that plays, queues or downloads is under way.

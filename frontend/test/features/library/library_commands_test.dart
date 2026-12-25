@@ -172,7 +172,10 @@ void _refusalTests() {
     final sentences = <String>[];
     for (final (outcome, sentence) in const [
       (RejectedEmpty(), 'Nothing to play here right now.'),
-      (RejectedUnplayableOffline(), 'Nothing here plays offline.'),
+      (
+        RejectedUnplayableOffline(isOffline: true),
+        'Nothing here plays offline.',
+      ),
       (Failed('no sound'), "Couldn't start playback."),
     ]) {
       h.actions.scopeOutcome = outcome;

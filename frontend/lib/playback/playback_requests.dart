@@ -319,7 +319,7 @@ final class RejectedEmpty extends PlaybackOutcome {
 /// Only downloads can play now, and nothing of what was asked for is one that
 /// does.
 final class RejectedUnplayableOffline extends PlaybackOutcome {
-  const RejectedUnplayableOffline({this.isOffline = true});
+  const RejectedUnplayableOffline({required this.isOffline});
 
   /// False when the app is online and the server could not be checked.
   final bool isOffline;

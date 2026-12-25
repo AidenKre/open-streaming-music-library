@@ -305,6 +305,7 @@ void _unfinishedTests() {
     h.downloads.put([
       for (var n = 0; n < 10; n++) trackJob('w$n', albumId: 9, artistId: 4),
       trackJob('m1', albumId: 7, artistId: 4),
+      trackJob('guest', albumId: 9, artistId: 5),
     ]);
     h.commands().pressDeleteDownloads();
     final question = h.container.read(activePromptProvider)!;
@@ -413,7 +414,7 @@ void _selectModeEndTests() {
     await _select(h, ['a', 'h', 'e']);
     for (final outcome in const [
       RejectedEmpty(),
-      RejectedUnplayableOffline(),
+      RejectedUnplayableOffline(isOffline: true),
       Failed('no sound'),
     ]) {
       h.actions.scopeOutcome = outcome;
@@ -466,6 +467,15 @@ void _changedSelectionTests() {
       expect(anew.isSelecting, isTrue);
       expect(anew.selected, ['h', 'e', 'c', 'a']);
 
+      final reentered = await playWhile(() {
+        h.commands()
+          ..pressSelect()
+          ..pressSelect();
+      });
+      expect(reentered.isSelecting, isTrue);
+      expect(reentered.selected, isEmpty);
+
+      ['a', 'c', 'e', 'h'].forEach(h.commands().tapRow);
       final synced = await playWhile(() async {
         await h.moveTo(moth, 'e');
         await h.shows((state) => state.rowOrNull('e') == null);
@@ -505,8 +515,32 @@ void _movedAlbumTests() {
       await h.run(_pressPlay);
       await h.run(_pressPlay);
       expect(h.actions.calls, ['play tracks(h)', 'play album(5,9)']);
+      await _expectEachPressTakes(h, const AlbumScope(artistId: 5, albumId: 9));
     }),
   );
+}
+
+/// Presses what else acts on the whole album, whose scope is now [album].
+Future<void> _expectEachPressTakes(AlbumHarness h, AlbumScope album) async {
+  h.actions.calls.clear();
+  await h.run(_pressShuffle);
+  await h.run((commands) => commands.tapRow('h'));
+  await h.run((commands) => commands.pressDownload());
+  h.commands().pressDeleteDownloads();
+  final question = h.container.read(activePromptProvider)!;
+  await h.run(
+    (_) => h.container.read(promptCommandsProvider).confirm(question),
+  );
+  final name = 'album(${album.artistId},${album.albumId})';
+  expect(h.actions.calls, [
+    'shuffle $name',
+    'playFrom h',
+    'download $name',
+    'deleteDownloads $name',
+  ]);
+  expect(h.actions.lists, [QueryList(ListQuery.album(album))]);
+  h.commands().pressMore(Rect.zero);
+  expect(h.destinations.last, OpenItemMenu(LibraryItemSubject(album), .zero));
 }
 
 void _selectedTrackTests() {

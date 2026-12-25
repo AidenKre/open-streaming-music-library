@@ -14,6 +14,7 @@ import '../../helpers/download_job.dart';
 import '../../helpers/library_harness.dart' show conversionOf;
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../repositories/catalog_seed.dart';
 import 'item_menu_harness.dart';
 
 const _air = LibraryItemSubject(air);
@@ -330,6 +331,9 @@ void _questionTests() {
   test('it also says how many downloads of the album or the artist it cancels, '
       'those that wait or run', () async {
     final h = await ItemMenuHarness.create();
+    await CatalogSeed(
+      h.db,
+    ).track('of-bo', artistId: 9, albumId: 9, downloaded: true);
     await h.removeDownload('a3');
     h.downloads.put([
       for (var n = 3; n <= 12; n++)
@@ -341,6 +345,7 @@ void _questionTests() {
         ),
       trackJob('m1', albumId: 7, artistId: 4),
       trackJob('z1', albumId: 4, artistId: 9),
+      trackJob('guest', albumId: 9, artistId: 9),
       trackJob(
         'a1',
         albumId: 9,

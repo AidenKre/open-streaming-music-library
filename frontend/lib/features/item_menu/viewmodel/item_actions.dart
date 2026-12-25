@@ -89,7 +89,7 @@ final class ItemMenuFacts extends ValueEqual {
     required this.availability,
     required this.downloadedCount,
     required this.offersConvert,
-    this.isOffline = false,
+    required this.isOffline,
     this.conversion,
     this.isDamaged = false,
     this.isCurrentEntry = false,
