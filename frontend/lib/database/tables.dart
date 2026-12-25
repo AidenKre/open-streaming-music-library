@@ -61,6 +61,9 @@ class Tracks extends Table {
   // depth. The size of this device's download is `file_size_bytes`.
   IntColumn get masterSizeBytes => integer().nullable()();
   IntColumn get bitDepth => integer().nullable()();
+  // Which file of the track the server has: it counts up with every new one,
+  // so a stream can name the file its byte ranges are of. Null = unknown.
+  IntColumn get fileVersion => integer().nullable()();
   // Bitrate of the file actually stored on disk. Null until a download
   // completes. May differ from trackmetadata.bitrate_kbps when downloaded at
   // a lower quality than the server source (e.g. 128 kbps download from a

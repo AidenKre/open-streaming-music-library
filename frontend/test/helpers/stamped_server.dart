@@ -128,6 +128,7 @@ Map<String, Object?> trackJson(
   int revision = 9,
   int? masterSize,
   int? bitDepth,
+  int? fileVersion,
 }) => {
   'uuid_id': uuid,
   'created_at': 0,
@@ -135,6 +136,7 @@ Map<String, Object?> trackJson(
   'revision': revision,
   'master_size': masterSize,
   'bits_per_sample': bitDepth,
+  'file_version': fileVersion,
   'metadata': {
     'title': title,
     'artist': 'ServerA',

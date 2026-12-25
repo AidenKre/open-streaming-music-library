@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -31,6 +33,8 @@ import 'no_server_api.dart';
 import 'queue_fixtures.dart';
 import 'run_async_until.dart';
 import 'server_binding.dart';
+import 'stamped_server.dart' show trackJson;
+import 'stub_track_sync.dart';
 import 'sync_tombstone.dart';
 import 'test_container.dart';
 import 'test_database.dart';
@@ -203,6 +207,31 @@ class SavedPlace {
   }
 }
 
+/// A server that answers only what it is asked of the tracks in
+/// [fileVersions].
+class TrackServer extends TracksApi {
+  TrackServer() : super(api: noServerApi());
+
+  final fileVersions = <String, int>{};
+
+  /// The tracks that were asked for, oldest first.
+  final asked = <String>[];
+
+  /// When set, the next answer waits for it.
+  Completer<void>? heldAnswer;
+
+  @override
+  Future<ClientTrackDto> getTrack(String uuidId) async {
+    asked.add(uuidId);
+    final held = heldAnswer;
+    heldAnswer = null;
+    await held?.future;
+    final version = fileVersions[uuidId];
+    if (version == null) return super.getTrack(uuidId);
+    return ClientTrackDto.fromJson(trackJson(uuidId, fileVersion: version));
+  }
+}
+
 /// Tracks `f0` to `f59`: more than the engine is ever given ahead of the
 /// playing one.
 final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
@@ -215,6 +244,8 @@ class RunningQueue {
 
   final AppDatabase db;
   final engine = TokenAwareFakeEngine();
+  final sync = RecordingTrackSync();
+  final server = TrackServer();
   final clock = FakeClock();
 
   /// What the media session of the operating system is told.
@@ -279,6 +310,8 @@ class RunningQueue {
         ),
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(engine),
+        trackSyncProvider.overrideWith(() => sync),
+        tracksApiProvider.overrideWithValue(server),
         failureLogProvider.overrideWithValue(
           (_, {name = '', error, stackTrace}) => loggedErrors.add(error),
         ),
@@ -302,8 +335,16 @@ class RunningQueue {
 
   void _taskStarted(String task, Future<void> settled) {
     _tasks.add(settled);
+    _awaitedTasks.remove(task)?.complete((settled: settled));
     if (task == 'startup restore') _startedUp.complete(settled);
   }
+
+  final _awaitedTasks = <String, Completer<({Future<void> settled})>>{};
+
+  /// The next task called [task] that the player starts on its own, once it
+  /// has started.
+  Future<({Future<void> settled})> nextTask(String task) =>
+      (_awaitedTasks[task] = Completer()).future;
 
   QueuePlayer get player => container.read(queuePlayerProvider.notifier);
   AudioState get state => container.read(queuePlayerProvider);
@@ -428,6 +469,36 @@ class RunningQueue {
     final result = await applySyncTombstone(db, uuids, queueRepository: repo);
     return result.affectedQueueSessionIds;
   }
+
+  /// Every track of the library has the file version [version] here.
+  Future<void> setFileVersions(int version) =>
+      db.update(db.tracks).write(TracksCompanion(fileVersion: Value(version)));
+
+  /// The server has the file [version] of [uuid] by now, and a sync that brings
+  /// it has ended. Waits for the new file to be loaded, and [untilSettled]
+  /// for every other task as well.
+  Future<void> syncBringsFile(
+    String uuid,
+    int version, {
+    bool untilSettled = true,
+  }) async {
+    final heard = nextTask('new files');
+    server.fileVersions[uuid] = version;
+    sync.set(const TrackSyncState(isSyncing: true));
+    await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+      TracksCompanion(fileVersion: Value(version)),
+    );
+    sync.set(const TrackSyncState());
+    await (await heard).settled;
+    if (untilSettled) await settled();
+  }
+
+  /// The version each loaded stream was built for, by track.
+  Future<Map<String, int?>> loadedVersions() async => {
+    for (final entry in await entries())
+      if (engine.builtVersions.containsKey(entry.itemId))
+        entry.uuidId: engine.builtVersions[entry.itemId],
+  };
 
   /// A sync has taken [uuids] out, and has told the player.
   Future<void> syncedDeletionOf(List<String> uuids) async {

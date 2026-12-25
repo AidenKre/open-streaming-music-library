@@ -1,9 +1,8 @@
 // The conversion rules live in the model. ConversionService decides whether
-// a conversion may start (online, not loaded in the player, a fresh
-// completed sync, no pending edit, the track still exists, the server
-// advertises convert with an allowed target, a still-valid preset) and maps
-// enqueue/cancel failures to user text. The view only shows the sheets and
-// the messages it returns.
+// a conversion may start (online, a fresh completed sync, no pending edit,
+// the track still exists, the server advertises convert with an allowed
+// target, a still-valid preset) and maps enqueue/cancel failures to user
+// text. The view only shows the sheets and the messages it returns.
 import 'dart:async';
 import 'dart:convert';
 
@@ -163,7 +162,6 @@ void main() {
   ({ProviderContainer c, _Sync sync, _Jobs jobs}) scope({
     bool offline = false,
     TrackUI? playing,
-    TrackUI? Function()? playingNow,
     _Sync? sync,
     _Jobs? jobs,
     AppInfo caps = _caps,
@@ -178,10 +176,7 @@ void main() {
       offline: offline,
       gate: gate,
       overrides: [
-        if (playingNow != null)
-          currentTrackProvider.overrideWith((ref) => playingNow())
-        else
-          currentTrackProvider.overrideWithValue(playing),
+        currentTrackProvider.overrideWithValue(playing),
         trackSyncProvider.overrideWith(() => s),
         appInfoProvider.overrideWith((ref) async {
           if (appInfoError != null) {
@@ -384,14 +379,6 @@ void main() {
             make: () => scope(offline: true),
             arrange: null,
           ),
-          'loaded in the player': (
-            message:
-                'This track is loaded in the player. Stop or skip it before '
-                'converting.',
-            syncs: false,
-            make: () => scope(playing: _loaded('u1')),
-            arrange: null,
-          ),
           'sync failed': (
             message: "Couldn't sync with the server. Try again.",
             syncs: true,
@@ -517,21 +504,14 @@ void main() {
       expect(s.jobs.enqueued.single['targetBitrateKbps'], isNull);
     });
 
-    test('playback that started meanwhile refuses the submit', () async {
-      TrackUI? nowPlaying;
-      final s = scope(playingNow: () => nowPlaying);
+    test('a track that plays is converted', () async {
+      final s = scope(playing: _loaded('u1'));
       final d = await draft(s.c);
-      nowPlaying = _loaded('u1'); // playback started while the sheets were open
-      s.c.invalidate(currentTrackProvider);
       final error = await service(
         s.c,
       ).submit(d, const ConvertTargetChoice(codec: 'aac', bitrateKbps: 192));
-      expect(
-        error,
-        'This track is loaded in the player. Stop or skip it before '
-        'converting.',
-      );
-      expect(s.jobs.enqueued, isEmpty);
+      expect(error, isNull);
+      expect(s.jobs.enqueued.single['uuidId'], 'u1');
     });
 
     test(

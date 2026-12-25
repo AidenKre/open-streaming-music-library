@@ -2243,9 +2243,10 @@ class QueuePlayer extends Notifier<AudioState>
     final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
     final uuid = entry?.uuidId ?? trackUuid;
     if (uuid == null) return;
-    final kind = await _classifier.classify(
+    final (:kind, :newVersion) = await _classifier.classify(
       trackUuid: uuid,
       filePath: sourcePath,
+      streamedVersion: null,
       uncertain: false,
     );
     // The listener moved on (every user move and new seed starts a new run)
@@ -2314,6 +2315,7 @@ class QueuePlayer extends Notifier<AudioState>
     SourceFailureKind kind,
   ) async {
     switch (kind) {
+      case SourceFailureKind.replacedOnServer:
       case SourceFailureKind.transient:
       case SourceFailureKind.unknown:
         return;

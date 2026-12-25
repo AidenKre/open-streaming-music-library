@@ -52,6 +52,9 @@ class QueuePlaybackEntry {
   /// unknown).
   final String? sourceCodec;
 
+  /// Which file of the track the server has (null: unknown).
+  final int? fileVersion;
+
   const QueuePlaybackEntry({
     required this.itemId,
     required this.queueType,
@@ -61,6 +64,7 @@ class QueuePlaybackEntry {
     this.filePath,
     this.downloadedCodec,
     this.sourceCodec,
+    this.fileVersion,
   });
 
   /// The same entry without its download ([filePath] null): every other

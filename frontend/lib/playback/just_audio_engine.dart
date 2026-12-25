@@ -802,6 +802,10 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   }
 
   @override
+  bool streamsOldFileOf(QueuePlaybackEntry stored) =>
+      throw UnimplementedError();
+
+  @override
   Future<void> seekToItem(
     int itemId, {
     Duration position = Duration.zero,

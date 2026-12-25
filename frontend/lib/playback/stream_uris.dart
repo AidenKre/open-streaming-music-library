@@ -11,6 +11,7 @@ Uri buildTrackStreamUri(
   String baseUrl,
   String uuidId, {
   String? quality,
+  int? fileVersion,
   String? mediaToken,
 }) {
   final baseUri = Uri.parse(baseUrl);

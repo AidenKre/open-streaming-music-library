@@ -272,6 +272,16 @@
             "dsl_features": []
           },
           {
+            "name": "file_version",
+            "getter_name": "fileVersion",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
             "name": "downloaded_bitrate_kbps",
             "getter_name": "downloadedBitrateKbps",
             "moor_type": "int",
@@ -3473,7 +3483,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"tracks\" (\"uuid_id\" TEXT NOT NULL, \"file_path\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"last_updated\" INTEGER NOT NULL, \"revision\" INTEGER NOT NULL, \"master_size_bytes\" INTEGER NULL, \"bit_depth\" INTEGER NULL, \"downloaded_bitrate_kbps\" INTEGER NULL, \"file_size_bytes\" INTEGER NULL, \"downloaded_quality\" TEXT NULL, \"downloaded_at_revision\" INTEGER NULL, \"downloaded_codec\" TEXT NULL, \"stale_dismissed_at_revision\" INTEGER NULL, \"own_edits_from\" INTEGER NULL, \"own_edits_to\" INTEGER NULL, \"damaged_file_path\" TEXT NULL, PRIMARY KEY (\"uuid_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"tracks\" (\"uuid_id\" TEXT NOT NULL, \"file_path\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"last_updated\" INTEGER NOT NULL, \"revision\" INTEGER NOT NULL, \"master_size_bytes\" INTEGER NULL, \"bit_depth\" INTEGER NULL, \"file_version\" INTEGER NULL, \"downloaded_bitrate_kbps\" INTEGER NULL, \"file_size_bytes\" INTEGER NULL, \"downloaded_quality\" TEXT NULL, \"downloaded_at_revision\" INTEGER NULL, \"downloaded_codec\" TEXT NULL, \"stale_dismissed_at_revision\" INTEGER NULL, \"own_edits_from\" INTEGER NULL, \"own_edits_to\" INTEGER NULL, \"damaged_file_path\" TEXT NULL, PRIMARY KEY (\"uuid_id\"));"
         }
       ]
     },
