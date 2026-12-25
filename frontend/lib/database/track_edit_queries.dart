@@ -8,8 +8,8 @@ extension SavedEdit on PendingEdit {
       values.isNotEmpty && _hasTags(server, values);
 
   /// Whether the tags in [server] are those from before this edit with its
-  /// values. The server derives the year and the date from each other, so the
-  /// one the edit does not name says nothing.
+  /// values. On the server an edit of the date sets the year too, and one of
+  /// the year alone makes it the date.
   bool _isOnlyChangeIn(ClientTrackDto server) {
     final original = originalValuesJson;
     if (original == null) return false;
@@ -18,7 +18,7 @@ extension SavedEdit on PendingEdit {
     if (edited.containsKey('date')) {
       expected.remove('year');
     } else if (edited.containsKey('year')) {
-      expected.remove('date');
+      expected['date'] = edited['year']?.toString();
     }
     return _hasTags(server, expected);
   }

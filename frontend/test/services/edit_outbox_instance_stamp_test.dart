@@ -1,9 +1,10 @@
 // An edit-outbox flush whose PATCH response is stamped by another server
 // instance treats that edit as not delivered:
 //  * the flush stops at the first mismatching response: that edit's row,
-//    and every local catalog row, stay exactly as before the send (not
-//    sent, acknowledged, conflicted or rejected), whatever the status
-//    (200, 409, 404, 422, 503);
+//    and every local catalog row, stay as before the send (not
+//    acknowledged, conflicted or rejected), whatever the status
+//    (200, 409, 404, 422, 503). The row counts as sent: an earlier attempt of
+//    the request can have reached the bound server;
 //  * no later pending edit is sent, and the catalog pull of the same sync
 //    does not run;
 //  * the different-server flow runs (the gate blocks), from the sync
@@ -112,7 +113,7 @@ void main() {
         isEmpty,
         reason: 'no conflict refetch, no catalog pull',
       );
-      expect(await catalogAndOutboxSnapshot(db), before);
+      expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
       expectDifferentServer();
       final state = c.read(trackSyncProvider).value!;
       expect(state.error ?? '', isNot(contains(otherInstance)));
@@ -130,7 +131,7 @@ void main() {
       await pumpEventQueue();
 
       expect(server.requestsMatching('PATCH'), hasLength(1));
-      expect(await catalogAndOutboxSnapshot(db), before);
+      expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
       expectDifferentServer();
     },
   );
@@ -272,9 +273,42 @@ void _undeliveredTests(_Parts Function() app) {
     await pumpEventQueue();
 
     expect(server.requestsMatching('PATCH'), hasLength(1));
-    expect(await catalogAndOutboxSnapshot(db), before);
+    expect(await catalogAndOutboxSnapshot(db), _maybeSaved(before, 'u1'));
     _expectDifferentServer(gate);
   });
+
+  test(
+    'an edit whose first attempt may have been saved before another instance '
+    'answered is not joined by the next one',
+    () async {
+      final (:db, :server, :gate, :c) = app();
+      var attempts = 0;
+      server.onPatchTrack = (uuid, _) {
+        if (++attempts == 1) throw http.ClientException('lost');
+        server.stamp = otherInstance;
+        return (200, {'uuid_id': uuid, 'revision': 6});
+      };
+      final outbox = c.read(editOutboxProvider);
+      await outbox.flush();
+      expect(attempts, 2);
+      _expectDifferentServer(gate);
+
+      await outbox.enqueue(
+        uuidId: 'u1',
+        edit: const MetadataEdit.empty().set('title', 'Next'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 5,
+      );
+      final edits = await db.select(db.pendingEdits).get();
+      expect(
+        [
+          for (final edit in edits)
+            if (edit.uuidId == 'u1') (edit.values['title'], edit.sent),
+        ],
+        [('Mine u1', true), ('Next', false)],
+      );
+    },
+  );
 
   test("another instance's answer after a sign-out is reported, and the queue "
       'is left as the sign-out found it', () async {
