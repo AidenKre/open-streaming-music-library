@@ -14,6 +14,7 @@ import 'package:frontend/ui/common/play_shuffle_row.dart';
 import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/head_above_list.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/page_template.dart';
@@ -186,6 +187,10 @@ class _LibraryListHead extends StatelessWidget {
   final LibraryCommands commands;
   final bool isWide;
 
+  /// Below Play and Shuffle.
+  static const _beforeRows = 14.0;
+  static const _beforeRowsOnWide = 22.0;
+
   @override
   Widget build(BuildContext context) {
     final side = isWide ? 40.0 : 16.0;
@@ -197,7 +202,10 @@ class _LibraryListHead extends StatelessWidget {
           children: [
             if (state.status is LoadingStatus || state.status is ReadyStatus)
               Padding(
-                padding: EdgeInsets.only(top: 8, bottom: isWide ? 22 : 14),
+                padding: EdgeInsets.only(
+                  top: context.osml.space(.sm),
+                  bottom: isWide ? _beforeRowsOnWide : _beforeRows,
+                ),
                 child: _playRow,
               ),
             SyncLineView(

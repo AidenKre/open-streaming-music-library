@@ -4,6 +4,7 @@ import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/ui/common/downloaded_chip.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/menu.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
@@ -99,14 +100,19 @@ class _Named extends StatelessWidget {
   final double nameWidth;
   final Widget child;
 
+  /// Twice how far below the middle of the line the name stands.
+  static const _belowMiddle = 5.0;
+
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: .min,
     children: [
       Container(
         width: nameWidth,
-        // As on the approved pages it stands a little below the middle.
-        padding: const EdgeInsets.only(left: 2, top: 5),
+        padding: EdgeInsets.only(
+          left: context.osml.space(.xxs),
+          top: _belowMiddle,
+        ),
         child: SpacedCapitals(name, ink: .textMuted),
       ),
       Flexible(child: child),

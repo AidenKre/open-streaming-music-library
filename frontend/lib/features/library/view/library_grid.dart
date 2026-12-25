@@ -55,14 +55,18 @@ class LibraryGrid extends StatelessWidget {
   static const _linesAhead = 3;
 
   @override
-  Widget build(BuildContext context) => OsmlLayoutBuilder(
-    builder: (_, layout) => SliverLayoutBuilder(
-      builder: (_, page) =>
-          _linesOf(context, _Columns.of(tile, page.crossAxisExtent, layout)),
+  Widget build(BuildContext context) => _TileKeys(
+    builder: (globalKeyOf) => OsmlLayoutBuilder(
+      builder: (_, layout) => SliverLayoutBuilder(
+        builder: (_, page) => _linesOf(
+          _Columns.of(tile, page.crossAxisExtent, layout),
+          globalKeyOf,
+        ),
+      ),
     ),
   );
 
-  Widget _linesOf(BuildContext grid, _Columns columns) {
+  Widget _linesOf(_Columns columns, GlobalKey Function(Key tile) globalKeyOf) {
     final count = columns.count;
     final lines = (itemCount / count).ceil();
     final asking = math.max(0, lines - 1 - _linesAhead);
@@ -87,7 +91,7 @@ class LibraryGrid extends StatelessWidget {
                   )
                     SizedBox(
                       width: columns.width,
-                      child: _tileAt(index, grid: grid),
+                      child: _tileAt(index, globalKeyOf),
                     ),
                 ],
               ),
@@ -99,28 +103,32 @@ class LibraryGrid extends StatelessWidget {
   }
 
   /// Tab goes through all of a tile before it goes to the next one.
-  Widget _tileAt(int index, {required BuildContext grid}) {
+  Widget _tileAt(int index, GlobalKey Function(Key tile) globalKeyOf) {
     final key = keyOf(index);
     return FocusTraversalGroup(
-      key: _TileKey(grid, key),
+      key: globalKeyOf(key),
       child: KeyedSubtree(key: key, child: itemBuilder(index)),
     );
   }
 }
 
-/// Lets the tile [tile] of a [grid] take its state along to another line.
-class _TileKey extends GlobalKey {
-  const _TileKey(this.grid, this.tile) : super.constructor();
+/// The keys of the tiles of one grid, with which a tile takes its state along
+/// to another line.
+class _TileKeys extends StatefulWidget {
+  const _TileKeys({required this.builder});
 
-  final BuildContext grid;
-  final Key tile;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _TileKey && identical(other.grid, grid) && other.tile == tile;
+  final Widget Function(GlobalKey Function(Key tile) keyOf) builder;
 
   @override
-  int get hashCode => Object.hash(identityHashCode(grid), tile);
+  State<_TileKeys> createState() => _TileKeysState();
+}
+
+class _TileKeysState extends State<_TileKeys> {
+  final _keys = <Key, GlobalKey>{};
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder((tile) => _keys.putIfAbsent(tile, GlobalKey.new));
 }
 
 /// The lines of a [LibraryGrid]: how many tiles stand in one, how wide each is
