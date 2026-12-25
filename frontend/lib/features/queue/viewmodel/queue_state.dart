@@ -75,7 +75,18 @@ final class QueueState extends ValueEqual {
 
   /// This state with the list standing at [place].
   QueueState standingAt(QueuePlace? place, {required bool scrolledToCurrent}) =>
-      throw UnimplementedError();
+      QueueState(
+        status: status,
+        rows: rows,
+        beforeStatus: beforeStatus,
+        afterStatus: afterStatus,
+        place: place,
+        scrolledToCurrent: scrolledToCurrent,
+        headings: headings,
+        queuedCount: queuedCount,
+        queuedLength: queuedLength,
+        canClear: canClear,
+      );
 
   @override
   List<Object?> get fields => [

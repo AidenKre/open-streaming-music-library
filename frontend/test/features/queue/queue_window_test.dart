@@ -65,7 +65,7 @@ void _stretchTests() {
     expect((state.beforeStatus, state.afterStatus), (_end, _more));
 
     await h.play(at: 299);
-    state = await h.shows((state) => state.rows.last.title == 'Song 300');
+    state = await h.shows((state) => state.titles.lastOrNull == 'Song 300');
     expect(state.stretch, ('Song 259', 'Song 300', 42));
     expect((state.beforeStatus, state.afterStatus), (_more, _end));
   });
@@ -160,7 +160,7 @@ void _replacedTests() {
     held.complete();
     // Answered after the held one.
     await h.writeTitle(3, 'Last');
-    await h.shows((state) => state.rows.last.title == 'Last');
+    await h.shows((state) => state.titles.lastOrNull == 'Last');
     expect(seen.map((state) => state.titles), [
       ['Song 1', 'Song 2', 'Last'],
     ]);

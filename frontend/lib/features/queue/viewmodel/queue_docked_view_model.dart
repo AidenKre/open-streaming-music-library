@@ -6,10 +6,10 @@ import 'package:riverpod/riverpod.dart';
 class QueueDockedViewModel extends ViewModel<bool>
     implements QueueDockCommands {
   @override
-  bool build() => throw UnimplementedError();
+  bool build() => false;
 
   @override
-  void toggleDocked() => throw UnimplementedError();
+  void toggleDocked() => state = !state;
 }
 
 final queueDockedProvider = NotifierProvider<QueueDockedViewModel, bool>(

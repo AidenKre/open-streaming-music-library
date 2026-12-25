@@ -101,7 +101,7 @@ void _anchorTests() {
     final before = await h.showsRead();
     h.scroll('Song 30', 4, last: 'Song 38');
     final moved = before.row('Song 30').entryId;
-    final ids = (await h.order())..remove(moved);
+    final ids = [...await h.order()]..remove(moved);
     await h.reorder([...ids.take(250), moved, ...ids.skip(250)]);
     final state = await h.shows((state) => state.titles.contains('Song 251'));
     expect(state.top, ('Song 30', 4.0));

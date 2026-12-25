@@ -146,9 +146,7 @@ void _headingTests() {
     await h.play(at: 1, added: [4, 5], songs: [1, 2, 3]);
     final [one, four, five, two, three] = await h.order();
     await h.reorder([one, two, four, five, three]);
-    final state = await h.shows(
-      (state) => state.titles.join() == 'Song 1Song 2Song 4Song 5Song 3',
-    );
+    final state = await h.shows((state) => state.headings.length == 3);
     expect(state.headingTexts, [
       ('From your library · in order (2)', 'Song 2'),
       ('Added by you (2)', 'Song 4'),
