@@ -42,7 +42,8 @@ LoadStatus statusOfEmptyLibrary({
 
 /// What stands in place of a list that was read and has no row. [hasMusic] is
 /// what `libraryHasMusicProvider` gives, [message] says what is missing in a
-/// library that has music; the rest is as for [statusOfEmptyLibrary].
+/// library that has music. It is said only after a whole sync, as until then
+/// the row may still come; the rest is as for [statusOfEmptyLibrary].
 LoadStatus statusOfEmptyList({
   required String message,
   required bool? hasMusic,
@@ -50,6 +51,6 @@ LoadStatus statusOfEmptyList({
   required SyncLine syncLine,
 }) => switch (hasMusic) {
   null => const LoadingStatus(),
-  false => statusOfEmptyLibrary(hasSynced: hasSynced, syncLine: syncLine),
-  true => EmptyStatus(message: message),
+  true when hasSynced ?? false => EmptyStatus(message: message),
+  _ => statusOfEmptyLibrary(hasSynced: hasSynced, syncLine: syncLine),
 };

@@ -16,6 +16,7 @@ void main() {
   _emptyTabTests();
   _filterTests();
   _firstSyncTests();
+  _partlySyncedTest();
 }
 
 Iterable<LoadStatus> _statusesOf(LibraryPageHarness h) =>
@@ -86,5 +87,25 @@ void _firstSyncTests() {
 
     await h.endFirstSync();
     await h.shows((state) => state.status == _noMusic);
+  });
+}
+
+void _partlySyncedTest() {
+  test('while only a part of the library has come, a search without a row does '
+      'not say that there are no results', () async {
+    final h = await LibraryPageHarness.create(hasSynced: false);
+    h.listen();
+    await h.showsRows(['Ann', 'Bo', 'Cy', 'Di']);
+
+    h.commands.submitSearchText('later');
+    await h.shows((state) => state.status == _notSynced);
+    h.sync.set(const TrackSyncState(library: SyncingLine()));
+    await h.shows((state) => state.status is LoadingStatus);
+
+    await h.endFirstSync();
+    await h.shows(
+      (state) =>
+          state.status == const EmptyStatus(message: 'No results for “later”.'),
+    );
   });
 }
