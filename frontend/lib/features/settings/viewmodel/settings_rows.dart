@@ -1,4 +1,5 @@
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/features/settings/viewmodel/appearance_rows.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -27,10 +28,10 @@ List<SettingsRow> _rowsOf(
       ),
     ...contributed,
   ],
+  SettingsSection.appearance => ref.watch(appearanceRowsProvider),
   SettingsSection.playback ||
   SettingsSection.downloads ||
   SettingsSection.home ||
-  SettingsSection.appearance ||
   SettingsSection.syncAndStorage ||
   SettingsSection.serverAndAccount ||
   SettingsSection.about => contributed,

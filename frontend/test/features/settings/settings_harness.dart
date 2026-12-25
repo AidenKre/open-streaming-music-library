@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/features/settings/settings_viewmodel.dart';
+import 'package:frontend/features/settings/viewmodel/appearance_rows.dart';
 import 'package:frontend/models/app/library_tool.dart';
 import 'package:frontend/services/library_tools.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -45,12 +46,14 @@ class HeldSettings extends SettingsNotifier {
 }
 
 /// The Settings page's view model over [HeldSettings] and the rows of a
-/// made-up feature. The server offers no library tool unless [tools] says so.
+/// made-up feature. The server offers no library tool unless [tools] says so,
+/// and the page has its own rows of Appearance only when [ownAppearance].
 class SettingsHarness {
   SettingsHarness({
     Map<SettingsSection, List<SettingsRow>> rows = const {},
     List<LibraryTool> tools = const [],
     FutureOr<AppSettings> settings = const AppSettings(),
+    bool ownAppearance = false,
     List<Override> overrides = const [],
   }) : settings = HeldSettings(settings) {
     container = testContainer(
@@ -58,6 +61,10 @@ class SettingsHarness {
         settingsProvider.overrideWith(() => this.settings),
         libraryToolsProvider.overrideWithValue(tools),
         contributedSettingsRowsProvider.overrideWith((ref) => ref.watch(_rows)),
+        if (!ownAppearance)
+          appearanceRowsProvider.overrideWith(
+            (ref) => ref.watch(_rows)[SettingsSection.appearance] ?? [],
+          ),
         ...overrides,
       ],
     );

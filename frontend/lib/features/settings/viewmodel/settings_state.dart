@@ -56,7 +56,12 @@ sealed class RowControl extends ValueEqual {
 
 /// Takes `toggle`.
 final class SwitchControl extends RowControl {
-  const SwitchControl({required this.isOn, this.lockedReason});
+  const SwitchControl({
+    required this.isOn,
+    this.lockedReason,
+    this.compactSubtitle,
+    this.standsOut = false,
+  });
 
   /// Null: not known.
   final bool? isOn;
@@ -64,8 +69,15 @@ final class SwitchControl extends RowControl {
   /// Why it cannot be changed now; null when it can.
   final String? lockedReason;
 
+  /// Said in place of the row's subtitle on a compact layout; null when that
+  /// says the same.
+  final String? compactSubtitle;
+
+  /// Whether the row is marked.
+  final bool standsOut;
+
   @override
-  List<Object?> get fields => [isOn, lockedReason];
+  List<Object?> get fields => [isOn, lockedReason, compactSubtitle, standsOut];
 }
 
 /// Takes `choose`.

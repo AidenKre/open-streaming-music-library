@@ -63,9 +63,26 @@ final class SwitchRow extends DeviceSettingRow<bool> {
     super.setting, {
     required super.title,
     super.subtitle,
+    this.compactSubtitle,
     super.keywords,
     super.lockedReason,
-  });
+    this.forcedValue,
+    this.standsOutWhenOn = false,
+  }) : assert(
+         forcedValue == null || lockedReason != null,
+         'A row says why it does not show what is stored.',
+       );
+
+  /// Said in place of [subtitle] on a compact layout, where that would not end
+  /// before the switch; null when it does.
+  final String? compactSubtitle;
+
+  /// What holds in place of the stored value while the row is locked; null when
+  /// the stored one does.
+  final bool? forcedValue;
+
+  /// Whether the row is marked while it is on, as it holds the whole app still.
+  final bool standsOutWhenOn;
 }
 
 /// Offers [values] in their order, each under the label [labelOf] gives it.
