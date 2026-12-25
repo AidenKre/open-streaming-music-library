@@ -9,8 +9,6 @@ import 'package:frontend/services/session_service.dart';
 import '../../helpers/run_async_until.dart';
 import 'deletions_harness.dart';
 
-const _needsConnection = 'Deletion history needs a connection.';
-
 /// The page with one receipt, 'old', of a track that was deleted and one that
 /// was not.
 Future<DeletionsHarness> _oneReceipt() async {
@@ -120,7 +118,7 @@ void _unreadableTests() => group(
         h.commands.openReceipt('old');
         expect(
           h.state.row('old').details!.status,
-          const ErrorStatus(message: _needsConnection, canRetry: true),
+          const ErrorStatus(message: needsConnectionText, canRetry: true),
         );
         await h.deletions.settlePass();
         h.goOnline();
@@ -150,7 +148,7 @@ void _unreadableTests() => group(
       for (final id in ['old', 'older']) {
         expect(
           h.state.row(id).details!.status,
-          const ErrorStatus(message: _needsConnection, canRetry: true),
+          const ErrorStatus(message: needsConnectionText, canRetry: true),
         );
       }
     });
@@ -167,7 +165,7 @@ void _unreadableTests() => group(
       );
       expect(
         state.row('old').details!.status,
-        const ErrorStatus(message: _needsConnection, canRetry: true),
+        const ErrorStatus(message: needsConnectionText, canRetry: true),
       );
     });
 

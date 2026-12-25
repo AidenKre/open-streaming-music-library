@@ -3,8 +3,10 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/deletion_history_text.dart';
+import 'package:frontend/models/track_names.dart';
 
 import 'deletions_harness.dart';
 
@@ -115,6 +117,71 @@ void _firstPartTests() => group('the first part', () {
     expect(state.first, ['elsewhere']);
     expect(state.unfinished.single.namesText, 'Cedar, Dune');
     expect((await h.showsRead()).second, isEmpty);
+  });
+});
+
+void _elsewhereTests() => group('deletions of another device', () {
+  test('a deletion that another device starts while the page is open is in the '
+      'first part when the first page is read again', () async {
+    final h = await DeletionsHarness.create();
+    final id = await h.delete(['a']);
+    await h.showsPage();
+    h.serverHas('elsewhere', 'running', createdAt: decemberSecond + 90);
+
+    h.serverEnds(id, 'succeeded', itemStatus: 'deleted');
+    await h.poll();
+
+    final state = await h.shows((state) => state.first.contains('elsewhere'));
+    expect(state.first, ['elsewhere']);
+    expect(state.second, [id]);
+    expect((await h.showsRead()).moreStatus, const ReadyStatus());
+  });
+
+  test('deletions under way that the network dropped are asked for again once '
+      'the app is online again', () async {
+    final h = await DeletionsHarness.create();
+    h.pageSize = 1;
+    h.serverHas('elsewhere', 'running', createdAt: 100);
+    h.serverHas('new', 'succeeded', createdAt: 200);
+    final list = h.api.onListUnfinished;
+    h.api.onListUnfinished = (_, _) async =>
+        throw NetworkException('down', attemptsMade: 1);
+    expect((await h.showsPage()).first, isEmpty);
+    h.api.onListUnfinished = list;
+
+    h
+      ..goOffline()
+      ..goOnline();
+
+    final state = await h.shows((state) => state.unfinished.isNotEmpty);
+    expect(state.first, ['elsewhere']);
+    expect(state.second, ['new']);
+  });
+
+  test('a track without a known name is left out of the names, and one that is '
+      'really called so is not', () async {
+    final h = await DeletionsHarness.create();
+    h.serverHas(
+      'elsewhere',
+      'running',
+      createdAt: 100,
+      tracks: {unknownTrackName: 'running', ' ': 'running'},
+    );
+    await h.showsPage();
+
+    h.commands.openUnfinished('elsewhere');
+    final state = await h.shows(
+      (state) =>
+          state.unfinished.isNotEmpty &&
+          state.unfinished.single.details!.tracks.last.title != null,
+    );
+
+    final row = state.unfinished.single;
+    expect(row.namesText, unknownTrackName);
+    expect(row.countText, '2 tracks');
+    expect([
+      for (final track in row.details!.tracks) track.title,
+    ], everyElement(unknownTrackName));
   });
 });
 
@@ -288,6 +355,7 @@ void _statusTests() => group('the page', () {
 
 void main() {
   _firstPartTests();
+  _elsewhereTests();
   _movingTests();
   _manyStepsTests();
   _statusTests();

@@ -50,7 +50,7 @@ class ReceiptPages {
 
   /// Whether the first page is to be read once the page being read is there.
   bool _owesFirst = false;
-  bool _hasUnfinished = false;
+  bool _isUnfinishedLoaded = false;
   bool _isLoadingUnfinished = false;
 
   /// The deletions the server calls finished.
@@ -92,7 +92,7 @@ class ReceiptPages {
   }
 
   /// Asks again for every unfinished deletion with the next first page.
-  void forgetUnfinished() => _hasUnfinished = false;
+  void forgetUnfinished() => _isUnfinishedLoaded = false;
 
   Future<void> _read(String? after) async {
     _failure = null;
@@ -101,7 +101,7 @@ class ReceiptPages {
       return;
     }
     _isReading = true;
-    if (after == null && !_hasUnfinished) unawaited(_loadUnfinished());
+    if (after == null && !_isUnfinishedLoaded) unawaited(_loadUnfinished());
     try {
       final page = await _api.listJobs(
         after: after,
@@ -166,7 +166,8 @@ class ReceiptPages {
   );
 
   void _connectionIsBack() {
-    if (_closed.isCompleted || _failure?.needsConnection != true) return;
+    if (_closed.isCompleted) return;
+    if (_failure?.needsConnection != true && _isUnfinishedLoaded) return;
     readAgain();
     _onChange();
   }
@@ -177,7 +178,7 @@ class ReceiptPages {
     final isLoaded = await _manager.loadUnfinished();
     if (_closed.isCompleted) return;
     _isLoadingUnfinished = false;
-    _hasUnfinished = isLoaded;
+    _isUnfinishedLoaded = isLoaded;
     _onChange();
   }
 }

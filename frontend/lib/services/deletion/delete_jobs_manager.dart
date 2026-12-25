@@ -251,8 +251,7 @@ class DeleteJobsManager {
     final wanted = uuids.toSet();
     return _jobs.value.values.any(
       (j) =>
-          (j.phase == DeleteJobPhase.submitting ||
-              j.phase == DeleteJobPhase.unconfirmed) &&
+          j.phase.awaitsAnswer &&
           j.targets.any((t) => wanted.contains(t.uuidId)),
     );
   }

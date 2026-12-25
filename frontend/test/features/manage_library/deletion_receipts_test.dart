@@ -9,8 +9,6 @@ import 'package:frontend/services/session_service.dart';
 
 import 'deletions_harness.dart';
 
-const _needsConnection = 'Deletion history needs a connection.';
-
 /// The receipts r5 to r1, the newest first, two to a page.
 Future<DeletionsHarness> _fiveReceipts({bool isVerified = true}) async {
   final h = await DeletionsHarness.create(isVerified: isVerified);
@@ -136,7 +134,7 @@ void _connectionTests() => group('a list that could not be read', () {
     final failed = await h.showsPage();
     expect(
       failed.status,
-      const ErrorStatus(message: _needsConnection, canRetry: true),
+      const ErrorStatus(message: needsConnectionText, canRetry: true),
     );
     expect(h.historyReads, isEmpty);
 
@@ -154,7 +152,7 @@ void _connectionTests() => group('a list that could not be read', () {
       ..openPage();
     expect(
       h.state.status,
-      const ErrorStatus(message: _needsConnection, canRetry: true),
+      const ErrorStatus(message: needsConnectionText, canRetry: true),
     );
     expect(h.historyReads, isEmpty);
 
@@ -173,7 +171,7 @@ void _connectionTests() => group('a list that could not be read', () {
     final failed = await h.showsRead();
     expect(
       failed.moreStatus,
-      const ErrorStatus(message: _needsConnection, canRetry: true),
+      const ErrorStatus(message: needsConnectionText, canRetry: true),
     );
     h.goOffline();
     h.historyError = null;

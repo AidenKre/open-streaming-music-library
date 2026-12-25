@@ -52,7 +52,18 @@ enum DeleteJobPhase {
       this == failed;
 
   /// Whether the server lists the job among those it has finished.
-  bool get hasReceipt => isTerminal && this != rejected;
+  bool get hasReceipt => switch (this) {
+    submitting || unconfirmed || accepted || running => false,
+    rejected || unknown => false,
+    completed || partial || failed => true,
+  };
+
+  /// Whether the server has not yet said that it takes or refuses the job.
+  bool get awaitsAnswer => switch (this) {
+    submitting || unconfirmed => true,
+    accepted || running || completed => false,
+    partial || rejected || failed || unknown => false,
+  };
 
   /// Whether the job is over, or not followed any more, and some track may not
   /// have been deleted.

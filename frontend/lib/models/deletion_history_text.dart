@@ -1,5 +1,6 @@
 // What the Deletions page says of itself and of its receipts. The words for a
 // deletion and its tracks are in `services/deletion/deletion_text.dart`.
+import 'package:frontend/models/facts_text.dart';
 
 const noDeletionsText = 'No deletions yet.';
 
@@ -18,10 +19,6 @@ const deletionResultUnknownText =
 
 /// The known ones of [titles] on one line, which its place cuts at the end;
 /// null when none is known.
-String? trackNamesText(Iterable<String?> titles) {
-  final known = [
-    for (final title in titles)
-      if (title != null && title.trim().isNotEmpty) title.trim(),
-  ];
-  return known.isEmpty ? null : known.join(', ');
-}
+String? trackNamesText(Iterable<String?> titles) => joinKnownFacts([
+  for (final title in titles) title?.trim(),
+], separator: ', ');

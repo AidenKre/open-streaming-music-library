@@ -12,6 +12,15 @@ import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 
+/// A track of a deletion with its names, null where not known, and with what
+/// the server says of it, null until it has answered.
+typedef _NamedTrack = ({
+  String uuid,
+  DeleteJobItem? item,
+  String? title,
+  String? artist,
+});
+
 /// All that the state of the Deletions page is made of. [opened] are the ids of
 /// the open rows, and [failures] says why the tracks of a receipt could not be
 /// read.
@@ -89,14 +98,13 @@ final class DeletionsParts {
   /// server's time or else this device's. Of two of one time, the one that
   /// became known later is first.
   static List<DeleteJob> _ordered(List<DeleteJob> jobs) {
-    bool isUnanswered(DeleteJob job) =>
-        job.phase == DeleteJobPhase.submitting ||
-        job.phase == DeleteJobPhase.unconfirmed;
     final ordered = jobs.reversed.toList();
     mergeSort(
       ordered,
       compare: (a, b) {
-        if (isUnanswered(a) != isUnanswered(b)) return isUnanswered(a) ? -1 : 1;
+        if (a.phase.awaitsAnswer != b.phase.awaitsAnswer) {
+          return a.phase.awaitsAnswer ? -1 : 1;
+        }
         return (_timeMs(b) ?? 0).compareTo(_timeMs(a) ?? 0);
       },
     );
@@ -109,7 +117,7 @@ final class DeletionsParts {
   };
 
   DeletionRow _unfinishedRow(DeleteJob job) {
-    final tracks = _tracksOf(job);
+    final named = _namedTracksOf(job);
     final timeMs = _timeMs(job);
     return DeletionRow(
       id: job.operationUuid,
@@ -120,19 +128,22 @@ final class DeletionsParts {
           sentence: job.rejectionMessage,
         ),
         DeleteJobPhase.unknown => deletionResultUnknownText,
-        _ => null,
+        DeleteJobPhase.submitting ||
+        DeleteJobPhase.unconfirmed ||
+        DeleteJobPhase.accepted ||
+        DeleteJobPhase.running ||
+        DeleteJobPhase.completed ||
+        DeleteJobPhase.partial ||
+        DeleteJobPhase.failed => null,
       },
       dateText: timeMs == null ? null : reading.times.dateTime(timeMs),
-      countText: tracks.isEmpty
+      countText: named.isEmpty
           ? null
-          : MediaKind.tracks.countLine(tracks.length),
-      namesText: trackNamesText([
-        for (final track in tracks)
-          if (track.title != unknownTrackName) track.title,
-      ]),
+          : MediaKind.tracks.countLine(named.length),
+      namesText: trackNamesText(named.map((track) => track.title)),
       needsAttention: job.phase.wentWrong,
       offersDismiss: _offersDismiss(job),
-      details: opened.contains(job.operationUuid) ? _detailsOf(tracks) : null,
+      details: opened.contains(job.operationUuid) ? _detailsOf(named) : null,
     );
   }
 
@@ -152,7 +163,7 @@ final class DeletionsParts {
       details: !opened.contains(id)
           ? null
           : job != null
-          ? _detailsOf(_tracksOf(job))
+          ? _detailsOf(_namedTracksOf(job))
           : DeletionDetails(status: _unreadStatusOf(id)),
     );
   }
@@ -160,16 +171,12 @@ final class DeletionsParts {
   bool _offersDismiss(DeleteJob job) =>
       job.phase.wentWrong && !reading.acknowledged.contains(job.operationUuid);
 
-  static DeletionDetails _detailsOf(List<DeletionTrack> tracks) =>
-      DeletionDetails(
-        status: tracks.isEmpty
-            ? const ErrorStatus(
-                message: deletionTracksFailedText,
-                canRetry: false,
-              )
-            : const ReadyStatus(),
-        tracks: tracks,
-      );
+  DeletionDetails _detailsOf(List<_NamedTrack> tracks) => DeletionDetails(
+    status: tracks.isEmpty
+        ? const ErrorStatus(message: deletionTracksFailedText, canRetry: false)
+        : const ReadyStatus(),
+    tracks: [for (final track in tracks) _trackOf(track)],
+  );
 
   /// What stands in place of the tracks of the open receipt [id], which are not
   /// there.
@@ -193,11 +200,11 @@ final class DeletionsParts {
   }
 
   /// The tracks of [job]; until the server has answered, those that were sent.
-  List<DeletionTrack> _tracksOf(DeleteJob job) => job.items.isEmpty
-      ? [for (final target in job.targets) _trackOf(target.uuidId)]
-      : [for (final item in job.items) _trackOf(item.uuid, item)];
+  List<_NamedTrack> _namedTracksOf(DeleteJob job) => job.items.isEmpty
+      ? [for (final target in job.targets) _named(target.uuidId, null)]
+      : [for (final item in job.items) _named(item.uuid, item)];
 
-  DeletionTrack _trackOf(String uuid, [DeleteJobItem? item]) {
+  _NamedTrack _named(String uuid, DeleteJobItem? item) {
     final local = tracks[uuid];
     final names = deletedTrackNames(
       localTitle: local?.title,
@@ -205,11 +212,17 @@ final class DeletionsParts {
       serverTitle: item?.serverTitle,
       serverArtist: item?.serverArtist,
     );
-    final isKnown = names.title != unknownTrackName || tracks.isLookedUp(uuid);
+    return (uuid: uuid, item: item, title: names.title, artist: names.artist);
+  }
+
+  DeletionTrack _trackOf(_NamedTrack track) {
+    final item = track.item;
     return DeletionTrack(
-      id: uuid,
-      title: isKnown ? names.title : null,
-      artist: names.artist,
+      id: track.uuid,
+      title: track.title == null && !tracks.isLookedUp(track.uuid)
+          ? null
+          : trackTitleOrUnknown(track.title),
+      artist: track.artist,
       outcomeText: item == null ? null : deleteItemOutcomeText(item),
       wasNotDeleted: item != null && item.status.isTerminal && !item.isGone,
     );

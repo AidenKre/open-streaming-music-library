@@ -31,6 +31,8 @@ export 'package:frontend/features/manage_library/deletions_viewmodel.dart';
 
 export '../../helpers/delete_jobs_harness.dart';
 
+const needsConnectionText = 'Deletion history needs a connection.';
+
 /// 2 December 2026, 5:12 PM in [pacificZone], in Unix seconds.
 final decemberSecond = utcMs(2026, 12, 3, 1, 12) ~/ 1000;
 
@@ -293,7 +295,7 @@ String lineOf(DeletionRow row) => '${row.id}: ${row.statusText}';
 
 List<String> idsOf(List<DeletionRow> rows) => [for (final row in rows) row.id];
 
-extension DeletionsParts on DeletionsState {
+extension RowsOfDeletions on DeletionsState {
   List<String> get first => idsOf(unfinished);
   List<String> get second => idsOf(receipts);
 
