@@ -905,6 +905,15 @@ class QueueRepository {
     return _fenced(() => removeTrackUuidsFromQueuesInTransaction(uuids));
   }
 
+  void _noteLandings(Map<int, int?> landings, Set<int> endedSessionIds) {
+    for (final MapEntry(key: sessionId, value: landing) in landings.entries) {
+      if (landing == null) continue;
+      endedSessionIds.contains(sessionId)
+          ? _landedBefore.add(landing)
+          : _landedBefore.remove(landing);
+    }
+  }
+
   /// Unfenced: runs inside the caller's transaction, which must itself be
   /// fenced (SyncService applies a page under its own binding token).
   Future<QueueTrackRemovalResult> removeTrackUuidsFromQueuesInTransaction(
@@ -955,11 +964,8 @@ class QueueRepository {
         if (landing != null) endedSessionIds.add(sessionId);
       }
       landings[sessionId] = landing;
-      if (landing == null) continue;
-      endedSessionIds.contains(sessionId)
-          ? _landedBefore.add(landing)
-          : _landedBefore.remove(landing);
     }
+    _noteLandings(landings, endedSessionIds);
 
     await _db.customStatement(
       'DELETE FROM queue_session_play_order WHERE item_id IN ($itemIdSubquery)',
