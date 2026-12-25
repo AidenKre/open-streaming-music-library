@@ -4,7 +4,6 @@
 // engine, audio focus session).
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +25,7 @@ import 'package:frontend/ui/uploads/upload_review_page.dart';
 import '../../helpers/fake_audio_focus.dart' show FakeTimers;
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
 import '../../helpers/fake_uploads_api.dart' show itemJson;
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_uploads_controls.dart';
 
@@ -107,7 +107,7 @@ void main() {
   late StreamController<List<UploadIntentRecord>> intents;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AppDatabase(memoryExecutor());
     harness = await BrowseHarness.create(db);
     timers = FakeTimers();
     focus = AudioFocus(_NoSession(), timer: timers.create);

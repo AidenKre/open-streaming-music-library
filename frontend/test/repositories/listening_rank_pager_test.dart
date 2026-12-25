@@ -7,7 +7,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -22,6 +21,7 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart';
 
@@ -58,7 +58,7 @@ void main() {
 
   setUp(() async {
     recorder = _Recorder();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+    db = AppDatabase(memoryExecutor().interceptWith(recorder));
     binding = await seedTestBinding(db);
     history = HistoryRepository(db);
     snapshots = HistorySnapshotService(db, clock: FakeClock(startUtcMs: _now));
