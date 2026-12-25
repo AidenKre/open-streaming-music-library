@@ -54,7 +54,7 @@ final List<_Case> _cases = [
     id: 'upload:review',
     report: (fakes, container, count) =>
         _reportUploads(fakes, container, {UploadItemState.reviewReady: count}),
-    comesBack: false,
+    comesBack: true,
   ),
   (
     id: 'download:active',
@@ -66,8 +66,8 @@ final List<_Case> _cases = [
 ];
 
 void _oneMoreTests() {
-  test('one more failure or refusal opens the closed banner of its kind '
-      'again; one more track or file on its way does not', () async {
+  test('one more failure, refusal or upload to review opens the closed banner '
+      'of its kind again; one more track on its way does not', () async {
     for (final (:id, :report, :comesBack) in _cases) {
       final fakes = ActivityFakes();
       final container = fakes.container()
@@ -85,6 +85,33 @@ void _oneMoreTests() {
   });
 }
 
+void _waitingUploadTests() {
+  test('the closed banner of the uploads to review or to compare comes back '
+      'when there are more of them, not when there are fewer', () async {
+    for (final (id, state) in [
+      ('upload:review', UploadItemState.reviewReady),
+      ('upload:duplicates', UploadItemState.duplicateConflict),
+    ]) {
+      final fakes = ActivityFakes();
+      final container = fakes.container()
+        ..listen(activityFeedProvider, (_, _) {});
+      Future<bool> isClosedAt(int count) async {
+        _reportUploads(fakes, container, {state: count});
+        await container.pump();
+        final item = container.read(activityFeedProvider).single;
+        expect(item.id, id);
+        return item.dismissedFromBanner;
+      }
+
+      expect(await isClosedAt(2), isFalse);
+      container.read(activityFeedCommandsProvider).dismissFromBanner(id);
+      expect(await isClosedAt(1), isTrue, reason: id);
+      expect(await isClosedAt(3), isFalse, reason: id);
+    }
+  });
+}
+
 void main() {
   _oneMoreTests();
+  _waitingUploadTests();
 }

@@ -45,6 +45,7 @@ UploadRunSummary _sending(String runId) => uploadRun(
 ActivityItem _stoppedItem({
   String title = 'Uploading Jazz',
   String files = '3,000 files',
+  int count = 3000,
   double? progress,
   bool bannerClosed = false,
 }) => ActivityItem(
@@ -57,6 +58,7 @@ ActivityItem _stoppedItem({
   endedTitle: 'Upload of Jazz ended',
   isWork: true,
   progress: progress,
+  count: count,
   dismissedFromBanner: bannerClosed,
 );
 
@@ -87,6 +89,7 @@ void _stoppedTests() {
       _stoppedItem(
         title: 'Upload of Jazz ended',
         files: '1 file',
+        count: 1,
         bannerClosed: true,
       ),
     ]);
@@ -242,10 +245,75 @@ void _restartTests() {
   });
 }
 
+void _moreRefusedTests() {
+  test('a notice closed at 1 refused file is back once 3,000 are, and told '
+      'after a restart until it is closed at that number', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    Future<bool?> isClosed(FakedActivityFeed feed, int refused) async {
+      final items = await feed.withRuns([
+        _stopped(queued: 0, notSentLimit: refused),
+        _sending('other'),
+      ]);
+      return items
+          .where((item) => item.id == 'upload:run')
+          .firstOrNull
+          ?.dismissedFromBanner;
+    }
+
+    /// Closes the banner and waits until that is kept.
+    Future<void> close(FakedActivityFeed feed, int keptBefore) async {
+      feed.closeBanner('upload:run');
+      int kept() => [
+        for (final key in prefs.getKeys()) ...?prefs.getStringList(key),
+      ].length;
+      await turnsUntil(
+        () => kept() > keptBefore,
+        reason: 'the closed notice is kept',
+      );
+    }
+
+    final first = FakedActivityFeed();
+    await first.withRuns([
+      uploadRun(
+        'run',
+        label: 'Jazz',
+        filesFound: 9,
+        notSentLimit: 1,
+        queued: 2,
+      ),
+    ]);
+    await close(first, 0);
+    expect(await isClosed(first, 1), isTrue);
+    expect(await isClosed(first, 3000), isFalse);
+
+    final second = FakedActivityFeed();
+    await isClosed(second, 3000);
+    await second.itemsWhere((items) => items.any((i) => i.id == 'upload:run'));
+    expect(await isClosed(second, 3000), isFalse);
+    await close(second, 1);
+    expect(await isClosed(second, 3000), isTrue);
+
+    final third = FakedActivityFeed();
+    await isClosed(third, 3001);
+    await third.itemsWhere((items) => items.any((i) => i.id == 'upload:run'));
+    final fourth = FakedActivityFeed();
+    await fourth.withRuns([
+      _stopped(queued: 0),
+      _stopped(runId: 'open', queued: 0),
+    ]);
+    final told = await fourth.itemsWhere(
+      (items) => items.any((item) => item.id == 'upload:open'),
+    );
+    expect([for (final item in told) item.id], ['upload:open']);
+  });
+}
+
 void main() {
   _stoppedTests();
   _refusedFileTests();
   _removedTests();
   _progressTests();
   _restartTests();
+  _moreRefusedTests();
 }
