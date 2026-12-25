@@ -3715,7 +3715,7 @@ void main() {
     });
   });
 
-  group('lifecycle, admission closure, quiesce', () {
+  group('admission closure, quiesce', () {
     Future<QueuePlayer> playing(ProviderContainer c) async {
       await fixture.insertAlbum(
         artist: 'Artist',
@@ -3742,7 +3742,7 @@ void main() {
     });
 
     test(
-      'quiesce closes admission synchronously, then reaches quiesced',
+      'quiesce closes admission synchronously, then stops the engine',
       () async {
         final c = createContainer();
         final notifier = await playing(c);

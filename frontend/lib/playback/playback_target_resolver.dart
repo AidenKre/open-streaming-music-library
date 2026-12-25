@@ -117,7 +117,7 @@ class PlaybackTargetResolver {
       final step = direction == PlayOrderDirection.forward ? 1 : -1;
       var position = fromPlayPosition + (includeStart ? 0 : step);
       if (position < 0 || position >= totalCount) {
-        if (repeatMode != QueueRepeatMode.all) {
+        if (!repeatMode.wrapsAround) {
           return const PlaybackTargetResolution(null);
         }
         position = step > 0 ? 0 : totalCount - 1;
@@ -228,7 +228,7 @@ class PlaybackTargetResolver {
     var position = from + (includeStart ? 0 : step);
     for (var visited = 0; visited < totalCount; visited++, position += step) {
       if (position < 0 || position >= totalCount) {
-        if (repeatMode != QueueRepeatMode.all) return null;
+        if (!repeatMode.wrapsAround) return null;
         position = position < 0 ? totalCount - 1 : 0;
       }
       final entry = byPosition[position];

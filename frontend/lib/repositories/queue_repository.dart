@@ -791,7 +791,7 @@ class QueueRepository {
           _nextSurvivorItemId(sessionId, place, removedUuids: uuids);
       final repeat = QueueRepeatMode.stored(row.read<String>('repeat_mode'));
       var landing = await firstAfter(position);
-      if (landing == null && repeat == QueueRepeatMode.all) {
+      if (landing == null && repeat.wrapsAround) {
         landing = await firstAfter(-1);
       } else if (landing == null) {
         landing = await _previousSurvivorItemId(sessionId, position, uuids);

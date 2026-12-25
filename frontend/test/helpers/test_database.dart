@@ -62,9 +62,8 @@ extension ListedArtists on AppDatabase {
 }
 
 extension ServerRevisions on AppDatabase {
-  /// The track [uuid] has changed on the server and is at [revision] there,
-  /// a higher one than before, as a sync stores it.
-  Future<void> raiseRevision(String uuid, int revision) =>
+  /// The track [uuid] is at [revision] on the server, as a sync stores it.
+  Future<void> setRevision(String uuid, int revision) =>
       (update(tracks)..where((t) => t.uuidId.equals(uuid))).write(
         TracksCompanion(revision: Value(revision)),
       );

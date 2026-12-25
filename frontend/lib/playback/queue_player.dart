@@ -1596,7 +1596,7 @@ class QueuePlayer extends Notifier<AudioState>
     final atEnd = current + 1 >= state.queue.totalCount;
     final next = !atEnd
         ? current + 1
-        : (state.queue.repeatMode == QueueRepeatMode.all ? 0 : -1);
+        : (state.queue.repeatMode.wrapsAround ? 0 : -1);
     if (event.itemId != state.queue.currentItemId &&
         event.playPosition != next) {
       return;

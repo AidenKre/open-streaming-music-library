@@ -339,7 +339,7 @@ void main() {
     );
 
     test('the revision is read after the fresh sync', () async {
-      final s = scope(sync: _Sync(onSync: () => db.raiseRevision('u1', 7)));
+      final s = scope(sync: _Sync(onSync: () => db.setRevision('u1', 7)));
       final prep = await service(s.c).prepare('u1');
       expect((prep as ConversionNeedsTarget).draft.revision, 7);
     });
