@@ -209,7 +209,7 @@ String _nameSortKey(String ref) =>
 /// [OrderParameter.caseInsensitive] compares with `COLLATE NOCASE`;
 /// [OrderParameter.nullsLast] puts NULL after every value in either direction;
 /// [OrderParameter.whereKnown] makes the rows without that value equal.
-String trackOrderClause(List<OrderParameter> orderBy) {
+String _trackOrderClause(List<OrderParameter> orderBy) {
   return orderBy
       .map((o) {
         final column = '${aliasMap(o.column)}."${o.column}"';
@@ -271,7 +271,7 @@ List<String> _trackOrderTerms(
     'a.artist_id IS NOT tm.artist_id',
     for (final o in albumOrder) _albumOrderTerm(o, _albumColRef(o.column)),
   ],
-  if (orderBy.isNotEmpty) trackOrderClause(orderBy),
+  if (orderBy.isNotEmpty) _trackOrderClause(orderBy),
 ];
 
 /// The values of `LIMIT ? OFFSET ?`. SQLite reads a negative LIMIT as

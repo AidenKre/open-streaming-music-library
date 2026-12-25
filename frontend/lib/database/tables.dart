@@ -134,7 +134,7 @@ class Tracks extends Table {
 @TableIndex(name: 'idx_channels', columns: {#channels})
 @TableIndex(name: 'idx_has_album_art', columns: {#hasAlbumArt})
 // This index and the next serve only an ORDER BY of these same expressions, as
-// [trackOrderClause] writes them for the whole library and for the titles: a
+// [_trackOrderClause] writes them for the whole library and for the titles: a
 // change of either is one of both.
 @TableIndex.sql(
   'CREATE INDEX idx_tm_library_queue_order ON trackmetadata ('
