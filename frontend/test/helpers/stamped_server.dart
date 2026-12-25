@@ -26,9 +26,9 @@ class StampedServer {
   final requests = <String>[];
 
   /// PATCH /tracks/{uuid} (an edit). Default: 200 with revision 6.
-  (int, Object?) Function(String uuid, Map<String, dynamic> body) onPatchTrack =
-      (uuid, _) =>
-          (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
+  FutureOr<(int, Object?)> Function(String uuid, Map<String, dynamic> body)
+  onPatchTrack = (uuid, _) =>
+      (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
 
   /// POST /tracks/batch-edit (an edit of an album or an artist). Default: 404.
   FutureOr<(int, Object?)> Function(Map<String, dynamic> body) onBatchEdit =
@@ -39,11 +39,8 @@ class StampedServer {
       (404, {'detail': 'gone'});
 
   /// GET /changes after a revision. Default: nothing has changed.
-  Map<String, Object?> Function(int afterRevision) onChanges = (_) => {
-    'changes': <dynamic>[],
-    'latestRevision': 0,
-    'nextCursor': null,
-  };
+  FutureOr<Map<String, Object?>> Function(int afterRevision) onChanges = (_) =>
+      {'changes': <dynamic>[], 'latestRevision': 0, 'nextCursor': null};
 
   /// The status of the answers to GET /changes.
   int changesStatus = 200;
@@ -77,7 +74,7 @@ class StampedServer {
       final segs = req.url.pathSegments;
       requests.add('${req.method} /${segs.join('/')}');
       if (req.method == 'PATCH' && segs.length == 2 && segs[0] == 'tracks') {
-        final (status, body) = onPatchTrack(
+        final (status, body) = await onPatchTrack(
           segs[1],
           (jsonDecode(req.body) as Map).cast<String, dynamic>(),
         );
@@ -89,7 +86,7 @@ class StampedServer {
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
         final after = int.parse(req.url.queryParameters['after_revision']!);
-        return _answer(changesStatus, onChanges(after));
+        return _answer(changesStatus, await onChanges(after));
       }
       if (req.method == 'POST' && req.url.path == '/tracks/batch-edit') {
         final (status, body) = await onBatchEdit(

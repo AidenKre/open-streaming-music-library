@@ -10,13 +10,15 @@ class _SignInFlow {
   final Ref _ref;
   final _PendingResetCheck _resetCheck;
 
-  /// Log in to the saved server. See [_signIn].
+  /// Log in to the saved server. See [_signIn]. No username has white space,
+  /// so what is around it was typed by mistake; in a password it counts.
   Future<SignInOutcome> login(String username, String password) =>
-      _signIn((api) => api.login(username, password));
+      _signIn((api) => api.login(username.trim(), password));
 
-  /// Create an account on the saved server and sign in.
+  /// Create an account on the saved server and sign in. The username is taken
+  /// as in [login].
   Future<SignInOutcome> register(String username, String password) =>
-      _signIn((api) => api.register(username, password));
+      _signIn((api) => api.register(username.trim(), password));
 
   /// The sign-in awaiting the user's confirmed reset (a user switch or a
   /// different server). Memory only: never persisted until the reset

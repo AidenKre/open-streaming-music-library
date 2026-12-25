@@ -26,6 +26,6 @@ enum LibrarySort {
   /// groupings last, each whole, whatever artist its tracks name.
   album,
 
-  /// Only with a search text: by how well the search index says it matches.
+  /// Only with a search text: by how well it matches, best first.
   bestMatch,
 }

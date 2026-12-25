@@ -248,6 +248,7 @@ const artist = ArtistScope(artistId: 1);
 
 void main() {
   _readinessTests();
+  _downloadedOnlyTests();
   _noClickTests();
   _playAndShuffleTests();
   _pickedListTests();
@@ -467,6 +468,42 @@ void _playAndShuffleTests() {
       });
     }
   });
+}
+
+void _downloadedOnlyTests() {
+  for (final (name, run) in [
+    ('Play', (LibraryActionControls a) => a.play(artist, downloadedOnly: true)),
+    (
+      'Shuffle',
+      (LibraryActionControls a) => a.shuffle(artist, downloadedOnly: true),
+    ),
+    (
+      'Play next',
+      (LibraryActionControls a) => a.playNext(artist, downloadedOnly: true),
+    ),
+    (
+      'Add to queue',
+      (LibraryActionControls a) => a.addToQueue(artist, downloadedOnly: true),
+    ),
+  ]) {
+    test('online, $name of what is downloaded of an artist takes only that, '
+        'and is one click on the artist', () async {
+      await start(reconciled: true);
+      await download('n2');
+      expect(await run(actions()), isA<Accepted>());
+      final queued = player.enqueued.isNotEmpty
+          ? player.enqueued.single
+          : [
+              for (final track
+                  in await container
+                      .read(queueRepositoryProvider)
+                      .getSessionTracksInPlayOrder(player.activated.single))
+                track.uuidId,
+            ];
+      expect(queued, ['n2']);
+      expect(await clicks(), [('artist', 'srv-1:1')]);
+    });
+  }
 }
 
 void _pickedListTests() {

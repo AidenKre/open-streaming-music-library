@@ -492,7 +492,7 @@ void main() {
       'a file on the background isolate: the log names the refusal too',
       () async {
         final file = File('${dir.path}/database.db');
-        final old = AppDatabase(NativeDatabase(file));
+        final old = AppDatabase(fileExecutor(file));
         await old.customSelect('SELECT 1').get();
         await old.customStatement('PRAGMA user_version = 8');
         await old.close();

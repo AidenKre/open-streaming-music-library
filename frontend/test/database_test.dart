@@ -1711,7 +1711,7 @@ void main() {
 
   // A column that marks a track as downloaded must be in
   // clearedDownloadColumns, or a delete leaves the row half-cleared. The sync
-  // writes every other column.
+  // writes every other column but the range of the person's own edits.
   test('clearedDownloadColumns nulls every download column of tracks', () {
     const downloadColumns = {
       'file_path',
@@ -1732,8 +1732,8 @@ void main() {
     }
     expect(
       {for (final c in db.tracks.$columns) c.name}.difference(synced),
-      downloadColumns,
-      reason: 'a new tracks column is synced or a download column',
+      {...downloadColumns, 'own_edits_from', 'own_edits_to'},
+      reason: 'a new tracks column is synced, or cleared with the download',
     );
   });
 

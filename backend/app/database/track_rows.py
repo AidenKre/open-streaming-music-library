@@ -43,10 +43,10 @@ def _library_identity(
     artist: str | None, album: str | None, album_artist: str | None
 ) -> tuple[str | None, str | None]:
     """A track's library identity from its tags: the effective artist (see
-    ``effective_artist``) and the album name (None when blank). Derived here
-    only, for insert, edit and the search text."""
-    album_name = album if album is not None and album.strip() != "" else None
-    return effective_artist(album_artist, artist), album_name
+    ``effective_artist``) and the album name, stripped as the artist's is (None
+    when blank). Derived here only, for insert, edit and the search text."""
+    album_name = album.strip() if album is not None else ""
+    return effective_artist(album_artist, artist), album_name or None
 
 
 def _track_search_text(

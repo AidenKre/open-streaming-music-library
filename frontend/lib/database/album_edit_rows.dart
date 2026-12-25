@@ -60,7 +60,7 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
     )..where((t) => t.id.equals(edit.albumId!))).getSingleOrNull();
     if (row == null || row.isSingleGrouping) return false;
     final name = values.containsKey('album')
-        ? _nameIn(values['album'])
+        ? savedName(values['album'] as String?)
         : row.name;
     if (name == null ||
         await _isOtherAlbumsName(name, row) ||
@@ -138,11 +138,8 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
   }
 
   /// The artist a track is listed under, as the server picks it.
-  static String? _listedArtist(Map<String, Object?> fields) =>
-      savedName(fields['album_artist'] as String?) ??
-      savedName(fields['artist'] as String?);
-
-  /// A name in the one Unicode form the server keeps; null when it is blank.
-  static String? _nameIn(Object? value) =>
-      value is String && value.trim().isNotEmpty ? unorm.nfc(value) : null;
+  static String? _listedArtist(Map<String, Object?> fields) => listedArtistName(
+    albumArtist: fields['album_artist'] as String?,
+    artist: fields['artist'] as String?,
+  );
 }

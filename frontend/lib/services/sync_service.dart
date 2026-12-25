@@ -8,7 +8,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
@@ -302,15 +302,19 @@ class SyncService {
   Future<int> _upsertTracks(List<ClientTrackDto> tracks) async {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
+      await _db.buildOnUnansweredEdits(tracks);
       await _db.batch((batch) {
         // Artists first (parent table).
         for (final dto in tracks) {
           final meta = dto.metadata;
-          final effectiveArtist = meta.albumArtist ?? meta.artist;
-          if (meta.artistId != null && effectiveArtist != null) {
+          final artistName = listedArtistName(
+            albumArtist: meta.albumArtist,
+            artist: meta.artist,
+          );
+          if (meta.artistId != null && artistName != null) {
             final artistRow = ArtistsCompanion(
               id: Value(meta.artistId!),
-              name: Value(effectiveArtist),
+              name: Value(artistName),
             );
             batch.insert(
               _db.artists,
@@ -324,13 +328,13 @@ class SyncService {
         for (final dto in tracks) {
           final meta = dto.metadata;
           if (meta.albumId != null && meta.artistId != null) {
-            final hasAlbumName = namesAlbum(meta.album);
+            final albumName = savedName(meta.album);
             final albumRow = AlbumsCompanion(
               id: Value(meta.albumId!),
-              name: hasAlbumName ? Value(meta.album) : const Value(null),
+              name: Value(albumName),
               artistId: Value(meta.artistId!),
               year: Value(meta.year),
-              isSingleGrouping: Value(!hasAlbumName),
+              isSingleGrouping: Value(albumName == null),
             );
             batch.insert(
               _db.albums,

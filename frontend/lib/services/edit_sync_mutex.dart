@@ -23,8 +23,11 @@ class AsyncMutex {
   }
 }
 
-/// Serializes the outbox's local **optimistic write** and its **flush** of
-/// single tracks against the `/changes` **pull**, so a pull's blind full-row
-/// upsert can never clobber an edit that is being applied or flushed, and vice
-/// versa. A batch's request runs outside it.
+/// Gives the requests that send the edits of single tracks and those that read
+/// the server's tracks (the `/changes` pull, the refetch of one track) their
+/// turns, so that what is read never predates an edit whose answer is recorded
+/// by the time it is written here. A batch's request runs outside it. What the
+/// person does never waits for it: a new edit and an answer to a conflict are
+/// written in one transaction, and a pull leaves the open edits on top of what
+/// it writes.
 final editSyncMutexProvider = Provider<AsyncMutex>((ref) => AsyncMutex());

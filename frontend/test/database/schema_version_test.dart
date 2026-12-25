@@ -223,7 +223,7 @@ Future<void> _seed(AppDatabase db) async {
 /// A fresh install on disk (created by production onCreate) with a few rows.
 Future<File> _installedFile(Directory dir) async {
   final file = File('${dir.path}/app.db');
-  final db = AppDatabase(NativeDatabase(file));
+  final db = AppDatabase(fileExecutor(file));
   await _seed(db);
   await db.close();
   return file;
@@ -994,7 +994,7 @@ void main() {
           reason: 'fixture sanity',
         );
 
-        final db = AppDatabase(NativeDatabase(file));
+        final db = AppDatabase(fileExecutor(file));
         // The refusal names both versions and
         // nothing else (no path).
         await expectLater(
@@ -1027,7 +1027,7 @@ void main() {
         final file = await installedCopy(await newCaseDir());
         final before = await _stateOf(file, version: 1);
         final calls = <(int, int)>[];
-        final db = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
+        final db = _NextVersionDb(fileExecutor(file), (m, from, to) async {
           calls.add((from, to));
           await m.database.customStatement(
             'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY, note TEXT)',
@@ -1054,11 +1054,7 @@ void main() {
       () async {
         final file = await installedCopy(await newCaseDir());
         final before = await _stateOf(file, version: 1);
-        final failing = _NextVersionDb(NativeDatabase(file), (
-          m,
-          from,
-          to,
-        ) async {
+        final failing = _NextVersionDb(fileExecutor(file), (m, from, to) async {
           // Writes DDL, a row and the version before it fails: the one
           // transaction must undo all three.
           await m.database.customStatement(
@@ -1089,16 +1085,12 @@ void main() {
         expect(after.$3, before.$3, reason: 'the row writes were rolled back');
 
         // The app (version 1) still opens the untouched file.
-        final app = AppDatabase(NativeDatabase(file));
+        final app = AppDatabase(fileExecutor(file));
         expect(await _version(app), 1);
         await app.close();
 
         // And the upgrade can be retried: a working step now succeeds.
-        final retried = _NextVersionDb(NativeDatabase(file), (
-          m,
-          from,
-          to,
-        ) async {
+        final retried = _NextVersionDb(fileExecutor(file), (m, from, to) async {
           await m.database.customStatement(
             'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
           );
@@ -1117,7 +1109,7 @@ void main() {
         // record that the step ran (a re-run would fail on the existing table).
         final file = await installedCopy(await newCaseDir());
         final db = _NextVersionDb(
-          NativeDatabase(file),
+          fileExecutor(file),
           (m, from, to) async => m.database.customStatement(
             'CREATE TABLE fake_v2 (id INTEGER PRIMARY KEY)',
           ),
@@ -1160,7 +1152,7 @@ void main() {
     /// The next launch opens [file] at version 1 with exactly a fresh
     /// install's schema.
     Future<void> expectNextLaunchOpens(File file) async {
-      final app = AppDatabase(NativeDatabase(file));
+      final app = AppDatabase(fileExecutor(file));
       addTearDown(app.close);
       expect(await _version(app), 1);
       expect(
@@ -1188,7 +1180,7 @@ void main() {
           'catalog_attribution_insert',
         }, reason: 'fixture sanity');
 
-        final db = AppDatabase(NativeDatabase(file));
+        final db = AppDatabase(fileExecutor(file));
         await expectLater(
           db.customSelect('SELECT 1').get(),
           throwsA(isA<SqliteException>()),
@@ -1223,7 +1215,7 @@ void main() {
         'stopped at `$point`: nothing stays and the next launch creates it',
         () async {
           final file = File('${(await newCaseDir()).path}/app.db');
-          final db = _FailingCreationDb(NativeDatabase(file), failOn: point);
+          final db = _FailingCreationDb(fileExecutor(file), failOn: point);
           await expectLater(
             db.customSelect('SELECT 1').get(),
             throwsA(isA<StateError>()),
@@ -1244,10 +1236,7 @@ void main() {
         // drift writes the version itself only after the open finished; the
         // stamp must already be in onCreate's own transaction.
         final file = File('${(await newCaseDir()).path}/app.db');
-        final db = _FailingCreationDb(
-          NativeDatabase(file),
-          failBeforeOpen: true,
-        );
+        final db = _FailingCreationDb(fileExecutor(file), failBeforeOpen: true);
         await expectLater(
           db.customSelect('SELECT 1').get(),
           throwsA(isA<StateError>()),
@@ -1948,14 +1937,14 @@ void main() {
 
   test('a second open of an installed file changes nothing', () async {
     final file = await installedCopy(await newCaseDir());
-    final first = AppDatabase(NativeDatabase(file));
+    final first = AppDatabase(fileExecutor(file));
     await _insertCleanup(first);
     await _insertSubmission(first, state: 'prepared');
     final schemaAfterFirst = await _schema(first);
     final rowsAfterFirst = await _allRows(first);
     await first.close();
 
-    final second = AppDatabase(NativeDatabase(file));
+    final second = AppDatabase(fileExecutor(file));
     addTearDown(second.close);
     expect(await _version(second), 1);
     expect(await _schema(second), schemaAfterFirst);

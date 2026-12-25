@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
@@ -44,7 +43,7 @@ void _storedTests() {
       final dir = await Directory.systemTemp.createTemp('osml-outbox-');
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/database.db');
-      final db = AppDatabase(NativeDatabase(file));
+      final db = AppDatabase(fileExecutor(file));
       final first = await EditOutboxHarness.seeded(db);
       await first.editTrack('a', {'title': 'Before'});
       final id = await first.outbox.enqueueBatch(
@@ -58,7 +57,7 @@ void _storedTests() {
       );
       await db.close();
 
-      final reopened = AppDatabase(NativeDatabase(file));
+      final reopened = AppDatabase(fileExecutor(file));
       addTearDown(reopened.close);
       final second = EditOutboxHarness(reopened);
       await second.editTrack('a', {'title': 'After'});
@@ -349,7 +348,11 @@ void _indexTests() {
     final db = testDatabase(interceptor: recorder);
     await db.customSelect('SELECT 1').get();
     recorder.reset();
-    await db.trackEditToJoin('a');
+    await db.writeModeOfSave(
+      'a',
+      const MetadataEdit.empty(),
+      EditWriteMode.dbOnly,
+    );
     await db.pendingWriteMode('a');
     await db.nextTrackEditToSend({});
 

@@ -141,6 +141,7 @@ void _laterMoveTests(_App app, _Server server) {
       final h = app();
       server().add(placedTrack('q', (4, 'Quintet'), (1, 'Dawn')));
       await h.sync();
+      await h.outbox.sendBatches(); // the sync leaves its own running
       final id = await h.editAll(
         target,
         [listed],
@@ -191,6 +192,7 @@ void _laterBatchTests(_App app, _Server server) {
       final h = app();
       server().add(placedTrack('q', (4, 'Quintet'), (1, 'Dawn')));
       await h.sync();
+      await h.outbox.sendBatches(); // the sync leaves its own running
       await first(h);
       await later(h);
       final running = server().acceptOnce();
