@@ -58,11 +58,16 @@ extension HoverAction on ItemActionKind {
   /// other kind.
   Future<PlaybackOutcome> Function(
     LibraryActionControls actions,
-    LibraryScope scope,
-  )?
+    LibraryScope scope, {
+    bool downloadedOnly,
+  })?
   get enqueue => switch (this) {
-    ItemActionKind.playNext => (actions, scope) => actions.playNext(scope),
-    ItemActionKind.addToQueue => (actions, scope) => actions.addToQueue(scope),
+    ItemActionKind.playNext =>
+      (actions, scope, {downloadedOnly = false}) =>
+          actions.playNext(scope, downloadedOnly: downloadedOnly),
+    ItemActionKind.addToQueue =>
+      (actions, scope, {downloadedOnly = false}) =>
+          actions.addToQueue(scope, downloadedOnly: downloadedOnly),
     ItemActionKind.play ||
     ItemActionKind.shuffle ||
     ItemActionKind.goToAlbum ||

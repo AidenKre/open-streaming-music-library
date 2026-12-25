@@ -31,6 +31,7 @@ void main() {
   _openTests();
   _menuTests();
   _rowActionTests();
+  _filteredRowActionTests();
   _unplayableTrackTests();
   _rowDownloadTests();
 }
@@ -265,16 +266,10 @@ void _artistTests() {
       await h.shows((state) => state.isDownloadedOnly && state.isRead);
       await h.run((commands) => commands.pressPlayArtist(h.id('Ann')));
       await h.run((commands) => commands.pressShuffleArtist(h.id('Ann')));
-      expect(h.actions.calls, ['playList', 'shuffleList']);
-      final saved = QueryList(
-        ListQuery(
-          kind: MediaKind.tracks,
-          artistId: 4,
-          sort: LibrarySort.album,
-          filter: LibraryFilter.downloaded,
-        ),
-      );
-      expect(h.actions.lists, [saved, saved]);
+      expect(h.actions.calls, [
+        'play artist(4) downloaded',
+        'shuffle artist(4) downloaded',
+      ]);
     }),
   );
 
@@ -459,6 +454,29 @@ void _rowActionTests() {
       expect(h.actions.calls, ['playNext $scope', 'addToQueue $scope']);
     }
     expect(h.destinations, isEmpty);
+  });
+}
+
+void _filteredRowActionTests() {
+  test('with the Downloaded filter on, an artist or album is queued with only '
+      'what is on this device of it', () async {
+    final h = await LibraryPageHarness.create();
+    await h.open();
+    h.commands.pressDownloaded();
+    for (final (tab, name, scope) in const [
+      (MediaKind.artists, 'Ann', 'artist(4)'),
+      (MediaKind.albums, 'Moth', 'album(4,23)'),
+    ]) {
+      await h.show(tab);
+      h.actions.calls.clear();
+      for (final (:kind, label: _) in hoverActions) {
+        await h.run((commands) => commands.pressRowAction(h.id(name), kind));
+      }
+      expect(h.actions.calls, [
+        'playNext $scope downloaded',
+        'addToQueue $scope downloaded',
+      ]);
+    }
   });
 }
 

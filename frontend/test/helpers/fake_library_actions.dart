@@ -6,7 +6,8 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_actions.dart';
 
 /// Records every library action as `method scope[ extra]`, for widget tests
-/// that override `libraryActionsProvider`.
+/// that override `libraryActionsProvider`. What takes only the downloaded
+/// tracks ends with ' downloaded'.
 class FakeLibraryActions implements LibraryActionControls {
   final calls = <String>[];
 
@@ -39,12 +40,16 @@ class FakeLibraryActions implements LibraryActionControls {
   };
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) =>
-      _start('playNext ${describe(scope)}', scopeOutcome);
+  Future<PlaybackOutcome> playNext(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) => _startScope('playNext', scope, downloadedOnly);
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) =>
-      _start('addToQueue ${describe(scope)}', scopeOutcome);
+  Future<PlaybackOutcome> addToQueue(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) => _startScope('addToQueue', scope, downloadedOnly);
 
   @override
   Future<void> undoPlayNext(PlayNextReceipt receipt) async => calls.add(
@@ -52,12 +57,16 @@ class FakeLibraryActions implements LibraryActionControls {
   );
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope scope) =>
-      _start('play ${describe(scope)}', scopeOutcome);
+  Future<PlaybackOutcome> play(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) => _startScope('play', scope, downloadedOnly);
 
   @override
-  Future<PlaybackOutcome> shuffle(CollectionScope collection) =>
-      _start('shuffle ${describe(collection)}', scopeOutcome);
+  Future<PlaybackOutcome> shuffle(
+    CollectionScope collection, {
+    bool downloadedOnly = false,
+  }) => _startScope('shuffle', collection, downloadedOnly);
 
   @override
   Future<PlaybackOutcome> playFromList(
@@ -99,6 +108,15 @@ class FakeLibraryActions implements LibraryActionControls {
   @override
   Future<void> deleteDownloads(LibraryScope scope) =>
       _downloadAction('deleteDownloads ${describe(scope)}');
+
+  Future<PlaybackOutcome> _startScope(
+    String method,
+    LibraryScope scope,
+    bool downloadedOnly,
+  ) => _start(
+    '$method ${describe(scope)}${downloadedOnly ? ' downloaded' : ''}',
+    scopeOutcome,
+  );
 
   Future<PlaybackOutcome> _start(String call, PlaybackOutcome outcome) async {
     calls.add(call);

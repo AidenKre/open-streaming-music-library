@@ -41,13 +41,19 @@ class _OutcomeActions extends FakeLibraryActions {
   PlaybackOutcome outcome;
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) async {
+  Future<PlaybackOutcome> playNext(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async {
     await super.playNext(scope);
     return outcome;
   }
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) async {
+  Future<PlaybackOutcome> addToQueue(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async {
     await super.addToQueue(scope);
     return outcome;
   }
