@@ -87,7 +87,7 @@ Map<String, RecentlyPlayedState> _overviewStates() => {
     playedList(.artists, status: _loading),
     playedList(.albums, status: _empty),
     playedList(.singles, status: _failed),
-    playedList(.tracks, moreStatus: _updateFailed),
+    playedList(.tracks, failedUpdate: _updateFailed),
   ], syncLine: const SyncFailedLine()),
   'nothing can play, offline': playedState(
     fourLists(),
@@ -108,9 +108,13 @@ Map<String, RecentlyPlayedState> _listStates(MediaKind kind) {
         kind: kind,
         status: const ReadyStatus(),
         rows: _longList(kind).rows,
+        failedUpdate: null,
         moreStatus: _loading,
       ),
     ], alwaysShowsRowMenu: true),
+    'the rows could not be renewed': playedState([
+      playedList(kind, failedUpdate: _updateFailed, moreStatus: _updateFailed),
+    ]),
     'more could not be read': playedState([
       playedList(
         kind,

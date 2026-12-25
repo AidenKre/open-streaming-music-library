@@ -21,6 +21,7 @@ RecentlyPlayedState _state(
         kind: MediaKind.values[index],
         status: status,
         rows: const [],
+        failedUpdate: null,
         moreStatus: _ready,
       ),
   ],

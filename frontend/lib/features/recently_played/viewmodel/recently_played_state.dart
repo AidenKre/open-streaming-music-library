@@ -18,9 +18,9 @@ const recentlyPlayedLoadFailedMessage = "Couldn't load recently played.";
 const recentlyPlayedRowsFailedMessage =
     "Couldn't load more of recently played.";
 
-/// Shown once above the short sections when rows of any of them could not be
-/// renewed, below the heading of a section on a page of something else, and
-/// after the rows of a full list.
+/// Shown once above the rows of a page when any of them could not be renewed,
+/// below the heading of a section on a page of something else, and also where
+/// further rows of a full list would follow.
 const recentlyPlayedUpdateFailedMessage = "Couldn't update recently played.";
 
 final class RecentlyPlayedState extends ValueEqual {
@@ -98,6 +98,7 @@ final class PlayedList extends ValueEqual {
     required this.kind,
     required this.status,
     required List<PlayedRow> rows,
+    required this.failedUpdate,
     required this.moreStatus,
   }) : rows = List.unmodifiable(rows);
 
@@ -113,15 +114,20 @@ final class PlayedList extends ValueEqual {
   /// section has at most.
   final List<PlayedRow> rows;
 
+  /// Why [rows] could not be renewed, to be shown above them: it says
+  /// [recentlyPlayedUpdateFailedMessage]. Null when that did not fail.
+  final ErrorStatus? failedUpdate;
+
   /// What stands after [rows]: a [LoadingStatus] while more may follow, an
   /// [ErrorStatus] after a failed read, else a [ReadyStatus]. A short section
   /// that has all its rows is ready. The error says
-  /// [recentlyPlayedUpdateFailedMessage] when [rows] could not be renewed, and
-  /// [recentlyPlayedRowsFailedMessage] when those after them could not be read.
+  /// [recentlyPlayedRowsFailedMessage] when those after [rows] could not be
+  /// read. In a full list with more to read, it is [failedUpdate] while there
+  /// is one: nothing more is read until it was tried again.
   final LoadStatus moreStatus;
 
   @override
-  List<Object?> get fields => [kind, status, rows, moreStatus];
+  List<Object?> get fields => [kind, status, rows, failedUpdate, moreStatus];
 }
 
 /// A row that keeps following its track, album or artist.

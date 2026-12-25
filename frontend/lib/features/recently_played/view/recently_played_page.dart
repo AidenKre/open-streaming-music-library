@@ -28,12 +28,13 @@ import 'package:frontend/ui/design/refresh_button.dart';
 /// on a wide layout the tracks stand at the left and the others at the right.
 /// Each section shows as many as have room, on compact at most five tracks. The
 /// words under a cover have one line each. No cover has a play button. A list
-/// without rows says so under its heading and has no 'See all >'. Where lists
-/// that have rows could not be renewed, one line above the sections says so.
+/// without rows says so under its heading and has no 'See all >'.
 ///
 /// The page of one kind is titled 'Artists', 'Albums', 'Singles' or 'Tracks',
 /// with 'Recently played, newest first' below. Artists, albums and singles
 /// stand in a grid of covers, tracks in a list.
+///
+/// Where rows could not be renewed, one line above them says so.
 ///
 /// A screen reader hears 'See all artists' for a 'See all >', 'Play recently
 /// played' and 'Shuffle recently played' on the overview, and 'Play albums' and
@@ -168,24 +169,12 @@ class RecentlyPlayedPage extends ConsumerWidget {
       onTryAgain: commands.pressRefresh,
       onOpenSettings: commands.pressSettings,
     ),
-    notice: switch (_failedUpdateOf(state)) {
-      null => null,
-      ErrorStatus(:final message) => StatusLine.failed(
+    notice: switch (state.lists.map((list) => list.failedUpdate).nonNulls) {
+      Iterable(isEmpty: true) => null,
+      Iterable(first: ErrorStatus(:final message)) => StatusLine.failed(
         message,
         action: (label: 'Try again', onTap: commands.retry),
       ),
     },
   );
-
-  /// Why the first of the short sections with rows could not be renewed. A full
-  /// list says so at its end.
-  ErrorStatus? _failedUpdateOf(RecentlyPlayedState state) => switch (place) {
-    RecentlyPlayedOverview() =>
-      state.lists
-          .where((list) => list.status is ReadyStatus)
-          .map((list) => list.moreStatus)
-          .whereType<ErrorStatus>()
-          .firstOrNull,
-    RecentlyPlayedFullList() => null,
-  };
 }

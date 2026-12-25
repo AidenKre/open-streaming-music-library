@@ -46,7 +46,6 @@ class RecentlyPlayedSection extends ConsumerWidget {
     final commands = ref.watch(recentlyPlayedCommandsProvider(place));
     final list = state.lists.single;
     final hasRows = list.status is ReadyStatus;
-    final hasFailedUpdate = hasRows && list.moreStatus is ErrorStatus;
     return Column(
       mainAxisSize: .min,
       crossAxisAlignment: .stretch,
@@ -62,13 +61,15 @@ class RecentlyPlayedSection extends ConsumerWidget {
               : null,
           ruled: false,
         ),
-        if (!hasRows || hasFailedUpdate)
-          PlayedListStatus(
-            hasFailedUpdate ? list.moreStatus : list.status,
-            onTryAgain: commands.retry,
-          ),
+        if (hasRows ? list.failedUpdate : list.status case final status?)
+          PlayedListStatus(status, onTryAgain: commands.retry),
         if (hasRows)
-          _covers(list, state, commands, isBelowHeading: !hasFailedUpdate),
+          _covers(
+            list,
+            state,
+            commands,
+            isBelowHeading: list.failedUpdate == null,
+          ),
       ],
     );
   }

@@ -242,6 +242,7 @@ void _failedPageTests() {
         canRetry: true,
       ),
     );
+    expect(failed.list(_tracks).failedUpdate, isNull);
     expect(failed.names(_tracks), longNames.take(page));
     expect(failed.status, const ReadyStatus());
 
@@ -258,6 +259,33 @@ void _failedPageTests() {
     expect(read.list(_tracks).moreStatus, const LoadingStatus());
     expect(h.snapshots.pageLimits, hasLength(reads + 1));
     expect(h.snapshots.asked, hasLength(1));
+  });
+
+  test('rows that cannot be renewed say so above them, and also below while '
+      'more would follow', () async {
+    final h = await RecentlyPlayedHarness.create();
+    await h.seedLongHistory();
+    await h.open(allTracks);
+    h.snapshots.isFailing = (_) => true;
+    h.commands(allTracks).takeSnapshot();
+    final failed = await h.shows(
+      allTracks,
+      (state) => state.list(_tracks).failedUpdate != null,
+    );
+    const update = ErrorStatus(
+      message: "Couldn't update recently played.",
+      canRetry: true,
+    );
+    expect(failed.list(_tracks).failedUpdate, update);
+    expect(failed.list(_tracks).moreStatus, update);
+
+    h.snapshots.isFailing = (_) => false;
+    h.commands(allTracks).retry();
+    final read = await h.shows(
+      allTracks,
+      (state) => state.list(_tracks).failedUpdate == null,
+    );
+    expect(read.list(_tracks).moreStatus, const LoadingStatus());
   });
 }
 

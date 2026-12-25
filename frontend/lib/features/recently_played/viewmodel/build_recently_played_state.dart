@@ -27,6 +27,7 @@ RecentlyPlayedState buildRecentlyPlayedState(
           for (final played in pages.items ?? <PlayedItem>[])
             _rowOf(played, pages, nowUtcMs: reading.nowUtcMs),
         ],
+        failedUpdate: _failedUpdateOf(pages),
         moreStatus: _moreStatusOf(place, pages),
       ),
   ],
@@ -70,18 +71,24 @@ LoadStatus _statusOf(PlayedPages pages, {required bool isDownloadedOnly}) {
   );
 }
 
+ErrorStatus? _failedUpdateOf(PlayedPages pages) =>
+    pages.failed && pages.hasFailedRenewal
+    ? const ErrorStatus(
+        message: recentlyPlayedUpdateFailedMessage,
+        canRetry: true,
+      )
+    : null;
+
 LoadStatus _moreStatusOf(RecentlyPlayedPlace place, PlayedPages pages) {
+  if (_failedUpdateOf(pages) case final failedUpdate?) {
+    return switch (place) {
+      RecentlyPlayedFullList() when pages.hasMore => failedUpdate,
+      _ => const ReadyStatus(),
+    };
+  }
   if (pages.failed) {
-    return ErrorStatus(
-      message: switch (place) {
-        // Nobody scrolls to more rows of them, so only new snapshots can fail.
-        RecentlyPlayedOverview() ||
-        RecentlyPlayedSectionPlace() => recentlyPlayedUpdateFailedMessage,
-        RecentlyPlayedFullList() =>
-          pages.hasFailedRenewal
-              ? recentlyPlayedUpdateFailedMessage
-              : recentlyPlayedRowsFailedMessage,
-      },
+    return const ErrorStatus(
+      message: recentlyPlayedRowsFailedMessage,
       canRetry: true,
     );
   }

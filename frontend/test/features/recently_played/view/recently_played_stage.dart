@@ -68,11 +68,13 @@ PlayedList playedList(
   MediaKind kind, {
   LoadStatus status = const ReadyStatus(),
   List<PlayedRow>? rows,
+  ErrorStatus? failedUpdate,
   LoadStatus moreStatus = const ReadyStatus(),
 }) => PlayedList(
   kind: kind,
   status: status,
   rows: rows ?? (status is ReadyStatus ? twoOfEach[kind]! : const []),
+  failedUpdate: failedUpdate,
   moreStatus: moreStatus,
 );
 

@@ -296,16 +296,17 @@ void _failureTests() {
       h.commands(place).takeSnapshot();
       final state = await h.shows(
         place,
-        (state) => state.list(MediaKind.albums).moreStatus is ErrorStatus,
+        (state) => state.list(MediaKind.albums).failedUpdate != null,
       );
       expect(state.names(MediaKind.albums), before);
       expect(
-        state.list(MediaKind.albums).moreStatus,
+        state.list(MediaKind.albums).failedUpdate,
         const ErrorStatus(
           message: "Couldn't update recently played.",
           canRetry: true,
         ),
       );
+      expect(state.list(MediaKind.albums).moreStatus, const ReadyStatus());
     }
   });
 }

@@ -457,7 +457,7 @@ void _failedListTests() {
         overview,
         playedState([
           for (final kind in MediaKind.values)
-            playedList(kind, moreStatus: failed),
+            playedList(kind, failedUpdate: failed),
         ]),
         window: Size(window.width, 1600),
       );

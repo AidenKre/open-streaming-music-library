@@ -21,6 +21,7 @@ void main() {
   _rowTests();
   _gridTests();
   _statusTests();
+  _failedUpdateTests();
   _listEndTests();
   _moreRowsTests();
   _lazyTests();
@@ -227,6 +228,42 @@ const _failed = ErrorStatus(
   message: recentlyPlayedRowsFailedMessage,
   canRetry: true,
 );
+
+void _failedUpdateTests() {
+  testWidgets('a long list that could not be renewed says so above its first '
+      'row, where Refresh was pressed', (tester) async {
+    const failed = ErrorStatus(
+      message: recentlyPlayedUpdateFailedMessage,
+      canRetry: true,
+    );
+    for (final (kind, window) in [
+      for (final kind in [MediaKind.albums, MediaKind.tracks])
+        for (final window in _windows) (kind, window),
+    ]) {
+      final commands = await showPlayed(
+        tester,
+        fullListOf(kind),
+        playedState([
+          playedList(
+            kind,
+            rows: manyRows(kind, 100),
+            failedUpdate: failed,
+            moreStatus: failed,
+          ),
+        ]),
+        window: window,
+      );
+      final line = tester.getRect(
+        find.textContaining(failed.message, findRichText: true).first,
+      );
+      final row = find.byKey(RecentlyPlayedPage.rowKey(kind, 'row 1'));
+      expect(line.bottom, lessThanOrEqualTo(tester.getRect(row).top));
+      await tester.tap(spokenPart('Try again'));
+      await tester.pump();
+      expect(commands.calls, ['retry']);
+    }
+  });
+}
 
 void _listEndTests() {
   for (final kind in [MediaKind.albums, MediaKind.tracks]) {

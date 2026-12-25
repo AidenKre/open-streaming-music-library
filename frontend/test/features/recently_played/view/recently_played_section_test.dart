@@ -212,7 +212,7 @@ void _failedUpdateTests() {
         playedState([
           playedList(
             .albums,
-            moreStatus: const ErrorStatus(
+            failedUpdate: const ErrorStatus(
               message: recentlyPlayedUpdateFailedMessage,
               canRetry: true,
             ),
