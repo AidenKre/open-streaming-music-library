@@ -17,11 +17,42 @@ class LoadedQueue {
   final QueueWindow _window;
   final PlaybackTargetResolver _targets;
 
+  /// The entry a stopped player stands on and the place in it. The engine then
+  /// no longer counts: what it holds is not kept up to date, what it reports is
+  /// not published, and the next command that needs it seeds it again. Null
+  /// while it is seeded.
+  ({int itemId, Duration position})? stopped;
+
+  /// The entry the engine stands on, null once it is [stopped].
+  int? get currentItemId => stopped == null ? _engine.currentItemId : null;
+
+  /// Moves a player that is [stopped] on [shown] to the entry the store has in
+  /// its place, and returns that one. Null when [shown] is still queued, or
+  /// nothing is.
+  Future<QueueTrackEntry?> standOnStored(int sessionId, int? shown) async {
+    if (shown != null &&
+        await _queue.getPlaybackEntryForItem(sessionId, shown) != null) {
+      return null;
+    }
+    final stored = await _queue.getSessionSnapshot(sessionId);
+    final itemId = stored?.currentItem?.itemId;
+    if (stored == null || itemId == null) return null;
+    final entry = await _queue.getTrackForItem(sessionId, itemId);
+    if (entry == null) return null;
+    stopped = (
+      itemId: itemId,
+      position: Duration(milliseconds: stored.session.currentPositionMs),
+    );
+    return entry;
+  }
+
   Future<List<QueuePlaybackEntry>> _stored(int sessionId) =>
       _queue.getPlaybackEntriesForItemIds(sessionId, _engine.loadedItemIds);
 
-  Future<void> refreshMetadata(int sessionId) async =>
-      _engine.replaceLoadedEntriesMetadata(await _stored(sessionId));
+  Future<void> refreshMetadata(int sessionId) async {
+    if (stopped != null) return;
+    _engine.replaceLoadedEntriesMetadata(await _stored(sessionId));
+  }
 
   /// A download was added or removed, or the server has another file: what
   /// plays from the other source by now is built again. A stream of the
@@ -65,8 +96,8 @@ class LoadedQueue {
     int? shown,
     PlayOrderDirection direction,
   ) async {
-    final loaded = _engine.loadedItemIds;
-    final playing = _engine.currentItemId;
+    final loaded = stopped == null ? _engine.loadedItemIds : const <int>[];
+    final playing = currentItemId;
     final places = {
       for (final e in await _queue.getPlaybackEntriesForItemIds(
         stored.session.id,
@@ -101,6 +132,7 @@ class LoadedQueue {
   /// Loads what the store has behind [playing] in place of what was loaded
   /// there.
   Future<void> replaceFuture(int sessionId, QueuePlaybackEntry playing) async {
+    if (stopped != null) return;
     final future = await _queue.getPlaybackEntries(
       sessionId,
       startPlayPosition: playing.playPosition + 1,
@@ -116,8 +148,26 @@ class LoadedQueue {
     );
   }
 
+  /// Loads [entries], one stretch of the store, around the [playing] entry,
+  /// which plays on.
+  Future<void> replaceAround(
+    int playing,
+    List<QueuePlaybackEntry> entries,
+  ) async {
+    if (stopped != null) return;
+    await _engine.rebuildAroundCurrent(
+      currentItemId: playing,
+      entries: entries,
+    );
+    _window.replaceWindow(
+      start: entries.first.playPosition,
+      end: entries.last.playPosition + 1,
+    );
+  }
+
   /// Takes [removed] out, which are in play order and gone from the store.
   Future<void> remove(int sessionId, List<QueuePlaybackEntry> removed) async {
+    if (stopped != null) return;
     // Last first: the engine then never prepares an entry about to go.
     for (final entry in removed.reversed) {
       await _engine.removeItem(entry.itemId);
@@ -130,6 +180,7 @@ class LoadedQueue {
   /// Takes out what is gone from the store, and leaves the rest, the playing
   /// entry included, as it is loaded. That one has to be in the store.
   Future<void> removeDeleted(int sessionId) async {
+    if (stopped != null) return;
     final stored = await _stored(sessionId);
     final places = {for (final e in stored) e.itemId: e.playPosition};
     for (final itemId in _engine.loadedItemIds.reversed) {

@@ -9,9 +9,11 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/sound_levels/playing_levels.dart';
 import 'package:frontend/services/sound_levels/sound_levels.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_playback_engine.dart';
 import '../../helpers/fake_sound_levels.dart';
 import '../../helpers/recording_queue_player.dart';
@@ -40,6 +42,7 @@ class _Scope {
   _Scope({bool withSource = true}) {
     container = testContainer(
       overrides: [
+        capabilitiesProvider.overrideWithValue(iPhoneDevice),
         playbackEngineProvider.overrideWithValue(engine),
         queuePlayerProvider.overrideWith(() => player),
         allowedMotionProvider.overrideWith(

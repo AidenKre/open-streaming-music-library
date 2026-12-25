@@ -84,7 +84,7 @@ class Capabilities {
 
   /// The app is started by opening it. Android also starts it without its
   /// screen, for a headset or a car.
-  bool get startsInFront => throw UnimplementedError();
+  bool get startsInFront => _isWeb || _platform != TargetPlatform.android;
 
   CodecDiscovery get codecDiscovery {
     if (_isWeb) return CodecDiscovery.unknown;

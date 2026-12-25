@@ -225,6 +225,9 @@ class _FrontendAppState extends State<FrontendApp> {
       key: ValueKey(_providerGeneration),
       overrides: [
         capabilitiesProvider.overrideWithValue(widget.capabilities),
+        appLifecycleAtStartProvider.overrideWithValue(
+          WidgetsBinding.instance.lifecycleState,
+        ),
         databaseProvider.overrideWithValue(widget.db),
         audioServiceProvider.overrideWithValue(widget.audioHandler),
         coverArtDirectoryProvider.overrideWithValue(widget.coverArtDirectory),
@@ -290,8 +293,9 @@ class _FrontendState extends ConsumerState<Frontend>
     unawaited(
       ref.read(recoveryServiceProvider).runFor(RecoveryTrigger.coldStart),
     );
-    // The scope starts in the foreground: the history poll may run.
-    ref.read(historySyncTriggersProvider).setForeground(true);
+    ref
+        .read(historySyncTriggersProvider)
+        .setForeground(ref.read(appIsInFrontProvider));
   }
 
   @override

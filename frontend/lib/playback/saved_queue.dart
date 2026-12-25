@@ -68,7 +68,6 @@ class SavedQueue {
     await _order.storeShuffle(
       sessionId,
       enable: shuffle,
-      orderBefore: await _queue.getPlayOrderItemIds(sessionId),
       playingItemId: () => current.itemId,
     );
     return await _queue.getPlaybackEntryForItem(sessionId, current.itemId) ??

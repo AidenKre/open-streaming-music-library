@@ -12,10 +12,7 @@ import 'package:riverpod/riverpod.dart';
 /// binding observer only forwards. App lifecycle is not player lifecycle:
 /// backgrounding never pauses or stops playback.
 ///
-/// * The history poll runs only in the foreground. On desktop a visible
-///   window without focus (`inactive`) still counts as foreground:
-///   only a hidden window is background there. On mobile `inactive` is a
-///   transient interruption (shade, app switcher, call) and is background.
+/// * The history poll runs only in the foreground ([_isInFront]).
 /// * Resuming runs app-resume recovery.
 /// * A started listen recorder checkpoints when the app leaves the
 ///   foreground; none is built from here.
@@ -24,7 +21,7 @@ class AppLifecycleService {
   final Ref _ref;
 
   void changed(AppLifecycleState state) {
-    final isInFront = _isForeground(state);
+    final isInFront = _isInFront(state, _ref.read(capabilitiesProvider));
     _ref.read(historySyncTriggersProvider).setForeground(isInFront);
     _ref.read(appIsInFrontProvider.notifier).changed(isInFront);
     if (state == AppLifecycleState.resumed) {
@@ -36,16 +33,21 @@ class AppLifecycleService {
       unawaited(_ref.read(listenRecorderProvider).appLifecycleChanged(state));
     }
   }
-
-  bool _isForeground(AppLifecycleState state) => switch (state) {
-    AppLifecycleState.resumed => true,
-    AppLifecycleState.inactive =>
-      _ref.read(capabilitiesProvider).unfocusedWindowIsInFront,
-    AppLifecycleState.hidden ||
-    AppLifecycleState.paused ||
-    AppLifecycleState.detached => false,
-  };
 }
+
+/// On desktop a visible window without focus (`inactive`) still counts as
+/// foreground: only a hidden window is background there. On mobile `inactive`
+/// is a transient interruption (shade, app switcher, call) and is background.
+/// A null [state] is one the system has not told yet.
+bool _isInFront(AppLifecycleState? state, Capabilities device) =>
+    switch (state) {
+      null => device.startsInFront,
+      AppLifecycleState.resumed => true,
+      AppLifecycleState.inactive => device.unfocusedWindowIsInFront,
+      AppLifecycleState.hidden ||
+      AppLifecycleState.paused ||
+      AppLifecycleState.detached => false,
+    };
 
 /// What the system had said of the app when this scope was built, null when
 /// nothing yet.
@@ -53,9 +55,11 @@ final appLifecycleAtStartProvider = Provider<AppLifecycleState?>((_) => null);
 
 /// Whether the app is in the foreground, as [AppLifecycleService] tells it.
 class AppIsInFront extends Notifier<bool> {
-  /// A scope starts in the foreground.
   @override
-  bool build() => true;
+  bool build() => _isInFront(
+    ref.read(appLifecycleAtStartProvider),
+    ref.read(capabilitiesProvider),
+  );
 
   void changed(bool isInFront) => state = isInFront;
 }
