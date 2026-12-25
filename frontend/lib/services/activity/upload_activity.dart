@@ -39,15 +39,16 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
 
 const _reviewId = 'upload:review';
 
-/// How the notice of the uploads to review stands: the number it was closed at,
-/// null while it is open, and whether it has come back during the upload that
-/// runs now.
+/// How the notice of the uploads to review stands: the number above which it
+/// comes back, null while it is open, and whether it has come back during the
+/// upload that runs now.
 typedef _ReviewNoticeState = ({int? closedAt, bool hasComeBack});
 
 /// The closed notice comes back when there are more than when it was closed,
 /// and only once while an upload runs, which raises the number file by file:
-/// what comes after that is told when the upload has ended. The number is kept
-/// at 0 too, as an import that is refused gives its file back.
+/// what comes after that is told when the upload has ended. The number falls
+/// with the files, but not for one being imported: a refused import gives it
+/// back.
 class _ReviewNotice extends Notifier<_ReviewNoticeState> {
   @override
   _ReviewNoticeState build() {
@@ -57,13 +58,15 @@ class _ReviewNotice extends Notifier<_ReviewNoticeState> {
     final isUploading = _isUploading(overview);
     final closedAt = before.closedAt;
     final hasComeBack = before.hasComeBack && isUploading;
-    final comesBack =
-        closedAt != null &&
-        overview.counts.readyForReview > closedAt &&
-        !hasComeBack;
-    return comesBack
-        ? (closedAt: null, hasComeBack: isUploading)
-        : (closedAt: closedAt, hasComeBack: hasComeBack);
+    if (closedAt == null) return (closedAt: null, hasComeBack: hasComeBack);
+    final UploadCounts(:readyForReview, :importing) = overview.counts;
+    if (readyForReview > closedAt && !hasComeBack) {
+      return (closedAt: null, hasComeBack: isUploading);
+    }
+    return (
+      closedAt: math.min(closedAt, readyForReview + importing),
+      hasComeBack: hasComeBack,
+    );
   }
 
   /// Files that only the person can move, as one to be picked again, are left

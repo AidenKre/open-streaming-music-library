@@ -8,7 +8,7 @@ import '../../helpers/activity_fakes.dart';
 
 const _id = 'upload:review';
 
-enum _Upload { none, preparing, sending, waitingForPick }
+enum _Upload { none, preparing, sending, waitingForPick, submitted, importing }
 
 /// The feed with a number of uploads to review, and perhaps an upload that is
 /// not over.
@@ -31,6 +31,14 @@ class _Notice {
         readyForReview: toReview,
         needsAttention: 1,
       ),
+      _Upload.submitted => uploadsInStates({
+        .reviewReady: toReview,
+        .reviewSubmitted: 1,
+      }),
+      _Upload.importing => uploadsInStates({
+        .reviewReady: toReview,
+        .committing: 1,
+      }),
     };
     await _feed.items();
   }
@@ -59,16 +67,29 @@ void _numberTests() {
     await notice.report(7);
     expect(await notice.isClosedAt(5), isFalse);
     notice.close();
-    expect(await notice.isClosedAt(4), isTrue);
+    expect(await notice.isClosedAt(4, _Upload.importing), isTrue);
     expect(await notice.isClosedAt(5), isTrue);
     expect(await notice.isClosedAt(6), isFalse);
 
     // The only one is being imported, and the import is refused.
     expect(await notice.isClosedAt(1), isFalse);
     notice.close();
-    expect(await notice.isClosedAt(0), isNull);
+    expect(await notice.isClosedAt(0, _Upload.submitted), isNull);
+    expect(await notice.isClosedAt(0, _Upload.importing), isNull);
     expect(await notice.isClosedAt(1), isTrue);
     expect(await notice.isClosedAt(2), isFalse);
+  });
+
+  test('once the files it was closed for were imported, fewer new ones open it '
+      'again', () async {
+    for (final left in [0, 2]) {
+      final notice = _Notice();
+      await notice.report(10);
+      notice.close();
+      await notice.report(left, _Upload.importing);
+      await notice.report(left);
+      expect(await notice.isClosedAt(8), isFalse, reason: '$left left');
+    }
   });
 }
 
@@ -130,6 +151,7 @@ Future<void> _checkManySteps(int seed) async {
       reason: reason,
     );
     expect(openings, lessThanOrEqualTo(1), reason: reason);
+    if (closedAt != null) closedAt = min(closedAt, toReview);
     if (isClosed == false && random.nextBool()) {
       notice.close();
       closedAt = toReview;
@@ -138,12 +160,15 @@ Future<void> _checkManySteps(int seed) async {
 }
 
 void _manyStepsTests() {
-  test('over many steps it opens only above the number it was closed at, once '
-      'in each upload, and is never closed above it at rest', () async {
-    for (var seed = 0; seed < 25; seed++) {
-      await _checkManySteps(seed);
-    }
-  });
+  test(
+    'over many steps it opens only for more than were left since it was '
+    'closed, once in each upload, and is never closed above that at rest',
+    () async {
+      for (var seed = 0; seed < 25; seed++) {
+        await _checkManySteps(seed);
+      }
+    },
+  );
 }
 
 void main() {
