@@ -66,7 +66,7 @@ from app.services.organizer import flush_move, sanitized_destination_path
 from app.services.path_sanitize import assert_within
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
-from app.services.track_edit_errors import TagEditDiskFull
+from app.services.track_edit_errors import MasterFileRefused, NewFolderRefused, TagEditDiskFull
 from app.services.track_locks import FILE_SWAP_WAIT_S
 from app.services.work_pool import Slot
 
@@ -74,10 +74,6 @@ from app.services.work_pool import Slot
 class MasterWriteError(Exception):
     """A ``db_and_master`` edit could not place the master on disk (staging or
     move failed). The DB is left unchanged so the caller can surface a 5xx."""
-
-
-class MasterFileRefused(Exception):
-    """The track's file could not be examined: permission refused; nothing was written."""
 
 
 class NameInUse(Exception):
@@ -182,7 +178,8 @@ class BatchTurns(Protocol):
         ...
 
     def saving(self) -> AbstractContextManager[object]:
-        """Around the save: the lock of every listed track that is the library's."""
+        """Around the save, and a look none of the tracks may change during: the lock of
+        every listed track that is the library's."""
         ...
 
 
@@ -385,8 +382,11 @@ class TrackEditor:
             raise self._stopped_by_a_move(plan.library, copies, refused) from refused
         for copy in moving:
             if is_occupied(copy.dest):
-                plan.refuse_if_changed()
-                raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
+                # The file may be a listed track's, placed by an edit that is not saved yet.
+                with turns.saving():
+                    plan.refuse_if_changed()
+                    if is_occupied(copy.dest):
+                        raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
         return copies
 
     def _stopped_by_a_move(
@@ -767,7 +767,7 @@ class TrackEditor:
         move = not_none(refused.move, "the move that was refused")
         if refused.refusal is not None:
             report_move_refusal(library, root, move.dest, refused.refusal)
-            return MasterFileRefused()
+            return NewFolderRefused()
         logger.warning("could not place the master of %s at its new location", move.uuid_id)
         return MasterWriteError("could not place the master at its new location")
 

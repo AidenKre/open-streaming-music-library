@@ -67,6 +67,20 @@ abstract interface class UploadRunsCommands {
   void pressDismissRun(String runId);
 }
 
+/// What the user can do on the page of an archive's files.
+abstract interface class UploadChildrenCommands {
+  /// The end of the list is near. Does nothing when every file is listed, and
+  /// after a page that could not be read, which only [pressTryAgain] reads
+  /// again.
+  void loadMore();
+
+  /// Reads what could not be read once more.
+  void pressTryAgain();
+
+  /// Reviews the archive's file [itemUuid] when it is ready for that.
+  void pressReview(String itemUuid);
+}
+
 abstract interface class UploadsNoticeCommands {
   void dismissNotice();
 }
