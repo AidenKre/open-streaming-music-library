@@ -128,17 +128,14 @@ class _TracksPageState extends ConsumerState<TracksPage>
     // (offline, blocked, or before the first sync starts).
     final notSyncedYet =
         ref.watch(libraryCatalogSyncedProvider).value == false &&
-        ref.watch(librarySyncStatusProvider) == LibrarySyncStatus.idle;
+        ref.watch(syncLineProvider) is NoSyncLine;
     // Offline after a library sync failed: the status line shows nothing
     // offline (no sync can run), so the area says the sync failed. No
     // button: a sync starts by itself once the server is reachable.
     final syncFailedOffline =
         rows.isOffline &&
         ref.watch(
-          trackSyncProvider.select((a) {
-            final s = a.value;
-            return s != null && !s.librarySyncing && s.libraryError != null;
-          }),
+          trackSyncProvider.select((a) => a.value?.library.isFailure ?? false),
         );
 
     final body = Column(

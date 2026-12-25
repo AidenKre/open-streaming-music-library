@@ -8,19 +8,15 @@ import '../helpers/library_sync_container.dart';
 const _noFolder = "This account's music folder on the server is not usable.";
 const _noPermission = "The server doesn't have permission to read this music.";
 
-const _syncing = TrackSyncState(isSyncing: true, librarySyncing: true);
-const _failed = TrackSyncState(error: 'boom', libraryError: 'boom');
+const _syncing = TrackSyncState(isSyncing: true, library: SyncingLine());
+const _failed = TrackSyncState(error: 'boom', library: SyncFailedLine());
 const _restored = TrackSyncState(
   error: 'regressed',
-  libraryError: 'regressed',
-  libraryServerRestored: true,
+  library: ServerRestoredLine(),
 );
 
-TrackSyncState _refused(String sentence) => TrackSyncState(
-  error: 'refused',
-  libraryError: 'refused',
-  libraryRefusal: sentence,
-);
+TrackSyncState _refused(String sentence) =>
+    TrackSyncState(error: 'refused', library: SyncRefusedLine(sentence));
 
 final _saysNothing = _line<NoSyncLine>(null);
 final _saysSyncing = _line<SyncingLine>('Syncing your library…');

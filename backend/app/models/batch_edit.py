@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
-from app.models.edit_fields import EditableFields
+from app.models.edit_fields import EDIT_FIELD_SPECS, EditableFields
 from app.models.write_mode import WriteMode
 
 # Room for every track of a very large artist. The one save of a batch takes about 0.1 ms
@@ -33,8 +33,9 @@ class TrackBatchEditRequest(EditableFields):
     """The edit (the editable fields and the write mode, as in the single edit),
     its target and the client's view of the target's tracks.
 
-    Exactly one of ``album_id`` and ``artist_id`` is given, and no track is
-    listed twice; anything else is a 422.
+    Exactly one of ``album_id`` and ``artist_id`` is given, no track is listed
+    twice, and a field that is ``one_track_only`` is edited on one track; anything
+    else is a 422.
 
     ``new_artist_name`` renames the artist ``artist_id`` instead of setting a
     field: the target is then every live track with the old name as its Artist or
@@ -71,6 +72,11 @@ class TrackBatchEditRequest(EditableFields):
             raise ValueError("a track is listed twice")
         if self.new_artist_name is not None and (self.artist_id is None or self.edit_fields()):
             raise ValueError("new_artist_name needs artist_id and no other edit")
+        if len(self.tracks) > 1:
+            edited = self.edit_fields()
+            refused = [s.label for s in EDIT_FIELD_SPECS if s.one_track_only and s.key in edited]
+            if refused:
+                raise ValueError(f"{' and '.join(refused)} can be edited on one track only")
         return self
 
     def base_revisions(self) -> dict[str, int | None]:

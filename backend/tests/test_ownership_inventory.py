@@ -36,7 +36,6 @@ APP_DIR = Path(__file__).resolve().parents[1] / "app"
 OWNED = {
     "add_track",
     "insert_conversion_job",
-    "insert_journal_entry",
     "insert_journal_entries",
     "insert_history_events",
     "seed_user_setting",
@@ -592,7 +591,6 @@ def _event() -> HistoryEvent:
         lambda db, owner: Database.insert_conversion_job(
             db, "u", "aac", "m4a", 192, owner_id=owner
         ),
-        lambda db, owner: Database.insert_journal_entry(db, "inplace", "u", owner_id=owner),
         lambda db, owner: Database.insert_journal_entries(
             db, [JournalRow("inplace", "u")], owner_id=owner
         ),
@@ -602,7 +600,6 @@ def _event() -> HistoryEvent:
     ids=[
         "add_track",
         "insert_conversion_job",
-        "insert_journal_entry",
         "insert_journal_entries",
         "insert_history_events",
         "seed_user_setting",

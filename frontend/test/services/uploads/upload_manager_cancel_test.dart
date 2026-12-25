@@ -99,7 +99,7 @@ void main() {
       'nothing is sent before it', () async {
     await h.manager.addFiles([await h.file('a.flac', 'abc')]);
     await h.manager.cancel('u-2');
-    expect(await state('u-2'), UploadIntentState.cancelling);
+    expect(await state('u-2'), 'cancelling');
     expect(h.api.calls, isEmpty);
 
     await h.verify();
@@ -140,7 +140,7 @@ void main() {
     };
     await h.manager.cancel('u-3');
     await h.pump();
-    expect(await state('u-3'), UploadIntentState.cancelling);
+    expect(await state('u-3'), 'cancelling');
 
     h.clock.advance(const Duration(minutes: 1));
     h.timers.fire();
@@ -168,7 +168,7 @@ void main() {
     await h.pump();
 
     expect(h.api.puts.map((p) => p.itemUuid), contains('u-4'));
-    expect(await state('u-3'), UploadIntentState.cancelling);
+    expect(await state('u-3'), 'cancelling');
   });
 
   test('a file the server never knew (rejected allocation) is cancelled '
@@ -178,7 +178,7 @@ void main() {
     await h.verify();
     await h.manager.addFiles([await h.file('a.flac', 'abc')]);
     await h.pump();
-    expect(await state('u-2'), UploadIntentState.rejected);
+    expect(await state('u-2'), 'rejected');
 
     await h.manager.cancel('u-2');
     await h.pump();
@@ -322,10 +322,7 @@ void main() {
       ];
       expect(settled, [('rejected', 'cancelled')]);
       expect(h.api.calls, isNot(contains('allocate ${batchUuids.first}')));
-      expect(await firstBatchStates(), [
-        ServerItemState.cancelled,
-        ServerItemState.cancelled,
-      ]);
+      expect(await firstBatchStates(), ['cancelled', 'cancelled']);
       expect(h.api.calls.where((c) => c.startsWith('cancelItem')), isEmpty);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.sending);
@@ -346,10 +343,7 @@ void main() {
       await online();
 
       expect(h.api.calls, contains('allocate ${batchUuids.first}'));
-      expect(await firstBatchStates(), [
-        ServerItemState.cancelled,
-        ServerItemState.cancelled,
-      ]);
+      expect(await firstBatchStates(), ['cancelled', 'cancelled']);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.sending);
       expect([
@@ -404,10 +398,7 @@ void main() {
 
       for (final b in batchUuids) {
         expect(await recordOf(b), [('rejected', 'cancelled')]);
-        expect(await batchStates(b), [
-          ServerItemState.cancelled,
-          ServerItemState.cancelled,
-        ]);
+        expect(await batchStates(b), ['cancelled', 'cancelled']);
       }
       expect(
         (await h.runs.forBinding(h.token)).single.state,
@@ -451,10 +442,7 @@ void main() {
       await h.pump();
 
       expect(await recordOf(batchUuids.first), [('sent', null)]);
-      expect(await batchStates(batchUuids.first), [
-        UploadIntentState.cancelling,
-        UploadIntentState.cancelling,
-      ]);
+      expect(await batchStates(batchUuids.first), ['cancelling', 'cancelling']);
       expect(await recordOf(batchUuids.last), [('rejected', 'cancelled')]);
 
       final first = [
@@ -472,10 +460,7 @@ void main() {
       for (final item in first) {
         expect(h.api.calls, contains('cancelItem $item'));
       }
-      expect(await batchStates(batchUuids.first), [
-        ServerItemState.cancelled,
-        ServerItemState.cancelled,
-      ]);
+      expect(await batchStates(batchUuids.first), ['cancelled', 'cancelled']);
     });
   });
 

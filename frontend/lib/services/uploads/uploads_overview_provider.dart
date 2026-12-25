@@ -8,6 +8,8 @@ import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
 import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart'
@@ -19,8 +21,6 @@ import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentRecord, UploadIntentStore;
-import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show ServerItemState, inProgressStates;
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
@@ -47,31 +47,30 @@ final uploadRunsWaitingForServerProvider = Provider<Set<String>>(
 
 /// The current binding's intent counts per run and state, live: one grouped
 /// query; empty without a binding.
-final uploadRunCountsProvider = StreamProvider<Map<String, Map<String, int>>>((
-  ref,
-) {
-  final store = ref.read(uploadIntentStoreProvider);
-  final binding = ref.read(serverBindingRepositoryProvider);
-  return () async* {
-    final token = (await binding.current())?.localBindingId;
-    if (token == null) {
-      yield const <String, Map<String, int>>{};
-      return;
-    }
-    yield* store.watchRunCounts(token);
-  }();
-});
+final uploadRunCountsProvider =
+    StreamProvider<Map<String, Map<UploadItemState, int>>>((ref) {
+      final store = ref.read(uploadIntentStoreProvider);
+      final binding = ref.read(serverBindingRepositoryProvider);
+      return () async* {
+        final token = (await binding.current())?.localBindingId;
+        if (token == null) {
+          yield const <String, Map<UploadItemState, int>>{};
+          return;
+        }
+        yield* store.watchRunCounts(token);
+      }();
+    });
 
-/// The current binding's counts of the list's rows by the store's derived
-/// group keys (a ZIP's files are counted under their archive, a dismissed
-/// upload not at all): one grouped query; empty without a binding.
-final uploadStateCountsProvider = StreamProvider<Map<String, int>>((ref) {
+/// The current binding's counts of the list's rows by group (a ZIP's files
+/// are counted under their archive, a dismissed upload not at all): one
+/// grouped query; null without a binding, where nothing is known.
+final uploadStateCountsProvider = StreamProvider<Map<UploadGroup, int>?>((ref) {
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
   return () async* {
     final token = (await binding.current())?.localBindingId;
     if (token == null) {
-      yield const <String, int>{};
+      yield null;
       return;
     }
     yield* store.watchTopLevelCounts(token);
@@ -160,10 +159,10 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
   final batches = ref.watch(uploadBatchesProvider);
   final failedRuns = [
     for (final e in runCounts.entries)
-      if ((e.value[ServerItemState.failed] ?? 0) > 0) e.key,
+      if ((e.value[UploadItemState.failed] ?? 0) > 0) e.key,
   ];
   final skipped = runCounts.values.any(
-    (byState) => (byState[ServerItemState.duplicate] ?? 0) > 0,
+    (byState) => (byState[UploadItemState.duplicate] ?? 0) > 0,
   );
   const none = UploadTallyReads(
     batchRuns: {},
@@ -194,16 +193,16 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.
   ref.listen(uploadsFeatureProvider, (_, _) {});
-  final stateCounts = ref.watch(uploadStateCountsProvider).value;
+  final stateCounts = ref.watch(uploadStateCountsProvider);
   final runCounts = ref.watch(uploadRunCountsProvider).value;
-  if (stateCounts == null || runCounts == null) return null;
+  if (!stateCounts.hasValue || runCounts == null) return null;
   final featureAsync = ref.watch(uploadsFeatureProvider);
   // An error counts as no block, except FeatureInfoUnknown: nothing is known
   // about the server yet, so the page waits for it rather than saying the
   // server doesn't offer uploads.
   final feature = featureAsync.value;
   return UploadsOverview.of(
-    topLevelCounts: stateCounts,
+    topLevelCounts: stateCounts.value ?? const {},
     runCounts: runCounts,
     runs: ref.watch(uploadRunsProvider).value ?? const [],
     batches: ref.watch(uploadBatchesProvider),
@@ -247,9 +246,7 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
       final counts = next.value;
       final running =
           counts != null &&
-          counts.entries.any(
-            (e) => inProgressStates.contains(e.key) && e.value > 0,
-          );
+          counts.entries.any((e) => e.value > 0 && _movesHere(e.key));
       if (!running) {
         // Local work that was in progress just ended: read the figures once,
         // whatever the batch list saw.
@@ -279,8 +276,19 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
     return null;
   }
 
+  /// Whether the rows of [group] are in progress; those waiting for their
+  /// folder are not.
+  static bool _movesHere(UploadGroup group) => switch (group) {
+    SameStateUploads(:final state) => UploadStateGroup.inProgress.contains(
+      state,
+    ),
+    RefusedReviewUploads() ||
+    WaitingForFolderUploads() ||
+    OtherDeviceUploads() => false,
+  };
+
   static bool _inProgress(UploadBatch batch) => batch.stateCounts.entries.any(
-    (e) => inProgressStates.contains(e.key) && e.value > 0,
+    (e) => e.value > 0 && UploadStateGroup.inProgress.contains(.of(e.key)),
   );
 
   /// Reads the route now. A read in flight is followed by one more read, so

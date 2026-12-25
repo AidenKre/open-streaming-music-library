@@ -4,6 +4,7 @@ import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
+import 'package:frontend/playback/codec_support.dart';
 
 /// The exact-match groups of a report that need an explicit decision.
 enum DuplicateGroup { library, staged }
@@ -80,7 +81,7 @@ class DuplicateBanners {
         _stagedRow(m, item.batchUuid, sameUpload, times, nowUtcMs);
     final check = item.duplicateCheck;
     final thisFile = joinKnownFacts([
-      _codec(item.detectedMetadata?.codec),
+      AudioCodecFamily.labelOf(item.detectedMetadata?.codec),
       _bitrate(item.detectedMetadata?.bitrateKbps),
       _duration(item.detectedMetadata?.durationS),
     ]);
@@ -201,11 +202,6 @@ String? _firstAvailableUuid(List<DuplicateMatch> matches) {
   return null;
 }
 
-String? _codec(String? codec) {
-  if (codec == null || codec.isEmpty) return null;
-  return codec.split('_').first.toUpperCase();
-}
-
 String? _bitrate(double? kbps) => kbps == null ? null : '${kbps.round()} kbps';
 
 String? _duration(double? seconds) =>
@@ -229,7 +225,7 @@ DuplicateRow _libraryRow(DuplicateMatch m) {
     title: _trackName(t),
     details: joinKnownFacts([
       t.album,
-      _codec(t.codec),
+      AudioCodecFamily.labelOf(t.codec),
       _bitrate(t.bitrateKbps),
       _duration(t.durationS),
     ]),
@@ -316,7 +312,10 @@ String _fingerprintHeadline(List<DuplicateMatch> sortedLibrary) {
     final opening = m.band == 'strong'
         ? 'Very likely the same recording as '
         : 'Possibly the same song as ';
-    final facts = [_codec(t.codec), _duration(t.durationS)].whereType<String>();
+    final facts = [
+      AudioCodecFamily.labelOf(t.codec),
+      _duration(t.durationS),
+    ].whereType<String>();
     final suffix = facts.isEmpty ? '' : ' (${facts.join(', ')})';
     return '$opening${_trackName(t)}$suffix';
   }

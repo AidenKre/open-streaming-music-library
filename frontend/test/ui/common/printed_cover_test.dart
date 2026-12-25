@@ -223,6 +223,26 @@ void _resizeTests() {
 }
 
 void _leavingTests() {
+  testWidgets('a print that ends after its cover has gone and the pictures in '
+      'memory were dropped is let go without an error', (tester) async {
+    final stage = _stage(tester);
+    await stage.show(const [Cover(1)]);
+    await stage.untilPrinting(1);
+    // As when the device runs short of memory.
+    imageCache
+      ..clear()
+      ..clearLiveImages();
+    await stage.show(const []);
+
+    stage.prints.finish(_green);
+    await runAsyncUntil(
+      tester,
+      () => stage.covers.drawn.isNotEmpty,
+      reason: 'the print to be stored',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a cover that left the screen before its print began gets none, '
       'until it is shown again', (tester) async {
     final stage = _stage(tester);

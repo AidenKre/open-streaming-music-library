@@ -1,17 +1,6 @@
 import 'package:frontend/models/listening_stats.dart';
 import 'package:intl/intl.dart';
 
-/// Listening time as hours and minutes, rounded down.
-String formatListeningTime(double seconds) {
-  if (seconds <= 0) return '0 min';
-  if (seconds < 60) return 'Under 1 min';
-  final minutes = seconds ~/ 60;
-  final h = minutes ~/ 60;
-  final m = minutes % 60;
-  if (h == 0) return '$m min';
-  return m == 0 ? '$h h' : '$h h $m min';
-}
-
 /// The selector label of a range.
 String rangeLabel(StatsRange range) => switch (range) {
   RollingDaysRange(:final days) => '$days days',

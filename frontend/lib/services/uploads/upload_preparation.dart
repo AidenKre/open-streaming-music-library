@@ -21,6 +21,7 @@ import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -75,7 +76,7 @@ Future<void> freezeAllocation(
   String bindingToken,
   AllocationRequest request,
 ) => submissions.prepare(
-  kind: 'upload_allocation',
+  kind: uploadAllocationSubmissionKind,
   operationUuid: request.batchUuid,
   frozenBodyJson: request.toFrozenJson(),
   bindingToken: bindingToken,
@@ -476,7 +477,7 @@ class UploadPreparation {
       final key = (sha256: sha256, length: length);
       _held.add(key);
       final descriptor = row.descriptor;
-      if (waitingForBytesStates.contains(row.lastState) &&
+      if (UploadStateGroup.waitingForBytes.contains(row.state) &&
           descriptor != null &&
           descriptor.length == source.length &&
           descriptor.mtimeMs == source.mtimeMs) {
@@ -500,15 +501,15 @@ class UploadPreparation {
       _token,
       [itemUuid],
       source: Value(_descriptorOf(source, key)),
-      onlyIfStateIn: waitingForBytesStates,
+      onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
     );
     await _intents.update(
       _token,
       [itemUuid],
-      lastState: const Value(UploadIntentState.allocated),
+      lastState: Value(UploadItemState.allocated.wireName),
       lastErrorCode: const Value(null),
       transferOperationUuid: Value(_newUuid()),
-      onlyIfStateIn: {UploadIntentState.needsReselect},
+      onlyIfStateIn: {UploadItemState.needsReselect},
     );
     _onBatchStored();
   }
@@ -632,7 +633,7 @@ class UploadPreparation {
       await _intents.insertAll(
         _token,
         _intentsOf(_newBatchUuid(), files),
-        state: ServerItemState.duplicate,
+        state: UploadItemState.duplicate,
       );
     }
     _prepared += files.length;
@@ -739,7 +740,7 @@ class UploadPreparation {
     await _intents.insertAll(
       _token,
       intents,
-      state: UploadIntentState.allocating,
+      state: UploadItemState.allocating,
     );
     final now = _clock.nowUtcMs();
     final request = allocationRequestOf(_run, [
@@ -750,7 +751,7 @@ class UploadPreparation {
           parentItemUuid: null,
           selectionIndex: i.selectionIndex,
           displayName: i.displayName,
-          lastState: UploadIntentState.allocating,
+          lastState: UploadItemState.allocating.wireName,
           lastErrorCode: null,
           operationUuid: null,
           transferOperationUuid: null,

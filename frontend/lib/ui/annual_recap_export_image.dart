@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:frontend/models/annual_recap.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
 
 /// The recap's export image: a fixed layout, rendered apart from

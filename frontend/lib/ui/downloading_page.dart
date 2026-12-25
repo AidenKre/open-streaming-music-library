@@ -89,7 +89,7 @@ class _DownloadTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final artistPart = job.artist ?? '';
+    final artistPart = job.track.artist ?? '';
     final status = job.status;
     final sizePart = status is Completed ? formatBytes(status.sizeBytes) : null;
     final refusalSentence = status is Failed ? status.serverSentence : null;
@@ -106,7 +106,7 @@ class _DownloadTile extends StatelessWidget {
         : '${job.quality} (this device can’t play ${job.unsupportedCodec})';
     return ListTile(
       title: Text(
-        trackTitleOrUnknown(job.title),
+        trackTitleOrUnknown(job.track.title),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

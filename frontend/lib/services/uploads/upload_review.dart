@@ -6,13 +6,13 @@ import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show UploadManager, uploadIntentStoreProvider, uploadManagerProvider;
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -81,7 +81,7 @@ class UploadReview {
       await _intents.storeRetryable(token, page.items);
       await _intents.mirrorReviewStates(token, page.items);
       for (final item in page.items) {
-        if (reviewableStates.contains(item.rawState) ||
+        if (UploadStateGroup.reviewable.contains(item.state) ||
             keep.contains(item.itemUuid)) {
           result.add(item);
         }

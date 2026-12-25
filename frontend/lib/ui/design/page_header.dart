@@ -234,7 +234,7 @@ class PageHeader {
       (_title == null && _spec.tonerPatch != null);
 
   _FirstRoom get _firstRoom => switch (isWide) {
-    true when _spec.exit != null => (left: 40, top: 10, height: 64),
+    true when _spec.exit != null => (left: 40, top: 6, height: 64),
     // The words of the tabs begin 12 pixels after their edge.
     true => (left: _title == null ? 28 : 40, top: 4, height: 60),
     false when _spec.exit != null => (left: 10, top: 2, height: 56),
