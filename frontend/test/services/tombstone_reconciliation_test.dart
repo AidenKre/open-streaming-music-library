@@ -61,7 +61,7 @@ void main() {
     seed = CatalogSeed(db);
     token = (await ServerBindingRepository(
       db,
-    ).ensureProvisional('http://test:8080')).localBindingId;
+    ).bind('http://test:8080')).localBindingId;
     changes = _page([], 0);
     requests = [];
     holdResponses = null;

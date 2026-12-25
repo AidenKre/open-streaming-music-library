@@ -8,6 +8,7 @@ TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: 1,
   bitrateKbps: null,
   sampleRateHz: 44100,
@@ -16,7 +17,7 @@ TrackUI _track(String uuid) => TrackUI(
 );
 
 ServerBindingRecord _binding({
-  String? instanceId = 'srv-1',
+  String instanceId = 'srv-1',
   bool reconciled = true,
 }) => ServerBindingRecord(
   instanceId: instanceId,
@@ -55,10 +56,13 @@ void main() {
       expect(HistoryIntent.forScope(artist, notReady), isNull);
     });
 
-    test('without an instance id or a binding row, no collection click', () {
-      expect(HistoryIntent.forScope(album, _binding(instanceId: null)), isNull);
-      expect(HistoryIntent.forScope(artist, null), isNull);
-    });
+    test(
+      'with an empty instance id or no binding row, no collection click',
+      () {
+        expect(HistoryIntent.forScope(album, _binding(instanceId: '')), isNull);
+        expect(HistoryIntent.forScope(artist, null), isNull);
+      },
+    );
 
     test('tracks click as tracks whatever the readiness', () {
       for (final binding in [null, _binding(reconciled: false), _binding()]) {

@@ -33,7 +33,7 @@ void main() {
   /// [held]: a pass is held on an unanswered send, so the check does not
   /// wait for it to end.
   Future<void> expectAwaitingRefusal(
-    List<(String, int?)> candidates, {
+    List<(String, int)> candidates, {
     bool held = false,
   }) async {
     final before = await h.submissions();

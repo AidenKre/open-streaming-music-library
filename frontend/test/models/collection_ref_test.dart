@@ -7,7 +7,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 const _bound = 'inst-A';
 
 ServerBindingRecord _binding({
-  String? instanceId = _bound,
+  String instanceId = _bound,
   bool reconciled = true,
 }) => ServerBindingRecord(
   instanceId: instanceId,
@@ -102,11 +102,7 @@ void main() {
       );
     });
 
-    test('no instance id (provisional or legacy binding): no ref', () {
-      expect(
-        CollectionRef.fromScope(album, _binding(instanceId: null)),
-        isNull,
-      );
+    test('an empty instance id: no ref', () {
       expect(CollectionRef.fromScope(album, _binding(instanceId: '')), isNull);
     });
 
@@ -120,6 +116,7 @@ void main() {
         uuidId: 't1',
         createdAt: 0,
         lastUpdated: 0,
+        revision: 1,
         duration: 1,
         bitrateKbps: null,
         sampleRateHz: 44100,

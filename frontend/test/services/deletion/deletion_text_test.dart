@@ -91,12 +91,8 @@ void main() {
       );
     });
 
-    test('an unknown revision says to refresh; a conflict to refresh or '
-        'remove; busy to remove or wait', () {
-      expect(
-        previewVerdictText(PreviewVerdict.revisionUnknown).toLowerCase(),
-        contains('refresh'),
-      );
+    test('a conflict says to refresh or remove; busy to remove or '
+        'wait', () {
       final conflict = previewVerdictText(
         PreviewVerdict.conflict,
       ).toLowerCase();

@@ -280,7 +280,7 @@ class QueuePlayer extends Notifier<AudioState>
     // current item: identity and duration always belong together, and an
     // unknown one is null.
     _subscriptions.add(_player.observations.listen(_onObservation));
-    _subscriptions.add(_player.loadEvents.listen(_onLoadEvent));
+    _subscriptions.add(_player.loadFailures.listen(_onLoadFailure));
     _subscriptions.add(
       _player.sourceFailures.listen(
         (failure) => _offLaneTask(
@@ -292,7 +292,6 @@ class QueuePlayer extends Notifier<AudioState>
             sourceKey: failure.source?.sourceId,
             uncertain: failure.uncertain,
             errorCode: failure.errorCode,
-            errorMessage: failure.errorMessage,
           ),
         ),
       ),
@@ -307,7 +306,7 @@ class QueuePlayer extends Notifier<AudioState>
         _issues.publish(PlaybackEngineCommandFailed(failure));
         if (failure.diverged) {
           // Untrusted from now on, even if the rebuild cannot finish.
-          if (failure.seedRevision == _seed?.revision) _engineDiverged = true;
+          if (failure.seedRevision == _seedRevision) _engineDiverged = true;
           _runTask(
             'engine rebuild',
             () => _rebuildAfterCommandFailure(failure),
@@ -1425,10 +1424,9 @@ class QueuePlayer extends Notifier<AudioState>
       cause: cause,
       initialPosition: initialPosition,
       autoPlay: autoPlay,
-      shuffleEnabled: snapshot.session.shuffleEnabled,
       currentSourceKind: currentSourceKind,
     );
-    _engineSeeded(currentItem.itemId, currentTrack.track.uuidId);
+    _engineSeeded();
 
     _window.replaceWindow(
       start: seedEntries.map((entry) => entry.playPosition).reduce(min),
@@ -1737,7 +1735,7 @@ class QueuePlayer extends Notifier<AudioState>
       initialPosition: initialPosition,
       currentSourceKind: sourceKind ?? applied,
     );
-    _engineSeeded(entry.itemId, entry.uuidId);
+    _engineSeeded();
     _window.replaceWindow(
       start: entries.first.playPosition,
       end: entries.last.playPosition + 1,
@@ -1756,7 +1754,7 @@ class QueuePlayer extends Notifier<AudioState>
     if (_stopInProgress ||
         _stopped != null ||
         sessionId == null ||
-        failure.seedRevision != _seed?.revision) {
+        failure.seedRevision != _seedRevision) {
       return;
     }
     if (++_rebuildsInRun > _maxRebuildsPerRun) {
@@ -2117,12 +2115,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// Where [stop] left the current entry, null while the engine is seeded.
   ({int itemId, Duration position})? get _stopped => _loaded.stopped;
 
-  void _engineSeeded(int itemId, String trackUuid) {
-    _seed = (
-      revision: _player.playlistRevision,
-      itemId: itemId,
-      trackUuid: trackUuid,
-    );
+  void _engineSeeded() {
+    _seedRevision = _player.playlistRevision;
     _engineDiverged = false;
     if (_stopped != null) _recoveryExhausted = false;
     _loaded.stopped = null;
@@ -2139,10 +2133,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// offline skips it. Part of the failure run.
   ({int sessionId, int itemId})? _transientStreamFailure;
 
-  /// The latest seed: its playlist revision (its load events carry it) and
-  /// the item it seeded, which is what a failed load is about (the
-  /// published state may not have caught up yet after a rebase).
-  ({int revision, int itemId, String trackUuid})? _seed;
+  /// The playlist revision of the latest seed; the failure of its load
+  /// carries it.
+  int? _seedRevision;
 
   void _resetFailureRun({bool staleChecks = true}) {
     if (staleChecks) _failureRun++;
@@ -2169,27 +2162,21 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  void _onLoadEvent(EngineLoadEvent event) {
-    if (event.outcome != EngineLoadOutcome.failed) return;
+  void _onLoadFailure(EngineLoadFailure failure) {
     // A load belongs to its seed; later structural bumps (a refresh, a
     // quality rebuild) do not make its failure stale, a newer seed does.
-    final seed = _seed;
-    if (seed == null || event.playlistRevision != seed.revision) return;
-    // The failing source's own identity (what the engine built), not the
-    // catalog plan; a fake engine without one is treated as a stream.
-    final source = event.source;
-    final itemId = source?.itemId ?? seed.itemId;
-    final trackUuid = source?.trackUuid ?? seed.trackUuid;
+    if (failure.seedRevision != _seedRevision) return;
+    // What the engine built, not the catalog plan.
+    final source = failure.source;
     _offLaneTask(
       'load failure',
       () => _onSourceFailure(
-        itemId: itemId,
-        trackUuid: trackUuid,
+        itemId: source.itemId,
+        trackUuid: source.trackUuid,
         source: source,
-        sourceKey: -event.playlistRevision,
+        sourceKey: -failure.seedRevision,
         uncertain: false,
-        errorCode: event.errorCode,
-        errorMessage: event.errorMessage,
+        errorCode: failure.errorCode,
       ),
     );
   }
@@ -2214,7 +2201,6 @@ class QueuePlayer extends Notifier<AudioState>
     required int? sourceKey,
     required bool uncertain,
     int? errorCode,
-    String? errorMessage,
   }) async {
     final sessionId = state.queue.sessionId;
     if (sessionId == null || _recoveryExhausted) return;
@@ -2224,7 +2210,6 @@ class QueuePlayer extends Notifier<AudioState>
           null,
           SourceFailureKind.unknown,
           errorCode: errorCode,
-          errorMessage: errorMessage,
         ),
       );
       return;
@@ -2243,7 +2228,6 @@ class QueuePlayer extends Notifier<AudioState>
       trackUuid: uuid,
       filePath: sourcePath,
       streamedVersion: source?.fileVersion,
-      uncertain: false,
     );
     // Stopped or moved on meanwhile: the old source would still play later.
     if (newFile != null) return _loadNewFile(uuid, newFile);
@@ -2264,14 +2248,7 @@ class QueuePlayer extends Notifier<AudioState>
       // would else mark every download in the run.
       _downloadFaults.suspect(sessionId, itemId, uuid, sourcePath!);
     }
-    _issues.publish(
-      PlaybackSourceFailed(
-        uuid,
-        kind,
-        errorCode: errorCode,
-        errorMessage: errorMessage,
-      ),
-    );
+    _issues.publish(PlaybackSourceFailed(uuid, kind, errorCode: errorCode));
     // A stream (no recorded download) that fails transiently: offline, it is
     // unavailable like any streaming item and is skipped to the next
     // downloaded one; online it never skips, but going offline

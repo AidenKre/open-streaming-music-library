@@ -390,9 +390,8 @@ class ServerBinding extends Table {
       // ignore: recursive_getters
       integer().withDefault(const Constant(1)).check(id.equals(1))();
 
-  /// The server's persistent instance id. The sign-in, the row's one writer,
-  /// always stores it; null would mean unknown, never "any server".
-  TextColumn get instanceId => text().nullable()();
+  /// The server's persistent instance id.
+  TextColumn get instanceId => text()();
 
   /// Random UUID minted when the row is created.
   TextColumn get localBindingId => text()();
@@ -403,9 +402,8 @@ class ServerBinding extends Table {
   BoolColumn get catalogReconciledAtBinding =>
       boolean().withDefault(const Constant(false))();
 
-  /// The bound user's server id. NULL = unknown user, so the next login
-  /// resets (unknown is never 0).
-  IntColumn get userId => integer().nullable()();
+  /// The bound user's server id.
+  IntColumn get userId => integer()();
 
   @override
   Set<Column> get primaryKey => {id};

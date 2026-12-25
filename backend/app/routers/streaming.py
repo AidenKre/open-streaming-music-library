@@ -48,13 +48,11 @@ def warm_tracks(
         if request.count is not None
         else http_request.app.state.settings.prefetch_lookahead
     )
-    start = request.current_index
-    end = min(start + window, len(request.track_uuids))
     queued = 0
     skipped = 0
     # Foreign and unknown uuids are dropped uncounted, so ALREADY_CACHED can't
     # reveal another user's streaming.
-    for uuid_id in library.filter_owned_track_uuids(request.track_uuids[start:end]):
+    for uuid_id in library.filter_owned_track_uuids(request.track_uuids[:window]):
         outcome = coordinator.enqueue_prefetch(uuid_id, quality_canonical)
         if outcome == PrefetchOutcome.QUEUED:
             queued += 1

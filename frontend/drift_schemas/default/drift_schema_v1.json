@@ -1325,7 +1325,7 @@
             "name": "instance_id",
             "getter_name": "instanceId",
             "moor_type": "string",
-            "nullable": true,
+            "nullable": false,
             "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
@@ -1379,7 +1379,7 @@
             "name": "user_id",
             "getter_name": "userId",
             "moor_type": "int",
-            "nullable": true,
+            "nullable": false,
             "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
@@ -3570,7 +3570,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"server_binding\" (\"id\" INTEGER NOT NULL DEFAULT 1 CHECK(\"id\" = 1), \"instance_id\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"last_base_url\" TEXT NOT NULL, \"bound_at\" INTEGER NOT NULL, \"catalog_reconciled_at_binding\" INTEGER NOT NULL DEFAULT 0 CHECK (\"catalog_reconciled_at_binding\" IN (0, 1)), \"user_id\" INTEGER NULL, PRIMARY KEY (\"id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"server_binding\" (\"id\" INTEGER NOT NULL DEFAULT 1 CHECK(\"id\" = 1), \"instance_id\" TEXT NOT NULL, \"local_binding_id\" TEXT NOT NULL, \"last_base_url\" TEXT NOT NULL, \"bound_at\" INTEGER NOT NULL, \"catalog_reconciled_at_binding\" INTEGER NOT NULL DEFAULT 0 CHECK (\"catalog_reconciled_at_binding\" IN (0, 1)), \"user_id\" INTEGER NOT NULL, PRIMARY KEY (\"id\"));"
         }
       ]
     },

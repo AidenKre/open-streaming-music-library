@@ -18,6 +18,7 @@ TrackUI _track(Duration length) => TrackUI(
   uuidId: 'long',
   createdAt: 1,
   lastUpdated: 1,
+  revision: 1,
   title: 'Long Track',
   artist: 'Artist',
   duration: length.inSeconds.toDouble(),

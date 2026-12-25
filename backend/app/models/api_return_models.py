@@ -63,11 +63,9 @@ class GetSearchResponse(BaseModel):
 
 
 class WarmRequest(BaseModel):
-    session_id: str | None = None
-    current_index: int = Field(ge=0)
     quality: str
     track_uuids: list[str]
-    # How many uuids (from current_index) to warm. Defaults to the server's
+    # How many of the uuids to warm, from the first. Defaults to the server's
     # prefetch_lookahead window (the queue look-ahead use case). The
     # download-driven path passes the full batch length so every queued
     # download is warmed, not just the first look-ahead window.

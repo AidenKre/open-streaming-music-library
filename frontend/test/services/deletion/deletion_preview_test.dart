@@ -188,29 +188,6 @@ void main() {
       },
     );
 
-    test('an unknown selected revision is never confirmable, whatever the '
-        'server says; a refresh takes the server revision', () {
-      for (final conflict in [false, true]) {
-        final t = _fromServer(
-          [const DeletionCandidate('a', null)],
-          [previewTargetJson('a', 0, revision: 0, conflict: conflict)],
-        ).targets.single;
-        expect(t.verdict, PreviewVerdict.revisionUnknown, reason: '$conflict');
-        expect(t.confirmable, isFalse);
-        expect(t.baseRevision, isNull);
-        expect(t.refreshed, const DeletionCandidate('a', 0));
-      }
-    });
-
-    test('an unknown track with an unknown selected revision is unknown', () {
-      final t = _fromServer(
-        [const DeletionCandidate('a', null)],
-        [previewTargetJson('a', 0, unknown: true)],
-      ).targets.single;
-      expect(t.verdict, PreviewVerdict.unknownTrack);
-      expect(t.refreshed, isNull);
-    });
-
     test('one target that is not confirmable blocks the whole preview', () {
       final p = _fromServer(
         const [DeletionCandidate('a', 1), DeletionCandidate('b', 2)],
@@ -255,29 +232,26 @@ void main() {
 
   group('isFor (a preview belongs to exactly one selection)', () {
     final p = _fromServer(
-      [const DeletionCandidate('a', 1), const DeletionCandidate('b', null)],
-      [previewTargetJson('a', 1), previewTargetJson('b', 0, revision: 5)],
+      [const DeletionCandidate('a', 1), const DeletionCandidate('b', 5)],
+      [previewTargetJson('a', 1), previewTargetJson('b', 5)],
     );
 
     test('the same tracks, order and revisions: yes', () {
       expect(
-        p.isFor(const [
-          DeletionCandidate('a', 1),
-          DeletionCandidate('b', null),
-        ]),
+        p.isFor(const [DeletionCandidate('a', 1), DeletionCandidate('b', 5)]),
         isTrue,
       );
     });
 
     test('another order, revision, or one track more or fewer: no', () {
       for (final other in const [
-        [DeletionCandidate('b', null), DeletionCandidate('a', 1)],
-        [DeletionCandidate('a', 2), DeletionCandidate('b', null)],
-        [DeletionCandidate('a', 1), DeletionCandidate('b', 5)],
+        [DeletionCandidate('b', 5), DeletionCandidate('a', 1)],
+        [DeletionCandidate('a', 2), DeletionCandidate('b', 5)],
+        [DeletionCandidate('a', 1), DeletionCandidate('b', 6)],
         [DeletionCandidate('a', 1)],
         [
           DeletionCandidate('a', 1),
-          DeletionCandidate('b', null),
+          DeletionCandidate('b', 5),
           DeletionCandidate('c', 1),
         ],
         <DeletionCandidate>[],
@@ -293,24 +267,23 @@ void main() {
     tearDown(() => h.dispose());
 
     test(
-      'sends the selection once the gate verifies; an unknown revision '
-      'goes out as the placeholder 0 and comes back revisionUnknown',
+      'sends the selection with its revisions once the gate verifies',
       () async {
         await h.verify();
-        final p = await h.preview([('a', 7), ('b', null)]);
+        final p = await h.preview([('a', 7), ('b', 4)]);
 
         expect(h.api.calls, ['preview a,b']);
         expect(h.api.previews.single, {
           'targets': [
             {'uuid_id': 'a', 'base_revision': 7},
-            {'uuid_id': 'b', 'base_revision': 0},
+            {'uuid_id': 'b', 'base_revision': 4},
           ],
         });
         expect(p.targets.map((t) => t.verdict), [
           PreviewVerdict.ready,
-          PreviewVerdict.revisionUnknown,
+          PreviewVerdict.ready,
         ]);
-        expect(p.confirmable, isFalse);
+        expect(p.confirmable, isTrue);
         expect(
           await h.submissions(),
           isEmpty,
@@ -449,7 +422,7 @@ void main() {
     test('an empty, oversized or repeated selection is refused before '
         'anything is sent', () async {
       await h.verify();
-      for (final selection in <List<(String, int?)>>[
+      for (final selection in <List<(String, int)>>[
         [],
         [for (var i = 0; i < 101; i++) ('t$i', 1)],
         [('a', 1), ('a', 2)],

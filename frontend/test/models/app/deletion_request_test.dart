@@ -13,7 +13,7 @@ void _remainingCopyTests() {
   ];
 
   test('a request cannot list the copy that must remain, at any revision', () {
-    for (final revision in [5, 6, null]) {
+    for (final revision in [5, 6]) {
       expect(
         () => DeletionRequest(
           tracks,

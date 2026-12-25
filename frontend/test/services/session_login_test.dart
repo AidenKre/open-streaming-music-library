@@ -85,13 +85,13 @@ class _FailingQuiesce implements Quiescable {
   Future<void> quiesce() async => throw StateError('history pass in flight');
 }
 
-class _FailingProvisional extends ServerBindingRepository {
-  _FailingProvisional(super.db);
+class _FailingBinding extends ServerBindingRepository {
+  _FailingBinding(super.db);
   @override
-  Future<ServerBindingRecord> ensureProvisional(
+  Future<ServerBindingRecord> ensureBinding(
     String baseUrl, {
-    int? userId,
-    String? instanceId,
+    required int userId,
+    required String instanceId,
   }) async => throw StateError('disk full');
 }
 
@@ -298,7 +298,7 @@ void main() {
 
   /// A's kept store: a bound row, an unsent edit, a setting, a download.
   Future<String> seedAlice() async {
-    final row = await repo().ensureProvisional(
+    final row = await repo().ensureBinding(
       'http://s',
       userId: 7,
       instanceId: 'inst-1',
@@ -367,70 +367,6 @@ void main() {
         isNull,
       );
       expect(rebuilds, 1);
-    });
-
-    // A row whose instance is unknown (NULL) is never written: the sign-in, its
-    // one writer, stores the server's instance id. If one were found it is not
-    // "matches any server": user ids are small per-server integers, so the
-    // login could be any server. The different-server sheet, nothing persisted,
-    // on any URL.
-    test('a row with an unknown (NULL) instance on the same URL is the '
-        'different-server sheet; nothing is persisted or filled in', () async {
-      final row = await repo().ensureProvisional('http://s', userId: 7);
-      final c = scope();
-      expect(
-        await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
-        isA<SignInDifferentServer>().having((o) => o.url, 'url', 'http://s'),
-      );
-      expect(await store.read(), isNull);
-      final bound = (await repo().current())!;
-      expect(bound.localBindingId, row.localBindingId);
-      expect(bound.instanceId, isNull);
-      expect(rebuilds, 0);
-    });
-
-    group('a row with an unknown (NULL) instance, a login on another URL', () {
-      Future<String> seedLegacyRow({required int userId}) async {
-        final row = await repo().ensureProvisional(
-          'http://old',
-          userId: userId,
-        );
-        await db.customStatement(
-          'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
-          "status, updated_at) VALUES ('a', '{}', 'db_only', 'pending', 1)",
-        );
-        return row.localBindingId;
-      }
-
-      test('the same user id is the different-server sheet; nothing is '
-          'persisted or bound', () async {
-        final token = await seedLegacyRow(userId: 7);
-        final c = scope();
-        expect(
-          await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
-          isA<SignInDifferentServer>().having((o) => o.url, 'url', 'http://s'),
-        );
-        expect(_events, isNot(contains('store.save alice')));
-        expect(await store.read(), isNull);
-        final row = (await repo().current())!;
-        expect(row.localBindingId, token);
-        expect(row.instanceId, isNull, reason: 'not filled by another server');
-        expect(row.lastBaseUrl, 'http://old');
-        expect(await pendingEdits(), 1);
-        expect(rebuilds, 0);
-      });
-
-      test('another user id is the different-server sheet too', () async {
-        await seedLegacyRow(userId: 7);
-        userId = 9;
-        username = 'bob';
-        final c = scope();
-        expect(
-          await c.read(sessionServiceProvider).login('bob', 'pw-bob-123'),
-          isA<SignInDifferentServer>(),
-        );
-        expect(await store.read(), isNull);
-      });
     });
 
     test('register follows the same ordering', () async {
@@ -531,18 +467,6 @@ void main() {
       },
     );
 
-    test('a row with an unknown (NULL) user also needs the switch', () async {
-      await repo().ensureProvisional('http://s', instanceId: 'inst-1');
-      userId = 7;
-      username = 'alice';
-      final c = scope();
-      expect(
-        await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
-        isA<SignInNeedsUserSwitch>(),
-      );
-      expect(await store.read(), isNull);
-    });
-
     test('confirm: the reset first, then B is persisted and bound; no '
         "request ever carried B's token", () async {
       await seedAlice();
@@ -624,18 +548,6 @@ void main() {
         reason: "the revoke is the only request with B's token",
       );
       expect(rebuilds, 0);
-    });
-
-    // A row whose instance is unknown is never written (the sign-in stores
-    // it); if one were found, unknown is never the same server.
-    test('a NULL row instance with another user is the different-server '
-        'sheet', () async {
-      await repo().ensureProvisional('http://s', userId: 7);
-      final c = scope();
-      expect(
-        await c.read(sessionServiceProvider).login('bob', 'pw-bob-123'),
-        isA<SignInDifferentServer>(),
-      );
     });
 
     // A held sign-in is never dropped without a revoke: not when the scope is
@@ -1055,7 +967,7 @@ void main() {
       await seedAlice();
       userId = 8;
       username = 'bob';
-      final c = scope(repository: _FailingProvisional(db));
+      final c = scope(repository: _FailingBinding(db));
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
       await service.confirmPendingSignIn();

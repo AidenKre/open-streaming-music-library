@@ -113,22 +113,6 @@ void main() {
   });
 
   test(
-    'a binding without a known instance (legacy-unbound) is not checked',
-    () async {
-      final token = await seedTestBinding(db, instanceId: null);
-
-      await repo.runFenced(token, writeCursor, servedBy: _other);
-
-      expect(await cursors.read(SyncStream.catalog), 7);
-      expect(
-        (await repo.current())!.instanceId,
-        isNull,
-        reason: 'a stamp never fills or rebinds the instance id',
-      );
-    },
-  );
-
-  test(
     'the fence wins over the stamp: a fenced token is BindingFenced',
     () async {
       final token = await seedTestBinding(db, instanceId: _bound);

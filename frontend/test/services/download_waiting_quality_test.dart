@@ -84,6 +84,7 @@ TrackUI _onDevice(String uuid, {required String quality}) {
     uuidId: uuid,
     createdAt: 0,
     lastUpdated: 0,
+    revision: 1,
     title: uuid,
     duration: 1,
     bitrateKbps: null,

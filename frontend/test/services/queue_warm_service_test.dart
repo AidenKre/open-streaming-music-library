@@ -201,8 +201,6 @@ void main() {
     await tester.pump(_pastDebounce);
 
     expect(capturedUrl?.path, '/tracks/warm');
-    expect(capturedBody?['session_id'], '7');
-    expect(capturedBody?['current_index'], 0);
     expect(capturedBody?['quality'], '256');
     expect(capturedBody?['track_uuids'], ['a', 'b']);
   });
@@ -364,9 +362,7 @@ void main() {
   });
 
   group('scheduleWarmUuids', () {
-    _fakeTest('POSTs to /tracks/warm with null session_id after debounce', (
-      tester,
-    ) async {
+    _fakeTest('POSTs to /tracks/warm after debounce', (tester) async {
       Uri? capturedUrl;
       Map<String, dynamic>? capturedBody;
       _installMockClient(
@@ -387,11 +383,6 @@ void main() {
       await tester.pump(_pastDebounce);
 
       expect(capturedUrl?.path, '/tracks/warm');
-      // The download-driven path must NOT send a magic string here; the
-      // backend ignores session_id, and a literal like 'download-manager'
-      // could collide with a real session id.
-      expect(capturedBody?.containsKey('session_id'), isTrue);
-      expect(capturedBody?['session_id'], isNull);
       expect(capturedBody?['quality'], '256');
       expect(capturedBody?['track_uuids'], ['uuid-1', 'uuid-2']);
       // count tells the backend to warm the whole batch, not just its default
@@ -591,10 +582,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
 
       expect(captured.length, 2);
-      // Identify each by session_id: queue path stringifies its int, the
-      // uuids path sends null.
-      final queueBody = captured.firstWhere((b) => b['session_id'] == '7');
-      final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
+      // Only the one of the uuids tells how many.
+      final queueBody = captured.firstWhere((b) => !b.containsKey('count'));
+      final uuidsBody = captured.firstWhere((b) => b.containsKey('count'));
       expect(queueBody['track_uuids'], ['a']);
       expect(uuidsBody['track_uuids'], ['dl-1', 'dl-2']);
     });
@@ -625,8 +615,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
 
       expect(captured.length, 2);
-      final queueBody = captured.firstWhere((b) => b['session_id'] == '9');
-      final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
+      final queueBody = captured.firstWhere((b) => !b.containsKey('count'));
+      final uuidsBody = captured.firstWhere((b) => b.containsKey('count'));
       expect(queueBody['track_uuids'], ['a']);
       expect(uuidsBody['track_uuids'], ['dl-1']);
     });
@@ -665,33 +655,6 @@ void main() {
 
         await tester.pump(_pastDebounce);
         expect(postCount, 1);
-      },
-    );
-
-    _fakeTest(
-      'queue warm sends session_id as a stringified int (no magic source)',
-      (tester) async {
-        Map<String, dynamic>? capturedBody;
-        _installMockClient(
-          MockClient((req) async {
-            capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-            return http.Response('', 204);
-          }),
-        );
-        final service = QueueWarmService(
-          apiClient: _api,
-          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
-        );
-        addTearDown(service.dispose);
-
-        service.scheduleWarm(
-          sessionId: 42,
-          currentPlayPosition: 0,
-          quality: '320',
-        );
-        await tester.pump(_pastDebounce);
-
-        expect(capturedBody?['session_id'], '42');
       },
     );
 

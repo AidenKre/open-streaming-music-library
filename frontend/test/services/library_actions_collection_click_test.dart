@@ -166,7 +166,7 @@ Completer<void>? statGate;
 
 Future<void> start({
   required bool reconciled,
-  String? instanceId = 'srv-1',
+  String instanceId = 'srv-1',
   int? sessionId = 7,
   bool offline = false,
   CodecSupport codecs = const CodecSupport.unknown(),
@@ -326,15 +326,6 @@ void _readinessTests() {
 }
 
 void _noClickTests() {
-  group('a reconciled binding without an instance id', () {
-    setUp(() => start(reconciled: true, instanceId: null));
-
-    test('records no collection click', () async {
-      expect(await actions().playNext(album), isA<Accepted>());
-      expect(await clicks(), isEmpty);
-    });
-  });
-
   test('an empty collection submits nothing and records nothing', () async {
     await start(reconciled: true);
     expect(

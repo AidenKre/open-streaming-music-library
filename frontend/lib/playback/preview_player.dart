@@ -371,7 +371,6 @@ class PreviewPlayer extends Notifier<PreviewState>
             trackUuid: source.trackUuid,
             filePath: null,
             streamedVersion: version,
-            uncertain: false,
           );
       if (newFile == null || !_current(generation)) return null;
       await ref

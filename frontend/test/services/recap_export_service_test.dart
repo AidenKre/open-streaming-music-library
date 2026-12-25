@@ -205,6 +205,7 @@ void main() {
             uuidId: 't-x',
             createdAt: 0,
             lastUpdated: 0,
+            revision: 1,
             duration: null,
             bitrateKbps: null,
             sampleRateHz: null,

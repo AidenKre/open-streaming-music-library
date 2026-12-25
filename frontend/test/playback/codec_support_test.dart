@@ -14,6 +14,7 @@ TrackUI _track({String? codec, String? filePath, String? downloadedCodec}) =>
       uuidId: 'a',
       createdAt: 0,
       lastUpdated: 0,
+      revision: 1,
       duration: 1,
       bitrateKbps: null,
       sampleRateHz: null,

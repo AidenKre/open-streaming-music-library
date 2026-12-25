@@ -335,7 +335,6 @@ def _warm(client: AppClient, uuids: list[str], **body: int) -> httpx.Response:
     return client.post(
         "/tracks/warm",
         json={
-            "current_index": 0,
             "quality": "128",
             "track_uuids": uuids,
             **body,

@@ -1482,8 +1482,7 @@ void main() {
           'user_id',
         ]),
       );
-      expect(binding['instance_id'], 0, reason: 'NULL = provisional/legacy');
-      expect(binding['user_id'], 0, reason: 'NULL = unknown user, never 0');
+      expect((binding['instance_id'], binding['user_id']), (1, 1));
       expect(
         (await _notNull(db, 'sync_cursors')).keys,
         containsAll(['stream', 'value']),

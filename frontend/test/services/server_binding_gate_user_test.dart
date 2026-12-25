@@ -53,7 +53,7 @@ void main() {
   test(
     'no credentials: BindingNoSession, no probe, awaiters keep waiting',
     () async {
-      await repo.ensureProvisional('http://a', userId: 7, instanceId: 'i1');
+      await repo.ensureBinding('http://a', userId: 7, instanceId: 'i1');
       final g = gate(signedInUserId: null);
       var verified = false;
       unawaited(
@@ -71,7 +71,7 @@ void main() {
   );
 
   test('the bound user signed in: verifies as before', () async {
-    final row = await repo.ensureProvisional(
+    final row = await repo.ensureBinding(
       'http://a',
       userId: 7,
       instanceId: 'i1',
@@ -88,7 +88,7 @@ void main() {
   test(
     'another user than the row\'s: never verified, nothing probed',
     () async {
-      await repo.ensureProvisional('http://a', userId: 7, instanceId: 'i1');
+      await repo.ensureBinding('http://a', userId: 7, instanceId: 'i1');
       final g = gate(signedInUserId: 8);
       unawaited(g.startConnection('http://a'));
       await pumpEventQueue();
@@ -96,15 +96,6 @@ void main() {
       expect(probes, isEmpty);
     },
   );
-
-  test('a row with an unknown (NULL) user is not the signed-in user', () async {
-    await repo.ensureProvisional('http://a', instanceId: 'i1');
-    final g = gate(signedInUserId: 7);
-    unawaited(g.startConnection('http://a'));
-    await pumpEventQueue();
-    expect(g.state, isA<BindingNoSession>());
-    expect(probes, isEmpty);
-  });
 
   group('the scope gate (provider)', () {
     late List<Uri> requests;
@@ -136,7 +127,7 @@ void main() {
     test('signed out: the gate stays BindingNoSession and recovery sends no '
         'request', () async {
       SharedPreferences.setMockInitialValues({});
-      await repo.ensureProvisional(
+      await repo.ensureBinding(
         'http://localhost:8000',
         userId: testCredentials.userId,
         instanceId: 'i1',
@@ -158,7 +149,7 @@ void main() {
 
     test('signed in as the bound user: the provider gate verifies', () async {
       SharedPreferences.setMockInitialValues({});
-      await repo.ensureProvisional(
+      await repo.ensureBinding(
         'http://localhost:8000',
         userId: testCredentials.userId,
         instanceId: 'i1',

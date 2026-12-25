@@ -302,12 +302,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     if (preview == null) return null;
     if (_otherCopy.whyBlocks(preview, _library) case final why?) return why;
     if (!preview.confirmable) {
-      return notConfirmableText(
-        needsRefresh: preview.targets.any(
-          (it) => it.verdict == .revisionUnknown,
-        ),
-        offersRefresh: request.mustRemain == null,
-      );
+      return notConfirmableText(offersRefresh: request.mustRemain == null);
     }
     final uuids = preview.targets.map((it) => it.uuid);
     return _manager.awaitingAnswer(uuids) ? awaitingAnswerText() : null;

@@ -307,7 +307,7 @@ _SECRET = "SECRET-INPUT-NOT-ECHOED"
 @pytest.mark.parametrize(
     "method, path, body",
     [
-        ("POST", "/tracks/warm", {"current_index": _SECRET, "quality": "high", "track_uuids": []}),
+        ("POST", "/tracks/warm", {"count": _SECRET, "quality": "high", "track_uuids": []}),
         ("PUT", "/settings/quality", {"quality": {_SECRET: 1}}),
         ("PATCH", f"/tracks/{SAMPLE_ID}", {"base_revision": _SECRET}),
         (
