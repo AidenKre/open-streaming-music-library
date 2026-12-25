@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/features/library/view/library_row_parts.dart';
@@ -12,7 +10,6 @@ import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/library_grid.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
-import 'package:frontend/ui/design/told_when_built.dart';
 
 /// The artists of the shown list as a sliver: framed cards in a grid on a wide
 /// page, otherwise rows with a rule below each.
@@ -34,9 +31,6 @@ class LibraryArtists extends StatelessWidget {
   final LibraryCommands commands;
   final bool isWide;
 
-  /// So many rows before the last one more artists are asked for.
-  static const _rowsAhead = 10;
-
   VoidCallback? get _onNearEnd =>
       state.moreStatus is LoadingStatus ? commands.loadMore : null;
 
@@ -53,19 +47,12 @@ class LibraryArtists extends StatelessWidget {
     );
   }
 
-  Widget _rows(List<LibraryArtistRow> artists) {
-    final asking = artists.isEmpty
-        ? null
-        : artists[math.max(0, artists.length - _rowsAhead)].id;
-    return rowsWithKeptFocus(
-      artists,
-      keyOf: (artist) => libraryRowKey(artist.id),
-      rowOf: (artist) => ToldWhenBuilt(
-        onBuilt: artist.id == asking ? _onNearEnd : null,
-        child: _row(artist),
-      ),
-    );
-  }
+  Widget _rows(List<LibraryArtistRow> artists) => rowsWithKeptFocus(
+    artists,
+    keyOf: (artist) => libraryRowKey(artist.id),
+    rowOf: _row,
+    onNearEnd: _onNearEnd,
+  );
 
   static Cover _pictureOf(LibraryArtistRow artist) =>
       Cover(artist.coverArtId, shape: .round, seed: artist.name.length);
