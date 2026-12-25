@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'edit_outbox_harness.dart';
 import 'library_seed.dart';
+import 'server_binding.dart' show testInstanceId;
 import 'stamped_server.dart';
 
 const _newArtistName = 'new_artist_name';
@@ -82,7 +83,7 @@ class ServerTrack {
 class EditServer {
   EditServer() {
     http
-      ..stamp = null
+      ..stamp = testInstanceId
       ..onPatchTrack = ((uuid, body) {
         patched.add((uuid, body['base_revision']));
         return patches._answer(() => _patch(uuid, body));
@@ -104,6 +105,9 @@ class EditServer {
 
   final http = StampedServer();
   final tracks = <String, ServerTrack>{};
+
+  /// The tracks whose file, where an edit is to change it, is written later.
+  final writtenLater = <String>{};
   final _deletions = <String, int>{};
   final _receipts = <String, (String, ServerAnswer)>{};
   int _latest = 1;
@@ -285,9 +289,17 @@ class EditServer {
       );
     }
     change(uuid, _fieldsOf(body));
+    final isWritten =
+        body['write_mode'] == 'db_and_master' && track.codec == 'flac';
+    final isLate = writtenLater.contains(uuid);
     return (
       200,
-      {'uuid_id': uuid, 'revision': track.revision, 'master_written': false},
+      {
+        'uuid_id': uuid,
+        'revision': track.revision,
+        'master_written': isWritten && !isLate,
+        'master_pending': isWritten && isLate,
+      },
     );
   }
 

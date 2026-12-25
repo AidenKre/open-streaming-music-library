@@ -60,6 +60,21 @@ void _renameTests() {
     },
   );
 
+  test('a new date gives the row its year, also over a year in the same edit, '
+      'and the old year is back once it is refused', () async {
+    final h = await EditOutboxHarness.seeded(testDatabase());
+    for (final values in [
+      {'date': '1971-05-01'},
+      {'year': 1999, 'date': '1971-05-01'},
+    ]) {
+      final id = await h.editAll(firstAlbum, ['a', 'b'], values);
+      expect(await h.shown('a', 'year'), 1971);
+      expect(await h.albumRows(), {..._asSynced, 3: ('Morning', 1971)});
+      await h.takeBack(id);
+      expect(await h.albumRows(), _asSynced);
+    }
+  });
+
   test('naming the album artist the album already has is no change of '
       'artist', () async {
     final h = await EditOutboxHarness.seeded(testDatabase());

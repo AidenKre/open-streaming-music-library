@@ -1,11 +1,8 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 
-import 'package:frontend/models/app/effects_queue.dart';
-import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
-import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/activity/track_toast.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// While watched, tells the user of playback problems, a toast each. Files
@@ -39,7 +36,9 @@ class _PlaybackProblemToasts {
         _missing.add(trackUuid);
         _window ??= Timer(_missingFilesWindow, _tellMissing);
       case PlaybackSourceFailed(trackUuid: final uuid?, :final kind):
-        unawaited(_tell(uuid, (name) => _failureText(kind, name)));
+        unawaited(
+          showTrackToast(_ref, uuid, (name) => _failureText(kind, name)),
+        );
       case PlaybackSourceFailed() ||
           PlaybackTaskFailed() ||
           PlaybackEngineCommandFailed():
@@ -52,7 +51,8 @@ class _PlaybackProblemToasts {
     _missing.clear();
     _window = null;
     unawaited(
-      _tell(
+      showTrackToast(
+        _ref,
         missing.length == 1 ? missing.single : null,
         (name) => name != null
             ? 'The downloaded file of $name is missing'
@@ -63,34 +63,6 @@ class _PlaybackProblemToasts {
               ),
       ),
     );
-  }
-
-  /// Shows what [textFor] says with the name of the track; null: nothing.
-  Future<void> _tell(
-    String? trackUuid,
-    String? Function(String? name) textFor,
-  ) async {
-    final name = trackUuid == null ? null : await _nameOf(trackUuid);
-    final text = textFor(name);
-    if (text == null || !_ref.mounted) return;
-    _ref.read(effectsCommandsProvider).showToast(ToastMessage(text));
-  }
-
-  /// Null when this device does not know the track, or not its title.
-  Future<String?> _nameOf(String trackUuid) async {
-    try {
-      final track = await _ref
-          .read(browseRepositoryProvider)
-          .getTrack(trackUuid);
-      final title = track?.title;
-      return title == null || title.trim().isEmpty ? null : title;
-    } on Object catch (error) {
-      developer.log(
-        'no name for a playback problem: ${error.runtimeType}',
-        name: 'PlaybackProblemToasts',
-      );
-      return null;
-    }
   }
 
   void dispose() => _window?.cancel();

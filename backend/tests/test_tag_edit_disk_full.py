@@ -713,6 +713,7 @@ def test_an_edit_whose_swap_is_pending_answers_200_with_the_master_not_written(
         "uuid_id": track.uuid_id,
         "revision": track.revision + 1,
         "master_written": False,
+        "master_pending": True,
     }
     db = app_client.app.state.database
     owner = app_client.app.state.admin_library.owner_id
