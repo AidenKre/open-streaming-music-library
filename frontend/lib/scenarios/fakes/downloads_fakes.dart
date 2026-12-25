@@ -18,7 +18,8 @@ class ScenarioDownloads implements DownloadManager {
   ScenarioDownloads({
     this.isOffline = false,
     Map<TrackUI, DownloadStatus> jobs = const {},
-  }) {
+    DownloadQueue? queue,
+  }) : _queue = queue ?? DownloadQueue() {
     _queue.addAll([
       for (final MapEntry(key: track, value: status) in jobs.entries)
         DownloadJob(track: track, quality: _quality, status: status),
@@ -28,7 +29,7 @@ class ScenarioDownloads implements DownloadManager {
   static const _quality = '192';
 
   final bool isOffline;
-  final _queue = DownloadQueue();
+  final DownloadQueue _queue;
 
   List<Override> get overrides => [
     downloadManagerProvider.overrideWithValue(this),
