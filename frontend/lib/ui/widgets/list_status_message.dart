@@ -47,12 +47,10 @@ class LoadFailureNotice extends StatelessWidget {
     super.key,
     required this.onRetry,
     this.compact = false,
-    this.message = libraryMessage,
+    this.message = libraryLoadFailedMessage,
     this.retryKey,
     this.padForChrome = true,
   });
-
-  static const libraryMessage = libraryLoadFailedMessage;
 
   final VoidCallback onRetry;
   final bool compact;
