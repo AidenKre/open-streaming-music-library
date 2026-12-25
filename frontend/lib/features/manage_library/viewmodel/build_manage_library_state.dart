@@ -35,7 +35,7 @@ ManageLibraryState buildManageLibraryState(
   pickedLength: picks.length,
   pickedBytes: picks.serverBytes,
   deletionText: _deletionText(reading),
-  canCheckAgain: reading.canCheckAgain,
+  canCheckAgain: canCheckAgain(reading),
   canReviewDeletion: canReviewDeletion(reading, picks),
 );
 
@@ -44,13 +44,11 @@ bool canReviewDeletion(ManageLibraryReading reading, TrackPicks picks) =>
     reading.availability == ServerDeleteAvailability.enabled &&
     !picks.selection.isEmpty;
 
-extension ServerQuestion on ManageLibraryReading {
-  /// Offline the server cannot be asked, and is by itself once it can.
-  bool get canCheckAgain =>
-      availability == ServerDeleteAvailability.unreachable &&
-      !isOffline &&
-      libraryToolsRetryHelps(blocked);
-}
+/// Offline the server cannot be asked, and is by itself once it can.
+bool canCheckAgain(ManageLibraryReading reading) =>
+    reading.availability == ServerDeleteAvailability.unreachable &&
+    !reading.isOffline &&
+    libraryToolsRetryHelps(reading.blocked);
 
 String _deletionText(ManageLibraryReading reading) =>
     serverDeletionBlockedText(reading.blocked) ??

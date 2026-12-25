@@ -88,7 +88,7 @@ class ManageLibraryViewModel extends ViewModel<ManageLibraryState>
 
   @override
   void pressCheckAgain() {
-    if (_reading.canCheckAgain) ref.invalidate(appInfoProvider);
+    if (canCheckAgain(_reading)) ref.invalidate(appInfoProvider);
   }
 }
 
