@@ -22,7 +22,7 @@ import '../../repositories/catalog_seed.dart';
 
 /// The product's reads of a queue. Those of its rows can be held up or fail.
 class SteeredQueueFacts extends QueueFactsRepository {
-  SteeredQueueFacts(super.db, super.queue);
+  SteeredQueueFacts(super.db, super.queue) : super(quietTime: Duration.zero);
 
   /// What the answers wait for that are asked for while this is set.
   Completer<void>? gate;

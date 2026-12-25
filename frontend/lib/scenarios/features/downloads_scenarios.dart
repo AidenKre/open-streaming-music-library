@@ -8,13 +8,17 @@ import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/downloads_usage.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
+import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/fakes/settings_fakes.dart';
 import 'package:frontend/scenarios/press.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
@@ -35,6 +39,9 @@ import 'package:frontend/ui/shell/settings_rows.dart';
 /// - `downloads_in_settings`: the rows of the downloads on the Settings page,
 ///   as a download ends and as the last one is deleted, and for 'Managed' the
 ///   page that their link opens.
+/// - `downloads_quality`: the row of the quality on the Settings page, the
+///   question for another default, which is cancelled and then answered, and
+///   the question for one album, which is then queued.
 List<Scenario> downloadsScenarios() => const [
   Scenario(name: 'downloads', open: _run),
   Scenario(name: 'downloads_offline', open: _offline),
@@ -42,6 +49,7 @@ List<Scenario> downloadsScenarios() => const [
   Scenario(name: 'downloads_changed', open: _changed),
   Scenario(name: 'downloads_changed_offline', open: _changedOffline),
   Scenario(name: 'downloads_in_settings', open: _inSettings),
+  Scenario(name: 'downloads_quality', open: _quality),
 ];
 
 TrackUI _track(String title) =>
@@ -222,6 +230,66 @@ ScenarioScreen _inSettings() {
         action: 'manage the downloads',
         run: () async =>
             ref.read(settingsCommandsProvider).press('downloads.manage'),
+      ),
+    ],
+  );
+}
+
+ScenarioScreen _quality() {
+  final downloads = ScenarioDownloads();
+  final items = ScenarioItems();
+  final scope = AlbumScope(
+    artistId: _paperHearts.artistId,
+    albumId: _paperHearts.id,
+  );
+  late WidgetRef ref;
+  DownloadQualityCommands commands() =>
+      ref.read(downloadQualityCommandsProvider);
+  ScenarioStep askForDefault(String label) => ScenarioStep(
+    label: label,
+    action: 'press Change',
+    run: () async => pressButton(settingsRowKey(Setting.downloadQuality.key)),
+  );
+  return ScenarioScreen(
+    home: openSettings(),
+    overrides: [
+      ...downloads.overrides,
+      ...settingsOverrides(rows: settingsRowsOverride),
+      libraryActionsProvider.overrideWith(
+        (ref) => ScenarioLibraryActions(ref, items),
+      ),
+    ],
+    opener: (context, openerRef) {
+      ref = openerRef;
+      return SwitchOpener(context, ref);
+    },
+    steps: [
+      const ScenarioStep(label: 'Settings', action: 'open'),
+      askForDefault('Default asked'),
+      ScenarioStep(
+        label: 'Cancelled',
+        action: 'cancel',
+        run: () async => commands().cancelQuality(),
+      ),
+      ScenarioStep(
+        label: 'Default changed',
+        action: 'choose 320 kbps',
+        run: () async {
+          pressButton(settingsRowKey(Setting.downloadQuality.key));
+          commands().chooseQuality('320');
+          downloads.defaultQuality = '320';
+        },
+      ),
+      ScenarioStep(
+        label: 'One album asked',
+        action: 'ask for one album',
+        run: () async =>
+            unawaited(commands().askQuality(DownloadInQuality(scope))),
+      ),
+      ScenarioStep(
+        label: 'Album queued',
+        action: 'choose 128 kbps',
+        run: () async => commands().chooseQuality('128'),
       ),
     ],
   );

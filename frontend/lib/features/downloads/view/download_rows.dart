@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
@@ -47,10 +48,10 @@ JobRow queuedDownloadRow(
       details: [
         'Album',
         if (trackCount == null)
-          countText(queuedCount, '1 track', 'tracks')
+          MediaKind.tracks.countLine(queuedCount)
         else
           '${formatCount(queuedCount)} of '
-              '${countText(trackCount, '1 track', 'tracks')}',
+              '${MediaKind.tracks.countLine(trackCount)}',
         ?_size(row.expectedBytes),
         ?_unusualQuality(row.quality, row.unplayableCodec, usualQuality),
       ],

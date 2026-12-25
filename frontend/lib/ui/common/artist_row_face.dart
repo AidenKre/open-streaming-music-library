@@ -56,15 +56,13 @@ class ArtistRowFace extends StatelessWidget {
   Widget _playButton(String verb, OsmlSign sign, ValueChanged<String> report) =>
       SizedBox.square(
         dimension: ArtistRowPlaces.buttonSize,
-        // With more its ring would not stay on the button.
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.15,
-          child: RoundButton(
-            sign: sign,
-            label: '$verb ${row.name}',
-            enabled: row.canPlay,
-            onTap: () => report(row.id),
-          ),
+        child: RoundButton(
+          sign: sign,
+          label: '$verb ${row.name}',
+          enabled: row.canPlay,
+          // With more the ring would not stay on the button.
+          largestRingScale: 1.15,
+          onTap: () => report(row.id),
         ),
       );
 
@@ -86,8 +84,11 @@ class ArtistRowFace extends StatelessWidget {
   Widget _laidOut(BuildContext context, double width) {
     final tickWidth = _isPicking ? RowTickBox.widthAt(context) : 0.0;
     final textsLeft = _left + tickWidth + _pictureSize + _afterPicture;
-    final textsWidth = width - textsLeft - _right;
-    final nameWidth = textsWidth - (_hasMore ? ArtistRowPlaces.moreWidth : 0);
+    // A window may have no width yet.
+    final nameWidth = math.max(
+      0.0,
+      width - textsLeft - _right - (_hasMore ? ArtistRowPlaces.moreWidth : 0),
+    );
     final name = typedLines(
       context,
       _nameSpan(context),
@@ -122,11 +123,7 @@ class ArtistRowFace extends StatelessWidget {
             height: math.max(0, places.factsHeight - _lineGap),
             width: buttons.isEmpty
                 ? nameWidth
-                : width -
-                      textsLeft -
-                      _rightOfButtons -
-                      buttons.length * ArtistRowPlaces.buttonSize -
-                      4,
+                : _besideButtons(width - textsLeft, count: buttons.length),
             child: _part(_facts(facts)),
           ),
           Positioned(
@@ -146,6 +143,13 @@ class ArtistRowFace extends StatelessWidget {
       ),
     );
   }
+
+  /// The width of the facts beside so many play buttons, in [room] up to the
+  /// right edge of the row.
+  double _besideButtons(double room, {required int count}) => math.max(
+    0,
+    room - _rightOfButtons - count * ArtistRowPlaces.buttonSize - 4,
+  );
 
   Widget _part(Widget child) =>
       RowPart(canPlay: row.canPlay, tickBox: row.tickBox, child: child);

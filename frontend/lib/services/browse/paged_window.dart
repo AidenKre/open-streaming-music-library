@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/repositories/table_watch.dart' show burstQuietTime;
 import 'package:riverpod/riverpod.dart';
 
 /// Opens a reactive window of the first [limit] rows in display order.
@@ -277,7 +278,7 @@ class PagedWindow<T> extends ChangeNotifier {
       return;
     }
     _deliver(items);
-    _quietTimer = Timer(const Duration(milliseconds: 150), () {
+    _quietTimer = Timer(burstQuietTime, () {
       _quietTimer = null;
       final pending = _pendingItems;
       _pendingItems = null;

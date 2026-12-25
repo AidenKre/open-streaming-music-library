@@ -83,7 +83,7 @@ void _sortTests() {
       (
         MediaKind.artists,
         LibrarySort.title,
-        const [(sort: LibrarySort.title, label: 'Name'), _added, _played],
+        const [(sort: LibrarySort.title, label: 'Name A–Z'), _added, _played],
       ),
       (MediaKind.albums, LibrarySort.dateAdded, _titled),
       (MediaKind.singles, LibrarySort.dateAdded, _titled),
@@ -382,13 +382,17 @@ void _searchTests() {
   );
 
   test(
-    'a search that finds nothing ends empty, with nothing to play and no '
+    'a search that finds nothing says so, with nothing to play and no '
     'reason',
     withoutShortWaits(() async {
       final h = await LibraryPageHarness.create();
       await h.open();
       h.commands.submitSearchText('nobody');
       final state = await h.shows((state) => state.status is EmptyStatus);
+      expect(
+        state.status,
+        const EmptyStatus(message: 'No results for “nobody”.'),
+      );
       expect(state.rows, isEmpty);
       expect(state.moreStatus, const ReadyStatus());
       await h.shows((state) => state.counts.length == 4 && !state.canPlay);

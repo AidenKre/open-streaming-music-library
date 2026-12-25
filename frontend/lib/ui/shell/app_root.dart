@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -14,13 +16,14 @@ import 'package:frontend/ui/common/confirm_prompt.dart';
 import 'package:frontend/ui/design/motion.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/panel_area.dart';
+import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/shell/shown_toast.dart';
 
 /// Shows [child] and, over it, what a view model asks for from anywhere: it
 /// opens the destinations and shows the toasts of the effects queue, and asks
-/// the active prompt. It belongs inside the root navigator, around all that is
-/// the app.
+/// the active prompt and for the quality of downloads. It belongs inside the
+/// root navigator, around all that is the app.
 ///
 /// All of these are in the [OsmlTheme] of the theme that is set, and so is what
 /// they put on the root navigator. Another choice in the settings changes the
@@ -41,7 +44,7 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// below this; the toasts behind it are shown all the same.
 ///
 /// Before a destination that takes the place of the screen all panels of the
-/// frame are cancelled, and an open prompt is answered before the destination
+/// frame are cancelled, and an open question is answered before the destination
 /// opens. When a panel stays, the destination is acknowledged and not opened.
 ///
 /// One toast is shown at a time: a new one takes the place of the one before,
@@ -56,7 +59,8 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 ///
 /// The active prompt is a route of the root navigator, in the
 /// [FrameRegistration.area]. It closes when the prompt is no longer the active
-/// one, whoever answered it.
+/// one, whoever answered it. So is the question for a quality; one that takes
+/// the place of another is drawn in the same panel.
 class AppRoot extends ConsumerStatefulWidget {
   const AppRoot({super.key, required this.child});
 
@@ -87,6 +91,9 @@ class _AppRootState extends ConsumerState<AppRoot> {
   /// The last question that was put on the navigator.
   _Question? _question;
 
+  /// The panel that asks for a quality, null once the question is answered.
+  PanelRoute<void>? _qualityPanel;
+
   /// Open while there is a frame, so nobody hears of a problem after signing
   /// out.
   ProviderSubscription<void>? _playbackProblems;
@@ -97,8 +104,8 @@ class _AppRootState extends ConsumerState<AppRoot> {
   FrameRegistration? get _frame => _frames.lastOrNull?.widget;
 
   /// Work on the navigator waits for a microtask, which never runs in the
-  /// middle of a build. The effects and the prompts have one each, so that what
-  /// is asked for first is done first.
+  /// middle of a build. The effects and the questions have one each, so that
+  /// what is asked for first is done first.
   @override
   void initState() {
     super.initState();
@@ -111,6 +118,11 @@ class _AppRootState extends ConsumerState<AppRoot> {
       ..listenManual(
         activePromptProvider,
         (_, _) => scheduleMicrotask(_updateQuestion),
+        fireImmediately: true,
+      )
+      ..listenManual(
+        downloadQualityPromptProvider,
+        (_, _) => scheduleMicrotask(_updateQualityPanel),
         fireImmediately: true,
       );
   }
@@ -185,6 +197,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
     final asked = _openQuestion?.prompt;
     final areClosed = area.close();
     if (asked != null) ref.read(promptCommandsProvider).cancel(asked);
+    ref.read(downloadQualityCommandsProvider).cancelQuality();
     return areClosed;
   }
 
@@ -211,6 +224,33 @@ class _AppRootState extends ConsumerState<AppRoot> {
     )..takeThemesFrom(_themedKey.currentContext!);
     _question = (prompt: prompt, route: route);
     unawaited(Navigator.of(context, rootNavigator: true).push(route));
+  }
+
+  /// Has the panel on screen for as long as a quality is asked for.
+  void _updateQualityPanel() {
+    if (!mounted) return;
+    final isAsked = ref.read(downloadQualityPromptProvider) != null;
+    final open = _qualityPanel;
+    if (isAsked == (open != null)) return;
+    if (open != null) {
+      _qualityPanel = null;
+      if (open.isActive) open.cancelNow();
+      return;
+    }
+
+    final commands = ref.read(downloadQualityCommandsProvider);
+    final panel = _qualityPanel = PanelRoute<void>(
+      area: _frame?.area ?? PanelArea(),
+      builder: (_) => const DownloadQualityDialog(),
+    )..takeThemesFrom(_themedKey.currentContext!);
+    unawaited(
+      Navigator.of(context, rootNavigator: true).push(panel).then((_) {
+        // Else the question was answered first, and another may be open.
+        if (!identical(panel, _qualityPanel)) return;
+        _qualityPanel = null;
+        commands.cancelQuality();
+      }),
+    );
   }
 
   void _showToast(int id, ToastMessage message) {

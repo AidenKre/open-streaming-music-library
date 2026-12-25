@@ -193,7 +193,7 @@ void _sortTests() {
   for (final (kind, offered, orders) in const [
     (
       MediaKind.artists,
-      [_added, (sort: LibrarySort.title, label: 'Name')],
+      [_added, (sort: LibrarySort.title, label: 'Name A–Z')],
       {
         LibrarySort.title: ['Ann', 'Bo', 'Cy', 'Di', 'Eli', 'Flo'],
       },

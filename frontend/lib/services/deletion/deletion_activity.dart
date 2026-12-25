@@ -1,6 +1,6 @@
 import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/live_value.dart';
@@ -83,7 +83,7 @@ ActivityItem _itemFor(DeleteJob job, ActivitySeverity severity, String title) =>
 
 String _tracks(DeleteJob job) {
   final count = job.targets.isNotEmpty ? job.targets.length : job.items.length;
-  return count == 0 ? 'tracks' : countText(count, '1 track', 'tracks');
+  return count == 0 ? 'tracks' : MediaKind.tracks.countLine(count);
 }
 
 double? _progress(DeleteJob job) {

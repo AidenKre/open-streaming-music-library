@@ -17,6 +17,7 @@ final class LibraryState extends ValueEqual {
     required this.status,
     required List<LibraryRow> rows,
     required this.moreStatus,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
     required this.isBusy,
@@ -51,8 +52,8 @@ final class LibraryState extends ValueEqual {
 
   /// Loading until the first rows of the list are there, then ready, whatever a
   /// later read or sync brings. An [EmptyStatus] when the list was read and has
-  /// no row. An [ErrorStatus] says `libraryLoadFailedMessage` and can be
-  /// retried.
+  /// no row, with a message when that is for the search text. An
+  /// [ErrorStatus] says `libraryLoadFailedMessage` and can be retried.
   final LoadStatus status;
 
   /// The rows read so far, in the order of the list: of one type, that of the
@@ -63,6 +64,9 @@ final class LibraryState extends ValueEqual {
   /// [ErrorStatus] with `libraryRowsFailedMessage` after a failed read, else a
   /// [ReadyStatus].
   final LoadStatus moreStatus;
+
+  /// Whether the '...' of a row does not wait for a pointer over the row.
+  final bool alwaysShowsRowMenu;
 
   /// Whether Play and Shuffle are on for the whole list.
   final bool canPlay;
@@ -93,6 +97,7 @@ final class LibraryState extends ValueEqual {
     status,
     rows,
     moreStatus,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
     isBusy,
