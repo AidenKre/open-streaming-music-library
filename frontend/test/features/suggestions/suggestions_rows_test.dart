@@ -49,6 +49,26 @@ void _replaceTests() {
     expect(h.loads, 1);
   });
 
+  test('a track that starts and ends while the rails are not drawn is replaced '
+      'too', () async {
+    final h = await SuggestionsHarness.opened();
+    h.leave();
+    await turnsUntil(
+      () => h.reads.openUuidWatches == 0,
+      reason: 'the end of the watch',
+    );
+    await h.startElsewhere(oldId(5));
+    await h.container.pump();
+    await h.startElsewhere('p2');
+    await h.container.pump();
+    h.listen();
+    await h.showsNames({
+      rediscover: [...old(1, 4), 'Old 21', ...old(6, 20)],
+      moreFromArtists: _ofArtists,
+    });
+    expect(h.loads, 1);
+  });
+
   test('a replacement that cannot be read leaves its row out and offers Try '
       'again', () async {
     final h = await SuggestionsHarness.opened();
@@ -114,14 +134,33 @@ void _duringReplaceTests() {
     );
     h.reads.tracksByUuidGate = null;
     h.commands.takeNewPicks();
-    const without5 = 'Old 05';
-    final fresh = [...old(1, 21)]..remove(without5);
+    final fresh = old(1, 21)..remove(oldTitle(5));
     await h.showsNames({rediscover: fresh, moreFromArtists: _ofArtists});
     gate.complete();
     await h.rename(oldId(21), 'New name');
     await h.shows((state) => state.names[rediscover]!.last == 'New name');
     expect(h.state.names[rediscover], [...fresh.take(19), 'New name']);
     states.forEach(expectWhole);
+  });
+
+  test('a replacement that is read while Home goes away is not '
+      'shown', () async {
+    final h = await SuggestionsHarness.opened();
+    final names = h.state.names;
+    final gate = Completer<void>();
+    h.reads.tracksByUuidGate = gate.future;
+    final reads = h.reads.tracksByUuidReads.length;
+    await h.startElsewhere(oldId(5));
+    await turnsUntil(
+      () => h.reads.tracksByUuidReads.length > reads,
+      reason: 'the read of the next pick',
+    );
+    h.commands.setHomeVisible(false);
+    gate.complete();
+    // The database does this after that read.
+    await h.hear(oldId(1));
+    await pumpEventQueue();
+    expect(h.state.names, names);
   });
 
   test('a change of the filter during the read of a replacement leaves nothing '

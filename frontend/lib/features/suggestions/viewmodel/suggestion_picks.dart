@@ -298,17 +298,23 @@ final suggestionPicksProvider = Provider.autoDispose<SuggestionPicks>((ref) {
     shown: _shownRails(ref.read(settingsProvider)),
     onChange: ref.notifyListeners,
   );
+  // A listener of [ref] rests while the rails are not drawn, and would miss a
+  // track that starts and ends meanwhile.
+  final starts = ref.container.listen(
+    currentTrackProvider.select((track) => track?.uuidId),
+    (_, uuid) {
+      if (uuid != null) picks.onStarted(uuid);
+    },
+  );
   ref
     ..onCancel(picks.pause)
     ..onResume(picks.resume)
+    ..onDispose(starts.close)
     ..onDispose(picks.dispose)
     ..listen(
       settingsProvider,
       (_, settings) => picks.setShown(_shownRails(settings)),
-    )
-    ..listen(currentTrackProvider.select((track) => track?.uuidId), (_, uuid) {
-      if (uuid != null) picks.onStarted(uuid);
-    });
+    );
   return picks;
 });
 

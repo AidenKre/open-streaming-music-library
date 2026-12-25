@@ -428,6 +428,23 @@ void _lateAnswerTests() {
     expect(state.rails.single.updateStatus, const ReadyStatus());
   });
 
+  test('a rail turned off while new picks wait for the end of a read leaves '
+      'them to the other', () async {
+    final h = await SuggestionsHarness.opened();
+    final gate = h.holdLoads();
+    h.commands.takeNewPicks();
+    await turnsUntil(() => h.loads == 2, reason: 'the first read');
+    h.commands.takeNewPicks();
+    h.setShown(rediscover, isShown: false);
+    await h.shows((state) => state.of(rediscover) == null);
+    await h.hear('m9');
+    gate.complete();
+    await h.showsNames({
+      moreFromArtists: ['Birch', 'Dune', 'Cedar'],
+    });
+    expect(h.loads, 3);
+  });
+
   test('a rail turned off and on again during a read takes the later '
       'answer', () async {
     final h = await SuggestionsHarness.opened();
