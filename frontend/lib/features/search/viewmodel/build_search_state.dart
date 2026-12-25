@@ -1,13 +1,13 @@
 import 'package:frontend/features/search/viewmodel/search_reading.dart';
 import 'package:frontend/features/search/viewmodel/search_state.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/search_match.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_sync_status.dart';
 
 /// The state of the Search page from what the model says ([reading]). [isBusy]
 /// is whether anything is being started.
@@ -67,7 +67,13 @@ LoadStatus searchStatus(SearchReading reading) {
   final lists = [for (final list in reading.lists.values) list.rows];
   if (lists.any((rows) => rows.items.isNotEmpty)) return const ReadyStatus();
   if (lists.any((rows) => rows.failed)) return _failedStatus(reading);
-  if (reading.libraryCount == 0) return _statusWithoutTracks(reading);
+  if (reading.libraryCount == 0) {
+    return statusOfEmptyLibrary(
+      hasSynced: reading.hasSynced,
+      syncLine: reading.syncLine,
+      actions: const [PageAction.uploadFiles],
+    );
+  }
   if (lists.isEmpty) return _statusWithoutSearch(reading);
   if (!lists.every((rows) => rows.isSettledEmpty)) return const LoadingStatus();
   return EmptyStatus(
@@ -75,15 +81,6 @@ LoadStatus searchStatus(SearchReading reading) {
     actions: [if (reading.isHiddenByFilter) PageAction.browseServer],
   );
 }
-
-LoadStatus _statusWithoutTracks(SearchReading reading) =>
-    switch (reading.hasSynced) {
-      true => const EmptyStatus(actions: [PageAction.uploadFiles]),
-      false when reading.syncLine is! SyncingLine => const EmptyStatus(
-        message: libraryNotSyncedMessage,
-      ),
-      _ => const LoadingStatus(),
-    };
 
 LoadStatus _failedStatus(SearchReading reading) {
   final hasDownloads = (reading.downloadedCount ?? 0) > 0;

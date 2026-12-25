@@ -70,10 +70,7 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query) {
     artistFacts: query.kind == MediaKind.artists
         ? ref.watch(_artistFactsProvider(query)).value ?? const {}
         : const {},
-    tracks: watchTrackMarks(ref, [
-      for (final item in rows.items)
-        if (item case TrackItem(:final track)) track,
-    ]),
+    tracks: watchTrackMarks(ref, tracksAmong(rows.items)),
     counts: {
       for (final MapEntry(key: kind, value: list) in counted.entries)
         kind: ?ref.watch(listCountProvider(list)).value,

@@ -16,6 +16,7 @@ import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show UploadManager, uploadIntentStoreProvider, uploadManagerProvider;
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -65,32 +66,25 @@ class UploadReview {
   }) async {
     final token = await _token();
     final result = <UploadItem>[];
-    String? cursor;
-    // A repeated cursor would loop forever.
-    final seenCursors = <String>{};
-    do {
-      // The review page's read: like the person's own action, it waits for
-      // a server check only within the gate's bound, and fails at once on a
-      // different server, signed out, or offline with the server still
-      // verified; never without a limit.
-      final page = await _api.listItems(
-        batchUuid,
-        after: cursor,
-        // The server's maximum page: fewer requests for a large batch.
-        limit: 100,
-        wait: BindingWait.forPendingVerdict,
-      );
-      await _intents.adoptListedChildren(token, page.items);
-      await _intents.storeRetryable(token, page.items);
-      await _intents.mirrorReviewStates(token, page.items);
-      for (final item in page.items) {
+    // The review page's read: like the person's own action, it waits for a
+    // server check only within the gate's bound, and fails at once on a
+    // different server, signed out, or offline with the server still
+    // verified; never without a limit.
+    await for (final items in uploadItemPages(
+      _api,
+      batchUuid,
+      wait: BindingWait.forPendingVerdict,
+    )) {
+      await _intents.adoptListedChildren(token, items);
+      await _intents.storeRetryable(token, items);
+      await _intents.mirrorReviewStates(token, items);
+      for (final item in items) {
         if (UploadStateGroup.reviewable.contains(item.state) ||
             keep.contains(item.itemUuid)) {
           result.add(item);
         }
       }
-      cursor = page.nextAfter;
-    } while (cursor != null && seenCursors.add(cursor));
+    }
     return result;
   }
 
@@ -202,15 +196,10 @@ final uploadReviewIntentsProvider =
     Provider<
       Stream<List<UploadIntentRecord>> Function(List<String> batchUuids)
     >((ref) {
-      // Read while building: the stream body runs later and must not use ref.
       final store = ref.read(uploadIntentStoreProvider);
       final binding = ref.read(serverBindingRepositoryProvider);
-      return (batchUuids) async* {
-        final token = (await binding.current())?.localBindingId;
-        if (token == null) {
-          yield const <UploadIntentRecord>[];
-          return;
-        }
-        yield* store.watchBatches(token, batchUuids);
-      };
+      return (batchUuids) => binding.watchForSignedIn(
+        empty: const [],
+        watch: (token) => store.watchBatches(token, batchUuids),
+      );
     });

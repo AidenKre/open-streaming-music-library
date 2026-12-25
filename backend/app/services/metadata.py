@@ -1,6 +1,7 @@
 import json
 import logging
 import math
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -12,6 +13,7 @@ from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MA
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.ffmpeg_runner import (
+    CONTENT_FAILURES,
     NO_OPTIONS,
     NOT_FOUND,
     CaptureOverflow,
@@ -41,16 +43,20 @@ COVER_ART_MAX_PIXELS = 36_000_000
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
     timeout, or the re-probe verification did not confirm the change).
-    ``category`` is the tool's own, when it was the tool that failed."""
+    ``category`` is the tool's own, when it was the tool that failed. ``is_final``:
+    it comes from the file itself, so the same write fails every time."""
 
-    def __init__(self, message: str, *, category: str | None = None) -> None:
+    def __init__(
+        self, message: str, *, category: str | None = None, is_final: bool = False
+    ) -> None:
         super().__init__(message)
         self.category = category
+        self.is_final = is_final
 
 
 class TagReadbackError(TagWriteError):
     """The tags were written, but the written copy could not be read back (the
-    re-probe found nothing). It says nothing about whether the tags are in it."""
+    re-probe refused it or could not run). It says nothing about whether the tags are in it."""
 
 
 def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
@@ -68,6 +74,16 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
         value = fields[spec.key]
         tags[spec.file_tag] = None if value is None else str(value)
     return tags
+
+
+def _are_in_reach(source: Path, dest: Path) -> bool:
+    """Whether ``source`` can be read and a file can be made beside ``dest``."""
+    try:
+        with source.open("rb") as file:
+            file.read(1)
+    except OSError:
+        return False
+    return os.access(dest.parent, os.W_OK)
 
 
 def is_wav(file_path: Path) -> bool:
@@ -131,16 +147,26 @@ def write_metadata_tags(
     except FfmpegError as e:
         # The category only: ffmpeg's text names the file and the tag values.
         logger.warning("tag write failed: %s", describe_tool_error(e))
-        raise TagWriteError("tag write failed", category=e.category) from e
+        raise TagWriteError(
+            "tag write failed",
+            category=e.category,
+            is_final=e.category in CONTENT_FAILURES and _are_in_reach(source, dest),
+        ) from e
 
     # Verify the output is still a probe-able audio file (catches a silently
     # corrupt remux). Field-level verification is intentionally light — ffmpeg
     # normalizes some tag spellings, so we confirm probe-ability, not equality.
-    with tool_options(options):
-        reprobed = ffprobe_for_metadata(dest, options.input_format)
+    try:
+        with tool_options(options), probe_unavailable_raises():
+            reprobed = ffprobe_for_metadata(dest, options.input_format)
+    except ProbeUnavailable as e:
+        dest.unlink(missing_ok=True)
+        raise TagReadbackError("re-probe of written file failed") from e
     if reprobed is None:
         dest.unlink(missing_ok=True)
-        raise TagReadbackError("re-probe of written file failed")
+        raise TagReadbackError(
+            "re-probe of written file failed", is_final=_are_in_reach(source, dest)
+        )
 
 
 # TODO: Handle non printable characters in metadata (remember the

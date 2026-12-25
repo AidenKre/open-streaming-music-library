@@ -123,9 +123,7 @@ class UploadAnyway {
     await freezeAllocation(
       _submissions,
       token,
-      allocationRequestOf(run, [
-        (await _intents.find(token, intent.itemUuid))!,
-      ], importDuplicates: true),
+      allocationRequestOf(run, [intent], importDuplicates: true),
     );
     await _runs.update(
       token,

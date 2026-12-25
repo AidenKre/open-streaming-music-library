@@ -14,6 +14,10 @@ String archivesNotIncludedText(int n) => n == 1
     ? '1 archive is not included.'
     : '${formatCount(n)} archives are not included.';
 
+/// How many files that are no audio files were left alone.
+String otherFilesIgnoredText(int n) =>
+    countText(n, '1 other file ignored', 'other files ignored');
+
 /// The line while the folder [name] is read. [found]: the audio files so far,
 /// null while unknown.
 String folderReadText(String name, {required int? found}) => (found ?? 0) == 0
@@ -69,8 +73,7 @@ enum FolderLeftOut {
             ? '1 linked folder or file is not included.'
             : '$count linked folders or files are not included.',
       archives => archivesNotIncludedText(n),
-      otherFiles =>
-        n == 1 ? '1 other file ignored' : '$count other files ignored',
+      otherFiles => otherFilesIgnoredText(n),
     };
   }
 }
@@ -117,13 +120,30 @@ class FolderWalkResult {
   final int linksSkipped;
   final int archivesSkipped;
 
+  /// The source of each audio file, in the walk's order, and the names of
+  /// those that [open] could not open.
+  Future<({List<FileUploadSource> sources, List<String> unreadable})> openAll({
+    required Future<FileUploadSource> Function(String path) open,
+  }) async {
+    final sources = <FileUploadSource>[];
+    final unreadable = <String>[];
+    for (final file in audioFiles) {
+      try {
+        sources.add(await _sourceOf(file, open));
+      } on UploadSourceUnavailable {
+        unreadable.add(p.basename(file.path));
+      }
+    }
+    return (sources: sources, unreadable: unreadable);
+  }
+
   /// The source of the walked [file]: from the size and time the walk recorded
   /// (no second stat before the run appears; a file changed since is caught
   /// by `unchangedSinceSelected`), else as [open] gives it.
-  Future<FileUploadSource> sourceOf(
-    File file, {
-    required Future<FileUploadSource> Function(String path) open,
-  }) async {
+  Future<FileUploadSource> _sourceOf(
+    File file,
+    Future<FileUploadSource> Function(String path) open,
+  ) async {
     final stat = audioFileStats[file.path];
     if (stat == null) return open(file.path);
     return FileUploadSource(
