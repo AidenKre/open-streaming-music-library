@@ -228,7 +228,8 @@ void _turnTests(_App app, _Server server) {
       ]) {
     test(
       'whoever waits to save an edit gets a turn while $name sends the edits '
-      'of several tracks',
+      'of several tracks, and no other edit is tried once the server cannot be '
+      'reached',
       () async {
         final h = app();
         for (final uuid in ['b', 'a', 'c']) {
@@ -249,6 +250,17 @@ void _turnTests(_App app, _Server server) {
         expect(order, ['b', 'after b', 'a', 'after a', 'c', 'after c']);
         expect(server().valuesOf('title')['c'], 'New');
         expect(await h.entries(), isEmpty);
+
+        await h.editTrack('b', {'title': 'Newer'});
+        await h.editTrack('a', {'title': 'Newer'});
+        order.clear();
+        server().http.onPatchTrack = (uuid, _) {
+          order.add(uuid);
+          throw httpDown;
+        };
+        await send(h.outbox, h);
+        expect(order.toSet(), {'b'});
+        expect(await h.entries(), hasLength(2));
       },
     );
   }

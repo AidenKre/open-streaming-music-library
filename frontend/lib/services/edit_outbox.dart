@@ -60,6 +60,8 @@ enum _FlushStep {
 /// flush via PATCH, online or on reconnect. A [BatchEditSender] sends the
 /// batches, and a [BatchEditFollower] asks about those the server saves in the
 /// background. An edit waits behind each earlier open one of the same track.
+/// One that moves its track also waits behind an earlier batch for the album or
+/// artist it moves it to.
 ///
 /// Every state write is fenced by the session binding: a
 /// user-initiated write captures `local_binding_id` when it starts, a flush

@@ -51,6 +51,33 @@ mixin _MovedTrackQueries
     );
   }
 
+  /// Whether [edit], of a single track, moves it into the album or artist of a
+  /// batch queued before it that is still open. The batch does not list that
+  /// track, so the server would refuse it if the track were there first.
+  Future<bool> _movesIntoEarlierBatch(PendingEdit edit) async {
+    if (!edit.values.keys.any(_listingFields.contains)) return false;
+    final earlier =
+        await (select(pendingEdits)..where(
+              (t) =>
+                  t.batchId.isNotNull() &
+                  t.id.isSmallerThanValue(edit.id) &
+                  t.status.isIn(PendingEditStatus.unsettled),
+            ))
+            .get();
+    final tags = {
+      ..._decodeFields(edit.originalValuesJson ?? '{}'),
+      ...edit.values,
+    };
+    return earlier.any((batch) {
+      final ofAlbum = batch.albumId != null;
+      final place = _placeOf(
+        _decodeFields(batch.originalValuesJson!),
+        ofAlbum: ofAlbum,
+      );
+      return place.artist != null && _placeOf(tags, ofAlbum: ofAlbum) == place;
+    });
+  }
+
   /// The tracks that edits of this device moved to [target] and that it lists
   /// elsewhere, since only a sync lists them anew: their tags name [target].
   /// This device has read the server's changes up to [syncedTo].
@@ -63,17 +90,20 @@ mixin _MovedTrackQueries
     if (place.artist == null) return const [];
     final (column, id) = _listedBy(target);
     final edited = await customSelect(
+      // The ids first: only while a saved move is not synced does the second
+      // part read the tracks of the library.
+      'WITH edited AS (SELECT uuid_id FROM ($_editedTracks) '
+      "WHERE status IN ('${PendingEditStatus.unsettled.join("', '")}') "
+      'UNION SELECT uuid_id FROM tracks WHERE revision > ?2 AND ?2 < '
+      '(SELECT value FROM local_counters WHERE key = ?3)) '
       'SELECT t.uuid_id, t.revision, tm.artist, tm.album_artist, tm.album, '
       'tm.year, ar.name AS row_artist, al.name AS row_album, '
-      'al.year AS row_year FROM tracks t '
+      'al.year AS row_year FROM edited '
+      'CROSS JOIN tracks t ON t.uuid_id = edited.uuid_id '
       'JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
       'LEFT JOIN artists ar ON ar.id = tm.artist_id '
       'LEFT JOIN albums al ON al.id = tm.album_id '
       'WHERE tm.$column IS NOT ?1 '
-      'AND (t.uuid_id IN (SELECT uuid_id FROM ($_editedTracks) '
-      "WHERE status IN ('${PendingEditStatus.unsettled.join("', '")}')) "
-      'OR (t.revision > ?2 AND ?2 < '
-      '(SELECT value FROM local_counters WHERE key = ?3))) '
       'ORDER BY t.uuid_id',
       variables: [
         Variable.withInt(id),

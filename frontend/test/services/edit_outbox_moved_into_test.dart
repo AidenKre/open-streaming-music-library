@@ -2,6 +2,7 @@
 // tracks that this device does not list there yet.
 import 'dart:math';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
 import '../helpers/library_seed.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
 
 void main() {
@@ -23,7 +25,9 @@ void main() {
   });
 
   _albumTests(() => h, () => server);
+  _laterMoveTests(() => h, () => server);
   _artistTests(() => h, () => server);
+  _lookupTests();
   _propertyTests(() => h, () => server);
 }
 
@@ -118,6 +122,66 @@ void _albumTests(_App app, _Server server) {
         't': 'Jazz',
       });
     });
+  });
+}
+
+void _laterMoveTests(_App app, _Server server) {
+  for (final (name, target, listed, move) in [
+    ('an album', otherAlbum, 'c', {'album': 'evening'}),
+    (
+      'an artist',
+      const ArtistScope(artistId: 4),
+      'q',
+      {'album_artist': 'Quintet'},
+    ),
+  ]) {
+    test('an edit of $name goes before a later edit that moves a track to it, '
+        'and holds up no other move', () async {
+      final h = app();
+      server().add(placedTrack('q', (4, 'Quintet'), (1, 'Dawn')));
+      await h.sync();
+      final id = await h.editAll(
+        target,
+        [listed],
+        {'genre': 'Jazz'},
+        revisions: {'q': 2},
+      );
+      await h.editTrack('a', move);
+      await h.editTrack('b', {'album': 'Elsewhere'});
+      server().answerOnce(diskFull);
+      await h.outbox.flush();
+      expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/b']);
+
+      await h.outbox.retry((await h.batchEntry(id)).id);
+      expect(server().conflicts, 0);
+      expect(await h.entries(), isEmpty);
+      expect(server().valuesOf(move.keys.single)['a'], move.values.single);
+      expect(server().valuesOf('genre'), {
+        for (final uuid in ['b', 'a', 'c', 's', 'q'])
+          uuid: uuid == listed ? 'Jazz' : null,
+      });
+    });
+  }
+}
+
+void _lookupTests() {
+  test('the tracks that were moved into an album are looked up by their '
+      'ids', () async {
+    final recorder = SelectRecorder(capture: true);
+    final db = testDatabase(interceptor: recorder);
+    await seedLibrary(db, outboxLibrary);
+    recorder.reset();
+    expect(await db.tracksMovedInto(otherAlbum, syncedTo: 0), isEmpty);
+    final lookup = recorder.statements.last;
+    final plan = await db
+        .customSelect(
+          'EXPLAIN QUERY PLAN ${lookup.sql}',
+          variables: [for (final a in lookup.args) Variable(a)],
+        )
+        .get();
+    final steps = [for (final row in plan) row.read<String>('detail')];
+    expect(steps, contains(startsWith('SEARCH t USING INDEX')));
+    expect(steps, contains(startsWith('SEARCH tm USING INDEX')));
   });
 }
 
@@ -217,8 +281,6 @@ void _propertyTests(_App app, _Server server) {
       for (var step = 0; step < 40; step++) {
         switch (random.nextInt(5)) {
           case 0 || 1:
-            // An edit that waits is about the tracks from before the move.
-            await h.outbox.flush();
             await edits.moveOne();
           case 2 || 3:
             await edits.editOne('G$step');

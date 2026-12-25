@@ -32,8 +32,8 @@ final class EmptiedBatch extends NextBatch {
 /// A batch the server accepted and saves in the background.
 typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
 
-/// Sending the queued batches, and what each answer does with them and with
-/// the edits behind them.
+/// Which queued edit is sent next, and what each answer to a batch does with it
+/// and with the edits behind it.
 mixin _BatchEditQueries
     on
         _$AppDatabase,
@@ -85,6 +85,29 @@ mixin _BatchEditQueries
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).getSingleOrNull();
     return row == null ? null : pendingEdits.mapFromRow(row);
+  }
+
+  /// The first pending track edit that is not in [leavingOut]. One waits behind
+  /// an earlier edit of its track and behind an earlier batch for the album or
+  /// artist it moves the track to; a rejected edit holds nothing up.
+  Future<PendingEdit?> nextTrackEditToSend(Set<int> leavingOut) async {
+    final passedOver = {...leavingOut};
+    while (true) {
+      final row = await customSelect(
+        'SELECT e.* FROM pending_edits e WHERE e.uuid_id IS NOT NULL '
+        "AND e.status = '${PendingEditStatus.pending}' "
+        'AND e.id NOT IN (${passedOver.join(', ')}) '
+        'AND NOT EXISTS (SELECT 1 FROM ($_editedTracks) earlier '
+        'WHERE earlier.uuid_id = e.uuid_id AND earlier.id < e.id '
+        "AND earlier.status <> '${PendingEditStatus.rejected}') "
+        'ORDER BY e.id LIMIT 1',
+        readsFrom: {pendingEdits, pendingBatchTracks},
+      ).getSingleOrNull();
+      if (row == null) return null;
+      final edit = await pendingEdits.mapFromRow(row);
+      if (!await _movesIntoEarlierBatch(edit)) return edit;
+      passedOver.add(edit.id);
+    }
   }
 
   /// Brings the tracks of the batch [entry] in line with the album or artist it
@@ -289,11 +312,11 @@ mixin _BatchEditQueries
         if (entry == null) return;
         final synced = await _syncedSince(revisions);
         if (synced.isNotEmpty) {
-          final keepsRows = entry.newArtistName == null
-              ? false
-              : _showsMerge(entry)
-              ? synced.length < revisions.length
-              : !await _listsAnyOf(entry.artistId!, synced);
+          final keepsRows =
+              entry.newArtistName != null &&
+              (_showsMerge(entry)
+                  ? synced.length < revisions.length
+                  : !await _listsAnyOf(entry.artistId!, synced));
           if (keepsRows) {
             await _takeBackOnTracks(entryId, only: synced);
           } else {
