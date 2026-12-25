@@ -30,11 +30,10 @@ extension AlbumFacts on AlbumHeader {
     if (downloadedCount >= trackCount) {
       return joinKnownFacts(['Saved', downloadedQuality])!;
     }
-    final size = switch (downloadedBytes) {
-      null => null,
-      final bytes => formatBytesBriefly(bytes),
-    };
-    return joinKnownFacts([count, size])!;
+    return joinKnownFacts([
+      count,
+      if (downloadedBytes case final bytes?) formatBytesBriefly(bytes),
+    ])!;
   }
 
   /// 'Tracks · 11'.
