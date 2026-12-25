@@ -42,6 +42,11 @@ final historyApiProvider = Provider<HistoryApi>(
   (ref) => HistoryApi(api: ref.read(boundApiClientProvider)),
 );
 
+/// How the history sync of this scope stands, written by its passes.
+final historySyncStatusProvider = Provider<ValueNotifier<HistorySyncStatus>>(
+  (ref) => ValueNotifier(const HistorySyncStatus()),
+);
+
 /// The history pass, wired to the binding gate (verified token), offline
 /// mode and the `history` capability.
 final historySyncServiceProvider = Provider<HistorySyncService>((ref) {

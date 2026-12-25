@@ -60,6 +60,7 @@ ActionRow _libraryRow(
   lockedReason: switch (line) {
     _ when isOffline => unavailableOfflineMessage,
     ServerRestoredLine(:final message) => message,
+    ListensRestoredLine() => throw UnimplementedError(),
     NoSyncLine() ||
     SyncingLine() ||
     SyncFailedLine() ||
@@ -68,7 +69,10 @@ ActionRow _libraryRow(
   failure: switch (line) {
     SyncFailedLine(:final message) ||
     SyncRefusedLine(:final message) => message,
-    NoSyncLine() || SyncingLine() || ServerRestoredLine() => null,
+    NoSyncLine() ||
+    SyncingLine() ||
+    ServerRestoredLine() ||
+    ListensRestoredLine() => null,
   },
   onPressed: onPressed,
 );

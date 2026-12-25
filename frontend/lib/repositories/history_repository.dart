@@ -378,6 +378,16 @@ class HistoryRepository {
     }
   });
 
+  /// For a server that was restored: it may lack any listen of this device, so
+  /// every stored event waits for upload again. The history goes back to its
+  /// beginning and keeps its mark: the server goes on answering that it was
+  /// restored, and this is done once. Returns whether an event has to be sent.
+  Future<bool> sendAllAgain(String bindingToken) => throw UnimplementedError();
+
+  /// Whether the server was restored since this device read its listens
+  /// ([sendAllAgain]).
+  Future<bool> serverWasRestored() => throw UnimplementedError();
+
   /// "Keep the server's version": archive the local payload, replace it in
   /// place with [server] (UPDATE, so local_id is kept and history_content
   /// bumps), clear pending and any failure record, in one transaction.

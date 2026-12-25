@@ -103,9 +103,10 @@ void _historyTests() {
       'Waiting for server history support',
       'This server does not sync listening history yet. This device keeps '
           'every event and uploads them once the server supports history sync.',
-      "The server's history looks restored from an older backup. To recover, "
-          'reset this device with Settings → Disconnect and sign in again; '
-          "history this device hasn't uploaded yet may be lost.",
+      "The server's history looks restored from an older backup. This device "
+          'sends its listens again. Once none waits to upload or is held back, '
+          'reset this device with Settings → Disconnect and sign in again. '
+          'Listens that were not sent by then may be lost.',
     ]);
   });
 }

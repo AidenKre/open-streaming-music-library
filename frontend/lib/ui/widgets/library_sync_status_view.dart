@@ -30,6 +30,8 @@ class LibrarySyncStatusView extends ConsumerWidget {
     );
     final line = ref.watch(syncLineProvider);
     switch (line) {
+      case ListensRestoredLine():
+        throw UnimplementedError();
       case NoSyncLine():
         return const SizedBox.shrink();
       case SyncingLine():

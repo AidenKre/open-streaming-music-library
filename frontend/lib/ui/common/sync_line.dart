@@ -34,5 +34,6 @@ class SyncLineView extends StatelessWidget {
       ServerRestoredLine.sentence,
       action: (label: 'Settings', onTap: onOpenSettings),
     ),
+    ListensRestoredLine() => throw UnimplementedError(),
   };
 }

@@ -95,7 +95,8 @@ class ConversionService {
     SyncingLine() ||
     SyncFailedLine() ||
     SyncRefusedLine() ||
-    ServerRestoredLine() => const ConversionRefused(
+    ServerRestoredLine() ||
+    ListensRestoredLine() => const ConversionRefused(
       "Couldn't sync with the server. Try again.",
     ),
   };

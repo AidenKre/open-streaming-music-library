@@ -40,7 +40,10 @@ final librarySyncActivityProvider = Provider<List<ActivityItem>>(
 final librarySyncWithdrawnIdsProvider = Provider<Set<String>>(
   (ref) => switch (ref.watch(syncLineProvider)) {
     NoSyncLine() || SyncingLine() => const {},
-    SyncFailedLine() || SyncRefusedLine() || ServerRestoredLine() => {
+    SyncFailedLine() ||
+    SyncRefusedLine() ||
+    ServerRestoredLine() ||
+    ListensRestoredLine() => {
       for (final problem in _SyncProblem.values)
         if (problem.id != ref.watch(_librarySyncItemProvider)?.id) problem.id,
     },
@@ -62,6 +65,7 @@ class _LibrarySyncItem extends Notifier<ActivityItem?> {
         _SyncProblem.serverRestored,
         message,
       ),
+      ListensRestoredLine() => throw UnimplementedError(),
     };
   }
 }
