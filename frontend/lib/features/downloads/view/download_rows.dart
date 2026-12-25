@@ -68,7 +68,7 @@ JobRow finishedDownloadRow(
     title: row.title,
     details: _details(row, [
       formatBytesBriefly(bytes),
-      _qualityWithReason(row.quality, row.unplayableCodec)!,
+      _qualityWithReason(row.quality, row.unplayableCodec),
     ], isCompact: isCompact),
     status: .done,
   ),
@@ -112,15 +112,12 @@ String? _sizeSoFar(ActiveDownloadRow row) {
 
 /// Null for the [usual] quality, unless a [codec] that does not play here is
 /// the reason for it.
-String? _unusualQuality(String? quality, String? codec, String usual) =>
+String? _unusualQuality(String quality, String? codec, String usual) =>
     codec == null && quality == usual
     ? null
     : _qualityWithReason(quality, codec);
 
-/// The [quality], if there is one to name, with the [codec] that is the reason
-/// why it is not the original.
-String? _qualityWithReason(String? quality, String? codec) {
-  if (codec == null) return quality;
-  final reason = 'this device can’t play $codec';
-  return quality == null ? reason : '$quality ($reason)';
-}
+/// The [quality] with the [codec], if there is one, that is the reason why it
+/// is not the original.
+String _qualityWithReason(String quality, String? codec) =>
+    codec == null ? quality : '$quality (this device can’t play $codec)';

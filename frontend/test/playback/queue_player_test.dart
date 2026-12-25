@@ -210,7 +210,7 @@ void main() {
                 (await db.getTrackByUuid(uuid)).isNotEmpty,
             askTrack: (uuid) async {
               await probeGate?.future;
-              return (status: trackStatuses[uuid], fileVersion: null);
+              return (status: trackStatuses[uuid], file: null);
             },
             isOffline: () => ref.read(offlineModeProvider),
           ),

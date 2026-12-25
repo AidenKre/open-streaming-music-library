@@ -44,7 +44,8 @@ abstract interface class AlbumCommands {
   void retry();
 
   /// Asks for more rows. Ignored until the rows asked for before are there,
-  /// after the last row and after a failed read.
+  /// after the last row and after a failed read. While [retry] reads again, the
+  /// request waits for the answer.
   void loadMore();
 
   /// Plays the album from the track [id], or selects or unselects the track in

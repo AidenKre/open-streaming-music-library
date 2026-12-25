@@ -3,10 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 
+import '../../../helpers/memory_cover_cache.dart';
+import '../../../helpers/run_async_until.dart';
 import '../settings_harness.dart';
 import '../sync_and_storage_sources.dart';
 
@@ -35,6 +38,7 @@ void main() {
   _sectionTests();
   _syncTests();
   _coverTests();
+  _coversAgainTests();
   _historyTests();
 }
 
@@ -186,6 +190,96 @@ void _coverTests() {
   test('without a disk cache there is no row for it', () async {
     final page = await _open(SyncAndStorageSources(hasCoverCache: false));
     expect(page.shownTitles, ['History sync', 'Library sync']);
+  });
+}
+
+/// The ways to leave the Settings page open and to come back to it.
+final _absences =
+    <
+      (
+        String,
+        void Function(NavigationCommands),
+        void Function(NavigationCommands),
+      )
+    >[
+      (
+        'another tab',
+        (navigation) => navigation.selectTab(ShellTab.library),
+        (navigation) => navigation.selectTab(ShellTab.home),
+      ),
+      (
+        'a page above it',
+        (navigation) => navigation.open(const OpenDownloads()),
+        (navigation) =>
+            navigation.close(const OpenPage(ShellTab.home, 1, OpenDownloads())),
+      ),
+    ];
+
+void _coversAgainTests() {
+  for (final (name, leave, comeBack) in _absences) {
+    test('after a Clear and new covers behind $name the page shows their size '
+        'once it is back', () async {
+      final covers = MemoryCoverCache();
+      await covers.put('old', 4000000);
+      final page = await _open(SyncAndStorageSources(diskCache: covers.cache));
+      Future<void> shows(String size) => turnsUntil(
+        () => (page.controlOf(_coversId) as ActionControl).value == size,
+        reason: size,
+      );
+      final navigation = page.container.read(navigationCommandsProvider)
+        ..open(const OpenSettings());
+      await shows('4 MB');
+      page.commands.press(_coversId);
+      await shows('0 bytes');
+
+      leave(navigation);
+      // As the view does while the page is not in front.
+      page.view.pause();
+      await covers.put('new', 9000000);
+      comeBack(navigation);
+      page.view.resume();
+      await shows('9 MB');
+    });
+  }
+
+  test('while the size is read again the row stays as it is, also with a '
+      'failed Clear, and one that runs reads it itself', () async {
+    final sources = SyncAndStorageSources();
+    final page = await _open(sources);
+    final covers = sources.covers;
+    final navigation = page.container.read(navigationCommandsProvider)
+      ..open(const OpenSettings());
+    ActionControl row(String size, {bool isRunning = false}) => ActionControl(
+      label: 'Clear',
+      value: size,
+      isRunning: isRunning,
+      failure: isRunning ? null : "Couldn't clear the cover cache.",
+    );
+    Future<void> comeBack() async {
+      navigation
+        ..selectTab(ShellTab.library)
+        ..selectTab(ShellTab.home);
+      await page.container.pump();
+    }
+
+    page.commands.press(_coversId);
+    covers.clearings.single.completeError(StateError('no index yet'));
+    await expectLater(covers.clearings.single.future, throwsStateError);
+    covers.sizes.last.complete(5000000);
+    await covers.sizes.last.future;
+    expect(page.controlOf(_coversId), row('5 MB'));
+
+    await comeBack();
+    expect(covers.sizes, hasLength(3));
+    expect(page.controlOf(_coversId), row('5 MB'));
+    covers.sizes.last.complete(6000000);
+    await covers.sizes.last.future;
+    expect(page.controlOf(_coversId), row('6 MB'));
+
+    page.commands.press(_coversId);
+    await comeBack();
+    expect(covers.sizes, hasLength(3));
+    expect(page.controlOf(_coversId), row('6 MB', isRunning: true));
   });
 }
 

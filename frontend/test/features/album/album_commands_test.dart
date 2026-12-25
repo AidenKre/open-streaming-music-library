@@ -60,6 +60,8 @@ void main() {
   _selectModeEndTests();
   _changedSelectionTests();
   _movedAlbumTests();
+  _movedDownloadTests();
+  _questionReadTests();
   _selectedTrackTests();
   _longAlbumSelectionTests();
 }
@@ -223,45 +225,45 @@ void _downloadTests() {
   });
 
   test('a download or a delete that did not go through is told', () async {
-    for (final (press, message) in <(_Press, String)>[
+    // Delete is pressed in its question.
+    for (final (press, message) in <(_Press?, String)>[
       ((c) => c.pressDownload(), "Couldn't queue the downloads."),
       ((c) => c.pressRowDownload('f'), "Couldn't queue the download."),
-      ((c) => c.pressDeleteDownloads(), "Couldn't delete the downloads."),
+      (null, "Couldn't delete the downloads."),
     ]) {
       final h = await AlbumHarness.create();
       await h.open();
       h.actions.downloadError = StateError('disk');
-      await h.run((commands) {
-        press(commands);
-        if (h.container.read(activePromptProvider) case final question?) {
-          h.container.read(promptCommandsProvider).confirm(question);
-        }
-      });
+      if (press != null) {
+        await h.run(press);
+      } else {
+        final question = await h.askToDelete();
+        await h.run(
+          (_) => h.container.read(promptCommandsProvider).confirm(question),
+        );
+      }
       expect([for (final toast in h.toasts) toast.message], [message]);
     }
   });
 }
 
 void _questionTests() {
-  /// The question of Delete downloads, once that was pressed.
-  ConfirmPrompt? ask(AlbumHarness h) {
-    h.commands().pressDeleteDownloads();
-    final question = h.container.read(activePromptProvider);
-    return question;
-  }
-
   test('Delete downloads asks first, with the number on the device, and only '
       'where there is one', () async {
     for (final (onDevice, title) in [
-      (0, null),
       (1, 'Delete 1 download?'),
       (3, 'Delete 3 downloads?'),
     ]) {
       final h = await AlbumHarness.create(onDevice: onDevice);
       await h.open();
-      expect(ask(h)?.title, title);
+      expect((await h.askToDelete()).title, title);
       expect(h.actions.calls, isEmpty);
     }
+    final none = await AlbumHarness.create(onDevice: 0);
+    await none.open();
+    none.commands().pressDeleteDownloads();
+    expect(none.state().isBusy, isFalse);
+    expect(none.container.read(activePromptProvider), isNull);
   });
 
   test('Cancel deletes nothing, and Delete deletes the downloads of the album '
@@ -270,11 +272,11 @@ void _questionTests() {
     await h.open();
     final prompts = h.container.read(promptCommandsProvider);
 
-    prompts.cancel(ask(h)!);
+    prompts.cancel(await h.askToDelete());
     await h.container.pump();
     expect(h.actions.calls, isEmpty);
 
-    final question = ask(h)!;
+    final question = await h.askToDelete();
     await h.run(
       (_) => prompts
         ..confirm(question)
@@ -287,7 +289,7 @@ void _questionTests() {
       'deletes', () async {
     final h = await AlbumHarness.create();
     await h.open();
-    final question = ask(h)!;
+    final question = await h.askToDelete();
     h.leave();
     await h.container.pump();
 
@@ -303,16 +305,15 @@ void _unfinishedTests() {
     final h = await AlbumHarness.create(onDevice: 2);
     await h.open();
     h.downloads.put([
-      for (var n = 0; n < 10; n++) trackJob('w$n', albumId: 9, artistId: 4),
+      for (final uuid in airTracks.skip(2))
+        trackJob(uuid, albumId: 9, artistId: 4),
       trackJob('m1', albumId: 7, artistId: 4),
-      trackJob('guest', albumId: 9, artistId: 5),
     ]);
-    h.commands().pressDeleteDownloads();
-    final question = h.container.read(activePromptProvider)!;
+    final question = await h.askToDelete();
     expect(question.title, 'Delete 2 downloads?');
     expect(
       question.body,
-      endsWith(' 10 downloads that have not finished are cancelled too.'),
+      endsWith(' 7 downloads that have not finished are cancelled too.'),
     );
   });
 }
@@ -520,14 +521,74 @@ void _movedAlbumTests() {
   );
 }
 
+void _movedDownloadTests() {
+  test(
+    'the question counts a download that waits since before the album got '
+    'another artist, and none of a track that has left the album',
+    withoutShortWaits(() async {
+      final h = await AlbumHarness.create();
+      await CatalogSeed(h.db).artist(5, 'Bea');
+      await h.open();
+      h.downloads.put([
+        trackJob('f', albumId: 9, artistId: 4),
+        trackJob('e', albumId: 9, artistId: 4),
+      ]);
+      await h.moveTo(moth, 'e');
+      await h.giveAlbumTo(const ArtistScope(artistId: 5), air);
+      await h.shows((state) => state.header?.artist == 'Bea');
+      expect(
+        (await h.askToDelete()).body,
+        endsWith(' 1 download that has not finished is cancelled too.'),
+      );
+    }),
+  );
+}
+
+void _questionReadTests() {
+  test('Delete downloads pressed again before the question is there asks '
+      'once', () async {
+    final h = await AlbumHarness.create();
+    await h.open();
+    final asked = <ConfirmPrompt?>[];
+    h.container.listen(activePromptProvider, (_, prompt) => asked.add(prompt));
+    final gate = Completer<void>();
+    h.reads.membersGate = gate.future;
+    h.commands()
+      ..pressDeleteDownloads()
+      ..pressDeleteDownloads();
+    expect(h.state().isBusy, isTrue);
+
+    gate.complete();
+    await h.shows((state) => !state.isBusy);
+    await turnsUntil(() => asked.isNotEmpty, reason: 'the question');
+    expect(
+      [for (final prompt in asked) prompt?.title],
+      ['Delete 3 downloads?'],
+    );
+  });
+
+  test('when the tracks of the album cannot be read, that is told and nothing '
+      'is asked', () async {
+    final h = await AlbumHarness.create();
+    await h.open();
+    h.reads.areMembersFailing = true;
+    h.commands().pressDeleteDownloads();
+    await turnsUntil(
+      () => h.toasts.isNotEmpty && !h.state().isBusy,
+      reason: 'the failure',
+    );
+    expect(h.toasts.single.message, "Couldn't delete the downloads.");
+    expect(h.container.read(activePromptProvider), isNull);
+  });
+}
+
 /// Presses what else acts on the whole album, whose scope is now [album].
 Future<void> _expectEachPressTakes(AlbumHarness h, AlbumScope album) async {
   h.actions.calls.clear();
   await h.run(_pressShuffle);
   await h.run((commands) => commands.tapRow('h'));
   await h.run((commands) => commands.pressDownload());
-  h.commands().pressDeleteDownloads();
-  final question = h.container.read(activePromptProvider)!;
+  final question = await h.askToDelete();
   await h.run(
     (_) => h.container.read(promptCommandsProvider).confirm(question),
   );

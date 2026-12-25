@@ -1,17 +1,21 @@
 import 'dart:math';
 
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// The stretch of the stored queue that the engine holds, brought up to date
-/// after the store has changed. Its steps run in the playback lane.
+/// after the store has changed, and where a move from it goes. Its steps run
+/// in the playback lane.
 class LoadedQueue {
-  LoadedQueue(this._queue, this._engine, this._window);
+  LoadedQueue(this._queue, this._engine, this._window, this._targets);
 
   final QueueRepository _queue;
   final PlaybackEngine _engine;
   final QueueWindow _window;
+  final PlaybackTargetResolver _targets;
 
   Future<List<QueuePlaybackEntry>> _stored(int sessionId) =>
       _queue.getPlaybackEntriesForItemIds(sessionId, _engine.loadedItemIds);
@@ -26,6 +30,71 @@ class LoadedQueue {
     if (sessionId == null || _engine.loadedItemIds.isEmpty) return;
     await _engine.refreshLoadedSourcesForAvailabilityChanges(
       await _stored(sessionId),
+    );
+  }
+
+  /// The entry that a move in [direction] from the entry [shown] goes to. The
+  /// order is played as stored: a sync can have changed it before the player
+  /// hears of that.
+  Future<PlaybackTargetResolution> resolveMove(
+    int sessionId,
+    int? shown,
+    PlayOrderDirection direction, {
+    required QueueRepeatMode repeatMode,
+    required bool offline,
+  }) async {
+    final stored = await _queue.getSessionSnapshot(sessionId);
+    if (stored == null) return const PlaybackTargetResolution(null);
+    final (:place, :isIncluded) = await _startOfMove(stored, shown, direction);
+    return _targets.resolveAdvance(
+      sessionId: sessionId,
+      fromPlayPosition: place,
+      includeStart: isIncluded,
+      direction: direction,
+      repeatMode: repeatMode.name,
+      totalCount: stored.totalCount,
+      offline: offline,
+    );
+  }
+
+  /// The place a move counts from, and whether the entry there is itself the
+  /// one to go to. When a sync has taken out [shown], or the entry the engine
+  /// has played on into, that is the nearest loaded entry that is left.
+  Future<({int place, bool isIncluded})> _startOfMove(
+    QueueSessionSnapshot stored,
+    int? shown,
+    PlayOrderDirection direction,
+  ) async {
+    final loaded = _engine.loadedItemIds;
+    final playing = _engine.currentItemId;
+    final places = {
+      for (final e in await _queue.getPlaybackEntriesForItemIds(
+        stored.session.id,
+        {...loaded, ?shown, ?playing},
+      ))
+        e.itemId: e.playPosition,
+    };
+    final from = playing == null || places.containsKey(playing)
+        ? shown
+        : playing;
+    if (places[from] case final place?) {
+      return (place: place, isIncluded: false);
+    }
+
+    final isForward = direction == PlayOrderDirection.forward;
+    final at = from == null ? -1 : loaded.indexOf(from);
+    if (at >= 0) {
+      int? placeOf(int itemId) => places[itemId];
+      final before = loaded.take(at).map(placeOf).nonNulls.lastOrNull;
+      if (before != null) return (place: before, isIncluded: !isForward);
+      final after = loaded.skip(at + 1).map(placeOf).nonNulls.firstOrNull;
+      if (after != null) return (place: after, isIncluded: isForward);
+    }
+    // Nothing near it is left. The sync has made the entry behind it the
+    // current one, or at the end of the queue the last one that is left.
+    return (
+      place: stored.currentItem?.playPosition ?? 0,
+      isIncluded: isForward != stored.isBeforeRemoved,
     );
   }
 

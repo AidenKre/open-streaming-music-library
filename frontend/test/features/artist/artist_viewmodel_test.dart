@@ -7,9 +7,12 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/browse/library_rows.dart';
 
 import '../../helpers/close_top_page.dart';
 import '../../helpers/run_async_until.dart';
@@ -73,6 +76,7 @@ void main() {
   _changeTests();
   _goneTests();
   _failureTests();
+  _knownEmptyTests();
   _pagingTests();
   _syncTests();
   _pageTests();
@@ -406,6 +410,47 @@ void _failureTests() {
       }),
     );
   }
+}
+
+void _knownEmptyTests() {
+  test(
+    'a page whose artist has no singles stays as it is when a later read of '
+    'them fails and is repeated',
+    withoutShortWaits(() async {
+      final h = await ArtistHarness.create();
+      await h.open(bo);
+      final singles = h.container.read(
+        libraryRowsProvider(
+          ListQuery(
+            kind: MediaKind.singles,
+            artistId: 3,
+            sort: ArtistSection.singles.firstSort,
+          ),
+        ),
+      );
+      void expectWhole() {
+        expect(h.state(bo).status, const ReadyStatus());
+        expect(h.state(bo).overviewNames, [
+          ['Xylo'],
+          <String>[],
+          ['Glow'],
+        ]);
+      }
+
+      h.reads.areListsFailing = true;
+      await h.writeMetadata(
+        'x',
+        const TrackmetadataCompanion(duration: Value(90)),
+      );
+      await turnsUntil(() => singles.failed, reason: 'the failed read');
+      expectWhole();
+
+      h.reads.areListsFailing = false;
+      h.commands(bo).retry();
+      expect(singles.failed, isFalse);
+      expectWhole();
+    }),
+  );
 }
 
 void _pagingTests() {

@@ -129,6 +129,7 @@ Map<String, Object?> trackJson(
   int? masterSize,
   int? bitDepth,
   int? fileVersion,
+  String? codec,
 }) => {
   'uuid_id': uuid,
   'created_at': 0,
@@ -141,6 +142,7 @@ Map<String, Object?> trackJson(
     'title': title,
     'artist': 'ServerA',
     'album': 'ServerAlb',
+    'codec': codec,
     'duration': 1,
     'bitrate_kbps': 1,
     'sample_rate_hz': 1,

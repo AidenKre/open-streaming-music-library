@@ -117,7 +117,9 @@ QueuedAlbumRow _queuedAlbumRow(
     coverArtId: jobs.map((job) => job.track.coverArtId).nonNulls.firstOrNull,
     queuedCount: jobs.length,
     trackCount: trackCount,
-    quality: qualities.length == 1 ? qualityLabel(qualities.single) : null,
+    quality: qualities.length == 1
+        ? qualityLabel(qualities.single)
+        : differentQualities,
     unplayableCodec: codecs.isEmpty ? null : codecs.join(' or '),
     expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
   );
@@ -166,22 +168,25 @@ ChangedDownloadRow _changedRow(
 );
 
 TrackChange _changeOf(TrackUI track) {
-  final isAudioKnown = [
-    track.downloadedCodec,
-    track.downloadedBitrateKbps,
-    track.codec,
-    track.bitrateKbps,
-  ].every((value) => value != null);
-  if (!isAudioKnown || mayBeConverted(track)) return const UnknownChange();
-  return isKeptAudioCurrent(track)
-      ? const TagsOrArtworkChange()
-      : AudioChange(
-          downloadedCodec: AudioCodecFamily.labelOf(track.downloadedCodec),
-          downloadedKbps: track.downloadedBitrateKbps,
-          downloadedBytes: track.fileSizeBytes,
-          serverCodec: AudioCodecFamily.labelOf(track.codec),
-          serverKbps: track.bitrateKbps?.round(),
-        );
+  final TrackUI(:downloadedBitrateKbps, :bitrateKbps) = track;
+  final downloadedCodec = AudioCodecFamily.labelOf(track.downloadedCodec);
+  final serverCodec = AudioCodecFamily.labelOf(track.codec);
+  if (downloadedCodec == null || serverCodec == null || mayBeConverted(track)) {
+    return const UnknownChange();
+  }
+  if (downloadedCodec == serverCodec) {
+    if (downloadedBitrateKbps == null || bitrateKbps == null) {
+      return const UnknownChange();
+    }
+    if (isKeptAudioCurrent(track)) return const TagsOrArtworkChange();
+  }
+  return AudioChange(
+    downloadedCodec: downloadedCodec,
+    downloadedKbps: downloadedBitrateKbps,
+    downloadedBytes: track.fileSizeBytes,
+    serverCodec: serverCodec,
+    serverKbps: bitrateKbps?.round(),
+  );
 }
 
 DamagedDownloadRow _damagedRow(

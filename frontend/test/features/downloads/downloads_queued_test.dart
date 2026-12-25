@@ -16,6 +16,7 @@ void main() {
   _changeTests();
   _sizeTests();
   _qualityTests();
+  _mixedQualityTests();
   _everyStepTests();
 }
 
@@ -163,7 +164,6 @@ void _qualityTests() {
     for (final (tracks, quality, codec) in const [
       ([('original', null), ('original', null)], 'Original', null),
       ([('320', 'ALAC'), ('320', 'ALAC')], '320 kbps', 'ALAC'),
-      ([('original', null), ('320', 'ALAC')], null, 'ALAC'),
       (
         [('320', 'APE'), ('320', null), ('320', 'ALAC'), ('320', 'APE')],
         '320 kbps',
@@ -185,6 +185,36 @@ void _qualityTests() {
       await h.container.pump();
       final row = h.state.queued.single as QueuedAlbumRow;
       expect((row.quality, row.unplayableCodec), (quality, codec));
+    }
+  });
+}
+
+void _mixedQualityTests() {
+  test('the row of an album whose waiting tracks differ in quality says so, '
+      'also beside a codec that does not play here', () async {
+    final h = await DownloadsHarness.create();
+    await h.open();
+    for (final (first, second, codec) in const [
+      ('original', '192', null),
+      ('original', '320', 'ALAC'),
+    ]) {
+      h.downloads.put([
+        ofMoth('m1', status: const Active()),
+        job('m3', albumId: 9, album: 'Moth', quality: first),
+        job(
+          'm2',
+          albumId: 9,
+          album: 'Moth',
+          quality: second,
+          unsupportedCodec: codec,
+        ),
+      ]);
+      await h.container.pump();
+      final row = h.state.queued.single as QueuedAlbumRow;
+      expect(
+        (row.quality, row.unplayableCodec),
+        ('Different qualities', codec),
+      );
     }
   });
 }

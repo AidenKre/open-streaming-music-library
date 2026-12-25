@@ -45,6 +45,7 @@ void main() {
   _toastTests();
   _failureTests();
   _questionTests();
+  _movedTrackTests();
   _goneMenuTests();
 }
 
@@ -345,7 +346,7 @@ void _questionTests() {
         ),
       trackJob('m1', albumId: 7, artistId: 4),
       trackJob('z1', albumId: 4, artistId: 9),
-      trackJob('guest', albumId: 9, artistId: 9),
+      trackJob('of-bo', albumId: 9, artistId: 9),
       trackJob(
         'a1',
         albumId: 9,
@@ -380,6 +381,27 @@ void _questionTests() {
     await turnsUntil(() => h.calls.isNotEmpty, reason: 'the delete');
     expect(h.calls, ['deleteDownloads album(4,9)']);
     expect(h.container.read(activePromptProvider), isNull);
+  });
+}
+
+void _movedTrackTests() {
+  test('it counts a download that waits since before its track got another '
+      'artist for that artist, and no longer for the first one', () async {
+    final h = await ItemMenuHarness.create();
+    await h.finishDownload('z1');
+    h.downloads.put([
+      trackJob('m1', albumId: 7, artistId: 4),
+      trackJob('gone', albumId: 7, artistId: 4),
+    ]);
+    await h.giveAlbumTo(bo, moth);
+    expect(
+      (await h.question(const LibraryItemSubject(bo))).body,
+      endsWith(' 1 download that has not finished is cancelled too.'),
+    );
+    expect(
+      (await h.question(_ann)).body,
+      endsWith(' The tracks stay in your library.'),
+    );
   });
 }
 
