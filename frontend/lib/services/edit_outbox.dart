@@ -633,18 +633,20 @@ class EditOutbox implements LossReporter {
   /// Refetch server truth for the tracks of every take-server marker, or of
   /// [entryId]'s. A marker is deleted only when each refetch actually ran
   /// (refreshTrack returns false when offline, when a sync is in flight, or on
-  /// failure); it survives with the tracks that are left. Returns whether one
-  /// was finished.
+  /// failure); it survives with the tracks that are left. The tracks of a chunk
+  /// are finished together with the search entries of their artists and albums,
+  /// so an app that is stopped leaves none that the search does not find.
+  /// Returns whether a marker was finished.
   Future<bool> _finishTakeServer({int? entryId}) async {
     final open = await db.tracksToTakeFromServer(entryId: entryId);
     // The reap is fenced by the binding the refetches started under; a reset
     // in between makes it a no-op (swallowed: nothing left to reap).
     final token = (await binding.current())?.localBindingId;
     if (open.isEmpty || token == null) return false;
-    // The parent-FTS rebuild once at the end, instead of once per track.
+    // The parent-FTS rebuild once per chunk, instead of once per track.
     final isSingle = open.length == 1;
     final uuids = {for (final track in open) track.uuidId};
-    var (finished, wasRead) = (false, false);
+    var finished = false;
     try {
       for (final chunk in uuids.slices(takeServerChunk)) {
         final read = <String>{};
@@ -655,24 +657,23 @@ class EditOutbox implements LossReporter {
               .refreshTrack(uuid, rebuildParentFts: isSingle);
           if (isRefreshed) read.add(uuid);
         }
-        wasRead = wasRead || read.isNotEmpty;
+        if (read.isEmpty) continue;
         final entries = open
             .where((track) => read.contains(track.uuidId))
             .groupSetsBy((track) => track.entryId);
-        for (final MapEntry(key: entryId, value: tracks) in entries.entries) {
-          final gone = await binding.runFenced(
-            token,
-            () => db.finishTakeServer(entryId, {
+        await binding.runFenced(token, () async {
+          for (final MapEntry(key: entryId, value: tracks) in entries.entries) {
+            final gone = await db.finishTakeServer(entryId, {
               for (final track in tracks) track.uuidId,
-            }, rebuildParentFts: isSingle),
-          );
-          finished = finished || gone;
-        }
+            }, rebuildParentFts: isSingle);
+            finished = finished || gone;
+          }
+          if (!isSingle) await db.rebuildParentFtsIndexes();
+        });
       }
     } on BindingFencedException {
       // Reset (or re-bind) since the refetches started: leave the new store be.
     }
-    if (wasRead && !isSingle) await db.rebuildParentFtsIndexes();
     return finished && ref.mounted;
   }
 

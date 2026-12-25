@@ -36,7 +36,12 @@ final class UnagreedMerge extends NextBatch {
 }
 
 /// A batch the server accepted and saves in the background.
-typedef SentBatch = ({int entryId, String batchId, CollectionScope target});
+typedef SentBatch = ({
+  int entryId,
+  String batchId,
+  CollectionScope target,
+  EditWriteMode writeMode,
+});
 
 /// Which queued edit is sent next, and what each answer to a batch does with it
 /// and with the edits behind it.
@@ -305,7 +310,12 @@ mixin _BatchEditQueries
   /// The batches the server saves in the background, in their order.
   Future<List<SentBatch>> sentBatches() async => [
     for (final entry in await _sentBatches().get())
-      (entryId: entry.id, batchId: entry.batchId!, target: _targetOf(entry)),
+      (
+        entryId: entry.id,
+        batchId: entry.batchId!,
+        target: _targetOf(entry),
+        writeMode: EditWriteMode.fromWire(entry.writeMode),
+      ),
   ];
 
   /// Live form of [sentBatches], as the entries of the queue.

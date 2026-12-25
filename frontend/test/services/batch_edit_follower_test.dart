@@ -447,6 +447,7 @@ void _proxyTests(_GetRig get) {
     rig.server.http.proxyPage = null;
     background.save();
     await rig.app.outbox.sendBatches();
+    await rig.app.outbox.flush();
     expect(rig.server.batches, hasLength(1));
     expect(rig.server.saved, [id]);
     expect(await rig.app.entries(), isEmpty);

@@ -149,6 +149,7 @@ Future<String> _editBand(
 /// What was said until now, once every question about a batch is answered.
 Future<List<String>> _saidByNow(EditOutboxHarness h) async {
   await h.outbox.sendBatches();
+  await h.outbox.flush(); // the end of a batch leaves its own running
   return [for (final toast in queuedToasts(h.container)) toast.message];
 }
 
