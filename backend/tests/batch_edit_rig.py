@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from app.database.database import Database
+from app.database.track_rows import tag_match_key
 from app.models.track import Track
 from app.services import track_editor
 from app.services.metadata import write_metadata_tags
@@ -81,9 +82,18 @@ class Rig:
         return body | parts
 
     def rename(self, tracks: list[Track], new_name: str, **parts: object) -> Body:
-        """The batch that renames the first track's artist, listing ``tracks``."""
-        parts = {"artist_id": tracks[0].metadata.artist_id} | parts
+        """The batch that renames the first track's artist, listing ``tracks``. The person
+        agreed to the merge it is now, if it is one."""
+        artist_id = tracks[0].metadata.artist_id
+        agreed = self.other_artist(new_name, artist_id)
+        parts = {"artist_id": artist_id, "expected_merge_artist_id": agreed} | parts
         return self.body(tracks, new_artist_name=new_name, **parts)
+
+    def other_artist(self, name: str, artist_id: int | None) -> int | None:
+        """The id of the admin's artist with this name, other than ``artist_id``."""
+        artists = self.sql(f"SELECT id, name FROM artists WHERE owner_id = {self.owner}")
+        ids = [i for i, n in artists if i != artist_id and tag_match_key(n) == tag_match_key(name)]
+        return ids[0] if ids else None
 
     def post(self, body: Body) -> httpx.Response:
         return self.client.post(URL, json=body)

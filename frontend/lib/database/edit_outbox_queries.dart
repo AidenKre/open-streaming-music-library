@@ -7,9 +7,6 @@ extension StoredEdit on PendingEdit {
 
   bool get isUnsettled => PendingEditStatus.unsettled.contains(status);
 
-  /// The name a batch gives its artist; null for any other edit.
-  String? get newArtistName => values[newArtistNameField] as String?;
-
   /// Whether it changes rows of artists and albums too, not only the tags of
   /// its tracks.
   bool get showsOnRows => albumId != null || newArtistName != null;
@@ -160,17 +157,22 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         });
         if (before.isEmpty) return false;
         final target = batch.target;
-        final newName = batch.values[newArtistNameField] as String?;
-        final renamed = newName == null
+        final (rename, values) = switch (batch) {
+          ArtistRename() => (batch, const <String, Object?>{}),
+          BatchFieldsEdit(:final values) => (null, values),
+        };
+        final renamed = rename == null
             ? null
-            : await _renameValues(target.artistId, newName, before);
-        if (newName != null && renamed == null) return false;
+            : await _renameValues(target.artistId, rename.newName, before);
+        if (rename != null && renamed == null) return false;
         final id = await into(pendingEdits).insert(
           PendingEditsCompanion.insert(
             batchId: Value(batch.batchId),
             albumId: Value(target is AlbumScope ? target.albumId : null),
             artistId: Value(target.artistId),
-            valuesJson: jsonEncode(batch.values),
+            newArtistName: Value(rename?.newName),
+            agreedMergeArtistId: Value(rename?.mergeWith?.artistId),
+            valuesJson: jsonEncode(values),
             writeMode: batch.writeMode.wire,
             originalValuesJson: Value(jsonEncode(await _rowOf(target))),
             updatedAt: now,
@@ -179,22 +181,22 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         await this.batch((b) {
           b.insertAll(pendingBatchTracks, [
             for (final track in batch.tracks)
-              if (before[track.uuidId] case final values?)
+              if (before[track.uuidId] case final original?)
                 PendingBatchTracksCompanion.insert(
                   editId: id,
                   uuidId: track.uuidId,
                   baseRevision: Value(track.baseRevision),
-                  originalValuesJson: Value(jsonEncode(values)),
+                  originalValuesJson: Value(jsonEncode(original)),
                   valuesJson: Value.absentIfNull(
                     renamed == null ? null : jsonEncode(renamed[track.uuidId]),
                   ),
                 ),
           ]);
         });
-        for (final (values, uuids) in _byValues({
-          for (final uuid in before.keys) uuid: renamed?[uuid] ?? batch.values,
+        for (final (shown, uuids) in _byValues({
+          for (final uuid in before.keys) uuid: renamed?[uuid] ?? values,
         })) {
-          await applyOptimisticTrackEdits(uuids, values);
+          await applyOptimisticTrackEdits(uuids, shown);
         }
         if (target is AlbumScope || renamed != null) {
           await withRowEditsLifted(() async {});
@@ -227,16 +229,32 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return {'album': album?.name, 'artist': artist?.name, 'year': album?.year};
   }
 
-  Future<BatchEdit> _batchOf(PendingEdit entry) async => BatchEdit(
-    batchId: entry.batchId!,
-    target: _targetOf(entry),
-    tracks: [
+  Future<BatchEdit> _batchOf(PendingEdit entry) async {
+    final tracks = [
       for (final track in await _tracksOfBatch(entry.id))
         BatchEditTrack(uuidId: track.uuidId, baseRevision: track.baseRevision),
-    ],
-    values: entry.values,
-    writeMode: EditWriteMode.fromWire(entry.writeMode),
-  );
+    ];
+    final writeMode = EditWriteMode.fromWire(entry.writeMode);
+    final newName = entry.newArtistName;
+    if (newName == null) {
+      return BatchFieldsEdit(
+        batchId: entry.batchId!,
+        target: _targetOf(entry),
+        tracks: tracks,
+        values: entry.values,
+        writeMode: writeMode,
+      );
+    }
+    final agreed = entry.agreedMergeArtistId;
+    return ArtistRename(
+      batchId: entry.batchId!,
+      target: ArtistScope(artistId: entry.artistId!),
+      newName: newName,
+      mergeWith: agreed == null ? null : ArtistScope(artistId: agreed),
+      tracks: tracks,
+      writeMode: writeMode,
+    );
+  }
 
   CollectionScope _targetOf(PendingEdit batch) => switch (batch.albumId) {
     null => ArtistScope(artistId: batch.artistId!),

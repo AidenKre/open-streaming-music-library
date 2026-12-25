@@ -124,6 +124,7 @@ class ConditionFakes {
         sync: true,
       );
   final _waitingSentences = StreamController<List<String>>(sync: true);
+  final _questions = StreamController<List<String>>(sync: true);
 
   late final ProviderContainer _container;
 
@@ -138,6 +139,7 @@ class ConditionFakes {
     waitingEditSentencesProvider.overrideWith(
       (ref) => _waitingSentences.stream,
     ),
+    editQuestionsProvider.overrideWith((ref) => _questions.stream),
   ];
 
   /// Listens to what [container], made with [overrides], holds.
@@ -149,6 +151,7 @@ class ConditionFakes {
       staleDownloadsProvider,
       pendingEditCountsProvider,
       waitingEditSentencesProvider,
+      editQuestionsProvider,
     ]) {
       container.listen(provider, (_, _) {});
     }
@@ -180,9 +183,11 @@ class ConditionFakes {
     int conflicted = 0,
     int rejected = 0,
     List<String> waitingFor = const [],
+    List<String> asking = const [],
   }) {
     _edits.add((pending: pending, conflicted: conflicted, rejected: rejected));
     _waitingSentences.add(waitingFor);
+    _questions.add(asking);
   }
 }
 

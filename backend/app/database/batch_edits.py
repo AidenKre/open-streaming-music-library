@@ -52,6 +52,16 @@ class AlbumNameInUse(Exception):
         super().__init__("album name in use")
 
 
+class UnexpectedArtistMerge(Exception):
+    """The new name of an artist belongs to another artist, and the request does not
+    expect a merge with that one."""
+
+    def __init__(self, artist_id: int, name: str) -> None:
+        self.artist_id = artist_id
+        self.name = name
+        super().__init__("the rename would merge two artists")
+
+
 class BatchPlanChanged(Exception):
     """The library changed while the batch's files were copied, and the save would now
     give a track other tags than its copy has."""

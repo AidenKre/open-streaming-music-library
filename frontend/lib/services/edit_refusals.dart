@@ -31,6 +31,12 @@ final class EditInConflict extends EditRefusal {
   const EditInConflict();
 }
 
+/// The new name of an artist belongs to another one, and the person has not
+/// agreed to merge the two.
+final class EditWouldMerge extends EditRefusal {
+  const EditWouldMerge();
+}
+
 /// The answer settles nothing, and the same edit may be accepted later.
 final class EditWaits extends EditRefusal {
   const EditWaits(this.sentence);

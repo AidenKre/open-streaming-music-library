@@ -120,6 +120,8 @@ class BatchEditSender {
             continue;
           case EmptiedBatch():
             break;
+          case UnagreedMerge():
+            continue; // the edits behind it wait for the answer too
           case ReadyBatch(:final entryId):
             tried.add(entryId);
             switch (await _send(next, token)) {
@@ -262,6 +264,9 @@ class BatchEditSender {
           token,
           () => db.setBatchInConflict(batch.entryId, conflicts),
         );
+      case EditWouldMerge():
+        final merge = unexpectedMergeFromJson(e.details!);
+        await _record(token, () => db.askAboutMerge(batch.entryId, merge));
       case EditWaits(:final sentence):
         if (sentence != null) _held.add(batch.entryId);
         await _record(

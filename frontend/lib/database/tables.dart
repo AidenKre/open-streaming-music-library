@@ -272,8 +272,20 @@ class PendingEdits extends Table {
   /// The artist a batch edits, or the artist of its album.
   IntColumn get artistId => integer().nullable()();
 
+  /// The name a batch gives its artist; null for any other edit.
+  TextColumn get newArtistName => text().nullable()();
+
+  /// With [newArtistName]: the artist who has that name already and with whom
+  /// the person agreed to merge; null for a plain rename.
+  IntColumn get agreedMergeArtistId => integer().nullable()();
+
+  /// While a `conflicted` rename asks whether to merge with another artist:
+  /// that artist. [rejectionReason] is the question.
+  IntColumn get askedMergeArtistId => integer().nullable()();
+
   /// The coalesced value-map as JSON: keys present = touched, a `null` value =
-  /// an explicit clear (so "cleared" is distinct from "untouched").
+  /// an explicit clear (so "cleared" is distinct from "untouched"). Empty for
+  /// the rename of an artist.
   TextColumn get valuesJson => text()();
 
   /// `db_only` or `db_and_master` — monotonically escalates, never downgrades.
@@ -284,7 +296,8 @@ class PendingEdits extends Table {
   /// batch has one per track ([PendingBatchTracks.baseRevision]).
   IntColumn get baseRevision => integer().nullable()();
 
-  /// `pending` (awaiting flush), `conflicted` (server returned 409),
+  /// `pending` (awaiting flush), `conflicted` (the person has to answer: the
+  /// server has newer versions, or a rename would merge two artists),
   /// `rejected` (permanently refused: a 422 or the track is gone; shown with
   /// [rejectionReason] until dismissed), `take_server` (resolution chosen;
   /// the authoritative single-track refetch hasn't succeeded yet — retried
@@ -305,7 +318,8 @@ class PendingEdits extends Table {
   TextColumn get originalValuesJson => text().nullable()();
 
   /// The sentence shown with the edit in the pending-edits banner: why it was
-  /// rejected, until dismissed, or what a pending one waits for.
+  /// rejected, until dismissed, what a pending one waits for, or what one in
+  /// conflict asks.
   TextColumn get rejectionReason => text().nullable()();
 
   /// True from the moment a batch is sent until its result is known, also when
@@ -323,6 +337,10 @@ class PendingEdits extends Table {
     'CHECK ((uuid_id IS NULL) = (batch_id IS NOT NULL))',
     'CHECK ((batch_id IS NULL) = (artist_id IS NULL))',
     'CHECK (album_id IS NULL OR batch_id IS NOT NULL)',
+    'CHECK (new_artist_name IS NULL OR '
+        '(batch_id IS NOT NULL AND album_id IS NULL))',
+    'CHECK (new_artist_name IS NOT NULL OR '
+        '(agreed_merge_artist_id IS NULL AND asked_merge_artist_id IS NULL))',
   ];
 }
 
