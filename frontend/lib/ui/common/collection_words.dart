@@ -23,7 +23,12 @@ extension ItemKindLook on ItemKind {
 extension TrackDownloadOnCard on RowDownload {
   /// The download of a single track as a card shows it: no more than that it is
   /// under way.
-  CollectionDownload get onCard => throw UnimplementedError();
+  CollectionDownload get onCard => switch (this) {
+    NotDownloaded() || DownloadDamaged() => const CollectionNotDownloaded(),
+    DownloadWaiting() ||
+    DownloadRunning() => const CollectionDownloading(counts: null),
+    DownloadSaved() => const CollectionDownloaded(),
+  };
 }
 
 /// How the download of an album or an artist, or of a single track on a card,

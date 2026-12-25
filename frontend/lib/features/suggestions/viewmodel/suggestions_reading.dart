@@ -4,6 +4,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
@@ -55,7 +56,9 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
   );
   return (
     picks: picks,
-    alwaysShowsRowMenu: false,
+    alwaysShowsRowMenu: ref
+        .watch(capabilitiesProvider)
+        .showsRowMenuButtonAlways,
     rails: [
       for (final rail in SuggestionRail.values)
         if (picks[rail] case final shown?)
