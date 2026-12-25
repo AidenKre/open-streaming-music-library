@@ -1,11 +1,9 @@
-// The Uploads page controller forwards each input to the model (upload
-// manager, picker, ZIP children projection, visibility seam) and holds
-// only presentation state. Leaving the page (dispose) stops polling but
-// never cancels or quiesces a transfer.
+// The Uploads page controller forwards each input to the model and holds only
+// presentation state. Leaving the page (dispose) stops polling but never
+// cancels or quiesces a transfer.
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,8 +11,11 @@ import 'package:frontend/api/api_client.dart' show NetworkException;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadItemPage, UploadUsage;
 import 'package:frontend/models/feature_blocks.dart' show SizeLimitBytes;
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart'
     show sharedPreferencesProvider;
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
@@ -33,6 +34,7 @@ import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_uploads_api.dart'
     show FakeUploadsApi, apiError, itemJson;
 import '../fake_uploads_controls.dart' show FakeUploadManager;
@@ -54,11 +56,7 @@ class _FakeUsage extends UploadUsageNotifier {
 /// writes the stored preferences.
 class _Settings extends SettingsNotifier {
   @override
-  Future<AppSettings> build() async => const AppSettings(
-    persistedStreamQuality: 'original',
-    downloadQuality: 'original',
-    notifyStaleDownloads: true,
-  );
+  Future<AppSettings> build() async => const AppSettings();
 }
 
 class _FakePicker implements UploadSourcePicker {
@@ -169,8 +167,10 @@ void main() {
   late ProviderContainer container;
   late Directory dir;
   late SharedPreferences prefs;
+  var device = androidDevice;
 
   setUp(() async {
+    device = androidDevice;
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     manager = FakeUploadManager();
@@ -181,6 +181,7 @@ void main() {
     overviewState = StateProvider<UploadsOverview?>((ref) => _emptyOverview);
     container = ProviderContainer(
       overrides: [
+        capabilitiesProvider.overrideWith((ref) => device),
         uploadManagerProvider.overrideWithValue(manager),
         uploadSourcePickerProvider.overrideWithValue(picker),
         uploadZipChildrenProvider.overrideWithValue(children),
@@ -624,7 +625,7 @@ void main() {
       int? found,
       int? prepared,
       int? notSent,
-      Map<String, int> byState = const {},
+      Map<UploadItemState, int> byState = const {},
     }) => UploadRunSummary(
       store.UploadRun(
         runId: id,
@@ -660,7 +661,7 @@ void main() {
       final c = create();
       container.read(overviewState.notifier).state = withRuns([
         run('prep', 'preparing', found: 12000, prepared: 3),
-        run('send', 'sending', byState: const {'transferring': 1}),
+        run('send', 'sending', byState: const {.transferring: 1}),
         run('need', 'needs_folder'),
         run('lim', 'stopped_at_limit', notSent: 2),
         run('done', 'done'),
@@ -701,7 +702,7 @@ void main() {
       final c = create();
       container.read(overviewState.notifier).state = withRuns([
         run('prep', 'preparing', found: 2, prepared: 1),
-        run('send', 'sending', byState: const {'transferring': 1}),
+        run('send', 'sending', byState: const {.transferring: 1}),
       ], availability: UploadsAvailability.offline);
       await settle();
       expect(
@@ -719,7 +720,7 @@ void main() {
       final c = create();
       container.read(overviewState.notifier).state = withRuns([
         run('prep', 'preparing', found: 2, prepared: 1),
-        run('send', 'sending', byState: const {'transferring': 1}),
+        run('send', 'sending', byState: const {.transferring: 1}),
       ], availability: UploadsAvailability.notAdvertised);
       await settle();
       expect([for (final r in c.runs) r.line], ['Paused', 'Paused']);
@@ -734,14 +735,14 @@ void main() {
           'held',
           'sending',
           found: 45,
-          byState: const {'imported': 40, 'review_ready': 5},
+          byState: const {.imported: 40, .reviewReady: 5},
         ),
         run(
           'lim',
           'sending',
           found: 3,
           notSent: 1,
-          byState: const {'imported': 2},
+          byState: const {.imported: 2},
         ),
       ], availability: UploadsAvailability.offline);
       await settle();
@@ -1751,24 +1752,17 @@ void main() {
       c.dispose();
     });
 
-    group('offersAddFolder', () {
-      tearDown(() => debugDefaultTargetPlatformOverride = null);
-
-      for (final entry in {
-        TargetPlatform.macOS: true,
-        TargetPlatform.windows: true,
-        TargetPlatform.linux: true,
-        TargetPlatform.android: false,
-        TargetPlatform.iOS: false,
-      }.entries) {
-        test('${entry.key.name}: ${entry.value}', () {
-          debugDefaultTargetPlatformOverride = entry.key;
-          final c = create();
-          expect(c.offersAddFolder, entry.value);
-          c.dispose();
-        });
-      }
-    });
+    for (final (name, running, offered) in [
+      ('a desktop', macDevice, true),
+      ('a phone', androidDevice, false),
+    ]) {
+      test('Add folder is offered on $name: $offered', () {
+        device = running;
+        final c = create();
+        expect(c.offersAddFolder, offered);
+        c.dispose();
+      });
+    }
   });
 
   group('ZIP children', () {
@@ -1928,7 +1922,7 @@ void main() {
 
   // ---- Late child-list answers and picker failures ------------------------
 
-  group('review r1', () {
+  group('late answers and failures', () {
     const failed = "Something went wrong. Try again.";
 
     test(
@@ -2471,22 +2465,21 @@ class _FakeListReads implements UploadsListReads {
   final pageControllers = <int, StreamController<List<UploadIntentRecord>>>{};
 
   @override
-  Stream<int> watchRowCount() => count.stream;
+  Stream<int> watchRowCount({UploadFilter? filter}) => count.stream;
 
   @override
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    UploadFilter? filter,
   }) {
-    late StreamController<List<UploadIntentRecord>> controller;
-    controller = StreamController(
+    final controller = pageControllers[offset] = StreamController(
       onListen: () {
         pageListens[offset] = (pageListens[offset] ?? 0) + 1;
         openPages.add(offset);
       },
       onCancel: () => openPages.remove(offset),
     );
-    pageControllers[offset] = controller;
     addTearDown(() => unawaited(controller.close()));
     return controller.stream;
   }

@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 /// Owned-file cleanup's "Sync & storage" contribution.
 const storageCleanupDiagnosticsRow = DiagnosticsRow(
   id: 'storage_cleanup',
-  order: 30,
   buildSummary: _summary,
   buildDetail: _detail,
 );

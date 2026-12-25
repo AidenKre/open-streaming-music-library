@@ -1,0 +1,84 @@
+// A library sync of tracks whose album tag is there but blank: the server
+// counts them among the singles of their artist and year.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/repositories/browse_repository.dart';
+
+import '../helpers/library_seed.dart';
+import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
+
+void main() {
+  _orderTests();
+}
+
+/// The tracks of the Singles list, and the names of the listed albums.
+Future<(List<String>, List<String?>)> _lists(AppDatabase db) async {
+  final library = BrowseRepository(db);
+  final singles = await library
+      .watchTrackRows(ListQuery(kind: MediaKind.singles))
+      .first;
+  final albums = await library
+      .watchAlbumRows(ListQuery(kind: MediaKind.albums))
+      .first;
+  return (
+    [for (final track in singles) track.uuidId],
+    [for (final album in albums) album.name],
+  );
+}
+
+void _orderTests() {
+  const ann = (5, 'Ann');
+  final none = placedTrack('u1', ann, (52, null), 2020);
+  final blank = placedTrack('u2', ann, (52, '  '), 2020);
+  final named = placedTrack('u3', ann, (41, ' Ring '), 2020);
+
+  test('a track with a blank album is a single beside those without one, '
+      'whichever is synced last, in one page or in two', () async {
+    final db = testDatabase();
+    final binding = await seedTestBinding(db);
+    var revision = 0;
+    for (final (what, pages) in [
+      (
+        'the blank one last',
+        [
+          [none, named, blank],
+        ],
+      ),
+      (
+        'the blank one first',
+        [
+          [blank, named, none],
+        ],
+      ),
+      (
+        'the blank one in a later page',
+        [
+          [none, named],
+          [blank],
+        ],
+      ),
+      (
+        'the blank one in an earlier page',
+        [
+          [blank, named],
+          [none],
+        ],
+      ),
+    ]) {
+      await syncPages(db, binding, [
+        for (final page in pages)
+          [
+            for (final track in page)
+              seedTrackEntry(track, revision: ++revision),
+          ],
+      ]);
+      final (singles, albums) = await _lists(db);
+      expect(singles, ['u1', 'u2'], reason: what);
+      expect(albums, [' Ring '], reason: what);
+    }
+  });
+}

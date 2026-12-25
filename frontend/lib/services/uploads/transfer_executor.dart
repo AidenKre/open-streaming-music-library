@@ -16,6 +16,7 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/library_permission_text.dart'
     show libraryPermissionDeniedCode;
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -272,7 +273,7 @@ class TransferExecutor {
     int? heldUntil; // the earliest time a file the server holds is asked
     final startable = await _intents.forBindingInStates(
       bindingToken,
-      UploadIntentState.awaitingBytes,
+      UploadStateGroup.awaitingBytes.states,
     );
     final ids = {for (final i in startable) i.itemUuid};
     _heldAnswers.removeWhere((id, _) => !ids.contains(id));
@@ -291,9 +292,7 @@ class TransferExecutor {
       final runId = intent.runId;
       if (runId != null && _runHeld(runId)) continue;
       if (intent.parentItemUuid != null) continue; // a ZIP child is never PUT
-      final needsBytes = UploadIntentState.awaitingBytes.contains(
-        intent.lastState,
-      );
+      final needsBytes = UploadStateGroup.awaitingBytes.contains(intent.state);
       if (needsBytes &&
           !intent.bytesOnThisDevice &&
           !_running.containsKey(intent.itemUuid)) {
@@ -301,8 +300,8 @@ class TransferExecutor {
         await _intents.update(
           bindingToken,
           [intent.itemUuid],
-          lastState: const Value(UploadIntentState.onOtherDevice),
-          onlyIfStateIn: UploadIntentState.awaitingBytes,
+          lastState: Value(UploadItemState.onOtherDevice.wireName),
+          onlyIfStateIn: UploadStateGroup.awaitingBytes.states,
         );
         continue;
       }
@@ -428,13 +427,13 @@ class TransferExecutor {
 
   /// What the server says about the item, as a submission status.
   (SubmissionStatus, UploadItem) _statusOf(UploadItem item) {
-    final state = item.rawState;
-    final SubmissionStatus status = state == ServerItemState.allocated
+    final state = item.state;
+    final SubmissionStatus status = state == UploadItemState.allocated
         ? const StatusAbsent()
-        : state == ServerItemState.receiving
+        : state == UploadItemState.receiving
         ? const StatusPending()
-        : failedForGoodStates.contains(state)
-        ? StatusRejected(item.error?.code ?? state)
+        : UploadStateGroup.failedForGood.contains(state)
+        ? StatusRejected(item.error?.code ?? item.rawState)
         : StatusAccepted(item.toReceipt());
     return (status, item);
   }
@@ -442,24 +441,24 @@ class TransferExecutor {
   Future<void> _transfer(String token, UploadIntentRecord intent) async {
     bool cancelled() => _cancelRequested(intent.itemUuid);
     if (cancelled()) return;
-    const startable = UploadIntentState.awaitingBytes;
+    final startable = UploadStateGroup.awaitingBytes.states;
     final operation = intent.transferOperationUuid ?? _newUuid();
     FileUploadSource? opened; // the fresh-item check's source, reused by send
     if (intent.transferOperationUuid == null) {
       // No operation id yet: nothing was ever sent, so there is no lost
       // answer to settle by status and a lost source needs no request.
-      Future<void> stop(String state) => _intents.update(
+      Future<void> stop(UploadItemState state) => _intents.update(
         token,
         [intent.itemUuid],
-        lastState: Value(state),
+        lastState: Value(state.wireName),
         onlyIfStateIn: startable,
       );
       try {
         opened = await _openChecked(intent);
       } on UploadSourceUnavailable {
-        return stop(UploadIntentState.needsReselect);
+        return stop(UploadItemState.needsReselect);
       } on UploadSourceChanged {
-        return stop(UploadIntentState.sourceChanged);
+        return stop(UploadItemState.sourceChanged);
       }
       // Persist-before-send needs the id; nothing else changes yet.
       await _intents.update(
@@ -470,7 +469,7 @@ class TransferExecutor {
       );
     }
     await _submissions.prepare(
-      kind: 'upload_content',
+      kind: uploadContentSubmissionKind,
       operationUuid: operation,
       frozenBodyJson: null,
       bindingToken: token,
@@ -504,7 +503,7 @@ class TransferExecutor {
             await _intents.update(
               token,
               [intent.itemUuid],
-              lastState: const Value(UploadIntentState.transferring),
+              lastState: Value(UploadItemState.transferring.wireName),
               lastErrorCode: const Value(null),
               onlyIfStateIn: startable,
             );
@@ -606,8 +605,8 @@ class TransferExecutor {
           [intent.itemUuid],
           lastState: Value(
             changed
-                ? UploadIntentState.sourceChanged
-                : UploadIntentState.needsReselect,
+                ? UploadItemState.sourceChanged.wireName
+                : UploadItemState.needsReselect.wireName,
           ),
           lastErrorCode: Value(outcome.code),
           onlyIfStateIn: startable,
@@ -629,12 +628,12 @@ class TransferExecutor {
         // failure; the same item is never sent again.
         final dispatchable =
             item == null ||
-            awaitingOrReceivingBytesStates.contains(item.rawState);
+            UploadStateGroup.awaitingOrReceivingBytes.contains(item.state);
         await _intents.update(
           token,
           [intent.itemUuid],
           lastState: Value(
-            dispatchable ? ServerItemState.failed : item.rawState,
+            dispatchable ? UploadItemState.failed.wireName : item.rawState,
           ),
           lastErrorCode: Value(item?.error?.code ?? code),
           onlyIfStateIn: startable,
@@ -678,7 +677,7 @@ class TransferExecutor {
           await _intents.update(
             token,
             [intent.itemUuid],
-            lastState: const Value(ServerItemState.expired),
+            lastState: Value(UploadItemState.expired.wireName),
             lastErrorCode: const Value('upload_batch_not_found'),
             onlyIfStateIn: startable,
           );
@@ -693,9 +692,9 @@ class TransferExecutor {
           await _intents.update(
             token,
             [intent.itemUuid],
-            lastState: const Value(UploadIntentState.allocated),
+            lastState: Value(UploadItemState.allocated.wireName),
             lastErrorCode: const Value('upload_interrupted'),
-            onlyIfStateIn: const {UploadIntentState.transferring},
+            onlyIfStateIn: const {UploadItemState.transferring},
           );
           return;
         }
@@ -708,7 +707,7 @@ class TransferExecutor {
           await _intents.update(
             token,
             [intent.itemUuid],
-            lastState: const Value(UploadIntentState.allocated),
+            lastState: Value(UploadItemState.allocated.wireName),
             lastErrorCode: Value(cause.errorCode),
             onlyIfStateIn: startable,
           );
@@ -721,9 +720,9 @@ class TransferExecutor {
           await _intents.update(
             token,
             [intent.itemUuid],
-            lastState: const Value(UploadIntentState.allocated),
+            lastState: Value(UploadItemState.allocated.wireName),
             lastErrorCode: const Value('upload_interrupted'),
-            onlyIfStateIn: const {UploadIntentState.transferring},
+            onlyIfStateIn: const {UploadItemState.transferring},
           );
         }
         // The server still holds an earlier transfer: no slot waits for it.

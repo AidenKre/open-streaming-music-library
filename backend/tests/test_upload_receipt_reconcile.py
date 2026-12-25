@@ -11,7 +11,6 @@ non-fatal and idempotent.
 """
 
 import hashlib
-import sqlite3
 import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -26,7 +25,7 @@ from app.services.startup_recovery import StartupStep
 from tests.conftest import ConfigureApp, bearer, log_in
 from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
-from tests.sqlite_helpers import SqlParams, sql_rows
+from tests.sqlite_helpers import SqlParams, sql_rows, sqlite_error
 
 DEAD = "boot-of-a-killed-server"
 
@@ -491,10 +490,11 @@ def test_the_receipt_reconcile_is_a_non_fatal_step_right_before_the_reservation_
         pass
 
     [steps] = world.captured
-    assert [(s.name, s.fatal) for s in steps][-6:] == [
+    assert [(s.name, s.fatal) for s in steps][-7:] == [
         ("upload receipts", False),
         ("upload validation", False),
         ("deletion jobs", False),
+        ("batch edits", False),
         ("storage reservations", False),
         ("upload janitor", False),
         ("deletion janitor", False),
@@ -522,7 +522,7 @@ def test_a_failing_receipt_reconcile_does_not_stop_startup(
     from app.services import upload_receipt
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(upload_receipt, "reconcile_upload_receipts", boom)
 
