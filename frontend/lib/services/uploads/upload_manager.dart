@@ -930,6 +930,13 @@ class UploadManager {
   /// them is prepared or allocated until their folder is picked again.
   final _limitedRuns = <String>{};
 
+  /// Whether the preparation of the run was stopped: by the app closing, by
+  /// Cancel or at the storage limit.
+  bool _isStopped(String runId) =>
+      isClosed ||
+      _cancelledRuns.contains(runId) ||
+      _limitedRuns.contains(runId);
+
   /// An allocation of [runId] was refused for the storage limit: the run
   /// stops preparing and allocating, and [UploadRunEnds.stopAtLimit] writes it
   /// with the refused batch's [refusedFiles]. Batches already allocated are
@@ -983,9 +990,8 @@ class UploadManager {
     intents: _intents,
     runs: _runs,
     binding: _binding,
-    isClosed: () => isClosed,
+    isStopped: _isStopped,
     isCancelled: _cancelledRuns.contains,
-    isLimited: _limitedRuns.contains,
     requestPass: () => _runner.request('end'),
     // The run's last tally is read once more after its last file.
     onRunDone: _polling.listAgain,

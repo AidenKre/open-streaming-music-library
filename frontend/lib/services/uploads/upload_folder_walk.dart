@@ -117,6 +117,12 @@ class FolderWalkResult {
   final int linksSkipped;
   final int archivesSkipped;
 
+  /// The source of each audio file, in the walk's order, and the names of
+  /// those that [open] could not open.
+  Future<({List<FileUploadSource> sources, List<String> unreadable})> openAll({
+    required Future<FileUploadSource> Function(String path) open,
+  }) => throw UnimplementedError();
+
   /// The source of the walked [file]: from the size and time the walk recorded
   /// (no second stat before the run appears; a file changed since is caught
   /// by `unchangedSinceSelected`), else as [open] gives it.
