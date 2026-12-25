@@ -13,10 +13,10 @@ import 'printed_cover.dart';
 
 /// Loads a cover through the cache and fills its box with it; what sticks out
 /// of the box is cut off. The longer side of the box, in physical pixels, says
-/// which thumbnail it loads, or the original where none is large enough, and
-/// how large that is decoded: at most [maxDecodedCoverPixels]. There are a few
-/// sizes for that, those of [coverPixelsFor], so that a box that grows pixel
-/// by pixel does not load a picture for each.
+/// whether it loads a thumbnail or the original, as [CoverSize.forWidth] has
+/// it, and how large that is decoded: at most [maxDecodedCoverPixels]. There
+/// are a few sizes for that, those of [coverPixelsFor], so that a box that
+/// grows pixel by pixel does not load a picture for each.
 ///
 /// Until the picture is there it shows [loading], also after a change of
 /// [coverArtId] or of the style of the [print]. After a change of the size
@@ -85,7 +85,8 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
   /// The print that is shown or loading, null without one.
   PrintedCover? _print;
 
-  /// What the holder of the cover is told about [_print], null without one.
+  /// Tells what holds the cover which print it shows; null where nothing holds
+  /// it.
   ShownPrint? _forHolder;
 
   @override
@@ -94,14 +95,15 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     super.dispose();
   }
 
-  /// Tells the printer and the holder which print is on the screen now.
+  /// Tells the printer which print is on the screen now. The holder is only
+  /// told when there is none: it takes a print once that is loaded.
   void _showPrint(PrintedCover? print) {
     final old = _print;
     if (print == old) return;
     print?.printer.show(print);
     old?.printer.leave(old);
     _print = print;
-    _forHolder?.follow(print);
+    if (print == null) _forHolder?.follow(null);
   }
 
   /// Leaves a failure behind when [wanted] is another picture, or when the
@@ -200,8 +202,10 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
       if (wasThereAtOnce || frame != null) {
         _failed = null;
         _shown = wanted;
+        _forHolder?.follow(_print);
       } else if ((_shown?.coverArtId, _shown?.style) !=
           (wanted.coverArtId, wanted.style)) {
+        _forHolder?.follow(null);
         return widget.loading;
       }
       final shown = widget.print == null || _forHolder != null
@@ -212,6 +216,7 @@ class _CoverPictureState extends ConsumerState<CoverPicture> {
     errorBuilder: (_, error, _) {
       final hasPicture = error is CoverNotPrinted;
       _shown = null;
+      _forHolder?.follow(null);
       _failed = (
         picture: wanted,
         reconnects: hasPicture ? null : ref.read(coverArtReconnectsProvider),
