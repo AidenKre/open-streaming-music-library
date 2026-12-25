@@ -85,6 +85,10 @@ LibraryState _on(Size window, LibraryState state) => LibraryState(
   shuffleLibrary: state.shuffleLibrary,
   syncLine: state.syncLine,
   canRefresh: state.canRefresh,
+  isSelecting: state.isSelecting,
+  selectedIds: state.selectedIds,
+  picked: state.picked,
+  deleteDownloadsLabel: state.deleteDownloadsLabel,
 );
 
 /// Draws the page as [drawInSampleFrame] does, as

@@ -61,8 +61,30 @@ abstract interface class LibraryCommands {
   /// request waits for the answer.
   void loadMore();
 
+  /// Starts select mode, or ends it with nothing picked. The answer of an
+  /// action that is under way then no longer matters to the selection.
+  void pressSelect();
+
+  /// Plays what is picked, each track once: the artists, the albums, the
+  /// singles and then the tracks, those of a tab in the order it shows them and
+  /// then those it does not show. With the Downloaded filter on, an artist or
+  /// album is only what is on this device of it. Select mode ends once that is
+  /// accepted.
+  void pressPlaySelected();
+
+  /// Takes what [pressPlaySelected] takes, and ends select mode as it does.
+  void pressPlaySelectedNext();
+
+  /// Takes what [pressPlaySelected] takes, and ends select mode as it does.
+  void pressAddSelectedToQueue();
+
+  /// Asks first, through the active prompt. Select mode ends once the downloads
+  /// are deleted.
+  void pressDeleteSelectedDownloads();
+
   /// Opens the page of the artist or album [id], or plays the shown list from
-  /// the track or single [id].
+  /// the track or single [id]. In select mode it picks the row [id] or takes
+  /// the pick back, but not while an action is under way.
   void tapRow(String id);
 
   /// Opens the item menu of the row [id] at [anchor].

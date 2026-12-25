@@ -40,6 +40,10 @@ sealed class ItemMenuSubject extends ValueEqual {
 
   LibraryScope get scope;
 
+  /// Whether Play, Shuffle, Play next and Add to queue take only what is on
+  /// this device of [scope], online too.
+  bool get downloadedOnly => false;
+
   /// The answer to a [TracksScope], which the item menu does not take.
   Never refusePickedList() =>
       throw ArgumentError.value(this, 'subject', 'a picked list has no menu');
@@ -47,13 +51,17 @@ sealed class ItemMenuSubject extends ValueEqual {
 
 /// A track, album or artist row.
 final class LibraryItemSubject extends ItemMenuSubject {
-  const LibraryItemSubject(this.scope);
+  const LibraryItemSubject(this.scope, {this.downloadedOnly = false});
 
   @override
   final LibraryScope scope;
 
+  /// True in a list with the Downloaded filter on.
   @override
-  List<Object?> get fields => [scope];
+  final bool downloadedOnly;
+
+  @override
+  List<Object?> get fields => [scope, downloadedOnly];
 }
 
 /// A queue row. A track can be queued twice, so the entry id is part of it.

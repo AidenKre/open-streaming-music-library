@@ -510,6 +510,10 @@ String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";
 
+/// The button that deletes the [count] downloads that are picked: exact up to
+/// 9,999. Null, for no button, when there are none and while that is not known.
+String? deleteDownloadsLabel(int? count) => throw UnimplementedError();
+
 /// The question before [count] downloads are deleted from this device, and
 /// [unfinished] ones, that wait or run, are cancelled with them.
 ConfirmPrompt deleteDownloadsPrompt(

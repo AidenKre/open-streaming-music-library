@@ -5,6 +5,7 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/download_manager.dart' show DownloadResult;
@@ -59,7 +60,7 @@ class LibraryActionRunner {
   final EffectsCommands _effects;
   final FailureLog _log;
   final PromptCommands _prompts;
-  final Future<int> Function(CollectionScope collection) _countUnfinished;
+  final Future<int> Function(LibraryScope scope) _countUnfinished;
 
   /// Whether an action is under way.
   bool get busy => _busy;
@@ -170,19 +171,41 @@ class LibraryActionRunner {
       if (!isCounted) return;
       if (isWanted != null && !isWanted()) return;
     }
+    _ask(scope, count: count, unfinished: unfinished);
+  }
+
+  /// As [askToDeleteDownloads], for those of the tracks of [read] that are on
+  /// this device by then; without any it asks nothing. [onDeleted] is told once
+  /// they are deleted.
+  Future<void> askToDeletePicked(
+    Future<List<TrackUI>> Function() read, {
+    required bool Function() isWanted,
+    required void Function() onDeleted,
+  }) => throw UnimplementedError();
+
+  void _ask(
+    LibraryScope scope, {
+    required int count,
+    required int unfinished,
+    void Function()? onDeleted,
+  }) {
+    Future<void> delete() async {
+      if (await deleteDownloads(scope)) onDeleted?.call();
+    }
+
     _prompts.publish(
       deleteDownloadsPrompt(
         count,
         unfinished: unfinished,
-        onConfirm: () => unawaited(deleteDownloads(scope)),
+        onConfirm: () => unawaited(delete()),
         onCancel: () {},
       ),
     );
   }
 
   /// Deletes the downloads of [scope] from this device, and tells only of a
-  /// failure.
-  Future<void> deleteDownloads(LibraryScope scope) => runOrTell(
+  /// failure. Returns whether it went through, as [runOrTell] does.
+  Future<bool> deleteDownloads(LibraryScope scope) => runOrTell(
     (actions) => actions.deleteDownloads(scope),
     failure: deleteDownloadsFailedMessage(scope),
   );

@@ -76,6 +76,8 @@ class LibraryViewModel extends ViewModel<LibraryState>
     _reading,
     isBusy: _runner.busy,
     isShufflingLibrary: _isShufflingLibrary && _runner.busy,
+    isSelecting: false,
+    selection: ref.read(librarySelectionProvider),
   );
 
   void _onBusy(bool busy) => state = _currentState();
@@ -205,6 +207,21 @@ class LibraryViewModel extends ViewModel<LibraryState>
     final item = _reading.rows.items.where((item) => item.id == id).firstOrNull;
     return row == null || item == null ? null : (row: row, item: item);
   }
+
+  @override
+  void pressSelect() => throw UnimplementedError();
+
+  @override
+  void pressPlaySelected() => throw UnimplementedError();
+
+  @override
+  void pressPlaySelectedNext() => throw UnimplementedError();
+
+  @override
+  void pressAddSelectedToQueue() => throw UnimplementedError();
+
+  @override
+  void pressDeleteSelectedDownloads() => throw UnimplementedError();
 
   @override
   void tapRow(String id) {
