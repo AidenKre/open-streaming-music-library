@@ -6,7 +6,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/damaged_downloads_section.dart';
@@ -57,12 +57,11 @@ class _DownloadedTracksPageState extends ConsumerState<DownloadedTracksPage>
 
     final header = statsAsync.maybeWhen(
       data: (stats) {
-        if (stats.count == 0) return const SizedBox.shrink();
-        final sizeStr = stats.totalBytes > 0
-            ? formatBytes(stats.totalBytes)
-            : null;
-        final tracks = countText(stats.count, '1 track', 'tracks');
-        final label = sizeStr != null ? '$tracks \u2022 $sizeStr' : tracks;
+        if (stats.trackCount == 0) return const SizedBox.shrink();
+        final label = [
+          countText(stats.trackCount, '1 track', 'tracks'),
+          if (stats.bytes case final bytes?) formatBytes(bytes),
+        ].join(' \u2022 ');
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Text(
@@ -90,11 +89,11 @@ class _DownloadedTracksPageState extends ConsumerState<DownloadedTracksPage>
             child: paginationFailedEmpty
                 ? buildPaginationFailure()
                 : paginationLoadedEmpty
-                // Centred above the shell's floating chrome.
+                // Centred above what the frame lays over it.
                 ? const ListStatusMessage('No downloaded tracks yet.')
                 : ListView.builder(
                     controller: scrollController,
-                    // Ends above the shell's floating bottom chrome.
+                    // Ends above what the frame lays over it.
                     padding: ShellChromeInsets.padEnd(context),
                     itemCount:
                         paginatedItems.length + (paginationHasTrailing ? 1 : 0),

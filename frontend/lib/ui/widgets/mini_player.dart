@@ -1,16 +1,16 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
-import 'package:frontend/ui/widgets/full_player.dart';
 
 class MiniPlayer extends ConsumerWidget {
-  const MiniPlayer({super.key});
+  const MiniPlayer({super.key, required this.onOpenPlayer});
+
+  /// Called for a tap beside the buttons.
+  final VoidCallback onOpenPlayer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,16 +30,7 @@ class MiniPlayer extends ConsumerWidget {
         : 0.0;
 
     return GestureDetector(
-      onTap: () {
-        unawaited(
-          showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            builder: (_) => const FullPlayer(),
-          ),
-        );
-      },
+      onTap: onOpenPlayer,
       // At least 64 pt, growing with the text scale rather than overflowing;
       // on narrow widths the secondary shuffle/repeat buttons give way (both
       // stay in the full player).

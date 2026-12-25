@@ -1,5 +1,6 @@
 import 'dart:developer' as developer;
-import 'dart:math' show Random, min;
+import 'dart:math' show Random;
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 
 import 'package:frontend/database/database.dart';
@@ -155,6 +156,10 @@ class QueueTrackRemovalResult {
 /// (row deleted) or a re-bind (new row), this instance's writes throw
 /// [BindingFencedException] and change nothing.
 class QueueRepository {
+  /// SQLite limits the variables of one statement, so a longer list of ids is
+  /// spread over several.
+  static const _idsPerStatement = 500;
+
   final AppDatabase _db;
   final ServerBindingRepository _binding;
 
@@ -557,22 +562,22 @@ class QueueRepository {
     int sessionId,
     Iterable<int> itemIds,
   ) async {
-    final ids = itemIds.toSet().toList(growable: false);
-    if (ids.isEmpty) return const [];
-
-    final placeholders = List.filled(ids.length, '?').join(', ');
-    final rows = await _db
-        .customSelect(
-          '$_playbackEntrySelect'
-          'WHERE po.session_id = ? AND po.item_id IN ($placeholders)',
-          variables: [
-            Variable.withInt(sessionId),
-            ...ids.map(Variable.withInt),
-          ],
-        )
-        .get();
-
-    return rows.map(_playbackEntryFromRow).toList(growable: false);
+    final entries = <QueuePlaybackEntry>[];
+    for (final ids in itemIds.toSet().slices(_idsPerStatement)) {
+      final placeholders = List.filled(ids.length, '?').join(', ');
+      final rows = await _db
+          .customSelect(
+            '$_playbackEntrySelect'
+            'WHERE po.session_id = ? AND po.item_id IN ($placeholders)',
+            variables: [
+              Variable.withInt(sessionId),
+              ...ids.map(Variable.withInt),
+            ],
+          )
+          .get();
+      entries.addAll(rows.map(_playbackEntryFromRow));
+    }
+    return entries;
   }
 
   /// The local-source fields of the tracks [uuids] (any order, duplicates
@@ -582,9 +587,7 @@ class QueueRepository {
   getLocalSourcesForUuids(Iterable<String> uuids) async {
     final unique = uuids.toSet().toList(growable: false);
     final result = <String, ({String? filePath, String? downloadedCodec})>{};
-    const chunkSize = 500;
-    for (var i = 0; i < unique.length; i += chunkSize) {
-      final chunk = unique.sublist(i, min(i + chunkSize, unique.length));
+    for (final chunk in unique.slices(_idsPerStatement)) {
       final placeholders = List.filled(chunk.length, '?').join(', ');
       final rows = await _db
           .customSelect(
@@ -874,124 +877,86 @@ class QueueRepository {
     ]);
   }
 
-  Future<void> prependManualItems(int sessionId, List<String> uuids) {
-    return _fenced(() async {
-      if (uuids.isEmpty) return;
-
-      await _shiftSessionItemPositionsUp(
-        sessionId: sessionId,
-        queueType: QueueItemTypes.manual,
-        afterPosition: -1,
-        shift: uuids.length,
-      );
-
-      await _db.batch((batch) {
-        for (var i = 0; i < uuids.length; i++) {
-          batch.insert(
-            _db.queueSessionItems,
-            QueueSessionItemsCompanion.insert(
-              sessionId: sessionId,
-              queueType: const Value(QueueItemTypes.manual),
-              position: i,
-              uuidId: uuids[i],
-            ),
-          );
-        }
+  /// Puts [uuids] before the other entries added by hand and returns the new
+  /// item ids, in the order of [uuids].
+  Future<List<int>> prependManualItems(int sessionId, List<String> uuids) =>
+      _fenced(() async {
+        if (uuids.isEmpty) return const [];
+        await _shiftSessionItemPositionsUp(
+          sessionId: sessionId,
+          queueType: QueueItemTypes.manual,
+          afterPosition: -1,
+          shift: uuids.length,
+        );
+        return _insertManualItems(sessionId, uuids, at: 0);
       });
 
-      final newItemIds = await _getManualItemIdsByPosition(
-        sessionId,
-        0,
-        uuids.length,
-      );
-      await _appendToPlayOrder(sessionId, newItemIds);
-      await _touchSession(sessionId);
-    });
-  }
-
-  Future<void> appendManualItems(int sessionId, List<String> uuids) {
-    return _fenced(() async {
-      if (uuids.isEmpty) return;
-
-      final startPosition = await _countQueueTypeItems(
-        sessionId,
-        QueueItemTypes.manual,
-      );
-
-      await _db.batch((batch) {
-        for (var i = 0; i < uuids.length; i++) {
-          batch.insert(
-            _db.queueSessionItems,
-            QueueSessionItemsCompanion.insert(
-              sessionId: sessionId,
-              queueType: const Value(QueueItemTypes.manual),
-              position: startPosition + i,
-              uuidId: uuids[i],
-            ),
-          );
-        }
+  /// Puts [uuids] after the other entries added by hand and returns the new
+  /// item ids, in the order of [uuids].
+  Future<List<int>> appendManualItems(int sessionId, List<String> uuids) =>
+      _fenced(() async {
+        if (uuids.isEmpty) return const [];
+        final end = await _countQueueTypeItems(
+          sessionId,
+          QueueItemTypes.manual,
+        );
+        return _insertManualItems(sessionId, uuids, at: end);
       });
 
-      final newItemIds = await _getManualItemIdsByPosition(
-        sessionId,
-        startPosition,
-        uuids.length,
-      );
-      await _appendToPlayOrder(sessionId, newItemIds);
-      await _touchSession(sessionId);
+  /// Writes [uuids] to the free positions from [at] on.
+  Future<List<int>> _insertManualItems(
+    int sessionId,
+    List<String> uuids, {
+    required int at,
+  }) async {
+    await _db.batch((batch) {
+      for (final (i, uuid) in uuids.indexed) {
+        batch.insert(
+          _db.queueSessionItems,
+          QueueSessionItemsCompanion.insert(
+            sessionId: sessionId,
+            queueType: const Value(QueueItemTypes.manual),
+            position: at + i,
+            uuidId: uuid,
+          ),
+        );
+      }
     });
+    final itemIds = await _getManualItemIdsByPosition(
+      sessionId,
+      at,
+      uuids.length,
+    );
+    await _appendToPlayOrder(sessionId, itemIds);
+    await _touchSession(sessionId);
+    return itemIds;
   }
 
-  Future<void> removeItem(int sessionId, int itemId) {
-    return _fenced(() async {
-      final itemRow = await _db
-          .customSelect(
-            'SELECT queue_type, position '
-            'FROM queue_session_items '
-            'WHERE item_id = ? '
-            'LIMIT 1',
-            variables: [Variable.withInt(itemId)],
-          )
-          .getSingleOrNull();
-      if (itemRow == null) return;
+  /// Removes the entries [itemIds] of [sessionId] in one transaction: all of
+  /// them or none. Ids that are not in that session are skipped; the entries
+  /// that stay keep their order.
+  Future<void> removeItems(int sessionId, List<int> itemIds) =>
+      _fenced(() async {
+        var removed = 0;
+        for (final ids in itemIds.slices(_idsPerStatement)) {
+          await (_db.delete(_db.queueSessionPlayOrder)..where(
+                (row) => row.sessionId.equals(sessionId) & row.itemId.isIn(ids),
+              ))
+              .go();
+          removed +=
+              await (_db.delete(_db.queueSessionItems)..where(
+                    (row) =>
+                        row.sessionId.equals(sessionId) & row.itemId.isIn(ids),
+                  ))
+                  .go();
+        }
+        if (removed == 0) return;
+        await _compactQueueSessionPositions([sessionId]);
+        await _touchSession(sessionId);
+      });
 
-      final playRow = await _db
-          .customSelect(
-            'SELECT play_position '
-            'FROM queue_session_play_order '
-            'WHERE session_id = ? AND item_id = ? '
-            'LIMIT 1',
-            variables: [Variable.withInt(sessionId), Variable.withInt(itemId)],
-          )
-          .getSingleOrNull();
-      if (playRow == null) return;
-
-      final queueType = itemRow.read<String>('queue_type');
-      final canonicalPosition = itemRow.read<int>('position');
-      final playPosition = playRow.read<int>('play_position');
-
-      await (_db.delete(_db.queueSessionPlayOrder)..where(
-            (row) =>
-                row.sessionId.equals(sessionId) & row.itemId.equals(itemId),
-          ))
-          .go();
-      await _shiftPlayOrderPositionsDown(
-        sessionId: sessionId,
-        afterPosition: playPosition,
-      );
-
-      await (_db.delete(
-        _db.queueSessionItems,
-      )..where((row) => row.itemId.equals(itemId))).go();
-      await _shiftSessionItemPositionsDown(
-        sessionId: sessionId,
-        queueType: queueType,
-        afterPosition: canonicalPosition,
-      );
-
-      await _touchSession(sessionId);
-    });
-  }
+  Future<void> removeItem(int sessionId, int itemId) =>
+      removeItems(sessionId, [itemId]);
 
   Future<QueueTrackRemovalResult> removeTrackUuidsFromQueues(
     List<String> uuids,
@@ -1387,16 +1352,9 @@ class QueueRepository {
       'WHERE session_id IN ($placeholders)'
       ') '
       'UPDATE queue_session_play_order '
-      'SET play_position = ('
-      'SELECT new_position FROM ranked '
+      'SET play_position = ranked.new_position FROM ranked '
       'WHERE ranked.session_id = queue_session_play_order.session_id '
-      'AND ranked.item_id = queue_session_play_order.item_id'
-      ') '
-      'WHERE EXISTS ('
-      'SELECT 1 FROM ranked '
-      'WHERE ranked.session_id = queue_session_play_order.session_id '
-      'AND ranked.item_id = queue_session_play_order.item_id'
-      ')',
+      'AND ranked.item_id = queue_session_play_order.item_id',
       sessionIds,
     );
 
@@ -1417,14 +1375,8 @@ class QueueRepository {
       'WHERE session_id IN ($placeholders)'
       ') '
       'UPDATE queue_session_items '
-      'SET position = ('
-      'SELECT new_position FROM ranked '
-      'WHERE ranked.item_id = queue_session_items.item_id'
-      ') '
-      'WHERE EXISTS ('
-      'SELECT 1 FROM ranked '
-      'WHERE ranked.item_id = queue_session_items.item_id'
-      ')',
+      'SET position = ranked.new_position FROM ranked '
+      'WHERE ranked.item_id = queue_session_items.item_id',
       sessionIds,
     );
   }
@@ -1494,43 +1446,6 @@ class QueueRepository {
       'SET position = (-position - 1) + ? '
       'WHERE session_id = ? AND queue_type = ? AND position < 0',
       [shift, sessionId, queueType],
-    );
-  }
-
-  Future<void> _shiftSessionItemPositionsDown({
-    required int sessionId,
-    required String queueType,
-    required int afterPosition,
-  }) async {
-    await _db.customStatement(
-      'UPDATE queue_session_items '
-      'SET position = -(position + 1) '
-      'WHERE session_id = ? AND queue_type = ? AND position > ?',
-      [sessionId, queueType, afterPosition],
-    );
-    await _db.customStatement(
-      'UPDATE queue_session_items '
-      'SET position = (-position - 1) - 1 '
-      'WHERE session_id = ? AND queue_type = ? AND position < 0',
-      [sessionId, queueType],
-    );
-  }
-
-  Future<void> _shiftPlayOrderPositionsDown({
-    required int sessionId,
-    required int afterPosition,
-  }) async {
-    await _db.customStatement(
-      'UPDATE queue_session_play_order '
-      'SET play_position = -(play_position + 1) '
-      'WHERE session_id = ? AND play_position > ?',
-      [sessionId, afterPosition],
-    );
-    await _db.customStatement(
-      'UPDATE queue_session_play_order '
-      'SET play_position = (-play_position - 1) - 1 '
-      'WHERE session_id = ? AND play_position < 0',
-      [sessionId],
     );
   }
 
