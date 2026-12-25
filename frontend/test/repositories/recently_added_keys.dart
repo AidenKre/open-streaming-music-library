@@ -1,6 +1,7 @@
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 /// A row as `artist:<id>`, `album:<id>` or the track's uuid.

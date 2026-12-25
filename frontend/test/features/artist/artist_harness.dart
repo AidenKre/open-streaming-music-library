@@ -6,10 +6,10 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
-import 'package:frontend/repositories/playable_list_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
@@ -237,11 +237,6 @@ class ArtistHarness extends SteeredLibraryHarness {
     );
   }
 
-  /// The tracks of the list that was started last, in its order.
-  Future<List<String>?> startedTracks() => container
-      .read(playableListRepositoryProvider)
-      .trackUuids(actions.lists.last, downloadedOnly: false);
-
   List<String> get toasts => [
     for (final ToastMessage(:message) in queuedToasts(container)) message,
   ];
@@ -265,11 +260,7 @@ extension ShownRows on ArtistContent {
 }
 
 List<String> namesOf(List<LibraryRow> rows) => [
-  for (final row in rows)
-    switch (row) {
-      LibraryArtistRow(:final name) => name,
-      LibraryAlbumRow(:final title) || LibraryTrackRow(:final title) => title,
-    },
+  for (final row in rows) row.name,
 ];
 
 extension ShownParts on ArtistState {

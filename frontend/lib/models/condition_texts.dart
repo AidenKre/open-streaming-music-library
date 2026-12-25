@@ -30,6 +30,9 @@ String staleDownloadsBannerLabel(int count) =>
 /// of it to show.
 const libraryLoadFailedMessage = "Couldn't load your library.";
 
+/// Shown after the rows of a library list when the last read failed.
+const libraryRowsFailedMessage = "Couldn't load more of your library.";
+
 /// Marks a track in a codec this device cannot decode.
 const unsupportedCodecLabel = 'Unsupported codec';
 
