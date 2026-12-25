@@ -30,12 +30,15 @@ QueueState _long(
 );
 
 void _openingTests() {
-  testWidgets('the first frame has the row of the place at its offset, '
-      'whatever the frame has kept', (tester) async {
-    final stage = QueueStage(tester, _long(33, 12));
-    await stage.show(startOffset: 200);
-    expect(stage.topOf('Song 33'), closeTo(-12, 0.1));
-  });
+  // Row 31 has a heading above it, which is no part of its place.
+  for (final index in [33, 31]) {
+    testWidgets('the first frame has row $index of the place at its offset, '
+        'whatever the frame has kept', (tester) async {
+      final stage = QueueStage(tester, _long(index, 12));
+      await stage.show(startOffset: 200);
+      expect(stage.topOf('Song $index'), closeTo(-12, 0.1));
+    });
+  }
 
   testWidgets('words above the rows do not move the place', (tester) async {
     final stage = QueueStage(
