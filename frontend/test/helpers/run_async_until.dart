@@ -2,36 +2,41 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
+/// How long [runAsyncUntil] and [turnsUntil] wait, by default, before they
+/// fail.
+const turnsUntilLimit = Duration(seconds: 10);
+
+/// Turns after which each further turn also waits a real millisecond, so that
+/// work on other threads gets time without a core spinning; a condition that
+/// holds sooner costs no more than plain turns.
+const _quickTurns = 300;
+
 /// Real event-loop turns, each followed by a frame, until [condition] holds:
 /// a wait on a condition, not on a count of turns. Drift on an in-memory
 /// database needs real turns, which `testWidgets`' fake time does not give.
 /// [condition] runs in real async, so it may read the database; a finder in
-/// it sees the last frame. Fails with [reason] if the condition never holds
-/// within [maxTurns].
+/// it sees the last frame. Fails with [reason] if the condition does not hold
+/// within [limit] of wall-clock time, for the reason [turnsUntil] gives.
 Future<void> runAsyncUntil(
   WidgetTester tester,
   FutureOr<bool> Function() condition, {
   required String reason,
-  int maxTurns = 500,
+  Duration limit = turnsUntilLimit,
 }) async {
-  for (var i = 0; i < maxTurns; i++) {
+  final watch = Stopwatch()..start();
+  for (var turn = 0; watch.elapsed < limit; turn++) {
     final done = await tester.runAsync(() async {
       await pumpEventQueue(times: 1);
+      if (turn >= _quickTurns) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
       return condition();
     });
     await tester.pump();
     if (done == true) return;
   }
-  fail('Waited $maxTurns event-loop turns for: $reason');
+  fail('Waited ${limit.inSeconds} s for: $reason');
 }
-
-/// How long [turnsUntil] waits, by default, before it fails.
-const turnsUntilLimit = Duration(seconds: 10);
-
-/// Turns after which each further turn of [turnsUntil] also waits a real
-/// millisecond, so that work on other threads gets time without a core
-/// spinning; a condition that holds sooner costs no more than plain turns.
-const _quickTurns = 300;
 
 /// For a plain test (inside `testWidgets` real delays do not run): event-loop
 /// turns until [done] holds; fails with [reason] if it does not within

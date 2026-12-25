@@ -1,20 +1,45 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/main.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/tracks_page.dart';
+import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
+import '../helpers/frame_parts.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'fake_home_suggestions_controls.dart';
+import 'fake_session_controls.dart';
 
-/// Shell-level integration: the real AppShell (IndexedStack of per-tab
-/// navigators) over a real in-memory DB, checking how the filter pieces fit
-/// together across tabs and routes (Home and Search tabs, browse routes on
-/// Home's navigator).
+FakeHomeSuggestionsControls _suggestions(Ref ref) {
+  final fake = FakeHomeSuggestionsControls();
+  ref.onDispose(fake.dispose);
+  return fake;
+}
+
+/// The row of the track [title], once the page of the album is scrolled to it.
+Future<Finder> _trackOfAlbum(WidgetTester tester, String title) async {
+  final row = find.text(title);
+  await tester.scrollUntilVisible(
+    row,
+    100,
+    scrollable: find
+        .descendant(
+          of: find.byType(AlbumPage),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  return row;
+}
+
+/// The signed-in frame over a real in-memory DB, checking how the filter pieces
+/// fit together across tabs and routes (the Search tab, and the browse pages on
+/// the Library tab).
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -51,26 +76,11 @@ void main() {
   Future<void> pumpShell(WidgetTester tester) async {
     await tester.pumpWidget(
       h.wrap(
-        const AppShell(),
+        signedInApp(),
         overrides: [
-          homeSuggestionsControlsProvider.overrideWith((ref) {
-            final fake = FakeHomeSuggestionsControls();
-            ref.onDispose(fake.dispose);
-            return fake;
-          }),
+          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+          homeSuggestionsControlsProvider.overrideWith(_suggestions),
         ],
-      ),
-    );
-    await tester.pumpAndSettle();
-  }
-
-  // The shell has Home and Search tabs; Artists/Tracks browse are routes on
-  // Home's navigator. Each shell regression below runs on that structure.
-  Future<void> openTab(WidgetTester tester, String label) async {
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text(label),
       ),
     );
     await tester.pumpAndSettle();
@@ -97,7 +107,7 @@ void main() {
     await openBrowse(tester, 'Artists');
     expect(find.byType(FilterBar), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Search artists'), findsOneWidget);
-    await back(tester);
+    await tapFrameTab(tester, 'Home');
 
     await openBrowse(tester, 'Tracks');
     expect(find.byType(FilterBar), findsOneWidget);
@@ -114,18 +124,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Streaming Artist'), findsNothing);
 
-    await openTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(visibleChip(tester).selected, isFalse, reason: 'per-page state');
 
-    await openTab(tester, 'Home');
+    await tapFrameTab(tester, 'Library');
     expect(
       visibleChip(tester).selected,
       isTrue,
-      reason: 'the Home route is kept by IndexedStack',
+      reason: 'the hidden tab is kept',
     );
     expect(find.text('Streaming Artist'), findsNothing);
 
-    await back(tester);
+    await tapFrameTab(tester, 'Home');
     await openBrowse(tester, 'Tracks');
     expect(visibleChip(tester).selected, isFalse, reason: 'a new route');
     expect(find.text('Remote Song'), findsOneWidget);
@@ -145,10 +155,10 @@ void main() {
 
     await tester.tap(find.text('Kept Album'));
     await tester.pumpAndSettle();
-    expect(find.byType(TracksPage), findsOneWidget);
+    expect(find.byType(AlbumPage), findsOneWidget);
     expect(find.byType(FilterBar), findsNothing);
     expect(find.byType(TextField), findsNothing);
-    expect(find.text('Kept Song'), findsOneWidget);
+    expect(await _trackOfAlbum(tester, 'Kept Song'), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -162,7 +172,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Streaming Artist'), findsNothing);
 
-    await openTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller!.text, isEmpty);
     expect(find.text('Search your library'), findsWidgets);
@@ -170,7 +180,7 @@ void main() {
   });
 
   // Riverpod pauses a consumer's listeners while TickerMode is off (an
-  // offstage IndexedStack tab, a route covered by another) and replays only
+  // hidden tab, a route covered by another) and replays only
   // the last missed (prev, next) on resume. The transitions must still come
   // out right.
   group('offline transitions on a hidden page', () {
@@ -183,16 +193,16 @@ void main() {
       tester,
     ) async {
       await pumpShell(tester);
-      await openBrowse(tester, 'Tracks'); // on Home; Search hidden
+      await openBrowse(tester, 'Tracks'); // Search is hidden
       await setOffline(tester, true);
-      await openTab(tester, 'Search');
+      await tapFrameTab(tester, 'Search');
       expect(visibleChip(tester).selected, isTrue, reason: 'auto-applied');
 
-      await openTab(tester, 'Home');
+      await tapFrameTab(tester, 'Library');
       expect(visibleChip(tester).selected, isTrue);
       expect(find.text('Remote Song'), findsNothing);
       await setOffline(tester, false);
-      await openTab(tester, 'Search');
+      await tapFrameTab(tester, 'Search');
       expect(visibleChip(tester).selected, isFalse, reason: 'auto undone');
       await teardownTree(tester);
     });
@@ -217,7 +227,7 @@ void main() {
       expect(visibleChip(tester).selected, isFalse);
 
       // Search saw all four transitions only as a replay of the last one.
-      await openTab(tester, 'Search');
+      await tapFrameTab(tester, 'Search');
       expect(visibleChip(tester).selected, isFalse);
       await teardownTree(tester);
     });
@@ -225,14 +235,14 @@ void main() {
     testWidgets('a hidden tab keeps an explicit ON through outage and '
         'recovery', (tester) async {
       await pumpShell(tester);
-      await openTab(tester, 'Search');
+      await tapFrameTab(tester, 'Search');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey));
       await tester.pumpAndSettle();
-      await openTab(tester, 'Home');
+      await tapFrameTab(tester, 'Home');
 
       await setOffline(tester, true);
       await setOffline(tester, false);
-      await openTab(tester, 'Search');
+      await tapFrameTab(tester, 'Search');
       expect(visibleChip(tester).selected, isTrue);
       await teardownTree(tester);
     });
@@ -272,9 +282,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Remote Song'), findsOneWidget);
 
-      await openTab(tester, 'Search');
+      await tapFrameTab(tester, 'Search');
       await setOffline(tester, true);
-      await openTab(tester, 'Home');
+      await tapFrameTab(tester, 'Library');
       expect(visibleChip(tester).selected, isTrue);
       expect(find.text('Remote Song'), findsNothing);
       expect(find.text('Kept Song'), findsOneWidget);

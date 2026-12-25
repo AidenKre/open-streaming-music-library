@@ -1,18 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
-import 'fake_library_actions.dart';
+
+final _downloads = QueryList(
+  ListQuery(
+    kind: MediaKind.tracks,
+    sort: LibrarySort.album,
+    filter: LibraryFilter.downloaded,
+  ),
+);
 
 /// Every row tap on today's pages goes to LibraryActionControls
 /// (never to the queue player), with the right scope, list and filter.
@@ -62,33 +73,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('album detail row tap plays the album query', (tester) async {
-    await pump(
-      tester,
-      const Scaffold(
-        body: TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      ),
-    );
-    await tester.tap(find.text('Kite Two'));
-    expect(actions.calls, ['playQuery k2 album(1,2) downloadedOnly=false']);
-    await teardownTree(tester);
-  });
-
   testWidgets('root Tracks row tap plays the library query with the chip', (
     tester,
   ) async {
-    await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
+    await pump(tester, const Scaffold(body: TracksPage()));
     await tester.tap(find.text('Downloaded'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kite One'));
-    expect(actions.calls, ['playQuery k1 library downloadedOnly=true']);
+    expect(actions.calls, ['playFrom k1']);
+    expect(actions.lists, [_downloads]);
     await teardownTree(tester);
   });
 
   testWidgets('root Tracks search row tap plays the result list', (
     tester,
   ) async {
-    await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
+    await pump(tester, const Scaffold(body: TracksPage()));
     await searchFor(tester, 'kite');
     await tester.tap(find.text('Kite Two'));
     expect(actions.calls, ['playFromList k1,k2 @1 search']);
@@ -108,7 +108,8 @@ void main() {
   ) async {
     await pump(tester, const DownloadedTracksPage());
     await tester.tap(find.text('Kite Two'));
-    expect(actions.calls, ['playQuery k2 library downloadedOnly=true']);
+    expect(actions.calls, ['playFrom k2']);
+    expect(actions.lists, [_downloads]);
     await teardownTree(tester);
   });
 
@@ -122,7 +123,8 @@ void main() {
     expect(find.text('Nothing here plays offline.'), findsNothing);
     await tester.tap(find.text('Kite Two'));
     await tester.pumpAndSettle();
-    expect(actions.calls, ['playQuery k2 library downloadedOnly=true']);
+    expect(actions.calls, ['playFrom k2']);
+    expect(actions.lists, [_downloads]);
     expect(find.text('Nothing here plays offline.'), findsOneWidget);
     await teardownTree(tester);
   });
