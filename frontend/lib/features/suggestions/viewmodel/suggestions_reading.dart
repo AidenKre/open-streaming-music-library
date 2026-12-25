@@ -22,6 +22,7 @@ typedef SuggestedTrack = ({
 typedef SuggestionRailReading = ({
   SuggestionRail rail,
   List<SuggestedTrack>? tracks,
+  int pickRound,
   bool isEmptiedByFilter,
   bool hasFailed,
 });
@@ -65,6 +66,7 @@ final suggestionsReadingProvider = Provider.autoDispose<SuggestionsReading>((
           (
             rail: rail,
             tracks: shown.tracks?.map(read).toList(growable: false),
+            pickRound: shown.pickRound,
             isEmptiedByFilter: shown.isEmptiedByFilter,
             hasFailed: shown.hasFailed,
           ),

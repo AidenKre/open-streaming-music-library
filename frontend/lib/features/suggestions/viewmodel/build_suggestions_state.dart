@@ -23,6 +23,7 @@ SuggestionsState buildSuggestionsState(
                 playOffReason: playOffReason,
               ),
           ],
+          pickRound: rail.pickRound,
           updateStatus: rail.hasFailed && status is ReadyStatus
               ? const ErrorStatus(
                   message: suggestionsUpdateFailedMessage,

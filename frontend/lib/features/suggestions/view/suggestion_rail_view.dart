@@ -114,6 +114,7 @@ class SuggestionRailView extends StatelessWidget {
   );
 
   Widget _cards() => SingleChildScrollView(
+    key: ValueKey(rail.pickRound),
     scrollDirection: .horizontal,
     padding: EdgeInsets.only(
       left: _coversLeft - _besideCover,

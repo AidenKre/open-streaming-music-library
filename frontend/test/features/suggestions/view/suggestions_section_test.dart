@@ -5,6 +5,8 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/common/loading_cover.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -18,6 +20,7 @@ void main() {
 
   _railTests();
   _statusTests();
+  _loadingTests();
   _commandTests();
   _menuButtonTests();
   _cardTests();
@@ -154,6 +157,36 @@ void _statusTests() {
       await tester.tap(spokenPart('Try again'));
       await tester.pump();
       expect(commands.calls, ['retry']);
+    }
+  });
+}
+
+void _loadingTests() {
+  testWidgets('a rail that loads has covers where those of its cards will '
+      'stand, up to the edge of the page', (tester) async {
+    for (final window in [compactWindow, wideWindow]) {
+      List<Offset> placesOf(Type cover) => [
+        for (final element in find.byType(cover).evaluate())
+          tester.getTopLeft(find.byElementPredicate((e) => e == element)),
+      ];
+      await showSuggestions(
+        tester,
+        suggestionsState([railWithoutRows(_rediscover, const LoadingStatus())]),
+        window: window,
+      );
+      final loading = placesOf(LoadingCover);
+
+      await changeSuggestions(
+        tester,
+        suggestionsState([readyRail(_rediscover, manySuggestions(20))]),
+      );
+      final ready = placesOf(ItemCover);
+      expect(loading, ready.take(loading.length), reason: '$window');
+      expect(
+        ready[loading.length].dx,
+        greaterThanOrEqualTo(window.width),
+        reason: '$window',
+      );
     }
   });
 }
@@ -321,6 +354,33 @@ void _cardTests() {
 }
 
 void _placeTests() {
+  testWidgets('a rail with new picks starts at its beginning, and the other '
+      'stays where it was', (tester) async {
+    final rows = manySuggestions(20);
+    await showSuggestions(
+      tester,
+      suggestionsState([
+        readyRail(_rediscover, rows),
+        readyRail(_moreFromArtists, rows),
+      ]),
+      window: compactWindow,
+    );
+    for (final scroll in railScrolls(tester)) {
+      scroll.jumpTo(300);
+    }
+    await tester.pump();
+
+    await changeSuggestions(
+      tester,
+      suggestionsState([
+        // The same tracks can be picked again.
+        readyRail(_rediscover, rows, pickRound: 2),
+        readyRail(_moreFromArtists, rows),
+      ]),
+    );
+    expect([for (final rail in railScrolls(tester)) rail.pixels], [0, 300]);
+  });
+
   testWidgets('a rail stays where it was scrolled to when one of its tracks is '
       'replaced or another rail comes above it, and starts at its beginning '
       'after it has loaded', (tester) async {

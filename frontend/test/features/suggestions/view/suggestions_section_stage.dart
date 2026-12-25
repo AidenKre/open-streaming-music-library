@@ -55,11 +55,13 @@ List<SuggestedTrackRow> manySuggestions(int count) => [
 ShownSuggestionRail readyRail(
   SuggestionRail rail,
   List<SuggestedTrackRow> rows, {
+  int pickRound = 1,
   LoadStatus updateStatus = const ReadyStatus(),
 }) => ShownSuggestionRail(
   rail: rail,
   status: const ReadyStatus(),
   rows: rows,
+  pickRound: pickRound,
   updateStatus: updateStatus,
 );
 
@@ -69,6 +71,7 @@ ShownSuggestionRail railWithoutRows(SuggestionRail rail, LoadStatus status) =>
       rail: rail,
       status: status,
       rows: const [],
+      pickRound: 0,
       updateStatus: const ReadyStatus(),
     );
 
@@ -141,11 +144,6 @@ Future<void> changeSuggestions(
   await tester.pump();
   await tester.pump();
 }
-
-/// What a screen reader calls [label], where a press meets it, the first from
-/// the top.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
 
 /// The lines of cards that scroll sideways, from the top.
 List<ScrollPosition> railScrolls(WidgetTester tester) => [

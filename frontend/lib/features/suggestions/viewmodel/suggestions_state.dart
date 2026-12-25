@@ -38,6 +38,7 @@ final class ShownSuggestionRail extends ValueEqual {
     required this.rail,
     required this.status,
     required List<SuggestedTrackRow> rows,
+    required this.pickRound,
     required this.updateStatus,
   }) : rows = List.unmodifiable(rows);
 
@@ -52,12 +53,17 @@ final class ShownSuggestionRail extends ValueEqual {
 
   final List<SuggestedTrackRow> rows;
 
+  /// Another one when all [rows] are new picks, also when they are the same
+  /// tracks again, and not when single rows are replaced. The rail then starts
+  /// at its beginning.
+  final int pickRound;
+
   /// An [ErrorStatus] with [suggestionsUpdateFailedMessage] when the last read
   /// failed and [rows] are still there, else a [ReadyStatus].
   final LoadStatus updateStatus;
 
   @override
-  List<Object?> get fields => [rail, status, rows, updateStatus];
+  List<Object?> get fields => [rail, status, rows, pickRound, updateStatus];
 }
 
 /// A row that keeps following its track.
