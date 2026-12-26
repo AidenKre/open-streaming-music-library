@@ -154,14 +154,14 @@ void main() {
     expect(queue.reads, 0);
   });
 
-  test('branch audit (5B.0b F6): offline, a missing preferred item still '
+  test('offline, a missing preferred item still '
       'considers position 0', () async {
     queue.entries = [entry(1, path: '/a'), entry(2), entry(3)];
     existing.add('/a');
     expect((await start(99)).target?.entry.itemId, 1);
   });
 
-  test('branch audit (5B.0b F10): online advance boundaries', () async {
+  test('online advance boundaries', () async {
     queue.entries = [entry(1), entry(2), entry(3)];
     Future<int?> adv(int from, PlayOrderDirection d, String repeat) async =>
         (await resolver.resolveAdvance(

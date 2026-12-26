@@ -43,10 +43,10 @@ def _library_identity(
     artist: str | None, album: str | None, album_artist: str | None
 ) -> tuple[str | None, str | None]:
     """A track's library identity from its tags: the effective artist (see
-    ``effective_artist``) and the album name (None when blank). Derived here
-    only, for insert, edit and the search text."""
-    album_name = album if album is not None and album.strip() != "" else None
-    return effective_artist(album_artist, artist), album_name
+    ``effective_artist``) and the album name, stripped as the artist's is (None
+    when blank). Derived here only, for insert, edit and the search text."""
+    album_name = album.strip() if album is not None else ""
+    return effective_artist(album_artist, artist), album_name or None
 
 
 def _track_search_text(
@@ -92,6 +92,9 @@ def _row_to_track(row: sqlite3.Row) -> Track:
         last_updated=row["last_updated"],
         revision=row["revision"] if "revision" in keys else 0,
         owner_id=row["owner_id"] if "owner_id" in keys else None,
+        master_size=row["file_size"],
+        bits_per_sample=row["bits_per_sample"],
+        file_version=row["file_version"],
     )
 
 
@@ -101,7 +104,8 @@ TRACK_SELECT_COLUMNS = (
     "tm.track_number, tm.disc_number, tm.codec, tm.duration, "
     "tm.bitrate_kbps, tm.sample_rate_hz, tm.channels, "
     "tm.has_album_art, tm.cover_art_id, t.file_path, "
-    "t.created_at, t.last_updated, t.revision, t.owner_id"
+    "t.created_at, t.last_updated, t.revision, t.owner_id, t.file_size, t.bits_per_sample, "
+    "t.file_version"
 )
 
 
