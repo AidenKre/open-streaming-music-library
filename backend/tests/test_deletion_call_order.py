@@ -94,7 +94,7 @@ def _bump_revision(rig: DeletionRig) -> None:
 
 
 def _another_file_in_quarantine(rig: DeletionRig) -> None:
-    """The same bytes under another inode at the quarantine path."""
+    """The same bytes with another time of change at the quarantine path."""
     copy = rig.quarantine.with_name("copy")
     shutil.copyfile(rig.quarantine, copy)
     _REAL_REPLACE(copy, rig.quarantine)
@@ -674,7 +674,6 @@ def test_an_error_from_the_folder_flush_after_the_move_is_released(rig: Deletion
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal intent>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) -> True
@@ -863,7 +862,6 @@ OperationalError
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) -> True
@@ -902,7 +900,6 @@ OperationalError
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) -> True
@@ -1008,7 +1005,6 @@ prove_identity=<identity>) -> False
         recovery.is_journaled_file(owner/A/Album/a.flac, <identity>) -> False
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.finish_deletion_item(<key>, boot_id=boot-test, details=(), \
 error_code=recovery_required, status=failed, tombstone_revision=None) -> True
         lock(<uuid>).release()
@@ -1081,7 +1077,6 @@ prove_identity=<identity>) raises HardLinkError(EACCES)
         recovery.check_master_path(<music>, <user owner>, owner/A/Album/a.flac) -> (missing, None)
         recovery.quarantine_trusted(<music>, <journal moved>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.track_path_in_use(owner/A/Album/a.flac, exclude_uuid=<uuid>, owner_id=1) -> False
         recovery.put_back_file(owner/A/Album/a.flac, .deleting/1/<op>/<uuid>.flac, \
 in_use=<function>, prove_identity=<identity>) raises HardLinkError(EACCES)
@@ -1376,7 +1371,6 @@ details=[storage_cleanup_pending], now=1700000005, original_path=owner/A/Album/a
         db.read_deletion_target(<uuid>, owner_id=1) -> <tombstone>
         recovery.quarantine_trusted(<music>, <journal committed>) -> True
         recovery.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> ours
-        recovery.is_journaled_file(.deleting/1/<op>/<uuid>.flac, <identity>) -> True
         db.make_durable() -> True
         cache.remove_all_for_uuid(<uuid>)
         default_cache.remove_all_for_uuid(<uuid>)

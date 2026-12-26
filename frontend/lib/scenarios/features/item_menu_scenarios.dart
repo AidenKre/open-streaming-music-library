@@ -109,11 +109,7 @@ class _Menus {
 
   ScenarioScreen screen(List<ScenarioStep> steps) => ScenarioScreen(
     home: const PageTemplate(
-      PageSpec(
-        exit: .back,
-        title: PageTitle('Library', kind: .item),
-        body: [],
-      ),
+      PageSpec(exit: .back, title: PageTitle('Library'), body: []),
     ),
     overrides: _items.overrides,
     opener: _opener,

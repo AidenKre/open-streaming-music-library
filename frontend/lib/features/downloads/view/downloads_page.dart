@@ -11,6 +11,7 @@ import 'package:frontend/ui/common/page_state.dart';
 import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/keeps_focus_within.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_spec.dart';
@@ -40,46 +41,51 @@ class DownloadsPage extends ConsumerWidget {
         final measures = DownloadsMeasures.of(layout);
         final isWide = measures == .wide;
         final numbers = _numbersOf(state);
-        return PageTemplate(
-          PageSpec(
-            title: PageTitle('Downloads', lineBelow: isWide ? null : numbers),
-            exit: .back,
-            body: [
-              _inMargins(
-                measures,
-                isWide
-                    ? _WideHead(
-                        numbers,
-                        usage: _usageOf(state, isWide: true),
-                        onDownload: commands.pressDownloadMusic,
-                      )
-                    : _CompactHead(
-                        usage: _usageOf(state, isWide: false),
-                        onDownload: commands.pressDownloadMusic,
-                      ),
-              ),
-              if (state.waitMessage case final message?)
+        // For the last row of a section, with which the section goes.
+        return KeepsFocusWithin(
+          child: PageTemplate(
+            PageSpec(
+              title: PageTitle('Downloads', lineBelow: isWide ? null : numbers),
+              exit: .back,
+              body: [
                 _inMargins(
                   measures,
-                  isNotice: true,
-                  StatusLine.running(message),
+                  isWide
+                      ? _WideHead(
+                          numbers,
+                          usage: _usageOf(state, isWide: true),
+                          onDownload: commands.pressDownloadMusic,
+                        )
+                      : _CompactHead(
+                          usage: _usageOf(state, isWide: false),
+                          onDownload: commands.pressDownloadMusic,
+                        ),
                 ),
-              if (state.changed.isNotEmpty)
-                _inMargins(
-                  measures,
-                  isNotice: true,
-                  ChangedDownloadsRow(count: state.changed.length),
+                if (state.waitMessage case final message?)
+                  _inMargins(
+                    measures,
+                    isNotice: true,
+                    StatusLine.running(message),
+                  ),
+                if (state.changed.isNotEmpty)
+                  _inMargins(
+                    measures,
+                    isNotice: true,
+                    ChangedDownloadsRow(count: state.changed.length),
+                  ),
+                if (state.damaged.isNotEmpty)
+                  DamagedDownloadsSection(state, commands, measures: measures),
+                PageState(
+                  status: state.status,
+                  // The state has no action and never fails.
+                  onAction: (_) {},
+                  onTryAgain: () {},
+                  slivers: [
+                    DownloadsLists(state, commands, measures: measures),
+                  ],
                 ),
-              if (state.damaged.isNotEmpty)
-                DamagedDownloadsSection(state, commands, measures: measures),
-              PageState(
-                status: state.status,
-                // The state has no action and never fails.
-                onAction: (_) {},
-                onTryAgain: () {},
-                slivers: [DownloadsLists(state, commands, measures: measures)],
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

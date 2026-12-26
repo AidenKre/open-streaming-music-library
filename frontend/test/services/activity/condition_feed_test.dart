@@ -228,6 +228,17 @@ void _restoredServerTests() {
     feed.conditions.sync(const SyncFailedLine());
     expect(await entries(), isEmpty);
   });
+
+  test('a refusal is over once only the listens are those of a '
+      'backup', () async {
+    final feed = FakedActivityFeed();
+    feed.conditions.sync(SyncRefusedLine(refusal));
+    await feed.items();
+    feed.conditions.sync(const ListensRestoredLine());
+    expect([
+      for (final item in await feed.items()) (item.id, item.cleared),
+    ], unorderedEquals([('history:restored', false), ('library:sync', true)]));
+  });
 }
 
 void main() {

@@ -435,6 +435,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabas
 
     assert rows == [
         {
+            "uuid_id": bare.uuid_id,
             "file_path": "/music/owner/ART/album/two.flac",
             "exact_state": None,
             "exact_kind": None,
@@ -445,6 +446,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db: OwnedTestDatabas
             "live": 1,
         },
         {
+            "uuid_id": inside.uuid_id,
             "file_path": "/music/owner/Art/Album/one.flac",
             "exact_state": "current",
             "exact_kind": "pcm_sha256",
