@@ -27,8 +27,8 @@ enum RefusedBatch {
   /// It stays in the queue, and in the way of the edits behind it.
   waits,
 
-  /// It can be sent again at once: on newer versions of its tracks, or
-  /// without those that were deleted.
+  /// It can be sent again at once: on newer versions of its tracks, without
+  /// those that were deleted, or because the server has forgotten it.
   goesAgain,
 
   /// It is rejected, and the edits behind it may go.
