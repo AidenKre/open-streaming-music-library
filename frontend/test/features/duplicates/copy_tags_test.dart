@@ -29,7 +29,7 @@ void main() {
     h.copyCommands
       ..pressEditTags('m1')
       ..pressEditTags('f1');
-    expect(h.takeDestinations(), isEmpty);
+    expect(h.destinations, isEmpty);
 
     final first = _track('m1', size: 4000);
     h.library = [first, _track('m2', size: 5000)];
@@ -37,6 +37,6 @@ void main() {
     expect(h.copies.copies['m1']!.track!.masterSizeBytes, 4000);
     expect(h.copies.copies['m2']!.track!.masterSizeBytes, 5000);
     h.copyCommands.pressEditTags('m1');
-    expect(h.takeDestinations(), [OpenGetInfo(TrackScope(first))]);
+    expect(h.destinations, [OpenGetInfo(TrackScope(first))]);
   });
 }

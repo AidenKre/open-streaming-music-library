@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/features/duplicates/duplicates_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -24,6 +23,7 @@ import 'package:riverpod/riverpod.dart';
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/fake_duplicates_server.dart';
 import '../../helpers/preview_harness.dart';
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/settled_decisions.dart';
@@ -196,15 +196,7 @@ class DuplicatesHarness {
         onTimeout: () => fail('It stayed at ${describe()}'),
       );
 
-  /// The pages and sheets that were asked for since the last call.
-  List<Destination> takeDestinations() {
-    final effects = container.read(effectsCommandsProvider);
-    return [
-      for (final queued in container.read(effectsQueueProvider))
-        if (queued.effect case DestinationEffect(:final destination))
-          if (effects.acknowledge(queued.id)) destination,
-    ];
-  }
+  List<Destination> get destinations => queuedDestinations(container);
 
   /// Waits for the state that [summed] describes.
   Future<void> showsSummed(String summed) =>

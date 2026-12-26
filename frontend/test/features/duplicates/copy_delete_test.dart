@@ -26,7 +26,7 @@ void _expectOff(DuplicatesHarness h) {
   h.copyCommands
     ..pressDelete('m1')
     ..pressDelete('m2');
-  expect(h.takeDestinations(), isEmpty);
+  expect(h.destinations, isEmpty);
 }
 
 void _requestTests() {
@@ -67,7 +67,7 @@ void _requestTests() {
       ..pressDelete('m2')
       ..pressDelete('m1');
     final requests = [
-      for (final destination in h.takeDestinations())
+      for (final destination in h.destinations)
         (destination as OpenDeletionReview).request,
     ];
     expect(requests, hasLength(2));
@@ -154,7 +154,7 @@ void _offerTests() {
     commands
       ..pressDelete('m2')
       ..pressDelete('m1');
-    expect(h.takeDestinations(), isEmpty);
+    expect(h.destinations, isEmpty);
   });
 }
 
@@ -283,7 +283,7 @@ void _freedTests() {
       await h.offers((state) => state.canDelete);
       expect(h.copies.deleteStatus, status);
       h.copyCommands.pressDelete('m1');
-      expect(h.takeDestinations(), hasLength(1));
+      expect(h.destinations, hasLength(1));
     });
   }
 }

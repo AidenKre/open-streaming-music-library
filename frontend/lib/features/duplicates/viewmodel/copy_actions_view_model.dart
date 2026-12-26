@@ -27,8 +27,9 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
   DuplicatePairDto? get _pair =>
       ref.read(duplicatesStateProvider.notifier).shownPair;
 
-  /// It watches nothing, so it is built once and hears of every other pair. The
-  /// preview ends with it, as nothing else of the page listens to that.
+  /// Listens and never watches: a new build would not know which pair was on
+  /// screen before. Nothing else of the page listens to the preview, so leaving
+  /// the page ends it.
   @override
   CopyActionsState build() {
     ref
