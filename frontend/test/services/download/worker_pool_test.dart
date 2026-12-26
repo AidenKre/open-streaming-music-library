@@ -537,10 +537,9 @@ void main() {
     try {
       final reset = pool.reset(); // gives up on 'a' after the bound
       await timers.armed.future;
-      // Starts during the wait, and has its file before the folder is removed.
       queue.addAll([trackJob('b')]);
       pool.pump();
-      await atRenameB.future;
+      await atRenameB.future; // 'b' has its file before the folder is removed
       timers.fire(WorkerPool.resetWorkerWaitBound);
       await reset;
 
