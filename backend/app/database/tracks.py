@@ -549,8 +549,7 @@ class TracksPart(DatabaseCore):
             return dict(row) if row is not None else None
 
     def has_journal_entry_for_uuid(self, uuid_id: str, *, owner_id: Owner) -> bool:
-        """Whether a destructive FS step on this track is still awaiting
-        reconcile (e.g. a same-path replace that failed in-process)."""
+        """Whether a file of this track is still to be replaced or removed."""
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection() as conn:
             return (
@@ -592,9 +591,8 @@ class TracksPart(DatabaseCore):
             )
 
     def get_track_by_uuid(self, uuid_id: str, *, owner_id: Owner) -> Track | None:
-        """The hydrated track for a uuid, or None. The one lookup shared by
-        the editor, the streaming source resolver, and GET /tracks/{uuid}.
-        A database error raises; it is never read as "no such track"."""
+        """The hydrated track for a uuid, or None. A database error raises; it is
+        never read as "no such track"."""
         owner_clause, owner_values = _and_owner("t.owner_id", owner_id)
         with self._connection(timeout=5) as conn:
             row = conn.execute(
