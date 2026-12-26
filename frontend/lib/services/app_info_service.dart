@@ -137,6 +137,11 @@ final appInfoProvider = FutureProvider<AppInfo>((ref) async {
     ref,
     prefs,
     // A public, user-independent path: never send the token.
-    api: ref.read(publicApiClientProvider),
+    api: ref
+        .read(publicApiClientProvider)
+        .withInstanceCheck(
+          (servedBy) =>
+              ref.read(serverBindingRepositoryProvider).checkServedBy(servedBy),
+        ),
   ).load();
 });

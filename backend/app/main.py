@@ -23,8 +23,7 @@ from app.core.internal_dirs import (
     IMPORT_UNPACK_DIR,
     STAGING,
     UPLOADS,
-    ensure_internal_dirs,
-    refuse_overlapping_dirs,
+    internal_dirs,
 )
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelTokens
@@ -106,6 +105,7 @@ from app.services.lastfm_state import start_lastfm
 from app.services.load_probe import LoadProbe, read_cpu_max
 from app.services.matching_helper import MatchingHelper
 from app.services.metadata import tool_options
+from app.services.music_disk import check_folders, prepare_music_folder
 from app.services.organizer import name_attempts
 from app.services.pipeline import make_pipeline
 from app.services.settle_check import SettleCheck, make_settle_refresh
@@ -133,6 +133,7 @@ from app.services.user_delete import (
     resume_user_deletes,
 )
 from app.services.waiting_work import WaitingWork
+from app.services.warm_up_room import WarmUpRoom
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
@@ -413,7 +414,14 @@ def _startup_locked() -> None:
     # startup lane is open until the end of this function.
     ffmpeg_runner.require_held(True)
     encoded_cache_dir = settings.app_data_dir / "encoded_cache"
-    _prepare_folders(encoded_cache_dir)
+    check_folders(settings)
+    # No ffmpeg of this process exists yet, so one writing into these folders is an
+    # orphan. This is the start's only process listing; the conversion sweep and the
+    # encoder's scratch cleanup rely on it.
+    kill_orphaned_ffmpeg(
+        *internal_dirs(settings.music_library_dir), encoded_cache_dir / SCRATCH_DIR_NAME
+    )
+    operator_logger.info("app data dir: %s", settings.app_data_dir)
     uploads_root = settings.music_library_dir.resolve() / UPLOADS
     # Master-file edit orchestration. Staging lives under the library so a
     # staged temp is on the same filesystem as its destination (atomic
@@ -422,19 +430,33 @@ def _startup_locked() -> None:
     database = _open_database()
     _build_shared_services(database, uploads_root, staging_dir)
     default_quality = _build_caches(encoded_cache_dir)
-    start_up_janitor = _recover(database, uploads_root, staging_dir)
+    disk_there = app.state.music_disk_there
+    start_up_janitor = _recover(database, uploads_root, staging_dir) if disk_there else None
 
     # Each goes on app.state before it starts: the teardown
     # of a failed start-up stops what app.state holds.
     _start_work_pool(database)
     _start_encoder(database, default_quality)
     _start_conversions(database, staging_dir)
-    folders_waiting_for_room = _prepare_user_import_folders(database)
-    workspace_root = _prepare_unpack_workspace(database)
 
     # One flag stops both watchers' waits, every ingestor's next member, the
     # settle check and a tag edit's wait for its slot; built with the watcher off too.
     app.state.import_stop = threading.Event()
+    if disk_there:
+        _start_library_work(database, uploads_root, start_up_janitor)
+    # The work monitor: last of the sources it counts, after the workers that drain them.
+    _start_work_monitor(database)
+    _start_lastfm_sender(database)
+    # Start-up is over: a tool on the startup lane is refused from now on.
+    ffmpeg_runner.close_startup_lane()
+
+
+def _start_library_work(
+    database: Database, uploads_root: Path, start_up_janitor: "upload_janitor.UploadJanitor | None"
+) -> None:
+    """Every worker that reads, writes or judges files below the music folder."""
+    folders_waiting_for_room = _prepare_user_import_folders(database)
+    workspace_root = _prepare_unpack_workspace(database)
     _start_cover_art_pass()
     _start_settle_check(database)
     if settings.enable_file_watcher:
@@ -451,44 +473,10 @@ def _startup_locked() -> None:
         _start_batch_edit_workers(database)
     # Last, and outside the watcher block, with its own stop flag.
     _start_identity_workers()
-    # The work monitor: last of the sources it counts, after the workers that drain them.
-    _start_work_monitor(database)
     # The size pass: runs whenever a size is unknown, takes no pool slot.
     size_pass = SizePass(database, settle_check=app.state.settle_check)
     app.state.size_pass = size_pass
     size_pass.start()
-    _start_lastfm_sender(database)
-    # Start-up is over: a tool on the startup lane is refused from now on.
-    ffmpeg_runner.close_startup_lane()
-
-
-def _prepare_folders(encoded_cache_dir: Path) -> None:
-    settings.music_library_dir.mkdir(parents=True, exist_ok=True)
-    settings.import_dir.mkdir(parents=True, exist_ok=True)
-
-    # The watchers ingest anything dropped in import_dir / user_import_dir; edit
-    # staging lives under music_library_dir. If any two of these trees
-    # overlapped, a staged temp could be re-ingested as a new track. Fail fast
-    # rather than corrupt the library.
-    refuse_overlapping_dirs(
-        settings.import_dir,
-        settings.user_import_dir,
-        settings.music_library_dir,
-        settings.app_data_dir,
-    )
-    internal_dirs = ensure_internal_dirs(
-        settings.music_library_dir,
-        import_trees=(
-            ("IMPORT_DIR", settings.import_dir),
-            ("USER_IMPORT_DIR", settings.user_import_dir),
-        ),
-    )
-    # No ffmpeg of this process exists yet, so one writing into these folders is an
-    # orphan. This is the start's only process listing; the conversion sweep and the
-    # encoder's scratch cleanup rely on it.
-    kill_orphaned_ffmpeg(*internal_dirs, encoded_cache_dir / SCRATCH_DIR_NAME)
-
-    operator_logger.info("app data dir: %s", settings.app_data_dir)
 
 
 def _open_database() -> Database:
@@ -496,11 +484,13 @@ def _open_database() -> Database:
     database.context.database_path.parent.mkdir(parents=True, exist_ok=True)
     if database.initialize() is not True:
         raise RuntimeError("Database initialization failed")
+    app.state.music_disk_there = prepare_music_folder(database, settings)
     app.state.server_instance_id = database.get_server_instance_id()
     app.state.admin_user_id = bootstrap_master_admin(database, settings, env_file=Path(ENV_FILE))
     for key in RECORDED_ROOT_KEYS:
         database.set_setting(key, str(Path(getattr(settings, key)).resolve()))
-    resume_user_deletes(database, DeletePaths.from_settings(settings))
+    if app.state.music_disk_there:
+        resume_user_deletes(database, DeletePaths.from_settings(settings))
     # Build the dummy hash now so the first unknown-user login is not slower.
     prepare_dummy_hash(settings)
     if settings.osml_insecure_fast_password_hashing:
@@ -530,7 +520,6 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
     # lets shutdown kill the ingest hashes.
     app.state.identity_wakeup = IdentityWakeup()
     app.state.identity_registry = FfmpegProcessRegistry()
-    staging_dir.mkdir(parents=True, exist_ok=True)
     app.state.storage_ledger = StorageLedger(
         database,
         path=settings.music_library_dir,
@@ -581,14 +570,13 @@ def _build_caches(encoded_cache_dir: Path) -> str:
             max_size_bytes=max_cache_bytes,
         )
     )
-    # Unlimited cache for the server's default streaming quality — these files
-    # are never evicted by on-demand traffic.
+    # On-demand traffic never evicts these files; only the free disk space limits them.
     default_cache_dir = settings.app_data_dir / "default_cache"
     default_cache_dir.mkdir(parents=True, exist_ok=True)
     default_cache = EncodedCache(
         ctx=EncodedCacheContext(
             cache_dir=default_cache_dir,
-            max_size_bytes=0,  # unlimited
+            max_size_bytes=0,  # no eviction
         )
     )
     default_quality = resolve_default_quality(
@@ -695,7 +683,7 @@ def _start_work_pool(database: Database) -> None:
 def _start_encoder(database: Database, default_quality: str) -> None:
     # The teardown closes it once every worker was asked to stop.
     app.state.encoder_registry = FfmpegProcessRegistry()
-    encoder_coordinator = EncoderCoordinator(
+    app.state.encoder_coordinator = EncoderCoordinator(
         cache=app.state.encoded_cache,
         source_lookup=lambda uuid_id: live_source_path(database, uuid_id),
         workers=settings.encoded_cache_prefetch_workers or min(4, app.state.work_pool.hard_maximum),
@@ -707,9 +695,10 @@ def _start_encoder(database: Database, default_quality: str) -> None:
         pool=app.state.work_pool,
         stored_audio_lookup=lambda uuid_id: live_source_audio(database, uuid_id),
         registry=app.state.encoder_registry,
+        warm_up_room=WarmUpRoom(settings.pre_encode_free_space_floor_bytes),
     )
-    app.state.encoder_coordinator = encoder_coordinator
-    encoder_coordinator.startup()
+    if app.state.music_disk_there:
+        app.state.encoder_coordinator.startup()
 
 
 def _start_conversions(database: Database, staging_dir: Path) -> None:
@@ -718,13 +707,13 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
     # targets and POST /jobs' enqueue guard read it: advertised == accepted.
     app.state.available_encoders = probe_available_encoders()
 
-    # Master-type conversion orchestration. Shares the staging dir
-    # and per-uuid TrackLocks with the metadata edit path (``patch_track``),
-    # and the streaming encoder pool.
+    # Master-type conversion orchestration. Shares the staging dir and per-uuid TrackLocks
+    # with the metadata edit path (``patch_track``), and the streaming encoder pool.
     app.state.conversion_orchestrator = ConversionOrchestrator(
         database=database,
         music_library_dir=settings.music_library_dir,
         staging_dir=staging_dir,
+        cover_art_dir=app.state.cover_art_manager.ctx.cover_art_dir,
         track_locks=app.state.track_locks,
         encoder_coordinator=app.state.encoder_coordinator,
         cache=app.state.encoded_cache,
@@ -735,7 +724,8 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
         pending_old_masters=app.state.pending_old_masters,
         waiting_work=app.state.waiting_work,
     )
-    app.state.conversion_orchestrator.resume_queued()
+    if app.state.music_disk_there:
+        app.state.conversion_orchestrator.resume_queued()
 
 
 def _prepare_user_import_folders(database: Database) -> list[dict]:

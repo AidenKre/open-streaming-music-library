@@ -130,13 +130,21 @@ ScenarioScreen _settingsSync() {
 ScenarioScreen _settingsAppearance() {
   late WidgetRef ref;
   final stored = ValueNotifier(const AppSettings());
+  // Storing never ends here, so the device takes the value that the page shows
+  // after a command.
+  RowControl shown(Setting<Object> setting) => ref
+      .read(settingsStateProvider)
+      .sections
+      .expand((section) => section.rows)
+      .firstWhere((row) => row.id == setting.key)
+      .control;
   ScenarioStep turnOver(String label, Setting<bool> setting) => ScenarioStep(
     label: label,
     action: 'turn over ${setting.name}',
     run: () async {
       ref.read(settingsCommandsProvider).toggle(setting.key);
-      final settings = stored.value;
-      stored.value = settings.withValue(setting, !settings.get(setting));
+      final SwitchControl(:isOn) = shown(setting) as SwitchControl;
+      stored.value = stored.value.withValue(setting, isOn!);
     },
   );
 
@@ -156,11 +164,15 @@ ScenarioScreen _settingsAppearance() {
         label: 'Light',
         action: 'choose the light theme',
         run: () async {
-          const light = AppThemeChoice.light;
           ref
               .read(settingsCommandsProvider)
-              .choose(Setting.theme.key, light.index);
-          stored.value = stored.value.withValue(Setting.theme, light);
+              .choose(Setting.theme.key, AppThemeChoice.light.index);
+          final ChoiceControl(:chosenIndex) =
+              shown(Setting.theme) as ChoiceControl;
+          stored.value = stored.value.withValue(
+            Setting.theme,
+            AppThemeChoice.values[chosenIndex!],
+          );
         },
       ),
       turnOver('Rain off', Setting.rain),

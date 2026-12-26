@@ -134,6 +134,7 @@ class ScenarioItems {
     downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
     offlineModeProvider.overrideWithBuild((_, _) => isOffline),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
+    libraryCatalogSyncedProvider.overrideWith((_) => true),
     currentTrackProvider.overrideWith((ref) {
       _follow(ref);
       return _playing;

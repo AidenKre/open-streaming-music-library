@@ -275,7 +275,6 @@ void _countTests() {
           updatedAt: 1,
           itemCount: 2,
           stateCounts: const {},
-          itemsPath: '/tracks/uploads/b-server/items',
           tally: const UploadTally(
             imported: 1,
             skipped: 1,

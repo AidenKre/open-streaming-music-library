@@ -64,9 +64,9 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
   ShellTab? _shownBefore;
 
   /// Does what a press on [tab] in the bar does. Another tab than the shown
-  /// one is shown as it was left. The shown one goes to its root, without
-  /// asking its pages; at its root already, the [PageFrameScope.toTopCount] of
-  /// the root rises.
+  /// one is shown as it was left. The shown one goes to its root by
+  /// [showTabRoot], which only unsaved changes hold back; at its root already,
+  /// the [PageFrameScope.toTopCount] of the root rises.
   void pressTab(ShellTab tab) {
     final commands = ref.read(navigationCommandsProvider);
     final state = ref.read(navigationProvider);
@@ -80,7 +80,7 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
       setState(() => _toTopCounts.update(tab, (count) => count + 1));
       return;
     }
-    commands.popToRoot(tab);
+    if (!showTabRoot(ref, tab)) return;
     // An open menu, and what an old page has pushed itself, is on no stack.
     navigator?.popUntil((route) => route.isFirst);
   }
