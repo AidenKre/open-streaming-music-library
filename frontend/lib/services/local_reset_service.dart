@@ -100,7 +100,8 @@ class LocalResetService {
       try {
         final summary = await reporter.pendingLossSummary();
         if (summary != null) summaries.add(summary);
-      } catch (_) {
+      } catch (error) {
+        if (error is PartlyCounted) summaries.add(error.known);
         if (!uncounted) summaries.add(uncountedLossSummary);
         uncounted = true;
       }
@@ -687,28 +688,35 @@ class _HistoryLossReporter implements LossReporter {
 
   /// The library sync can find the server restored before the history sync has
   /// asked: until then the listens that the server lost do not count as unsent.
-  Future<void> _askAfterLibraryRestore(HistoryRepository repository) async {
+  /// Asks then, and returns false when the server did not answer.
+  Future<bool> _askAfterLibraryRestore(HistoryRepository repository) async {
     if (!_ref.exists(trackSyncProvider) ||
         _ref.read(trackSyncProvider).value?.library is! ServerRestoredLine ||
         await repository.serverWasRestored()) {
-      return;
+      return true;
     }
-    final history = _ref.read(historySyncServiceProvider);
-    if (!await history.pullNow().timeout(_answerTimeout)) {
-      throw StateError('the server did not say which listens it has');
-    }
+    return _ref
+        .read(historySyncServiceProvider)
+        .pullNow()
+        .timeout(_answerTimeout, onTimeout: () => false);
   }
 
   @override
   Future<String?> pendingLossSummary() async {
     final repository = _ref.read(historyRepositoryProvider);
-    await _askAfterLibraryRestore(repository);
+    final answered = await _askAfterLibraryRestore(repository);
     final counts = await repository.counts();
     // Listens not yet saved as events (in progress, or a frozen failed
     // finalization) are unsent history too: the wipe deletes them.
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
-    if (n == 0) return null;
+    final line = n == 0 ? null : await _line(repository, n);
+    if (answered) return line;
+    if (line != null) throw PartlyCounted(line);
+    throw StateError('the server did not say which listens it has');
+  }
+
+  Future<String> _line(HistoryRepository repository, int n) async {
     // Sent again, so the server may hold some of them.
     if (await repository.serverWasRestored()) {
       return countText(

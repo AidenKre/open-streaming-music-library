@@ -13,8 +13,10 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
@@ -361,7 +363,7 @@ void _lossTests() {
     const history = SyncStream.history;
     const listen = '11111111-1111-4111-8111-111111111111';
     final server = _Server();
-    final (container, _) = await _device(server);
+    final (container, db) = await _device(server);
     final reset = container.read(localResetServiceProvider);
     server.answers.addAll([
       _page(library, [_track('a', 5)], latest: 5, mark: 'run-2'),
@@ -378,12 +380,34 @@ void _lossTests() {
       LocalResetService.uncountedLossSummary,
     ]);
 
+    // What this device knows to be unsent is named beside what it cannot
+    // count.
+    const unsent = '22222222-2222-4222-8222-222222222222';
+    final binding = await ServerBindingRepository(db).current();
+    await container
+        .read(historyRepositoryProvider)
+        .insertLocal(
+          binding!.localBindingId,
+          HistoryEventPayload(
+            eventUuid: unsent,
+            kind: 'play',
+            entityType: 'track',
+            entityRef: 't-1',
+            occurredAt: 1000,
+          ),
+        );
+    server.answers.add({'unreadable': true});
+    expect(await reset.pendingLossSummaries(), [
+      '1 unsent history event',
+      LocalResetService.uncountedLossSummary,
+    ]);
+
     server.answers.add(
       _page(history, [], latest: 6, mark: 'run-3', isRestored: true),
     );
     for (var i = 0; i < 2; i++) {
       expect(await reset.pendingLossSummaries(), [
-        '1 history event that the restored server may not have',
+        '2 history events that the restored server may not have',
       ]);
     }
     expect(server.answers, isEmpty);
