@@ -228,6 +228,7 @@ void main() {
       final db = testDatabase();
       final token = await seedTestBinding(db);
       final posted = <List<String>>[];
+      final stored = <Map<String, Object?>>[];
       final api = testApiClient(
         'http://test',
         MockClient((req) async {
@@ -238,6 +239,13 @@ void main() {
                     .map((e) => (e as Map)['event_uuid'] as String)
                     .toList();
             posted.add(events);
+            for (final uuid in events) {
+              stored.add({
+                ..._event(uuid).toJson(),
+                'revision': stored.length + 1,
+                'received_at': 9,
+              });
+            }
             return http.Response(
               jsonEncode({'acknowledged': events}),
               200,
@@ -247,9 +255,9 @@ void main() {
           if (req.url.path == '/history/changes') {
             return http.Response(
               jsonEncode({
-                'events': <dynamic>[],
+                'events': stored,
                 'nextCursor': null,
-                'latestRevision': 0,
+                'latestRevision': stored.length,
               }),
               200,
               headers: {'content-type': 'application/json'},

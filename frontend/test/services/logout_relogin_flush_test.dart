@@ -55,6 +55,9 @@ const _oldCredentials = Credentials(
 /// "wipe" markers: one ordered log.
 final _log = <String>[];
 
+/// The listens the server has, as GET /history/changes serves them.
+final _listens = <Map<String, Object?>>[];
+
 class _Wipe implements LocalResettable {
   @override
   int get resetPriority => ResetPriority.clearPreferences;
@@ -97,6 +100,7 @@ void main() {
 
   setUp(() async {
     _log.clear();
+    _listens.clear();
     rebuilds = 0;
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
@@ -148,21 +152,29 @@ void main() {
           headers: json,
         );
       case 'POST /history':
-        final events =
+        final sent =
             ((jsonDecode(req.body) as Map<String, Object?>)['events'] as List)
-                .map((e) => (e as Map)['event_uuid'] as String)
-                .toList();
+                .cast<Map<String, Object?>>();
+        for (final event in sent) {
+          _listens.add({
+            ...event,
+            'revision': _listens.length + 1,
+            'received_at': 9,
+          });
+        }
         return http.Response(
-          jsonEncode({'acknowledged': events}),
+          jsonEncode({
+            'acknowledged': [for (final event in sent) event['event_uuid']],
+          }),
           200,
           headers: json,
         );
       case 'GET /history/changes':
         return http.Response(
           jsonEncode({
-            'events': <dynamic>[],
+            'events': _listens,
             'nextCursor': null,
-            'latestRevision': 0,
+            'latestRevision': _listens.length,
           }),
           200,
           headers: json,

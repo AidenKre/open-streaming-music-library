@@ -388,8 +388,8 @@ void main() {
       );
     });
 
-    test('a lossless codec with an unknown or another bitrate is not "audio '
-        'unchanged"', () {
+    test('a lossless codec with an unknown or another bitrate does not read as '
+        'unchanged audio', () {
       String label(double? bitrateKbps) => staleDownloadDiffLabel(
         track(
           downloadedCodec: 'flac',

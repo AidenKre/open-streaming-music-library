@@ -63,6 +63,10 @@ class StampedServer {
   (int, Object?) Function(List<String> eventUuids) onPostHistory = (uuids) =>
       (200, {'acknowledged': uuids});
 
+  /// The listens and clicks that were acknowledged, by UUID, in the order they
+  /// came: what GET /history/changes serves.
+  final _history = <String, Map<Object?, Object?>>{};
+
   List<String> requestsMatching(String prefix) => [
     for (final r in requests)
       if (r.startsWith(prefix)) r,
@@ -117,16 +121,26 @@ class StampedServer {
         final (status, body) = onPostHistory([
           for (final e in events) (e as Map)['event_uuid'] as String,
         ]);
+        if (body case {'acknowledged': final List<Object?> acknowledged}) {
+          for (final e in events.cast<Map<Object?, Object?>>()) {
+            final uuid = e['event_uuid']! as String;
+            if (acknowledged.contains(uuid)) _history[uuid] = e;
+          }
+        }
         return _answer(status, body);
       }
       if (req.method == 'GET' &&
           segs.length == 2 &&
           segs[0] == 'history' &&
           segs[1] == 'changes') {
+        final after = int.parse(req.url.queryParameters['after']!);
         return _answer(200, {
-          'events': <dynamic>[],
+          'events': [
+            for (final (i, event) in _history.values.indexed)
+              if (i >= after) {...event, 'revision': i + 1, 'received_at': 9},
+          ],
           'nextCursor': null,
-          'latestRevision': 0,
+          'latestRevision': _history.length,
         });
       }
       return _answer(404, {'detail': 'not scripted'});
