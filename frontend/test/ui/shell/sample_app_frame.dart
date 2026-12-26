@@ -8,6 +8,7 @@ import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/navigation.dart' show ShellTab;
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/services/settings_service.dart' show CoverStyle;
+import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/shown_toast.dart';
 
@@ -128,6 +129,7 @@ class _UnderToast extends StatefulWidget {
 }
 
 class _UnderToastState extends State<_UnderToast> {
+  final _area = PanelArea();
   double _frameHeight = 0;
 
   @override
@@ -140,6 +142,7 @@ class _UnderToastState extends State<_UnderToast> {
         ShownToast(
           id: 1,
           message: message,
+          area: _area,
           frameHeight: _frameHeight,
           onEnd: () {},
         ),
