@@ -191,7 +191,9 @@ def test_only_a_song_of_the_same_name_takes_the_place_of_the_lost_file(rig: Lost
     assert rig.track_at(rig.folder / "song.flac").uuid_id == lost.uuid_id
 
 
-def test_the_song_waits_while_the_library_folder_is_not_there(rig: LostRig) -> None:
+def test_the_song_waits_while_the_library_folder_is_not_there(
+    rig: LostRig, caplog: pytest.LogCaptureFixture
+) -> None:
     lost = rig.lose("song.flac", b"one|tags")
     disk = rig.tmp / "disk"
     rig.root.rename(disk)
@@ -199,6 +201,7 @@ def test_the_song_waits_while_the_library_folder_is_not_there(rig: LostRig) -> N
     assert rig.drop("song.flac", b"one|tags") is ImportOutcome.TOOL_UNAVAILABLE
     assert rig.waiting() == ["song.flac"]
     assert not rig.root.exists()
+    assert "import deferred: the library folder is not there" in caplog.messages
 
     disk.rename(rig.root)
     assert rig.look_at(rig.import_folder / "song.flac") is ImportOutcome.IMPORTED
@@ -248,13 +251,16 @@ def test_a_deletion_that_starts_while_the_song_waits_for_the_track_wins(rig: Los
     assert rig.names() == []
 
 
-def test_the_song_waits_while_an_edit_of_the_track_is_not_finished(rig: LostRig) -> None:
+def test_the_song_waits_while_an_edit_of_the_track_is_not_finished(
+    rig: LostRig, caplog: pytest.LogCaptureFixture
+) -> None:
     lost = rig.lose("song.flac", b"one|tags")
     owner = rig.db.owner_id
     [entry] = rig.db.insert_journal_entries([JournalRow("inplace", lost.uuid_id)], owner_id=owner)
 
     assert rig.drop("song.flac", b"one|tags") is ImportOutcome.TOOL_UNAVAILABLE
     assert rig.names() == []
+    assert "import deferred: an edit of the track is not finished" in caplog.messages
 
     rig.db.delete_journal_entry(entry, owner_id=owner)
     assert rig.look_at(rig.import_folder / "song.flac") is ImportOutcome.IMPORTED
@@ -265,7 +271,7 @@ def test_the_song_waits_while_an_edit_of_the_track_is_not_finished(rig: LostRig)
     [(False, ImportOutcome.TOOL_UNAVAILABLE), (True, ImportOutcome.STOPPED)],
 )
 def test_the_song_waits_when_an_edit_starts_while_it_waits_for_the_track(
-    rig: LostRig, *, stopping: bool, outcome: ImportOutcome
+    rig: LostRig, caplog: pytest.LogCaptureFixture, *, stopping: bool, outcome: ImportOutcome
 ) -> None:
     rig.lose("song.flac", b"one|tags")
     stop = Mock(return_value=False)
@@ -278,6 +284,7 @@ def test_the_song_waits_when_an_edit_starts_while_it_waits_for_the_track(
     rig.locks.before = edit
 
     assert rig.drop("song.flac", b"one|tags") is outcome
+    assert "import deferred: an edit of the track is not finished" in caplog.messages
     assert rig.waiting() == ["song.flac"]
     assert rig.names() == []
 

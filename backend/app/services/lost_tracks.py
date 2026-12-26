@@ -27,7 +27,7 @@ class LostTrack(NamedTuple):
 
 
 class LossUnknown(Exception):
-    """Whether a track's file is gone for good cannot be told now."""
+    """Whether a track's file is gone for good cannot be told now; the message says why."""
 
 
 class LostTracks:
@@ -69,7 +69,7 @@ class LostTracks:
         if not row["live"] or not self._is_gone(Path(row["file_path"])):
             return False
         if self._library.has_journal_entry_for_uuid(row["uuid_id"]):
-            raise LossUnknown
+            raise LossUnknown("an edit of the track is not finished")
         return True
 
     def _is_gone(self, path: Path) -> bool:
@@ -78,10 +78,10 @@ class LostTracks:
         except (FileNotFoundError, NotADirectoryError):
             # On a disk that is not mounted every file seems gone.
             if not os.path.isdir(not_none(self._library.root, "the library folder")):
-                raise LossUnknown from None
+                raise LossUnknown("the library folder is not there") from None
             return True
         except OSError as e:
-            raise LossUnknown from e
+            raise LossUnknown("the path of the track's file cannot be examined") from e
         return False
 
     def record_new_file(self, track: Track) -> bool:

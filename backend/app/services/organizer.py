@@ -393,10 +393,7 @@ class Organizer:
             except DatabaseError as e:
                 return self._tracks_not_read(e)
             except _AudioNotReadableNow as e:
-                logger.info(
-                    "import deferred: the audio of the file already under this name "
-                    "cannot be read now"
-                )
+                logger.info("import deferred: the file under this name cannot be checked now")
                 return e.outcome
             except Exception:
                 self._cleanup_cover_art(art)
@@ -460,7 +457,8 @@ class Organizer:
                 if not still_lost:
                     return None
                 placed = self._move_and_add(file_path, lost.path, source, prepared, identity, lost)
-        except LossUnknown:
+        except LossUnknown as e:
+            tell_operator("import deferred: %s", e)
             return self._not_now().outcome
         except DatabaseError as e:
             return self._tracks_not_read(e)
@@ -779,6 +777,7 @@ class Organizer:
         try:
             return self.ctx.lost_tracks.find(base, incoming, rows)
         except LossUnknown as e:
+            tell_operator("import deferred: %s", e)
             raise self._not_now() from e
 
     def _same_audio(self, source: Path, incoming: _Exact, existing: Path, row: dict | None) -> bool:
