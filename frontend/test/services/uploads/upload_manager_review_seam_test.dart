@@ -17,7 +17,7 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
-import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show UploadIntentMissing;

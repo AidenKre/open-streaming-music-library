@@ -178,7 +178,7 @@ class _GetInfoPageState extends ConsumerState<GetInfoPage> {
 
   Widget _body(List<FieldDescriptor> fields) {
     return ListView(
-      // Ends above the shell's floating bottom chrome.
+      // Ends above what the frame lays over it.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(16)),
       children: [
         if (fields.isNotEmpty) ...[

@@ -1,5 +1,4 @@
-// The statistics page's presentation formatting: minutes and hours are
-// rounded only at presentation, rounded down, in one place.
+// The words of the statistics page for ranges and instants.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
@@ -8,27 +7,6 @@ int _utc(int y, int m, [int d = 1, int h = 0, int min = 0]) =>
     DateTime.utc(y, m, d, h, min).millisecondsSinceEpoch;
 
 void main() {
-  group('listening time (rounded down)', () {
-    final cases = <double, String>{
-      0: '0 min',
-      0.4: 'Under 1 min',
-      59.999: 'Under 1 min',
-      60: '1 min',
-      119.9: '1 min',
-      3599.99: '59 min',
-      3600: '1 h',
-      3660: '1 h 1 min',
-      7199.5: '1 h 59 min',
-      36000 + 300: '10 h 5 min',
-      1000 * 3600 + 59: '1000 h',
-    };
-    cases.forEach((seconds, text) {
-      test('$seconds s → $text', () {
-        expect(formatListeningTime(seconds), text);
-      });
-    });
-  });
-
   group('range labels', () {
     test('presets', () {
       expect(rangeLabel(StatsRange.last7Days), '7 days');

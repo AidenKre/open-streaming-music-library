@@ -3,7 +3,7 @@
 // the preview controller; the enabled states come from the model's fields.
 // Only the "+N more" expansion is local.
 import 'package:flutter/material.dart';
-import 'package:frontend/playback/preview_player.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewItemView, previewPlaying;

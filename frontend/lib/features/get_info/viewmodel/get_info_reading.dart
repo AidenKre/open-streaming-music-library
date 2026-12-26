@@ -1,0 +1,72 @@
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/conversion_available_provider.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/edit_outbox.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// What the app knows now of a track and of what can be done with it.
+typedef GetInfoReading = ({
+  /// Ready once the library and the server were asked, also when one could not
+  /// be read.
+  LoadStatus status,
+  String tabName,
+
+  /// As the library holds it, or as the page was opened with where that is not
+  /// known, and once it is gone.
+  TrackUI track,
+
+  /// The tags that can be edited; none until the track is read, and once it is
+  /// gone.
+  List<FieldDescriptor> tags,
+  bool offersConvert,
+
+  /// Whether an edit that waits is to rewrite the file on the server.
+  bool isFileWriteQueued,
+});
+
+/// The view model of the page watches this and its suggestions only, so that no
+/// change reaches it while the page is not drawn (see `keepWhileOpen`).
+final getInfoReadingProvider = Provider.autoDispose
+    .family<GetInfoReading, TrackScope>((ref, opened) {
+      final uuid = opened.track.uuidId;
+      final read = ref.watch(libraryTrackProvider(uuid));
+      final track = read.value ?? opened.track;
+      final info = ref.watch(appInfoProvider);
+      final isKnown = _isAnswered(read) && _isAnswered(info);
+      return (
+        status: read.isGone
+            ? const EmptyStatus(message: trackGoneMessage)
+            : isKnown
+            ? const ReadyStatus()
+            : const LoadingStatus(),
+        tabName: ref.watch(
+          navigationProvider.select((navigation) => navigation.tab.label),
+        ),
+        track: track,
+        tags: switch (info.value) {
+          final info? when read.value != null => editableFieldsFor(
+            info,
+            'track',
+          ),
+          _ => const [],
+        },
+        offersConvert:
+            !read.isGone && ref.watch(conversionAvailableProvider(track.codec)),
+        isFileWriteQueued:
+            ref.watch(_fileWriteQueuedProvider(uuid)).value ?? false,
+      );
+    });
+
+bool _isAnswered(AsyncValue<Object?> read) => read.hasValue || read.hasError;
+
+final _fileWriteQueuedProvider = StreamProvider.autoDispose
+    .family<bool, String>(
+      (ref, uuid) =>
+          ref.watch(editOutboxProvider).watchPendingMasterWrite(uuid),
+    );

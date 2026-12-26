@@ -1,16 +1,15 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/playback/playback_engine.dart'
     show EngineCommandFailure;
+import 'package:riverpod/riverpod.dart';
 
 /// Something the playback model found while deciding or playing.
 /// Resolvers return issues; only appliers (the playback core and
-/// PlaybackRequests) publish them. Nothing is shown to the user yet: the
-/// typed issues are the seam for later UI (error banner, re-download).
-sealed class PlaybackIssue {
+/// PlaybackRequests) publish them.
+sealed class PlaybackIssue extends ValueEqual {
   const PlaybackIssue();
 }
 
@@ -22,22 +21,17 @@ final class LocalFileMissing extends PlaybackIssue {
   final String path;
 
   @override
-  bool operator ==(Object other) =>
-      other is LocalFileMissing &&
-      other.trackUuid == trackUuid &&
-      other.path == path;
-
-  @override
-  int get hashCode => Object.hash(trackUuid, path);
+  List<Object?> get fields => [trackUuid, path];
 
   @override
   String toString() => 'LocalFileMissing($trackUuid, $path)';
 }
 
 /// How a source failure was classified. [missingLocalFile],
-/// [damagedLocalFile] and [gone] are confirmed and recovered (a stream
-/// fallback online, a skip offline; gone always skips). A transient stream
-/// failure is skipped only offline; unknown never skips.
+/// [damagedLocalFile], [gone] and [replacedOnServer] are confirmed and
+/// recovered (a stream fallback online, a skip offline; gone always skips; a
+/// replaced file is loaded anew). A transient stream failure is skipped only
+/// offline; unknown never skips.
 enum SourceFailureKind {
   missingLocalFile,
 
@@ -46,6 +40,10 @@ enum SourceFailureKind {
   /// plays; offline it is skipped, unmarked.
   damagedLocalFile,
   gone,
+
+  /// The server has another file for the track by now, and refuses the address
+  /// of the one before. The new one is loaded in its place.
+  replacedOnServer,
   transient,
   unknown,
 }
@@ -58,10 +56,16 @@ final class PlaybackSourceFailed extends PlaybackIssue {
     this.errorCode,
     this.errorMessage,
   });
+
+  /// Null while the player only suspects the failure and cannot name its track.
+  /// One that stopped playback is then published again with its track.
   final String? trackUuid;
   final SourceFailureKind kind;
   final int? errorCode;
   final String? errorMessage;
+
+  @override
+  List<Object?> get fields => [trackUuid, kind, errorCode, errorMessage];
 
   @override
   String toString() => 'PlaybackSourceFailed($trackUuid, $kind, $errorCode)';
@@ -74,6 +78,9 @@ final class PlaybackTaskFailed extends PlaybackIssue {
   final Object error;
 
   @override
+  List<Object?> get fields => [task, error];
+
+  @override
   String toString() => 'PlaybackTaskFailed($task, $error)';
 }
 
@@ -83,6 +90,9 @@ final class PlaybackTaskFailed extends PlaybackIssue {
 final class PlaybackEngineCommandFailed extends PlaybackIssue {
   const PlaybackEngineCommandFailed(this.failure);
   final EngineCommandFailure failure;
+
+  @override
+  List<Object?> get fields => [failure];
 
   @override
   String toString() => 'PlaybackEngineCommandFailed($failure)';
