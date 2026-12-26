@@ -1511,7 +1511,7 @@ def _flac24_at_96k_surround() -> dict:
 def test_the_source_parameters_come_from_the_probe(
     answer: Callable[[], dict | None], source_codec: str, expected: SourceAudioParams | None
 ) -> None:
-    assert conversion_module._source_params_from_probe(answer(), source_codec) == expected
+    assert conversion_module.source_params_from_probe(answer(), source_codec) == expected
 
 
 def _assert_db_matches_master(db: OwnedTestDatabase, uuid_id: str) -> dict:

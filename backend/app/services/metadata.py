@@ -4,7 +4,7 @@ import logging
 import math
 import os
 import unicodedata
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -12,11 +12,18 @@ from pathlib import Path
 from typing import Any
 
 from app.database.tracks import year_from_date
-from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
+from app.models.edit_fields import (
+    EDIT_FIELD_SPECS,
+    TAG_NUMBER_MAX,
+    TAG_TEXT_MAX_CHARS,
+    EditFieldSpec,
+    known_text,
+)
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.ffmpeg_runner import (
     CONTENT_FAILURES,
+    GENERAL_ERROR,
     NO_OPTIONS,
     NOT_FOUND,
     CaptureOverflow,
@@ -102,7 +109,7 @@ def is_wav(file_path: Path) -> bool:
 
 def _probe_for_write(path: Path, options: ToolOptions) -> dict | None:
     """ffprobe's answer under the options of a tag write. Raises ProbeUnavailable."""
-    with tool_options(options), probe_unavailable_raises():
+    with tool_options(options):
         return ffprobe_for_metadata(path, options.input_format)
 
 
@@ -168,6 +175,17 @@ def _require_same_audio(source: Path, dest: Path, options: ToolOptions) -> None:
     )
 
 
+def _run_tag_write(cmd: list[str], source: Path, dest: Path, options: ToolOptions) -> None:
+    """Runs ``cmd``, and once more after a general error: it may be a passing one."""
+    run = functools.partial(run_ffmpeg, cmd, dest, timeout=scaled_timeout(source), options=options)
+    try:
+        run()
+    except FfmpegError as e:
+        if e.category != GENERAL_ERROR:
+            raise
+        run()
+
+
 def write_metadata_tags(
     source: Path,
     dest: Path,
@@ -218,12 +236,7 @@ def write_metadata_tags(
     cmd.append(str(dest))
 
     try:
-        run_ffmpeg(
-            cmd,
-            dest,
-            timeout=scaled_timeout(source),
-            options=options,
-        )
+        _run_tag_write(cmd, source, dest, options)
     except FfmpegError as e:
         # The category only: ffmpeg's text names the file and the tag values.
         logger.warning("tag write failed: %s", describe_tool_error(e))
@@ -259,21 +272,6 @@ def write_metadata_tags(
 class ProbeUnavailable(RuntimeError):
     """ffprobe could not answer now (missing, cannot start, timed out, killed,
     or an answer that could not be read)."""
-
-
-_raise_if_unavailable: ContextVar[bool] = ContextVar("raise_if_unavailable", default=False)
-
-
-@contextmanager
-def probe_unavailable_raises() -> Iterator[None]:
-    """Within this block ffprobe_for_metadata (so get_track_metadata) raises
-    ProbeUnavailable when ffprobe cannot start, instead of returning None:
-    environmental, not the file's own refusal."""
-    token = _raise_if_unavailable.set(True)
-    try:
-        yield
-    finally:
-        _raise_if_unavailable.reset(token)
 
 
 _tool_options: ContextVar[ToolOptions] = ContextVar("tool_options", default=NO_OPTIONS)
@@ -326,14 +324,6 @@ def probe_timeout(timeout: float | None) -> float:
     """The bound for one probe: ``timeout``, else the shared probe bound
     (read at call time)."""
     return audio_identity.PROBE_TIMEOUT_S if timeout is None else timeout
-
-
-def _probe_unavailable(message: str, cause: BaseException | None = None) -> None:
-    """Unreadable for now (environmental): raises inside
-    probe_unavailable_raises, else None."""
-    if _raise_if_unavailable.get():
-        raise ProbeUnavailable(message) from cause
-    return
 
 
 def confirmed_probe[T](
@@ -421,13 +411,11 @@ def get_audio_bitrate_kbps(
 def ffprobe_for_metadata(
     file_path: Path, input_format: str | None = None, timeout: float | None = None
 ) -> dict | None:
-    """ffprobe's JSON for ``file_path``, or None. Bounded by ``timeout``
-    (default the shared probe bound). A tool that cannot start, a time-out, a
-    kill by any signal, an overflowing, empty or garbled answer is unreadable for now
-    (ProbeUnavailable inside probe_unavailable_raises, else None): startup
-    recovery treats only a refusal as the file's own answer, so nothing it
-    cannot prove reads as one. Any other non-zero exit is the file's own
-    answer (None)."""
+    """ffprobe's JSON for ``file_path``, or None when ffprobe refuses the file: any
+    non-zero exit, the file's own answer. Bounded by ``timeout`` (default the shared
+    probe bound). Raises ``ProbeUnavailable`` when it could not answer: a tool that
+    cannot start, a time-out, a kill by any signal, an overflowing, empty or garbled
+    answer."""
     try:
         with probe_registration() as registration:
             completed_process = run_capture(
@@ -448,28 +436,28 @@ def ffprobe_for_metadata(
                 options=registration,
             )
     except CaptureOverflow as e:
-        return _probe_unavailable("ffprobe answered too much", e)
+        raise ProbeUnavailable("ffprobe answered too much") from e
     except CaptureTimeout as e:
-        return _probe_unavailable("ffprobe timed out", e)
+        raise ProbeUnavailable("ffprobe timed out") from e
     except FfmpegError as e:  # not found, or cannot start
         if e.category == NOT_FOUND:
             tell_operator("ffprobe not found")
-        return _probe_unavailable(str(e), e)
+        raise ProbeUnavailable(str(e)) from e
     except OSError as e:  # setting up the pipes failed (e.g. EMFILE): cannot run now
-        return _probe_unavailable(f"ffprobe cannot run: {e.strerror or type(e).__name__}", e)
+        raise ProbeUnavailable(f"ffprobe cannot run: {e.strerror or type(e).__name__}") from e
 
     if completed_process.returncode < 0:
         # Killed by a signal (a stop, the OOM killer, a crash): says nothing
         # about the file. Startup recovery's content rule deletes a
         # leftover only on a refusal, so this must read as unknown there.
-        return _probe_unavailable("ffprobe was killed")
+        raise ProbeUnavailable("ffprobe was killed")
     if completed_process.returncode != 0:
         return None
 
     try:
         return json.loads(completed_process.stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError as e:
-        return _probe_unavailable("ffprobe answered garbage", e)
+        raise ProbeUnavailable("ffprobe answered garbage") from e
 
 
 def _format_tags(json_data: dict) -> dict[str, Any]:
@@ -488,7 +476,8 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         stream = {k.lower(): v for k, v in raw_stream.items()}
         stream_type = stream.get("codec_type")
         if stream_type == "audio":
-            audio_stream = stream
+            # The first one: what plays, and what the hash and the bitrate probe read.
+            audio_stream = audio_stream or stream
             continue
 
         if stream.get("disposition", {}).get("attached_pic") == 1:
@@ -528,13 +517,22 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         value = format_tags.get(spec.file_tag)
         if spec.value_type == "year":
             value = year_from_date(value)
-        elif spec.value_type == "int":
-            value = _parse_track_number(value)
-        elif isinstance(value, str):
-            value = value[:TAG_TEXT_MAX_CHARS]
-        setattr(metadata, spec.key, value)
+        setattr(metadata, spec.key, _kept_value(spec, value))
 
     return metadata
+
+
+def _kept_value(spec: EditFieldSpec, value: object) -> object:
+    """``value`` as a tag of ``spec`` is kept: a blank text or an impossible number is
+    unknown, a long text is cut."""
+    if spec.value_type == "int":
+        return _parse_track_number(value)
+    return known_text(value[:TAG_TEXT_MAX_CHARS]) if isinstance(value, str) else value
+
+
+def kept_tags(tags: Mapping[str, object]) -> dict[str, object]:
+    """``tags``, keyed by field, within the limits of the tags read from a file."""
+    return {spec.key: _kept_value(spec, tags.get(spec.key)) for spec in EDIT_FIELD_SPECS}
 
 
 class CoverArtTooLarge(Exception):

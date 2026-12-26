@@ -63,7 +63,6 @@ from app.services.metadata import (
     get_track_metadata,
     nfc_text,
     probe_registration,
-    probe_unavailable_raises,
     tool_options,
 )
 from app.services.path_sanitize import (
@@ -309,10 +308,7 @@ class Organizer:
                 )
             return ImportOutcome.MOVE_FAILED
         try:
-            with (
-                probe_unavailable_raises(),
-                tool_options(ToolOptions(registry=self.ctx.probe_registry)),
-            ):
+            with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 trackmetadata = confirmed_probe(
                     lambda: get_track_metadata(file_path=file_path), file_path, source
                 )
@@ -824,10 +820,7 @@ class Organizer:
         except OSError as e:  # Python 3.12 raises the others (EACCES, EIO ...)
             raise self._not_now() from e
         try:
-            with (
-                probe_unavailable_raises(),
-                tool_options(ToolOptions(registry=self.ctx.probe_registry)),
-            ):
+            with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 meta = get_track_metadata(file_path=path)
         except ProbeUnavailable as e:
             raise self._not_now() from e
@@ -900,6 +893,6 @@ def _safe_component(value: str | None) -> str | None:
     if value is None or not value.strip():
         return None
     try:
-        return sanitize_path_component(value)
+        return sanitize_path_component(value.strip())
     except UnsafePathComponent:
         return None

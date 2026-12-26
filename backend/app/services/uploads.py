@@ -331,7 +331,7 @@ def _item_out_from(row: dict, lookups: _PageLookups) -> UploadItemOut:
             )
         },
         error=error,
-        detected_metadata=detected,
+        detected_metadata=detected and upload_journal.with_kept_tags(detected),
         tag_write_supported=upload_journal.tag_write_supported(detected),
         duplicate_check=_duplicate_check(lookups, row),
         conflict_matches=_conflict_matches(lookups, row),

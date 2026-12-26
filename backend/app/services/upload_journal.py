@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from app.services.metadata import is_wav
+from app.services.metadata import is_wav, kept_tags
 from app.services.upload_errors import upload_item_not_committable
 from app.services.upload_receipt import _item_dir
 
@@ -37,6 +37,12 @@ def validated_extension(detected: dict | None) -> str | None:
         return None
     container = detected.get("container")
     return None if container is None else _EXTENSIONS.get(container)
+
+
+def with_kept_tags(detected: dict) -> dict:
+    """A stored check result, its tags within the limits of the tags read from a file."""
+    tags = detected.get("tags")
+    return {**detected, "tags": kept_tags(tags)} if isinstance(tags, dict) else detected
 
 
 def tag_write_supported(detected: dict | None) -> bool | None:
