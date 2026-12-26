@@ -54,7 +54,7 @@ void main() {
     ]);
   });
 
-  test('ducking is not a pause (D27)', () async {
+  test('ducking is not a pause', () async {
     focus.bind(AudioOutput.queue, owner);
     port
       ..emit(const AudioInterruptionBegan(AudioInterruptionKind.duck))
@@ -104,7 +104,7 @@ void main() {
     expect(port.listens, 1);
   });
 
-  group('7B.2a: acknowledged transfer between the queue and preview', () {
+  group('acknowledged transfer between the queue and preview', () {
     late FakeTimers timers;
     late AudioFocus transfer;
     late RelinquishingOwner queue;
@@ -352,23 +352,18 @@ void main() {
       expect(transfer.holder, AudioOutput.queue);
     });
 
-    test(
-      'R1-05: giving up an output whose acquire is pending cancels it',
-      () async {
-        await hold(AudioOutput.queue);
-        bool? granted;
-        unawaited(
-          transfer.acquire(AudioOutput.preview).then((g) => granted = g),
-        );
-        await pumpEventQueue();
-        transfer.giveUp(AudioOutput.preview);
-        await pumpEventQueue();
-        expect(granted, isFalse);
-        queue.acknowledge();
-        await pumpEventQueue();
-        expect(transfer.holder, AudioOutput.queue);
-      },
-    );
+    test('giving up an output whose acquire is pending cancels it', () async {
+      await hold(AudioOutput.queue);
+      bool? granted;
+      unawaited(transfer.acquire(AudioOutput.preview).then((g) => granted = g));
+      await pumpEventQueue();
+      transfer.giveUp(AudioOutput.preview);
+      await pumpEventQueue();
+      expect(granted, isFalse);
+      queue.acknowledge();
+      await pumpEventQueue();
+      expect(transfer.holder, AudioOutput.queue);
+    });
 
     test('giving up an output it does not hold changes nothing', () async {
       await hold(AudioOutput.queue);
@@ -519,7 +514,7 @@ void main() {
       );
     });
 
-    group('7-R1-23: a superseded transfer leaves its holder not yielded', () {
+    group('a superseded transfer leaves its holder not yielded', () {
       test(
         'giving up the pending target while the library still holds',
         () async {

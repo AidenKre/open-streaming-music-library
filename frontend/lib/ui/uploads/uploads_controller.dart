@@ -3,10 +3,10 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/models/count_text.dart' show formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
-import 'package:frontend/services/settings_service.dart'
-    show AppSettings, settingsProvider;
+import 'package:frontend/models/uploads_notice.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show FolderWalkResult;
 import 'package:frontend/services/uploads/upload_intent_store.dart'
@@ -18,31 +18,13 @@ import 'package:frontend/services/uploads/upload_source.dart'
 import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
-    show
-        LeftOutReason,
-        ReselectOutcome,
-        UploadIntentMissing,
-        UploadsUnavailable,
-        isBatchForgotten;
+    show ReselectOutcome, UploadsUnavailable, isBatchForgotten;
 import 'package:frontend/services/uploads/upload_zip_children.dart';
+import 'package:frontend/services/uploads/uploads_notices.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:path/path.dart' as p;
-
-/// How many rows the Uploads list reads at once; the list keeps only the
-/// pages it has shown.
-const uploadsListPageSize = 100;
-
-/// A message for the user after Add files or a reselect.
-@immutable
-class UploadsNotice {
-  const UploadsNotice(this.title, [this.lines = const []]);
-  final String title;
-
-  /// One line per file ("name: reason").
-  final List<String> lines;
-}
 
 /// One upload run as the page shows it: its label, its line (never a path)
 /// and whether its Cancel is offered.
@@ -314,7 +296,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       _,
       next,
     ) {
-      _importWithoutReview = next.value?.importWithoutReview ?? false;
+      _importWithoutReview = next.get(Setting.importWithoutReview);
       _notify();
     }, fireImmediately: true);
   }
@@ -368,15 +350,10 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   void _fail(Object error) {
     // The type only: never the message, which can carry paths.
     debugPrint('Uploads action failed: ${error.runtimeType}');
-    _notice = switch (error) {
-      // The page already says why network actions are off; the notice says
-      // the same.
-      UploadsUnavailable() => UploadsNotice(
-        _overview?.unavailableText ?? "Uploads aren't available right now",
-      ),
-      UploadIntentMissing() => const UploadsNotice(reviewItemNotHereText),
-      _ => UploadsNotice(reviewActionFailedText(error)),
-    };
+    _notice = uploadFailureNotice(
+      error,
+      unavailableText: _overview?.unavailableText,
+    );
   }
 
   @override
@@ -567,30 +544,18 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
     await _whileAdding((runStored) async {
       final selection = await _ref.read(uploadSourcePickerProvider).pick();
       if (selection.isEmpty) return;
-      final unreadable = leftOutReasonText(LeftOutReason.unreadable);
-      final lines = [
-        for (final name in selection.unavailable) '$name: $unreadable',
-      ];
-      if (selection.sources.isNotEmpty) {
-        final result = await _ref
-            .read(uploadManagerProvider)
-            .addFiles(selection.sources, onRunStored: runStored);
-        for (final f in result.leftOut) {
-          lines.add('${f.displayName}: ${leftOutReasonText(f.reason)}');
-        }
-      }
-      if (lines.isNotEmpty && !_disposed) {
-        final total = lines.length;
-        _notice = UploadsNotice(
-          total == 1
-              ? '1 file was left out'
-              : '${formatCount(total)} files were left out',
-          [
-            ...lines.take(_noticeLines),
-            if (total > _noticeLines) moreLeftOutText(total - _noticeLines),
-          ],
-        );
-      }
+      final result = selection.sources.isEmpty
+          ? null
+          : await _ref
+                .read(uploadManagerProvider)
+                .addFiles(selection.sources, onRunStored: runStored);
+      if (_disposed) return;
+      _notice =
+          leftOutNotice(
+            unreadable: selection.unavailable,
+            leftOut: result?.leftOut ?? const [],
+          ) ??
+          _notice;
     });
   }
 
@@ -621,15 +586,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   }
 
   @override
-  bool get offersAddFolder => switch (defaultTargetPlatform) {
-    TargetPlatform.macOS ||
-    TargetPlatform.windows ||
-    TargetPlatform.linux => true,
-    _ => false,
-  };
-
-  /// How many left-out files a notice lists by name.
-  static const _noticeLines = 20;
+  bool get offersAddFolder => _ref.read(capabilitiesProvider).offersAddFolder;
 
   @override
   Future<void> addFolder({
@@ -711,7 +668,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
               _notify();
             },
           );
-      return continued || !current();
+      return continued != null || !current();
     } on UploadSourceUnavailable {
       if (!_disposed && current()) {
         _notice = UploadsNotice(folderUnreadableText(name));
@@ -791,23 +748,10 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       path,
       walk,
       autoImport: _importWithoutReview,
-      onRunStored: runStored,
+      onRunStored: (_) => runStored(),
     );
-    final lines = [
-      for (final f in result.leftOut)
-        '${f.displayName}: ${leftOutReasonText(f.reason)}',
-    ];
-    if (lines.isNotEmpty && !_disposed) {
-      final total = lines.length;
-      _notice = UploadsNotice(
-        total == 1
-            ? '1 file was left out'
-            : '${formatCount(total)} files were left out',
-        [
-          ...lines.take(_noticeLines),
-          if (total > _noticeLines) moreLeftOutText(total - _noticeLines),
-        ],
-      );
+    if (!_disposed) {
+      _notice = leftOutNotice(leftOut: result.leftOut) ?? _notice;
     }
   }
 
@@ -879,7 +823,8 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
   @override
   Future<void> setImportWithoutReview(bool value) async {
     try {
-      await _ref.read(settingsProvider.notifier).setImportWithoutReview(value);
+      final settings = _ref.read(settingsProvider.notifier);
+      await settings.set(Setting.importWithoutReview, value);
     } catch (e) {
       _fail(e);
       _notify();

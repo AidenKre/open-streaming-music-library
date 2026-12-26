@@ -5,7 +5,7 @@ A leaf module: the core and the parts import it, and it imports no database modu
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -67,6 +67,25 @@ class ConversionUndo:
     error_text: str
     audio: AudioColumns
     retryable: bool | None = None
+
+
+class JournalRow(NamedTuple):
+    """An ``edit_journal`` row to be written: a destructive file step not made yet."""
+
+    intent: str
+    uuid_id: str
+    old_path: str | None = None
+    new_path: str | None = None
+    temp_path: str | None = None
+    conversion_job_id: int | None = None
+
+
+class StagedMaster(NamedTuple):
+    """The new file of a saved edit or conversion, while its journal row stands."""
+
+    path: str
+    converted: bool
+    """Other audio than the file it replaces, not only other tags."""
 
 
 class ConversionJobActive(Exception):
