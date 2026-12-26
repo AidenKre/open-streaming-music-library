@@ -29,12 +29,12 @@ _Server _osml([String path = '']) =>
       _ => http.Response('{"detail":"Not Found"}', 404),
     };
 
-_Server _redirectTo(String target) =>
-    (_) => http.Response('', 308, headers: {'location': target});
+_Server _redirectTo(String target, {int code = 308}) =>
+    (_) => http.Response('', code, headers: {'location': target});
 
 /// Passes every path on to the same path of [origin].
-_Server _passesOnTo(String origin) =>
-    (request) => _redirectTo('$origin${request.url.path}')(request);
+_Server _passesOnTo(String origin, {int code = 308}) =>
+    (request) => _redirectTo('$origin${request.url.path}', code: code)(request);
 
 /// The servers of a network, by origin. As the devices' own transport does,
 /// it follows the redirect of a GET unless the request says not to.
@@ -109,6 +109,7 @@ void main() {
   _addressWithoutScheme();
   _addressWithSlash();
   _redirectOnTheHost();
+  _redirectCodes();
   _redirectElsewhere();
 }
 
@@ -248,6 +249,26 @@ void _redirectOnTheHost() {
       expect(network.asked, contains('GET http://nas/b'));
       expect(await _savedAddress(), isNull);
     });
+  });
+}
+
+void _redirectCodes() {
+  group('a server that passes http on to https', () {
+    for (final code in [301, 302, 303, 307, 308]) {
+      test('with $code is kept as https', () async {
+        final network = _Network({
+          'http://nas': _passesOnTo('https://nas', code: code),
+          'https://nas': _osml(),
+        });
+        final session = await _session(network);
+
+        expect(
+          await session.connect('http://nas'),
+          _connectedTo('https://nas'),
+        );
+        expect(await _savedAddress(), 'https://nas');
+      });
+    }
   });
 }
 
