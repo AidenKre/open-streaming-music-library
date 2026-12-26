@@ -360,6 +360,88 @@ def test_a_run_of_every_suite_has_its_own_counts(change: Change) -> None:
     assert [c.folder for c in change.runs.test_runs("new")] == ["backend", "frontend", "osml"]
 
 
+def moved(page: str) -> list[str]:
+    """The names the page lists as moved."""
+    _, found, rest = page.partition("**Moved from another file without a change**")
+    block = rest.split("\n\n")[1] if found else ""
+    return [line[3:-1] for line in block.splitlines()]
+
+
+@pytest.mark.parametrize(("path", "make"), [(SERVER_TESTS, py), (APP_TESTS, dart)])
+def test_a_moved_file_lists_its_tests_as_moved_and_counts_only_the_others(
+    change: Change, path: str, make: Callable[..., str]
+) -> None:
+    there = path.replace("rows", "moved/rows" if make is dart else "test_moved")
+    # "other" has the code of the old "reworded", which has another code now
+    change.commit({path: None, there: make(other="2", kept="1", reworded="5")})
+    prefix = "test_" if make is py else ""
+    change.runs.outcomes = {("new", f"{prefix}kept"): FAIL}
+    code, page = change.run()
+    name = f"{there}::{'test_' if make is py else 'rows '}kept"
+    assert moved(page) == [name]
+    assert rows(page)[PASSED] == [2, 0]
+    # a moved test that does not pass is still red
+    assert code == 1
+    assert f"**Did not pass on the new code** (1)\n\n- `{name}`" in page
+    assert page.count(name) == 2
+
+
+def test_a_test_is_moved_only_from_a_place_that_no_longer_has_it_and_only_once(
+    change: Change,
+) -> None:
+    other = "backend/tests/test_other.py"
+    change.before = change.repo.commit({other: py(x="7")})
+    change.commit(
+        {
+            SERVER_TESTS: py(),
+            # an edited file takes one, a new file copies it a second time
+            other: py(x="7", kept="1"),
+            "backend/tests/test_split.py": py(reworded="2", x="7"),
+            "backend/tests/test_twice.py": py(reworded="2"),
+        }
+    )
+    page = change.run()[1]
+    names = [f"{other}::test_kept", "backend/tests/test_split.py::test_reworded"]
+    assert moved(page) == names
+    # they pass on both sides, and are listed nowhere else
+    assert [page.count(name) for name in names] == [1, 1]
+    # x is still where it was, and one of the two new "reworded" is a copy
+    assert rows(page)[NEW_PASSED] == [2, 0]
+
+
+def test_reruns_of_one_side_stop_at_their_limit_and_the_page_says_how_many_are_left(
+    change: Change,
+) -> None:
+    files = {f"frontend/test/{n}_test.dart": dart(**{n: "1"}) for n in "abcd"}
+    names = list(files)
+    change.commit(dict(files))
+    change.runs.broken = {(side, Path(name).name) for side in ("old", "new") for name in names}
+    change.runs.takes = 5 * 60
+    code, page = change.run()
+    assert code == 1
+    for side in ("old", "new"):
+        alone = [c.argv[-1] for c in change.runs.test_runs(side)][1:]
+        assert alone == ["test/a_test.dart", "test/b_test.dart"]
+        assert f"**{side.title()} code: not run alone**: 2 of the files that did not load" in page
+    assert all(f"- `{name}`" in page for name in names)
+
+
+def test_the_untouched_run_and_the_next_one_share_the_time_for_reruns(change: Change) -> None:
+    names = [f"frontend/test/{n}_test.dart" for n in "abc"]
+    change.before = change.repo.commit({name: dart(one="1") for name in names})
+    change.commit({name: dart(one="2") for name in names})
+    change.runs.broken = {("old", Path(name).name) for name in names}
+    change.runs.takes = 5 * 60
+    page = change.run()[1]
+    # both runs of all three, and two alone
+    assert len(change.runs.test_runs("old")) == 4
+    assert "**Old code: not run alone**: 3 of the files that did not load" in page
+    assert "New code: not run alone" not in page
+    # a file that gave the untouched run nothing says nothing about what changed
+    assert "not known whether they changed: 3 tests" in page
+    assert rows(page)[NEW_PASSED] == [0, 0]
+
+
 class Process:
     """Stands in for a started command, which runs until it is stopped when code is None."""
 
