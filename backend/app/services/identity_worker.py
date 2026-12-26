@@ -73,7 +73,7 @@ BACKOFF_S = (60, 3600, 86400)
 MAX_ATTEMPTS = len(BACKOFF_S) + 1  # 1 min, 1 h and 1 day waits, then failed on the 4th failure
 TOOL_MISSING_RETRY_S = 300.0
 
-_Stat = tuple[int, int, int]
+_Stat = audio_identity.StatSnapshot
 _stat = audio_identity.stat_snapshot
 # States that hold no print: a changed digest leaves them as they are.
 _FP_NO_PRINT = frozenset({"pending", "unavailable"})
@@ -542,7 +542,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
         if stat1 is not None:
-            values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1, strict=False))
+            values["file_size"] = stat1.size
         values.update(attempts=0, next_attempt_at=None, failure_reason=None)
         values.update(
             self._fp_after_exact(
@@ -682,7 +682,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
 
     def _fingerprint_step(self, subject: dict, now: int) -> StepResult:
         """Compute and store the pending fingerprint layer (one layer per step).
-        The CAS writes no stat_* or computed_at: those describe the exact compute."""
+        The CAS writes no file size or computed_at: those describe the exact compute."""
         uuid_id, path = subject["uuid_id"], subject["file_path"]
         self._layer = "fingerprint"
         self._stat1 = _stat(path)

@@ -35,7 +35,6 @@ def env(tmp_path: Path) -> tuple[OwnedTestDatabase, CoverArtManager, Path]:
 
 class _PipelineOptions(TypedDict, total=False):
     pool: WorkPool | None
-    name_attempts: int | None
 
 
 def _pipeline(
@@ -70,9 +69,9 @@ def test_a_pipeline_made_with_a_pool_gives_it_to_the_ingestor_only(
     env: tuple[OwnedTestDatabase, CoverArtManager, Path],
 ) -> None:
     sam = add_test_user(env[0], "Sam")
-    pool = WorkPool(hard_maximum=1, base_budget=1)
+    pool = WorkPool(hard_maximum=12, base_budget=1)
 
-    organizer, ingestor = _pipeline(env, sam, pool=pool, name_attempts=24)
+    organizer, ingestor = _pipeline(env, sam, pool=pool)
 
     assert ingestor.ctx.pool is pool
     assert not hasattr(organizer.ctx, "pool")

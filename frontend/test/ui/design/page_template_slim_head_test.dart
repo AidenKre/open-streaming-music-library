@@ -29,7 +29,7 @@ PageSpec _album({
   String slimTitle = 'Salt and Signal',
   VoidCallback? onSelect,
 }) => PageSpec(
-  title: const PageTitle('Night Drive', kind: .item, lineAbove: 'Album'),
+  title: const PageTitle('Night Drive'),
   exit: .back,
   headerButtons: [part('header button')],
   actions: [part('action')],
@@ -201,6 +201,31 @@ void _stayingToolsTests() {
       if (hasSlim) {
         expect(tools.first.top, greaterThan(tester.getRect(_listLine).bottom));
       }
+    }
+
+    // Without Back the tabs and the search are on the line of the title.
+    final stage = PageStage(tester, size: wideWindow);
+    await tester.pumpWidget(const SizedBox());
+    await stage.show(
+      PageSpec(
+        title: const PageTitle('Library'),
+        tools: PageTools(
+          tabs: part('tabs'),
+          search: part('search'),
+          sort: part('sort'),
+          stays: true,
+        ),
+        body: [pageRows(400)],
+      ),
+    );
+    await stage.scrollTo(2000);
+    for (final name in ['tabs', 'search', 'sort']) {
+      expect(isSeen(name), isTrue, reason: '$name beside the title');
+      expect(
+        stage.firstRowSeen.top,
+        greaterThanOrEqualTo(targetOf(tester, name).bottom),
+        reason: '$name beside the title',
+      );
     }
   });
 }
@@ -431,12 +456,17 @@ void _headerEndTests() {
   testWidgets('a page that draws the end of its header opens at its first row '
       'with the slim head right above that', (tester) async {
     final stage = PageStage(tester);
+    await stage.show(_albumWithOwnEnd());
+    final firstRow = tester.getTopLeft(rowAt(0)).dy;
+    await stage.scrollTo(2000);
+    final slimHead = tester.getRect(find.byType(PageSlimHeadBar));
+
+    await stage.showOtherTab();
     await stage.show(
-      _albumWithOwnEnd(start: const StartAtRow(0, rowHeight: rowHeight)),
+      _albumWithOwnEnd(start: StartAtOffset(firstRow - slimHead.bottom)),
     );
     await tester.pump();
 
-    final slimHead = tester.getRect(find.byType(PageSlimHeadBar));
     expect(isSeen('cover'), isTrue);
     expect(stage.firstRowSeen.row, 0);
     expect(stage.firstRowSeen.top, closeTo(slimHead.bottom, 0.5));

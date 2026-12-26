@@ -5,6 +5,7 @@ import 'package:frontend/features/stats/viewmodel/stats_reading.dart';
 import 'package:frontend/features/stats/viewmodel/stats_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/chart_scale.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/duration_text.dart';

@@ -6,8 +6,12 @@ import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
+import 'package:frontend/providers/conversion_available_provider.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
@@ -15,6 +19,7 @@ import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
+import '../settings/settings_harness.dart' show HeldSettings;
 
 /// How many artists [LibraryPageHarness.create] adds with `hasMany`: more than
 /// two pages of rows.
@@ -31,6 +36,9 @@ const manyCount = 150;
 /// | Di 1   | single grouping 11 | s3 'Coral'                   | 600   |
 ///
 /// 'Ember' was played last and 'Fog' before it; nothing else was ever played.
+/// Every track is FLAC and, but for 'Beam', 180 seconds long. The size of the
+/// file on the server is unknown for 'Fog'. Downloads are set to 192 kbps, and
+/// the server converts.
 class LibraryPageHarness extends SteeredLibraryHarness {
   LibraryPageHarness._({
     required super.offline,
@@ -72,10 +80,35 @@ class LibraryPageHarness extends SteeredLibraryHarness {
   final bool _isEmpty;
   final bool _hasSynced;
   final bool _hasMany;
+  final _offersConvert = testValue(true);
+  final settings = HeldSettings(
+    const AppSettings().withValue(Setting.downloadQuality, '192'),
+  );
   ProviderSubscription<LibraryState>? _page;
 
   /// Every state the page was in while it was listened to, oldest first.
   final states = <LibraryState>[];
+
+  @override
+  List<Override> get overrides => [
+    ...super.overrides,
+    settingsProvider.overrideWith(() => settings),
+    conversionAvailableProvider.overrideWith(
+      (ref, _) => ref.watch(_offersConvert),
+    ),
+  ];
+
+  /// Sets downloads to [quality].
+  Future<void> setDownloadQuality(String quality) async {
+    await container.read(settingsProvider.future);
+    final set = settings.set(Setting.downloadQuality, quality);
+    settings.writes.last.succeed();
+    await set;
+  }
+
+  /// Whether the server converts for this device.
+  set offersConvert(bool value) =>
+      container.read(_offersConvert.notifier).set(value);
 
   @override
   Future<void> seed(CatalogSeed seed) async {
@@ -101,13 +134,13 @@ class LibraryPageHarness extends SteeredLibraryHarness {
   }
 
   Future<void> _tracks(CatalogSeed seed) async {
-    for (final (uuid, title, artist, album, number, added) in const [
-      ('m2', 'Dust', (4, 'Ann'), (23, 'Moth'), 1, 400),
-      ('m1', 'Ember', (4, 'Ann'), (23, 'Moth'), 2, 400),
-      ('z1', 'Glow', (3, 'Bo'), (21, 'Zinc'), 1, 500),
-      ('a1', 'Fog', (2, 'Cy'), (22, 'Air'), 1, 200),
-      ('s2', 'Beam', (3, 'Bo'), (12, null), 1, 300),
-      ('s3', 'Coral', (1, 'Di'), (11, null), 1, 600),
+    for (final (uuid, title, artist, album, number, added, size) in const [
+      ('m2', 'Dust', (4, 'Ann'), (23, 'Moth'), 1, 400, 30000000),
+      ('m1', 'Ember', (4, 'Ann'), (23, 'Moth'), 2, 400, 20000000),
+      ('z1', 'Glow', (3, 'Bo'), (21, 'Zinc'), 1, 500, 41000000),
+      ('a1', 'Fog', (2, 'Cy'), (22, 'Air'), 1, 200, null),
+      ('s2', 'Beam', (3, 'Bo'), (12, null), 1, 300, 12000000),
+      ('s3', 'Coral', (1, 'Di'), (11, null), 1, 600, 7000000),
     ]) {
       await seed.track(
         uuid,
@@ -121,6 +154,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
         year: album.$1 == 23 ? 1999 : null,
         art: uuid == 'm2' ? 31 : null,
         codec: 'flac',
+        masterSize: size,
         downloaded: _onDevice.contains(uuid),
         quality: _onDevice.contains(uuid) ? '320' : null,
         unknown: {if (album.$2 == null) 'album', if (uuid == 's2') 'duration'},
@@ -200,6 +234,14 @@ class LibraryPageHarness extends SteeredLibraryHarness {
     return shows((state) => state.tab == tab && state.isRead);
   }
 
+  /// Picks the rows [names] of [tab], or takes those picks back.
+  Future<void> pick(MediaKind tab, List<String> names) async {
+    await show(tab);
+    for (final name in names) {
+      commands.tapRow(id(name));
+    }
+  }
+
   LibraryState get state => container.read(libraryStateProvider);
 
   LibraryCommands get commands => container.read(libraryCommandsProvider);
@@ -238,6 +280,8 @@ class LibraryPageHarness extends SteeredLibraryHarness {
 }
 
 extension LibraryRows on LibraryState {
+  bool get isSelecting => mode is SelectMode;
+
   /// What the rows are called, in their order.
   List<String> get names => [for (final row in rows) row.name];
 

@@ -1,8 +1,10 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show PaintingContextCallback;
 import 'package:flutter/widgets.dart';
 
+import 'coverable.dart';
 import 'panel_area.dart';
 import 'state_after_build.dart';
 
@@ -23,13 +25,16 @@ class CoveredPage extends StatefulWidget {
   State<CoveredPage> createState() => _CoveredPageState();
 }
 
-class _CoveredPageState extends State<CoveredPage> with StateAfterBuild {
+class _CoveredPageState extends State<CoveredPage>
+    with StateAfterBuild, Coverable {
   final _snapshot = SnapshotController();
   final _painter = _PicturePainter();
-  PageCover _cover = PageCover.none;
 
   @override
-  Listenable get followed => widget.area.pageCover;
+  ValueListenable<PageCover> get followed => widget.area.pageCover;
+
+  @override
+  bool get isCoveredNow => followed.value != PageCover.none;
 
   @override
   void dispose() {
@@ -40,34 +45,26 @@ class _CoveredPageState extends State<CoveredPage> with StateAfterBuild {
 
   @override
   void takeFollowed() {
-    _cover = widget.area.pageCover.value;
-    _snapshot.allowSnapshotting = _cover != PageCover.none;
-    _painter.isBlurred = _cover == PageCover.blurred;
+    super.takeFollowed();
+    _snapshot.allowSnapshotting = isCovered;
+    _painter.isBlurred = followed.value == PageCover.blurred;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final isCovered = _cover != PageCover.none;
-
-    return TickerMode(
-      enabled: !isCovered,
-      child: ExcludeSemantics(
-        excluding: isCovered,
-        child: IgnorePointer(
-          ignoring: isCovered,
-          child: ExcludeFocus(
-            excluding: isCovered,
-            child: SnapshotWidget(
-              controller: _snapshot,
-              painter: _painter,
-              autoresize: true,
-              child: widget.child,
-            ),
-          ),
+  Widget build(BuildContext context) => TickerMode(
+    enabled: !isCovered,
+    child: IgnorePointer(
+      ignoring: isCovered,
+      child: buildCoverable(
+        SnapshotWidget(
+          controller: _snapshot,
+          painter: _painter,
+          autoresize: true,
+          child: widget.child,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Draws the picture of a page, sharp or blurred. The blurred one is made once

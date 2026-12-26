@@ -93,6 +93,8 @@ void _libraryProblemTests() {
       ),
       (SyncingLine(), null),
       (SyncFailedLine(), "Couldn't sync your library."),
+      (ListensRestoredLine(), null),
+      (SyncFailedLine(), "Couldn't sync your library."),
       (NoSyncLine(), null),
     ]) {
       page.syncLine = line;
