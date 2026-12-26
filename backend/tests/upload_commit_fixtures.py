@@ -13,7 +13,7 @@ import json
 import uuid as uuid_mod
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 from app.database.database import Database
 from app.services.audio_identity import (
@@ -28,8 +28,7 @@ from app.services.metadata import write_metadata_tags
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_commit import UploadCommitWorker, _ComputeExact, _CoverArt
 from app.services.upload_validation import staged_identity_columns
-from app.services.waiting_work import WaitingWork
-from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
+from app.services.work_pool import WorkLevel
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import SourcePoolRig
 from tests.sqlite_helpers import sql_exec
@@ -312,18 +311,6 @@ def library_root(db: Database, music: Path, owner_id: int) -> Path:
     return music / user["library_folder"]
 
 
-class CommitWorkerOptions(TypedDict, total=False):
-    after_prepared: Callable[[dict], str] | None
-    idle_poll_s: float
-    seam: Callable[[str], None] | None
-    pool: WorkPool | None
-    instance: int
-    sources: Mapping[str, SourceLevel] | None
-    turns: UserTurns | None
-    waiting_work: WaitingWork | None
-    unusable_named: set[int] | None
-
-
 def make_commit_worker(
     db: Database,
     music: Path,
@@ -388,7 +375,3 @@ class CommitPool(SourcePoolRig):
 
 def sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-def copy_tree_hashes(root: Path) -> dict:
-    return {str(p.relative_to(root)): sha(p) for p in sorted(root.rglob("*")) if p.is_file()}

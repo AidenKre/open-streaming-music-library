@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
+from tests.cli_fixtures import cli_settings
 
 _DIRS = {
     "IMPORT_DIR": "import_dir",
@@ -205,3 +206,24 @@ def test_a_half_gigabyte_encoded_cache_is_accepted(
     monkeypatch.setenv("ENCODED_CACHE_SIZE_GB", "0.5")
 
     assert Settings(_env_file=None).encoded_cache_size_gb == 0.5
+
+
+def test_pre_encoding_leaves_its_reserve_free_on_top_of_the_floor_of_uploads(
+    tmp_path: Path,
+) -> None:
+    settings = cli_settings(
+        tmp_path,
+        storage_free_space_floor_bytes=3 * 1024**3,
+        pre_encode_free_space_reserve_bytes=2 * 1024**3,
+    )
+
+    assert settings.pre_encode_free_space_floor_bytes == 5 * 1024**3
+
+
+def test_pre_encoding_refuses_a_reserve_too_small_for_uploads(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError) as caught:
+        cli_settings(tmp_path, pre_encode_free_space_reserve_bytes=1024**3 - 1)
+
+    assert [(error["loc"], error["type"]) for error in caught.value.errors()] == [
+        (("pre_encode_free_space_reserve_bytes",), "greater_than_equal")
+    ]

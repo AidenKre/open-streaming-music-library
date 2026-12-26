@@ -10,6 +10,7 @@ import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/library_selection.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_sync_status.dart';
 
 /// The state of the Library page from what the model says ([reading]).
 /// [isBusy] is whether anything is being started, [isShufflingLibrary] whether
@@ -31,7 +32,7 @@ LibraryState buildLibraryState(
     searchText: searchText,
     isDownloadedOnly: isDownloadedOnly,
     counts: reading.counts,
-    status: _status(reading.rows, searchText: searchText),
+    status: _status(reading),
     rows: [for (final item in reading.rows.items) _row(item, reading)],
     moreStatus: reading.rows.moreStatus(failure: libraryRowsFailedMessage),
     alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
@@ -54,14 +55,24 @@ LibraryState buildLibraryState(
   );
 }
 
-LoadStatus _status(PagedRows<LibraryItem> rows, {required String searchText}) {
+LoadStatus _status(LibraryReading reading) {
+  final rows = reading.rows;
   if (rows.items.isNotEmpty) return const ReadyStatus();
   if (rows.hasOnlyFailed) {
     return const ErrorStatus(message: libraryLoadFailedMessage, canRetry: true);
   }
   if (!rows.isSettledEmpty) return const LoadingStatus();
-  return EmptyStatus(
-    message: searchText.isEmpty ? null : noResultsMessage(searchText),
+  final ListQuery(:kind, :searchText, :filter) = reading.query;
+  return statusOfEmptyList(
+    message: searchText.isEmpty
+        ? emptyListMessage(
+            kind,
+            downloadedOnly: filter == LibraryFilter.downloaded,
+          )
+        : noResultsMessage(searchText),
+    hasMusic: reading.hasMusic,
+    hasSynced: reading.hasSynced,
+    syncLine: reading.syncLine,
   );
 }
 

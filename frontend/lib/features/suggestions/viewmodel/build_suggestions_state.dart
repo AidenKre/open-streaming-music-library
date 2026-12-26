@@ -23,6 +23,7 @@ SuggestionsState buildSuggestionsState(
                 playOffReason: playOffReason,
               ),
           ],
+          pickRound: rail.pickRound,
           updateStatus: rail.hasFailed && status is ReadyStatus
               ? const ErrorStatus(
                   message: suggestionsUpdateFailedMessage,
@@ -31,6 +32,7 @@ SuggestionsState buildSuggestionsState(
               : const ReadyStatus(),
         ),
   ],
+  alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
   isBusy: isBusy,
 );
 
