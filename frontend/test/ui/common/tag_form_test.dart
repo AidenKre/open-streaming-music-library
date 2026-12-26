@@ -82,6 +82,8 @@ void main() {
   _suggestionTests();
   _rebuildTests();
   _numberTests();
+  _pasteTests();
+  _textLengthTests();
   _numberKeyboardTests();
   _hintTests();
   _readOnlyTests();
@@ -356,17 +358,87 @@ void _numberTests() {
     });
   }
 
-  testWidgets('a number takes more digits than a year, and one with too many '
-      'to count with is cut and not taken for cleared', (tester) async {
-    final page = TagFormPage(fields: const [trackField]);
+  testWidgets('a number takes nine digits and no tenth, typed or pasted', (
+    tester,
+  ) async {
+    final page = TagFormPage(fields: const [trackField, discField]);
     await _show(tester, page);
-    await tester.enterText(_track, '12345');
-    expect(page.edit.toPayload(), {'track_number': 12345});
+    for (final field in [_track, fieldLabelled('Disc')]) {
+      await tester.showKeyboard(field);
+      await tester.pump();
+      await typeIn(tester, field, '12345678');
+      await typeIn(tester, field, '9');
+      await typeIn(tester, field, '7');
+      expect(shownIn(tester, field), '123456789');
+    }
+    expect(page.edit.toPayload(), {
+      'track_number': 123456789,
+      'disc_number': 123456789,
+    });
 
-    await tester.enterText(_track, '1234567890123456789012345');
+    await _empty(tester, _track);
+    await tester.enterText(_track, '9876543210');
     await tester.pump();
-    expect(page.edit.toPayload(), {'track_number': 123456789012345678});
-    expect(shownIn(tester, _track), '123456789012345678');
+    expect(shownIn(tester, _track), '987654321');
+  });
+}
+
+void _pasteTests() {
+  // Each paste goes in the place of what is selected, from the first index to
+  // the second.
+  for (final (field, label, stored, from, to, pasted, shown) in [
+    (trackField, 'Track', 7, 0, 1, '2/11', '2'),
+    (discField, 'Disc', 1, 0, 1, 'Disc 3 of 12', '3'),
+    (trackField, 'Track', 15, 1, 1, '2/11', '125'),
+    (yearField, 'Year', 2019, 0, 4, '8 March 2019', '2019'),
+    (yearField, 'Year', 1984, 0, 4, '03/08/2019', '2019'),
+    (yearField, 'Year', 1984, 0, 4, '20190308', '2019'),
+    (yearField, 'Year', 19, 2, 2, ', 8 May 84', '198'),
+  ]) {
+    testWidgets('"$pasted" pasted into $stored from $from to $to shows $shown, '
+        'and a paste without a digit changes nothing', (tester) async {
+      final page = TagFormPage(fields: [field], stored: {field.key: stored});
+      await _show(tester, page);
+      final target = fieldLabelled(label);
+
+      await _putCaret(tester, target, from, end: to);
+      await typeIn(tester, target, pasted);
+      expect(shownIn(tester, target), shown);
+      expect(page.edit.toPayload(), {field.key: int.parse(shown)});
+
+      await _putCaret(tester, target, 0, end: 1);
+      await typeIn(tester, target, '-/ x');
+      expect(shownIn(tester, target), shown);
+      expect(selectionIn(tester, target).end, 1);
+    });
+  }
+}
+
+void _textLengthTests() {
+  testWidgets('a text takes 1,000 characters as the server counts them; of a '
+      'paste that is too long its end is left out', (tester) async {
+    final page = TagFormPage(fields: const [titleField]);
+    await _show(tester, page);
+    // Two UTF-16 units and one character to the server.
+    const clef = '\u{1D11E}';
+    await tester.enterText(_title, clef * 1001);
+    await tester.pump();
+    expect(page.edit.toPayload(), {'title': clef * 1000});
+
+    // One letter to a person and two characters to the server.
+    const accented = 'e\u0301';
+    await tester.enterText(_title, accented * 501);
+    await tester.pump();
+    expect(page.edit.toPayload(), {'title': accented * 500});
+
+    await tester.enterText(_title, 'a' * 998);
+    await _putCaret(tester, _title, 0);
+    await typeIn(tester, _title, 'bcd');
+    expect(page.edit.toPayload(), {'title': 'bc${'a' * 998}'});
+    expect(caretIn(tester, _title), 2);
+
+    await typeIn(tester, _title, 'z');
+    expect(page.edit.toPayload(), {'title': 'bc${'a' * 998}'});
   });
 }
 
