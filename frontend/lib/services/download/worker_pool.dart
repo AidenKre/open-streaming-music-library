@@ -293,6 +293,23 @@ class WorkerPool {
     timer.cancel();
   }
 
+  /// Takes the progress of one download of [uuidId] and shows it when it comes
+  /// to another whole percent: each change of the queue copies its list and
+  /// tells all who watch it, and a download reports every chunk.
+  void Function(double progress) _progressOf(String uuidId) {
+    var shownPercent = 0;
+    return (progress) {
+      final percent = (progress * 100).floor();
+      if (percent == shownPercent) return;
+      shownPercent = percent;
+      _queue.markJobByUuid(
+        uuidId,
+        (j) => j.withStatus(Active(progress: progress)),
+        where: (j) => j.isActive,
+      );
+    };
+  }
+
   Future<void> _runJob(String uuidId, int generation) async {
     var cancelRequested = false;
     void requestCancel() => cancelRequested = true;
@@ -313,13 +330,7 @@ class WorkerPool {
         generationCheck: () =>
             generation == _resetGeneration && !_fencedUuids.contains(uuidId),
         isCancelled: () => cancelRequested,
-        onProgress: (progress) {
-          _queue.markJobByUuid(
-            job.uuidId,
-            (j) => j.withStatus(Active(progress: progress)),
-            where: (j) => j.isActive,
-          );
-        },
+        onProgress: _progressOf(uuidId),
         registerCanceller: (canceller) {
           // A worker from before a reset must not register over a newer one.
           if (generation != _resetGeneration) return;
@@ -376,12 +387,7 @@ class WorkerPool {
         case DownloadOutcomeKind.otherFailure:
           _queue.markJobByUuid(
             uuidId,
-            (j) => j.withStatus(
-              Failed(
-                message: outcome.errorMessage ?? 'unknown error',
-                serverSentence: outcome.serverSentence,
-              ),
-            ),
+            (j) => j.withStatus(_failedBy(outcome)),
             where: (j) => j.isActive,
           );
         case DownloadOutcomeKind.cancelled:
@@ -409,3 +415,9 @@ class WorkerPool {
     }
   }
 }
+
+Failed _failedBy(DownloadOutcome outcome) => Failed(
+  message: outcome.errorMessage ?? 'unknown error',
+  serverSentence: outcome.serverSentence,
+  isFinal: outcome.isFinal,
+);

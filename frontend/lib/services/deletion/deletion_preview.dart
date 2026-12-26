@@ -1,23 +1,18 @@
 // What the server's preview says about each selected
 // track, and whether the selection may be confirmed.
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 
 /// A selected track as the caller holds it: the UUID and the revision the
 /// app last saw (null: unknown; never 0).
-class DeletionCandidate {
+class DeletionCandidate extends ValueEqual {
   const DeletionCandidate(this.uuid, this.baseRevision);
   final String uuid;
   final int? baseRevision;
 
   @override
-  bool operator ==(Object other) =>
-      other is DeletionCandidate &&
-      other.uuid == uuid &&
-      other.baseRevision == baseRevision;
-
-  @override
-  int get hashCode => Object.hash(uuid, baseRevision);
+  List<Object?> get fields => [uuid, baseRevision];
 
   @override
   String toString() => 'DeletionCandidate($uuid, $baseRevision)';

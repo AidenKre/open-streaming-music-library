@@ -26,7 +26,8 @@ from app.services.pipeline import make_pipeline
 from tests.database_fixtures import OwnedTestDatabase
 from tests.import_stand_ins import ImportProbes, write_import_mp3
 from tests.owned_database import add_test_user
-from tests.rows import must
+from tests.rows import must, stored_tracks
+from tests.sqlite_helpers import sqlite_error
 
 _Env = tuple[OwnedTestDatabase, Path, ImportDispatcher, list[tuple[int, Path]], list[int]]
 
@@ -219,11 +220,11 @@ def test_a_zip_under_sams_folder_lands_only_in_sams_library(
 
     assert dispatcher.dispatch(archive) is ImportOutcome.IMPORTED
 
-    sams = db.get_tracks(owner_id=sam)
+    sams = stored_tracks(db, owner_id=sam)
     assert sorted(must(t.metadata.title) for t in sams) == ["Airbag", "Lucky"]
     assert all(t.file_path.is_relative_to(music / "sam") for t in sams)
-    assert db.get_tracks(owner_id=alex) == []
-    assert db.get_tracks(owner_id=db.owner_id) == []
+    assert stored_tracks(db, owner_id=alex) == []
+    assert stored_tracks(db) == []
     # Extracted under sam's numeric workspace, never another owner's.
     assert [p.name for p in workspace.iterdir()] == [f"u{sam}"]
 
@@ -297,9 +298,7 @@ def test_owned_folders_are_the_case_folded_folders_of_the_users(tmp_path: Path) 
 
 
 def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path: Path) -> None:
-    _, dispatcher = _dispatcher_with_failing_lookup(
-        tmp_path, sqlite3.OperationalError("database is locked")
-    )
+    _, dispatcher = _dispatcher_with_failing_lookup(tmp_path, sqlite_error("database is locked"))
 
     assert dispatcher.owned_folders() is None
 
@@ -307,9 +306,7 @@ def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path: Path) -> None
 def test_a_failed_owner_lookup_waits_on_the_list(tmp_path: Path) -> None:
     """A locked database while looking for the folder's owner is the same
     "tried again later" outcome as the ingest's own database errors."""
-    root, dispatcher = _dispatcher_with_failing_lookup(
-        tmp_path, sqlite3.OperationalError("database is locked")
-    )
+    root, dispatcher = _dispatcher_with_failing_lookup(tmp_path, sqlite_error("database is locked"))
     song = _drop(root, "sam/song.mp3")
     note = AttemptNote()
     token = attempt_note.set(note)

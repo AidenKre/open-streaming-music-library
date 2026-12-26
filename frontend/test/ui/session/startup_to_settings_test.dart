@@ -8,24 +8,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/main.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/server_address_page.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/signed_in_frame.dart';
 import 'package:frontend/ui/startup_gate.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 
-/// Real StartupGate -> session host -> AppShell -> top-bar Settings ->
+/// Real StartupGate -> session host -> signed-in frame -> top-bar Settings ->
 /// Disconnect (not only a globally overridden harness).
 void main() {
   late AppDatabase db;
@@ -53,7 +55,7 @@ void main() {
   Future<void> pumpLiveApp(WidgetTester tester) async {
     await tester.pumpWidget(
       harness.wrap(
-        const StartupGate(),
+        signInGate(),
         overrides: [
           noSessionApi,
           credentialStoreTestOverride(),
@@ -66,7 +68,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(AppShell), findsOneWidget);
+    expect(find.byType(SignedInFrame), findsOneWidget);
     // The mounted session host reaches the model through the controller.
     expect(service.activations, 1);
   }
@@ -96,7 +98,7 @@ void main() {
     expect(service.resets, 1);
     expect(find.byType(ServerAddressPage), findsOneWidget);
     expect(find.byType(SettingsPage), findsNothing);
-    expect(find.byType(AppShell), findsNothing);
+    expect(find.byType(SignedInFrame), findsNothing);
     await teardownTree(tester);
   });
 
@@ -156,7 +158,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // The tab detail is reached from Home's Artists entry point; Escape
+  // The tab detail is reached from the root of the Library tab; Escape
   // follows the same dispatch. Both inputs run the whole sequence.
   for (final (name, back) in [
     ('system back', (WidgetTester t) => t.binding.handlePopRoute()),
@@ -198,7 +200,7 @@ void main() {
       );
       await goBack();
       expect(find.byType(SettingsPage), findsNothing, reason: 'back -> shell');
-      // Tab routes: Home -> Artists browse -> artist detail.
+      // The Library tab: its root -> artist detail.
       await tester.tap(find.text('Artists').hitTestable());
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ann').hitTestable());
@@ -208,15 +210,14 @@ void main() {
       expect(
         find.text('Air').hitTestable(),
         findsNothing,
-        reason: 'back -> Artists browse',
+        reason: 'back -> the root of the tab',
       );
       expect(find.text('Ann').hitTestable(), findsOneWidget);
+      // At the root of a tab, back leaves the frame and the tab in place.
       await goBack();
-      expect(find.byType(HomePage), findsOneWidget, reason: 'back -> Home');
-      // At the shell root, back leaves the shell in place.
-      await goBack();
-      expect(find.byType(AppShell), findsOneWidget);
-      expect(find.byType(HomePage), findsOneWidget);
+      expect(find.byType(SignedInFrame), findsOneWidget);
+      expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+      expect(find.byType(HomePage), findsNothing);
       await teardownTree(tester);
     });
   }

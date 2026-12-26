@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/preview_player.dart';
@@ -27,6 +27,8 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:riverpod/misc.dart' show ProviderBase;
+import 'package:riverpod/riverpod.dart';
 
 /// Coordinates a full local reset of frontend-owned state in three steps:
 ///
@@ -50,9 +52,9 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 /// the old store.
 ///
 /// Quiesce and wipe failures are aggregated into one [LocalResetException].
-/// New subsystems join by implementing [Quiescable] / [LocalResettable]
-/// (or adding a thin adapter) and registering in the providers — no edits
-/// to this class required.
+/// A new subsystem joins with an entry in [localQuiescablesProvider], and by
+/// implementing [LocalResettable] (or adding a thin adapter) and registering
+/// in [localResettablesProvider] — no edits to this class required.
 class LocalResetService {
   LocalResetService(
     this._ref, {
@@ -70,8 +72,10 @@ class LocalResetService {
   /// answer that arrives after a reset or a log-out: in
   /// `settings_service.dart` the stream-quality reconcile
   /// (`SettingsNotifier._syncQualityFromBackend`) and the stream-quality
-  /// change (`SettingsNotifier.setStreamQualityFull`), and in
-  /// `app_info_service.dart` the capabilities cache (`AppInfoService.load`).
+  /// change (`SettingsNotifier.setStreamQualityFull`, which also never sends a
+  /// change that still waits), and in `app_info_service.dart` the capabilities
+  /// cache (`AppInfoService.load`).
+  /// In `last_syncs.dart` a run started before one reports nothing (`SyncRun`).
   int get generation => _generation;
   int _generation = 0;
 
@@ -249,10 +253,10 @@ class LocalResetService {
   /// without quiescing: no signed-in work runs yet. The cold-start recovery
   /// may already run in this scope and is not stopped: its two local members
   /// are the owned-file cleanup, whose pass is fenced by the binding row, and
-  /// the download reconcile, which only clears file paths of rows the wipe
-  /// deletes. A new recovery member that writes unfenced rows would break
-  /// this. Clears the marker only when the whole wipe succeeds; throws like
-  /// [reset] otherwise.
+  /// the download reconcile, which clears file paths of rows the wipe deletes
+  /// and whose time is dropped by the new generation. A new recovery member
+  /// that writes unfenced rows would break this. Clears the marker only when
+  /// the whole wipe succeeds; throws like [reset] otherwise.
   Future<void> completePendingReset() async {
     _generation++;
     try {
@@ -311,7 +315,7 @@ class LocalResetService {
       try {
         await q.quiesce().timeout(quiesceTimeout);
       } catch (e, st) {
-        failures.add(LocalResetFailure(q.runtimeType, e, st, quiesce: true));
+        failures.add(LocalResetFailure.quiesce(q.quiesceName, e, st));
       }
     }
   }
@@ -351,18 +355,28 @@ class LocalResetService {
 /// parsing strings.
 class LocalResetFailure {
   LocalResetFailure(
-    this.subsystem,
+    Type this.subsystem,
     this.error,
     this.stackTrace, {
     this.participant,
-    this.quiesce = false,
-  });
+  }) : step = '$subsystem',
+       quiesce = false;
+
+  /// The [Quiescable] named [step] failed to stop or timed out.
+  LocalResetFailure.quiesce(this.step, this.error, this.stackTrace)
+    : subsystem = null,
+      participant = null,
+      quiesce = true;
+
+  /// What the report calls the step that failed.
+  final String step;
 
   /// A quiesce step failed or timed out: the wipe still ran, and the fence
   /// keeps its late work out of the new store, so nothing was left behind.
   final bool quiesce;
 
-  final Type subsystem;
+  /// Null for a quiesce step, which has only its name.
+  final Type? subsystem;
 
   /// The participant that failed, when known (lets callers ask what was
   /// left behind, e.g. whether the database wipe failed).
@@ -371,7 +385,7 @@ class LocalResetFailure {
   final StackTrace stackTrace;
 
   @override
-  String toString() => '$subsystem: $error';
+  String toString() => '$step: $error';
 }
 
 /// Thrown by [LocalResetService.reset] when at least one subsystem failed
@@ -415,21 +429,65 @@ class LocalResetAbortedException implements Exception {
 }
 
 /// Quiesce participants, run in THIS order (no priority sort) after the
-/// fence and before the wipe. Playback goes first; the other runners
-/// register after it.
+/// fence and before the wipe. Playback goes first and closes its admission at
+/// once, so no later participant gets new work from it. Submissions go last:
+/// uploads and deletions send through them.
 final localQuiescablesProvider = Provider<List<Quiescable>>((ref) {
+  /// Stops the service of [provider] if there is one; never builds it for
+  /// that.
+  _QuiesceStep ifBuilt<T>(
+    String name,
+    ProviderBase<T> provider,
+    Future<void> Function(T service) stop,
+  ) => _QuiesceStep(name, () async {
+    if (ref.exists(provider)) await stop(ref.read(provider));
+  });
+
   return <Quiescable>[
-    _PlaybackQuiescable(ref),
-    _QueueWarmQuiescable(ref),
-    _ListenQuiescable(ref),
-    _PreviewQuiescable(ref),
-    _HistoryQuiescable(ref),
-    _UploadsQuiescable(ref),
-    DeleteJobsQuiescable(ref),
-    _OwnedCleanupQuiescable(ref),
-    _SubmissionsQuiescable(ref),
+    _QuiesceStep(
+      'playback',
+      () => ref.read(queuePlayerProvider.notifier).quiesce(),
+    ),
+    ifBuilt('queue-warm', queueWarmServiceProvider, (s) => s.quiesce()),
+    ifBuilt('listens', listenRecorderProvider, (s) => s.quiesce()),
+    ifBuilt(
+      'preview',
+      previewPlayerProvider,
+      (_) => ref.read(previewPlayerProvider.notifier).quiesce(),
+    ),
+    _QuiesceStep('history', () => _stopHistory(ref)),
+    ifBuilt('uploads', uploadManagerProvider, (s) => s.quiesce()),
+    _QuiesceStep('delete-jobs', () => stopDeleteJobs(ref)),
+    ifBuilt(
+      'owned-file-cleanup',
+      ownedFileCleanupRunnerProvider,
+      (s) => s.quiesce(),
+    ),
+    ifBuilt('submissions', durableSubmissionProvider, (s) => s.quiesce()),
   ];
 });
+
+class _QuiesceStep implements Quiescable {
+  _QuiesceStep(this.quiesceName, this._stop);
+
+  @override
+  final String quiesceName;
+  final Future<void> Function() _stop;
+
+  @override
+  Future<void> quiesce() => _stop();
+}
+
+/// Stops the triggers of the history runner, then waits out its pass in
+/// flight. Never builds them just to stop them.
+Future<void> _stopHistory(Ref ref) async {
+  if (ref.exists(historySyncTriggersProvider)) {
+    ref.read(historySyncTriggersProvider).dispose();
+  }
+  if (ref.exists(historyRunnerProvider)) {
+    await ref.read(historyRunnerProvider).quiesce();
+  }
+}
 
 /// Contributors to the Disconnect confirmation's "will be lost" copy, in
 /// display order.
@@ -484,125 +542,6 @@ final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
 // third-party SharedPreferences, the scope rebuild replaces the transport URL).
 // Direct implementors live on the subsystem class itself.
 
-/// The playback runtime as one ordered quiesce participant: closes playback
-/// admission synchronously, then stops audio.
-class _PlaybackQuiescable implements Quiescable {
-  _PlaybackQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'playback';
-
-  @override
-  Future<void> quiesce() => _ref.read(queuePlayerProvider.notifier).quiesce();
-}
-
-/// The queue warm-up, right after playback:
-/// cancels its two debounce timers and starts none until the scope is
-/// rebuilt, so no warm-up request leaves during the wipe. Never builds the
-/// service.
-class _QueueWarmQuiescable implements Quiescable {
-  _QueueWarmQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'queue-warm';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(queueWarmServiceProvider)) {
-      await _ref.read(queueWarmServiceProvider).quiesce();
-    }
-  }
-}
-
-/// Listen recording, after playback: stops taking observations
-/// and waits out its write in flight. Never builds a recorder.
-class _ListenQuiescable implements Quiescable {
-  _ListenQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'listens';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(listenRecorderProvider)) {
-      await _ref.read(listenRecorderProvider).quiesce();
-    }
-  }
-}
-
-/// The preview player, after listens: cancels pending loads, stops
-/// and releases the output. Never builds the player.
-class _PreviewQuiescable implements Quiescable {
-  _PreviewQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'preview';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(previewPlayerProvider)) {
-      await _ref.read(previewPlayerProvider.notifier).quiesce();
-    }
-  }
-}
-
-/// The upload manager, after history: ends the transfers in flight,
-/// stops its status poll and closes admission. Never builds the manager.
-class _UploadsQuiescable implements Quiescable {
-  _UploadsQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'uploads';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(uploadManagerProvider)) {
-      await _ref.read(uploadManagerProvider).quiesce();
-    }
-  }
-}
-
-/// The owned-file cleanup worker, after uploads and before submissions:
-/// stops the runner. The binding fence makes any in-flight cleanup write a
-/// no-op and the wipe empties the table, so no gate is needed. Never builds
-/// the runner.
-class _OwnedCleanupQuiescable implements Quiescable {
-  _OwnedCleanupQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'owned-file-cleanup';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(ownedFileCleanupRunnerProvider)) {
-      await _ref.read(ownedFileCleanupRunnerProvider).quiesce();
-    }
-  }
-}
-
-/// Durable submissions, last: aborts sends in flight and closes
-/// admission. Never builds the helper.
-class _SubmissionsQuiescable implements Quiescable {
-  _SubmissionsQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'submissions';
-
-  @override
-  Future<void> quiesce() async {
-    if (_ref.exists(durableSubmissionProvider)) {
-      await _ref.read(durableSubmissionProvider).quiesce();
-    }
-  }
-}
-
 class _OfflineExitResettable implements LocalResettable {
   _OfflineExitResettable(this._ref);
   final Ref _ref;
@@ -652,27 +591,6 @@ class _PrefsClearResettable implements LocalResettable {
   }
 }
 
-/// The history runner as a quiesce participant (after playback): stops its
-/// triggers, then waits out the pass in flight.
-class _HistoryQuiescable implements Quiescable {
-  _HistoryQuiescable(this._ref);
-  final Ref _ref;
-
-  @override
-  String get quiesceName => 'history';
-
-  @override
-  Future<void> quiesce() async {
-    // Never builds them just to stop them.
-    if (_ref.exists(historySyncTriggersProvider)) {
-      _ref.read(historySyncTriggersProvider).dispose();
-    }
-    if (_ref.exists(historyRunnerProvider)) {
-      await _ref.read(historyRunnerProvider).quiesce();
-    }
-  }
-}
-
 /// Unsent local history (pending upload, quarantined events included).
 class _HistoryLossReporter implements LossReporter {
   _HistoryLossReporter(this._ref);
@@ -687,6 +605,6 @@ class _HistoryLossReporter implements LossReporter {
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
     if (n == 0) return null;
-    return '$n unsent history event${n == 1 ? '' : 's'}';
+    return countText(n, '1 unsent history event', 'unsent history events');
   }
 }

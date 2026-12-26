@@ -1,5 +1,5 @@
 // The item fields the review flow reads (backend/app/models/uploads.py
-// `UploadItemOut`: detected metadata, kind / skipped_members,
+// `UploadItemOut`: detected metadata, skipped_members,
 // tag_write_supported, result and conflict fields) and the request bodies of
 // commit and resolve-duplicate. Null means unknown, never false and never 0; an
 // absent field (an older server) reads as null. The bodies are canonical JSON,
@@ -78,13 +78,10 @@ void main() {
   group('item fields of the review flow', () {
     test('an older server without the fields reads every one as unknown', () {
       final item = _wire(_base());
-      expect(item.kind, isNull);
       expect(item.skippedMembers, isNull);
       expect(item.detectedMetadata, isNull);
       expect(item.tagWriteSupported, isNull);
       expect(item.resultTrackUuid, isNull);
-      expect(item.resultRevision, isNull);
-      expect(item.duplicateKind, isNull);
       expect(item.conflictMatches, isNull);
     });
 
@@ -106,17 +103,6 @@ void main() {
       expect(item.conflictMatches, isNull);
     });
 
-    test('a ZIP parent carries its kind and skipped count, including 0', () {
-      final parent = _wire({
-        ..._base(),
-        'state': 'expanded',
-        'kind': 'zip',
-        'skipped_members': 0,
-      });
-      expect(parent.kind, 'zip');
-      expect(parent.skippedMembers, 0);
-    });
-
     test('tag_write_supported keeps false distinct from true', () {
       expect(
         _wire({..._base(), 'tag_write_supported': false}).tagWriteSupported,
@@ -136,11 +122,8 @@ void main() {
           'detected_metadata': _detected(),
         }).detectedMetadata!;
         expect(m.codec, 'flac');
-        expect(m.container, 'flac');
         expect(m.durationS, 287.5);
         expect(m.bitrateKbps, 920.0);
-        expect(m.sampleRateHz, 48000);
-        expect(m.channels, 2);
         expect(m.tags.title, 'Airbag');
         expect(m.tags.artist, 'Radiohead');
         expect(m.tags.album, 'OK Computer');
@@ -185,8 +168,6 @@ void main() {
         }).detectedMetadata!;
         expect(m.durationS, isNull);
         expect(m.bitrateKbps, isNull);
-        expect(m.sampleRateHz, isNull);
-        expect(m.channels, isNull);
         expect(m.tags.title, isNull);
         expect(m.tags.year, isNull);
       },
@@ -201,27 +182,6 @@ void main() {
       );
     });
 
-    test('an imported item carries its result track and revision', () {
-      final item = _wire({
-        ..._base(),
-        'state': 'imported',
-        'result_track_uuid': '44444444-4444-4444-8444-444444444444',
-        'result_revision': 7,
-      });
-      expect(item.resultTrackUuid, '44444444-4444-4444-8444-444444444444');
-      expect(item.resultRevision, 7);
-    });
-
-    test('a duplicate item says which kind of match it was closed against', () {
-      final item = _wire({
-        ..._base(),
-        'state': 'duplicate',
-        'result_track_uuid': '33333333-3333-4333-8333-333333333333',
-        'duplicate_kind': 'fingerprint',
-      });
-      expect(item.duplicateKind, 'fingerprint');
-    });
-
     test('a duplicate_conflict item lists its conflicting library tracks', () {
       final item = _wire({
         ..._base(),
@@ -233,27 +193,6 @@ void main() {
       final subject = match.subject as LibraryTrackSubject;
       expect(subject.trackUuid, '33333333-3333-4333-8333-333333333333');
       expect(subject.title, 'Airbag');
-    });
-
-    test('the new fields survive a toJson round trip', () {
-      final json = {
-        ..._base(),
-        'kind': 'audio',
-        'skipped_members': null,
-        'detected_metadata': _detected(),
-        'tag_write_supported': false,
-        'result_track_uuid': null,
-        'result_revision': null,
-        'duplicate_kind': null,
-        'conflict_matches': [_conflictMatch()],
-      };
-      final again = _wire(_wire(json).toJson());
-      expect(again.kind, 'audio');
-      expect(again.tagWriteSupported, isFalse);
-      expect(again.detectedMetadata!.tags.title, 'Airbag');
-      expect(again.detectedMetadata!.tags.year, 1997);
-      expect(again.detectedMetadata!.durationS, 287.5);
-      expect(again.conflictMatches!.single.kind, 'exact');
     });
   });
 

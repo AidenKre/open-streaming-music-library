@@ -36,13 +36,14 @@ class _Recording extends DownloadManager {
   final Set<String> failing;
   final calls = <String>[];
   @override
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     bool force = false,
   }) async {
     if (failing.contains(quality)) throw StateError('queue $quality');
     calls.add('$quality force=$force ${tracks.map((t) => t.uuidId).join(',')}');
+    return (queued: tracks.length, underWay: 0);
   }
 }
 

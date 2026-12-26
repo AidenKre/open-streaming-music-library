@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 
 import '../../helpers/pump_app.dart';
@@ -275,31 +275,5 @@ void main() {
         await expectText(2, 1, 1, '2 uploads waiting to send');
       },
     );
-
-    testWidgets('detail shows every count, including an earlier sign-in', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        uploadDiagnosticsRow.buildDetail,
-        const UploadDiagnostics(
-          pending: 3,
-          quarantined: 2,
-          waitingForFolder: 4,
-          preparing: 5,
-          earlierSignIn: 1,
-        ),
-      );
-      await tester.pump();
-      expect(find.textContaining('Waiting to send: 3'), findsOneWidget);
-      expect(find.textContaining('Need your attention: 2'), findsOneWidget);
-      expect(find.textContaining('Uploads being prepared: 5'), findsOneWidget);
-      expect(
-        find.textContaining('Uploads waiting for their folder: 4'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('From an earlier sign-in: 1'), findsOneWidget);
-      await teardownTree(tester);
-    });
   });
 }

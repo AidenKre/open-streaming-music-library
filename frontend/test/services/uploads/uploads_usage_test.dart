@@ -11,11 +11,13 @@ import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/test_container.dart';
+import '../../helpers/upload_groups.dart';
 
 class _FakeManager implements UploadManager {
   final batchesNotifier = ValueNotifier<Map<String, UploadBatch>>(const {});
@@ -32,7 +34,6 @@ UploadBatch _batch(String id, Map<String, int> counts) => UploadBatch(
   updatedAt: 1,
   itemCount: counts.values.fold(0, (a, b) => a + b),
   stateCounts: counts,
-  itemsPath: '/tracks/uploads/$id/items',
 );
 
 UploadUsage _usage(int libraryBytes) => UploadUsage(
@@ -46,7 +47,7 @@ UploadUsage _usage(int libraryBytes) => UploadUsage(
 void main() {
   late FakeUploadsApi api;
   late _FakeManager manager;
-  late StreamController<Map<String, int>> counts;
+  late StreamController<Map<UploadGroup, int>> counts;
   late ProviderContainer container;
   var reads = 0;
 
@@ -67,7 +68,7 @@ void main() {
         return _usage(reads);
       };
     manager = _FakeManager();
-    counts = StreamController<Map<String, int>>.broadcast();
+    counts = StreamController<Map<UploadGroup, int>>.broadcast();
     // Teardowns run last-registered first: a test's container and its
     // subscription go before the stream and the notifier they listen to.
     addTearDown(manager.batchesNotifier.dispose);
@@ -128,7 +129,7 @@ void main() {
       await tester.pump(usageRefreshInterval * 3);
       expect(reads, 0, reason: 'nothing in progress');
 
-      counts.add({'receiving': 1});
+      counts.add(groupsByState({.receiving: 1}));
       await tester.pump();
       await tester.pump(usageRefreshInterval - const Duration(seconds: 1));
       expect(reads, 0);
@@ -137,7 +138,7 @@ void main() {
       await tester.pump(usageRefreshInterval * 2);
       expect(reads, 3);
 
-      counts.add({'imported': 1});
+      counts.add(groupsByState({.imported: 1}));
       await tester.pump();
       await tester.pump(usageRefreshInterval * 4);
       expect(
@@ -153,7 +154,7 @@ void main() {
   testWidgets('disposing the provider stops the timer', (tester) async {
     container = make(disposeAtEnd: false);
     final sub = container.listen(uploadUsageProvider, (_, _) {});
-    counts.add({'transferring': 2});
+    counts.add(groupsByState({.transferring: 2}));
     await tester.pump();
     await tester.pump(usageRefreshInterval);
     expect(reads, 1);
