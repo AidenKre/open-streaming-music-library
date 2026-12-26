@@ -116,6 +116,45 @@ void _albumFactTests() {
       expect(facts.format, 'FLAC 2');
     });
 
+    test('give the one codec with what its tracks share of bit depth and '
+        'sample rate, and with their number when there are several', () async {
+      Future<String?> format() async =>
+          ((await _info(_air)).facts as AlbumInfoFacts).format;
+
+      await _track('a');
+      expect(await format(), 'FLAC · 16 bit · 44.1 kHz');
+      await _track('b', bitDepth: 24);
+      expect(await format(), 'FLAC · 44.1 kHz (all 2)');
+      await _track('c', sampleRate: null);
+      expect(await format(), 'FLAC (all 3)');
+    });
+
+    test('leave out a bit depth that one track has none of', () async {
+      await _track('a');
+      await _track('b', bitDepth: null);
+      expect(
+        ((await _info(_air)).facts as AlbumInfoFacts).format,
+        'FLAC · 44.1 kHz (all 2)',
+      );
+    });
+
+    test('name the quality of the downloads only when all of them have one and '
+        'the same', () async {
+      Future<String?> quality() async =>
+          ((await _info(_air)).facts as AlbumInfoFacts).downloadedQuality;
+
+      await _track('a', downloaded: true, quality: '192');
+      await _track('b');
+      expect(await quality(), '192 kbps');
+      await _track('c', downloaded: true);
+      expect(await quality(), isNull);
+      await applySyncTombstone(_db, ['c']);
+      await _track('d', downloaded: true, quality: 'original');
+      expect(await quality(), isNull);
+      await applySyncTombstone(_db, ['a']);
+      expect(await quality(), 'Original');
+    });
+
     test(
       'count the discs, and none while a track has no disc number',
       () async {
