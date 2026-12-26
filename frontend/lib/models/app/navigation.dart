@@ -34,6 +34,10 @@ final class OpenPage extends ValueEqual {
   List<Object?> get fields => [tab, place, destination];
 }
 
+/// How far a page is scrolled, and what its list shows there: null for a page
+/// that names nothing.
+typedef ScrollPlace = ({double offset, Object? listValue});
+
 /// Where the user is, as plain data: the shown tab, the pages of every tab,
 /// how far each page is scrolled and how often each came to the front.
 ///
@@ -49,8 +53,8 @@ final class NavigationState {
   const NavigationState({
     this.tab = ShellTab.home,
     this.stacks = const {},
-    this.offsets = const {},
-    this.rootOffsets = const {},
+    this.places = const {},
+    this.rootPlaces = const {},
     this.frontCounts = const {},
   });
 
@@ -59,9 +63,9 @@ final class NavigationState {
   /// The pages above each tab's root, bottom first.
   final Map<ShellTab, List<Destination>> stacks;
 
-  final Map<OpenPage, double> offsets;
+  final Map<OpenPage, ScrollPlace> places;
 
-  final Map<ShellTab, double> rootOffsets;
+  final Map<ShellTab, ScrollPlace> rootPlaces;
 
   /// One count for each destination that is open, however often it is.
   final Map<Destination, int> frontCounts;
@@ -88,9 +92,14 @@ final class NavigationState {
   bool isInSettings(ShellTab tab) =>
       stackOf(tab).contains(const OpenSettings());
 
-  double offsetOf(OpenPage page) => offsets[page] ?? 0;
+  double offsetOf(OpenPage page) => places[page]?.offset ?? 0;
 
-  double rootOffsetOf(ShellTab tab) => rootOffsets[tab] ?? 0;
+  double rootOffsetOf(ShellTab tab) => rootPlaces[tab]?.offset ?? 0;
+
+  /// What the list of [page] shows at its offset.
+  Object? listValueOf(OpenPage page) => places[page]?.listValue;
+
+  Object? rootListValueOf(ShellTab tab) => rootPlaces[tab]?.listValue;
 
   /// How often [destination] came to the front since it was opened, on any tab
   /// and at any place. It is 0 again once it is open on none, so a listener
@@ -114,15 +123,20 @@ abstract interface class NavigationCommands {
   /// stays, and so does the shown tab.
   void popToRoot(ShellTab tab);
 
+  /// Puts the pages of [from] on top of those of [to], each where it is
+  /// scrolled to, and shows [to]. None of them comes to the front by that.
+  void movePages({required ShellTab from, required ShellTab to});
+
   /// Removes every page that lies above [page] on its tab, with their scroll
   /// offsets. The shown tab stays. Ignored unless [page] is open.
   void closeAbove(OpenPage page);
 
   /// Ignored unless [page] is open, so one that reports while it closes leaves
   /// nothing behind.
-  void setScrollOffset(OpenPage page, double offset);
+  /// [listValue] is what the page's list shows at [offset].
+  void setScrollOffset(OpenPage page, double offset, {Object? listValue});
 
-  void setRootScrollOffset(ShellTab tab, double offset);
+  void setRootScrollOffset(ShellTab tab, double offset, {Object? listValue});
 }
 
 class Navigation extends Notifier<NavigationState>
@@ -162,22 +176,41 @@ class Navigation extends Notifier<NavigationState>
   }
 
   @override
-  void setScrollOffset(OpenPage page, double offset) {
-    if (!state.openPagesOf(page.tab).contains(page)) return;
+  void movePages({required ShellTab from, required ShellTab to}) {
+    final below = state.stackOf(to);
     _replace(
-      offsets: Map<OpenPage, double>.unmodifiable({
-        ...state.offsets,
-        page: offset,
+      tab: to,
+      stacks: Map<ShellTab, List<Destination>>.unmodifiable({
+        ..._withStack(to, [...below, ...state.stackOf(from)]),
+        from: const <Destination>[],
+      }),
+      places: Map<OpenPage, ScrollPlace>.unmodifiable({
+        for (final MapEntry(key: page, value: place) in state.places.entries)
+          if (page.tab == from)
+            OpenPage(to, below.length + page.place, page.destination): place
+          else
+            page: place,
       }),
     );
   }
 
   @override
-  void setRootScrollOffset(ShellTab tab, double offset) {
+  void setScrollOffset(OpenPage page, double offset, {Object? listValue}) {
+    if (!state.openPagesOf(page.tab).contains(page)) return;
     _replace(
-      rootOffsets: Map<ShellTab, double>.unmodifiable({
-        ...state.rootOffsets,
-        tab: offset,
+      places: Map<OpenPage, ScrollPlace>.unmodifiable({
+        ...state.places,
+        page: (offset: offset, listValue: listValue),
+      }),
+    );
+  }
+
+  @override
+  void setRootScrollOffset(ShellTab tab, double offset, {Object? listValue}) {
+    _replace(
+      rootPlaces: Map<ShellTab, ScrollPlace>.unmodifiable({
+        ...state.rootPlaces,
+        tab: (offset: offset, listValue: listValue),
       }),
     );
   }
@@ -186,9 +219,9 @@ class Navigation extends Notifier<NavigationState>
   void _closeFrom(int place, ShellTab tab) {
     _replace(
       stacks: _withStack(tab, state.stackOf(tab).sublist(0, place)),
-      offsets: Map<OpenPage, double>.unmodifiable({
-        for (final MapEntry(key: page, value: offset) in state.offsets.entries)
-          if (page.tab != tab || page.place < place) page: offset,
+      places: Map<OpenPage, ScrollPlace>.unmodifiable({
+        for (final MapEntry(key: page, value: scrolled) in state.places.entries)
+          if (page.tab != tab || page.place < place) page: scrolled,
       }),
       reveals: tab == state.tab,
     );
@@ -207,8 +240,8 @@ class Navigation extends Notifier<NavigationState>
   void _replace({
     ShellTab? tab,
     Map<ShellTab, List<Destination>>? stacks,
-    Map<OpenPage, double>? offsets,
-    Map<ShellTab, double>? rootOffsets,
+    Map<OpenPage, ScrollPlace>? places,
+    Map<ShellTab, ScrollPlace>? rootPlaces,
     bool reveals = false,
   }) {
     final next = NavigationState(
@@ -219,8 +252,8 @@ class Navigation extends Notifier<NavigationState>
     state = NavigationState(
       tab: next.tab,
       stacks: next.stacks,
-      offsets: offsets ?? state.offsets,
-      rootOffsets: rootOffsets ?? state.rootOffsets,
+      places: places ?? state.places,
+      rootPlaces: rootPlaces ?? state.rootPlaces,
       frontCounts: Map<Destination, int>.unmodifiable({
         for (final MapEntry(key: destination, value: count)
             in state.frontCounts.entries)

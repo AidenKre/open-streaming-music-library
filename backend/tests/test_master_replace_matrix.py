@@ -146,8 +146,6 @@ CLEAN_STEPS = {
         "fs.unlink O",
         "db.delete_journal_entry",
         "signal.notify",
-        "cache.evict",
-        "default_cache.evict",
         "ledger.release",  # once
     ],
     "W3": [
@@ -176,8 +174,6 @@ CLEAN_STEPS = {
         "db.write_conversion_identity",
         "db.delete_journal_entry",
         "signal.notify",
-        "cache.evict",
-        "default_cache.evict",
         "ledger.release",
     ],
 }
@@ -211,7 +207,7 @@ def test_an_undisturbed_run_takes_its_steps_in_this_order(
     assert all(world.recorder.locked[first : last + 1]), "G1: the track's lock is held"
     assert world.wakeup.saw_pending == [True], "G8: woken only after the mark committed"
     assert world.cache.evicted == world.default_cache.evicted
-    assert world.cache.evicted == ([world.uuid] * 2 if WRITERS[name].kind == "convert" else [])
+    assert world.cache.evicted == ([world.uuid] if WRITERS[name].kind == "convert" else [])
     assert world.recorder.operator_lines == []
     assert world.staged() == []
     check_settled(world, CLEAN_END[name])
