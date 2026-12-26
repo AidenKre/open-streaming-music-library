@@ -312,13 +312,13 @@ class EditOutbox implements LossReporter {
     return batchId;
   }
 
-  /// [AppDatabase.closeAnsweredMerges], once a sync has written the server's
-  /// changes.
-  Future<void> closeAnsweredMerges() async {
+  /// [AppDatabase.closeMootMergeQuestions], once a sync has written the
+  /// server's changes.
+  Future<void> closeMootMergeQuestions() async {
     final token = (await binding.current())?.localBindingId;
     if (token == null) return;
     try {
-      await binding.runFenced(token, db.closeAnsweredMerges);
+      await binding.runFenced(token, db.closeMootMergeQuestions);
     } on BindingFencedException {
       // A reset or a sign-out: the queue is gone.
     }

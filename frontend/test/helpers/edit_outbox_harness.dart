@@ -189,13 +189,17 @@ class EditOutboxHarness {
 
   /// Queues the new name of an artist; the batch's id. The person agrees to the
   /// merge that this device says it is.
-  Future<String> rename(ArtistScope artist, String newName) async {
+  Future<String> rename(
+    ArtistScope artist,
+    String newName, {
+    EditWriteMode writeMode = EditWriteMode.dbOnly,
+  }) async {
     final previews = container.read(artistMergePreviewsProvider);
     return (await outbox.enqueueArtistRename(
       artist,
       newName,
       mergeWith: (await previews.read(artist, newName))?.into,
-      writeMode: EditWriteMode.dbOnly,
+      writeMode: writeMode,
     ))!;
   }
 

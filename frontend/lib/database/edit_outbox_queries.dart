@@ -61,6 +61,13 @@ Variable<String> _ownEditsOf(List<_OwnEdit> steps) => Variable.withString(
   ]),
 );
 
+/// The `tags_changed` of a row once the person has answered about [revision]
+/// of the track [uuid], both SQL: the tags are those of that version when this
+/// device has it.
+String _tagsChangedAfterAnswer(String uuid, String revision) =>
+    'tags_changed AND NOT EXISTS (SELECT 1 FROM tracks t '
+    'WHERE t.uuid_id = $uuid AND t.revision = $revision)';
+
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without

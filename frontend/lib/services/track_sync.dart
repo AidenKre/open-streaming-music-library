@@ -154,7 +154,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     }
     // Before the batches are sent: a rename may have nothing left to ask.
     if (isGood && ref.mounted) {
-      await ref.read(editOutboxProvider).closeAnsweredMerges();
+      await ref.read(editOutboxProvider).closeMootMergeQuestions();
     }
     // Not awaited: a batch can take minutes.
     if (sendsBatches && ref.mounted) {

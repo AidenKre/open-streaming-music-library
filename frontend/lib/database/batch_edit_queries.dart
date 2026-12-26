@@ -447,28 +447,30 @@ mixin _BatchEditQueries
     final entry = await (select(
       pendingEdits,
     )..where((t) => t.id.equals(id))).getSingleOrNull();
-    if (entry == null) return;
-    await _undoEdit(entry, reason: reason);
-    await _buildRenamesOnBaseOf(entry);
+    if (entry != null) await _undoEdit(entry, reason: reason);
   });
 
-  /// A rename that got the tracks of the refused [entry] back builds on the
-  /// versions [entry] was sent on: the person has answered about those.
-  Future<void> _buildRenamesOnBaseOf(PendingEdit entry) async {
-    final sentOn = entry.uuidId == null
+  /// The renames behind the kept entry [id] that list one of its tracks build
+  /// on its versions of them too: the person has answered about those.
+  Future<void> _buildRenamesBehind(int id) async {
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(id))).getSingle();
+    final keptOn = entry.uuidId == null
         ? {
-            for (final track in await _tracksOfBatch(entry.id))
+            for (final track in await _tracksOfBatch(id))
               track.uuidId: track.baseRevision,
           }
         : {entry.uuidId!: entry.baseRevision};
     await customUpdate(
-      'UPDATE pending_batch_tracks SET base_revision = sent.value '
-      'FROM json_each(?1) sent WHERE uuid_id = sent.key '
-      'AND base_revision < sent.value AND edit_id IN (SELECT id '
+      'UPDATE pending_batch_tracks SET base_revision = kept.value, '
+      'tags_changed = ${_tagsChangedAfterAnswer('kept.key', 'kept.value')} '
+      'FROM json_each(?1) kept WHERE uuid_id = kept.key '
+      'AND base_revision < kept.value AND edit_id IN (SELECT id '
       'FROM pending_edits WHERE id > ?2 AND new_artist_name IS NOT NULL)',
       variables: [
-        Variable.withString(jsonEncode(sentOn)),
-        Variable.withInt(entry.id),
+        Variable.withString(jsonEncode(keptOn)),
+        Variable.withInt(id),
       ],
       updates: {pendingBatchTracks},
       updateKind: UpdateKind.update,
@@ -572,12 +574,14 @@ mixin _BatchEditQueries
               ),
             );
     if (waiting == 0) return false;
+    final tagsChanged = _tagsChangedAfterAnswer(
+      'pending_batch_tracks.uuid_id',
+      'pending_batch_tracks.server_revision',
+    );
     await customUpdate(
       'UPDATE pending_batch_tracks SET server_revision = NULL, '
       'base_revision = COALESCE(server_revision, base_revision), '
-      'tags_changed = tags_changed AND NOT EXISTS (SELECT 1 FROM tracks t '
-      'WHERE t.uuid_id = pending_batch_tracks.uuid_id '
-      'AND t.revision = pending_batch_tracks.server_revision) '
+      'tags_changed = $tagsChanged '
       'WHERE edit_id = ?',
       variables: [Variable.withInt(entryId)],
       updates: {pendingBatchTracks},

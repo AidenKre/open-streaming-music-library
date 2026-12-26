@@ -11,19 +11,32 @@ mixin _NewerVersionQueries
         _EditOutboxQueries,
         _MovedTrackQueries,
         _BatchEditQueries {
-  /// [entry] waits to be sent again on [server], when that is a newer version
-  /// that still has every tag the edit was made on. Else nothing is written,
-  /// and the answer is false.
+  /// Whether [server] is a newer version than [base] that still has every tag
+  /// in [originalJson], those the edit was made on.
+  static bool _hasNewVersionOnly(
+    ClientTrackDto server, {
+    required int? base,
+    required String? originalJson,
+    required bool tagsChanged,
+  }) {
+    final original = _decodeFields(originalJson ?? '{}');
+    return !tagsChanged &&
+        base != null &&
+        server.revision > base &&
+        original.isNotEmpty &&
+        SavedEdit._hasTags(server, original);
+  }
+
+  /// [entry] waits to be sent again on [server] when that changed no tag of
+  /// the track. Else nothing is written, and the answer is false.
   Future<bool> buildEditOn(PendingEdit entry, ClientTrackDto server) async {
-    final base = entry.baseRevision;
-    final original = _decodeFields(entry.originalValuesJson ?? '{}');
-    if (entry.tagsChanged ||
-        base == null ||
-        server.revision <= base ||
-        original.isEmpty ||
-        !SavedEdit._hasTags(server, original)) {
-      return false;
-    }
+    final isUnchanged = _hasNewVersionOnly(
+      server,
+      base: entry.baseRevision,
+      originalJson: entry.originalValuesJson,
+      tagsChanged: entry.tagsChanged,
+    );
+    if (!isUnchanged) return false;
     await _writeEntry(
       entry.id,
       PendingEditsCompanion(
@@ -48,21 +61,21 @@ mixin _NewerVersionQueries
       await revisionOf(server.uuidId) == entry.baseRevision &&
       await hasAudioAndArtOf(server);
 
-  /// Whether [server] is a newer version of a track of batch [entryId] that
-  /// still has every tag the edit was made on.
+  /// Whether [server] changed no tag of its track since the version batch
+  /// [entryId] has it on, which is an older one.
   Future<bool> holdsTagsBefore(int entryId, ClientTrackDto server) async {
     final track =
         await (select(pendingBatchTracks)..where(
               (t) => t.editId.equals(entryId) & t.uuidId.equals(server.uuidId),
             ))
             .getSingleOrNull();
-    final base = track?.baseRevision;
-    final original = track?.originalValuesJson;
-    return base != null &&
-        original != null &&
-        !track!.tagsChanged &&
-        server.revision > base &&
-        SavedEdit._hasTags(server, _decodeFields(original));
+    return track != null &&
+        _hasNewVersionOnly(
+          server,
+          base: track.baseRevision,
+          originalJson: track.originalValuesJson,
+          tagsChanged: track.tagsChanged,
+        );
   }
 
   /// The batch [entryId] waits to be sent again on [versions] of its tracks,
@@ -86,7 +99,7 @@ mixin _NewerVersionQueries
 
   /// Looks again at each rename that asks whether to merge two artists: one
   /// whose reason is gone asks no longer.
-  Future<void> closeAnsweredMerges() => transaction(() async {
+  Future<void> closeMootMergeQuestions() => transaction(() async {
     final asking =
         await (select(pendingEdits)..where(
               (t) =>
@@ -97,17 +110,19 @@ mixin _NewerVersionQueries
     if (asking.isEmpty) return;
     await withRowEditsLifted(() async {
       for (final entry in asking) {
-        await _closeIfAnswered(entry);
+        await _closeIfMoot(entry);
       }
     });
   });
 
   /// The rename [entry] is finished when its artist is gone and its tracks
-  /// have the new name. It waits to be sent when the artist it asks about does
-  /// not have that name any more. With the row edits lifted.
-  Future<void> _closeIfAnswered(PendingEdit entry) async {
+  /// have the new name, unless it was to write their files too. It waits to be
+  /// sent when the artist it asks about does not have that name any more. With
+  /// the row edits lifted.
+  Future<void> _closeIfMoot(PendingEdit entry) async {
     final newName = entry.newArtistName!;
-    if (await _artist(entry.artistId!) == null &&
+    if (entry.writeMode == EditWriteMode.dbOnly.wire &&
+        await _artist(entry.artistId!) == null &&
         await _allNamed(entry.id, newName)) {
       return deleteEdit(entry.id);
     }

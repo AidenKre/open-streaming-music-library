@@ -17,6 +17,8 @@ void main() {
   _openFormTests();
   _fileOnlyTests();
   _keptTests();
+  _keptRenameTests();
+  _keptAlbumTests();
 }
 
 /// An app that is offline and has the library of [server].
@@ -303,6 +305,65 @@ void _keptTests() {
     await _send(h);
     expect(server.conflicts, 2);
     expect(server.valuesOf('title')['b'], 'Mine');
+    expect(await h.entries(), isEmpty);
+  });
+}
+
+/// A kept edit that is saved, and a rename behind it that lists its track.
+void _keptRenameTests() {
+  test('a rename behind a kept edit that is saved asks nothing about the '
+      'answered change, after a conversion too', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    await h.editTrack('b', {'title': 'Mine'});
+    await h.rename(theBand, 'Octet');
+    server.change('b', {'title': 'Theirs'});
+    await _send(h);
+    h.offline = true;
+    await h.outbox.resolveKeepMine((await h.entries()).first.id);
+    server.convert('b');
+
+    await _send(h);
+    await h.outbox.sendBatches();
+    expect(await h.entries(), isEmpty);
+    expect(server.valuesOf('artist').values.toSet(), {'Octet'});
+    expect(server.valuesOf('title')['b'], 'Mine');
+  });
+
+  for (final isRefused in [false, true]) {
+    test('a rename behind a kept album edit that is '
+        '${isRefused ? 'then refused' : 'saved'} asks nothing about the '
+        'answered change', () async {
+      final server = EditServer();
+      final h = await _offlineApp(server);
+      final album = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      final rename = await h.rename(theBand, 'Octet');
+      server.change('a', {'genre': 'Pop'});
+      await _send(h);
+      if (isRefused) server.answerOnce(nameInUse);
+
+      await h.outbox.resolveKeepMine((await h.batchEntry(album)).id);
+      expect(server.saved, [if (!isRefused) album, rename]);
+      expect(server.conflicts, 1);
+    });
+  }
+}
+
+void _keptAlbumTests() {
+  test('a conversion after "Keep mine" on an album edit asks nothing '
+      'again', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    final album = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    server.change('b', {'genre': 'Pop'});
+    await _send(h);
+    await h.sync();
+    h.offline = true;
+    await h.outbox.resolveKeepMine((await h.batchEntry(album)).id);
+    server.convert('b');
+
+    await _send(h);
+    expect(server.conflicts, 2);
     expect(await h.entries(), isEmpty);
   });
 }

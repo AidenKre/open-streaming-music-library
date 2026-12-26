@@ -242,8 +242,8 @@ class BatchEditSender {
       _record(token, () => db.settleSavedBatch(entryId, saved.revisions));
 
   /// The server refused [batch] with [e]. [maybeSaved]: a request for it was
-  /// sent whose outcome is not known. Throws a [FormatException], with nothing
-  /// recorded, when this app cannot read [e].
+  /// sent whose outcome is not known. Throws, with nothing recorded, when this
+  /// app cannot read [e] or the server does not give a track in conflict.
   Future<RefusedBatch> recordRefusal(
     SentBatch batch,
     ApiException e,
@@ -305,8 +305,8 @@ class BatchEditSender {
   }
 
   /// Reads the tracks [uuids] that batch [entryId] is behind on, up to the
-  /// first that lost a tag of before the edit. True when none did, and the
-  /// batch now builds on them.
+  /// first with a changed tag. True when none has one, and the batch now builds
+  /// on them.
   Future<bool> _buildOnNewVersions(
     int entryId,
     Iterable<String> uuids,

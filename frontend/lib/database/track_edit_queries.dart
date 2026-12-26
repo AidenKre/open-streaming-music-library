@@ -296,15 +296,16 @@ mixin _TrackEditQueries
                 status: const Constant(PendingEditStatus.pending),
                 baseRevision: pendingEdits.serverRevision,
                 serverRevision: const Constant(null),
-                // The tags it was made on are those of the version the person
-                // answered about when this device has that one.
                 tagsChanged: CustomExpression(
-                  'tags_changed AND NOT EXISTS (SELECT 1 FROM tracks t '
-                  'WHERE t.uuid_id = pending_edits.uuid_id '
-                  'AND t.revision = pending_edits.server_revision)',
+                  _tagsChangedAfterAnswer(
+                    'pending_edits.uuid_id',
+                    'pending_edits.server_revision',
+                  ),
                 ),
               ),
             );
-    return waiting > 0 || await rebaseBatch(entryId);
+    final isKept = waiting > 0 || await rebaseBatch(entryId);
+    if (isKept) await _buildRenamesBehind(entryId);
+    return isKept;
   });
 }

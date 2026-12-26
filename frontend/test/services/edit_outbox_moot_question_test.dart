@@ -3,6 +3,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -15,6 +16,7 @@ void main() {
   _goneTests();
   _mergedElsewhereTests();
   _anotherArtistTests();
+  _notDoneTests();
 }
 
 SeedTrack _trackOf(int id, String name, String uuid) =>
@@ -23,12 +25,12 @@ SeedTrack _trackOf(int id, String name, String uuid) =>
 /// The app whose rename of The Band to Nonet asks, with a later rename of
 /// another artist behind it.
 Future<({EditOutboxHarness h, EditServer server, String id, String later})>
-_asking() async {
+_asking({EditWriteMode writeMode = EditWriteMode.dbOnly}) async {
   final server = EditServer()..add(_trackOf(5, 'Trio', 'v'));
   final h = await EditOutboxHarness.onServer(testDatabase(), server);
   await h.sync();
   h.offline = true;
-  final id = await h.rename(theBand, 'Nonet');
+  final id = await h.rename(theBand, 'Nonet', writeMode: writeMode);
   final later = await h.rename(const ArtistScope(artistId: 5), 'Duo');
   server.add(_trackOf(3, 'Nonet', 'x'));
   h.offline = false;
@@ -94,4 +96,27 @@ void _anotherArtistTests() {
     );
     expect(server.saved, isEmpty);
   });
+}
+
+void _notDoneTests() {
+  for (final (title, name, writeMode) in const [
+    ('to another name', 'Octet', EditWriteMode.dbOnly),
+    (
+      'to the new name, while the files are to be written,',
+      'Nonet',
+      EditWriteMode.dbAndMaster,
+    ),
+  ]) {
+    test('a rename whose tracks another device moved $title is rejected and '
+        'not taken as done', () async {
+      final (:h, :server, :id, :later) = await _asking(writeMode: writeMode);
+      for (final uuid in ['a', 'b', 'c', 's']) {
+        server.change(uuid, {'artist': name, 'album_artist': name});
+      }
+
+      await _syncAndSend(h);
+      expect((await h.batchEntry(id)).status, PendingEditStatus.rejected);
+      expect(server.saved, [later]);
+    });
+  }
 }
