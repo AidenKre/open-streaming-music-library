@@ -53,6 +53,7 @@ class ScenarioEdits implements EditOutbox {
     required MetadataEdit edit,
     required EditWriteMode writeMode,
     required int? baseRevision,
+    Map<String, Object?>? seenTags,
   }) async {}
 
   @override

@@ -164,6 +164,15 @@ mixin _TrackEditQueries
     );
   }
 
+  /// Whether [server] is a newer version of a track of entry [entryId] that
+  /// still has every tag the edit was made on: the edit can be sent on it.
+  Future<bool> holdsTagsBefore(int entryId, ClientTrackDto server) =>
+      throw UnimplementedError();
+
+  /// The entry [entryId] waits to be sent again, on [versions] of its tracks.
+  Future<void> buildEditOn(int entryId, Iterable<ClientTrackDto> versions) =>
+      throw UnimplementedError();
+
   /// [nextTrackEditToSend], as it was before it is marked as sent now.
   Future<PendingEdit?> takeTrackEditToSend(Set<int> leavingOut) =>
       transaction(() async {

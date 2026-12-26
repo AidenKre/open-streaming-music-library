@@ -293,6 +293,11 @@ class PendingEdits extends Table {
   /// ([PendingBatchTracks.serverRevision]).
   IntColumn get serverRevision => integer().nullable()();
 
+  /// A tag of the track may differ from what it was at [baseRevision]: the
+  /// person is asked about a newer version, whatever tags it has. A batch has
+  /// one per track ([PendingBatchTracks.tagsChanged]).
+  BoolColumn get tagsChanged => boolean().withDefault(const Constant(false))();
+
   /// The track's editable columns without this edit (JSON): as they were at the
   /// first edit joined here, or as a sync brought them since. Lets "take
   /// server"/discard revert the optimistic local write without a network
@@ -343,6 +348,9 @@ class PendingBatchTracks extends Table {
   /// The server's current revision of the track, when the last answer named it
   /// in a conflict.
   IntColumn get serverRevision => integer().nullable()();
+
+  /// [PendingEdits.tagsChanged] for this track.
+  BoolColumn get tagsChanged => boolean().withDefault(const Constant(false))();
 
   /// The track's editable columns before the edit (JSON); null for a track the
   /// batch was not made with and this device does not show the edit on.

@@ -523,6 +523,10 @@ mixin _BatchEditQueries
     ),
   );
 
+  /// Looks again at each rename that asks whether to merge two artists: one
+  /// whose reason is gone asks no longer.
+  Future<void> closeAnsweredMerges() => throw UnimplementedError();
+
   /// "Keep mine": the batch in conflict waits to be sent again, now on the
   /// revisions the server named, and shows on every track it has by now. A
   /// rename that asks whether to merge two artists is agreed to with it.

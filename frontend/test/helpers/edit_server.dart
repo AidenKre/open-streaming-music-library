@@ -199,6 +199,11 @@ class EditServer {
   void change(String uuid, Map<String, Object?> fields) =>
       _edit({uuid: fields});
 
+  /// Another device converts [uuid]: a new version with the same tags.
+  void convert(String uuid) => tracks[uuid]!
+    ..codec = 'mp3'
+    ..revision = ++_latest;
+
   int _newId = 100;
 
   /// Gives each track its fields. An album whose tracks all go to another

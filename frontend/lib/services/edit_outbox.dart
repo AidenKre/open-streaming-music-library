@@ -191,12 +191,14 @@ class EditOutbox implements LossReporter {
 
   /// Shows [edit] on the track and queues it ([AppDatabase.saveTrackEdit]).
   /// [baseRevision] is the revision of the track that the edit was made on; the
-  /// server answers a null one as a conflict.
+  /// server answers a null one as a conflict. [seenTags] are the tags it had
+  /// when the person started to edit them.
   Future<void> enqueue({
     required String uuidId,
     required MetadataEdit edit,
     required EditWriteMode writeMode,
     required int? baseRevision,
+    Map<String, Object?>? seenTags,
   }) async {
     // An empty edit is still queued when it escalates to a master-file write
     // (re-tag the file from current DB values); a DB-only one is a no-op.
@@ -224,6 +226,7 @@ class EditOutbox implements LossReporter {
     required List<BatchEditTrack> tracks,
     required MetadataEdit edit,
     required EditWriteMode writeMode,
+    Map<String, Map<String, Object?>> seenTags = const {},
   }) async {
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return null;
     final listed = {for (final track in tracks) track.uuidId};
@@ -259,6 +262,7 @@ class EditOutbox implements LossReporter {
     required ArtistScope? mergeWith,
     required EditWriteMode writeMode,
     Map<String, int?> seenRevisions = const {},
+    Map<String, Map<String, Object?>> seenTags = const {},
   }) async {
     final name = savedName(newName);
     if (name == null) return null;
@@ -292,6 +296,10 @@ class EditOutbox implements LossReporter {
     _batches.releaseAll();
     return batchId;
   }
+
+  /// [AppDatabase.closeAnsweredMerges], once a sync has written the server's
+  /// changes.
+  Future<void> closeAnsweredMerges() => throw UnimplementedError();
 
   /// Sends what waits: the pending rows of single tracks under the shared
   /// mutex, so a `/changes` pull never reads the server while one of them is
