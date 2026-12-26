@@ -78,7 +78,8 @@ class JobRow extends StatelessWidget {
   /// progress line and no percent.
   final WorkProgress? progress;
 
-  /// At most three, each of [ButtonSize.low], the main one first.
+  /// At most three, each of [ButtonSize.low] and with a label of its own, the
+  /// main one first.
   final List<Button> buttons;
 
   @override

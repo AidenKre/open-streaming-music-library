@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/ui/common/tag_input_formatter.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
@@ -61,8 +61,8 @@ class TagForm extends StatefulWidget {
   final List<FieldDescriptor> fields;
 
   /// The value before the edit, by [FieldDescriptor.key]; null or none for a
-  /// tag that is not known. A number may be a text such as '2 of 11' where
-  /// [isReadOnly]: elsewhere the next digit typed would join the two.
+  /// tag that is not known. A number may be a text such as '2 of 11' only where
+  /// [isReadOnly]: typed into, it would be no number.
   final Map<String, Object?> stored;
 
   final MetadataEdit edit;
@@ -124,16 +124,9 @@ class _TagFormState extends State<TagForm> {
             if (line.keys.any(fields.containsKey))
               Padding(
                 padding: .only(left: line.indent),
-                child: Row(
-                  // A label that takes two lines leaves the frames level.
-                  crossAxisAlignment: .end,
-                  spacing: layout.responsive(compact: 16, wide: 12),
-                  children: [
-                    for (final key in line.keys)
-                      if (fields[key] case final field?)
-                        Expanded(child: _buildField(field)),
-                  ],
-                ),
+                child: _buildLine([
+                  for (final key in line.keys) ?fields[key],
+                ], spacing: layout.responsive(compact: 16, wide: 12)),
               ),
         ],
       );
@@ -148,6 +141,20 @@ class _TagFormState extends State<TagForm> {
     ]);
   }
 
+  Widget _buildLine(List<FieldDescriptor> fields, {required double spacing}) =>
+      Row(
+        // The frames are level beside a long value, which wraps where it can
+        // only be read, and elsewhere beside a label of two lines.
+        crossAxisAlignment: fields.any(_isReadOnly) ? .start : .end,
+        spacing: spacing,
+        children: [
+          for (final field in fields) Expanded(child: _buildField(field)),
+        ],
+      );
+
+  bool _isReadOnly(FieldDescriptor field) =>
+      widget.isReadOnly || !field.editable;
+
   Widget _buildField(FieldDescriptor field) {
     final key = field.key;
     final suggestions = widget.suggestions;
@@ -161,7 +168,7 @@ class _TagFormState extends State<TagForm> {
           ? suggestions.texts
           : const [],
       enabled: field.editable || widget.isReadOnly,
-      isReadOnly: widget.isReadOnly || !field.editable,
+      isReadOnly: _isReadOnly(field),
       onChanged: (value) => widget.onChanged(key, value),
     );
   }
@@ -194,22 +201,25 @@ class _TagField extends StatefulWidget {
 }
 
 class _TagFieldState extends State<_TagField> {
-  /// As many as always fit into an [int].
-  static const _mostDigitsOfNumber = 18;
+  /// The server takes every number of so many digits, and a text of so many
+  /// characters.
+  static const _mostDigitsOfNumber = 9;
+  static const _mostCharacters = 1000;
 
   /// The last text the user made, for a number that is typed as '007'.
   String? _typed;
 
-  /// Null for a field that takes any text.
-  int? get _mostDigits => switch (widget.field.valueType) {
-    'year' => 4,
-    'int' => _mostDigitsOfNumber,
-    _ => null,
+  TagInputFormatter get _formatter => switch (widget.field.valueType) {
+    'year' => .year(),
+    'int' => .number(_mostDigitsOfNumber),
+    _ => .text(_mostCharacters),
   };
+
+  bool get _isNumber => _formatter.isNumber;
 
   Object? _valueOf(String text) {
     if (text.isEmpty) return null;
-    return _mostDigits == null ? text : int.tryParse(text);
+    return _isNumber ? int.tryParse(text) : text;
   }
 
   String get _text {
@@ -226,7 +236,6 @@ class _TagFieldState extends State<_TagField> {
 
   @override
   Widget build(BuildContext context) {
-    final mostDigits = _mostDigits;
     return TextField(
       label: widget.field.label,
       hint: widget.isEdited ? null : widget.hint,
@@ -234,16 +243,8 @@ class _TagFieldState extends State<_TagField> {
       onChanged: _change,
       enabled: widget.enabled,
       isReadOnly: widget.isReadOnly,
-      keyboard: mostDigits == null ? .text : .number,
-      inputFormatters: [
-        if (mostDigits != null) ...[
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(
-            mostDigits,
-            maxLengthEnforcement: .enforced,
-          ),
-        ],
-      ],
+      keyboard: _isNumber ? .number : .text,
+      inputFormatters: [_formatter],
       autocorrect: false,
       suggestions: widget.suggestions,
     );

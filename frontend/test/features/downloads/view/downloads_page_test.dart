@@ -29,9 +29,6 @@ void main() {
   _offlineTests();
 }
 
-Finder _buttonOf(String title, String label) =>
-    find.descendant(of: downloadRow(title), matching: buttonNamed(label));
-
 void _numberTests() {
   testWidgets('the numbers under the title count the tracks of the lists, also '
       'those in the row of an album, after a start, an end and each Cancel', (
@@ -60,11 +57,11 @@ void _numberTests() {
     await tester.pump();
     expect(numbersOn(tester), '0 active · 5 queued · 192 kbps');
 
-    await tester.tap(_buttonOf('Paper Hearts', 'Cancel'));
+    await tester.tap(downloadButton('Paper Hearts', 'Cancel'));
     await tester.pump();
     expect(numbersOn(tester), '0 active · 2 queued · 192 kbps');
 
-    await tester.tap(_buttonOf(second.title!, 'Cancel'));
+    await tester.tap(downloadButton(second.title!, 'Cancel'));
     await tester.pump();
     expect(numbersOn(tester), '0 active · 1 queued · 192 kbps');
     expect(downloads.state.jobs.map((job) => job.uuidId), [
@@ -107,10 +104,10 @@ void _commandTests() {
       );
       for (final (button, call) in [
         (buttonNamed('Download music'), 'download music'),
-        (_buttonOf('Orchard Rain', 'Cancel'), 'cancel p3'),
-        (_buttonOf('Paper Hearts', 'Cancel'), 'cancel album 2'),
-        (_buttonOf('Open Signal', 'Cancel'), 'cancel p5'),
-        (_buttonOf('Winter Road', 'Try again'), 'try again p8'),
+        (downloadButton('Orchard Rain', 'Cancel'), 'cancel p3'),
+        (downloadButton('Paper Hearts', 'Cancel'), 'cancel album 2'),
+        (downloadButton('Open Signal', 'Cancel'), 'cancel p5'),
+        (downloadButton('Winter Road', 'Try again'), 'try again p8'),
         (buttonNamed('Clear'), 'clear'),
       ]) {
         commands.calls.clear();
@@ -341,7 +338,7 @@ void _focusTests() {
       ),
     ]) {
       await showDownloads(tester, before, width: 390);
-      final button = _buttonOf(title, label);
+      final button = downloadButton(title, label);
       await focusButton(tester, button);
       await changeDownloads(tester, after);
       expect(focusedIn(button), findsOneWidget, reason: title);
@@ -403,7 +400,7 @@ void _offlineTests() {
       tester.getRect(notice).bottom,
       lessThan(tester.getRect(downloadRow('Hollow Season')).top),
     );
-    await tester.tap(_buttonOf('Paper Hearts', 'Cancel'));
+    await tester.tap(downloadButton('Paper Hearts', 'Cancel'));
     expect(commands.calls, ['cancel album 2']);
 
     await showDownloads(tester, downloadsState(isOffline: true), width: 390);

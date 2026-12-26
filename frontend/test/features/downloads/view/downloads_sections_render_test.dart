@@ -114,8 +114,8 @@ void _expectCompactSheet(WidgetTester tester) {
     expect(linesReading(tester, line), hasLength(1));
   }
   _expectOnSheet(tester, const {
-    'Re-download': Rect.fromLTWH(80, 262, 131.4, 44),
-    'Dismiss': Rect.fromLTWH(219.4, 262, 93.8, 44),
+    'Re-download Soft Moon': Rect.fromLTWH(80, 262, 131.4, 44),
+    'Dismiss Soft Moon': Rect.fromLTWH(219.4, 262, 93.8, 44),
     // The approved sheet is 20 pixels higher.
     'Re-download all': Rect.fromLTWH(28, 596 - 20, 334, 48),
     'Dismiss all': Rect.fromLTWH(28, 652 - 20, 334, 48),
@@ -123,8 +123,8 @@ void _expectCompactSheet(WidgetTester tester) {
 }
 
 void _expectWideSheet(WidgetTester tester) => _expectOnSheet(tester, const {
-  'Re-download': Rect.fromLTWH(732.8, 254, 133.4, 44),
-  'Dismiss': Rect.fromLTWH(874.2, 254, 95.8, 44),
+  'Re-download Soft Moon': Rect.fromLTWH(732.8, 254, 133.4, 44),
+  'Dismiss Soft Moon': Rect.fromLTWH(874.2, 254, 95.8, 44),
   'Dismiss all': Rect.fromLTWH(627.6, 472, 147.4, 48),
   'Re-download all': Rect.fromLTWH(789, 472, 185, 48),
 }, approved: const Rect.fromLTWH(270, 150, 740, 410));

@@ -2086,7 +2086,7 @@ class UploadsPart(DatabaseCore):
         owner_id: int,
         operation_uuid: str,
         track: "Track",
-        stat: tuple[int, int, int] | None,
+        file_size: int | None,
         fingerprinter_present: bool,
         work_removed: bool,
         now: int,
@@ -2145,8 +2145,7 @@ class UploadsPart(DatabaseCore):
                 track,
                 owner_id=owner,
                 fingerprinter_present=fingerprinter_present,
-                stat=stat,
-                file_size=None if stat is None else stat[0],
+                file_size=file_size,
             )
             self._seed_dismissed_candidates_in(conn, track.uuid_id, acknowledged)
             for kind, table, column, refs in (

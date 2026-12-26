@@ -124,6 +124,10 @@ class ApiClient {
     );
   }
 
+  /// A client on the same URL whose requests go through [wrap]'s client.
+  ApiClient withTransport(http.Client Function(http.Client inner) wrap) =>
+      _sibling(wrap(_http));
+
   /// A sibling client (same URL, same transport, token kept) that runs
   /// [check] on the `X-Server-Instance-Id` stamp of every response before the
   /// caller sees it. Its network failures reach THIS client's listeners.
@@ -416,11 +420,7 @@ class ApiClient {
         if (_isSuccess(response.statusCode)) {
           return response.bodyBytes;
         }
-        throw _HttpFailureSignal(
-          response.statusCode,
-          response.body,
-          response.headers,
-        );
+        throw _refusal(response.statusCode, response.body, response.headers);
       },
       acceptJson: false,
       policy: _resolvePolicy(
@@ -481,7 +481,7 @@ class ApiClient {
         // boundary.
         final bytes = await _readBounded(response.stream, 64 * 1024);
         // Headers on StreamedResponse are case-insensitive map already.
-        throw _HttpFailureSignal(
+        throw _refusal(
           response.statusCode,
           utf8.decode(bytes, allowMalformed: true),
           response.headers,
@@ -773,11 +773,7 @@ class ApiClient {
         throw ApiException(response.statusCode, 'Unexpected JSON shape: $e');
       }
     }
-    throw _HttpFailureSignal(
-      response.statusCode,
-      response.body,
-      response.headers,
-    );
+    throw _refusal(response.statusCode, response.body, response.headers);
   }
 
   bool _isSuccess(int code) => code >= 200 && code < 300;
@@ -798,17 +794,11 @@ class ApiClient {
       }
       // An empty 2xx body reads as `{}`, like a literal `{}`: either comes
       // from something in front of the server, not from OSML.
-      if (data.isEmpty) {
-        return const HealthResult(
-          HealthStatus.serverError,
-          'Unexpected response from server',
-          null,
-          true,
-        );
-      }
-      return const HealthResult(
+      return HealthResult(
         HealthStatus.serverError,
         'Unexpected response from server',
+        null,
+        data.isEmpty,
       );
     } on ApiException catch (e) {
       return HealthResult(
@@ -832,15 +822,14 @@ class ApiClient {
 
   /// The original picture, or with a [size] the server's thumbnail of it.
   String coverArtUrl(int coverArtId, {CoverSize? size}) {
-    final original = '$baseUrl/cover_art/$coverArtId';
-    return size == null ? original : '$original?size=${size.pixels}';
+    final query = {if (size != null) 'size': '${size.pixels}'};
+    return _buildUri(['cover_art', '$coverArtId'], query: query).toString();
   }
 
   /// Runs [attempt] exactly once, wrapped in the per-attempt timeout. Logs
-  /// the attempt and rethrows the raw classification signals
-  /// ([_HttpFailureSignal], [SocketException], [OSError], [TimeoutException],
-  /// [http.ClientException], [ArgumentError]) for [_runWithPolicy] to
-  /// decide what to do with.
+  /// the attempt and rethrows its failure ([ApiException], [SocketException],
+  /// [OSError], [TimeoutException], [http.ClientException], [ArgumentError])
+  /// for [_runWithPolicy] to decide what to do with.
   ///
   /// `Future.timeout` abandons the wait but does NOT cancel the underlying
   /// HTTP request — `package:http` has no public abort API, and even with
@@ -869,9 +858,9 @@ class ApiClient {
   /// backoff (honoring `Retry-After` up to `policy.maxRetryAfter`).
   ///
   /// Retries on:
-  ///   - HTTP codes in `policy.retryableStatusCodes` (via
-  ///     [_HttpFailureSignal]), except that an answer whose body says
-  ///     `retryable: false` is final at once, for every status of that set
+  ///   - HTTP codes in `policy.retryableStatusCodes`, except that an answer
+  ///     whose body says `retryable: false` is final at once, for every
+  ///     status of that set
   ///   - SocketException, OSError, TimeoutException, http.ClientException
   ///   - ArgumentError (treated as a transport failure — typically a
   ///     malformed URL caused by an empty/invalid baseUrl)
@@ -903,34 +892,11 @@ class ApiClient {
           perAttemptTimeout: perAttemptTimeout,
           noTimeout: noTimeout,
         );
-      } on _HttpFailureSignal catch (status) {
-        final serverWait = _parseRetryAfter(
-          _headerIgnoreCase(status.headers, 'retry-after'),
-        );
-        ApiException failure() => ApiException(
-          status.statusCode,
-          status.body,
-          headerRetryAfter: serverWait,
-          servedBy: instanceStampFrom(status.headers),
-        );
-        if (!policy.retryableStatusCodes.contains(status.statusCode)) {
-          throw failure();
-        }
-        // The server said a retry cannot help (`retryable: false`): its
-        // answer is final, whatever the status.
-        final answer = failure();
-        if (answer.retryable == false) throw answer;
-        if (attemptNumber >= maxAttempts) {
-          throw failure();
-        }
-        // A wait longer than the cap is not shortened into early, useless
-        // retries: stop and let the caller honour it.
-        if (serverWait != null && serverWait > policy.maxRetryAfter) {
-          throw failure();
-        }
-        final delay = _delayForRetry(attemptNumber, status.headers, policy);
+      } on ApiException catch (e) {
+        if (attemptNumber >= maxAttempts || !_canRetry(e, policy)) rethrow;
+        final delay = e.headerRetryAfter ?? _backoff(attemptNumber, policy);
         _log(
-          '$label HTTP ${status.statusCode} — retrying in '
+          '$label HTTP ${e.statusCode} — retrying in '
           '${delay.inMilliseconds}ms',
         );
         await _delay(delay);
@@ -940,7 +906,7 @@ class ApiClient {
         if (kind == null) rethrow;
         lastNetworkCause = e;
         if (attemptNumber >= maxAttempts) break;
-        final delay = _delayForRetry(attemptNumber, const {}, policy);
+        final delay = _backoff(attemptNumber, policy);
         _log('$label $kind — retrying in ${delay.inMilliseconds}ms');
         await _delay(delay);
         continue;
@@ -976,23 +942,18 @@ class ApiClient {
     return null;
   }
 
-  /// Returns the wait time before the next attempt. If the response carried
-  /// a parseable Retry-After header, that wins (clamped to
-  /// policy.maxRetryAfter). Otherwise: full-jitter exponential backoff anchored
-  /// on policy.baseDelay.
-  Duration _delayForRetry(
-    int attemptNumber,
-    Map<String, String> headers,
-    RetryPolicy policy,
-  ) {
-    final retryAfter = _parseRetryAfter(
-      _headerIgnoreCase(headers, 'retry-after'),
-    );
-    if (retryAfter != null) {
-      return retryAfter > policy.maxRetryAfter
-          ? policy.maxRetryAfter
-          : retryAfter;
-    }
+  /// Whether [policy] allows another try after [e]. A wait longer than its
+  /// cap is not shortened into early, useless retries: the caller honours it.
+  static bool _canRetry(ApiException e, RetryPolicy policy) {
+    final serverWait = e.headerRetryAfter;
+    return policy.retryableStatusCodes.contains(e.statusCode) &&
+        e.retryable != false &&
+        (serverWait == null || serverWait <= policy.maxRetryAfter);
+  }
+
+  /// The wait before the next attempt when the server asked for none:
+  /// full-jitter exponential backoff anchored on policy.baseDelay.
+  Duration _backoff(int attemptNumber, RetryPolicy policy) {
     // attemptNumber is 1-based; for n=1, window is baseDelay = 250ms.
     // Using 2^(n-1) gives 250/500/1000 windows starting at n=1.
     final windowMs =
@@ -1000,6 +961,21 @@ class ApiClient {
     final jittered = _random.nextInt(windowMs + 1);
     return Duration(milliseconds: jittered);
   }
+
+  /// The error of an answer that is not a 2xx, with the wait and the server
+  /// instance its headers name.
+  ApiException _refusal(
+    int statusCode,
+    String body,
+    Map<String, String> headers,
+  ) => ApiException(
+    statusCode,
+    body,
+    headerRetryAfter: _parseRetryAfter(
+      _headerIgnoreCase(headers, 'retry-after'),
+    ),
+    servedBy: instanceStampFrom(headers),
+  );
 
   /// Case-insensitive header lookup. `http.Response` preserves whatever
   /// case the constructor was given (real IOClient lowercases, but tests
@@ -1031,18 +1007,6 @@ class ApiClient {
       return null;
     }
   }
-}
-
-/// Internal sentinel: an HTTP response that may or may not be retryable. The
-/// retry helper inspects [statusCode] and either retries (transient codes),
-/// converts to [ApiException] (non-retryable), or exhausts and converts to
-/// [ApiException] (retryable but out of attempts).
-class _HttpFailureSignal implements Exception {
-  final int statusCode;
-  final String body;
-  final Map<String, String> headers;
-
-  _HttpFailureSignal(this.statusCode, this.body, this.headers);
 }
 
 /// The streamed content PUT: the transport pulls [finalize]'s stream itself.

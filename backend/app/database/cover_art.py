@@ -13,7 +13,7 @@ from typing import Literal
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER, Owner, _and_owner, _require_owner
-from app.database.core import DatabaseCore, _row_to_track, _track_select_columns
+from app.database.core import TRACK_SELECT_COLUMNS, DatabaseCore, _row_to_track
 from app.models.cover_art import CoverArt
 from app.models.track import Track
 
@@ -30,7 +30,7 @@ class CoverArtPart(DatabaseCore):
             sha256=row["sha256"],
             phash=row["phash"],
             phash_prefix=row["phash_prefix"],
-            file_path=Path(row["file_path"]),
+            file_name=Path(row["file_path"]).name,
         )
 
     def get_cover_art_by_id(self, cover_art_id: int) -> CoverArt | None:
@@ -144,7 +144,7 @@ class CoverArtPart(DatabaseCore):
         with self._connection() as conn:
             rows = conn.execute(
                 # Reason: spliced text is a module constant and the owner suffix.
-                f"SELECT {_track_select_columns()} "  # noqa: S608
+                f"SELECT {TRACK_SELECT_COLUMNS} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 "WHERE tm.has_album_art = 1 AND tm.cover_art_id IS NULL "

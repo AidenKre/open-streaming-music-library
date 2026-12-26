@@ -8,7 +8,6 @@ digest was verified unchanged, and sends the match back to pending.
 
 import contextlib
 import shutil
-import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NoReturn
@@ -725,34 +724,6 @@ MISMATCH = (
 )
 
 
-def _pcm_digest(path: Path | str) -> str:
-    """Independent expectation: ffmpeg's s32 PCM hash of the file's first audio stream."""
-    out = subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            str(path),
-            "-map",
-            "0:a:0",
-            "-c:a",
-            "pcm_s32le",
-            "-f",
-            "hash",
-            "-hash",
-            "sha256",
-            "-",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert out.startswith("SHA256=")
-    return out[len("SHA256=") :].lower()
-
-
 # Each cell with the source parameters the transcoder must be given (bits, rate, channels):
 # the padded 16-bit FLAC advertises 24 bits, and 24 is what the target keeps.
 LOSSLESS_CASES = [
@@ -1156,7 +1127,7 @@ def test_a_killed_hash_stops_the_job_and_keeps_the_original(
     assert _identity(db, track.uuid_id) == before
 
 
-# --- read-back, races and stat snapshots -------------------------------------
+# --- read-back and races ------------------------------------------------------
 
 
 @pytest.mark.parametrize("reason", ["decode_error", "probe_error", "output_error"])
@@ -1216,20 +1187,3 @@ def test_a_source_change_after_the_check_and_before_the_commit_is_a_track_change
     assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
-
-
-def test_a_conversion_write_forgets_the_old_files_stat_snapshot(db: OwnedTestDatabase) -> None:
-    """The stat snapshot described the old master; unknown is NULL."""
-    uuid_id = _track(db)
-    _settled(db, uuid_id)
-    sql_dicts(
-        db,
-        "UPDATE track_audio_identity SET stat_size = 10, stat_mtime_ns = 20, "
-        "stat_inode = 30 WHERE uuid_id = ?",
-        (uuid_id,),
-    )
-
-    _write(db, uuid_id, _aac(), audio_unchanged=False)
-
-    row = must(_identity(db, uuid_id))
-    assert (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"]) == (None, None, None)

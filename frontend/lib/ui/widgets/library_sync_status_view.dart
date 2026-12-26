@@ -10,8 +10,8 @@ import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 /// The library sync's feedback for a feed (Home, Search, Tracks): a bounded
 /// progress line while syncing unless [showProgress] is false (Tracks starts
 /// a sync each time it opens), an error with Retry after a failure, and
-/// nothing otherwise. A server whose library looks restored from an older
-/// backup gets its own text and a Reset… that opens the "Reset and
+/// nothing otherwise. A server whose library or listens look restored from an
+/// older backup gets its own text and a Reset… that opens the "Reset and
 /// disconnect?" sheet instead of Retry; the app never resets on its own.
 /// A refusal shows the server's own sentence and keeps Retry: once the server
 /// is repaired, trying again helps.
@@ -45,9 +45,10 @@ class LibrarySyncStatusView extends ConsumerWidget {
             ],
           ),
         );
-      case SyncFailedLine():
-      case SyncRefusedLine():
-      case ServerRestoredLine():
+      case SyncFailedLine(:final message) ||
+          SyncRefusedLine(:final message) ||
+          ServerRestoredLine(:final message) ||
+          ListensRestoredLine(:final message):
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
           child: Row(
@@ -60,13 +61,13 @@ class LibrarySyncStatusView extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  line.message!,
+                  message,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.error,
                   ),
                 ),
               ),
-              if (line is ServerRestoredLine)
+              if (line is ServerRestoredLine || line is ListensRestoredLine)
                 const _RestoredResetButton()
               else
                 TextButton(

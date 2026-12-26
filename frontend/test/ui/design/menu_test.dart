@@ -187,7 +187,6 @@ void _closeTests() {
     await stage.show();
     await stage.openMenu([
       const MenuHeader(title: 'Night Drive', subtitle: 'Mira Velde'),
-      const MenuSeparator(),
       stage.action('Play'),
     ]);
 

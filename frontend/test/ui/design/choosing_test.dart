@@ -90,6 +90,7 @@ void main() {
   _pressTests();
   _arrowTests();
   _spokenTests();
+  _spokenOnIosTests();
   _pressedLookTests();
 }
 
@@ -211,6 +212,26 @@ void _spokenTests() {
 
     await showChooser(tester, chosen: 'b', make: _list.make);
     expect(groupOf('320 kbps\nAAC').role, SemanticsRole.radioGroup);
+  });
+}
+
+void _spokenOnIosTests() {
+  testWidgets('VoiceOver, which speaks only of a selected part, finds the '
+      'chosen row of a list selected and no other', (tester) async {
+    for (final (chosen, selected) in const [
+      ('c', [false, false, true, false]),
+      (null, [false, false, false, false]),
+    ]) {
+      await showChooser(tester, chosen: chosen, make: _list.make);
+      for (final (index, label) in _list.labels.indexed) {
+        expect(
+          spokenNode(label),
+          isSemantics(hasSelectedState: true, isSelected: selected[index]),
+          reason: '$label, chosen: $chosen',
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }
 

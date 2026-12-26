@@ -50,15 +50,18 @@ native SQLite.
 
 ## Connecting to a server
 
-The first screen asks for the **Server URL**. Enter it with the scheme and
-port, for example `http://192.168.1.20:8000` (the server's address on your
-network and the port it was started with), and press **Connect**. The app
+The first screen asks for the **Server URL**. Enter it with the port, for
+example `http://192.168.1.20:8000` (the server's address on your network and
+the port it was started with), and press **Connect**. An address without
+`http://` or `https://` is tried under `https://` first, then `http://`. The app
 checks that a compatible OSML server answers there, then shows **Log in**, for
 example with the master admin set up on the server. **Create account** works
 only while the server allows signup (`OSML_SIGNUP_ENABLED`) and has room for
 another user (`OSML_MAX_USERS`).
 
-The app accepts `http://` and `https://` addresses. Android
+The app accepts `http://` and `https://` addresses. When the server redirects,
+the app keeps the address that answered, but it does not follow a redirect to
+another host or from `https://` to `http://`. Android
 (`usesCleartextTraffic`), iOS and macOS (`NSAllowsArbitraryLoads`) are set to
 allow plain `http://`, which is not encrypted on the network.
 

@@ -112,10 +112,6 @@ ScrollPosition settingsScroll(WidgetTester tester) => tester
     )
     .position;
 
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
-
 /// The name of a section in the row or the list of names, not its heading.
 Finder sectionName(SettingsSection section) => find.byElementPredicate(
   (element) => switch (element.widget) {

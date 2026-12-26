@@ -23,6 +23,7 @@ import 'package:frontend/services/conversion/dismissed_conversion_failures.dart'
 import 'package:frontend/ui/conversion_controller.dart';
 import 'package:frontend/ui/conversions_page.dart';
 
+import '../helpers/conversion_jobs_harness.dart' show MemoryDismissedFailures;
 import '../helpers/pump_app.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_credentials.dart';
@@ -132,17 +133,6 @@ class _FailingJobsApi implements JobsApi {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// The dismissed failures kept in memory.
-class _MemoryDismissed implements DismissedConversionFailures {
-  final List<int> added = [];
-
-  @override
-  Future<Set<int>> read() async => {...added};
-
-  @override
-  Future<void> add(int jobId) async => added.add(jobId);
 }
 
 /// Fresh-sync stub; [gate] (when set) holds the sync open so a test can
@@ -680,7 +670,7 @@ void main() {
     tester,
   ) async {
     await _insertTrack(db, 'abc');
-    final dismissed = _MemoryDismissed();
+    final dismissed = MemoryDismissedFailures();
     final notifier = _FixedConversionJobs([
       _job(jobId: 4, status: 'failed', errorText: 'boom'),
     ], realDismiss: true);
@@ -701,14 +691,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(notifier.enqueueCalls, hasLength(1));
-    expect(dismissed.added, [4]);
+    expect(dismissed.ids, {4});
     expect(find.text('boom'), findsNothing);
     expect(find.byTooltip('Retry'), findsNothing);
   });
 
   testPage('a Retry the server refuses dismisses nothing', (tester) async {
     await _insertTrack(db, 'abc');
-    final dismissed = _MemoryDismissed();
+    final dismissed = MemoryDismissedFailures();
     final notifier = _FixedConversionJobs(
       [_job(jobId: 4, status: 'failed', errorText: 'boom')],
       enqueueError: ApiException(507, jsonEncode({'detail': 'disk full'})),
@@ -731,7 +721,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(notifier.enqueueCalls, hasLength(1));
-    expect(dismissed.added, isEmpty);
+    expect(dismissed.ids, isEmpty);
     expect(find.text('boom'), findsOneWidget);
     expect(find.byTooltip('Retry'), findsOneWidget);
   });
