@@ -250,3 +250,9 @@ register_job_table(
     state_column="status",
     terminal_states=DELETION_ITEM_TERMINAL_STATES,
 )
+register_job_table(
+    "batch_edit_jobs",
+    key_columns=("owner_id", "batch_id"),
+    state_column="status",
+    terminal_states=("refused",),
+)

@@ -11,7 +11,6 @@
 """
 
 import logging
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fakes import T0, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_paths import set_track_path
 
 
@@ -250,7 +250,7 @@ def test_a_locked_database_pauses_the_loop_without_an_attempt(
     monkeypatch.setattr(
         db,
         "update_identity_if_unchanged",
-        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+        lambda *a, **k: (_ for _ in ()).throw(sqlite_error("database is locked")),
     )
 
     result = worker.process_one()
@@ -267,7 +267,7 @@ def test_a_locked_queue_read_pauses_the_loop(
     monkeypatch.setattr(
         db,
         "next_identity_work",
-        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is busy")),
+        lambda *a, **k: (_ for _ in ()).throw(sqlite_error("database is busy")),
     )
 
     assert worker.process_one().delay_s >= BUSY_RETRY_S

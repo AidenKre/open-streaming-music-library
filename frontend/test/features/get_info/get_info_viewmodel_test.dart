@@ -1,0 +1,264 @@
+// What the Get info page of a track shows, and what it offers.
+import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers/short_timers.dart';
+import 'get_info_harness.dart';
+
+void main() {
+  _tagTests();
+  _factTests();
+  _convertTests();
+  _goneTests();
+  _notDrawnTests();
+  _suggestionTests();
+}
+
+void _tagTests() {
+  test('the page opens view-only, with the tags the server lists, in its order '
+      'and under its names, also one the app does not know', () async {
+    const composer = FieldDescriptor(
+      key: 'composer',
+      label: 'Composer',
+      valueType: 'text',
+    );
+    const number = FieldDescriptor(
+      key: 'track_number',
+      label: 'No.',
+      valueType: 'int',
+    );
+    const title = FieldDescriptor(
+      key: 'title',
+      label: 'Song',
+      valueType: 'text',
+    );
+    final h = await GetInfoHarness.create(
+      info: const AppInfo(
+        entities: {
+          'track': EntityInfo(fields: [composer, number, title]),
+        },
+      ),
+    );
+    final state = await h.open();
+    expect(state.tags, [composer, number, title]);
+    expect(state.stored, {
+      'composer': null,
+      'track_number': 1,
+      'title': 'Noon',
+    });
+    expect(state.title, 'Noon');
+    expect(state.tabName, 'Home');
+    expect(state.isEditing, isFalse);
+    expect(state.offersEdit, isTrue);
+    expect(state.writesFile, isFalse);
+  });
+
+  test('a server that lists no tags leaves the page view-only', () async {
+    final h = await GetInfoHarness.create(info: const AppInfo());
+    final state = await h.open();
+    expect(state.offersEdit, isFalse);
+    h.commands.pressEdit();
+    expect(h.state.isEditing, isFalse);
+  });
+
+  test('the page loads until the server has said what can be edited', () async {
+    final answer = Completer<AppInfo>();
+    final h = await GetInfoHarness.create(info: answer.future);
+    final ready = h.open();
+    expect(h.state.status, const LoadingStatus());
+    expect(h.state.offersEdit, isFalse);
+    answer.complete(editingServer);
+    expect((await ready).offersEdit, isTrue);
+  });
+
+  test(
+    'offline from the start, the tags are those the app has built in',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final h = await GetInfoHarness.create(offline: true, info: null);
+      final state = await h.open();
+      expect(
+        [for (final tag in state.tags) tag.label],
+        [
+          'Title',
+          'Artist',
+          'Album',
+          'Album artist',
+          'Year',
+          'Release date',
+          'Genre',
+          'Track number',
+          'Disc number',
+        ],
+      );
+      expect(state.offersEdit, isTrue);
+    },
+  );
+}
+
+void _factTests() {
+  test('the facts are those of the file on the server and of the download, '
+      'each in its place', () async {
+    final h = await GetInfoHarness.create();
+    await h.open();
+    await (h.db.update(h.db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+      const TracksCompanion(
+        masterSizeBytes: Value(9000),
+        bitDepth: Value(24),
+        filePath: Value('/local/a.opus'),
+        fileSizeBytes: Value(400),
+        downloadedQuality: Value('128'),
+        downloadedBitrateKbps: Value(127),
+      ),
+    );
+    final state = await h.shows((state) => state.facts.isOnDevice);
+    expect(
+      state.facts,
+      const GetInfoFacts(
+        codec: 'FLAC',
+        bitrateKbps: 900,
+        sampleRateHz: 44100,
+        bitDepth: 24,
+        length: Duration(minutes: 1),
+        channels: 2,
+        serverBytes: 9000,
+        isOnDevice: true,
+        deviceBytes: 400,
+        deviceQuality: '128 kbps',
+        path: '/local/a.opus',
+      ),
+    );
+  });
+
+  test('a download that turned out damaged is named as such, beside the path '
+      'of its file', () async {
+    final h = await GetInfoHarness.create();
+    await h.open();
+    await (h.db.update(h.db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+      const TracksCompanion(
+        filePath: Value('/local/a.opus'),
+        damagedFilePath: Value('/local/a.opus'),
+      ),
+    );
+    final state = await h.shows((state) => state.facts.isDownloadDamaged);
+    expect(state.facts.isOnDevice, isFalse);
+    expect(state.facts.path, '/local/a.opus');
+  });
+
+  test('what is not known is null, and a track without a title or a download '
+      'has what stands for them', () async {
+    final h = await GetInfoHarness.create();
+    await h.open();
+    await h.writeMetadata(
+      'a',
+      const TrackmetadataCompanion(
+        title: Value(null),
+        codec: Value(null),
+        bitrateKbps: Value(null),
+        sampleRateHz: Value(null),
+        duration: Value(null),
+        channels: Value(null),
+      ),
+    );
+    final state = await h.shows((state) => state.stored['title'] == null);
+    expect(state.title, 'Unknown track');
+    expect(
+      state.facts,
+      const GetInfoFacts(
+        codec: null,
+        bitrateKbps: null,
+        sampleRateHz: null,
+        bitDepth: null,
+        length: null,
+        channels: null,
+        serverBytes: null,
+        isOnDevice: false,
+        deviceBytes: null,
+        deviceQuality: null,
+        path: '—',
+      ),
+    );
+  });
+}
+
+void _convertTests() {
+  test('Convert opens the choice of a format for the track, and is not offered '
+      'offline', () async {
+    final h = await GetInfoHarness.create();
+    expect((await h.open()).offersConvert, isTrue);
+    h.commands.pressConvert();
+    expect(h.destinations, [OpenConvert(h.opened)]);
+
+    h.goOffline();
+    await h.shows((state) => !state.offersConvert);
+    h.commands.pressConvert();
+    expect(h.destinations, hasLength(1));
+  });
+}
+
+void _goneTests() {
+  test('a track that a sync removes is said to be gone, and nothing can be '
+      'done with it', () async {
+    final h = await GetInfoHarness.create();
+    await h.open();
+    await h.removeFromLibrary(['a']);
+    final state = await h.shows(
+      (state) =>
+          state.status ==
+          const EmptyStatus(
+            message: 'This track is no longer in your library.',
+          ),
+    );
+    expect(state.offersEdit, isFalse);
+    expect(state.offersConvert, isFalse);
+    h.commands
+      ..pressEdit()
+      ..pressConvert();
+    expect(h.state.isEditing, isFalse);
+    expect(h.destinations, isEmpty);
+  });
+}
+
+void _notDrawnTests() {
+  test('an open page that is not drawn keeps what was typed', () async {
+    final h = await GetInfoHarness.create();
+    h.container
+        .read(navigationCommandsProvider)
+        .open(OpenGetInfo(TrackScope(h.opened.track)));
+    await h.edit({'title': 'Midday'});
+    h.leave();
+    await h.container.pump();
+    h.goOffline();
+    await h.container.pump();
+
+    final state = await h.open();
+    expect(state.isEditing, isTrue);
+    expect(state.edit.values, {'title': 'Midday'});
+  });
+}
+
+void _suggestionTests() {
+  test(
+    'the library suggests names for the tag that is typed in, until editing '
+    'ends',
+    withoutShortWaits(() async {
+      final h = await GetInfoHarness.create();
+      await h.edit({'album': 'eve'});
+      final state = await h.shows((state) => state.suggestions != null);
+      expect(state.suggestions?.key, 'album');
+      expect(state.suggestions?.texts, ['Evening']);
+      h.commands.pressCancel();
+      expect(h.state.suggestions, isNull);
+    }),
+  );
+}

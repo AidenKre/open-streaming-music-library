@@ -18,6 +18,7 @@ from app.services.storage_ledger import StorageLedger
 from app.services.upload_zip import ArchiveLimits
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
@@ -254,7 +255,6 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
 ) -> None:
     """A busy database on the first release must not skip the second one or
     replace the ZIP's own content failure."""
-    import sqlite3
 
     from tests.upload_zip_fixtures import LedgerSpy
 
@@ -272,7 +272,7 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
         def release(self, reservation_id: int) -> bool:
             self.released.append(reservation_id)
             if len(self.released) == 1:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
             return self._ledger.release(reservation_id)
 
     staged = stage_zip(db, root, tmp_path, two())

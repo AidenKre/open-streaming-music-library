@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -181,6 +182,9 @@ Response _changesResponse(
   200,
 );
 
+SyncLine _libraryOf(ProviderContainer c) =>
+    c.read(trackSyncProvider).value!.library;
+
 void main() {
   late AppDatabase db;
   late Directory tempDir;
@@ -265,9 +269,8 @@ void main() {
         await c.read(trackSyncProvider.notifier).sync();
         final state = c.read(trackSyncProvider).value!;
         expect(state.error, isNull);
-        expect(state.libraryError, isNull);
+        expect(state.library, const NoSyncLine());
         expect(state.isSyncing, isFalse);
-        expect(state.librarySyncing, isFalse);
         expect(await SyncCursorStore(db).read(SyncStream.catalog), 0);
       });
 
@@ -280,14 +283,14 @@ void main() {
         await waitForBuild(c);
         final notifier = c.read(trackSyncProvider.notifier);
         await notifier.sync();
-        final before = c.read(trackSyncProvider).value!.libraryError;
-        expect(before, isNotNull);
+        final before = _libraryOf(c);
+        expect(before, const SyncFailedLine());
         installClient(
           'http://localhost:8000',
           MockClient((req) async => unauthorized()),
         );
         await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryError, before);
+        expect(_libraryOf(c), before);
       });
 
       test('refreshTrack: the track stays and no error is published', () async {
@@ -527,79 +530,70 @@ void main() {
       expect(callCount, 1);
     });
 
-    // A sync flushes the edit outbox and pulls `/changes` in one locked
-    // section, so an edit saved while the flush is in flight is stored only
-    // after the pull (the pull's full-row upsert cannot land on top of it).
-    test(
-      'an edit saved while a sync is flushing is stored after its pull',
-      () async {
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse([
-              _upsert(1, _trackJson('uuid-1')),
-              _upsert(2, _trackJson('uuid-2')),
-            ]),
-          ),
-        );
-        final c = createContainer();
-        await waitForBuild(c);
-        final notifier = c.read(trackSyncProvider.notifier);
-        await notifier.sync();
-        final outbox = c.read(editOutboxProvider);
-        await outbox.enqueue(
-          uuidId: 'uuid-1',
-          edit: const MetadataEdit.empty().set('title', 'First'),
-          writeMode: EditWriteMode.dbOnly,
-          baseRevision: 1,
-        );
+    test('an edit saved while a sync is flushing is stored at once and sent '
+        'before the pull', () async {
+      installClient(
+        'http://localhost:8000',
+        MockClient(
+          (req) async => _changesResponse([
+            _upsert(1, _trackJson('uuid-1')),
+            _upsert(2, _trackJson('uuid-2')),
+          ]),
+        ),
+      );
+      final c = createContainer();
+      await waitForBuild(c);
+      final notifier = c.read(trackSyncProvider.notifier);
+      await notifier.sync();
+      final outbox = c.read(editOutboxProvider);
+      await outbox.enqueue(
+        uuidId: 'uuid-1',
+        edit: const MetadataEdit.empty().set('title', 'First'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 1,
+      );
 
-        final events = <String>[];
-        final patchArrived = Completer<void>();
-        final releasePatch = Completer<void>();
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            if (req.method == 'PATCH') {
-              events.add('flush');
-              if (!patchArrived.isCompleted) patchArrived.complete();
-              await releasePatch.future;
-              return Response(
-                jsonEncode({
-                  'uuid_id': 'uuid-1',
-                  'revision': 3,
-                  'master_written': false,
-                }),
-                200,
-                headers: {'content-type': 'application/json'},
-              );
-            }
-            events.add('pull');
-            return _changesResponse([
-              _upsert(3, _trackJson('uuid-1', revision: 3)),
-            ]);
-          }),
-        );
-        final sync = notifier.sync();
-        await patchArrived.future;
-        final saved = outbox
-            .enqueue(
-              uuidId: 'uuid-2',
-              edit: const MetadataEdit.empty().set('title', 'Second'),
-              writeMode: EditWriteMode.dbOnly,
-              baseRevision: 2,
-            )
-            .then((_) => events.add('saved'));
-        await pumpEventQueue();
-        releasePatch.complete();
-        await sync;
-        await saved;
+      final events = <String>[];
+      final patchArrived = Completer<void>();
+      final releasePatch = Completer<void>();
+      installClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          if (req.method == 'PATCH') {
+            events.add('flush');
+            if (!patchArrived.isCompleted) patchArrived.complete();
+            await releasePatch.future;
+            return Response(
+              jsonEncode({
+                'uuid_id': 'uuid-1',
+                'revision': 3,
+                'master_written': false,
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          events.add('pull');
+          return _changesResponse([
+            _upsert(3, _trackJson('uuid-1', revision: 3)),
+          ]);
+        }),
+      );
+      final sync = notifier.sync();
+      await patchArrived.future;
+      await outbox.enqueue(
+        uuidId: 'uuid-2',
+        edit: const MetadataEdit.empty().set('title', 'Second'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 2,
+      );
+      events.add('saved');
+      releasePatch.complete();
+      await sync;
 
-        expect(events, ['flush', 'pull', 'saved']);
-        final pending = await db.select(db.pendingEdits).get();
-        expect(pending.map((r) => r.uuidId), ['uuid-2']);
-      },
-    );
+      expect(events, ['flush', 'saved', 'flush', 'pull']);
+      expect(await db.select(db.pendingEdits).get(), isEmpty);
+    });
 
     // A run bumps each counter once, and only for its own kind of change.
     test('a sync that only adds tracks bumps no counter; one that removes a '
@@ -705,7 +699,7 @@ void main() {
             await releaseChanges.future;
             return _changesResponse([_delete(3, 'uuid-a')]);
           }
-          return Response('', 404);
+          return trackNotFound();
         }),
       );
 
@@ -732,7 +726,7 @@ void main() {
 
     // The library status is the library sync's own.
     test(
-      'libraryError: set by a failed library sync, untouched by a '
+      'library: set by a failed library sync, untouched by a '
       'single-track refresh, cleared by the next good library sync',
       () async {
         installClient(
@@ -745,7 +739,7 @@ void main() {
         await waitForBuild(c);
         final notifier = c.read(trackSyncProvider.notifier);
         await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryError, isNull);
+        expect(_libraryOf(c), const NoSyncLine());
 
         installClient(
           'http://localhost:8000',
@@ -753,18 +747,18 @@ void main() {
         );
         final seenLibrarySyncing = <bool>[];
         c.listen<AsyncValue<TrackSyncState>>(trackSyncProvider, (_, next) {
-          seenLibrarySyncing.add(next.value?.librarySyncing ?? false);
+          seenLibrarySyncing.add(next.value?.library is SyncingLine);
         });
         await notifier.sync();
         expect(seenLibrarySyncing, contains(true));
-        expect(c.read(trackSyncProvider).value!.libraryError, isNotNull);
+        expect(_libraryOf(c), const SyncFailedLine());
 
         seenLibrarySyncing.clear();
         await notifier.refreshTrack('uuid-1'); // fails (500)
         expect(seenLibrarySyncing, isNot(contains(true)));
         expect(
-          c.read(trackSyncProvider).value!.libraryError,
-          isNotNull,
+          _libraryOf(c),
+          const SyncFailedLine(),
           reason: 'a refresh failure is not a library failure',
         );
 
@@ -780,12 +774,12 @@ void main() {
         );
         await notifier.refreshTrack('uuid-1'); // succeeds
         expect(
-          c.read(trackSyncProvider).value!.libraryError,
-          isNotNull,
+          _libraryOf(c),
+          const SyncFailedLine(),
           reason: 'a good refresh does not hide a failed library sync',
         );
         await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryError, isNull);
+        expect(_libraryOf(c), const NoSyncLine());
       },
     );
 
@@ -793,7 +787,7 @@ void main() {
     // library failure (a Retry cannot help); any other failure, and a good
     // sync, clear it.
     test(
-      'libraryServerRestored: set by a library sync that finds the server '
+      'library restored: set by a library sync that finds the server '
       'behind this device, cleared by another failure and by a good sync',
       () async {
         installClient(
@@ -806,7 +800,7 @@ void main() {
         await waitForBuild(c);
         final notifier = c.read(trackSyncProvider.notifier);
         await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryServerRestored, isFalse);
+        expect(_libraryOf(c), const NoSyncLine());
 
         // The server now reports a latest revision below this device's 5.
         installClient(
@@ -817,8 +811,7 @@ void main() {
         );
         await notifier.sync();
         var state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
-        expect(state.libraryServerRestored, isTrue);
+        expect(state.library, const ServerRestoredLine());
 
         installClient(
           'http://localhost:8000',
@@ -826,10 +819,9 @@ void main() {
         );
         await notifier.sync();
         state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
         expect(
-          state.libraryServerRestored,
-          isFalse,
+          state.library,
+          const SyncFailedLine(),
           reason: 'another failure is an ordinary one, with Retry',
         );
 
@@ -840,14 +832,14 @@ void main() {
           ),
         );
         await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryServerRestored, isTrue);
+        expect(_libraryOf(c), const ServerRestoredLine());
         // A single-track refresh leaves the library's failure as it is.
         installClient(
           'http://localhost:8000',
           MockClient((req) async => Response('server error', 500)),
         );
         await notifier.refreshTrack('uuid-1');
-        expect(c.read(trackSyncProvider).value!.libraryServerRestored, isTrue);
+        expect(_libraryOf(c), const ServerRestoredLine());
 
         installClient(
           'http://localhost:8000',
@@ -857,15 +849,14 @@ void main() {
         );
         await notifier.sync();
         state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNull);
-        expect(state.libraryServerRestored, isFalse);
+        expect(state.library, const NoSyncLine());
       },
     );
 
     // A library sync the server refused with `retryable: false` keeps the
     // server's own sentence; a refresh carries it over, another failure and
     // a good library sync clear it.
-    test('libraryRefusal: set by a library sync refused as not retryable, '
+    test('refusal: set by a library sync refused as not retryable, '
         'carried over by a refresh, cleared by another failure and by a good '
         'sync', () async {
       const sentence =
@@ -893,13 +884,12 @@ void main() {
       await waitForBuild(c);
       final notifier = c.read(trackSyncProvider.notifier);
       await notifier.sync();
-      expect(c.read(trackSyncProvider).value!.libraryRefusal, isNull);
+      expect(_libraryOf(c), const NoSyncLine());
 
       installClient('http://localhost:8000', refusal);
       await notifier.sync();
       var state = c.read(trackSyncProvider).value!;
-      expect(state.libraryError, isNotNull);
-      expect(state.libraryRefusal, sentence);
+      expect(state.library, const SyncRefusedLine(sentence));
 
       installClient(
         'http://localhost:8000',
@@ -907,23 +897,22 @@ void main() {
       );
       await notifier.refreshTrack('uuid-1');
       expect(
-        c.read(trackSyncProvider).value!.libraryRefusal,
-        sentence,
+        _libraryOf(c),
+        const SyncRefusedLine(sentence),
         reason: 'a refresh failure is not a library failure',
       );
 
       await notifier.sync();
       state = c.read(trackSyncProvider).value!;
-      expect(state.libraryError, isNotNull);
       expect(
-        state.libraryRefusal,
-        isNull,
+        state.library,
+        const SyncFailedLine(),
         reason: 'another failure is an ordinary one',
       );
 
       installClient('http://localhost:8000', refusal);
       await notifier.sync();
-      expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+      expect(_libraryOf(c), const SyncRefusedLine(sentence));
       installClient(
         'http://localhost:8000',
         MockClient(
@@ -932,42 +921,37 @@ void main() {
       );
       await notifier.sync();
       state = c.read(trackSyncProvider).value!;
-      expect(state.libraryError, isNull);
-      expect(state.libraryRefusal, isNull);
+      expect(state.library, const NoSyncLine());
     });
 
     // A refusal that says a retry cannot help but has no message of its own
     // must not show the server's error code as a sentence: the view falls
     // back to its generic text.
-    test(
-      'libraryRefusal: a not retryable refusal without a message gives null, '
-      'never the error code',
-      () async {
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => Response(
-              jsonEncode({
-                'detail': {'error': 'x', 'retryable': false},
-              }),
-              503,
-            ),
+    test('library refusal: a not retryable refusal without a message is none, '
+        'never the error code', () async {
+      installClient(
+        'http://localhost:8000',
+        MockClient(
+          (req) async => Response(
+            jsonEncode({
+              'detail': {'error': 'x', 'retryable': false},
+            }),
+            503,
           ),
-        );
-        final c = createContainer();
-        await waitForBuild(c);
-        await c.read(trackSyncProvider.notifier).sync();
-        final state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
-        expect(state.libraryRefusal, isNull);
-      },
-    );
+        ),
+      );
+      final c = createContainer();
+      await waitForBuild(c);
+      await c.read(trackSyncProvider.notifier).sync();
+      final state = c.read(trackSyncProvider).value!;
+      expect(state.library, const SyncFailedLine());
+    });
 
     // A blank `message` is not a sentence: `msg` is used when it is good,
     // and with both blank there is none.
-    test('libraryRefusal: a blank message falls through to msg, both blank '
-        'gives null', () async {
-      Future<String?> refusalOf(Map<String, Object?> detail) async {
+    test('library refusal: a blank message falls through to msg, both blank '
+        'are none', () async {
+      Future<SyncLine> endOf(Map<String, Object?> detail) async {
         installClient(
           'http://localhost:8000',
           MockClient(
@@ -982,21 +966,24 @@ void main() {
         final c = createContainer();
         await waitForBuild(c);
         await c.read(trackSyncProvider.notifier).sync();
-        return c.read(trackSyncProvider).value!.libraryRefusal;
+        return _libraryOf(c);
       }
 
       expect(
-        await refusalOf({'message': '   ', 'msg': 'Ask the admin.'}),
-        'Ask the admin.',
+        await endOf({'message': '   ', 'msg': 'Ask the admin.'}),
+        const SyncRefusedLine('Ask the admin.'),
       );
-      expect(await refusalOf({'message': '   ', 'msg': ' '}), isNull);
-      expect(await refusalOf({'message': ''}), isNull);
+      expect(
+        await endOf({'message': '   ', 'msg': ' '}),
+        const SyncFailedLine(),
+      );
+      expect(await endOf({'message': ''}), const SyncFailedLine());
     });
 
     // The sentence of a refused library sync stays while a single-track
     // refresh starts, while it succeeds and while a library sync answered
     // 401 waits.
-    group('libraryRefusal is carried', () {
+    group('the refusal is carried', () {
       const sentence =
           "This account's music folder on the server is not "
           "usable. The server's admin needs to fix it.";
@@ -1020,7 +1007,7 @@ void main() {
         await waitForBuild(c);
         final notifier = c.read(trackSyncProvider.notifier);
         await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+        expect(_libraryOf(c), const SyncRefusedLine(sentence));
         return notifier;
       }
 
@@ -1041,7 +1028,7 @@ void main() {
         await requestArrived.future;
         final running = c.read(trackSyncProvider).value!;
         expect(running.isSyncing, isTrue);
-        expect(running.libraryRefusal, sentence);
+        expect(running.library, const SyncRefusedLine(sentence));
         release.complete();
         await refresh;
       });
@@ -1057,8 +1044,7 @@ void main() {
         );
         expect(await notifier.refreshTrack('uuid-1'), isTrue);
         final state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
-        expect(state.libraryRefusal, sentence);
+        expect(state.library, const SyncRefusedLine(sentence));
       });
 
       test('when a library sync is answered 401', () async {
@@ -1076,8 +1062,7 @@ void main() {
         );
         await notifier.sync();
         final state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
-        expect(state.libraryRefusal, sentence);
+        expect(state.library, const SyncRefusedLine(sentence));
       });
     });
 
@@ -1559,7 +1544,7 @@ void main() {
       );
       await manager.enqueueTracks([track], quality: '320');
       await streamStarted.future;
-      expect(manager.snapshot().single.isActive, isTrue);
+      expect(manager.state.jobs.single.isActive, isTrue);
       final downloadStatusVersion = manager.downloadStatusVersion.value;
 
       deleteMode = true;
@@ -1569,7 +1554,7 @@ void main() {
         () => manager.downloadStatusVersion.value > downloadStatusVersion,
       );
 
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
     });
 
@@ -2156,7 +2141,7 @@ void main() {
   // each page commits on its own, so a run that fails after a page of
   // tombstones committed must still publish what it changed (queue sessions,
   // deleted uuids) and rebuild search.
-  group('TR-DELETE-01: tombstones committed before a failure '
+  group('tombstones committed before a failure '
       'are published', () {
     late int sessionId;
 
@@ -2745,7 +2730,7 @@ void main() {
   // late completion is fenced against an absent or current track generation so
   // it cannot restore a row or path; through the app's wiring: the tombstone
   // sync publishes the deleted UUIDs and the download manager fences them.
-  group('8B.2b D25: downloads of a tombstoned track', () {
+  group('downloads of a tombstoned track', () {
     List<String> audioFiles() {
       final dir = Directory('${tempDir.path}/tracks');
       if (!dir.existsSync()) return const [];
@@ -2825,7 +2810,7 @@ void main() {
           for (final u in [...busy, 'uuid-drop']) await ui(u),
         ], quality: '320');
         await allBusyStreaming.future.timeout(const Duration(seconds: 5));
-        final drop = manager.snapshot().singleWhere(
+        final drop = manager.state.jobs.singleWhere(
           (j) => j.uuidId == 'uuid-drop',
         );
         expect(drop.isQueued, isTrue);
@@ -2838,8 +2823,8 @@ void main() {
           () => manager.downloadStatusVersion.value > version,
         );
 
-        expect(manager.snapshot().map((j) => j.uuidId).toSet(), busy.toSet());
-        expect(manager.snapshot().every((j) => j.isActive), isTrue);
+        expect(manager.state.jobs.map((j) => j.uuidId).toSet(), busy.toSet());
+        expect(manager.state.jobs.every((j) => j.isActive), isTrue);
         await pumpEventQueue();
         expect(streamed, isNot(contains('uuid-drop')));
         expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
@@ -2905,7 +2890,7 @@ void main() {
         manager.downloadStatusVersion,
         () => manager.downloadStatusVersion.value > version,
       );
-      expect(manager.snapshot(), isEmpty);
+      expect(manager.state.jobs, isEmpty);
       await c.read(ownedFileCleanupRunnerProvider).whenIdle();
 
       expect(

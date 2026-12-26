@@ -9,6 +9,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:http/http.dart' as http;
 
 /// The signed-in user of test sessions: `testCredentials.userId`. Seeded
 /// rows and test gates use it, so the gate's local user check
@@ -19,6 +20,16 @@ const testUserId = 1;
 /// stores and [autoVerifiedGateOverride] answers by default. The gate never
 /// verifies a row without one.
 const testInstanceId = 'inst-1';
+
+/// The answer of the bound server itself that it does not have a track.
+http.Response trackNotFound({int status = 404}) => http.Response(
+  '{"detail":"Track not found"}',
+  status,
+  headers: const {
+    'content-type': 'application/json',
+    'x-server-instance-id': testInstanceId,
+  },
+);
 
 /// A live session's binding row. Every fenced writer (catalog sync,
 /// edit outbox, queue writes) is a no-op without one, exactly as after a
@@ -218,6 +229,16 @@ Future<void> verifyGate(
 class FixedPermit implements TokenPermit {
   const FixedPermit({this.allow = true});
   final bool allow;
+  @override
+  bool allowsTokenTo(Uri url) => allow;
+  @override
+  Future<void> verdictSettled() => Future.value();
+}
+
+/// A token permit with no verdict pending, whose answer the test changes.
+class SettablePermit implements TokenPermit {
+  SettablePermit({required this.allow});
+  bool allow;
   @override
   bool allowsTokenTo(Uri url) => allow;
   @override

@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
-import 'package:frontend/ui/widgets/list_status_message.dart';
 
 import '../../helpers/pump_app.dart' show teardownTree;
 
@@ -222,7 +222,7 @@ void main() {
     expect(page.paginationLoadedEmpty, isFalse, reason: 'unknown, not empty');
 
     await scrollToEnd(tester);
-    expect(find.text(LoadFailureNotice.libraryMessage), findsOneWidget);
+    expect(find.text(libraryLoadFailedMessage), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     await scrollToEnd(tester);
     expect(source.windows, hasLength(2), reason: 'no retry on scroll');
@@ -252,7 +252,7 @@ void main() {
     expect(source.listening, 1);
     expect(page.paginationFailed, isFalse);
     expect(page.hasMore, isTrue);
-    expect(find.text(LoadFailureNotice.libraryMessage), findsNothing);
+    expect(find.text(libraryLoadFailedMessage), findsNothing);
 
     source.last.answer(100);
     await settle(tester);
@@ -268,7 +268,7 @@ void main() {
     source.last.fail();
     await settle(tester);
     expect(page.paginationFailedEmpty, isTrue);
-    expect(find.text(LoadFailureNotice.libraryMessage), findsOneWidget);
+    expect(find.text(libraryLoadFailedMessage), findsOneWidget);
     expect(find.byType(ListView), findsNothing);
 
     await tester.tap(find.text('Retry'));
