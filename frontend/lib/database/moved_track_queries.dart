@@ -68,7 +68,12 @@ mixin _MovedTrackQueries
   /// after [syncedTo], the revision up to which this device has read the
   /// server's changes.
   Future<bool> hasUnreadMove({required int syncedTo}) async {
-    throw UnimplementedError();
+    final unread = select(localCounters)
+      ..where(
+        (c) =>
+            c.key.equals(_ownMoveCounter) & c.value.isBiggerThanValue(syncedTo),
+      );
+    return await unread.getSingleOrNull() != null;
   }
 
   /// Whether [edit] moves a track into the album or artist of a batch queued

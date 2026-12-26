@@ -1,12 +1,9 @@
 // The edit of a whole album or artist whose tracks were moved or deleted
 // before the server saved it: every track it was made for gets its values.
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
-import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -106,6 +103,7 @@ void _ownMoveTests(_App app, _Server server) {
         'has not come back in a sync', () async {
       final h = app();
       await h.editTrack('a', {'album_artist': 'Solo'});
+      server().http.changesStatus = 403;
       await h.outbox.flush();
       await h.editTrack('a', {'title': 'New'}, baseRevision: 2);
       await h.outbox.flush();
@@ -115,6 +113,7 @@ void _ownMoveTests(_App app, _Server server) {
         {'genre': 'Jazz'},
         revisions: {'a': 3},
       );
+      server().http.changesStatus = 200;
       await h.outbox.flush();
       expect(await h.entries(), isEmpty);
       expect(server().valuesOf('genre')['a'], 'Jazz');
