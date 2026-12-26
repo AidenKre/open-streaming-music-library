@@ -154,17 +154,22 @@ void _approvedTests() {
     tester,
   ) async {
     final picture = await _picture(tester);
-    await _draw(
-      tester,
-      reviewState(picture: picture),
-      name: 'reviewing',
-      windows: const [compactWindow, wideWindow],
-      hasBell: false,
-      expectDrawn: (window) {
-        _expectFields(tester, window);
-        window == compactWindow ? _expectCompact(tester) : _expectWide(tester);
-      },
-    );
+    // Only the wide one of the approved pages has the bell.
+    for (final window in [compactWindow, wideWindow]) {
+      await _draw(
+        tester,
+        reviewState(picture: picture),
+        name: 'reviewing',
+        windows: [window],
+        hasBell: window == wideWindow,
+        expectDrawn: (window) {
+          _expectFields(tester, window);
+          window == compactWindow
+              ? _expectCompact(tester)
+              : _expectWide(tester);
+        },
+      );
+    }
   });
 }
 

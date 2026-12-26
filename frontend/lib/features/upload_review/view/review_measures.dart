@@ -1,6 +1,7 @@
 /// Where the parts of a compact review stand.
 abstract final class ReviewCompactMeasures {
-  /// The margins of the form, the switch and the panel of the duplicates.
+  /// The margins of the form and the switch, of the facts at the end and of
+  /// the panel of the duplicates.
   static const formMargin = 14.0;
   static const textMargin = 18.0;
   static const panelMargin = 10.0;

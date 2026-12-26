@@ -31,7 +31,7 @@ class ReviewCompactBody extends StatelessWidget {
           if (!isDone) ...[
             SizedBox(height: context.osml.space(.sm)),
             _inMargins(
-              ReviewCompactMeasures.textMargin,
+              ReviewCompactMeasures.formMargin,
               ReviewSwitch(state, commands, isCompact: true),
             ),
           ],

@@ -111,8 +111,8 @@ const _PanelRoom _compactRoom = (
   sign: 42,
   side: 14,
   top: 12,
-  belowHead: 5,
-  answerGap: 2,
+  belowHead: 2,
+  answerGap: 0,
 );
 
 const _PanelRoom _wideRoom = (

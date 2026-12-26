@@ -22,9 +22,9 @@ class SwitchWithNote extends StatelessWidget {
   final bool enabled;
   final ValueChanged<bool> onChanged;
 
-  /// Whether name and note stand in one column with the switch at its right, in
-  /// the middle of their height, as on a page that is short of width. Else the
-  /// switch stands beside the name, and the note below them.
+  /// Whether name and note stand in one column with the switch at its right, a
+  /// little below the middle of their height, as on a page that is short of
+  /// width. Else the switch stands beside the name, and the note below them.
   final bool isSwitchBesideNote;
 
   /// The most that the note is wide, at its plain size.
@@ -32,6 +32,9 @@ class SwitchWithNote extends StatelessWidget {
 
   /// The room between the name and the note below it.
   static const _aboveNote = 7.0;
+
+  /// How far a switch beside both lines is drawn below their middle.
+  static const _belowMiddle = 9.0;
 
   /// The room after a switch that stands beside the name alone.
   static const _afterSwitch = 11.0;
@@ -56,7 +59,10 @@ class SwitchWithNote extends StatelessWidget {
                     children: [_name(context), _note(context)],
                   ),
                 ),
-                toggle,
+                Transform.translate(
+                  offset: const Offset(0, _belowMiddle),
+                  child: toggle,
+                ),
               ],
             )
           : _switchBesideName(context, toggle),
