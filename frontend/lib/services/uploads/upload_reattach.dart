@@ -40,14 +40,10 @@ class ServerCheckedReattach implements ReattachLookup {
 
   final _askedBatches = <String>{};
 
-  /// Asks once for each batch, and not for one the server was not told of.
+  /// Asks once for each batch.
   @override
   Future<void> writeEnded(UploadIntentRecord intent) async {
-    if (intent.state == UploadItemState.allocating ||
-        !_askedBatches.add(intent.batchUuid)) {
-      return;
-    }
-    await _askBatch(intent.batchUuid);
+    if (_askedBatches.add(intent.batchUuid)) await _askBatch(intent.batchUuid);
   }
 
   @override

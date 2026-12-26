@@ -7,8 +7,10 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 extension UploadFilesDone on UploadRunSummary {
   /// The files that need nothing more to arrive: sent, or ended in another way.
   /// Null while the files found are unknown, and never more than those.
+  /// A file sent again after it expired has two rows, so the files dealt with
+  /// are cut to the found ones before the unsent are taken off.
   int? get filesDone => switch (filesFound) {
-    final found? => math.min(found, _handledOf(found) - unsent),
+    final found? => math.min(found, _handledOf(found)) - unsent,
     null => null,
   };
 

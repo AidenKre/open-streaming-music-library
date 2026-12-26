@@ -7,6 +7,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/local_reset_service.dart';
+import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
@@ -14,6 +15,7 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
+import '../helpers/upload_intent_record.dart' show newIntent;
 
 /// The list of kept tokens can be neither added to nor removed.
 class _UnwritableNote extends DeadSignInRecords {
@@ -37,12 +39,6 @@ void _unwritableNoteTests() {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase();
     final token = await seedTestBinding(db);
-    await db.customStatement(
-      'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
-      'display_name, last_state, local_binding_id, created_at, updated_at) '
-      "VALUES ('u', 'b', 0, 'a.flac', 'allocated', ?, 1, 1)",
-      [token],
-    );
     final note = _UnwritableNote(db);
     final credentials = TestCredentialStore(secure: FakeSecureBackend());
     await credentials.save(testCredentials);
@@ -55,6 +51,9 @@ void _unwritableNoteTests() {
         deadSignInRecordsProvider.overrideWithValue(note),
       ],
     );
+    await app.read(uploadIntentStoreProvider).insertAll(token, [
+      newIntent('u'),
+    ], state: .allocated);
     final reset = app.read(localResetServiceProvider);
     Future<String> current() async =>
         (await ServerBindingRepository(db).current())!.localBindingId;

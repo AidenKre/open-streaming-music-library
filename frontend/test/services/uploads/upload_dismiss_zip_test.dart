@@ -10,6 +10,8 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/fake_uploads_api.dart' show batchJson;
+
 const _run = UploadRun(
   runId: 'r',
   localBindingId: 'bind',
@@ -32,42 +34,39 @@ const _counts = {
   'r': {UploadItemState.expanded: 1},
 };
 
-/// The batch of the ZIP, its twelve files all in [group] of the server's tally.
-UploadBatch _batch(String group) => UploadBatch.fromJson({
-  'batch_uuid': 'b',
-  'label': null,
-  'created_at': 1,
-  'updated_at': 1,
-  'item_count': 13,
-  'state_counts': <String, int>{},
-  'tally': {
-    for (final key in [
-      'imported',
-      'skipped',
-      'need_review',
-      'failed',
-      'waiting_to_check',
-      'queued',
-      'uploading',
-      'importing',
-      'cancelled',
-      'expired',
-    ])
-      key: key == group ? 12 : 0,
-  },
+/// The batch of the ZIP, its twelve files all in [group] of the server's
+/// tally; without a [group] the server sends no tally.
+UploadBatch _batch(String? group) => UploadBatch.fromJson({
+  ...batchJson('b', itemCount: 13),
+  if (group != null)
+    'tally': {
+      for (final key in [
+        'imported',
+        'skipped',
+        'need_review',
+        'failed',
+        'waiting_to_check',
+        'queued',
+        'uploading',
+        'importing',
+        'cancelled',
+        'expired',
+      ])
+        key: key == group ? 12 : 0,
+    },
 });
 
-/// Whether the run can be dismissed; [group] null: its batch is not read yet.
-bool _offersDismiss(String? group) => offersDismissRun(
+/// Whether the run can be dismissed; [batch] null: it is not read yet.
+bool _offersDismiss(UploadBatch? batch) => offersDismissRun(
   UploadsOverview.of(
     availability: UploadsAvailability.available,
     runs: [_run],
     runCounts: _counts,
-    batches: {if (group != null) 'b': _batch(group)},
+    batches: {if (batch != null) 'b': batch},
     tallyReads: UploadTallyReads(
-      batchRuns: {if (group != null) 'b': 'r'},
+      batchRuns: {if (batch != null) 'b': 'r'},
       selfCancelled: const {},
-      batchesRead: {if (group != null) 'b'},
+      batchesRead: {if (batch != null) 'b'},
     ),
   ).runs.single,
 );
@@ -81,10 +80,11 @@ void _zipDismissTests() {
     'no Dismiss while files of the ZIP wait for review or for their check, '
     'or while the server has not told; a dismissed upload stays away',
     () async {
-      expect(_offersDismiss('need_review'), isFalse);
-      expect(_offersDismiss('waiting_to_check'), isFalse);
+      expect(_offersDismiss(_batch('need_review')), isFalse);
+      expect(_offersDismiss(_batch('waiting_to_check')), isFalse);
       expect(_offersDismiss(null), isFalse);
-      expect(_offersDismiss('imported'), isTrue);
+      expect(_offersDismiss(_batch(null)), isFalse);
+      expect(_offersDismiss(_batch('imported')), isTrue);
 
       // The list of runs is filtered without any tally.
       SharedPreferences.setMockInitialValues({

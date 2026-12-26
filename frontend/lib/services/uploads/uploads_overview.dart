@@ -324,6 +324,17 @@ class UploadCounts {
   ].join(' · ');
 }
 
+/// The tallies of [batches] together; null when one of them is not known.
+UploadTally? _sumOf(Iterable<UploadBatch> batches) {
+  var sum = UploadTally.none;
+  for (final batch in batches) {
+    final tally = batch.tally;
+    if (tally == null) return null;
+    sum = sum + tally;
+  }
+  return sum;
+}
+
 /// One upload run: its own counts as its row holds them (each null until
 /// known, never 0) and how many of its items are in each group.
 class UploadRunSummary {
@@ -534,18 +545,11 @@ class UploadRunSummary {
     Set<String> unseenBatches = const {},
     int skippedUnsent = 0,
   }) {
-    var sum = UploadTally.none;
+    final sum = _sumOf(heldBatches);
     int? importFailed;
     final toReview = <UploadBatch>[];
-    var tallyKnown = true;
     for (final b in heldBatches) {
-      final t = b.tally;
-      if (t == null) {
-        tallyKnown = false;
-      } else {
-        sum = sum + t;
-        if (t.needReview > 0) toReview.add(b);
-      }
+      if (b.tally case final t? when t.needReview > 0) toReview.add(b);
       final failedImports = b.importFailed;
       if (failedImports != null) {
         importFailed = (importFailed ?? 0) + failedImports;
@@ -556,7 +560,7 @@ class UploadRunSummary {
       return byTime != 0 ? byTime : a.batchUuid.compareTo(b.batchUuid);
     });
     final reviewBatchUuids = [for (final b in toReview) b.batchUuid];
-    if (!tallyKnown) {
+    if (sum == null) {
       return (
         line: null,
         importFailed: importFailed,
@@ -770,10 +774,6 @@ class UploadsOverview {
           b,
     ];
     final heldIds = {for (final b in held) b.batchUuid};
-    final unseen = {
-      for (final e in reads.unsentBatchRuns.entries)
-        if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
-    };
     final skippedUnsent = reads.skippedUnsent[run.runId] ?? 0;
     const skipped = UploadItemState.duplicate;
     final tally = UploadRunSummary.tallyOf(
@@ -781,9 +781,13 @@ class UploadsOverview {
       {...byState, skipped: (byState[skipped] ?? 0) - skippedUnsent},
       held,
       reads.selfCancelled[run.runId] ?? (all: 0, failed: 0),
-      unseenBatches: unseen,
+      unseenBatches: {
+        for (final e in reads.unsentBatchRuns.entries)
+          if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
+      },
       skippedUnsent: skippedUnsent,
     );
+    final sum = held.isEmpty ? null : _sumOf(held);
     return UploadRunSummary(
       run,
       byState,
@@ -793,22 +797,11 @@ class UploadsOverview {
       reviewBatchUuids: tally.reviewBatchUuids,
       tallyNeedBytes: tally.needBytes,
       tallyKept: tally.kept,
-      tallyAwaitingReview: unseen.isEmpty ? _awaitingReview(held) : null,
+      tallyAwaitingReview: sum == null
+          ? null
+          : sum.needReview + sum.waitingToCheck,
       waitingForServer: waitingForServer,
     );
-  }
-
-  /// The files of a run's [held] batches that wait for review or for their
-  /// check; null while no batch or not every tally is known.
-  static int? _awaitingReview(List<UploadBatch> held) {
-    if (held.isEmpty) return null;
-    var files = 0;
-    for (final batch in held) {
-      final tally = batch.tally;
-      if (tally == null) return null;
-      files += tally.needReview + tally.waitingToCheck;
-    }
-    return files;
   }
 
   /// The listed batches of no run of this device, newest first, equal times

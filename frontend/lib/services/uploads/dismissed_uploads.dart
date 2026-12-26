@@ -13,7 +13,7 @@ import 'package:riverpod/riverpod.dart';
 bool offersDismissRun(UploadRunSummary run) =>
     _endedOverLimit(run) && !run.zipMayAwaitReview;
 
-/// What this device's own rows of [run] say of it.
+/// [offersDismissRun] by this device's rows alone, without the server's tally.
 bool _endedOverLimit(UploadRunSummary run) =>
     run.nothingLeftToDo &&
     !run.hasFilesToReview &&

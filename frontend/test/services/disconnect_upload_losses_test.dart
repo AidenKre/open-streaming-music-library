@@ -1,11 +1,15 @@
 // Disconnect wipes what only this device holds of its uploads, so its
 // confirmation names that as Log out does.
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/local_reset_service.dart';
+import 'package:frontend/services/uploads/upload_manager.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
+import '../helpers/upload_intent_record.dart' show newIntent;
 
 const _typed = '{"v":1,"edits":{"title":"Typed"}}';
 const _untouched = '{"v":1,"edits":{}}';
@@ -19,24 +23,27 @@ void _disconnectTests() {
       'is left to send; one that is left is named before them', () async {
     final db = testDatabase();
     final token = await seedTestBinding(db);
+    final app = testContainer(db: db, offline: true);
+    final store = app.read(uploadIntentStoreProvider);
     var n = 0;
-    Future<void> upload(String state, {String? draft}) => db.customStatement(
-      'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
-      'display_name, expected_sha256, last_state, draft_json, '
-      'local_binding_id, created_at, updated_at) '
-      "VALUES (?, 'b', ?, 'a.flac', 'abc', ?, ?, ?, 1, 1)",
-      ['u-${++n}', n, state, draft, token],
-    );
-    await upload('review_ready', draft: _typed);
-    await upload('duplicate_conflict', draft: _typed);
-    await upload('review_ready', draft: _untouched);
+    Future<String> upload(UploadItemState state, {String? draft}) async {
+      final item = 'u-${++n}';
+      await store.insertAll(token, [newIntent(item, index: n)], state: state);
+      if (draft != null) {
+        await store.update(token, [item], draftJson: Value(draft));
+      }
+      return item;
+    }
+
+    await upload(.reviewReady, draft: _typed);
+    await upload(.duplicateConflict, draft: _typed);
+    await upload(.reviewReady, draft: _untouched);
     for (var i = 0; i < 3; i++) {
-      await upload('review_submitted');
+      await upload(.reviewSubmitted);
     }
     for (var i = 0; i < 4; i++) {
-      await upload('cancelling');
+      await upload(.cancelling);
     }
-    final app = testContainer(db: db, offline: true);
     final reset = app.read(localResetServiceProvider);
     const held = [
       'Tags typed for 2 uploads',
@@ -46,7 +53,7 @@ void _disconnectTests() {
 
     expect(await reset.pendingLossSummaries(), held);
 
-    await upload('allocated');
+    await upload(.allocated);
     expect(await reset.pendingLossSummaries(), [
       '1 upload not yet sent',
       ...held,

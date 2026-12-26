@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/services/uploads/upload_files_done.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/devices.dart';
 import '../../helpers/fake_uploads_api.dart';
@@ -18,8 +20,8 @@ void main() {
   _expiredFolderTests();
 }
 
-/// The names of the files of each item state, as the run's rows hold them; a
-/// row taken off the list is marked.
+/// Each row's file name and state, marked "off" when it was taken off the
+/// list.
 Future<List<String>> _rows(UploadHarness h) async => [
   for (final r
       in await h.db
@@ -105,6 +107,12 @@ void _expiredFolderTests() {
     final run = await chooseAgain();
 
     expect(run.filesPrepared, 3);
+    final counts = await h.store.runCounts(h.token);
+    expect(
+      UploadRunSummary(run, counts[runId]!).filesDone,
+      0,
+      reason: 'two files have a second row, and none is sent',
+    );
     final once = await _rows(h);
     expect(
       [for (final row in once) row.split('.').first],
@@ -116,7 +124,9 @@ void _expiredFolderTests() {
     expect(once.where((row) => row.contains('expired')), hasLength(2));
 
     await h.runs.update(h.token, runId, state: UploadRunState.needsFolder);
-    expect((await chooseAgain()).filesPrepared, 3);
+    final again = await chooseAgain();
+    expect(again.filesPrepared, 3);
+    expect(again.leftOut ?? 0, 0, reason: 'the newer rows are the ones found');
     expect(await _rows(h), hasLength(5));
   });
 }
