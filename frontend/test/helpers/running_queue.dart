@@ -11,7 +11,6 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/audio_state.dart';
-import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -32,6 +31,7 @@ import 'fake_clock.dart';
 import 'fake_playback_engine.dart';
 import 'fixed_random.dart';
 import 'library_fixture.dart';
+import 'logged_failures.dart';
 import 'no_server_api.dart';
 import 'queue_fixtures.dart';
 import 'run_async_until.dart';
@@ -325,8 +325,8 @@ class RunningQueue {
   final Random _random;
   final _downloaded = <String>{};
 
-  /// The error of every play or queue action that failed.
-  final loggedErrors = <Object?>[];
+  /// What the play and queue actions that failed left in the log.
+  final failures = LoggedFailures();
   final _tasks = <Future<void>>[];
   final _startedUp = Completer<void>();
   late final _store = _QueueStore(db, random: _random);
@@ -378,9 +378,7 @@ class RunningQueue {
         playbackEngineProvider.overrideWithValue(engine),
         trackSyncProvider.overrideWith(() => sync),
         tracksApiProvider.overrideWithValue(server),
-        failureLogProvider.overrideWithValue(
-          (_, {name = '', error, stackTrace}) => loggedErrors.add(error),
-        ),
+        failures.override,
         audioSessionPortProvider.overrideWithValue(session),
         audioServiceProvider.overrideWithValue(mediaSession),
         queueRandomProvider.overrideWithValue(_random),

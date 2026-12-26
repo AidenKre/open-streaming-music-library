@@ -4,6 +4,7 @@ import 'package:frontend/playback/failure_log.dart';
 /// is part of its line, so a test of a line sees its text too.
 class LoggedFailures {
   final lines = <String>[];
+  final errors = <Object?>[];
   final stacks = <StackTrace?>[];
 
   late final override = failureLogProvider.overrideWithValue((
@@ -13,6 +14,7 @@ class LoggedFailures {
     stackTrace,
   }) {
     lines.add([message, ?error].join(' '));
+    errors.add(error);
     stacks.add(stackTrace);
   });
 }

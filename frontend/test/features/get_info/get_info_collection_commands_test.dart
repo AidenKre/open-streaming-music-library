@@ -323,6 +323,8 @@ void _keptEditTests() {
       await h.edit({'genre': 'Jazz'});
       await h.save();
       expect(h.messages, ["Couldn't save the changes."]);
+      expect(h.failures.lines.single, startsWith("Couldn't save the changes."));
+      expect(h.failures.lines.single, isNot(contains('disk full')));
       expect(h.state.edit.values, {'genre': 'Jazz'});
       await h.setStorageFull(isFull: false);
       await h.save();
