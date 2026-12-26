@@ -457,7 +457,7 @@ void main() {
       addTearDown(
         () => SettingsNotifier.backendSyncTimeout = originalSyncTimeout,
       );
-      // MockClient hangs forever — the per-attempt timeout in the
+      // MockClient hangs forever — the silence limit in the
       // RetryPolicy must kick in.
       var requests = 0;
       final getEntered = Completer<void>();

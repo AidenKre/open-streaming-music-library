@@ -1874,11 +1874,7 @@ void main() {
       'abc',
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    expect(
-      calls,
-      2,
-      reason: 'request factory must be invoked once per attempt',
-    );
+    expect(calls, 2, reason: 'the refused request is sent once more');
     expect(paths, everyElement('/tracks/abc/stream'));
     final job = manager.state.jobs.first;
     expect(job.status, isA<Completed>());
