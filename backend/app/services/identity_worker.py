@@ -73,7 +73,7 @@ BACKOFF_S = (60, 3600, 86400)
 MAX_ATTEMPTS = len(BACKOFF_S) + 1  # 1 min, 1 h and 1 day waits, then failed on the 4th failure
 TOOL_MISSING_RETRY_S = 300.0
 
-_Stat = tuple[int, int, int]
+_Stat = audio_identity.StatSnapshot
 _stat = audio_identity.stat_snapshot
 # States that hold no print: a changed digest leaves them as they are.
 _FP_NO_PRINT = frozenset({"pending", "unavailable"})
@@ -549,7 +549,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
         if stat1 is not None:
-            values["file_size"] = stat1[0]
+            values["file_size"] = stat1.size
         values.update(attempts=0, next_attempt_at=None, failure_reason=None)
         values.update(
             self._fp_after_exact(

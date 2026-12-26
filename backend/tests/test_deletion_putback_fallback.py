@@ -4,11 +4,12 @@ with the shared ``file_ops.place_no_replace`` (hard link first, a rename when
 the filesystem refuses it, never a copy) and never replaces anything at the
 original path. After a rename the restored file is proven by the quarantine's
 own device and inode taken just before the rename, and by the journaled size
-and time of change when there is a journal; a proof that fails (a filesystem whose inode numbers are
-not stable: on exFAT under macOS they survive a rename and a re-mount, but an
-empty file's made-up number changes once data is written; Linux vfat/exfat was
-not measured) keeps the journal and removes no file: the track stays hidden as
-recovery_required until the next pass finds the file at its place."""
+and time of change when there is a journal; a proof that fails (a filesystem
+whose inode numbers are not stable: on exFAT under macOS they survive a rename
+and a re-mount, but an empty file's made-up number changes once data is
+written; Linux vfat/exfat was not measured) keeps the journal and removes no
+file: the track stays hidden as recovery_required until the next pass finds the
+file at its place."""
 
 import errno
 import os
@@ -349,13 +350,11 @@ def test_without_a_journaled_identity_a_rename_is_proven_by_the_quarantines_own(
     original = tmp_path / "lib" / "x.flac"
     _no_links(monkeypatch)
 
+    another = shifted(_real_lstat, inode=1_000_000)
+
     def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
-        st = _real_lstat(path, *args, **kwargs)
-        if Path(path) == original:  # another file than the one renamed
-            fields = list(st)
-            fields[1] = st.st_ino + 1_000_000
-            return os.stat_result(fields)
-        return st
+        look = another if Path(path) == original else _real_lstat  # not the file renamed
+        return look(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "lstat", lstat)
 

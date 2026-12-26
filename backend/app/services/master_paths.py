@@ -151,6 +151,10 @@ class JournaledFile:
         """The file a journal row with a master names."""
         return cls(row["src_size"], row["src_mtime_ns"])
 
+    def matches(self, st: os.stat_result) -> bool:
+        """Whether ``st``, an lstat, is of this file: never of a link or a folder."""
+        return stat.S_ISREG(st.st_mode) and JournaledFile.of(st) == self
+
 
 def is_journaled_file(path: str | Path, identity: JournaledFile) -> bool:
     """True only when ``path`` is, by lstat, the regular file the journal
@@ -159,7 +163,7 @@ def is_journaled_file(path: str | Path, identity: JournaledFile) -> bool:
         st = os.lstat(path)
     except OSError:
         return False
-    return stat.S_ISREG(st.st_mode) and JournaledFile.of(st) == identity
+    return identity.matches(st)
 
 
 def quarantine_state(quarantine: str | Path, identity: JournaledFile) -> str:
@@ -170,9 +174,7 @@ def quarantine_state(quarantine: str | Path, identity: JournaledFile) -> str:
         return "free"
     except OSError:
         return "unknown"
-    if stat.S_ISREG(st.st_mode) and JournaledFile.of(st) == identity:
-        return "ours"
-    return "other"
+    return "ours" if identity.matches(st) else "other"
 
 
 def put_back_file(

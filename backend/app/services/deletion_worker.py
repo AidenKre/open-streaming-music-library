@@ -5,7 +5,6 @@ import enum
 import logging
 import os
 import re
-import stat
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -605,7 +604,7 @@ class DeletionExecutor:
                 except FileNotFoundError:
                     pass
                 else:
-                    if not stat.S_ISREG(st.st_mode) or JournaledFile.of(st) != deletion.identity:
+                    if not not_none(deletion.identity, "the master's identity").matches(st):
                         return
                     os.unlink(quarantine)
                 self._at("after_unlink")

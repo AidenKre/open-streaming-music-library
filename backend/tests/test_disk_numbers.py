@@ -163,6 +163,24 @@ def test_another_file_of_the_same_size_under_a_reused_inode_is_never_deleted(
     assert place.read_bytes() == b"a stranger"
 
 
+def test_another_file_of_the_same_size_in_the_holding_folder_does_not_hold_up_the_undo(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uuid_id, _rev, _op = crashed_at(world, "after_journal", data=b"the master")
+    master = path_of(world, uuid_id)
+    held = Path(must(journal(world, uuid_id))["quarantine_path"])
+    held.parent.mkdir(parents=True)
+    held.write_bytes(b"a stranger")
+    changed = os.stat(master).st_mtime_ns + 1_000_000_000
+    os.utime(held, ns=(changed, changed))
+    shift_disk_numbers(monkeypatch, device=OTHER_MOUNT)
+
+    restart(world)
+
+    assert journal(world, uuid_id) is None and live(world, uuid_id)
+    assert (master.read_bytes(), held.read_bytes()) == (b"the master", b"a stranger")
+
+
 def test_a_file_at_the_place_of_a_deleted_track_stays_when_the_deletion_is_finished(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

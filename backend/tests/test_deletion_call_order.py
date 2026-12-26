@@ -94,7 +94,7 @@ def _bump_revision(rig: DeletionRig) -> None:
 
 
 def _another_file_in_quarantine(rig: DeletionRig) -> None:
-    """The same bytes under another inode at the quarantine path."""
+    """The same bytes with another time of change at the quarantine path."""
     copy = rig.quarantine.with_name("copy")
     shutil.copyfile(rig.quarantine, copy)
     _REAL_REPLACE(copy, rig.quarantine)
