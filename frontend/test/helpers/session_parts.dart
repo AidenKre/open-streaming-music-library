@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -11,6 +10,8 @@ import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'test_database.dart';
 
 /// The session's two API clients, both prebuilt by the caller: the signed-in
 /// one and the one a connect or log-in builds for a URL. A scope that must
@@ -79,7 +80,7 @@ class ClearPrefsWipe implements LocalResettable {
 /// registered when it is made, so a scope made after it, and disposed at
 /// the end of the case, is disposed first.
 class FailingDbWipe extends AppDatabase {
-  FailingDbWipe(this.error) : super(NativeDatabase.memory()) {
+  FailingDbWipe(this.error) : super(memoryExecutor()) {
     addTearDown(close);
   }
   final Object error;

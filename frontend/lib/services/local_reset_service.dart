@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/preview_player.dart';
@@ -27,6 +27,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Coordinates a full local reset of frontend-owned state in three steps:
 ///
@@ -70,8 +71,10 @@ class LocalResetService {
   /// answer that arrives after a reset or a log-out: in
   /// `settings_service.dart` the stream-quality reconcile
   /// (`SettingsNotifier._syncQualityFromBackend`) and the stream-quality
-  /// change (`SettingsNotifier.setStreamQualityFull`), and in
-  /// `app_info_service.dart` the capabilities cache (`AppInfoService.load`).
+  /// change (`SettingsNotifier.setStreamQualityFull`, which also never sends a
+  /// change that still waits), and in `app_info_service.dart` the capabilities
+  /// cache (`AppInfoService.load`).
+  /// In `last_syncs.dart` a run started before one reports nothing (`SyncRun`).
   int get generation => _generation;
   int _generation = 0;
 
@@ -249,10 +252,10 @@ class LocalResetService {
   /// without quiescing: no signed-in work runs yet. The cold-start recovery
   /// may already run in this scope and is not stopped: its two local members
   /// are the owned-file cleanup, whose pass is fenced by the binding row, and
-  /// the download reconcile, which only clears file paths of rows the wipe
-  /// deletes. A new recovery member that writes unfenced rows would break
-  /// this. Clears the marker only when the whole wipe succeeds; throws like
-  /// [reset] otherwise.
+  /// the download reconcile, which clears file paths of rows the wipe deletes
+  /// and whose time is dropped by the new generation. A new recovery member
+  /// that writes unfenced rows would break this. Clears the marker only when
+  /// the whole wipe succeeds; throws like [reset] otherwise.
   Future<void> completePendingReset() async {
     _generation++;
     try {
@@ -687,6 +690,6 @@ class _HistoryLossReporter implements LossReporter {
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
     if (n == 0) return null;
-    return '$n unsent history event${n == 1 ? '' : 's'}';
+    return countText(n, '1 unsent history event', 'unsent history events');
   }
 }

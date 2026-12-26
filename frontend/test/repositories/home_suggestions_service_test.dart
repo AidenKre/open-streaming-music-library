@@ -164,7 +164,7 @@ void main() {
     });
 
     test(
-      'a track that vanished from the catalog is dropped, not replaced',
+      'a track that vanished from the catalog makes room for the next one',
       () async {
         final snapshot = await service.capture();
         await (db.delete(
@@ -173,7 +173,7 @@ void main() {
         await (db.delete(db.tracks)..where((t) => t.uuidId.equals('r03'))).go();
         final view = await service.resolve(snapshot, filter: _all);
         expect(uuids(view.rediscover), [
-          for (final id in rediscoverIds.take(20))
+          for (final id in rediscoverIds.take(21))
             if (id != 'r03') id,
         ]);
         expect(view.complete, isTrue);

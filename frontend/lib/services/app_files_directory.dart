@@ -1,22 +1,21 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// The folder function for the downloads (`tracks/`) and stored covers
-/// (`cover_art/`) on [platform]. On Linux and Windows the documents folder
-/// is the person's own Documents folder, which a reset empties, so there it
-/// is the app's support folder (where the database is).
-Future<Directory> Function() appFilesDirectoryFor(TargetPlatform platform) =>
-    switch (platform) {
-      TargetPlatform.linux ||
-      TargetPlatform.windows => getApplicationSupportDirectory,
-      TargetPlatform.macOS ||
-      TargetPlatform.iOS ||
-      TargetPlatform.android ||
-      TargetPlatform.fuchsia => getApplicationDocumentsDirectory,
-    };
+/// (`cover_art/`). A reset empties that folder, so where the documents
+/// folder is the person's own it is the app's support folder (where the
+/// database is).
+Future<Directory> Function() appFilesDirectoryFor(Capabilities capabilities) =>
+    capabilities.documentsFolderIsPrivate
+    ? getApplicationDocumentsDirectory
+    : getApplicationSupportDirectory;
 
-/// The app's files folder on this device (see [appFilesDirectoryFor]).
-Future<Directory> appFilesDirectory() =>
-    appFilesDirectoryFor(defaultTargetPlatform)();
+/// The folder function for files that may be lost, in a folder no other user
+/// of the computer can read.
+Future<Directory> Function() privateTemporaryDirectoryFor(
+  Capabilities capabilities, {
+  Future<Directory> Function() temporary = getTemporaryDirectory,
+  Future<Directory> Function() applicationCache = getApplicationCacheDirectory,
+}) => capabilities.temporaryFolderIsPrivate ? temporary : applicationCache;

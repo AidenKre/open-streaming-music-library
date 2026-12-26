@@ -1,11 +1,12 @@
+import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 /// Where an item plays from: its local download or the server's stream.
 enum PlaybackSourceKind { local, remote }
 
 /// What the engine is doing (processing axis), independent of the
-/// desired transport ([EngineTransportState.playing]) and of the playback
-/// lifecycle.
+/// desired transport ([EngineTransportState.playing]).
 enum EngineProcessingState { idle, loading, buffering, ready, completed }
 
 /// Native looping over the loaded window. The model owns logical end and
@@ -13,19 +14,13 @@ enum EngineProcessingState { idle, loading, buffering, ready, completed }
 enum EngineLoopMode { off, all, one }
 
 /// Desired transport as the engine reports it plus its processing state.
-class EngineTransportState {
+class EngineTransportState extends ValueEqual {
   const EngineTransportState(this.playing, this.processingState);
   final bool playing;
   final EngineProcessingState processingState;
 
   @override
-  bool operator ==(Object other) =>
-      other is EngineTransportState &&
-      other.playing == playing &&
-      other.processingState == processingState;
-
-  @override
-  int get hashCode => Object.hash(playing, processingState);
+  List<Object?> get fields => [playing, processingState];
 
   @override
   String toString() => 'EngineTransportState($playing, $processingState)';
@@ -55,15 +50,21 @@ enum PlaybackTransitionCause {
   stop,
 }
 
+/// Whether the file of a track with the version [streamed] came before the one
+/// with [now]. Not when one of the two is unknown.
+bool isOlderFile(int? streamed, int? now) =>
+    streamed != null && now != null && streamed < now;
+
 /// Immutable identity of one created engine source, captured when the
 /// source was built. [sourceId] is unique per created source.
-class EngineSourceIdentity {
+class EngineSourceIdentity extends ValueEqual {
   const EngineSourceIdentity({
     required this.sourceId,
     required this.sessionId,
     required this.itemId,
     required this.trackUuid,
     this.localPath,
+    this.fileVersion,
   });
   final int sourceId;
   final int? sessionId;
@@ -71,10 +72,16 @@ class EngineSourceIdentity {
   final String trackUuid;
 
   /// The local file this source plays, or null for a stream. Fixed for the
-  /// source's life (so not part of equality: [sourceId] already is). A
-  /// failure is classified by what the failing source actually loaded, not
-  /// by the catalog's current path.
+  /// source's life. A failure is classified by what the failing source actually
+  /// loaded, not by the catalog's current path.
   final String? localPath;
+
+  /// The version of the server's file that a stream was built for; null for a
+  /// local file, or when it was unknown.
+  final int? fileVersion;
+
+  /// Whether this streams an older file than the one with [version].
+  bool streamsFileBefore(int? version) => isOlderFile(fileVersion, version);
 
   /// The source kind the engine applied when it built this source: [localPath]
   /// is set iff the engine applied `local`.
@@ -82,15 +89,14 @@ class EngineSourceIdentity {
       localPath != null ? PlaybackSourceKind.local : PlaybackSourceKind.remote;
 
   @override
-  bool operator ==(Object other) =>
-      other is EngineSourceIdentity &&
-      other.sourceId == sourceId &&
-      other.sessionId == sessionId &&
-      other.itemId == itemId &&
-      other.trackUuid == trackUuid;
-
-  @override
-  int get hashCode => Object.hash(sourceId, sessionId, itemId, trackUuid);
+  List<Object?> get fields => [
+    sourceId,
+    sessionId,
+    itemId,
+    trackUuid,
+    localPath,
+    fileVersion,
+  ];
 
   @override
   String toString() =>
@@ -217,7 +223,7 @@ enum EngineCommandFailureReason {
 
 /// What a failed command was about, by identity only: never a URL, a token
 /// or a file path.
-class EngineCommandTarget {
+class EngineCommandTarget extends ValueEqual {
   const EngineCommandTarget({
     required this.itemId,
     required this.trackUuid,
@@ -228,14 +234,7 @@ class EngineCommandTarget {
   final PlaybackSourceKind sourceKind;
 
   @override
-  bool operator ==(Object other) =>
-      other is EngineCommandTarget &&
-      other.itemId == itemId &&
-      other.trackUuid == trackUuid &&
-      other.sourceKind == sourceKind;
-
-  @override
-  int get hashCode => Object.hash(itemId, trackUuid, sourceKind);
+  List<Object?> get fields => [itemId, trackUuid, sourceKind];
 
   @override
   String toString() => 'EngineCommandTarget(item $itemId, $sourceKind)';
@@ -328,7 +327,8 @@ abstract interface class PlaybackEngine {
   /// Updates loaded entries' metadata without rebuilding sources.
   void replaceLoadedEntriesMetadata(List<QueuePlaybackEntry> updatedEntries);
 
-  /// Rebuilds sources whose local-file vs. stream availability changed.
+  /// Rebuilds sources whose local-file vs. stream availability changed, and
+  /// streams of a file the server has replaced, except the current one.
   Future<void> refreshLoadedSourcesForAvailabilityChanges(
     List<QueuePlaybackEntry> updatedEntries,
   );
@@ -358,6 +358,10 @@ abstract interface class PlaybackEngine {
   /// it is not loaded.
   PlaybackSourceKind? sourceKindOf(int itemId);
 
+  /// Whether the loaded source of [stored] streams a file that the server has
+  /// replaced since, by what [stored] says.
+  bool streamsOldFileOf(QueuePlaybackEntry stored);
+
   /// Bumped by every structural playlist change the engine issues.
   int get playlistRevision;
   Duration get position;
@@ -384,6 +388,13 @@ abstract interface class PlaybackEngine {
   /// Identifies this engine instance in its observations.
   int get runtimeId;
   Stream<PlaybackObservation> get observations;
+
+  /// The sound of the current item as last settled; null before the first one
+  /// and with an empty playlist.
+  PlayingSound? get playingSound;
+
+  /// Each change of [playingSound].
+  Stream<PlayingSound?> get playingSounds;
 
   void dispose();
 }
