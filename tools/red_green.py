@@ -10,12 +10,12 @@ run=true|false, one true|false for each suite, and start=JSON for the run comman
 run works in the checkout of --head, puts the old code in DIR, and exits 1 when a new
 or changed test does not pass on the new code. --page is appended to, in Markdown.
 
-Each suite runs up to three times: the edited test files as they were on the old code,
-to know which tests are new or changed; all changed test files on the old code, with
-the pull request's test folders laid over it; and the same files on the new code. A
-test counts as changed when its own code differs, not when only a helper or, in Python,
-a decorator does. Test and file names are the pull request's own text: they never pass
-through a shell.
+Each suite runs up to three times: the edited and deleted test files as they were on the
+old code, to know which tests are new, changed or moved; all changed test files on the
+old code, with the pull request's test folders laid over it; and the same files on the
+new code. A test counts as changed when its own code differs, not when only a helper or,
+in Python, a decorator does. Test and file names are the pull request's own text: they
+never pass through a shell.
 """
 
 from __future__ import annotations
@@ -23,11 +23,11 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -38,30 +38,17 @@ if not __package__:  # run as a script: `tools` is imported from the folder abov
 from tools.check_git import _names, git
 from tools.check_session import Stop, _stop, child_env
 from tools.floor_guard import closing, is_test, lang_of, scan
-from tools.os_compare import ERROR, FAILED, PASSED, SEVERITY, SKIPPED, Outcome, ReportError
-from tools.os_compare import parse as parse_junit
-
-COULD_NOT_RUN = "could not run"
+from tools.os_compare import FAILED, PASSED, SKIPPED
+from tools.red_green_reports import COULD_NOT_RUN, SUITES, Report, Suite, Test
 
 NEW = "new"
 CHANGED = "changed"
 UNCHANGED = "unchanged"
+MOVED = "moved"  # from another file, with its name and its own code
 UNTOLD = "untold"  # in an edited file, and whether it changed is not known
 
-# How pytest starts the message of a failure that means a name, module or parameter
-# is not there. None having no attribute is a wrong value, not missing code.
-MISSING_CODE = re.compile(
-    r"(?:ModuleNotFoundError|ImportError|NameError): "
-    r"|AttributeError: (?!'NoneType' object )"
-    r"|TypeError: .*(?:got an unexpected keyword argument"
-    r"|takes (?:from \d+ to )?\d+ positional arguments? but"
-    r"|missing \d+ required (?:positional|keyword-only) arguments?:) "
-)
-PYTEST_FINISHED = (0, 1)  # all passed, some failed
-PYTEST_USAGE_ERROR = 4  # also a conftest.py that cannot be imported
-PYTEST_NO_TESTS = 5
-
 MINUTES = 10  # for one command
+RERUN_MINUTES = 10  # for all files that one side runs again alone
 TOO_LONG = f"ran longer than {MINUTES} minutes and was stopped"
 TITLE = "## The new tests without and with the change"
 MAX_LISTED = 200
@@ -87,7 +74,8 @@ class Pull(NamedTuple):
 
 class Start(NamedTuple):
     """Where the pull request's own change begins: at the newest commits of the pull
-    requests directly below, or at the merge base when there are none."""
+    requests directly below and what the base has beyond them, or at the merge base
+    when there are none."""
 
     below: tuple[Pull, ...]
     merge_base: str
@@ -100,37 +88,6 @@ class Machine(NamedTuple):
 
     run: Callable[[Sequence[str], Path], int | None]
     now: Callable[[], datetime]
-
-
-class Test(NamedTuple):
-    file: str  # from the repository root
-    name: str  # empty for a file that is skipped as a whole
-
-
-class Report(NamedTuple):
-    tests: Mapping[Test, str] = {}
-    places: Mapping[Test, tuple[int, int]] = {}  # line and column, where the runner says
-    unloaded: frozenset[str] = frozenset()
-    problem: str = ""  # why there is no result
-
-
-class Suite(NamedTuple):
-    key: str
-    title: str
-    folder: str  # where its commands run
-    tests: str  # its test folder, from the root
-    lang: str
-    prepare: tuple[tuple[str, ...], ...]
-    command: tuple[str, ...]
-    report_option: str
-    read: Callable[[Suite, Path, int, Sequence[str]], Report]
-    # One compiler serves all files, so a file that does not compile can take the
-    # results of another one with it.
-    rerun_alone: bool = False
-
-    def inside(self, file: str) -> str:
-        """A path from the root, as seen from the suite's folder."""
-        return file if self.folder == "." else file[len(self.folder) + 1 :]
 
 
 class Row(NamedTuple):
@@ -152,6 +109,7 @@ class Result(NamedTuple):
     old: Report
     new: Report
     seconds: tuple[float, float]
+    left_out: tuple[int, int]  # files that did not load and were not run alone
 
     def not_passing(self) -> list[str]:
         """What is not shown to pass on the new code, by name."""
@@ -212,16 +170,24 @@ def find_start(root: Path, base: str, head: str, number: int, pulls: Sequence[Pu
     return Start(below, merge_base, tuple(sorted(newer)))
 
 
+def base_ahead(root: Path, start: Start) -> bool:
+    """Whether the base has commits that the pull requests below lack."""
+    below = [p.sha for p in start.below]
+    return bool(below) and not within(root, start.merge_base, below)
+
+
 def commit_before(root: Path, start: Start) -> str:
     """The commit to run as the old code; Stop when several do not merge."""
     if not start.below:
         return start.merge_base
-    commit = start.below[0].sha
+    commit, *others = (p.sha for p in start.below)
+    if base_ahead(root, start):
+        others.append(start.merge_base)
     # a fixed author and date, so that the same start always gives the same commit
     env = {**child_env(), **MERGE_AUTHOR}
-    for pull in start.below[1:]:
-        tree = git(root, "merge-tree", "--write-tree", commit, pull.sha).strip()
-        parents = ("-p", commit, "-p", pull.sha)
+    for other in others:
+        tree = git(root, "merge-tree", "--write-tree", commit, other).strip()
+        parents = ("-p", commit, "-p", other)
         commit = git(root, "commit-tree", tree, *parents, "-m", "merge", env=env).strip()
     return commit
 
@@ -237,135 +203,6 @@ def tests_of(suite: Suite, files: Iterable[str]) -> list[str]:
         for f in files
         if f.startswith(f"{suite.tests}/") and is_test(f) and lang_of(f) == suite.lang
     ]
-
-
-# --- what the test runners report ----------------------------------------------------
-
-
-def pytest_kind(outcome: Outcome) -> str:
-    if outcome.kind == ERROR:
-        after = outcome.detail.startswith("failed on teardown")
-        return FAILED if after else COULD_NOT_RUN
-    if outcome.kind == FAILED and MISSING_CODE.match(outcome.detail):
-        return COULD_NOT_RUN
-    return outcome.kind
-
-
-def read_pytest(suite: Suite, path: Path, code: int, files: Sequence[str]) -> Report:
-    if code == PYTEST_USAGE_ERROR:
-        return Report(unloaded=frozenset(files))
-    # a run that was interrupted leaves a report of the tests that had finished
-    if code not in (*PYTEST_FINISHED, PYTEST_NO_TESTS):
-        return no_result(code)
-    try:
-        found = parse_junit(str(path))
-    except ReportError:
-        return Report() if code == PYTEST_NO_TESTS else no_result(code)
-    modules = {suite.inside(f)[: -len(".py")].replace("/", "."): f for f in files}
-    tests: dict[Test, str] = {}
-    unloaded = set()
-    for name, outcome in found.items():
-        classname, _, test = name.partition("::")
-        if not classname:  # a file that failed or was skipped while it was collected
-            if test in modules and outcome.kind == SKIPPED:
-                tests[Test(modules[test], "")] = SKIPPED
-            elif test in modules:
-                unloaded.add(modules[test])
-            continue
-        module = next((m for m in modules if f"{classname}.".startswith(f"{m}.")), None)
-        if module is not None:
-            classes = classname[len(module) + 1 :].split(".")
-            full = "::".join([*filter(None, classes), test])
-            tests[Test(modules[module], full)] = pytest_kind(outcome)
-    return Report(tests, unloaded=frozenset(unloaded))
-
-
-def read_flutter(_suite: Suite, path: Path, code: int, files: Sequence[str]) -> Report:
-    """Reads the JSON events of `flutter test`, one a line; the last one is `done`."""
-    suites: dict[int, str] = {}
-    started: dict[int, dict] = {}
-    tests: dict[Test, str] = {}
-    places: dict[Test, tuple[int, int]] = {}
-    unloaded = set()
-    try:
-        # not splitlines(): a printed message may hold a line separator of Unicode's
-        lines = path.read_text(encoding="utf-8").split("\n")
-        events = [json.loads(line) for line in lines if line]
-    except (OSError, ValueError):
-        events = []
-    if not events or events[-1].get("type") != "done":
-        return no_result(code)
-    for event in events:
-        if event["type"] == "suite":
-            absolute = event["suite"]["path"]
-            suites[event["suite"]["id"]] = next(f for f in files if absolute.endswith(f"/{f}"))
-        elif event["type"] == "testStart":
-            started[event["test"]["id"]] = event["test"]
-        elif event["type"] == "testDone" and not event["hidden"]:
-            test = started[event["testID"]]
-            file = suites[test["suiteID"]]
-            passed = event["result"] == "success"
-            if not test["groupIDs"]:  # the loading of the file itself
-                unloaded.update([] if passed else [file])
-                continue
-            key = Test(file, test["name"])
-            kind = SKIPPED if event["skipped"] else PASSED if passed else FAILED
-            tests[key] = min(kind, tests.get(key, kind), key=SEVERITY.index)
-            # testWidgets is a library function: its call in the test file is the root
-            line, column = (test.get(f"root_{at}") or test.get(at) for at in ("line", "column"))
-            if line and column:
-                places[key] = (line, column)
-    return Report(tests, places, frozenset(unloaded - {t.file for t in tests}))
-
-
-def no_result(code: int) -> Report:
-    return Report(problem=f"the test run ended with exit code {code} and no complete result")
-
-
-PYTEST = ("-p", "no:cacheprovider", "--continue-on-collection-errors")
-SUITES = (
-    Suite(
-        key="server",
-        title="Server",
-        folder="backend",
-        tests="backend/tests",
-        lang="py",
-        prepare=(("uv", "sync", "--locked"),),
-        command=("uv", "run", "--locked", "pytest", "-n", "4", *PYTEST),
-        report_option="--junitxml=",
-        read=read_pytest,
-    ),
-    Suite(
-        key="app",
-        title="App",
-        folder="frontend",
-        tests="frontend/test",
-        lang="dart",
-        prepare=(
-            ("flutter", "pub", "get", "--enforce-lockfile"),
-            ("make", "-C", "..", "codegen"),
-        ),
-        command=("flutter", "test", "--concurrency=4", "--timeout", "15s"),
-        report_option="--file-reporter=json:",
-        read=read_flutter,
-        rerun_alone=True,
-    ),
-    Suite(
-        key="tools",
-        title="Tools",
-        folder=".",
-        tests="tools/tests",
-        lang="py",
-        prepare=(),
-        # as `make full-tools` runs them
-        command=(
-            *("uv", "run", "--no-project", "--python", "3.9", "--with", "pytest<9"),
-            *("python", "-m", "pytest", "--rootdir=.", *PYTEST),
-        ),
-        report_option="--junitxml=",
-        read=read_pytest,
-    ),
-)
 
 
 # --- running -------------------------------------------------------------------------
@@ -395,6 +232,8 @@ class Side:
         self.root, self.work, self.machine = root, work, machine
         self.unprepared: dict[str, str] = {}
         self.seconds: dict[str, float] = {}
+        self.rerun_seconds = 0.0
+        self.left_out: dict[str, set[str]] = {}
 
     def prepare(self, suite: Suite) -> None:
         for argv in suite.prepare:
@@ -413,7 +252,12 @@ class Side:
         found = self._run(suite, files)
         if suite.rerun_alone and len(files) > 1:
             for file in sorted(found.unloaded):
+                if self.rerun_seconds >= RERUN_MINUTES * 60:
+                    self.left_out.setdefault(suite.key, set()).add(file)
+                    continue
+                again = self.machine.now()
                 alone = self._run(suite, [file])
+                self.rerun_seconds += (self.machine.now() - again).total_seconds()
                 if alone.problem:
                     found = alone
                     break
@@ -492,16 +336,34 @@ def own_code(
     return found
 
 
+def moved_tests(
+    before: Mapping[Test, str], now: Mapping[Test, str], old: Report, new: Report
+) -> set[Test]:
+    """The tests that were not at their place before and are like one that is gone
+    from its own: the same name and the same own code."""
+    gone = Counter((test.name, code) for test, code in before.items() if test not in new.tests)
+    found = set()
+    for test in sorted(new.tests):
+        like = (test.name, now.get(test, ""))  # no test's own code is empty
+        if test not in old.tests and gone[like]:
+            gone[like] -= 1
+            found.add(test)
+    return found
+
+
 class Edited(NamedTuple):
-    """The test files that were there before: their run on the untouched old code, and
-    the source of their tests on both sides."""
+    """The test files that were there before: their run on the untouched old code, the
+    source of their tests on both sides, and the tests that moved."""
 
     files: Sequence[str]
     run: Report
     before: Mapping[Test, str]
     now: Mapping[Test, str]
+    moved: Set[Test]
 
     def change(self, test: Test) -> str:
+        if test in self.moved:
+            return MOVED
         if test.file not in self.files:
             return NEW
         if self.run.problem:
@@ -548,7 +410,7 @@ def measure(
     """Runs every suite with changed test files on both sides; also the number of
     helper files laid over the old code."""
     files = changed_files(root, before, head, "AM")
-    existing = changed_files(root, before, head, "M")
+    existing = changed_files(root, before, head, "MD")
     suites = [s for s in SUITES if tests_of(s, files)]
     work.mkdir(parents=True, exist_ok=True)
     git(root, "worktree", "add", "--detach", str(work / "before"), before)
@@ -565,15 +427,14 @@ def measure(
         new.prepare(suite)
         on_new = new.test(suite, ours)
         was = untouched[suite.key]
-        told = Edited(
-            edited,
-            was,
-            own_code(root, before, suite, edited, was),
-            own_code(root, head, suite, edited, on_new),
-        )
+        code_before = own_code(root, before, suite, edited, was)
+        code_now = own_code(root, head, suite, ours, on_new)
+        came = moved_tests(code_before, code_now, was, on_new)
+        told = Edited(edited, was, code_before, code_now, came)
         seconds = (old.seconds.get(suite.key, 0), new.seconds.get(suite.key, 0))
+        left = (len(old.left_out.get(suite.key, ())), len(new.left_out.get(suite.key, ())))
         rows = compare(told, on_old, on_new)
-        results.append(Result(suite, len(ours), rows, on_old, on_new, seconds))
+        results.append(Result(suite, len(ours), rows, on_old, on_new, seconds, left))
     return results, helpers
 
 
@@ -636,31 +497,42 @@ def suite_lines(result: Result) -> list[str]:
         f"- Time: {old} on the old code, {new} on the new code",
         "",
     ]
-    for side, report in (("Old", result.old), ("New", result.new)):
+    for side, report, left in zip(("Old", "New"), (result.old, result.new), result.left_out):
         if report.problem:
             lines += [f"**{side} code: not run**: {plain(report.problem)}.", ""]
+        if left:
+            lines += [
+                f"**{side} code: not run alone**: {left} of the files that did not load, for"
+                f" the reruns of one side stop after {RERUN_MINUTES} minutes.",
+                "",
+            ]
     if result.new.problem:
         return lines
     lines += counts(result)
     untold = sum(r.change == UNTOLD for r in rows)
     if untold:
         lines += [f"Not counted, for it is not known whether they changed: {untold} tests.", ""]
-    both = [r for r in rows if r.change != UNTOLD and r.new == PASSED and r.old == PASSED]
+    ours = [r for r in rows if r.change in (NEW, CHANGED)]
+    both = [r for r in ours if r.new == PASSED and r.old == PASSED]
     passed_on_both = [] if result.old.problem else [shown(r.test) for r in both]
-    skipped = [shown(r.test) for r in rows if r.change != UNTOLD and r.new == SKIPPED]
+    skipped = [shown(r.test) for r in ours if r.new == SKIPPED]
+    moved = [shown(r.test) for r in rows if r.change == MOVED]
     lines += listed("Did not pass on the new code", result.not_passing())
     lines += listed("Passed on both, so they show nothing about the change", passed_on_both)
     lines += listed("Skipped on the new code, so they show nothing here", skipped)
+    lines += listed("Moved from another file without a change", moved)
     return lines
 
 
-def described(start: Start, base: str) -> str:
+def described(start: Start, base: str, ahead: bool) -> str:
     numbers = " and ".join(f"#{p.number}" for p in start.below)
     if not start.below:
         return f"the merge base with {quoted(base)}"
     if len(start.below) == 1:
-        return f"the newest commit of {numbers}, the pull request directly below"
-    return f"the newest commits of {numbers}, the pull requests directly below, merged"
+        below = f"the newest commit of {numbers}, the pull request directly below"
+    else:
+        below = f"the newest commits of {numbers}, the pull requests directly below, merged"
+    return f"{below}, with the newer commits of {quoted(base)} merged in" if ahead else below
 
 
 def page(head_lines: Sequence[str], results: Sequence[Result], helpers: int, start: Start) -> str:
@@ -708,6 +580,9 @@ def plan(args: argparse.Namespace, root: Path) -> int:
     except Stop:
         numbers = " and ".join(f"#{p.number}" for p in start.below)
         why = f"Not run: {numbers} are both directly below, and their commits do not merge."
+        if base_ahead(root, start):
+            newer = f"the newer commits of {quoted(args.base)}"
+            why = f"Not run: {numbers}, directly below, and {newer} do not merge."
     else:
         files = changed_files(root, before, args.head, "AM")
         changed = {s.key: bool(tests_of(s, files)) for s in SUITES}
@@ -729,7 +604,7 @@ def run(args: argparse.Namespace, root: Path, machine: Machine) -> int:
     began = machine.now()
     results, helpers = measure(root, Path(args.work), before, args.head, machine)
     head_lines = [
-        f"- Old code: `{before}`, {described(start, args.base)}",
+        f"- Old code: `{before}`, {described(start, args.base, base_ahead(root, start))}",
         f"- New code: `{args.head}`",
         f"- Run on {began:%Y-%m-%d %H:%M} UTC",
     ]
