@@ -6,10 +6,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
+import pytest
+
 from app.services.disk_marks import MARK_FILE, MARK_KEY
 from tests.database_fixtures import OwnedTestDatabase
-from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
-from tests.upload_publish_fixtures import make_publisher
+from tests.identity_worker_fixtures import sql
+from tests.upload_commit_fixtures import NOW, accept, journal, make_commit_worker, ready_item
+from tests.upload_publish_fixtures import library_copy, make_publisher, upload_rows
 from tests.upload_validation_fixtures import detected, item_row, make_worker, stage_item
 
 MARK = "m" * 32
@@ -115,3 +118,35 @@ def test_a_prepared_import_that_loses_the_music_disk_is_not_recorded_as_failed(
 
     assert _state(db, commit)[0::2] == ("committing", None)
     assert journal(db, commit)["state"] == "prepared"
+
+
+@pytest.mark.parametrize(
+    ("decided_by", "answer"), [("user", "duplicate_conflict"), ("server", "duplicate")]
+)
+def test_an_import_of_audio_the_library_has_waits_for_the_music_disk(
+    db: OwnedTestDatabase, music: Path, decided_by: str, answer: str
+) -> None:
+    disk = Disk(db, music)
+    commit = accept(db, ready_item(db, disk.uploads, meta=detected()))
+    sql(db, "UPDATE upload_commit_journal SET decided_by = ?", (decided_by,))
+    library_copy(db, music)
+    publisher = make_publisher(db, music)
+    now = [NOW + 5]
+
+    def publish(prepared: dict) -> str:
+        if now[0] == NOW + 5:
+            disk.leave()
+        return publisher(prepared)
+
+    worker = make_commit_worker(db, music, after_prepared=publish, clock=lambda: now[0])
+
+    assert worker.process_one() == "error"
+    assert _state(db, commit)[0::2] == ("committing", None)
+    assert journal(db, commit)["state"] == "prepared"
+    assert upload_rows(db, commit, "upload_work")
+    assert item_row(db, commit)["source_path"] == str(commit["source"])
+
+    disk.come_back()
+    now[0] += 60
+    assert worker.process_one() == answer
+    assert journal(db, commit)["state"] == "duplicate_conflict"

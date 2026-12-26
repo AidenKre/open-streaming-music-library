@@ -161,6 +161,8 @@ class UploadPublisher:
         progress = {"final": None, "work_removed": False}  # what this run placed
         try:
             gone = self._gone_copies(prepared)
+            if not self._disk_there():  # an away disk tells nothing of the copies
+                return "error"
             if state == "prepared":
                 matches = self._database.upload_commit_preflight(
                     owner_id=owner, operation_uuid=prepared["operation_uuid"]
@@ -234,14 +236,19 @@ class UploadPublisher:
         self, prepared: dict, final: Path | None, work_removed: bool, exc: BaseException
     ) -> str:
         try:
-            if not music_disk.music_disk_there(self._database, self._music_library_dir):
-                return "error"  # kept: tried again once the disk is back
+            if not self._disk_there():
+                # Kept: a worker tries again once the disk is back; what a start's
+                # recovery handed over waits for the next start.
+                return "error"
             return self._fail(prepared, final, work_removed, exc)
         except Exception as e:  # recording the failure failed too
             if is_sqlite_busy(e):
                 raise  # a retry, never a failure: the database write is its first effect
             log.warning("upload publish failure not recorded: %s", type(e).__name__)
             return "error"
+
+    def _disk_there(self) -> bool:
+        return music_disk.music_disk_there(self._database, self._music_library_dir)
 
     def _resume_moved(self, prepared: dict, progress: dict) -> None:
         """A ``moved`` journal: the final file is this operation's; drop the work
