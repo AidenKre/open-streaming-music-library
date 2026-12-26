@@ -685,7 +685,7 @@ class TracksPart(DatabaseCore):
         suffix, params = _and_owner("t.owner_id", owner_id)
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "
+                "SELECT t.uuid_id, t.file_path, i.exact_state, i.exact_kind, i.exact_digest, "
                 "i.sample_rate_hz, i.channels, i.bits_per_sample, d.uuid_id IS NULL AS live "
                 "FROM tracks t INDEXED BY idx_tracks_file_folder_fold "
                 "LEFT JOIN track_audio_identity i ON i.uuid_id = t.uuid_id "
@@ -746,32 +746,34 @@ class TracksPart(DatabaseCore):
         file_path: str | None = None,
         file_size: int | None,
     ) -> int | None:
-        """Re-write the file-derived fields of an owned track (settle check)
+        """Re-write the file-derived fields of an owned track whose file changed
         in one transaction and bump its revision. Unknown stays None;
         ``file_size`` is the size of the file read, None when it cannot be read.
         The audio identity is marked stale ('settle') in the same transaction.
         Returns the new revision, or None when the owner has no such track."""
         _require_owner(owner_id)
+        audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
         with self._connection(commit=True) as conn:
-            owned = conn.execute(
-                "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner_id),
-            ).fetchone()
-            if owned is None:
-                return None
-            audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
-            revision = self._apply_conversion_result(
-                conn, uuid_id, audio, file_path=file_path, file_size=file_size
+            return self._refresh_file_in(
+                conn,
+                uuid_id,
+                audio,
+                "settle",
+                owner_id=owner_id,
+                file_path=file_path,
+                file_size=file_size,
             )
-            # The file changed after import: every identity layer is stale.
-            self._mark_audio_identity_stale_in(conn, uuid_id, "settle")
-            # The mark says the old file's art was unusable; the new file's is unread.
-            conn.execute(
-                "UPDATE trackmetadata SET cover_art_unusable = 0 "
-                "WHERE uuid_id = ? AND cover_art_unusable = 1",
-                (uuid_id,),
+
+    def refresh_same_audio_file(
+        self, uuid_id: str, audio: AudioColumns, *, owner_id: int, file_size: int | None
+    ) -> int | None:
+        """``refresh_track_audio_properties`` for a new file that holds the track's
+        audio: the hash, the fingerprint and the duplicate pairs are kept."""
+        _require_owner(owner_id)
+        with self._connection(commit=True) as conn:
+            return self._refresh_file_in(
+                conn, uuid_id, audio, "tag_write", owner_id=owner_id, file_size=file_size
             )
-            return revision
 
     def filter_owned_track_uuids(self, uuid_ids: list[str], *, owner_id: int) -> list[str]:
         """The given uuids that are the owner's tracks, in input order
