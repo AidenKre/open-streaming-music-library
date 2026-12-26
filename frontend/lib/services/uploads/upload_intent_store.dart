@@ -699,9 +699,8 @@ class UploadIntentStore {
     return query.map(UploadIntentRecord._fromRow).getSingleOrNull();
   }
 
-  /// The row of run [runId] picked from [sourcePath], or null: one read
-  /// through `idx_upload_intents_path`. A resumed run's file the run
-  /// already holds.
+  /// The newest row of run [runId] picked from [sourcePath], or null: one read
+  /// through `idx_upload_intents_path`, for a resumed run's file.
   Future<UploadIntentRecord?> findInRunByPath(
     String bindingToken,
     String runId,
@@ -714,6 +713,7 @@ class UploadIntentStore {
                   t.sourcePath.equals(sourcePath) &
                   t.runId.equals(runId),
             )
+            ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
             ..limit(1))
           .map(UploadIntentRecord._fromRow)
           .getSingleOrNull();

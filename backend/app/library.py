@@ -71,7 +71,6 @@ OWNED_METHODS = frozenset(
         "has_journal_entry_for_uuid",
         "staged_master_copy",
         "track_path_in_use",
-        "library_path_claimed",
         "track_identities_in_folder",
         "live_track_paths",
         "delete_journal_entry",

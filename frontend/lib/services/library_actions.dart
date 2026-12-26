@@ -612,17 +612,3 @@ ConfirmPrompt deleteDownloadsPrompt(
   onConfirm: onConfirm,
   onCancel: onCancel,
 );
-
-/// Awaits an [action] that gives no outcome: null when it went through, else
-/// [failure].
-Future<String?> failureMessageOf(
-  Future<void> Function() action,
-  String failure,
-) async {
-  try {
-    await action();
-    return null;
-  } catch (_) {
-    return failure;
-  }
-}
