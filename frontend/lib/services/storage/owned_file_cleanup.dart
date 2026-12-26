@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
@@ -96,7 +97,7 @@ class OwnedFileCleanup {
       _locks.withLock(path, body);
 
   Future<String> _root() async =>
-      p.join((await _documentsDirectory()).path, 'tracks');
+      downloadsFolderIn(await _documentsDirectory());
 
   /// Must run inside the caller's transaction (the one dropping the
   /// reference). Returns the inserted row ids. Identity is the size and

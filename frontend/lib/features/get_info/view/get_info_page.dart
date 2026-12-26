@@ -25,15 +25,24 @@ import 'package:frontend/ui/design/toner_patch.dart';
 /// The page is view-only until Edit is pressed. Then Save stands in the place
 /// of Edit, and the save can rewrite the file on the server too. The page must
 /// be in a tab: a yes to 'Discard your changes?' closes it there.
-class GetInfoPage extends ConsumerWidget {
+class GetInfoPage extends ConsumerStatefulWidget {
   const GetInfoPage({super.key, required this.track});
 
   final TrackScope track;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(getInfoStateProvider(track));
-    final commands = ref.watch(getInfoCommandsProvider(track));
+  ConsumerState<GetInfoPage> createState() => _GetInfoPageState();
+}
+
+class _GetInfoPageState extends ConsumerState<GetInfoPage> {
+  /// With it the field that is typed in keeps its caret and the focus when the
+  /// layout changes.
+  final _tagsKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(getInfoStateProvider(widget.track));
+    final commands = ref.watch(getInfoCommandsProvider(widget.track));
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (context, layout) =>
@@ -51,6 +60,9 @@ class GetInfoPage extends ConsumerWidget {
     final measures = GetInfoMeasures.of(layout);
     final isWide = measures == .wide;
     final buttons = GetInfoEditButtons(state, commands);
+    final tags = state.tags.isEmpty
+        ? null
+        : _TagsSection(widget.track, state, commands, key: _tagsKey);
     final areInFirstLine = !isWide && buttons.fitFirstLine(context, layout);
     return PageSpec(
       title: PageTitle('Get Info', lineBelow: isWide ? null : state.title),
@@ -73,8 +85,8 @@ class GetInfoPage extends ConsumerWidget {
             _inMargins(
               measures,
               isWide
-                  ? _WideColumns(track, state, commands)
-                  : _CompactColumn(track, state, commands),
+                  ? _WideColumns(tags, state, commands)
+                  : _CompactColumn(tags, state, commands),
             ),
           ],
         ),
@@ -131,9 +143,10 @@ class _WideHead extends StatelessWidget {
 }
 
 class _WideColumns extends StatelessWidget {
-  const _WideColumns(this.track, this.state, this.commands);
+  const _WideColumns(this.tags, this.state, this.commands);
 
-  final TrackScope track;
+  /// Null while there is no tag.
+  final Widget? tags;
   final GetInfoState state;
   final GetInfoCommands commands;
 
@@ -141,8 +154,8 @@ class _WideColumns extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: .start,
     children: [
-      if (state.tags.isNotEmpty) ...[
-        Expanded(flex: 552, child: _TagsSection(track, state, commands)),
+      if (tags case final tags?) ...[
+        Expanded(flex: 552, child: tags),
         const SizedBox(width: 60),
       ],
       Expanded(
@@ -168,15 +181,16 @@ class _WideColumns extends StatelessWidget {
           ],
         ),
       ),
-      if (state.tags.isEmpty) const Spacer(flex: 612),
+      if (tags == null) const Spacer(flex: 612),
     ],
   );
 }
 
 class _CompactColumn extends StatelessWidget {
-  const _CompactColumn(this.track, this.state, this.commands);
+  const _CompactColumn(this.tags, this.state, this.commands);
 
-  final TrackScope track;
+  /// Null while there is no tag.
+  final Widget? tags;
   final GetInfoState state;
   final GetInfoCommands commands;
 
@@ -189,7 +203,7 @@ class _CompactColumn extends StatelessWidget {
         child: Column(
           crossAxisAlignment: .stretch,
           children: [
-            if (state.tags.isNotEmpty) _TagsSection(track, state, commands),
+            ?tags,
             GetInfoFactsSection(state.facts, measures: .compact),
           ],
         ),
@@ -210,7 +224,7 @@ class _CompactColumn extends StatelessWidget {
 }
 
 class _TagsSection extends StatelessWidget {
-  const _TagsSection(this.track, this.state, this.commands);
+  const _TagsSection(this.track, this.state, this.commands, {super.key});
 
   final TrackScope track;
   final GetInfoState state;

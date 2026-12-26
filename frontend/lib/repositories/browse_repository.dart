@@ -53,11 +53,9 @@ typedef PickedTracks = ({
   /// The same for each album.
   Map<int, List<String>> byAlbum,
 
-  /// Those of the picked tracks that the library has.
-  Set<String> tracks,
-
-  /// Those of all these tracks that have a usable file on this device.
-  Set<String> downloaded,
+  /// All these tracks and the picked ones, each by its uuid. A picked track
+  /// that the library does not have is not in it.
+  Map<String, TrackUI> tracks,
 });
 
 class BrowseRepository {
@@ -97,10 +95,17 @@ class BrowseRepository {
 
   /// The live summary of [album], over the tracks [watchTracks] lists for it.
   /// An album that got another artist is found by the one it had. Null while
-  /// the library has no such album or no track of it.
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+  /// the library has no such album or no track of it. With
+  /// [downloadedArtFirst] a cover that is on the device is taken before others.
+  Stream<AlbumSummary?> watchAlbumSummary(
+    AlbumScope album, {
+    required bool downloadedArtFirst,
+  }) {
     return _db
-        .watchAlbumSummary(album.albumId)
+        .watchAlbumSummary(
+          album.albumId,
+          downloadedArtFirst: downloadedArtFirst,
+        )
         .map(
           (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
         );
@@ -161,10 +166,13 @@ class BrowseRepository {
   }
 
   /// The artist [id], live. Null while the library does not have them; one
-  /// without a track is there.
-  Stream<ArtistUI?> watchArtist(int id) => _db
-      .watchArtist(id)
-      .map((rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first));
+  /// without a track is there. [downloadedArtFirst] as in [watchAlbumSummary].
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
+      _db
+          .watchArtist(id, downloadedArtFirst: downloadedArtFirst)
+          .map(
+            (rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first),
+          );
 
   /// The live facts of each of [artistIds], by artist id, read in one
   /// statement however many there are. The numbers are those of [watchCount]
@@ -400,17 +408,13 @@ class BrowseRepository {
         byAlbum[album.id] = const [];
       }
     }
-    final tracks = {
-      for (final track in await getTracksByUuids([...uuids])) track.uuidId,
-    };
-    final downloaded = await getDownloadedUuids([
-      ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...tracks},
+    final tracks = await getTracksByUuids([
+      ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...uuids},
     ]);
     return (
       byArtist: byArtist,
       byAlbum: byAlbum,
-      tracks: tracks,
-      downloaded: downloaded,
+      tracks: {for (final track in tracks) track.uuidId: track},
     );
   }
 

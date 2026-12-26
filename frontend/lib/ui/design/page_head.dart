@@ -138,7 +138,6 @@ class RenderPageHead extends RenderSliver
     final isOutOfSight = _hasOwnEnd && _extents.isSlimAt(offset);
     final growth = isOutOfSight ? header - _extents.header : 0.0;
     _extents
-      ..padding = _padding
       ..header = header
       ..staying = staying
       ..hasOwnEnd = _hasOwnEnd

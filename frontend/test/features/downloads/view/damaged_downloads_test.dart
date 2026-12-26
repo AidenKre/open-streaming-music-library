@@ -16,9 +16,6 @@ void main() {
   _focusTests();
 }
 
-Finder _buttonOf(String title, String label) =>
-    find.descendant(of: downloadRow(title), matching: buttonNamed(label));
-
 bool _hasHeading(WidgetTester tester) =>
     downloadsLines(tester).any((line) => line.text == 'DAMAGED');
 
@@ -102,8 +99,8 @@ void _commandTests() {
         width: width,
       );
       for (final (button, call) in [
-        (_buttonOf('Low Bridge', 'Re-download'), 'redownload damaged d3'),
-        (_buttonOf('Slow Light', 'Delete file'), 'delete damaged d7'),
+        (downloadButton('Low Bridge', 'Re-download'), 'redownload damaged d3'),
+        (downloadButton('Slow Light', 'Delete file'), 'delete damaged d7'),
         (buttonNamed('Re-download all'), 'redownload all damaged'),
       ]) {
         commands.calls.clear();
@@ -123,11 +120,11 @@ void _offTests() {
       fullDownloads(isOffline: true),
       width: 390,
     );
-    await tester.tap(_buttonOf('Slow Light', 'Re-download'));
+    await tester.tap(downloadButton('Slow Light', 'Re-download'));
     await tester.tap(buttonNamed('Re-download all'));
     expect(commands.calls, isEmpty);
 
-    await tester.tap(_buttonOf('Low Bridge', 'Delete file'));
+    await tester.tap(downloadButton('Low Bridge', 'Delete file'));
     expect(commands.calls, ['delete damaged d3']);
   });
 
@@ -157,9 +154,9 @@ void _offTests() {
         'Low Bridge, Mira Velde, Night Ferry',
       ]),
     );
-    expect(_buttonOf('Slow Light', 'Re-download'), findsNothing);
-    expect(_buttonOf('Slow Light', 'Delete file'), findsOneWidget);
-    expect(_buttonOf('Low Bridge', 'Re-download'), findsOneWidget);
+    expect(downloadButton('Slow Light', 'Re-download'), findsNothing);
+    expect(downloadButton('Slow Light', 'Delete file'), findsOneWidget);
+    expect(downloadButton('Low Bridge', 'Re-download'), findsOneWidget);
   });
 }
 
@@ -171,7 +168,7 @@ void _focusTests() {
       downloadsState(damaged: threeDamaged),
       width: 390,
     );
-    final button = _buttonOf('Lantern Gate', 'Delete file');
+    final button = downloadButton('Lantern Gate', 'Delete file');
     await focusButton(tester, button);
 
     await changeDownloads(

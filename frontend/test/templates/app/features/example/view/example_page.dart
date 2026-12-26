@@ -35,7 +35,6 @@ class ExamplePage extends ConsumerWidget {
             ? null
             : PageTitle(
                 title,
-                kind: .item,
                 lineBelow: trackCount == null
                     ? null
                     : countText(trackCount, '1 track', 'tracks'),
