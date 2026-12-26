@@ -19,6 +19,7 @@ void main() {
   _unknownFieldTests();
   _oldFormAnswerTests();
   _manyVersionsTests();
+  _fileAloneTests();
 }
 
 Future<EditOutboxHarness> _offlineApp(
@@ -250,5 +251,22 @@ void _manyVersionsTests() {
       ),
       1,
     );
+  });
+}
+
+/// A save that only writes the file, and a track that changed more than once.
+void _fileAloneTests() {
+  test('a file-only save is sent again when another device changed a tag and '
+      'changed it back', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    await h.editTrack('b', {}, mode: EditWriteMode.dbAndMaster);
+    server
+      ..change('b', {'title': 'Oops'})
+      ..change('b', {'title': 'Dawn'});
+
+    await _send(h);
+    expect(server.patched, [('b', 1), ('b', 3)]);
+    expect(await h.entries(), isEmpty);
   });
 }

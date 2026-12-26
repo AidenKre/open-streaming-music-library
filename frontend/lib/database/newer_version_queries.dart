@@ -68,12 +68,16 @@ mixin _NewerVersionQueries
 
   /// Whether [server] differs from the version [entry] was sent on in its
   /// number only, as after a write of the file alone whose answer was lost.
+  /// Revisions are counted for the whole library, so only the very next number
+  /// says that the track changed once. With any other, a tag may have changed
+  /// and changed back, and the edit is sent again.
   Future<bool> isFileAloneRewritten(
     PendingEdit entry,
     ClientTrackDto server,
   ) async =>
       entry.values.isEmpty &&
       !entry.tagsChanged &&
+      server.revision - 1 == entry.baseRevision &&
       entry._isOnlyChangeIn(server) &&
       await revisionOf(server.uuidId) == entry.baseRevision &&
       await hasAudioAndArtOf(server);
