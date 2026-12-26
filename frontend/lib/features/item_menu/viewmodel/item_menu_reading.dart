@@ -69,7 +69,10 @@ ItemMenuReading _watchTrack(
   final scope = TrackScope(track);
   return (
     subject: switch (subject) {
-      LibraryItemSubject() => LibraryItemSubject(scope),
+      LibraryItemSubject(:final downloadedOnly) => LibraryItemSubject(
+        scope,
+        downloadedOnly: downloadedOnly,
+      ),
       QueueEntrySubject(:final entryId) => QueueEntrySubject(
         entryId: entryId,
         scope: scope,
@@ -112,7 +115,10 @@ ItemMenuReading _watchAlbum(
   final downloaded = counts == null ? null : read.value?.downloadedCount;
   return (
     subject: switch (read.value) {
-      final summary? => LibraryItemSubject(summary.scope),
+      final summary? => LibraryItemSubject(
+        summary.scope,
+        downloadedOnly: subject.downloadedOnly,
+      ),
       null => subject,
     },
     head: switch (read.value) {

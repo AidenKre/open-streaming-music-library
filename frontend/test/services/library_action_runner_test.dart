@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
@@ -11,6 +12,7 @@ import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../helpers/fake_library_actions.dart';
+import '../helpers/fake_recents_pager.dart' show track;
 import '../helpers/queued_toasts.dart';
 import '../helpers/run_async_until.dart';
 
@@ -102,6 +104,7 @@ void main() {
   _busyTests();
   _tryAgainTests();
   _downloadTests();
+  _pickedDeleteTests();
   _endedTests();
 }
 
@@ -362,5 +365,21 @@ void _endedTests() {
 
     expect(await start, isA<RejectedEmpty>());
     expect(_busy, [true]);
+  });
+}
+
+void _pickedDeleteTests() {
+  test('picked tracks of which none is on the device any more bring no '
+      'question', () async {
+    var isDeleted = false;
+    await _runner.askToDeletePicked(
+      () async => [track('a')],
+      isWanted: () => true,
+      onDeleted: () => isDeleted = true,
+    );
+    expect(_container.read(activePromptProvider), isNull);
+    expect(_actions.calls, isEmpty);
+    expect(isDeleted, isFalse);
+    expect(_runner.busy, isFalse);
   });
 }

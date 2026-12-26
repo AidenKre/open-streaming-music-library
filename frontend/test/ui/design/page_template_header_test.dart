@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_spec.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 import 'package:frontend/ui/design/select_button.dart';
+import 'package:frontend/ui/design/small_title.dart';
 import 'package:frontend/ui/design/tokens.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
 
@@ -15,7 +16,9 @@ import '../../helpers/typed_parts.dart';
 import 'page_stage.dart';
 import 'print_piece.dart';
 
-final _title = find.byType(Display);
+final _title = find.byWidgetPredicate(
+  (widget) => widget is Display || widget is SmallTitle,
+);
 final _refresh = find.byType(RefreshButton);
 final _select = find.byType(SelectButton);
 final _patch = find.byType(TonerPatch);
@@ -456,7 +459,7 @@ void _longWordTests() {
         final lines = linesOf(tester, _title);
         expect(lines.length, greaterThan(1), reason: reason);
         expect(
-          lines.map((line) => line.text).join(),
+          lines.map((line) => line.text).join().toUpperCase(),
           'SUPERCALIFRAGILISTICEXPIALIDOCIOUS',
           reason: reason,
         );

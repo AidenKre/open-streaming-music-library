@@ -6,6 +6,7 @@ import 'package:frontend/services/library_actions.dart';
 import '../helpers/fake_recents_pager.dart';
 
 void main() {
+  _deleteLabelTests();
   test('a queued download is told as one for a track, as several else', () {
     String queued(LibraryScope scope) =>
         downloadResultMessage(scope, (queued: 1, underWay: 2));
@@ -142,4 +143,23 @@ void _promptTests() {
       expect(answers, ['cancel', 'confirm']);
     }
   });
+}
+
+void _deleteLabelTests() {
+  test(
+    'the button that deletes downloads has the exact number up to 9,999, and '
+    'there is none for 0 or while the number is not known',
+    () {
+      for (final (count, label) in const [
+        (null, null),
+        (0, null),
+        (1, 'Delete 1 download'),
+        (41, 'Delete 41 downloads'),
+        (9999, 'Delete 9,999 downloads'),
+        (10000, 'Delete 10k+ downloads'),
+      ]) {
+        expect(deleteDownloadsLabel(count), label, reason: '$count');
+      }
+    },
+  );
 }

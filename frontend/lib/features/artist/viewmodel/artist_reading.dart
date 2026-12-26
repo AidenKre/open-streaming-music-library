@@ -8,11 +8,13 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -34,6 +36,9 @@ typedef ArtistReading = ({
   String tabName,
   SyncLine syncLine,
   bool isOffline,
+
+  /// Whether people use touch here, where nothing can hover over a row.
+  bool alwaysShowsRowMenu,
   AsyncValue<ArtistUI?> artist,
 
   /// Whether the artist was looked up and the library does not have them.
@@ -41,6 +46,7 @@ typedef ArtistReading = ({
   ArtistFacts? facts,
   bool canPlay,
   String? playOffReason,
+  bool isPlaybackOn,
 
   /// Null for the overview.
   OrderedSection? open,
@@ -92,6 +98,9 @@ final artistReadingProvider = Provider.autoDispose
         ),
         syncLine: ref.watch(syncLineProvider),
         isOffline: isOffline,
+        alwaysShowsRowMenu: ref
+            .watch(capabilitiesProvider)
+            .showsRowMenuButtonAlways,
         artist: found,
         isGone: found.isGone,
         facts: ref
@@ -101,6 +110,7 @@ final artistReadingProvider = Provider.autoDispose
             .value,
         canPlay: play.canPlay,
         playOffReason: play.offReason,
+        isPlaybackOn: ref.watch(audioPlayWhenReadyProvider),
         open: open,
         lists: lists,
         albums: watchCollectionMarks(ref, items),

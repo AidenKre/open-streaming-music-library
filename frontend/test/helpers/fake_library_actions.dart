@@ -55,6 +55,18 @@ class FakeLibraryActions implements LibraryActionControls {
     bool downloadedOnly = false,
   }) => _startScope('addToQueue', scope, downloadedOnly);
 
+  /// Recorded as `play`, `playNext` or `addToQueue` of the tracks it read; a
+  /// pick of nothing is not recorded.
+  @override
+  Future<PlaybackOutcome> startPicked(
+    PickedStart start,
+    Future<List<TrackUI>> Function() readPicked,
+  ) async {
+    final tracks = await readPicked();
+    if (tracks.isEmpty) return const RejectedEmpty();
+    return _startScope(start.name, TracksScope(tracks), false);
+  }
+
   @override
   Future<void> undoPlayNext(PlayNextReceipt receipt) async => calls.add(
     'undoPlayNext ${receipt.sessionId} ${receipt.itemIds.join(',')}',

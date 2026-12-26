@@ -23,6 +23,9 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 
+/// The ways to start tracks that the user has picked in a list.
+enum PickedStart { play, playNext, addToQueue }
+
 /// The library's play, queue, download and delete actions on a
 /// [LibraryScope]. They hold no state and do not navigate.
 ///
@@ -38,6 +41,15 @@ abstract interface class LibraryActionControls {
   Future<PlaybackOutcome> playNext(LibraryScope scope, {bool downloadedOnly});
 
   Future<PlaybackOutcome> addToQueue(LibraryScope scope, {bool downloadedOnly});
+
+  /// Starts the tracks that [readPicked] gives, in its order, as [play],
+  /// [playNext] or [addToQueue] does with a [TracksScope]. They are read only
+  /// once this request has its place, so a newer one or a Stop meanwhile
+  /// stands.
+  Future<PlaybackOutcome> startPicked(
+    PickedStart start,
+    Future<List<TrackUI>> Function() readPicked,
+  );
 
   /// Takes back the Play next that gave [receipt], as
   /// `QueuePlayer.undoPlayNext` does. Never throws: a failure puts
@@ -118,6 +130,35 @@ class LibraryActions implements LibraryActionControls {
   }) => _enqueue(scope, EnqueuePosition.end, downloadedOnly: downloadedOnly);
 
   @override
+  Future<PlaybackOutcome> startPicked(
+    PickedStart start,
+    Future<List<TrackUI>> Function() readPicked,
+  ) async {
+    if (!_ref.mounted) return const RejectedEmpty();
+    final browse = _ref.read(browseRepositoryProvider);
+    // Read once, when its tracks are first asked for.
+    late final picked = readPicked().then(TracksScope.new);
+    Future<List<TrackUI>> read({required bool downloadedOnly}) async =>
+        browse.getTracksForScope(await picked, offline: downloadedOnly);
+    Future<PlaybackOutcome> enqueue(EnqueuePosition position) => _submitRead(
+      read,
+      () => picked,
+      EnqueueOnceRead.new,
+      (uuids, intent) => Enqueue(uuids, position, intent: intent),
+    );
+    return switch (start) {
+      PickedStart.play => _submitRead(
+        read,
+        () => picked,
+        PlayOnceRead.new,
+        (uuids, intent) => PlaySelection(uuids, intent: intent),
+      ),
+      PickedStart.playNext => enqueue(EnqueuePosition.next),
+      PickedStart.addToQueue => enqueue(EnqueuePosition.end),
+    };
+  }
+
+  @override
   Future<void> undoPlayNext(PlayNextReceipt receipt) async {
     if (!_ref.mounted) return;
     final effects = _ref.read(effectsCommandsProvider);
@@ -181,9 +222,7 @@ class LibraryActions implements LibraryActionControls {
     downloadedOnly: downloadedOnly,
   );
 
-  /// Submits at once the request that [whenRead] makes of a read: the tracks
-  /// of [scope] that can play now, only the downloaded ones with
-  /// [downloadedOnly], then the server binding, then [build]. An ended session
+  /// [_submitRead] of a [scope] that is known at the press. An ended session
   /// and a pick of nothing are [RejectedEmpty] without submitting.
   Future<PlaybackOutcome> _submitMembers<T extends PlaybackRequest>(
     LibraryScope scope,
@@ -194,11 +233,28 @@ class LibraryActions implements LibraryActionControls {
     final isEmptyPick = scope is TracksScope && scope.tracks.isEmpty;
     if (!_ref.mounted || isEmptyPick) return const RejectedEmpty();
     final browse = _ref.read(browseRepositoryProvider);
-    final readTracks = _readerOfPlayable(
+    return _submitRead(
       ({required downloadedOnly}) =>
           browse.getTracksForScope(scope, offline: downloadedOnly),
+      () => scope,
+      whenRead,
+      build,
       downloadedOnly: downloadedOnly,
     );
+  }
+
+  /// Submits at once the request that [whenRead] makes of a read: what [read]
+  /// gives that can play now, only the downloaded ones with [downloadedOnly],
+  /// then the server binding, then [build]. The click is one on [scope], asked
+  /// for once the tracks were read.
+  Future<PlaybackOutcome> _submitRead<T extends PlaybackRequest>(
+    Future<List<TrackUI>> Function({required bool downloadedOnly}) read,
+    FutureOr<LibraryScope> Function() scope,
+    ReadFirst<T> Function(Future<T> Function() read) whenRead,
+    T Function(List<String> uuids, HistoryIntent? intent) build, {
+    bool downloadedOnly = false,
+  }) {
+    final readTracks = _readerOfPlayable(read, downloadedOnly: downloadedOnly);
     return _submitAtPress(
       whenRead(() async {
         final tracks = await readTracks();
@@ -208,7 +264,7 @@ class LibraryActions implements LibraryActionControls {
             .current();
         return build([
           for (final t in tracks) t.uuidId,
-        ], HistoryIntent.forScope(scope, binding));
+        ], HistoryIntent.forScope(await scope(), binding));
       }),
     );
   }
@@ -518,6 +574,14 @@ String? redownloadResultMessage(({int failed, int total}) r) => r.failed == 0
 String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";
+
+/// The button that deletes the [count] downloads that are picked: exact up to
+/// 9,999. Null, for no button, when there are none and while that is not known.
+String? deleteDownloadsLabel(int? count) => switch (count) {
+  null || 0 => null,
+  > 9999 => 'Delete 10k+ downloads',
+  _ => 'Delete ${countText(count, '1 download', 'downloads')}',
+};
 
 /// The question before [count] downloads are deleted from this device, and
 /// [unfinished] ones, that wait or run, are cancelled with them.

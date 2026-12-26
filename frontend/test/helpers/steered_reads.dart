@@ -52,6 +52,20 @@ class SteeredReads extends BrowseRepository {
   /// Whether reads of the tracks of a scope fail.
   bool areMembersFailing = false;
 
+  /// What every followed read of picked items waits for before it gives
+  /// anything.
+  Future<void>? pickedGate;
+
+  /// Whether the followed reads of picked items fail, also those that an open
+  /// one makes after a change of the library.
+  bool arePicksFailing = false;
+
+  /// How many answers the followed reads of picked items gave, failures too.
+  int pickAnswers = 0;
+
+  /// How many picks of items are followed now.
+  int openPicks = 0;
+
   /// What every read of tracks by their ids waits for. A watch on them does
   /// not: it reads in a transaction, which would hold up every other read.
   Future<void>? tracksByIdGate;
@@ -181,6 +195,27 @@ class SteeredReads extends BrowseRepository {
     await membersGate;
     if (areMembersFailing) throw _diskError();
     return super.getTracksForScope(scope, offline: offline);
+  }
+
+  @override
+  Stream<PickedTracks> watchPickedTracks(PickedIds picked) async* {
+    openPicks++;
+    try {
+      await pickedGate;
+      yield* super.watchPickedTracks(picked).map((read) {
+        pickAnswers++;
+        return arePicksFailing ? throw _diskError() : read;
+      });
+    } finally {
+      openPicks--;
+    }
+  }
+
+  @override
+  Future<PickedTracks> getPickedTracks(PickedIds picked) async {
+    await membersGate;
+    if (areMembersFailing) throw _diskError();
+    return super.getPickedTracks(picked);
   }
 
   @override

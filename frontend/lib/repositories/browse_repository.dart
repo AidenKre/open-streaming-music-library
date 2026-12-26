@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/item_kind.dart';
@@ -35,6 +36,29 @@ const LibrarySearchResults emptySearchResults = (
   moreAlbums: false,
   moreTracks: false,
 );
+
+/// Some artists, albums and tracks, each by its id.
+typedef PickedIds = ({
+  List<int> artistIds,
+  List<int> albumIds,
+  Set<String> uuids,
+});
+
+/// What the library has of some [PickedIds].
+typedef PickedTracks = ({
+  /// The uuids of the tracks of each artist, in the artist's order. An artist
+  /// that the library does not have is not in it.
+  Map<int, List<String>> byArtist,
+
+  /// The same for each album.
+  Map<int, List<String>> byAlbum,
+
+  /// Those of the picked tracks that the library has.
+  Set<String> tracks,
+
+  /// Those of all these tracks that have a usable file on this device.
+  Set<String> downloaded,
+});
 
 class BrowseRepository {
   final AppDatabase _db;
@@ -353,6 +377,42 @@ class BrowseRepository {
     orderBy: CollectionOrdering.albumTracks,
     filters: filters,
   );
+
+  /// What the library has of [picked] now.
+  Future<PickedTracks> getPickedTracks(PickedIds picked) => _readPicked(picked);
+
+  /// Live form of [getPickedTracks]. A burst of writes is read in a few steps.
+  Stream<PickedTracks> watchPickedTracks(PickedIds picked) => watchTables(
+    _db,
+    [_db.artists, _db.albums, _db.trackmetadata, _db.tracks],
+    () => _readPicked(picked),
+    quietTime: burstQuietTime,
+  );
+
+  Future<PickedTracks> _readPicked(PickedIds picked) async {
+    final (:artistIds, :albumIds, :uuids) = picked;
+    final byArtist = await getTrackUuidsByArtist(artistIds, filters: const {});
+    final byAlbum = await getTrackUuidsByAlbum(albumIds, filters: const {});
+    // The library also lists an album that has only tracks of other artists.
+    final empty = albumIds.where((id) => !byAlbum.containsKey(id)).toList();
+    for (final ids in empty.slices(idsPerStatement)) {
+      for (final album in await getAlbumsByIds(ids)) {
+        byAlbum[album.id] = const [];
+      }
+    }
+    final tracks = {
+      for (final track in await getTracksByUuids([...uuids])) track.uuidId,
+    };
+    final downloaded = await getDownloadedUuids([
+      ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...tracks},
+    ]);
+    return (
+      byArtist: byArtist,
+      byAlbum: byAlbum,
+      tracks: tracks,
+      downloaded: downloaded,
+    );
+  }
 
   /// Whether [filter] keeps any of the tracks that [getTrackUuidsByArtist]
   /// gives for [artistIds] or [getTrackUuidsByAlbum] for [albumIds], or any of
