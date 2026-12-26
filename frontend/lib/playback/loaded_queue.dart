@@ -25,7 +25,6 @@ class LoadedQueue {
   /// or a stream as the engine last had it. Null while it is seeded.
   ({int itemId, Duration position})? stopped;
 
-  /// The entry the engine stands on, null once it is [stopped].
   /// The item the last certain engine observation named: the engine's
   /// position belongs to it.
   int? settledItemId;
@@ -48,6 +47,7 @@ class LoadedQueue {
         : Duration.zero;
   }
 
+  /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
 
   /// The newest seek, move to an entry, load or rebuild, until the audio

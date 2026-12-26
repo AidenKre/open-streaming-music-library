@@ -128,10 +128,10 @@ class NowPlayingPublisher {
     _bridge.clearNowPlaying();
   }
 
-  /// Published on a change of the transport, of what the system is told the
-  /// player does or of the item, or when the position
-  /// jumps (a seek); never per position tick: the OS extrapolates a playing
-  /// position from the last update itself.
+  /// Published on a change of the transport, of the processing state that the
+  /// system is told or of the item, or when the position jumps (a seek); never
+  /// per position tick: the OS extrapolates a playing position from the last
+  /// update itself.
   void _publishPlaybackState(AudioState next) {
     final state = (
       // The OS shows the desired transport (pause while buffering a play).
