@@ -54,6 +54,7 @@ from app.services.track_edit import TrackPatchRequest
 from app.services.track_locks import TrackLocks
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_validation import UploadValidationWorker
+from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_pool import (
     AGEING_S,
     TICK_S,
@@ -64,8 +65,6 @@ from app.services.work_pool import (
     UserTurns,
     WorkLevel,
     WorkPool,
-    base_budget,
-    hard_maximum,
 )
 from tests import identity_worker_fakes, tool_call_capture
 from tests.conftest import LockOrderGuard

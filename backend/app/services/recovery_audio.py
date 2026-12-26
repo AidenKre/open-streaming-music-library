@@ -12,14 +12,14 @@ from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.identity_reasons import is_content_failure
 from app.services.metadata import (
     ProbeUnavailable,
-    build_track_metadata,
-    ffprobe_for_metadata,
+    confirmed_probe,
+    get_track_metadata,
     probe_unavailable_raises,
 )
 
 logger = logging.getLogger(__name__)
 
-# How a probe went: it read the file, ffprobe refused it (the file's own answer),
+# How a probe went: it read the file, ffprobe refused it twice (the file's own answer),
 # or nothing is known (timeout, missing tool, unexpected failure).
 PROBE_OK = "ok"
 PROBE_REFUSED = "refused"
@@ -42,19 +42,16 @@ class AudioReading:
 
 
 def read_audio(path: Path) -> AudioReading:
-    """One timed probe of ``path`` and, when it reads as audio, its exact hash."""
+    """A timed probe of ``path`` and, when it reads as audio, its exact hash."""
     try:
         with probe_unavailable_raises():
-            raw = ffprobe_for_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
-        if raw is None:
-            # ffprobe exits the same way for a file it could not open: only a
-            # file that opens and reads gives the refusal as its own answer.
-            if not _opens(path):
-                return AudioReading(PROBE_UNKNOWN, None, None)
-            return AudioReading(PROBE_REFUSED, None, None)
-        metadata = build_track_metadata(raw)
-        if metadata is None or metadata.is_empty():
-            return AudioReading(PROBE_REFUSED, None, None)
+            metadata = confirmed_probe(
+                lambda: get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S), path
+            )
+            if metadata is None:
+                # A file that is gone was not refused.
+                probe = PROBE_REFUSED if path.is_file() else PROBE_UNKNOWN
+                return AudioReading(probe, None, None)
         exact = audio_identity.compute_exact(
             path, metadata.codec, options=ToolOptions(held=ToolLane.STARTUP)
         )
@@ -65,15 +62,6 @@ def read_audio(path: Path) -> AudioReading:
     except Exception as e:  # noqa: BLE001
         logger.warning("recovery could not read a file: %s", type(e).__name__)
         return AudioReading(PROBE_UNKNOWN, None, None)
-
-
-def _opens(path: Path) -> bool:
-    try:
-        with open(path, "rb") as f:
-            f.read(1)
-        return True
-    except OSError:
-        return False
 
 
 def _hash_unknown(reading: AudioReading) -> bool:

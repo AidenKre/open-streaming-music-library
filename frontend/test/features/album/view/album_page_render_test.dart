@@ -379,8 +379,17 @@ void _factTests() {
 }
 
 void _syncLineTests() {
+  testWidgets('the page while a sync runs says nothing of it', (tester) async {
+    await drawAlbum(
+      tester,
+      albumState(syncLine: const SyncingLine()),
+      name: 'sync_running',
+      expectDrawn: (_) =>
+          expect(linesReading(tester, SyncingLine.sentence), isEmpty),
+    );
+  });
+
   for (final (name, line, says) in const [
-    ('running', SyncingLine(), 'Syncing your library…'),
     ('failed', SyncFailedLine(), "Couldn't sync your library."),
     ('refused', SyncRefusedLine('Ask the owner.'), 'Ask the owner.'),
     ('restored', ServerRestoredLine(), ServerRestoredLine.sentence),
