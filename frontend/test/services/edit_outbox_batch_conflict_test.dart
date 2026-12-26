@@ -48,6 +48,7 @@ void main() {
 
   _conflictTest(() => h, () => server, conflicted);
   _keepMineTests(() => h, () => server, conflicted);
+  _olderPageTests(() => h, () => server, conflicted);
   _takeServerTests(() => h, () => server, conflicted);
 }
 
@@ -87,13 +88,35 @@ void _conflictTest(_App app, _Server server, _Conflicted conflicted) {
   });
 }
 
+void _olderPageTests(_App app, _Server server, _Conflicted conflicted) {
+  group('an edit of a track behind a batch in conflict, from before it', () {
+    test(
+      'asks after Keep mine when another device changed the track',
+      () async {
+        final h = app();
+        final entry = await conflicted();
+        await h.editTrack('b', {'title': 'Behind'});
+        await h.outbox.resolveKeepMine(entry.id);
+
+        expect(server().valuesOf('title')['b'], 'Daybreak');
+        expect(server().conflicts, 2);
+        expect(
+          [for (final e in await h.entries()) '${e.status} ${e.values}'],
+          ['conflicted {title: Behind}'],
+        );
+      },
+    );
+  });
+}
+
 void _keepMineTests(_App app, _Server server, _Conflicted conflicted) {
   group('Keep mine on a batch', () {
     test("sends it again on the server's revisions with the tracks this "
         'device did not know, and then the edit behind it', () async {
       final h = app();
       final entry = await conflicted();
-      await h.editTrack('b', {'title': 'Behind'});
+      await h.sync();
+      await h.editTrack('b', {'title': 'Behind'}, baseRevision: 2);
       await h.outbox.resolveKeepMine(entry.id);
 
       expect(server().batches.last['tracks'], [

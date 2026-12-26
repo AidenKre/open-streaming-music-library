@@ -362,11 +362,11 @@ def _assert_failed_as_mismatch(db: OwnedTestDatabase, commit: dict) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
         "failed",
-        "upload_digest_mismatch",
+        "upload_stored_file_changed",
         0,
     )
     row = journal(db, commit)
-    assert (row["state"], row["error_code"]) == ("failed", "upload_digest_mismatch")
+    assert (row["state"], row["error_code"]) == ("failed", "upload_stored_file_changed")
     assert commit["source"].read_bytes() == b"audio-A"
 
 

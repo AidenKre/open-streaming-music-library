@@ -113,7 +113,7 @@ def test_a_staged_file_damaged_after_it_was_received_is_refused_on_every_path(
         assert worker.process_one() == "failed", case
 
         item = item_row(db, commit)
-        assert (item["state"], item["error_code"]) == ("failed", "upload_digest_mismatch"), case
+        assert (item["state"], item["error_code"]) == ("failed", "upload_stored_file_changed"), case
         assert commit["source"].read_bytes() == DAMAGED, case
         assert not commit["work"].exists(), case
         assert track_row(db, commit["track"]) is None, case
@@ -129,7 +129,7 @@ def test_a_damaged_file_that_the_tag_tool_cannot_read_is_told_as_damaged(
     assert make_commit_worker(db, music, tag_writer=writer).process_one() == "failed"
 
     item = item_row(db, commit)
-    assert (item["state"], item["error_code"]) == ("failed", "upload_digest_mismatch")
+    assert (item["state"], item["error_code"]) == ("failed", "upload_stored_file_changed")
     assert writer.calls == []
 
 

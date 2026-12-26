@@ -58,6 +58,7 @@ from app.services.metadata import (
     confirmed_probe,
     extract_cover_art_bytes,
     get_track_metadata,
+    log_cover_unread,
     nfc_text,
     probe_registration,
     tool_options,
@@ -536,7 +537,9 @@ class Organizer:
                 with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                     art.image = extract_cover_art_bytes(file_path)
             except CoverArtTooLarge:
-                art.image = None
+                art.image = b""
+            if art.image is None:
+                log_cover_unread(f'"{escape_unprintable(file_path.name)}"', self.ctx.owner_id)
             if art.image:
                 try:
                     art.result = self.ctx.add_cover_art(art.image, self.ctx.owner_id)

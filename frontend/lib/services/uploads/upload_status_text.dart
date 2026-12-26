@@ -284,6 +284,11 @@ String? uploadDetailText(
           : storageLimitFileText,
     'upload_digest_mismatch' || 'upload_length_mismatch' =>
       'The server received different bytes than the file you picked.',
+    'upload_stored_file_changed' when fromArchive =>
+      'The file changed on the server after it was uploaded. Add the archive '
+          'again.',
+    'upload_stored_file_changed' =>
+      'The file changed on the server after it was uploaded. Add it again.',
     'upload_write_failed' => 'The server could not store the file.',
     // An archive's file list offers no Retry or Cancel for a file.
     'insufficient_storage' when fromArchive || !retryOffered =>
@@ -322,25 +327,10 @@ String? uploadDetailText(
       'The server no longer has the received file.',
     'upload_source_missing' =>
       'The server no longer has the received file. Try again to send it.',
-    'upload_archive_unsupported' => "This server doesn't accept ZIP archives.",
-    'upload_archive_invalid' => "This isn't a valid ZIP archive.",
-    'upload_archive_corrupt' => 'The ZIP archive is damaged.',
-    'upload_archive_unsafe_path' || 'upload_archive_unsafe_member' =>
-      "The ZIP archive contains a file that isn't allowed.",
-    'upload_archive_encrypted' => 'The ZIP archive is password-protected.',
-    'upload_archive_unsupported_compression' =>
-      "The ZIP archive uses a compression method that isn't supported.",
-    'upload_archive_duplicate_names' =>
-      'The ZIP archive has two files with the same name.',
-    'upload_archive_nested' => 'The ZIP archive contains another archive.',
-    'upload_archive_too_many_members' =>
-      'The ZIP archive contains too many files.',
-    'upload_archive_ratio_exceeded' =>
-      'The ZIP archive looks unsafe to unpack.',
     'upload_batch_expired' =>
       'The server no longer has this upload. Add the file again.',
     libraryPermissionDeniedCode => libraryPermissionText,
-    _ => "The upload couldn't be completed.",
+    _ => _zipRefusalText(errorCode) ?? "The upload couldn't be completed.",
   },
   UploadItemState.reviewReady => _reviewReadyText(errorCode, fromArchive),
   UploadItemState.duplicateConflict =>
@@ -363,6 +353,25 @@ String? uploadDetailText(
   UploadItemState.cancelled => null,
   UploadItemState.cancelling => null,
   UploadItemState.unknown => null,
+};
+
+/// Why a ZIP archive was refused, or null for a code of another kind.
+String? _zipRefusalText(String? errorCode) => switch (errorCode) {
+  'upload_archive_unsupported' => "This server doesn't accept ZIP archives.",
+  'upload_archive_invalid' => "This isn't a valid ZIP archive.",
+  'upload_archive_corrupt' => 'The ZIP archive is damaged.',
+  'upload_archive_unsafe_path' || 'upload_archive_unsafe_member' =>
+    "The ZIP archive contains a file that isn't allowed.",
+  'upload_archive_encrypted' => 'The ZIP archive is password-protected.',
+  'upload_archive_unsupported_compression' =>
+    "The ZIP archive uses a compression method that isn't supported.",
+  'upload_archive_duplicate_names' =>
+    'The ZIP archive has two files with the same name.',
+  'upload_archive_nested' => 'The ZIP archive contains another archive.',
+  'upload_archive_too_many_members' =>
+    'The ZIP archive contains too many files.',
+  'upload_archive_ratio_exceeded' => 'The ZIP archive looks unsafe to unpack.',
+  _ => null,
 };
 
 /// Why a file ready for review could not be imported, or null when nothing

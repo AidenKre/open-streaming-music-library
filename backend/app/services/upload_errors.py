@@ -159,6 +159,16 @@ def upload_digest_mismatch() -> UploadError:
     )
 
 
+def upload_stored_file_changed() -> UploadError:
+    """A received file that is no longer what was received, found at its import."""
+    return UploadError(
+        422,
+        "upload_stored_file_changed",
+        "This file changed on the server after it was received. Add it again to upload it.",
+        retryable=False,
+    )
+
+
 def upload_disk_full() -> UploadError:
     return UploadError(
         507,

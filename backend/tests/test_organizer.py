@@ -381,7 +381,7 @@ class TestOrganizer:
         release_cover_art.assert_called_once_with(7)
 
     def test_organize__cover_art_over_the_size_cap__imports_as_if_it_had_no_picture(
-        self, tmp_path: Path
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         from app.services.metadata import CoverArtTooLarge
 
@@ -397,7 +397,6 @@ class TestOrganizer:
         )
         file_path = tmp_path / "file.mp3"
         file_path.write_bytes(b"dataaaaaaaaaa")
-
         with (
             patch("app.services.organizer.get_track_metadata") as get_track_metadata,
             patch("app.services.organizer.extract_cover_art_bytes", side_effect=CoverArtTooLarge()),
@@ -415,6 +414,7 @@ class TestOrganizer:
         assert track.metadata.cover_art_id is None
         add_cover_art.assert_not_called()
         release_cover_art.assert_not_called()
+        assert "could not be read" not in caplog.text
 
     def test_organize__database_failure__rolls_back_file_and_cover_art(
         self, tmp_path: Path

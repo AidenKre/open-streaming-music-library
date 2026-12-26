@@ -19,18 +19,25 @@ import logging
 import os
 import re
 import stat
+import threading
 from collections.abc import Callable
 from pathlib import Path, PurePath
 
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
-from app.core.permission_refusal import ENTER_FOLDER
+from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.library import is_plain_folder_name
 from app.library import library_root as _library_root
 from app.services import organizer
 from app.services.master_paths import MasterState, check_master_in_root
 from app.services.path_sanitize import PathEscapesRoot, assert_within
+from app.services.upload_errors import (
+    UploadError,
+    upload_library_changed,
+    upload_library_unusable,
+    upload_permission_refused,
+)
 from app.services.upload_receipt import owner_dir
 
 log = logging.getLogger(__name__)
@@ -160,14 +167,23 @@ class LibraryChanged(PathEscapesRoot):
         self.found = found
 
 
+class LibraryRootUnreadable(PathEscapesRoot):
+    """The owner's library folder is a link to nothing or a loop, or cannot be
+    examined. The message holds no path."""
+
+
 class DestinationRefused(PathEscapesRoot):
     """The final name was refused because the system refused the server a
-    folder on the way to it (``path``, looked at as ``attempt``), found by the
-    same look that judged the name, not by a second walk. ``refusal`` is the
-    system's ``PermissionError``. The message holds no path."""
+    folder on the way to it (``path``, looked at as ``attempt``, under the
+    library folder ``root``), found by the same look that judged the name, not
+    by a second walk. ``refusal`` is the system's ``PermissionError``. The
+    message holds no path."""
 
-    def __init__(self, path: PurePath, attempt: str, refusal: PermissionError) -> None:
+    def __init__(
+        self, root: Path, path: str | PurePath, attempt: str, refusal: PermissionError
+    ) -> None:
         super().__init__(_NOT_PLAIN)
+        self.root = root
         self.path = path
         self.attempt = attempt
         self.refusal = refusal
@@ -197,6 +213,71 @@ def log_library_changed(owner_id: int, exc: "LibraryChanged") -> None:
         " outside the server (a symbolic link, or not a plain file or folder).",
         owner_id,
         exc.found,
+    )
+
+
+def library_folder_error(exc: BaseException) -> UploadError | None:
+    """The item error when what is wrong is the owner's library folder, else None."""
+    if isinstance(exc, LibraryChanged):
+        return upload_library_changed()
+    if isinstance(exc, DestinationRefused):
+        return upload_permission_refused()
+    if isinstance(exc, LibraryRootUnreadable):
+        return upload_library_unusable()
+    return None
+
+
+# Guards the set of owners already named, which all upload workers share.
+_UNUSABLE_NAMED_LOCK = threading.Lock()
+
+
+def report_library_folder(
+    exc: BaseException,
+    *,
+    owner_id: int,
+    get_user: Callable[[int], dict | None],
+    named: set[int],
+) -> None:
+    """The operator's line for a ``library_folder_error``, once its failure is
+    recorded. ``named`` holds the owners already told of an unreadable folder."""
+    if isinstance(exc, LibraryChanged):
+        log_library_changed(owner_id, exc)
+    elif isinstance(exc, DestinationRefused):
+        report_permission_refusal(
+            user_id=owner_id,
+            root=exc.root,
+            path=exc.path,
+            attempt=exc.attempt,
+            exc=exc.refusal,
+        )
+    elif isinstance(exc, LibraryRootUnreadable):
+        _name_unusable_library(owner_id, get_user, named)
+
+
+def _name_unusable_library(
+    owner_id: int, get_user: Callable[[int], dict | None], named: set[int]
+) -> None:
+    """One line per owner per start: the person is told the admin must fix it,
+    and every try fails until the folder can be read again. Names the folder
+    relative to the music folder, never an absolute path."""
+    with _UNUSABLE_NAMED_LOCK:
+        if owner_id in named:
+            return
+        named.add(owner_id)
+    try:
+        folder = not_none(get_user(owner_id), "the user")["library_folder"]
+    # Reason: A failed owner lookup only names the folder by a placeholder in the log line.
+    except Exception:  # noqa: BLE001
+        folder = None
+    shown = (
+        folder if isinstance(folder, str) and is_plain_folder_name(folder) else "(library folder)"
+    )
+    operator_logger.warning(
+        "An upload of user %s could not be placed in the music library folder %s: the folder"
+        " cannot be read or leads nowhere. Uploads of this user fail until the folder can be"
+        " read again.",
+        owner_id,
+        shown,
     )
 
 
@@ -234,7 +315,8 @@ def assert_final_within(final: Path, library_root: Path) -> None:
     when the library folder is proven not a folder or a folder below it is
     proven changed; anything unknown (an entry that cannot be examined, a
     dangling link) or a wrong entry at the final name itself gets the plain
-    ``PathEscapesRoot``, which a retry may get past. A refusal of access by
+    ``PathEscapesRoot``, which a retry may get past; a library folder that
+    cannot be examined is ``LibraryRootUnreadable``. A refusal of access by
     the system at the look that judged the name is ``DestinationRefused``,
     carrying that look's cause."""
     root = Path(library_root)
@@ -245,14 +327,16 @@ def assert_final_within(final: Path, library_root: Path) -> None:
         assert_within(final, root)
         return
     except PermissionError as e:
-        raise DestinationRefused(root, ENTER_FOLDER, e) from None
+        raise DestinationRefused(root, root, ENTER_FOLDER, e) from None
     except OSError as e:
-        raise PathEscapesRoot(_NOT_PLAIN) from e
+        raise LibraryRootUnreadable(_NOT_PLAIN) from e
     try:
         resolved = Path(os.path.realpath(root, strict=True))
         st = os.lstat(resolved)
+    except PermissionError as e:
+        raise DestinationRefused(root, root, ENTER_FOLDER, e) from None
     except (OSError, RuntimeError) as e:  # a dangling link or a loop: unknown
-        raise PathEscapesRoot(_NOT_PLAIN) from e
+        raise LibraryRootUnreadable(_NOT_PLAIN) from e
     if not stat.S_ISDIR(st.st_mode):
         raise LibraryChanged(root.name)
     path = Path(final)
@@ -269,7 +353,7 @@ def assert_final_within(final: Path, library_root: Path) -> None:
             # Named under the library root as the caller knows it, not as resolved.
             if resolved != root and Path(refused).is_relative_to(resolved):
                 refused = root / Path(refused).relative_to(resolved)
-            raise DestinationRefused(refused, attempt, refusal)
+            raise DestinationRefused(root, refused, attempt, refusal)
         found = None
         if parts and not any(part in ("", ".", "..") for part in parts):
             found = _proven_changed(resolved, parts, root.name)

@@ -78,8 +78,9 @@ void _artistTests() {
     expect((await h.albumRows())[3], ('Morning (The Band)', 1970));
   });
 
-  test('a waiting merge goes to the artist who keeps the name once the next '
-      'page is saved, and taken back it leaves what the server has', () async {
+  test('a waiting merge is not shown once another artist than the agreed one '
+      'keeps the name, and taken back it leaves what the server '
+      'has', () async {
     final id = await h.rename(theBand, 'Quintet');
     expect(await h.places(['a']), [(4, 3)]);
 
@@ -89,8 +90,8 @@ void _artistTests() {
       placedTrack('r', (4, 'Sextet'), (15, null)),
       placedTrack('p', (4, 'Sextet'), (15, null)),
     ], revision: 30);
-    expect(await h.artists(), {4: 'Sextet', 12: 'Quintet'});
-    expect(await h.places(['a', 's']), [(12, 3), (12, 9)]);
+    expect(await h.artists(), {4: 'Sextet', 7: 'The Band', 12: 'Quintet'});
+    expect(await h.places(['a', 's']), [(7, 3), (7, 9)]);
     expect((await h.albumRows())[3], ('Morning', 1970));
 
     await h.takeBack(id);

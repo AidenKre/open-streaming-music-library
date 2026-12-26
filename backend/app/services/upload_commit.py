@@ -11,7 +11,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from app.core.api_errors import operation_conflict
@@ -20,18 +20,17 @@ from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
-from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.operation_receipts import OperationConflict
 from app.database.upload_typed_tags import reviewed_fields
-from app.library import folder_entry_refusal, is_plain_folder_name
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
 from app.models.uploads import CommitOperation, CommitRequest
 from app.services import (
     audio_identity,
     metadata,
+    music_disk,
     organizer,
     upload_placement,
     upload_recovery,
@@ -41,7 +40,6 @@ from app.services.audio_identity import AudioIdentity, ExactAudioHash, identity_
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.media_input import demuxer_for
 from app.services.path_sanitize import (
-    PathEscapesRoot,
     UnsafePathComponent,
     assert_within,
     cut_to_bytes,
@@ -55,16 +53,13 @@ from app.services.upload_errors import (
     tag_write_failed,
     tag_write_unsupported,
     upload_commit_failed,
-    upload_digest_mismatch,
     upload_item_not_committable,
     upload_item_not_found,
-    upload_library_changed,
-    upload_library_unusable,
-    upload_permission_refused,
     upload_prepared_unreadable,
     upload_review_version_conflict,
     upload_source_missing,
     upload_storage_refused,
+    upload_stored_file_changed,
 )
 from app.services.upload_journal import (
     commit_journal_fields,
@@ -167,73 +162,14 @@ class _DigestMismatch(Exception):
     """The staged file's SHA-256 is not the received bytes'."""
 
 
-# Guards the set of owners already named, which all upload workers share.
-_UNUSABLE_NAMED_LOCK = threading.Lock()
-
-
-class LibraryPathUnreadable(PathEscapesRoot):
-    """The owner's library folder itself could not be examined: a link to
-    nothing or a link loop. Every retry meets the same refusal until the folder
-    can be read again; the other refusals of a path (the staging folder, a final
-    name outside the root or a link at it) are not this."""
-
-
-class LibraryFolderRefused(LibraryPathUnreadable):
-    """The system refused the server entry to the owner's library folder, or
-    to a folder inside it on the way to the final name (``path``, looked at as
-    ``attempt``)."""
-
-    def __init__(
-        self,
-        root: Path,
-        refusal: PermissionError,
-        *,
-        path: PurePath | None = None,
-        attempt: str = ENTER_FOLDER,
-    ) -> None:
-        super().__init__(str(refusal))
-        self.root = root
-        self.refusal = refusal
-        self.path = root if path is None else path
-        self.attempt = attempt
-
-
-def _library_path_unreadable(root: Path) -> bool:
-    """Whether the library folder ``root`` is a link to nothing or a loop, or
-    cannot be read. A folder not made yet is neither."""
-    try:
-        os.lstat(root)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    try:
-        os.path.realpath(root, strict=True)
-    except (OSError, RuntimeError):
-        return True
-    # The folder's own entry and its resolution only need the parent's rights;
-    # a name inside it needs the folder's own search right.
-    try:
-        os.lstat(os.path.join(os.fspath(root), "."))
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return False
-
-
 def _failure_for(exc: BaseException) -> tuple[UploadError, str]:
     """The item error of a failed step and the item state it ends in."""
-    if isinstance(exc, LibraryFolderRefused):
-        return upload_permission_refused(), "review_ready"
-    if isinstance(exc, LibraryPathUnreadable):
-        return upload_library_unusable(), "review_ready"
+    if folder_error := upload_placement.library_folder_error(exc):
+        return folder_error, "review_ready"
     if isinstance(exc, _SourceMissing):
         return upload_source_missing(), "failed"
     if isinstance(exc, _DigestMismatch):
-        return upload_digest_mismatch(), "failed"
-    if isinstance(exc, upload_placement.LibraryChanged):
-        return upload_library_changed(), "review_ready"
+        return upload_stored_file_changed(), "failed"
     if isinstance(exc, InsufficientStorage):
         return upload_storage_refused(exc), "review_ready"
     if is_disk_full(exc):
@@ -298,6 +234,25 @@ class _UnreleasedLease(NamedTuple):
     claim_state: "_ClaimState"
 
 
+def _require_received(claimed: dict, digest: str) -> None:
+    """Raise unless the staged file's ``digest`` is that of the received bytes."""
+    if claimed["received_sha256"] not in (None, digest):
+        raise _DigestMismatch()
+
+
+def _require_still_received(claimed: dict, source: Path, failure: Exception) -> None:
+    """After the tag tool failed: ``source`` may have changed or gone under it. A
+    source that cannot be read now tells nothing, and ``failure`` stands."""
+    try:
+        with open(source, "rb") as src:
+            found = hashlib.file_digest(src, "sha256").hexdigest()
+    except FileNotFoundError:
+        raise _SourceMissing() from None
+    except OSError:
+        raise failure from None
+    _require_received(claimed, found)
+
+
 _ImportKey = tuple[int, str]  # (owner, operation)
 _ListKey = tuple[str, int, str]  # (kind, owner, operation) on the list of waiting work
 _Job = tuple[str, int, int]
@@ -329,7 +284,6 @@ class _ClaimState:
     art: _Art = field(default_factory=_Art)
     job_n: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     resume: _ImportKey | None = None
-    failure: _ListKey | None = None  # a failure or a lease release handed back
 
 
 class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
@@ -414,10 +368,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self.waiting_work = waiting_work
         self._failures: dict[_ListKey, _UnrecordedFailure] = {}
         self._releases: dict[_ListKey, _UnreleasedLease] = {}
-        self._failures_due: set[_ListKey] = set()
         self._unfinished_due_keys: set[_ImportKey] = set()
-        # Guards the three fields above: the list of waiting work's thread adds to them.
-        self._failures_lock = threading.Lock()
+        # Guards the field above: the list of waiting work's thread adds to it.
+        self._unfinished_lock = threading.Lock()
         # The application passes one set to all its upload workers.
         self._unusable_named: set[int] = unusable_named if unusable_named is not None else set()
 
@@ -430,10 +383,10 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     def held_work_level(self) -> str | None:
         """The level of the work this instance holds: ``"interactive"`` while it
-        keeps a user's import, else ``"bulk"`` while it keeps a server-made one or
-        a failure to record was handed back, else None. An import that waits on
-        the list of waiting work holds no level until the list hands it back."""
-        with self._failures_lock:
+        keeps a user's import, else ``"bulk"`` while it keeps a server-made one,
+        else None. An import that waits on the list of waiting work holds no
+        level until the list hands it back."""
+        with self._unfinished_lock:
             handed = set(self._unfinished_due_keys)
         levels = [
             kept.level
@@ -442,7 +395,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         ]
         if WorkLevel.INTERACTIVE in levels:
             return WorkLevel.INTERACTIVE.value
-        return WorkLevel.BULK.value if levels or self._failures_due else None
+        return WorkLevel.BULK.value if levels else None
 
     @staticmethod
     def _journal_level(claimed: dict) -> WorkLevel:
@@ -454,14 +407,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         ``level`` is its journal's (None: any level). Else the next confirmed
         import at ``level``, users in turn; with none, None. A kept import the
         list of waiting work handed back is due from now on."""
-        with self._failures_lock:
+        with self._unfinished_lock:
             handed, self._unfinished_due_keys = self._unfinished_due_keys, set()
-            failure = self._failures_due.pop() if self._failures_due else None
         for key in handed:
             if key in self._resume_at and self._resume_at[key].resume_at is None:
                 self._resume_at[key] = self._resume_at[key]._replace(resume_at=self._clock())
-        if failure is not None:  # a few bytes to write: taken at any level
-            return _ClaimState(failure=failure)
         now = self._clock()
         due = [
             (kept.resume_at, key)
@@ -472,6 +422,8 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         ]
         if due:
             return _ClaimState(resume=min(due)[1])
+        if not self._disk_there():
+            return None  # confirmed imports wait for the disk
         turns = None if level is None else self._turns  # unlevelled: the oldest of any owner
         claimed = self._database.claim_upload_commit(
             boot_id=self._boot_id,
@@ -492,16 +444,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         and the lease; the base tries again while the database is busy. A
         prepared journal holds no lease and owns its work storage: nothing is
         written, and it is handed over again from a fresh read of its journal."""
-        if state.failure is not None:  # its release was busy: the record is kept until it lands
-            with self._failures_lock:
-                record = self._failures.get(state.failure)
-                release = self._releases.get(state.failure)
-            if record is not None:
-                self._give_back(record.claimed, record.claim_state)
-                self._forget_failure(state.failure)
-            elif release is not None:
-                self._give_back(*release)
-            return
         if state.resume is not None:  # continued again after the retry time
             if state.resume in self._resume_at:
                 self._resume_at[state.resume] = self._resume_at[state.resume]._replace(
@@ -529,7 +471,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         )
 
     def fail(self, state: _ClaimState, error: BaseException) -> str:
-        if state.resume is not None or state.failure is not None:
+        if state.resume is not None:
             log.warning("upload commit retry failed: %s", type(error).__name__)
             return "error"
         return self._fail(not_none(state.row, "the claimed journal"), error, state)
@@ -567,16 +509,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         the claim back). Returns what ``process_one`` returns."""
         if state.resume is not None:
             return self._retry_unrecorded(only=state.resume)
-        if state.failure is not None:
-            with self._failures_lock:
-                record = self._failures.get(state.failure)
-                release = self._releases.get(state.failure)
-            if record is not None:
-                return self._record_failure(*record)
-            if release is not None:  # only the release is owed
-                self._give_back(*release)
-                return "error"
-            return "idle"
         claimed = not_none(state.row, "the claimed journal")
         job_id = self.job_id(next(state.job_n))
         self._stop_hit_step = False
@@ -610,7 +542,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 log.warning("upload commit step failed: %s", type(e).__name__)
                 failure = e
         if prepared is None:
-            if failure is not None:
+            if failure is not None and self._disk_there():
                 return self._fail(claimed, failure, state)
             if slot is not None:  # given back once the slot is released
                 self._give_back_later = state
@@ -716,7 +648,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         due at its level from the next claim; a stop hands nothing back."""
         if self._stop.is_set():
             return
-        with self._failures_lock:
+        with self._unfinished_lock:
             self._unfinished_due_keys.add(key)
         if self._sources is not None:
             self._sources[
@@ -727,7 +659,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     def _forget(self, key: _ImportKey) -> None:
         self._resume_at.pop(key, None)
-        with self._failures_lock:
+        with self._unfinished_lock:
             self._unfinished_due_keys.discard(key)
         if self.waiting_work is not None:
             owner, operation = key
@@ -768,8 +700,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         write it gives the claim back, and the record is forgotten once the
         give-back landed."""
         key = ("upload commit failure", claimed["owner_id"], claimed["operation_uuid"])
-        with self._failures_lock:
-            late = key in self._failures
+        late = key in self._failures
         try:
             done = self._database.fail_upload_commit(
                 owner_id=claimed["owner_id"],
@@ -786,13 +717,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         # Reason: Any failed write is sorted below: waited on, or logged and given back.
         except Exception as e:  # noqa: BLE001
             if self.waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
-                with self._failures_lock:
-                    self._failures[key] = _UnrecordedFailure(
-                        claimed, exc, error, item_state, removed, state
-                    )
-                    self._failures_due.discard(key)
-                self.waiting_work.wait(
-                    key, None, _UNRECORDED_FAILURE_LINE, functools.partial(self._failure_due, key)
+                self._failures[key] = _UnrecordedFailure(
+                    claimed, exc, error, item_state, removed, state
+                )
+                self._wait_on_list(
+                    key, _UNRECORDED_FAILURE_LINE, functools.partial(self._record_late, key)
                 )
                 return "error"
             log.warning("upload commit failure not recorded: %s", type(e).__name__)
@@ -802,19 +731,13 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             self._forget_failure(key)
             return "error"
         self._forget_failure(key)
-        if isinstance(exc, upload_placement.LibraryChanged):
-            upload_placement.log_library_changed(claimed["owner_id"], exc)
-        elif isinstance(exc, LibraryFolderRefused):
-            report_permission_refusal(
-                user_id=claimed["owner_id"],
-                root=exc.root,
-                path=exc.path,
-                attempt=exc.attempt,
-                exc=exc.refusal,
-            )
-        elif isinstance(exc, LibraryPathUnreadable):
-            self._name_unusable_library(claimed["owner_id"])
-        elif isinstance(exc, _DigestMismatch):
+        upload_placement.report_library_folder(
+            exc,
+            owner_id=claimed["owner_id"],
+            get_user=self._database.get_user,
+            named=self._unusable_named,
+        )
+        if isinstance(exc, _DigestMismatch):
             operator_logger.warning(
                 "A staged upload file of user %s changed on the server's disk after it was"
                 " received, so it was not imported. Check the disk and anything else that"
@@ -833,50 +756,31 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 log.warning("commit artwork not released: %s", type(e).__name__)
         return "failed"
 
-    def _name_unusable_library(self, owner_id: int) -> None:
-        """The operator's one line per owner per start when the owner's library
-        folder could not be examined (a link to nothing, a link loop): the
-        person is told the admin must fix it, and every try
-        fails until the folder can be read again. Names the folder relative to
-        the music folder, never an absolute path."""
-        with _UNUSABLE_NAMED_LOCK:
-            if owner_id in self._unusable_named:
-                return
-            self._unusable_named.add(owner_id)
-        try:
-            folder = not_none(self._database.get_user(owner_id), "the user")["library_folder"]
-        # Reason: A failed owner lookup only names the folder by a placeholder in the log line.
-        except Exception:  # noqa: BLE001
-            folder = None
-        shown = (
-            folder
-            if isinstance(folder, str) and is_plain_folder_name(folder)
-            else "(library folder)"
-        )
-        operator_logger.warning(
-            "An upload of user %s could not be placed in the music library folder %s: the folder"
-            " cannot be read or leads nowhere. Uploads of this user fail until the folder can be"
-            " read again.",
-            owner_id,
-            shown,
-        )
-
-    def _failure_due(self, key: _ListKey) -> None:
-        """The list's hand-back (on the list's own thread): the failure is the
-        next claim of this worker; a stop hands nothing back."""
-        if self._stop.is_set():
+    def _record_late(self, key: _ListKey) -> None:
+        """Handed back by the list, and run holding no slot: the failure is
+        written again, or the release it still owes is made."""
+        owed = self._failures.get(key) or self._releases.get(key)
+        if owed is None:
             return
-        with self._failures_lock:
-            if key in self._failures or key in self._releases:
-                self._failures_due.add(key)
-        self.wake()
+        try:
+            if isinstance(owed, _UnrecordedFailure):
+                self._record_failure(*owed)
+            else:
+                self._give_back(*owed)
+        except Exception as e:
+            if not is_sqlite_busy(e):
+                raise
+            # Only the release raises: tried again shortly, not at the list's next look.
+            self._give_back_until_done(owed.claim_state)
+            self._forget_failure(key)
+
+    def _disk_there(self) -> bool:
+        return music_disk.music_disk_there(self._database, self._music_library_dir)
 
     def _forget_failure(self, key: _ListKey) -> None:
-        with self._failures_lock:
-            known = (self._failures.pop(key, None) is not None) | (
-                self._releases.pop(key, None) is not None
-            )
-            self._failures_due.discard(key)
+        known = (self._failures.pop(key, None) is not None) | (
+            self._releases.pop(key, None) is not None
+        )
         if known:
             not_none(self.waiting_work, "the list of waiting work").forget(key)
 
@@ -902,15 +806,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         except Exception as e:
             if is_sqlite_busy(e):
                 raise
-            with self._failures_lock:
-                owed = key in self._releases
-            if not owed:  # once per wait, not at each look
+            if key not in self._releases:  # once per wait, not at each look
                 log.warning("commit lease not released: %s", type(e).__name__)
             if self.waiting_work is not None and is_disk_full(e):
-                with self._failures_lock:
-                    self._releases[key] = _UnreleasedLease(claimed, state)
-                    self._failures_due.discard(key)
-                self.waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
+                self._releases[key] = _UnreleasedLease(claimed, state)
+                self._wait_on_list(key, (), functools.partial(self._record_late, key))
                 return
         self._forget_failure(key)
 
@@ -942,8 +842,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._at("after_work_fsync")
         if self._interrupted():
             return None
-        if claimed["received_sha256"] not in (None, source_hash):
-            raise _DigestMismatch()
+        _require_received(claimed, source_hash)
 
         probed = self._process_step(
             self._tool_step, self._probe, work, job_id=job_id, low_priority=True
@@ -1015,17 +914,21 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             # First: on a damaged file ffmpeg can fail, which is no fault of the tags.
             with open(source, "rb") as src:
                 source_hash = hashlib.file_digest(src, "sha256")
-            if claimed["received_sha256"] not in (None, source_hash.hexdigest()):
-                raise _DigestMismatch()
-            self._process_step(
-                self._tool_step,
-                functools.partial(self._write_tags, check_audio=True),
-                source,
-                work,
-                metadata.build_ffmpeg_tags(edits),
-                job_id=job_id,
-                input_format=self._input_format(claimed),
-            )
+            _require_received(claimed, source_hash.hexdigest())
+            try:
+                self._process_step(
+                    self._tool_step,
+                    functools.partial(self._write_tags, check_audio=True),
+                    source,
+                    work,
+                    metadata.build_ffmpeg_tags(edits),
+                    job_id=job_id,
+                    input_format=self._input_format(claimed),
+                )
+            except metadata.TagWriteError as failure:
+                if not self._interrupted():
+                    _require_still_received(claimed, source, failure)
+                raise
             fsync_file(work)
             if os.path.getsize(work) > reserve:
                 raise metadata.TagWriteError("tag-written work file larger than its reservation")
@@ -1042,23 +945,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         return source_hash.hexdigest()
 
     def _final_path(self, final: dict, name: str, root: Path) -> Path:
-        """Checked: a refusal on the way is the owner's folder's, never a generic failure."""
+        """Checked: what is wrong on the way is named as the owner's folder's."""
         final_path = organizer.sanitized_destination_path(
             name, TrackMetaData(**{k: v for k, v in final.items() if k != "v"}), root
         )
-        try:
-            upload_placement.assert_final_within(final_path, root)
-        except upload_placement.LibraryChanged:
-            raise
-        except upload_placement.DestinationRefused as e:
-            raise LibraryFolderRefused(root, e.refusal, path=e.path, attempt=e.attempt) from e
-        except PathEscapesRoot as e:
-            refusal = folder_entry_refusal(root)
-            if refusal is not None:
-                raise LibraryFolderRefused(root, refusal) from e
-            if _library_path_unreadable(root):
-                raise LibraryPathUnreadable(str(e)) from e
-            raise
+        upload_placement.assert_final_within(final_path, root)
         if is_internal_path(final_path, self._music_library_dir):
             raise ValueError("final path is internal")
         return final_path
@@ -1123,8 +1014,10 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             with metadata.tool_options(ToolOptions(registry=self._registry, held=self.slot)):
                 data = self._extract_art(work, input_format=self._input_format(claimed))
         except metadata.CoverArtTooLarge:
-            data = None
+            data = b""
         if not data:
+            if data is None and not self._interrupted():
+                metadata.log_cover_unread("an upload", owner)
             return None
         try:
             result = self._cover_art.add_album_art_with_status(data, owner_id=owner)

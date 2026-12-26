@@ -103,7 +103,9 @@ mixin _TrackEditQueries
       await _buildOnOwnEdits(pendingEdits, pendingEdits.id, id);
     }
     if (answered?.serverRevision case final revision?) {
-      await _buildLaterEditsOn({uuid: revision}, after: answered!.id);
+      await _buildLaterEditsOn([
+        (uuid: uuid, from: null, to: revision),
+      ], after: answered!.id);
     }
     await applyOptimisticTrackEdit(uuid, withYearAndDate(edit.toPayload()));
   });
@@ -187,7 +189,9 @@ mixin _TrackEditQueries
             revision,
             currentAsOf: entry.baseRevision,
           );
-          await _buildLaterEditsOn({uuid: revision}, after: entry.id);
+          await _buildLaterEditsOn([
+            (uuid: uuid, from: entry.baseRevision, to: revision),
+          ], after: entry.id);
           await _noteOwnMove(entry, [revision]);
         }
         await deleteEdit(entry.id);
@@ -242,8 +246,9 @@ mixin _TrackEditQueries
           !entry._isOnlyChangeIn(server)) {
         continue;
       }
-      await _noteOwnEdit((uuid: uuid, from: base, to: server.revision));
-      await _buildLaterEditsOn({uuid: server.revision}, after: entry.id);
+      final step = (uuid: uuid, from: base, to: server.revision);
+      await _noteOwnEdit(step);
+      await _buildLaterEditsOn([step], after: entry.id);
     }
   }
 
