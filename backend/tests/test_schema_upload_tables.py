@@ -267,6 +267,7 @@ ITEM_COLUMNS = (
     "updated_at",
     "progress_at",
     "auto_import",
+    "import_duplicates",
     "hold_reason",
 )
 REQUIRED_ITEM_COLUMNS = {
@@ -284,6 +285,7 @@ REQUIRED_ITEM_COLUMNS = {
     "updated_at",
     "progress_at",
     "auto_import",
+    "import_duplicates",
 }
 
 
@@ -698,12 +700,12 @@ def _receipt(
     *,
     kind: _Cell = "upload_commit",
     request_hash: _Cell = HASH,
-    result_ref: _Cell = None,
+    result: _Cell = None,
 ) -> None:
     conn.execute(
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
-        "created_at, result_ref) VALUES (?, ?, ?, ?, 100, ?)",
-        (owner, operation_uuid, kind, request_hash, result_ref),
+        "created_at, result) VALUES (?, ?, ?, ?, 100, ?)",
+        (owner, operation_uuid, kind, request_hash, result),
     )
 
 
@@ -715,7 +717,7 @@ def test_the_receipt_columns(conn: sqlite3.Connection) -> None:
         "kind",
         "request_hash",
         "created_at",
-        "result_ref",
+        "result",
     }
     assert {n for n, (notnull, _, _) in info.items() if notnull} == {
         "owner_id",
@@ -730,11 +732,11 @@ def test_the_receipt_columns(conn: sqlite3.Connection) -> None:
 def test_the_same_operation_uuid_from_two_users_gives_two_independent_receipts(
     conn: sqlite3.Connection,
 ) -> None:
-    _receipt(conn, SAM, "op-1", result_ref="sam-item")
-    _receipt(conn, ALEX, "op-1", kind="upload_resolve_duplicate", result_ref="alex-item")
+    _receipt(conn, SAM, "op-1", result="sam-item")
+    _receipt(conn, ALEX, "op-1", kind="upload_resolve_duplicate", result="alex-item")
 
     assert conn.execute(
-        "SELECT owner_id, kind, result_ref FROM operation_receipts ORDER BY owner_id"
+        "SELECT owner_id, kind, result FROM operation_receipts ORDER BY owner_id"
     ).fetchall() == [
         (SAM, "upload_commit", "sam-item"),
         (ALEX, "upload_resolve_duplicate", "alex-item"),

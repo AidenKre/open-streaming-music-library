@@ -8,7 +8,6 @@ than the busy timeout) is modelled by making the database method raise the
 error SQLite raises then, so nothing waits in real time."""
 
 import logging
-import sqlite3
 
 import pytest
 
@@ -25,6 +24,7 @@ from tests.lastfm_sender_rig import (
     sent,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
@@ -45,7 +45,7 @@ def _lock_held(
     def flaky(*args: object, **kwargs: object) -> object:
         if failures["left"] > 0 and (owner is None or kwargs.get("owner_id") == owner):
             failures["left"] -= 1
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(rig.db, method, flaky)

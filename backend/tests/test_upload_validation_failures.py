@@ -22,6 +22,7 @@ from app.services.upload_validation import ValidationFailed, ValidationInterrupt
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import add_track, sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
@@ -253,7 +254,7 @@ def test_a_busy_database_in_the_finder_is_retried_never_reported_as_a_failed_che
         nonlocal calls
         calls += 1
         if calls == busy_lookup:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(conn, identity, owner, item)
 
     monkeypatch.setattr(upload_validation, "exact_upload_matches", busy_once)
