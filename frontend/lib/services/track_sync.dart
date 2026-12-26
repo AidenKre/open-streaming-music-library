@@ -193,6 +193,10 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   Future<void> storeTrack(String bindingToken, ClientTrackDto track) =>
       _service(bindingToken).storeTrack(track);
 
+  /// [storeTrack] for all of [tracks] in one write.
+  Future<void> storeTracks(String bindingToken, List<ClientTrackDto> tracks) =>
+      _service(bindingToken).storeTracks(tracks);
+
   SyncService _service(String bindingToken) => SyncService(
     db: ref.read(databaseProvider),
     api: ref.read(tracksApiProvider),

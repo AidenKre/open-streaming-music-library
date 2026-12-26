@@ -328,9 +328,7 @@ class BatchEditSender {
       () => binding.runFenced(token, () async {
         final build = await db.buildBatchOn(entryId, versions);
         if (build == BatchBuild.built) {
-          for (final version in versions) {
-            await sync.storeTrack(token, version);
-          }
+          await sync.storeTracks(token, versions);
         }
         return build != BatchBuild.asks;
       }),

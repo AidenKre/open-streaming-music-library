@@ -1,5 +1,6 @@
 // An edit where this app does not know that no tag changed since the version it
 // was made on: it asks the person, and writes nothing over what they never saw.
+import 'package:drift/drift.dart' show QueryInterceptor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
 
 void main() {
@@ -16,10 +18,17 @@ void main() {
   _syncWhileReadingTests();
   _unknownFieldTests();
   _oldFormAnswerTests();
+  _manyVersionsTests();
 }
 
-Future<EditOutboxHarness> _offlineApp(EditServer server) async {
-  final h = await EditOutboxHarness.onServer(testDatabase(), server);
+Future<EditOutboxHarness> _offlineApp(
+  EditServer server, {
+  QueryInterceptor? interceptor,
+}) async {
+  final h = await EditOutboxHarness.onServer(
+    testDatabase(interceptor: interceptor),
+    server,
+  );
   await h.sync();
   h.offline = true;
   return h;
@@ -212,4 +221,34 @@ void _oldFormAnswerTests() {
       expect((await h.entries()).first.status, PendingEditStatus.conflicted);
     });
   }
+}
+
+/// An album edit whose tracks were all converted.
+void _manyVersionsTests() {
+  test('the new versions of the tracks of an album edit are stored with one '
+      'update of the search', () async {
+    final server = EditServer();
+    final log = StatementLog();
+    final h = await _offlineApp(server, interceptor: log);
+    await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    server
+      ..convert('a')
+      ..convert('b');
+    final read = server.http.onGetTrack;
+    server.http.onGetTrack = (uuid) {
+      // Nothing is saved after the read, so nothing else is written.
+      if (uuid == 'b') server.answerOnce(serverBusy);
+      return read(uuid);
+    };
+    log.statements.clear();
+
+    await _send(h);
+    expect((await h.db.revisionOf('a'), await h.db.revisionOf('b')), (2, 3));
+    expect(
+      log.countMatching(
+        (sql) => sql.startsWith('INSERT INTO fts_tracks(rowid'),
+      ),
+      1,
+    );
+  });
 }
