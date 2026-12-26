@@ -42,15 +42,15 @@ class PageHeader {
   });
 
   /// Whether [buttons] have room as the [PageSpec.headerButtons] of a page with
-  /// a compact [layout], as wide as the window, with a bell that is [bellWidth]
-  /// wide and the title on a line of its own. The [context] is below an
-  /// [OsmlTextScaleCap].
+  /// a compact [layout], as wide as the window, beside a bell where it
+  /// [hasBell] and with the title on a line of its own. The [context] is below
+  /// an [OsmlTextScaleCap].
   static bool hasRoomFor(
     List<Button> buttons,
     BuildContext context,
     OsmlLayout layout, {
     required PageExit exit,
-    required double bellWidth,
+    bool hasBell = true,
   }) {
     final margins = PageMargins.compactAtExit.horizontal;
     final back = Button(label: exit.label, sign: exit.sign, onTap: () {});
@@ -60,12 +60,14 @@ class PageHeader {
       back.widthAt(context, layout),
       title,
       for (final button in buttons) button.widthAt(context, layout),
-      bellWidth,
+      hasBell ? _bellWidth * textScaleOf(context) : 0,
     ]);
     final window = MediaQuery.sizeOf(context).width;
     final safeAreas = MediaQuery.paddingOf(context).horizontal;
     return margins + needed <= window - safeAreas;
   }
+
+  static const _bellWidth = 64.0;
 
   /// Where the first tab begins on compact. Its words stand further in.
   static const _compactTabsLeft = 12.0;

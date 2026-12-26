@@ -14,11 +14,10 @@ import 'printed_cover.dart';
 /// while its print is made and where it is no picture, a [CoverPlaceholder]
 /// stands there. Where only the printing fails, the picture itself does.
 class MemoryCover extends ConsumerStatefulWidget {
-  const MemoryCover(this.bytes, {super.key, this.seed = 0});
+  const MemoryCover(this.bytes, {super.key});
 
   /// An image file; null without one.
   final Uint8List? bytes;
-  final int seed;
 
   @override
   ConsumerState<MemoryCover> createState() => _MemoryCoverState();
@@ -55,7 +54,7 @@ class _MemoryCoverState extends ConsumerState<MemoryCover> {
     final bytes = widget.bytes;
     final style = ref.watch(coverStyleProvider);
     final printer = ref.watch(coverPrinterProvider);
-    final missing = CoverPlaceholder(seed: widget.seed);
+    const missing = CoverPlaceholder();
     if (bytes == null || style == null) {
       _show(null);
       return missing;
@@ -81,7 +80,7 @@ class _MemoryCoverState extends ConsumerState<MemoryCover> {
 
   Widget _plain(Uint8List bytes, int pixels) => _image(
     CoveringImage(MemoryImage(bytes), width: pixels, height: pixels),
-    onError: (_) => CoverPlaceholder(seed: widget.seed),
+    onError: (_) => const CoverPlaceholder(),
   );
 
   Widget _printed(_MemoryPrint print) => _image(
@@ -91,7 +90,7 @@ class _MemoryCoverState extends ConsumerState<MemoryCover> {
       _holder?.follow(null);
       return error is CoverNotPrinted
           ? _plain(print.bytes, print.size.pictureWidth)
-          : CoverPlaceholder(seed: widget.seed);
+          : const CoverPlaceholder();
     },
   );
 
@@ -107,7 +106,7 @@ class _MemoryCoverState extends ConsumerState<MemoryCover> {
     fit: BoxFit.cover,
     frameBuilder: (_, picture, frame, wasThereAtOnce) {
       if (!wasThereAtOnce && frame == null) {
-        return CoverPlaceholder(seed: widget.seed);
+        return const CoverPlaceholder();
       }
       onShown?.call();
       return picture;

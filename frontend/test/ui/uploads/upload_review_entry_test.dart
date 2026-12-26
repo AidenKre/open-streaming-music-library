@@ -1,9 +1,8 @@
-// Where the review starts (the page's _reviewTags pushes the review
-// route). `Review tags` on an Uploads row opens the review of that row's
-// batch at that file; a ready file of an unpacked ZIP gets its own `Review
-// tags` in the archive's file list (a ZIP child is reviewed like any item),
-// opening the same review at that file. Network-gated like every other
-// review input.
+// Where the review starts: `Review tags` on an Uploads row asks for the review
+// of that row's batch to be opened at that file; a ready file of an unpacked
+// ZIP gets its own `Review tags` in the archive's file list (a ZIP child is
+// reviewed like any item), opening the same review at that file. Network-gated
+// like every other review input.
 import 'dart:io';
 
 import 'package:flutter/material.dart';

@@ -4,6 +4,7 @@ import 'package:frontend/features/upload_review/upload_review_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -29,7 +30,6 @@ class DuplicatePanels extends ConsumerWidget {
     final choices = ref.watch(duplicateChoicesProvider(opened));
     final commands = ref.watch(duplicateChoicesCommandsProvider(opened));
     final conflict = file.conflict;
-    final asks = file.isEditable || file.isImporting || state.isSending;
     _DuplicatePanel panel(
       Object? kind, {
       required String headline,
@@ -58,7 +58,7 @@ class DuplicatePanels extends ConsumerWidget {
             rows: conflict.rows,
             answers: choices.conflictAnswers,
           )
-        else if (asks)
+        else if (state.asksAboutDuplicates)
           for (final banner in file.duplicates.banners)
             panel(
               banner.kind,
@@ -178,8 +178,11 @@ class _DuplicatePanelState extends State<_DuplicatePanel> {
       children: [
         SizedBox(
           width: room.sign,
-          child: Center(
-            child: Sign(.attention, label: widget.headline, ink: .warning),
+          // The headline beside it says it.
+          child: ExcludeSemantics(
+            child: Center(
+              child: Sign(.attention, label: widget.headline, ink: .warning),
+            ),
           ),
         ),
         Expanded(
@@ -205,7 +208,13 @@ class _DuplicatePanelState extends State<_DuplicatePanel> {
     DuplicateRow row, {
     required bool hasButton,
   }) {
-    final words = _muted(context, joinKnownFacts([row.title, row.details])!);
+    final words = _muted(
+      context,
+      joinKnownFacts([
+        row.title,
+        ...row.facts,
+      ], separator: RowWords.betweenFacts)!,
+    );
     if (!hasButton || row.trackUuid == null) return words;
     return Row(
       spacing: context.osml.space(.sm),

@@ -36,7 +36,7 @@ Map<String, dynamic> approvedMatch([String uuid = 't-1']) {
     album: 'Signal Drift',
     codec: null,
     bitrateKbps: null,
-    durationS: 222,
+    durationS: 135,
   );
   (match['track'] as Map<String, dynamic>)['artist'] = null;
   return match;

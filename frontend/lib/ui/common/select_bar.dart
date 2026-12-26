@@ -6,7 +6,6 @@ import 'package:frontend/ui/design/bottom_bar_ground.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/menu.dart';
-import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 
@@ -150,49 +149,35 @@ class _CompactBar extends StatelessWidget {
 
   final SelectBar bar;
 
-  /// Between the top of the bar and its paper.
-  static const _abovePaper = 9.0;
-
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.osml.color(.background),
-    child: Padding(
-      padding: const EdgeInsets.only(top: _abovePaper),
-      child: BottomBarGround(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16 - _abovePaper, 16, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 8,
-                children: [
-                  Expanded(
-                    child: SelectBarTexts(
-                      selected: bar._countText,
-                      secondLine: bar.secondLine,
-                      offReason: bar.offReason,
-                      isWide: false,
-                    ),
-                  ),
-                  bar._exitButton(minWidth: 116),
-                ],
+  Widget build(BuildContext context) => BottomSlotBar(
+    bottom: 14,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            Expanded(
+              child: SelectBarTexts(
+                selected: bar._countText,
+                secondLine: bar.secondLine,
+                offReason: bar.offReason,
+                isWide: false,
               ),
-              const SizedBox(height: 8),
-              WrappingButtonLines(
-                actions: bar._actionButtons,
-                menu: bar._menuButton,
-              ),
-              if (bar._destructiveButton case final button?) ...[
-                const SizedBox(height: WrappingButtonLines.gap),
-                WrappingButtonLines(actions: [button]),
-              ],
-            ],
-          ),
+            ),
+            bar._exitButton(minWidth: 116),
+          ],
         ),
-      ),
+        const SizedBox(height: 8),
+        WrappingButtonLines(actions: bar._actionButtons, menu: bar._menuButton),
+        if (bar._destructiveButton case final button?) ...[
+          const SizedBox(height: WrappingButtonLines.gap),
+          WrappingButtonLines(actions: [button]),
+        ],
+      ],
     ),
   );
 }

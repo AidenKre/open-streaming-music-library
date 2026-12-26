@@ -32,6 +32,41 @@ class BottomBarGround extends StatelessWidget {
   }
 }
 
+/// A bar in the bottom slot of a compact page: [child] on a [BottomBarGround],
+/// with the page behind it filled.
+class BottomSlotBar extends StatelessWidget {
+  const BottomSlotBar({super.key, required this.bottom, required this.child});
+
+  /// The room below [child].
+  final double bottom;
+  final Widget child;
+
+  /// Between the top of the bar and its paper.
+  static const _abovePaper = 9.0;
+
+  /// The room above [child] and at its sides.
+  static const _around = 16.0;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: context.osml.color(.background),
+    child: Padding(
+      padding: const EdgeInsets.only(top: _abovePaper),
+      child: BottomBarGround(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            _around,
+            _around - _abovePaper,
+            _around,
+            bottom,
+          ),
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
 class _BottomBarGroundPainter extends CustomPainter {
   const _BottomBarGroundPainter({
     required this.behind,

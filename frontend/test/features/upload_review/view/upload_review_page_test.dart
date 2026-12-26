@@ -5,6 +5,7 @@ import 'package:frontend/features/upload_review/upload_review.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
@@ -97,9 +98,11 @@ void _commandTests() {
     tester.view.devicePixelRatio = 1;
     final commands = await showReview(
       tester,
-      reviewState(canGoBack: true, canGoOn: true),
+      reviewState(canGoBack: true, canGoOn: true, notice: 'Note.'),
       width: 1280,
     );
+    // At the margin of the page.
+    expect(tester.getTopLeft(find.byType(StatusLine)).dx, 40);
     await _press(tester, 'Previous');
     await _press(tester, 'Next');
     expect(commands.calls, ['previous', 'next']);
@@ -157,6 +160,11 @@ void _disabledTests() {
       reviewState(
         isSending: true,
         file: reviewedFile(isEditable: false, isImporting: true),
+        preview: const ReviewPreview(
+          isPlaying: false,
+          isOn: false,
+          message: "Preview couldn't play",
+        ),
         tagWriting: const TagWriting(isOn: false, canChange: false, text: 'x'),
       ),
     );
@@ -165,6 +173,7 @@ void _disabledTests() {
       'Confirm and import',
       'Cancel this file',
       'Use existing track',
+      'Play this file',
     ]) {
       expect(_isOn(tester, name), isFalse, reason: name);
     }
@@ -172,7 +181,13 @@ void _disabledTests() {
       tester.widgetList<TagForm>(find.byType(TagForm)).map((f) => f.isReadOnly),
       [true, true],
     );
+    expect(find.text("Preview couldn't play"), findsOneWidget);
     expect(find.text('This audio is already in your library'), findsOneWidget);
+    // Said once, not by the sign as well.
+    expect(
+      find.bySemanticsLabel('This audio is already in your library'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a file that needs both answers cannot be confirmed, and can '

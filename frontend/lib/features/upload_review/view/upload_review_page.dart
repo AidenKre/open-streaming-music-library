@@ -9,6 +9,7 @@ import 'package:frontend/features/upload_review/view/review_wide_body.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/upload_review_text.dart';
 import 'package:frontend/ui/common/page_state.dart';
+import 'package:frontend/ui/common/row_words.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -27,8 +28,6 @@ class UploadReviewPage extends ConsumerWidget {
   const UploadReviewPage({super.key, required this.opened});
 
   final OpenUploadReview opened;
-
-  static const _bellWidth = 64.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -70,7 +69,9 @@ class UploadReviewPage extends ConsumerWidget {
       // Another file begins at the top of the page.
       listValue: file?.shown.itemUuid,
       body: [
-        SliverToBoxAdapter(child: ReviewMessages(state, commands)),
+        SliverToBoxAdapter(
+          child: ReviewMessages(state, commands, isWide: isWide),
+        ),
         PageState(
           status: state.status,
           // The state has no action.
@@ -107,7 +108,7 @@ class UploadReviewPage extends ConsumerWidget {
     final (position, file) = (state.positionText, state.file);
     if (position == null || file == null) return null;
     final head = reviewHeadText(position, file.statusText);
-    return '$head${isWide ? ' · ' : '\n'}${file.name}';
+    return '$head${isWide ? RowWords.betweenFacts : '\n'}${file.name}';
   }
 
   /// Whether Back and the bell leave them room.
@@ -122,9 +123,7 @@ class UploadReviewPage extends ConsumerWidget {
         context,
         layout,
         exit: .back,
-        bellWidth: PageFrameScope.bellOf(context) == null
-            ? 0
-            : _bellWidth * textScaleOf(context),
+        hasBell: PageFrameScope.bellOf(context) != null,
       );
 
   /// As wide as the least button, so that the two stand as drawn.

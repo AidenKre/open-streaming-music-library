@@ -99,30 +99,14 @@ class ReviewImportBar extends StatelessWidget {
   final ReviewedFile file;
   final UploadReviewCommands commands;
 
-  /// Between the top of the bar and its paper.
-  static const _abovePaper = 9.0;
-
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.osml.color(.background),
-    child: Padding(
-      padding: const EdgeInsets.only(top: _abovePaper),
-      child: BottomBarGround(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            ReviewCompactMeasures.buttonMargin,
-            ReviewCompactMeasures.buttonMargin - _abovePaper,
-            ReviewCompactMeasures.buttonMargin,
-            ReviewCompactMeasures.belowImport,
-          ),
-          child: Column(
-            mainAxisSize: .min,
-            crossAxisAlignment: .stretch,
-            spacing: ReviewCompactMeasures.importGap,
-            children: [_skip(file, commands), _confirm(file, commands)],
-          ),
-        ),
-      ),
+  Widget build(BuildContext context) => BottomSlotBar(
+    bottom: ReviewCompactMeasures.belowImport,
+    child: Column(
+      mainAxisSize: .min,
+      crossAxisAlignment: .stretch,
+      spacing: ReviewCompactMeasures.importGap,
+      children: [_skip(file, commands), _confirm(file, commands)],
     ),
   );
 }

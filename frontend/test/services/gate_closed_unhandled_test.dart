@@ -193,7 +193,7 @@ UploadItem _reviewItem(String uuid, int index) => UploadItem.fromJson({
 /// The review model; its server read of an item waits at the gate without
 /// a limit, as `UploadReview.item` does through the uploads transport. A
 /// test may hand it other items, another read, or the answers of the
-/// actions the controller sends.
+/// actions the review sends.
 class _Review implements UploadReview {
   _Review(
     this.gate, {
@@ -266,7 +266,7 @@ UploadItem _conflictItem(String uuid) => UploadItem.fromJson({
   'tag_write_supported': true,
 });
 
-/// A scope for the review controller over [review]; [intents] is the batch's
+/// A scope for the review over [review]; [intents] is the batch's
 /// local intent list.
 ProviderContainer _reviewScope(
   _Review review, {

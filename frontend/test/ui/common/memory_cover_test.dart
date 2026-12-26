@@ -95,6 +95,20 @@ void _printTests() {
     expect(held(), isA<ShownPrint>());
     expect(held().value, isNotNull);
 
+    await _show(tester, await _png(tester, 3), prints: prints);
+    expect(find.byType(CoverPlaceholder), findsOneWidget);
+    await runAsyncUntil(
+      tester,
+      () => prints.jobs.length == 2,
+      reason: 'the print of the other picture to begin',
+    );
+    prints.finish(const Color(0xff996633));
+    await runAsyncUntil(
+      tester,
+      () => _hasPicture(tester),
+      reason: 'the other print to be shown',
+    );
+
     await _show(tester, null, prints: prints);
     expect(find.byType(CoverPlaceholder), findsOneWidget);
     expect(held().value, isNull);

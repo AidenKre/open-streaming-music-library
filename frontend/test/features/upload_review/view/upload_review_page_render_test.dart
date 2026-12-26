@@ -139,7 +139,7 @@ void _expectWide(WidgetTester tester) {
     'Import as separate track': Rect.fromLTWH(760, 426, 436, 44),
   });
   expectTextsAt(tester, const {
-    'File 1 of 1 ready for review · Late Rain.mp3': Offset(48, 143),
+    'File 1 of 1 ready for review  ·  Late Rain.mp3': Offset(48, 143),
   });
   expect(
     tester.getRect(find.byType(ItemCover)),
@@ -344,7 +344,7 @@ void _duplicateStateTests() {
 }
 
 void _actionStateTests() {
-  for (final (name, state, button, isOn) in [
+  for (final (name, state, button, isOn, isBelowFold) in [
     (
       'importing',
       reviewState(
@@ -357,8 +357,9 @@ void _actionStateTests() {
       ),
       'Confirm and import',
       false,
+      false,
     ),
-    ('more_ready', reviewState(hasNewFiles: true), 'Show them', true),
+    ('more_ready', reviewState(hasNewFiles: true), 'Show them', true, false),
     (
       'previewing',
       reviewState(
@@ -369,6 +370,7 @@ void _actionStateTests() {
         ),
       ),
       'Pause this file',
+      true,
       true,
     ),
     (
@@ -382,6 +384,7 @@ void _actionStateTests() {
       ),
       'Confirm and import',
       true,
+      false,
     ),
   ]) {
     testWidgets('the page in the state $name', (tester) async {
@@ -397,8 +400,8 @@ void _actionStateTests() {
           tagWriting: state.tagWriting,
         ),
         name: name,
-        // The button that pauses is below the fold of a compact page.
-        prepare: name == 'previewing'
+        // Below the fold of a compact page.
+        prepare: isBelowFold
             ? (_) async {
                 await tester.ensureVisible(buttonNamed(button));
                 await tester.pump();

@@ -79,6 +79,13 @@ class UploadReviewState extends ValueEqual {
   final SyncLine syncLine;
   final bool canRefresh;
 
+  /// Whether what [file] may be a copy of is still asked about. It stays while
+  /// the file is sent, so that the page does not jump.
+  bool get asksAboutDuplicates {
+    final file = this.file;
+    return file != null && (file.isEditable || file.isImporting || isSending);
+  }
+
   /// Whether [source] is [file], or a possible duplicate of it.
   bool previews(PreviewSource source) => switch (source) {
     StagedUploadPreview(:final itemUuid) => itemUuid == file?.shown.itemUuid,

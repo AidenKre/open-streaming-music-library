@@ -6,7 +6,7 @@ import 'package:frontend/ui/common/tag_form.dart';
 
 /// The tags that the drawn form has; all others stand below the page's drawn
 /// parts.
-const _drawn = {'title', 'artist', 'album', 'year', 'track_number'};
+final _drawn = {for (final line in ReviewTags._wide.lines) ...line.keys};
 
 /// Title, artist, album, year and track number. On a compact layout the first
 /// two leave room for the picture.

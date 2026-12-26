@@ -25,19 +25,25 @@ enum DuplicateBannerKind {
 class DuplicateRow extends ValueEqual {
   const DuplicateRow({
     required this.title,
-    required this.details,
+    this.facts = const [],
     required this.available,
     this.trackUuid,
   });
   final String title;
-  final String? details;
+
+  /// What else is known of the match, each fact for itself; a null one is
+  /// unknown.
+  final List<String?> facts;
   final bool available;
+
+  /// [facts] on one line; null when none is known.
+  String? get details => joinKnownFacts(facts);
 
   /// The library track to play or resolve to; null unless available.
   final String? trackUuid;
 
   @override
-  List<Object?> get fields => [title, details, available, trackUuid];
+  List<Object?> get fields => [title, facts, available, trackUuid];
 }
 
 class DuplicateBanner extends ValueEqual {
@@ -224,20 +230,16 @@ String _trackName(LibraryTrackSubject t) {
 DuplicateRow _libraryRow(DuplicateMatch m) {
   final t = m.subject as LibraryTrackSubject;
   if (t.available != true) {
-    return const DuplicateRow(
-      title: _goneTitle,
-      details: null,
-      available: false,
-    );
+    return const DuplicateRow(title: _goneTitle, available: false);
   }
   return DuplicateRow(
     title: _trackName(t),
-    details: joinKnownFacts([
+    facts: [
       t.album,
       AudioCodecFamily.labelOf(t.codec),
       _bitrate(t.bitrateKbps),
       _duration(t.durationS),
-    ]),
+    ],
     available: true,
     trackUuid: t.trackUuid,
   );
@@ -255,11 +257,7 @@ DuplicateRow _stagedRow(
   final s = m.subject as StagedItemSubject;
   final name = s.filename;
   if (s.available != true || name == null) {
-    return const DuplicateRow(
-      title: _goneStagedTitle,
-      details: null,
-      available: false,
-    );
+    return const DuplicateRow(title: _goneStagedTitle, available: false);
   }
   final String where;
   if (s.batchUuid != null &&
@@ -274,7 +272,7 @@ DuplicateRow _stagedRow(
   } else {
     where = 'in another upload';
   }
-  return DuplicateRow(title: name, details: where, available: true);
+  return DuplicateRow(title: name, facts: [where], available: true);
 }
 
 String _stagedHeadline(String opening, List<DuplicateRow> rows) {

@@ -2,23 +2,29 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/upload_review/upload_review_viewmodel.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/common/sync_line.dart';
-import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 
 /// What the review says above the page: of the sync, of the last action and the
 /// last file, and of the file on screen.
 class ReviewMessages extends StatelessWidget {
-  const ReviewMessages(this.state, this.commands, {super.key});
+  const ReviewMessages(
+    this.state,
+    this.commands, {
+    super.key,
+    required this.isWide,
+  });
 
   final UploadReviewState state;
   final UploadReviewCommands commands;
+  final bool isWide;
 
   @override
   Widget build(BuildContext context) {
     final file = state.file;
     final outcome = state.outcome;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.osml.space(.lg)),
+      padding: isWide ? PageMargins.wide : PageMargins.compact,
       child: Column(
         crossAxisAlignment: .stretch,
         children: [
@@ -33,21 +39,20 @@ class ReviewMessages extends StatelessWidget {
               action: (label: 'Dismiss', onTap: commands.dismissNotice),
             ),
           if (outcome != null)
-            _withButton(
-              context,
+            StatusLine.running(
               outcome.text,
-              label: 'View track',
-              onTap: switch (outcome.trackUuid) {
+              action: switch (outcome.trackUuid) {
                 null => null,
-                final uuid => () => commands.pressViewTrack(uuid),
+                final uuid => (
+                  label: 'View track',
+                  onTap: () => commands.pressViewTrack(uuid),
+                ),
               },
             ),
           if (state.hasNewFiles)
-            _withButton(
-              context,
+            StatusLine.running(
               'More files are ready for review.',
-              label: 'Show them',
-              onTap: commands.pressShowNewFiles,
+              action: (label: 'Show them', onTap: commands.pressShowNewFiles),
             ),
           // The panel of a late duplicate says what is wrong.
           if (file != null && file.conflict == null)
@@ -56,20 +61,6 @@ class ReviewMessages extends StatelessWidget {
       ),
     );
   }
-
-  /// A line with a button at its right end, for what has not failed.
-  Widget _withButton(
-    BuildContext context,
-    String message, {
-    required String label,
-    required VoidCallback? onTap,
-  }) => Row(
-    spacing: context.osml.space(.md),
-    children: [
-      Expanded(child: StatusLine.running(message)),
-      if (onTap != null) Button(label: label, kind: .textOnly, onTap: onTap),
-    ],
-  );
 }
 
 /// What the check for duplicates says of the file on screen and of the upload,
@@ -82,7 +73,6 @@ class ReviewFacts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final file = state.file!;
-    final isAsked = file.isEditable || file.isImporting || state.isSending;
     final duplicates = file.duplicates;
     final summary = state.duplicateSummary;
     final style = context.osml
@@ -93,7 +83,7 @@ class ReviewFacts extends StatelessWidget {
       spacing: context.osml.space(.xs),
       children: [
         for (final line in [
-          if (isAsked) ...[
+          if (state.asksAboutDuplicates) ...[
             if (duplicates.banners.isNotEmpty)
               if (duplicates.thisFile case final facts?) 'This file: $facts',
             ?duplicates.coverage,

@@ -9,18 +9,17 @@ import 'package:frontend/ui/design/text_scale_cap.dart';
 /// least 44 pixels high. A long message goes on in more lines.
 class StatusLine extends StatelessWidget {
   /// Something that goes on, in muted letters.
-  const StatusLine.running(this.message, {super.key})
-    : action = null,
-      _isFailure = false;
+  const StatusLine.running(this.message, {super.key, this.action})
+    : _isFailure = false;
 
-  /// Something that has failed: with an x before it, the [action] at the right
-  /// end and dots in the error colour below.
+  /// Something that has failed: with an x before it and dots in the error
+  /// colour below.
   const StatusLine.failed(this.message, {super.key, this.action})
     : _isFailure = true;
 
   final String message;
 
-  /// Null where there is nothing to do about it.
+  /// At the right end of the line; null where there is nothing to do about it.
   final ({String label, VoidCallback onTap})? action;
 
   final bool _isFailure;
