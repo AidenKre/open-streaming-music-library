@@ -697,11 +697,8 @@ def test_conversion_lossless_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     track = conv._add_track(db, source, codec="flac")
     _settled(db, track.uuid_id)
     # The stored digest is stale, so the job hashes the source itself.
-    sql_dicts(
-        db,
-        "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
-        (track.uuid_id,),
-    )
+    stale = "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?"
+    sql_dicts(db, stale, (track.uuid_id,))
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "alac", None, track.revision)
     calls = ToolCalls(monkeypatch, tmp_path, {"orch": orch._registry}, answer=_replay)
 
@@ -778,6 +775,7 @@ def test_conversion_lossless_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
             job_id,
             False,
         ),
+        _metadata_probe(converted, registry="orch", job_id="<object>"),
         (
             "metadata.run_ffmpeg",
             [

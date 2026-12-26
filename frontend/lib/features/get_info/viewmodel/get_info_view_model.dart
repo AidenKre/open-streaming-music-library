@@ -165,7 +165,7 @@ class GetInfoViewModel extends ViewModel<GetInfoState>
   /// Answers whether they are there.
   Future<bool> _store(EditOutbox outbox, String uuid) async {
     final before = _editedFrom!;
-    final changes = _edit.changesFrom(state.stored);
+    final changes = _edit.changesFrom(state.stored).submitted;
     final mode = state.writesFile
         ? EditWriteMode.dbAndMaster
         : EditWriteMode.dbOnly;
