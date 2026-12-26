@@ -2,6 +2,7 @@
 // the edits of single tracks that a waiting batch does not hold back.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -32,6 +33,7 @@ void main() {
   });
 
   _busyTests(() => app);
+  _faultTests(() => app);
   _unansweredTests(() => app);
   _lostAnswerTests(() => app);
   _movedTrackTests(() => app);
@@ -75,6 +77,78 @@ void _busyTests(_Get get) {
       timers.fire();
       await sent;
       expect(server.batches, hasLength(2));
+      expect(server.saved, [id]);
+    });
+  });
+}
+
+const ServerAnswer _fault = (500, {'detail': 'Internal Server Error'});
+
+void _faultTests(_Get get) {
+  group('a batch the server met a fault of its own with', () {
+    test('a batch answered with a 500 is not sent again by itself', () async {
+      final (db: _, :server, :timers, :h) = get();
+      for (var i = 0; i < 6; i++) {
+        server.answerOnce(_fault);
+      }
+      await h.editAll(
+        firstAlbum,
+        ['b', 'a'],
+        {'genre': 'Jazz'},
+        mode: EditWriteMode.dbAndMaster,
+      );
+      await h.outbox.flush();
+      for (var round = 0; round < 5 && timers.active.isNotEmpty; round++) {
+        final next = timers.nextStart;
+        timers.fire();
+        await next;
+      }
+
+      expect(server.batches, hasLength(1));
+      expect(timers.active, isEmpty);
+    });
+
+    test('a batch whose save in the background ended with a 500 is not sent '
+        'again by itself', () async {
+      final (:db, :server, :timers, :h) = get();
+      await h.editAll(
+        firstAlbum,
+        ['b', 'a'],
+        {'genre': 'Jazz'},
+        mode: EditWriteMode.dbAndMaster,
+      );
+      final background = server.acceptOnce();
+      final asked = timers.nextStart;
+      await h.outbox.flush();
+      await asked;
+
+      background.refuse(_fault);
+      final ended = db
+          .select(db.pendingEdits)
+          .watch()
+          .firstWhere((entries) => entries.single.status != 'sent');
+      timers.fire();
+      await ended;
+
+      expect(server.batches, hasLength(1));
+      expect(timers.active, isEmpty);
+    });
+
+    test('a 503 without a wait is sent again by itself only when the server '
+        'does not say to stop trying', () async {
+      final (:db, :server, :timers, :h) = get();
+      final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      server.answerOnce(folderUnusable);
+      await h.outbox.flush();
+      expect(timers.active, isEmpty);
+
+      server.answerOnce(serverBusy);
+      await h.outbox.retry((await h.entries()).single.id);
+      expect(timers.active, hasLength(1));
+
+      final sent = _emptied(db);
+      timers.fire();
+      await sent;
       expect(server.saved, [id]);
     });
   });

@@ -70,6 +70,13 @@ class ApiException implements Exception {
     return h != null && h > Duration.zero ? h : null;
   }
 
+  /// Whether the reason for this answer passes without anyone doing something:
+  /// a wait that it names, or a busy server or a proxy that could not reach it.
+  /// A 500 is a fault that the same request meets again.
+  bool get passesByItself =>
+      retryAfter != null ||
+      (retryable != false && const {502, 503, 504}.contains(statusCode));
+
   Map<String, dynamic>? get details {
     final detail = _detail;
     return detail is Map<String, dynamic> ? detail : null;

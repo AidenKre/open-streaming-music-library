@@ -111,12 +111,9 @@ class BatchEditSender {
     _retry = timer(_backoff.nextDelay(retryAfter: asked), onWaitOver);
   }
 
-  /// [_sendAgainLater] when [e] can pass by itself: it says how long to wait,
-  /// or it is not the server's own answer, as a proxy's 502.
+  /// [_sendAgainLater] when the reason of [e] passes by itself.
   void _sendAgainAfter(ApiException e) {
-    if (e.retryAfter != null || !_isAnswered(e)) {
-      _sendAgainLater(e.retryAfter);
-    }
+    if (e.passesByItself) _sendAgainLater(e.retryAfter);
   }
 
   /// A 5xx that is not the server's own answer says nothing about the
