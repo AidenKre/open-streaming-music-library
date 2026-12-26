@@ -3,7 +3,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
@@ -359,13 +358,7 @@ void _indexTests() {
     final lookups = [...recorder.statements];
     expect(lookups, hasLength(3));
     for (final lookup in lookups) {
-      final plan = await db
-          .customSelect(
-            'EXPLAIN QUERY PLAN ${lookup.sql}',
-            variables: [for (final a in lookup.args) Variable(a)],
-          )
-          .get();
-      final steps = [for (final r in plan) r.read<String>('detail')];
+      final steps = await db.planTextsOf(lookup);
       for (final index in [
         'idx_pending_edits_uuid',
         'idx_pending_batch_tracks_uuid',
