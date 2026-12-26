@@ -85,7 +85,7 @@ void _continuedUploadTests() {
       path,
       onProgress: (_) => File('$path/b.flac').deleteSync(),
     );
-    expect(continued, isTrue);
+    expect(continued, isNotNull);
     final ended =
         (await h.runs
                 .watchForBinding(h.token)

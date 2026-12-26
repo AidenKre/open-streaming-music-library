@@ -61,7 +61,7 @@ class ItemMenuViewModel extends ViewModel<ItemMenuState>
     state = _currentState();
   }
 
-  void _perform(ItemActionKind kind, LibraryScope scope) {
+  void _perform(ItemActionKind kind, ItemScope scope) {
     final downloadedOnly = subject.downloadedOnly;
     switch (kind) {
       case ItemActionKind.play:

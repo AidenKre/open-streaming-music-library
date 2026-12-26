@@ -111,7 +111,7 @@ class _Rig {
       for (final uuid in uuids) await track(uuid),
     ], quality: quality);
     await turnsUntil(
-      () => jobs.every((job) => job.isFailed || job.isCompleted),
+      () => jobs.every((job) => job.isFinished),
       reason: 'the end of $uuids',
     );
     _isPaused = true;
@@ -147,7 +147,7 @@ void _factsTests() {
         for (final job in rig.jobs)
           (
             job.uuidId,
-            job.isCompleted,
+            job.status is Completed,
             job.track.album,
             job.track.coverArtId,
             job.track.duration,
@@ -309,7 +309,7 @@ void _fileTests() {
 
     second.complete(http.Response.bytes([1, 2, 3], 200));
     await turnsUntil(
-      () => manager.state.jobs.single.isCompleted,
+      () => manager.state.jobs.single.status is Completed,
       reason: 'the new file',
     );
     final path = (await track()).filePath!;

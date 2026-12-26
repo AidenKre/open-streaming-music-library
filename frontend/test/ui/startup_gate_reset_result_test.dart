@@ -27,11 +27,10 @@ import '../helpers/signed_in_app.dart';
 import 'fake_session_controls.dart';
 
 void main() {
-  LocalResetFailure quiesce() => LocalResetFailure(
-    int,
+  LocalResetFailure quiesce() => LocalResetFailure.quiesce(
+    'history',
     TimeoutException('history pass in flight'),
     StackTrace.empty,
-    quiesce: true,
   );
   LocalResetFailure wipe() => LocalResetFailure(
     int,

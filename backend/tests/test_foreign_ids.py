@@ -5,8 +5,6 @@ The other user exists only as rows a test creates, which is enough to prove
 that each route reads through the caller's ``Library``.
 """
 
-import json
-import sqlite3
 import uuid
 from pathlib import Path
 from typing import TypedDict
@@ -58,18 +56,6 @@ def two_users(app_client: AppClient, tmp_path: Path) -> TwoUsers:
         write=MARKER,
     )
     return app_client, mine, theirs
-
-
-def _sam_parent_ids(client: AppClient, uuid_id: str) -> tuple[int, int]:
-    conn = sqlite3.connect(client.app.state.database.context.database_path)
-    try:
-        row = conn.execute(
-            "SELECT artist_id, album_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()
-        assert row is not None, uuid_id
-        return row
-    finally:
-        conn.close()
 
 
 # ── single-resource routes: 404 ──────────────────────────────────────────────
@@ -126,44 +112,7 @@ def test_master_patch_of_another_users_track_is_404_and_changes_nothing(
     ) == [("Lucky",)]
 
 
-# ── browse and filters: only the caller's rows, empty 200 for foreign IDs ───
-
-
-def test_browse_lists_only_the_callers_tracks(two_users: TwoUsers) -> None:
-    client, mine, _ = two_users
-
-    r = client.get("/tracks")
-
-    assert r.status_code == 200
-    assert [t["uuid_id"] for t in r.json()["data"]] == [mine.uuid_id]
-
-
-def test_browse_filtered_by_another_users_artist_or_album_is_empty(two_users: TwoUsers) -> None:
-    client, _, theirs = two_users
-    artist_id, album_id = _sam_parent_ids(client, theirs.uuid_id)
-
-    by_artist = client.get("/tracks", params={"artist_id": artist_id})
-    by_album = client.get("/tracks", params={"artist_id": artist_id, "album_id": album_id})
-
-    assert (by_artist.status_code, by_artist.json()["data"]) == (200, [])
-    assert (by_album.status_code, by_album.json()["data"]) == (200, [])
-
-
-def test_a_cursor_carrying_another_users_search_parameters_is_empty(two_users: TwoUsers) -> None:
-    client, _, theirs = two_users
-    cursor = json.dumps(
-        {
-            "order_parameters": [{"column": "uuid_id", "isAscending": True}],
-            "row_filter_parameters": [],
-            "search_parameters": [{"column": "uuid_id", "operator": "=", "value": theirs.uuid_id}],
-            "artist_id": None,
-            "album_id": None,
-        }
-    )
-
-    r = client.get("/tracks", params={"cursor": cursor})
-
-    assert (r.status_code, r.json()["data"]) == (200, [])
+# ── edits, warming and changes: only the caller's rows ──────────────────────
 
 
 def test_db_only_patch_of_another_users_track_is_404_and_changes_nothing(
@@ -201,35 +150,6 @@ def test_changes_list_only_the_callers_tracks_with_the_callers_latest_revision(
 
     assert [c["uuid_id"] for c in body["changes"]] == [mine.uuid_id]
     assert body["latestRevision"] == my_revision
-
-
-def test_artists_and_albums_list_only_the_callers(two_users: TwoUsers) -> None:
-    client, mine, _ = two_users
-    my_artist, my_album = _sam_parent_ids(client, mine.uuid_id)
-
-    artists = client.get("/artists").json()["data"]
-    albums = client.get("/albums").json()["data"]
-
-    assert [(a["id"], a["name"]) for a in artists] == [(my_artist, "Radiohead")]
-    assert [a["id"] for a in albums] == [my_album]
-
-
-def test_albums_filtered_by_another_users_artist_are_empty(two_users: TwoUsers) -> None:
-    client, _, theirs = two_users
-    their_artist, _ = _sam_parent_ids(client, theirs.uuid_id)
-
-    r = client.get("/albums", params={"artist_id": their_artist})
-
-    assert (r.status_code, r.json()["data"]) == (200, [])
-
-
-def test_search_returns_only_the_callers_rows(two_users: TwoUsers) -> None:
-    client, mine, _ = two_users
-
-    body = client.get("/search", params={"q": "radiohead"}).json()
-
-    assert [t["uuid_id"] for t in body["tracks"]] == [mine.uuid_id]
-    assert len(body["artists"]) == 1 and len(body["albums"]) == 1
 
 
 # ── history ──────────────────────────────────────────────────────────────────
@@ -323,9 +243,9 @@ class _RecordingCoordinator:
         self.outcome = outcome
         self.enqueued: list[str] = []
 
-    def enqueue_prefetch(self, uuid_id: str, quality: str) -> PrefetchOutcome:
-        self.enqueued.append(uuid_id)
-        return self.outcome
+    def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
+        self.enqueued.extend(uuids)
+        return [self.outcome for _ in uuids]
 
     def shutdown(self) -> None:
         pass

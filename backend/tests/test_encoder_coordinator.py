@@ -770,11 +770,11 @@ class TestShutdown:
             c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
         )
         conversions: list[int] = []
-        c.enqueue_prefetch("running", "320")
+        c.enqueue_prefetch(["running"], "320")
         assert first_started.wait(timeout=10)
         # The backlog: prefetches, the warm of a default change and a conversion.
-        c.enqueue_prefetch("queued-1", "320")
-        c.enqueue_prefetch("queued-2", "256")
+        c.enqueue_prefetch(["queued-1"], "320")
+        c.enqueue_prefetch(["queued-2"], "256")
         c.set_default_quality("128")
         c.submit_conversion(lambda slot: conversions.append(7))
         c.shutdown()
@@ -850,7 +850,7 @@ class TestPoolErrorLog:
         c.owner_lookup = owner_of
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
-            c.enqueue_prefetch("uuid-a", "320")
+            c.enqueue_prefetch(["uuid-a"], "320")
             assert must(c.pool).wait_idle(10)
             c.drain()
 
@@ -1123,7 +1123,7 @@ class TestToolsRunUnderTheirSlotOrLane:
         c.pool = _NoSlotPool()
         c.owner_lookup = lambda _uuid: ADMIN_OWNER
 
-        assert c.enqueue_prefetch("uuid-a", "320") is PrefetchOutcome.QUEUED
+        assert c.enqueue_prefetch(["uuid-a"], "320") == [PrefetchOutcome.QUEUED]
         c.drain()
 
         assert [o.held for o in probed] == [ToolLane.PLAYBACK]

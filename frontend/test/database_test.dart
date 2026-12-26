@@ -359,8 +359,8 @@ void main() {
       );
     }
 
-    test('getAllAlbumDownloadCounts groups every album in one query', () async {
-      // A second album for A, so grouping by artist gives other counts.
+    test('albumDownloadCounts counts the tracks of each album', () async {
+      // A second album for A, so counting by artist gives other counts.
       final (_, albumA) = await insertTrack(
         db,
         uuid: 'a1',
@@ -368,12 +368,7 @@ void main() {
         album: 'AL',
       );
       await insertTrack(db, uuid: 'a2', artist: 'A', album: 'AL');
-      final (_, albumA2) = await insertTrack(
-        db,
-        uuid: 'a3',
-        artist: 'A',
-        album: 'AM',
-      );
+      await insertTrack(db, uuid: 'a3', artist: 'A', album: 'AM');
       final (_, albumB) = await insertTrack(
         db,
         uuid: 'b1',
@@ -383,17 +378,15 @@ void main() {
       await markDownloaded('a1');
       await markDownloaded('a3');
 
-      final counts = await db.getAllAlbumDownloadCounts();
-      expect(counts[albumA2!]!.total, 1);
-      expect(counts[albumA2]!.downloaded, 1);
-      expect(counts[albumA!]!.total, 2);
-      expect(counts[albumA]!.downloaded, 1);
-      expect(counts[albumB!]!.total, 1);
-      expect(counts[albumB]!.downloaded, 0);
+      final counts = await db.albumDownloadCounts({albumA!, albumB!});
+      final ofA = counts[albumA]!;
+      expect((ofA.downloaded, ofA.total), (1, 2));
+      final ofB = counts[albumB]!;
+      expect((ofB.downloaded, ofB.total), (0, 1));
     });
 
-    test('getAllArtistDownloadCounts groups every artist', () async {
-      // Two albums for A, so grouping by album gives other counts.
+    test('artistDownloadCounts counts the tracks of each artist', () async {
+      // Two albums for A, so counting by album gives other counts.
       final (artistA, _) = await insertTrack(
         db,
         uuid: 'a1',
@@ -410,11 +403,11 @@ void main() {
       await markDownloaded('a1');
       await markDownloaded('a2');
 
-      final counts = await db.getAllArtistDownloadCounts();
-      expect(counts[artistA!]!.total, 2);
-      expect(counts[artistA]!.downloaded, 2);
-      expect(counts[artistB!]!.total, 1);
-      expect(counts[artistB]!.downloaded, 0);
+      final counts = await db.artistDownloadCounts({artistA!, artistB!});
+      final ofA = counts[artistA]!;
+      expect((ofA.downloaded, ofA.total), (2, 2));
+      final ofB = counts[artistB]!;
+      expect((ofB.downloaded, ofB.total), (0, 1));
     });
   });
 

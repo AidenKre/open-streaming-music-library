@@ -78,6 +78,32 @@ void _openTests() => group('an open deletion', () {
   });
 });
 
+void _failedTitleTests() => group('titles that the library could not give', () {
+  test('stay open and are asked for again the next time the page has '
+      'something new', () async {
+    final h = await DeletionsHarness.create();
+    final id = await h.delete(['b', 'a']);
+    h.reads.areTracksByIdFailing = true;
+    await h.showsPage();
+    h.commands.openUnfinished(id);
+    await h.container.pump();
+    final failed = h.reads.tracksByIdReads.length;
+    await h.container.pump();
+    expect(h.reads.tracksByIdReads, hasLength(failed));
+    List<String?> titles() => [
+      for (final (title, _) in outcomesOf(h.state.row(id))) title,
+    ];
+    expect(titles(), [null, null]);
+
+    h.reads.areTracksByIdFailing = false;
+    h.commands
+      ..closeDetails(id)
+      ..openUnfinished(id);
+    await h.shows((state) => state.row(id).details?.tracks.first.title != null);
+    expect(titles(), ['Birch', 'Amber']);
+  });
+});
+
 void _unreadableTests() => group(
   'a receipt whose tracks could not be read',
   () {
@@ -286,6 +312,7 @@ void _namesTests() => group('the names on a receipt', () {
 
 void main() {
   _openTests();
+  _failedTitleTests();
   _unreadableTests();
   _namesTests();
 }

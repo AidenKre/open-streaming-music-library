@@ -1,4 +1,5 @@
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/count_text.dart';
 
 /// The uploads as wholes: what was added at once.
 class UploadRunsState extends ValueEqual {
@@ -26,6 +27,9 @@ class UploadRunEntry extends ValueEqual {
     required this.name,
     required this.statusText,
     required this.tallyText,
+    required this.progress,
+    required this.ignoredText,
+    required this.limitText,
     required this.failedImports,
     required this.isRetryingImports,
     required this.offersReview,
@@ -43,6 +47,17 @@ class UploadRunEntry extends ValueEqual {
   /// "5,000 files · 4,812 imported · …"; null while unknown.
   final String? tallyText;
 
+  /// Null while unknown, and for an upload that was cancelled.
+  final UploadRunProgress? progress;
+
+  /// How many files of its folder are no audio files. Null when there are none
+  /// and while unknown.
+  final String? ignoredText;
+
+  /// What can be done about the files that are over the storage limit, which
+  /// [statusText] counts; null when there are none.
+  final String? limitText;
+
   /// Null while unknown.
   final int? failedImports;
   final bool isRetryingImports;
@@ -57,6 +72,9 @@ class UploadRunEntry extends ValueEqual {
     name,
     statusText,
     tallyText,
+    progress,
+    ignoredText,
+    limitText,
     failedImports,
     isRetryingImports,
     offersReview,
@@ -64,6 +82,25 @@ class UploadRunEntry extends ValueEqual {
     offersCancel,
     offersDismiss,
   ];
+}
+
+/// How many files of an upload are done: sent, or ended in another way.
+class UploadRunProgress extends ValueEqual {
+  const UploadRunProgress({required this.done, required this.total});
+
+  final int done;
+
+  /// At least 1.
+  final int total;
+
+  /// "4 of 7 done".
+  String get text => '${formatCount(done)} of ${formatCount(total)} done';
+
+  /// From 0 to 1.
+  double get fraction => done / total;
+
+  @override
+  List<Object?> get fields => [done, total];
 }
 
 class UploadBatchEntry extends ValueEqual {

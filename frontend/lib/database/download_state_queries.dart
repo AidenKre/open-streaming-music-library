@@ -183,52 +183,53 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   // ── Download status aggregates ────────────────────────────────────────
 
-  /// Download counts for every album in one grouped query, by album id; an
-  /// album is "fully downloaded" iff `downloaded == total && total > 0`. Lets
-  /// the UI batch all visible album cards into a single read instead of one
-  /// query per card.
-  Future<Map<int, DownloadCounts>> getAllAlbumDownloadCounts() =>
-      _downloadCountsByColumn('album_id');
+  /// The counts of each of [albumIds] that the library has a track of, by id.
+  Future<Map<int, DownloadCounts>> albumDownloadCounts(Set<int> albumIds) =>
+      _downloadCountsOf('album_id', albumIds);
 
-  /// Download counts for every artist in one grouped query.
-  Future<Map<int, DownloadCounts>> getAllArtistDownloadCounts() =>
-      _downloadCountsByColumn('artist_id');
+  /// The counts of each of [artistIds] that the library has a track of, by id.
+  Future<Map<int, DownloadCounts>> artistDownloadCounts(Set<int> artistIds) =>
+      _downloadCountsOf('artist_id', artistIds);
 
-  /// The counts by [groupColumn], for every (non-null) group. [groupColumn]
-  /// is a hardcoded internal literal ('album_id'/'artist_id') — never user
-  /// input — so interpolating it is safe.
-  Future<Map<int, DownloadCounts>> _downloadCountsByColumn(
-    String groupColumn,
+  /// The counts of the tracks of each of [ids], by their
+  /// `trackmetadata.[column]`.
+  Future<Map<int, DownloadCounts>> _downloadCountsOf(
+    String column,
+    Set<int> ids,
   ) async {
-    // Without a usable download the codec column says nothing.
-    final rows = await customSelect(
-      'SELECT tm.$groupColumn AS aid, COUNT(*) AS n, '
-      '($usableDownloadPredicate) AS is_downloaded, '
-      'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
-      'AS codec '
-      'FROM trackmetadata tm '
-      'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
-      'WHERE tm.$groupColumn IS NOT NULL '
-      'GROUP BY 1, 3, 4',
-      readsFrom: {trackmetadata, tracks},
-    ).get();
-    final totals = <int, int>{};
-    final codecs = <int, Map<String?, int>>{};
-    for (final r in rows) {
-      final id = r.read<int>('aid');
-      final n = r.read<int>('n');
-      totals[id] = (totals[id] ?? 0) + n;
-      if (r.read<bool>('is_downloaded')) {
-        (codecs[id] ??= {})[r.readNullable<String>('codec')] = n;
-      }
+    final counts = <int, DownloadCounts>{};
+    for (final chunk in ids.slices(idsPerStatement)) {
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      // Without a usable download the codec column says nothing.
+      final rows = await customSelect(
+        'SELECT tm.$column AS id, ($usableDownloadPredicate) AS is_downloaded, '
+        'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
+        'AS codec, COUNT(*) AS n '
+        'FROM trackmetadata tm '
+        'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
+        'WHERE tm.$column IN ($placeholders) GROUP BY 1, 2, 3',
+        variables: chunk.map(Variable.withInt).toList(),
+        readsFrom: {trackmetadata, tracks},
+      ).get();
+      counts.addAll(
+        rows
+            .groupListsBy((row) => row.read<int>('id'))
+            .map((id, rows) => MapEntry(id, _countsIn(rows))),
+      );
     }
-    return {
-      for (final MapEntry(key: id, value: total) in totals.entries)
-        id: (
-          total: total,
-          downloaded: codecs[id]?.values.sum ?? 0,
-          codecs: codecs[id] ?? const {},
-        ),
+    return counts;
+  }
+
+  DownloadCounts _countsIn(List<QueryRow> rows) {
+    final codecs = {
+      for (final row in rows)
+        if (row.read<bool>('is_downloaded'))
+          row.readNullable<String>('codec'): row.read<int>('n'),
     };
+    return (
+      total: [for (final row in rows) row.read<int>('n')].sum,
+      downloaded: codecs.values.sum,
+      codecs: codecs,
+    );
   }
 }

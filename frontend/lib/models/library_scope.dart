@@ -10,6 +10,11 @@ import 'package:frontend/models/ui/track_ui.dart';
 /// without leaking an element per rebuild.
 sealed class LibraryScope extends ValueEqual {
   const LibraryScope();
+}
+
+/// One album, artist or track.
+sealed class ItemScope extends LibraryScope {
+  const ItemScope();
 
   /// The album this is a track of; null for anything else and while unknown.
   AlbumScope? get album;
@@ -20,7 +25,7 @@ sealed class LibraryScope extends ValueEqual {
 }
 
 /// A whole album or a whole artist.
-sealed class CollectionScope extends LibraryScope {
+sealed class CollectionScope extends ItemScope {
   const CollectionScope();
 
   int get artistId;
@@ -65,7 +70,7 @@ final class ArtistScope extends CollectionScope {
 
 /// One track. Equal by uuid and download state: a download changes what the
 /// scope can do offline, so it must be a new key for availability.
-final class TrackScope extends LibraryScope {
+final class TrackScope extends ItemScope {
   final TrackUI track;
   const TrackScope(this.track);
 
@@ -103,12 +108,6 @@ final class TrackScope extends LibraryScope {
 final class TracksScope extends LibraryScope {
   final List<TrackUI> tracks;
   const TracksScope(this.tracks);
-
-  @override
-  AlbumScope? get album => null;
-
-  @override
-  ArtistScope? get artist => null;
 
   @override
   List<Object?> get fields => [

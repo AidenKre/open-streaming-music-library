@@ -130,7 +130,7 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
 
   void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
 
-  void _openMenu(LibraryScope scope, Rect anchor) =>
+  void _openMenu(ItemScope scope, Rect anchor) =>
       _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
 
   @override
