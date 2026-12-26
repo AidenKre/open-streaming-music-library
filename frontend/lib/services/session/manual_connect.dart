@@ -25,7 +25,10 @@ class _ManualConnect {
   /// the bound one changes nothing: the user decides whether to reset
   /// ([ConnectDifferentServer]). Success saves the URL and routes to Log in
   /// ([ConnectSucceeded.url]); the session itself starts after login.
-  Future<ConnectOutcome> connect(String url) async {
+  ///
+  /// [typed] without a scheme is asked under https, then http. The URL of
+  /// every outcome is the one that answered, after its redirects.
+  Future<ConnectOutcome> connect(String typed) async {
     // A held sign-in belongs to the old server choice: revoke and drop it.
     await _signInFlow.cancelPendingSignIn();
     // A reset the launch could not finish blocks every login until its
@@ -39,17 +42,36 @@ class _ManualConnect {
       case _PendingResetDone():
         break;
     }
-    final api = _ref.read(unauthenticatedApiClientProvider)(url);
-    final result = await api.healthCheck(retry: false);
-    if (result.status == HealthStatus.unreachable) {
-      // The transport's own text (a socket error) goes to no screen.
-      _log('Connect failed: reason=unreachable');
-      return const ConnectFailed(_unreachable);
+    for (final address in addressesToAsk(typed)) {
+      late final SameHostRedirects redirects;
+      final result = await _ref
+          .read(unauthenticatedApiClientProvider)(address)
+          .withTransport((inner) => redirects = SameHostRedirects(inner))
+          .healthCheck(retry: false);
+      if (redirects.refusedTarget case final target?) {
+        _log('Connect failed: reason=redirect_not_followed');
+        return ConnectFailed(
+          'This address passes on to another one: ${serverAddressOf(target)}. '
+          'If that is your server, enter it instead.',
+        );
+      }
+      if (result.status == HealthStatus.unreachable) continue;
+      if (result.status != HealthStatus.ok) {
+        // A server error's message is the app's fixed text with its status.
+        return ConnectFailed(result.message ?? _unreachable);
+      }
+      return _saveAfterIdentity(serverAddressOf(redirects.answeredAt));
     }
-    if (result.status != HealthStatus.ok) {
-      // A server error's message is the app's fixed text with its status.
-      return ConnectFailed(result.message ?? _unreachable);
-    }
+    // The transport's own text (a socket error) goes to no screen.
+    _log('Connect failed: reason=unreachable');
+    return const ConnectFailed(_unreachable);
+  }
+
+  /// The identity probe of the healthy server at [url], and the save.
+  Future<ConnectOutcome> _saveAfterIdentity(String url) async {
+    final api = _ref
+        .read(unauthenticatedApiClientProvider)(url)
+        .withTransport(SameHostRedirects.new);
     final ServerIdentity identity;
     try {
       identity = await ServerIdentityApi(api: api).fetch(reportOffline: false);
