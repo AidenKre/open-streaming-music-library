@@ -241,10 +241,7 @@ class _TagFieldState extends State<_TagField> {
       onChanged: _change,
       enabled: widget.enabled,
       isReadOnly: widget.isReadOnly,
-      // Without a sign, an iPhone shows a keyboard that has no key to close it.
-      keyboard: mostDigits == null
-          ? .text
-          : const .numberWithOptions(signed: true),
+      keyboard: mostDigits == null ? .text : .number,
       inputFormatters: [
         if (mostDigits != null) ...[
           FilteringTextInputFormatter.digitsOnly,

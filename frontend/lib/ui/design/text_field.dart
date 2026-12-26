@@ -272,6 +272,13 @@ class _TextFieldState extends State<TextField> {
     ),
   };
 
+  TextInputType get _keyboard => switch (widget.keyboard) {
+    _ when widget.isMultiLine => .multiline,
+    // Without a sign, an iPhone shows a keyboard that has no action key.
+    .number => const .numberWithOptions(signed: true),
+    final asked => asked,
+  };
+
   bool get _isEmpty => _controller.text.isEmpty;
 
   bool get _canType => widget.enabled && !widget.isReadOnly;
@@ -719,7 +726,7 @@ class _TextFieldState extends State<TextField> {
       },
       inputFormatters: widget.inputFormatters,
       keyboardAppearance: brightnessOf(osml.color(.background)),
-      keyboardType: widget.isMultiLine ? .multiline : widget.keyboard,
+      keyboardType: _keyboard,
       textInputAction: widget.isMultiLine ? .newline : widget.action,
       obscureText: widget.isObscured,
       obscuringCharacter: '*',

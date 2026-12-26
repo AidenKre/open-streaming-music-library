@@ -429,6 +429,7 @@ void _pressDuringChangeTests() {
     for (final (meanwhile, reported) in [
       // Another name takes the place under the finger.
       (['Mirage', 'Mirko Lindholm'], ['mir']),
+      (['Miranda Okafor', 'Mirage'], ['mir']),
       (['Mirage', 'Miranda Okafor', 'Mira Velde'], ['mir']),
       ([...before], ['mir', 'Mira Velde']),
     ]) {
