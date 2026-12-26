@@ -49,7 +49,7 @@ void main() {
 
   final surfaces = <String, Widget>{
     'Search': const SearchPage(),
-    'Tracks browse': const TracksPage(browseAll: true),
+    'Tracks browse': const TracksPage(),
     'Albums browse': const AlbumsPage(browseAll: true),
     'Artists browse': const ArtistsPage(browseAll: true),
   };

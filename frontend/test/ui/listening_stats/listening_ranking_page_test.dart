@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
@@ -58,7 +59,7 @@ void main() {
       addTearDown(tester.view.reset);
     }
     await tester.pumpWidget(
-      h.browse.wrap(
+      h.browse.wrapSignedIn(
         ListeningRankingPage(kind: kind, token: token),
         overrides: overrides(),
       ),
@@ -239,7 +240,7 @@ void main() {
   testWidgets('a track tap that does not start playback says so', (
     tester,
   ) async {
-    fake.playOutcome = const RejectedUnplayableOffline();
+    fake.playOutcome = const RejectedUnplayableOffline(isOffline: true);
     await openPage(tester);
     await show(tester, cards: trackCards);
     expect(find.text('Nothing here plays offline.'), findsNothing);
@@ -257,7 +258,7 @@ void main() {
     expect(find.text('Top albums'), findsOneWidget);
     await tester.tap(inCard('album:20', 'Two'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Two'), findsOneWidget);
+    expect(tester.widget<AlbumPage>(find.byType(AlbumPage)).album.albumId, 20);
     await teardownTree(tester);
   });
 

@@ -3,6 +3,7 @@
 // the production CTE.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -55,7 +56,7 @@ void main() {
       expect(
         refs.first,
         const RecentRef(
-          type: RecentEntityType.track,
+          type: ItemKind.track,
           ref: 't1',
           occurredAt: 300,
           eventUuid: 'e2',
