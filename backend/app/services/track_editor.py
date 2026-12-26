@@ -47,7 +47,6 @@ from app.services.journal_recovery import (  # noqa: F401
     JournalOwnershipUnproven,
     JournalRecoveryDeferred,
     PendingOldMasters,
-    finish_kept_journal_rows,
     finish_track_journal_rows,
     reached_durable_point,
 )
@@ -98,8 +97,8 @@ class TrackStopsBatch(Exception):
 class MasterSwapPending(Exception):
     """An in-place ``db_and_master`` edit committed and kept its journal row,
     but swapping the new master in failed; the kept row finishes the swap
-    (the track's next edit, or startup). ``revision`` is the edit's committed
-    revision: the edit is saved, so the route answers it as saved."""
+    (the journal finisher, the track's next edit, or startup). ``revision`` is the
+    edit's committed revision: the edit is saved, so the route answers it as saved."""
 
     def __init__(
         self, revision: int, message: str = "could not write the new master to disk"

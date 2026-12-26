@@ -1321,8 +1321,8 @@ class ConversionOrchestrator:
             )
         # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
         except Exception as e:  # noqa: BLE001
-            # The job stays done; the kept journal row lets the identity worker
-            # (when idle) or start-up recovery mark the identity stale.
+            # The job stays done; the kept journal row lets the journal finisher
+            # or start-up recovery mark the identity stale.
             logger.warning(
                 "conversion identity write failed for %s: %s",
                 run.uuid_id,
