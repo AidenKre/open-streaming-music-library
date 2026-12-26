@@ -1,6 +1,6 @@
 // `AuthenticatedClient extends http.BaseClient`
 // adds `Authorization: Bearer` to every request (the JSON verbs, `getBytes`
-// and `send()`), calls `onUnauthorized` synchronously on a 401 before the
+// and `getStream()`), calls `onUnauthorized` synchronously on a 401 before the
 // response is returned, is a no-op after its scope is disposed, and its
 // `close()` leaves the shared inner client open. `UnauthenticatedClient`
 // (pre-session calls) sends no header and has no hook.
@@ -93,7 +93,7 @@ void main() {
       expect(_auth(inner.requests.single), 'Bearer api-token-A');
     });
 
-    test('on send()', () async {
+    test('on getStream()', () async {
       final response = await api.getStream(
         Uri.parse('http://srv:1/tracks/u1/stream?quality=256'),
       );
@@ -354,7 +354,7 @@ void main() {
     });
 
     test('ApiClient waits for a pending verdict before the attempt, outside '
-        'the per-attempt timeout, then decides', () async {
+        'the silence limit, then decides', () async {
       permit.settle = Completer<void>();
       api.setSilenceLimitForTest(Duration.zero);
       Object? error;

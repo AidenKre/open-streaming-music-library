@@ -490,7 +490,11 @@ class ApiClient {
       );
     }
 
-    return _runWithPolicy(attempt, label: 'SEND', policy: policy);
+    return _runWithPolicy(
+      attempt,
+      label: 'GET(stream) ${uri.path}',
+      policy: policy,
+    );
   }
 
   /// Streamed PUT of a request body that is never held in memory (the
@@ -573,14 +577,16 @@ class ApiClient {
 
     Future<Map<String, dynamic>> attempt() async {
       final http.StreamedResponse response;
+      final sending = Future.sync(() => _http.send(request));
       try {
         response = await Future.any<http.StreamedResponse>([
-          _http.send(request),
+          sending,
           aborted.future.then<http.StreamedResponse>(
             (_) => throw const UploadTransferAborted(),
           ),
         ]);
       } on UploadTransferAborted {
+        sending.then(closeAnswer, onError: (Object _) {}).ignore();
         rethrow;
       } catch (_) {
         if (wasAborted) throw const UploadTransferAborted();

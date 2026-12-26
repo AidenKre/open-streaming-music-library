@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 
 void main() {
   _bodyAbortTests();
+  _lateAnswerTests();
 }
 
 void _bodyAbortTests() {
@@ -50,4 +51,40 @@ void _bodyAbortTests() {
     await expectLater(result, throwsA(isA<UploadTransferAborted>()));
     expect(offline, 0);
   });
+}
+
+void _lateAnswerTests() {
+  test(
+    'an answer that comes after the upload was aborted is closed',
+    () async {
+      final abort = Completer<void>();
+      final isSent = Completer<void>();
+      final answer = Completer<http.StreamedResponse>();
+      final client = testApiClient(
+        'http://s',
+        MockClient.streaming((request, body) async {
+          await body.drain<void>();
+          isSent.complete();
+          return answer.future;
+        }),
+      );
+
+      final result = client.putStream(
+        ['x'],
+        body: Stream.value([1]),
+        length: 1,
+        abortTrigger: abort.future,
+      );
+      await isSent.future;
+      abort.complete();
+      await expectLater(result, throwsA(isA<UploadTransferAborted>()));
+      final closed = Completer<void>();
+      final late = StreamController<List<int>>(onCancel: closed.complete);
+      addTearDown(late.close);
+      answer.complete(http.StreamedResponse(late.stream, 200));
+
+      await expectLater(closed.future, completes);
+    },
+    timeout: const Timeout(Duration(seconds: 10)),
+  );
 }

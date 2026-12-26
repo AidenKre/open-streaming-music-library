@@ -1,12 +1,12 @@
-// No secrets in logs: send() logs the method and the
-// path, never the query (a later piece puts the media token in a query).
+// No secrets in logs: getStream() logs the method and the
+// path, never the query.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test('send() logs method and path without the query', () async {
+  test('getStream() logs method and path without the query', () async {
     final api = testApiClient(
       'http://srv:1',
       MockClient((_) async => http.Response('ok', 200)),

@@ -1,7 +1,7 @@
 // ApiClient.putStream sends a streamed request body
 // (the upload content PUT) with its exact Content-Length, reports progress
 // as the transport pulls the body, runs once (a transfer retry restarts the
-// file under the caller's control), has no per-attempt timeout (a large file
+// file under the caller's control), has no silence limit (a large file
 // takes longer than any request timeout), checks the server instance stamp
 // like every other response, and classifies failures like every request.
 import 'dart:async';
@@ -155,8 +155,8 @@ void main() {
       },
     );
 
-    test('a long transfer is not cut by the per-attempt timeout', () async {
-      // Zero-length timers run in order: with a zero per-attempt timeout any
+    test('a long transfer is not cut by the silence limit', () async {
+      // Zero-length timers run in order: with a zero silence limit any
       // timeout would fire before this transport answers.
       client.setSilenceLimitForTest(Duration.zero);
       transport.onChunk = (_) async {

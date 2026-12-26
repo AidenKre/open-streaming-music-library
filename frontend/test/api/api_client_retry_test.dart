@@ -555,25 +555,25 @@ void main() {
     );
   });
 
-  group('ApiClient retry — per-attempt timeout', () {
+  group('ApiClient retry — silence limit', () {
     // Virtual time (testWidgets): both the mock's Future.delayed and the
     // client's .timeout() are Dart timers, so the fake clock drives them.
-    testWidgets('hung request hits per-attempt timeout, retries, '
+    testWidgets('hung request hits the silence limit, retries, '
         'then throws NetworkException', (tester) async {
       var calls = 0;
       api = testApiClient(
         'http://localhost:8000',
         MockClient((req) async {
           calls++;
-          // Block 5x the configured per-attempt timeout. The .timeout() in
-          // _withRetry must fire to drive retries; if it didn't, this test
+          // Block 5x the configured silence limit. The limit
+          // must fire to drive retries; if it didn't, this test
           // would take 1.5s (3 × 500ms) instead of ~300ms and we'd notice.
           await Future<void>.delayed(const Duration(milliseconds: 500));
           return Response('never', 200);
         }),
       );
-      // Shrink the per-attempt timeout to 100ms so this test runs in ms,
-      // not seconds. The contract under test is unchanged: a per-attempt
+      // Shrink the silence limit to 100ms so this test runs in ms,
+      // not seconds. The contract under test is unchanged: a
       // hang triggers TimeoutException → retry → eventual NetworkException.
       api.setSilenceLimitForTest(const Duration(milliseconds: 100));
 
@@ -600,7 +600,7 @@ void main() {
     });
 
     testWidgets(
-      'per-attempt timeout fires INDEPENDENTLY of the configured value',
+      'the silence limit fires INDEPENDENTLY of the configured value',
       (tester) async {
         api = testApiClient(
           'http://localhost:8000',
@@ -711,7 +711,7 @@ void main() {
 
   group('ApiClient retry — getStream', () {
     test(
-      'send retries on initial 503 and returns StreamedResponse on success',
+      'getStream retries on initial 503 and returns the answer on success',
       () async {
         var calls = 0;
         api = testApiClient(
@@ -1043,7 +1043,7 @@ void main() {
       );
     });
 
-    test('send: persistent SocketException → NetworkException', () async {
+    test('getStream: persistent SocketException → NetworkException', () async {
       api = testApiClient(
         'http://localhost:8000',
         MockClient.streaming((req, body) async {
