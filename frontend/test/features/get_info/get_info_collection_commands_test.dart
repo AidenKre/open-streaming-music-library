@@ -216,10 +216,10 @@ void _mergeTests() {
       'An artist named Quintet already exists. Saving merges the two and moves '
       '2 albums and 1 single to Quintet. The name changes on 4 tracks, and '
       'Quintet then has 6. The Band is no longer listed.\n\n'
-      'Albums with the same name are not combined: Morning becomes Morning '
-      '(The Band).',
+      'Albums that both have are kept, not combined. These get another name:\n'
+      '“Morning” becomes “Morning (The Band)”.',
     );
-    expect(question.warning, 'This cannot be undone.');
+    expect(question.warning, "A merge can't be undone.");
     expect(question.confirmLabel, 'Merge and save');
     h.answer(yes: false);
     await h.shows((state) => !state.isSaving);

@@ -79,6 +79,7 @@ const _onEveryLayout = {
   'Download album': 'download',
   'Refresh': 'refresh',
   'Select': 'select',
+  'Get info': 'get info',
 };
 
 const _onWideOnly = {

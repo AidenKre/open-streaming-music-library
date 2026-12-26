@@ -47,6 +47,8 @@ class TagForm extends StatefulWidget {
     required this.compact,
     this.wide,
     this.hints = const {},
+    this.mixed = const {},
+    this.helpers = const {},
     this.suggestions,
     this.isReadOnly = false,
   });
@@ -81,6 +83,13 @@ class TagForm extends StatefulWidget {
   /// in the [edit]: 'Tracks have multiple genres: Ambient, Folk'. It is on one
   /// line and ends with an ellipsis where that is too short.
   final Map<String, String> hints;
+
+  /// By [FieldDescriptor.key], what stands in an untouched field whose tracks
+  /// differ. It is shown whole, unlike one of the [hints].
+  final Map<String, String> mixed;
+
+  /// By [FieldDescriptor.key], a line below the field.
+  final Map<String, String> helpers;
 
   /// Null while there are none.
   final TagSuggestions? suggestions;

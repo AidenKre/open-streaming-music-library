@@ -8,6 +8,8 @@ final class GetInfoCollectionState extends GetInfoEditState {
     required super.status,
     required super.tabName,
     required this.title,
+    required this.artist,
+    required this.fileCount,
     required this.facts,
     required super.tags,
     required super.stored,
@@ -30,6 +32,13 @@ final class GetInfoCollectionState extends GetInfoEditState {
   /// than the page was opened for. As a person reads it; null until it is read,
   /// and once it is gone.
   final String? title;
+
+  /// The artist of an album, as a person reads it; null for an artist and when
+  /// it is not known.
+  final String? artist;
+
+  /// How many files on the server a save can rewrite: a WAV file never is.
+  final int fileCount;
 
   /// Null as [title] is.
   final CollectionFacts? facts;
@@ -57,6 +66,8 @@ final class GetInfoCollectionState extends GetInfoEditState {
   List<Object?> get fields => [
     ...super.fields,
     title,
+    artist,
+    fileCount,
     facts,
     mixed,
     reach,

@@ -125,6 +125,7 @@ class TextField extends StatefulWidget {
     this.note,
     this.hasClearButton = false,
     this.suggestions = const [],
+    this.hintIsContent = false,
   }) : assert(
          (label ?? hint ?? '') != '',
          'A field without a label is named by its hint.',
@@ -244,6 +245,11 @@ class TextField extends StatefulWidget {
   /// finds a button for each, the marked one selected, and says how many there
   /// are when that changes: '3 suggestions'.
   final List<String> suggestions;
+
+  /// Whether the [hint] stands for what the field holds, such as several values
+  /// at once. It is then shown whole, and while nothing is typed and the field
+  /// has no focus its frame is fainter and has no ground.
+  final bool hintIsContent;
 
   @override
   State<TextField> createState() => _TextFieldState();

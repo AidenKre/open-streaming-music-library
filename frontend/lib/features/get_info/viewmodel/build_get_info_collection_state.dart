@@ -19,6 +19,8 @@ GetInfoCollectionState buildGetInfoCollectionState(
     status: reading.status,
     tabName: reading.tabName,
     title: info == null ? null : _titleOf(info, editing.justSaved),
+    artist: null,
+    fileCount: 0,
     facts: info?.facts,
     tags: tags,
     stored: stored,

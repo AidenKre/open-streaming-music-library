@@ -2,12 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
+import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/switch.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/text_fields.dart';
+import '../../../ui/common/approved_tag_forms.dart' show nightDrive;
 import '../../../ui/common/tag_form_stage.dart' show fieldLabelled;
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../fake_get_info_commands.dart';
@@ -26,6 +28,7 @@ void main() {
   _fileWriteTests();
   _convertTests();
   _backTests();
+  _singleTests();
 }
 
 void _factTests() {
@@ -321,5 +324,42 @@ void _backTests() {
     await tester.pumpAndSettle();
     expect(commands.calls, isEmpty);
     expect(find.byType(GetInfoPage), findsNothing);
+  });
+}
+
+void _singleTests() {
+  testWidgets('a single says that it is one, what stands in the fields it has '
+      'no value for, and why it has no numbers', (tester) async {
+    final tags = [
+      for (final tag in defaultEditableTrackFields)
+        if (tag.key != 'track_number' && tag.key != 'disc_number') tag,
+    ];
+    final state = infoState(
+      isSingle: true,
+      tags: tags,
+      stored: {...nightDrive, 'album': null, 'date': null},
+    );
+    await showInfo(tester, state);
+    expect(find.text('Night Drive · single'), findsOneWidget);
+    expect(tester.widget<TagForm>(find.byType(TagForm)).hints, const {
+      'album': 'No album',
+      'date': 'unknown',
+    });
+    expect(
+      find.text(
+        'No track or disc number: a single has no album. Type an album name '
+        'to move it into that album.',
+      ),
+      findsOneWidget,
+    );
+
+    await showInfo(tester, state, width: 1280);
+    expect(
+      find.text(
+        'None: a single has no album, so no track or disc number. Type an '
+        'album name to move it into that album.',
+      ),
+      findsOneWidget,
+    );
   });
 }

@@ -20,6 +20,7 @@ void main() {
   _mixedTagTests();
   _convertTests();
   _whereaboutsTests();
+  _drawnFactTests();
 }
 
 FieldDescriptor _text(String key, String label) =>
@@ -224,4 +225,30 @@ void _whereaboutsTests() {
       }
     }),
   );
+}
+
+void _drawnFactTests() {
+  test('an album names its artist, and counts the files that a save can '
+      'rewrite, which the question says too', () async {
+    final h = await GetInfoCollectionHarness.create(firstAlbum);
+    await h.writeMetadata(
+      'a',
+      const TrackmetadataCompanion(codec: Value('pcm_s16le')),
+    );
+    final opened = await h.open();
+    expect((opened.artist, opened.fileCount), ('The Band', 1));
+
+    h.commands.pressEdit();
+    h.type({'album_artist': 'Trio'});
+    h.commands.setWritesFile(writesFile: true);
+    final question = await h.save();
+    expect(question?.body, contains(' 1 file '));
+    h.answer(yes: false);
+  });
+
+  test('an artist has no artist of its own to name', () async {
+    final h = await GetInfoCollectionHarness.create(theBand);
+    final state = await h.open();
+    expect((state.artist, state.fileCount), (null, 4));
+  });
 }
