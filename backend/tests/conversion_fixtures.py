@@ -123,6 +123,7 @@ def _make_orchestrator(
         database=db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
+        cover_art_dir=tmp_path / "cover_art",
         track_locks=TrackLocks(),
         encoder_coordinator=coordinator,
         cache=cache,
