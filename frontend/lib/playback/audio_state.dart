@@ -38,11 +38,8 @@ class PlaybackSlice {
   final Duration? measuredDuration;
   final double volume;
 
-  /// Nothing sounds, loads or is about to: no queue, or a stopped one.
-  bool get isStopped =>
-      status == PlayerStatus.idle &&
-      processing == EngineProcessingState.idle &&
-      !playWhenReady;
+  /// A Stop ended the sound, and nothing has sounded or been asked to since.
+  final bool isStopped;
 
   /// Best known duration: measured, else that of the current track in the
   /// library, else unknown (null, never zero).
@@ -57,6 +54,7 @@ class PlaybackSlice {
     this.position = Duration.zero,
     this.measuredDuration,
     this.volume = 1.0,
+    this.isStopped = false,
   });
 
   PlaybackSlice copyWith({
@@ -67,6 +65,7 @@ class PlaybackSlice {
     Duration? position,
     Object? measuredDuration = _unchanged,
     double? volume,
+    bool? isStopped,
   }) {
     return PlaybackSlice(
       currentTrack: currentTrack ?? this.currentTrack,
@@ -79,6 +78,10 @@ class PlaybackSlice {
           ? this.measuredDuration
           : measuredDuration as Duration?,
       volume: volume ?? this.volume,
+      isStopped:
+          (isStopped ?? this.isStopped) &&
+          !(playWhenReady ?? this.playWhenReady) &&
+          (processing ?? this.processing) == EngineProcessingState.idle,
     );
   }
 }

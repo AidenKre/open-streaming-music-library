@@ -29,6 +29,10 @@ class RecordingQueuePlayer extends QueuePlayer {
   @override
   AudioState build() => _initial;
 
+  /// No start runs here.
+  @override
+  Future<void> get startedUp => Future.value();
+
   void report(AudioState reported) => state = reported;
 
   /// The queue is now at the entry [itemId].
@@ -58,6 +62,10 @@ class RecordingQueuePlayer extends QueuePlayer {
 
   @override
   Future<void> resume() async => calls.add('resume');
+
+  /// The play of a press that waited for a queue to be shown.
+  @override
+  Future<void> resumeIf(bool Function() isWanted) => resume();
 
   @override
   Future<void> pause() async => calls.add('pause');

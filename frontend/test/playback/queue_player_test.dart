@@ -8123,7 +8123,7 @@ void main() {
         await acquirePreview((g) => granted = g);
         expect(fakePlayer.pauseCalls, 1);
         final failures = issues.whereType<PlaybackTaskFailed>().toList();
-        expect(failures.map((f) => f.task), ['relinquish']);
+        expect(failures.map((f) => f.task), ['cursor save']);
         expect(failures.single.error, isA<StateError>());
         fakePlayer.emitPlayerState(
           const EngineTransportState(false, EngineProcessingState.ready),

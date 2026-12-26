@@ -38,7 +38,9 @@ class NowPlayingPublisher {
   ({bool hasAlbumArt, int? coverArtId})? _currentArtSource;
   int _generation = 0;
   bool _cleared = true;
-  ({bool playing, PlayerStatus status, int? itemId})? _lastState;
+
+  /// What was last told of the transport, the processing state and the item.
+  Object? _lastState;
 
   void onState(AudioState? previous, AudioState next) {
     _publishNowPlaying(next);
@@ -126,14 +128,15 @@ class NowPlayingPublisher {
     _bridge.clearNowPlaying();
   }
 
-  /// Published on a transport, status or item change, or when the position
-  /// jumps (a seek); never per position tick: the OS extrapolates a playing
-  /// position from the last update itself.
+  /// Published on a change of the transport, of the processing state that the
+  /// system is told or of the item, or when the position jumps (a seek); never
+  /// per position tick: the OS extrapolates a playing position from the last
+  /// update itself.
   void _publishPlaybackState(AudioState next) {
     final state = (
       // The OS shows the desired transport (pause while buffering a play).
       playing: next.playback.playWhenReady,
-      status: next.playback.status,
+      processing: AudioServiceBridge.processingStateFrom(next),
       itemId: next.queue.currentItemId,
     );
     final position = next.playback.position;
@@ -149,7 +152,7 @@ class NowPlayingPublisher {
     _lastPublishedAt = now;
     _bridge.updatePlaybackState(
       playing: state.playing,
-      processingState: AudioServiceBridge.processingStateFrom(state.status),
+      processingState: state.processing,
       position: position,
     );
   }

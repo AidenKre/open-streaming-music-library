@@ -41,9 +41,8 @@ class FakePlaybackEngine implements PlaybackEngine {
   int pauseCalls = 0;
   int stopCalls = 0;
 
-  /// The desired transport as `JustAudioEngine` keeps it: a play stays
-  /// issued across a seed without autoplay (just_audio keeps `playing`
-  /// across a playlist replacement); only a pause or a stop clears it.
+  /// As `JustAudioEngine` keeps it: a play stays issued across a seed without
+  /// autoplay; only a pause or a stop clears it.
   bool wantsPlaying = false;
 
   /// What the adapter reports once a seeded load settles.
@@ -85,6 +84,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     }
     await beforeSeed?.call(sessionId);
     playlistRevision++; // like the engine: every seed is a new revision
+    needsSeed = false;
     seedRevision = playlistRevision;
     _loadedEntries = _sorted(entries);
     _currentLocalIndex = _loadedEntries.indexWhere(
@@ -121,9 +121,8 @@ class FakePlaybackEngine implements PlaybackEngine {
     }
   }
 
-  /// The next seeds that fail after they replaced the playlist. The interface
-  /// lets `setSeed` throw; `JustAudioEngine` does so only before it changes
-  /// anything.
+  /// The next seeds that fail after they replaced the playlist. Only the
+  /// interface lets `setSeed` throw then, not `JustAudioEngine`.
   int seedFailuresAfterReplacing = 0;
 
   @override
@@ -274,8 +273,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     duringRebuild?.call();
   }
 
-  /// Runs inside every rebuild (a plugin reporting states while its native
-  /// playlist is edited, e.g. completed → buffering → completed again).
+  /// Runs inside every rebuild, as a plugin reports states during its edits.
   void Function()? duringRebuild;
 
   /// Like the real engine: an insert (`addEntries`,
@@ -382,6 +380,8 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   @override
   int playlistRevision = 0;
+  @override
+  bool needsSeed = false;
 
   /// The playlist revision of the latest seed.
   int seedRevision = 0;
