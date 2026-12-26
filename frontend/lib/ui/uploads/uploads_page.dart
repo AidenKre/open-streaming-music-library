@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_list_text.dart';
@@ -10,7 +11,6 @@ import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/upload_cancel_text.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show FolderWalkResult, folderReadText;
-import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/ui/uploads/upload_children_page.dart';
 import 'package:frontend/ui/uploads/upload_explained.dart';
@@ -686,7 +686,9 @@ class _UploadRowTile extends StatelessWidget {
     final total = row.totalBytes;
     final sizeText = sent == null
         ? row.sizeText
-        : uploadSizeText(sent: sent, total: total);
+        : total == null
+        ? '${formatBytesBriefly(sent)} sent'
+        : '${formatBytesBriefly(sent)} of ${formatBytesBriefly(total)}';
     final fraction = sent == null || total == null || total <= 0
         ? null
         : (sent / total).clamp(0.0, 1.0);
