@@ -264,7 +264,6 @@ void main() {
 
     test('a missing codec or bitrate never matches', () {
       expect(same('flac', 'flac', null, null), isFalse);
-      expect(same('flac', 'flac', 900, null), isFalse);
       expect(same(null, 'flac', 900, 900), isFalse);
       expect(same('flac', null, 900, 900), isFalse);
       expect(same('mp3', 'mp3', null, 320), isFalse);

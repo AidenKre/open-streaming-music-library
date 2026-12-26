@@ -37,7 +37,7 @@ class _Server {
   final failures = <Exception?>[];
 
   /// Posts are taken, but no page can be read.
-  var cannotBeRead = false;
+  bool cannotBeRead = false;
 
   late final api = FakeHistoryApi(onPost: _take, onChanges: _answer);
 

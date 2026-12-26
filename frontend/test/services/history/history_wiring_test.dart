@@ -67,6 +67,39 @@ HistoryEventPayload _event(String uuid) => HistoryEventPayload(
   occurredAt: 1000,
 );
 
+/// A /history server that takes each batch, whose UUIDs it records in
+/// [posted], and serves what it took.
+MockClient _historyServer(List<List<String>> posted) {
+  final stored = <Map<String, Object?>>[];
+  return MockClient((req) async {
+    final Map<String, Object?> body;
+    if (req.method == 'POST' && req.url.path == '/history') {
+      final events =
+          ((jsonDecode(req.body) as Map<String, Object?>)['events'] as List)
+              .cast<Map<String, Object?>>();
+      final uuids = [for (final e in events) e['event_uuid']! as String];
+      posted.add(uuids);
+      for (final event in events) {
+        stored.add({...event, 'revision': stored.length + 1, 'received_at': 9});
+      }
+      body = {'acknowledged': uuids};
+    } else if (req.url.path == '/history/changes') {
+      body = {
+        'events': stored,
+        'nextCursor': null,
+        'latestRevision': stored.length,
+      };
+    } else {
+      return http.Response('not found', 404);
+    }
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+}
+
 /// An API client that fails every request: the scope's default for a case
 /// that must not reach the network; a case that needs answers passes its own.
 ApiClient _noClient() => testApiClient(
@@ -228,44 +261,7 @@ void main() {
       final db = testDatabase();
       final token = await seedTestBinding(db);
       final posted = <List<String>>[];
-      final stored = <Map<String, Object?>>[];
-      final api = testApiClient(
-        'http://test',
-        MockClient((req) async {
-          if (req.method == 'POST' && req.url.path == '/history') {
-            final events =
-                ((jsonDecode(req.body) as Map<String, Object?>)['events']
-                        as List)
-                    .map((e) => (e as Map)['event_uuid'] as String)
-                    .toList();
-            posted.add(events);
-            for (final uuid in events) {
-              stored.add({
-                ..._event(uuid).toJson(),
-                'revision': stored.length + 1,
-                'received_at': 9,
-              });
-            }
-            return http.Response(
-              jsonEncode({'acknowledged': events}),
-              200,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          if (req.url.path == '/history/changes') {
-            return http.Response(
-              jsonEncode({
-                'events': stored,
-                'nextCursor': null,
-                'latestRevision': stored.length,
-              }),
-              200,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          return http.Response('not found', 404);
-        }),
-      );
+      final api = testApiClient('http://test', _historyServer(posted));
       // The insert arms the 1 s debounce; it is held, so the one requested
       // pass below is the only one that can run.
       final timers = ManualTimers();
