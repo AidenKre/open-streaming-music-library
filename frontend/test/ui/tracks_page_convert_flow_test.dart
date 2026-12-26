@@ -999,7 +999,7 @@ void main() {
 
         // The poll scheduled by refreshAll fires once, finds nothing active,
         // and stops.
-        await tester.pump(ConversionJobsNotifier.pollInterval);
+        await tester.pump(const Duration(seconds: 3));
         await teardownTree(tester);
       },
     );

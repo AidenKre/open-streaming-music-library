@@ -27,29 +27,16 @@ enum BackoffReason {
 /// Complements the per-request `RetryPolicy` (api/retry_policy.dart), which
 /// retries one HTTP call; this schedule paces whole passes.
 class BackoffSchedule {
-  BackoffSchedule({
-    List<Duration> steps = defaultSteps,
-    double jitter = 0.2,
-    Random? random,
-    Duration offlineWait = defaultOfflineWait,
-    Duration capabilityWait = defaultCapabilityWait,
-    Duration permanentWait = defaultPermanentWait,
-  }) : _steps = List.unmodifiable(steps),
-       _jitter = jitter,
-       _random = random ?? Random(),
-       _offlineWait = offlineWait,
-       _capabilityWait = capabilityWait,
-       _permanentWait = permanentWait {
-    if (steps.isEmpty) {
-      throw ArgumentError.value(steps, 'steps', 'must not be empty');
-    }
+  BackoffSchedule({double jitter = 0.2, Random? random})
+    : _jitter = jitter,
+      _random = random ?? Random() {
     if (jitter < 0 || jitter >= 1) {
       throw ArgumentError.value(jitter, 'jitter', 'must be in [0, 1)');
     }
   }
 
   /// The transient ladder: 1, 2, 4, 8, 16, 30 s (then 30 s).
-  static const defaultSteps = [
+  static const steps = [
     Duration(seconds: 1),
     Duration(seconds: 2),
     Duration(seconds: 4),
@@ -59,20 +46,16 @@ class BackoffSchedule {
   ];
 
   /// Offline: re-check once a minute.
-  static const defaultOfflineWait = Duration(minutes: 1);
+  static const offlineWait = Duration(minutes: 1);
 
   /// Capability missing: a server upgrade is rare, so every 5 minutes.
-  static const defaultCapabilityWait = Duration(minutes: 5);
+  static const capabilityWait = Duration(minutes: 5);
 
   /// Permanent / quarantined: every 30 minutes.
-  static const defaultPermanentWait = Duration(minutes: 30);
+  static const permanentWait = Duration(minutes: 30);
 
-  final List<Duration> _steps;
   final double _jitter;
   final Random _random;
-  final Duration _offlineWait;
-  final Duration _capabilityWait;
-  final Duration _permanentWait;
   int _attempts = 0;
 
   /// Transient delays handed out since construction or the last [reset].
@@ -87,9 +70,9 @@ class BackoffSchedule {
   }) {
     final delay = switch (reason) {
       BackoffReason.transient => _nextTransient(),
-      BackoffReason.offline => _offlineWait,
-      BackoffReason.capabilityMissing => _capabilityWait,
-      BackoffReason.permanent => _permanentWait,
+      BackoffReason.offline => offlineWait,
+      BackoffReason.capabilityMissing => capabilityWait,
+      BackoffReason.permanent => permanentWait,
     };
     if (retryAfter != null && retryAfter > delay) return retryAfter;
     return delay;
@@ -99,7 +82,7 @@ class BackoffSchedule {
   void reset() => _attempts = 0;
 
   Duration _nextTransient() {
-    final step = _steps[min(_attempts, _steps.length - 1)];
+    final step = steps[min(_attempts, steps.length - 1)];
     _attempts++;
     final factor = 1 + _jitter * (2 * _random.nextDouble() - 1);
     return Duration(microseconds: (step.inMicroseconds * factor).round());
