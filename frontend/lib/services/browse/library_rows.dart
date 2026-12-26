@@ -37,6 +37,7 @@ final libraryRowsProvider = Provider.autoDispose
       );
     });
 
+/// [facts] is null while they are not known, and in a list that shows none.
 LibraryArtistRow libraryArtistRowOf(
   ArtistUI artist,
   CollectionMarks marks, {

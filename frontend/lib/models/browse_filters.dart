@@ -6,8 +6,8 @@ enum OfflineFilterPolicy {
   /// For a page with a filter of its own.
   autoApply,
 
-  /// Never touched by connectivity: Home's filter, and the one of its recently
-  /// played list.
+  /// Never touched by connectivity: only the user, or the page around it,
+  /// changes it.
   manual,
 }
 
