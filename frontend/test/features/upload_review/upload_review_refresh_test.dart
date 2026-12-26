@@ -41,13 +41,15 @@ void _refreshTests() {
     for (final end in ends) {
       final h = await _editedSecondFile();
       expect(h.sync.userSyncs, isEmpty);
-      h.commands
-        ..pressRefresh()
-        ..pressRefresh();
+      var ended = false;
+      unawaited(h.commands.pressRefresh().then((_) => ended = true));
+      unawaited(h.commands.pressRefresh());
       h.review.snap = [...h.review.snap, file('u0')];
       final before = h.state;
       expect(before.positionText, 'File 2 of 3');
 
+      await pumpEventQueue();
+      expect(ended, isFalse);
       end(h.sync.userSyncs.single);
       final after = await h.shows(
         (state) => state.positionText != 'File 2 of 3',
@@ -56,6 +58,8 @@ void _refreshTests() {
       expect((after.file, after.edit), (before.file, before.edit));
       expect(after.tagWriting.isOn, isTrue);
       expect(after.status, const ReadyStatus());
+      await pumpEventQueue();
+      expect(ended, isTrue);
     }
   });
 
@@ -67,7 +71,7 @@ void _refreshTests() {
     expect((h.fileOnScreen, state.status), ('u2', const ReadyStatus()));
 
     h.review.snapshotError = noConnection;
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.sync.userSyncs.single.complete(null);
     final failed = await h.shows((state) => state.notice != null);
     expect(failed.notice, "Can't reach your server right now.");
@@ -81,7 +85,7 @@ void _refreshTests() {
     expect((await h.opens()).canRefresh, isTrue);
     h.offline.set(true);
     await h.shows((state) => !state.canRefresh);
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, isEmpty);
   });
 }

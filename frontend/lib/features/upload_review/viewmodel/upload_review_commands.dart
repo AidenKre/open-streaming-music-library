@@ -31,8 +31,9 @@ abstract interface class UploadReviewCommands {
   /// Try again after the files could not be read.
   void pressTryAgain();
 
-  /// Syncs the library, and then reads the files again.
-  void pressRefresh();
+  /// Syncs the library, and then reads the files again. Completes once the sync
+  /// has ended, however it did; pressed again until then it starts no second.
+  Future<void> pressRefresh();
 
   /// Adds the files that became ready since the last read.
   void pressShowNewFiles();

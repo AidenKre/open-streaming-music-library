@@ -28,6 +28,9 @@ class _MemoryCoverState extends ConsumerState<MemoryCover> {
   /// a print by its instance.
   _MemoryPrint? _print;
 
+  /// Whether the page of the cover is in sight.
+  bool _isInSight = false;
+
   /// Tells what holds the cover which print it shows; null where nothing holds
   /// it.
   ShownPrint? _holder;
@@ -44,13 +47,29 @@ class _MemoryCoverState extends ConsumerState<MemoryCover> {
     if (print == old) return;
     print?.printer.show(print);
     old?.printer.leave(old);
+    if (_isInSight) {
+      print?.printer.comeIntoSight(print);
+      old?.printer.goOutOfSight(old);
+    }
     _print = print;
     _holder?.follow(null);
+  }
+
+  /// Tells the printer whether the print is in sight.
+  void _tellInSight(bool isInSight) {
+    if (isInSight == _isInSight) return;
+    _isInSight = isInSight;
+    final print = _print;
+    if (print == null) return;
+    isInSight
+        ? print.printer.comeIntoSight(print)
+        : print.printer.goOutOfSight(print);
   }
 
   @override
   Widget build(BuildContext context) {
     _holder = ShownPrintScope.maybeOf(context);
+    _tellInSight(TickerMode.valuesOf(context).enabled);
     final bytes = widget.bytes;
     final style = ref.watch(coverStyleProvider);
     final printer = ref.watch(coverPrinterProvider);

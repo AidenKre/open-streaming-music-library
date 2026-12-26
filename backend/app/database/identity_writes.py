@@ -161,8 +161,8 @@ class IdentityWrites:
         hash, which is re-pended), else re-pends it unless 'unavailable'; and
         sends the match back to pending. A fingerprint carried by ``identity`` is
         ignored (``_identity_column_values`` returns identity columns only). When
-        the stored exact state is 'unsupported' the track's open exact pairs are
-        removed in the same transaction (dismissed pairs stay).
+        the audio changed the track's open exact pairs are removed in the same
+        transaction (dismissed pairs stay).
         The track's ``file_size`` is written too (None: unknown), and its bit
         depth from ``identity``: those of the placed file, never the old
         master's."""
@@ -198,7 +198,7 @@ class IdentityWrites:
             "WHERE uuid_id = ?",
             (*values.values(), uuid_id),
         )
-        if cursor.rowcount > 0 and values["exact_state"] in EXACT_NOT_COMPARABLE_STATES:
+        if cursor.rowcount > 0 and not audio_unchanged:
             IdentityWrites._drop_open_pairs_in(conn, uuid_id, "exact")
         return cursor.rowcount > 0
 

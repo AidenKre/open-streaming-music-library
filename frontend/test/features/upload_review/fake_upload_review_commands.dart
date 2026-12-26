@@ -39,7 +39,7 @@ class FakeUploadReviewCommands
   void pressTryAgain() => calls.add('try again');
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async => calls.add('refresh');
 
   @override
   void pressShowNewFiles() => calls.add('show new files');

@@ -30,7 +30,7 @@ class ReviewMessages extends StatelessWidget {
         children: [
           SyncLineView(
             line: state.syncLine,
-            onTryAgain: () async => commands.pressRefresh(),
+            onTryAgain: commands.pressRefresh,
             onOpenSettings: commands.pressSettings,
           ),
           if (state.notice case final notice?)

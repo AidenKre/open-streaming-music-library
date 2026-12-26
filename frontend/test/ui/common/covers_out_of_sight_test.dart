@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/cover_printer.dart';
+import 'package:frontend/ui/common/memory_cover.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -141,6 +142,62 @@ void _orderTests() {
 }
 
 void _hiddenFromTheStartTests() {
+  for (final (name, staysInSight) in [
+    ('in sight is printed before the others', true),
+    ('that has gone out of sight is printed in its turn', false),
+  ]) {
+    testWidgets('the picture inside a file $name', (tester) async {
+      final picture = stripes();
+      final file = await tester.runAsync(() async {
+        final data = await picture.toByteData(format: ui.ImageByteFormat.png);
+        return data!.buffer.asUint8List();
+      });
+      final stage = CoverStage(
+        tester,
+        style: .asciiFullColor,
+        ready: {1: picture, 2: picture},
+      );
+      final printer = _NotingPrinter(stage.prints.run);
+      addTearDown(printer.dispose);
+      Future<void> show({bool? isFileInSight}) => stage.show([
+        ProviderScope(
+          overrides: [coverPrinterProvider.overrideWithValue(printer)],
+          child: Column(
+            children: [
+              TickerMode(enabled: false, child: _covers(const [1, 2])),
+              if (isFileInSight != null)
+                TickerMode(
+                  enabled: isFileInSight,
+                  child: SizedBox.square(
+                    dimension: 60,
+                    child: MemoryCover(file),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ], size: 400);
+      await show();
+      await printer.untilAsked(tester, 2);
+      await stage.untilPrinting(1);
+      await show(isFileInSight: true);
+      await printer.untilAsked(tester, 3);
+      await show(isFileInSight: staysInSight);
+      for (var print = 2; print <= 3; print++) {
+        stage.prints.finish(const Color(0xFF00FF00));
+        await stage.untilPrinting(print);
+      }
+
+      final [first, second, ofFile] = printer.asked;
+      expect(
+        stage.prints.seeds,
+        staysInSight ? [first, ofFile, second] : [first, second, ofFile],
+      );
+      stage.prints.finish(const Color(0xFF00FF00));
+      await tester.pump();
+    });
+  }
+
   testWidgets('covers that were never in sight are printed after the one that '
       'is', (tester) async {
     final picture = stripes();

@@ -59,7 +59,7 @@ class UploadReviewPage extends ConsumerWidget {
       exit: .back,
       refresh: RefreshButton(
         enabled: state.canRefresh,
-        onRefresh: () async => commands.pressRefresh(),
+        onRefresh: commands.pressRefresh,
       ),
       headerButtons: areInFirstLine ? _narrow(moves) : const [],
       actions: areInFirstLine ? const [] : moves,
