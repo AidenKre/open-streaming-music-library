@@ -2236,8 +2236,8 @@ class QueuePlayer extends Notifier<AudioState>
         !_streamsUnavailable) {
       // A present download that failed is only suspected: it streams
       // (the recovery below) and is marked damaged once that stream plays.
-      // Offline it is skipped and never marked: a platform failure there
-      // would else mark every download in the run.
+      // While streams can't play it is skipped and never marked: a platform
+      // failure there would else mark every download in the run.
       _downloadFaults.suspect(sessionId, itemId, uuid, sourcePath!);
     }
     _issues.publish(PlaybackSourceFailed(uuid, kind, errorCode: errorCode));
