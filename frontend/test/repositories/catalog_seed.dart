@@ -65,6 +65,7 @@ class CatalogSeed {
       'last_updated': 1700000100,
       'revision': 1,
       'master_size': masterSize,
+      'bits_per_sample': bitDepth,
       'metadata': {
         'title': title ?? 'Track $uuid',
         'artist': artistName ?? 'artist-$artistId',
@@ -78,7 +79,6 @@ class CatalogSeed {
         'duration': duration,
         'bitrate_kbps': 320.0,
         'sample_rate_hz': sampleRate,
-        'bit_depth': bitDepth,
         'channels': 2,
         'has_album_art': art != null,
         'cover_art_id': art,
