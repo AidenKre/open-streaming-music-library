@@ -53,6 +53,8 @@ class UploadsViewModel extends ViewModel<UploadsState>
     final isRead = counts != null && _reading.overview != null;
     int count(UploadFilter filter) =>
         UploadIntentStore.countUnder(counts!, filter);
+    // A chip chosen before must not hide files that are added later.
+    if (isRead && count(UploadFilter.all) == 0) _filter = UploadFilter.all;
     final rowCount = isRead ? count(_filter) : null;
     return UploadsState(
       status: switch (rowCount) {
