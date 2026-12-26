@@ -284,6 +284,8 @@ void _failureTests() {
     await h.edit({'title': 'Midday', 'genre': 'Jazz', 'year': null});
     await h.save();
     expect(h.messages, ["Couldn't save the changes."]);
+    expect(h.failures.lines.single, startsWith("Couldn't save the changes."));
+    expect(h.failures.lines.single, isNot(contains('disk full')));
     expect(h.state.isEditing, isTrue);
     expect(h.state.edit.values, {
       'title': 'Midday',

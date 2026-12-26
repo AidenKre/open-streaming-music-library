@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-from app.database.tracks import normalize_edit_fields
 from app.services.metadata import is_wav
 from app.services.upload_errors import upload_item_not_committable
 from app.services.upload_receipt import _item_dir
@@ -14,6 +13,22 @@ _EXTENSIONS = {
     "wav": ".wav",
     "mov,mp4,m4a,3gp,3g2,mj2": ".m4a",
 }
+
+
+def writes_tags(claimed: dict) -> bool:
+    """Whether the claimed import writes tags into its copy of the file."""
+    return bool(claimed["write_tags"] and json.loads(claimed["edits"]))
+
+
+def copy_needs_no_decode(claimed: dict) -> bool:
+    """An import that writes no tags, whose staged exact hash is current and
+    whose received SHA-256 is known: comparing its byte copy with that is enough."""
+    staged_row = claimed["identity"]
+    return (
+        not writes_tags(claimed)
+        and (staged_row["exact_state"] if staged_row is not None else None) == "current"
+        and claimed["received_sha256"] is not None
+    )
 
 
 def validated_extension(detected: dict | None) -> str | None:
@@ -29,6 +44,16 @@ def tag_write_supported(detected: dict | None) -> bool | None:
     if extension is None:
         return None
     return not is_wav(Path("x" + extension))
+
+
+def with_typed_tags(row: dict, edits: dict) -> dict:
+    """``edits`` over the tags typed for an earlier, failed commit of the item; an edit of
+    year or date replaces both."""
+    stored = row["detected_metadata"]
+    typed = {} if stored is None else json.loads(stored).get("typed_tags", {})
+    if edits.keys() & {"year", "date"}:
+        typed = {k: v for k, v in typed.items() if k not in ("year", "date")}
+    return {**typed, **edits}
 
 
 def commit_journal_fields(
@@ -66,12 +91,3 @@ def commit_journal_fields(
             _item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"
         ),
     }
-
-
-def reviewed_fields(journaled: str) -> dict:
-    """The journaled edits with year and date in agreement. A year typed beside an
-    emptied date is an edit of the year alone: the emptied date would empty it too."""
-    edits = json.loads(journaled)
-    if edits.get("year") is not None and edits.get("date") is None:
-        edits.pop("date", None)
-    return normalize_edit_fields(edits)

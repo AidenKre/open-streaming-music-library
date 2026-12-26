@@ -23,6 +23,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
 
@@ -99,9 +100,7 @@ void main() {
     db = testDatabase();
     binding = ServerBindingRepository(db);
     cursors = SyncCursorStore(db);
-    token = (await binding.ensureProvisional(
-      'http://test:8080',
-    )).localBindingId;
+    token = (await binding.bind('http://test:8080')).localBindingId;
     pages = {};
     requestedAfters = [];
     holdResponses = null;
@@ -361,7 +360,7 @@ void main() {
       final run = (await service()).syncChanges();
       await arrived;
       await binding.fence();
-      await binding.ensureProvisional('http://test:8080'); // re-bound
+      await binding.bind('http://test:8080'); // re-bound
       holdResponses!.complete();
       await expectLater(run, throwsA(isA<BindingFencedException>()));
       expect(await reconciled(), isFalse);

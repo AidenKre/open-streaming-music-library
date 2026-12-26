@@ -13,8 +13,9 @@ enum LibrarySort {
   /// By year, oldest first, then title. Artists have no year: by name.
   year,
 
-  /// By the time the track was added, newest first. An album or artist counts
-  /// as added with its newest track.
+  /// By the time the track was added, newest first; tracks added at one time
+  /// album by album, each in its own order. An album or artist counts as added
+  /// with its newest track.
   dateAdded,
 
   /// By the newest listen of the track, or of any track of the album or

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
+import 'package:frontend/api/same_host_redirects.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart'
     show DatabaseVersionRefused, databaseVersionRefusalIn;
@@ -23,6 +24,7 @@ import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/server_address.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';

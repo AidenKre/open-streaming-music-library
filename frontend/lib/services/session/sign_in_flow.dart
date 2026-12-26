@@ -111,11 +111,9 @@ class _SignInFlow {
       await revokeSignIn(held);
       return const SignInFailed(SignInNotSavedFailure.message);
     }
-    // The same (instance, user) pair as the binding row, or no row. Every
-    // row carries both ids ([persistSignIn], its one writer, stores them), so
-    // a row lacking one is never the same pair. Exact on purpose: this
-    // decides a reset, and both ids come from the server's own answers.
-    // Only the header stamp is compared leniently.
+    // The same (instance, user) pair as the binding row, or no row. Exact on
+    // purpose: this decides a reset, and both ids come from the server's own
+    // answers. Only the header stamp is compared leniently.
     final sameInstance = row?.instanceId == session.serverInstanceId;
     if (row == null || (sameInstance && row.userId == session.user.id)) {
       try {
@@ -167,7 +165,7 @@ class _SignInFlow {
       // An existing row is returned unchanged: it is this same pair.
       await _ref
           .read(serverBindingRepositoryProvider)
-          .ensureProvisional(
+          .ensureBinding(
             h.url,
             userId: h.session.user.id,
             instanceId: h.session.serverInstanceId,

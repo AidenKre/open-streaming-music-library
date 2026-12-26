@@ -98,7 +98,7 @@ Every user, the master admin included, may upload through the app until their li
 Send it one SIGTERM (what `systemctl stop` and `docker stop` send).
 
 - It stops taking requests, gives the requests in flight up to 30 seconds, ends those still running, puts unfinished work back and exits.
-- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start.
+- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start. An import that was cut off is finished then too.
 - Whatever stops the server must wait at least 75 seconds before killing it: a stop takes about 30 seconds, more during a long import. Docker waits 10 seconds by default; use `stop_grace_period: 75s` in a compose file or `docker stop -t 75`.
 - Without `--timeout-graceful-shutdown 30`, a stop waits for the slowest upload or listener, with no limit.
 - Send no second signal: a SIGINT after the SIGTERM makes the web server exit at once, without the application's shutdown.
@@ -148,7 +148,7 @@ Every database change is flushed to disk before the server confirms it (SQLite `
 - Copy the database only while the server is stopped and no admin command is running.
 - After a clean stop, `database.db` holds everything and the `-wal` file is gone or empty.
 - A `-wal` file that is not empty after a stop holds changes `database.db` does not. Copy all three files together, or start and stop the server first.
-- After an older copy is put back, a device that has read changes made since that copy says that the server was restored, and syncs again only once it is reset (**Settings → Disconnect**).
+- After an older copy is put back, a device that has read changes made since that copy says that the server was restored, and syncs again only once it is reset (**Settings → Disconnect**). Before the reset, let it finish sending its listens again (**Settings → History sync → Details**): the server no longer has those made since the copy.
 
 ## Import folders
 
@@ -171,14 +171,17 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 | Outcome | Where the file goes | Log line |
 | --- | --- | --- |
 | Imported | Moved into the library. An archive is deleted once every audio file in it is imported. | |
+| The same audio, artist, album and file name as a track whose own file is gone from the library | Takes the place of the lost file, once the track's audio hash is stored; the track keeps its edits, plays and lists | |
 | Refused for its content (a duplicate, a failed audio check) | `.imported/` in its import folder | `<file> of user <id> was not imported (<reason>) and was moved to .imported/.` |
 | An archive with a refused track, with no audio, or with audio the server does not import | `.imported/` | a WARNING for audio the server does not import |
+| An audio file that fails the check less than a minute after its last change (its copy may be paused) | Stays; tried again when it changes, after 10 minutes, or at the next start | `import failed: <file> of user <id> (still_arriving)` |
 | Could not be moved to `.imported/` | Stays; tried again at the next start | `import failed: <file> of user <id> (<reason>)` |
-| A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
+| A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move, or, for a track whose file is lost, a missing library folder or an unfinished edit) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
 
 - Moving a file back out of `.imported/` imports it again.
 - The "stays" lines are logged when the file first waits and when it changes, not at every try.
-- An archive still being copied waits until it is complete. A finished archive is unpacked once.
+- An archive still being copied waits until it is complete.
+- A finished archive is unpacked once, unless one of its songs has to wait. It is then unpacked again at each try, but its other songs are not imported a second time, even if they were edited or deleted in the app. The server forgets this when it restarts: the archive is then read anew.
 - A RAR written without its end block (RAR before 3.0, or `-en`) is never imported.
 - The audio check trusts the `.flac` extension: a text file named `.flac` is imported as a track with empty tags that cannot play.
 

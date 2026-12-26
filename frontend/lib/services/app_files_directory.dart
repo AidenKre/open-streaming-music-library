@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:frontend/services/capabilities.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 /// The folder function for the downloads (`tracks/`) and stored covers
@@ -11,6 +12,9 @@ Future<Directory> Function() appFilesDirectoryFor(Capabilities capabilities) =>
     capabilities.documentsFolderIsPrivate
     ? getApplicationDocumentsDirectory
     : getApplicationSupportDirectory;
+
+/// The folder of the downloads in [appFiles].
+String downloadsFolderIn(Directory appFiles) => p.join(appFiles.path, 'tracks');
 
 /// The folder function for files that may be lost, in a folder no other user
 /// of the computer can read.

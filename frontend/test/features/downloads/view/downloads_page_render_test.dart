@@ -22,10 +22,7 @@ void main() {
 }
 
 /// What the app words another way than the approved pages.
-const _reworded = {
-  'Could not download this track.': generalSentence,
-  'Mira Velde  ·  7.0 MB  ·  192 kbps': 'Mira Velde  ·  7 MB  ·  192 kbps',
-};
+const _reworded = {'Could not download this track.': generalSentence};
 
 void _approvedTests() {
   testWidgets('the page stands where the approved pages have it', (
@@ -45,7 +42,8 @@ void _approvedTests() {
               _reworded[line] ?? line: at,
           });
           expectButtonsAt(tester, {
-            for (final (:label, isMain: _, :at) in job.buttons) label: at,
+            for (final (:label, isMain: _, :at) in job.buttons)
+              '$label ${job.title}': at,
           });
         }
         window == compactWindow

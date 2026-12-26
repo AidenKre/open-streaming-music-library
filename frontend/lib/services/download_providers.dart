@@ -95,6 +95,9 @@ final downloadManagerProvider = Provider<DownloadManager>((ref) {
       }),
     );
   });
+  ref.listen(offlineModeProvider, (_, isOffline) {
+    if (isOffline) manager.endUnansweredRequests();
+  });
   // The next verification resumes downloads withheld while the server was not
   // verified, including a verification reached by the
   // gate's own retry, which fires no recovery edge.
@@ -125,6 +128,7 @@ final downloadReconciliationServiceProvider =
       return DownloadReconciliationService(
         db: ref.read(databaseProvider),
         statusReader: manager.statusReader,
+        appFiles: ref.read(downloadDirectoryProvider),
         startRun: () =>
             ref.read(lastSyncsProvider.notifier).start(SyncJob.downloadCheck),
       );

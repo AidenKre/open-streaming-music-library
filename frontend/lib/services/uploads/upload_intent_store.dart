@@ -699,9 +699,8 @@ class UploadIntentStore {
     return query.map(UploadIntentRecord._fromRow).getSingleOrNull();
   }
 
-  /// The row of run [runId] picked from [sourcePath], or null: one read
-  /// through `idx_upload_intents_path`. A resumed run's file the run
-  /// already holds.
+  /// The newest row of run [runId] picked from [sourcePath], or null: one read
+  /// through `idx_upload_intents_path`, for a resumed run's file.
   Future<UploadIntentRecord?> findInRunByPath(
     String bindingToken,
     String runId,
@@ -714,12 +713,13 @@ class UploadIntentStore {
                   t.sourcePath.equals(sourcePath) &
                   t.runId.equals(runId),
             )
+            ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
             ..limit(1))
           .map(UploadIntentRecord._fromRow)
           .getSingleOrNull();
 
-  /// The newest intent of this binding still waiting for bytes with this
-  /// digest and length, or null.
+  /// The newest intent of this binding with this digest and length that still
+  /// needs its bytes from this device, or null.
   Future<UploadIntentRecord?> findWaitingByDigest(
     String bindingToken, {
     required String sha256,
@@ -737,9 +737,7 @@ class UploadIntentStore {
             t.localBindingId.equals(bindingToken) &
             t.expectedSha256.equals(sha256) &
             t.expectedLength.equals(length) &
-            t.lastState.isIn(
-              UploadStateGroup.waitingForBytes.states.wireNames,
-            ) &
+            t.lastState.isIn(UploadStateGroup.needsBytesHere.states.wireNames) &
             (t.runId.isNull() | t.runId.isNotInQuery(waitingForFolder)),
       )
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])

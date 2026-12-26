@@ -10,6 +10,7 @@ TrackUI _track(String uuid, {required double? seconds}) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: seconds,
   bitrateKbps: null,
   sampleRateHz: null,

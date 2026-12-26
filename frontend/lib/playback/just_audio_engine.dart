@@ -38,8 +38,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       StreamController<int?>.broadcast();
   final StreamController<UnavailableAdvance> _unavailableAdvanceController =
       StreamController<UnavailableAdvance>.broadcast();
-  final StreamController<EngineLoadEvent> _loadEventsController =
-      StreamController<EngineLoadEvent>.broadcast();
+  final StreamController<EngineLoadFailure> _loadFailuresController =
+      StreamController<EngineLoadFailure>.broadcast();
   final StreamController<PlaybackObservation> _observationsController =
       StreamController<PlaybackObservation>.broadcast();
   final StreamController<EngineSourceFailure> _sourceFailuresController =
@@ -97,7 +97,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// that play is still the latest.
   int _playToken = 0;
 
-  /// Bumped by each [seek]: an older one that still waits is left out.
+  /// Bumped by each [seek] and [seekToItem]: a seek that still waits is then
+  /// left out.
   int _seekToken = 0;
 
   /// Set when the plugin took its playing flag back by itself while a play
@@ -274,13 +275,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   Future<void> releaseRemoteSources({required bool includeCurrent}) async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
-    final currentAt = currentItemId == null
-        ? null
-        : _indexOf(_issued, currentItemId);
-    final currentIsStream =
-        includeCurrent &&
-        currentAt != null &&
-        _issued[currentAt].identity.localPath == null;
     final position = _player.position;
     final token = _streamMediaToken;
     if (token == null || token.isEmpty) return;
@@ -301,7 +295,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       await _replaceNatively(
         generation,
         changes,
-        seekItem: currentIsStream ? currentItemId : null,
+        seekItem: currentItemId,
         seekTo: position,
       );
     });
@@ -349,7 +343,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     PlaybackTransitionCause cause = PlaybackTransitionCause.queueReplacement,
     Duration initialPosition = Duration.zero,
     bool autoPlay = false,
-    bool shuffleEnabled = false,
     PlaybackSourceKind? currentSourceKind,
   }) async {
     if (_isDisposed) return;
@@ -421,59 +414,40 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           try {
             await _mediaTokenPermit?.verdictSettled();
           } catch (_) {}
-          if (_superseded(generation, revision, seedSource)) return;
+          if (_superseded(generation)) return;
           handed = _withPermittedTokens(sources);
         }
-        final duration =
-            await loadAgainAfter<ja.PlayerInterruptedException, Duration?>(
-              () => _player.setAudioSources(
-                handed.map((source) => source.audio).toList(growable: false),
-                initialIndex: localIndex,
-                initialPosition: initialPosition,
-              ),
-              reset: _player.stop,
-              stillWanted: () => _wantedLoad == generation,
-            );
-        if (_superseded(generation, revision, seedSource)) return;
-        _applied = _seeded(handed);
-        _emitLoad(
-          revision,
-          EngineLoadOutcome.loaded,
-          duration: duration,
-          source: seedSource,
+        await loadAgainAfter<ja.PlayerInterruptedException, Duration?>(
+          () => _player.setAudioSources(
+            handed.map((source) => source.audio).toList(growable: false),
+            initialIndex: localIndex,
+            initialPosition: initialPosition,
+          ),
+          reset: _player.stop,
+          stillWanted: () => _wantedLoad == generation,
         );
+        if (_superseded(generation)) return;
+        _applied = _seeded(handed);
       } on ja.PlayerInterruptedException {
-        if (_superseded(generation, revision, seedSource)) return;
+        if (_superseded(generation)) return;
         // A stop cut the load short; the playlist itself was set.
         _applied = _seeded(handed);
-        _emitLoad(revision, EngineLoadOutcome.interrupted, source: seedSource);
       } on ja.PlayerException catch (error) {
-        if (_superseded(generation, revision, seedSource)) return;
+        if (_superseded(generation)) return;
         // The playlist itself was set before the load failed.
         _applied = _seeded(handed);
-        // The load event is this failure's report; the copy the plugin also
-        // put on its error stream (Android) is not re-reported at settle.
+        // Reported as the load failure; the copy the plugin also put on its
+        // error stream (Android) is not re-reported at settle.
         _heldFailure = null;
         _failedSinceLoad = true;
         _logError('Load failed', error);
-        _emitLoad(
-          revision,
-          EngineLoadOutcome.failed,
-          errorCode: error.code,
-          errorMessage: _redacted(error.message),
-          source: seedSource,
-        );
+        _reportLoadFailure(revision, seedSource, errorCode: error.code);
       } catch (error) {
         _logError('Load failed', error);
-        if (_superseded(generation, revision, seedSource)) return;
+        if (_superseded(generation)) return;
         _applied = _seeded(handed);
-        _heldFailure = null; // reported by the load event
-        _emitLoad(
-          revision,
-          EngineLoadOutcome.failed,
-          errorMessage: _redacted('$error'),
-          source: seedSource,
-        );
+        _heldFailure = null; // reported as the load failure
+        _reportLoadFailure(revision, seedSource);
       } finally {
         if (generation == _generation) _transitionDone(cause);
       }
@@ -752,12 +726,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         }
       }
       if (rescueTarget != null) {
-        _unavailableAdvanceController.add(
-          UnavailableAdvance(
-            itemId: rescueTarget.replacement.entry.itemId,
-            playPosition: rescueTarget.replacement.entry.playPosition,
-          ),
-        );
+        _reportUnavailable(rescueTarget.replacement.entry);
       }
     });
   }
@@ -796,6 +765,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // The position moved: a later end is not the one a play taken back by
     // the plugin was running into.
     _playTakenBack = null;
+    _seekToken++;
     // A failure held for the item being left is not the target's: the core
     // has moved on, and at the seek's settle it would be blamed on the wrong
     // source.
@@ -885,8 +855,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _playTakenBack = null;
     final token = ++_seekToken;
     _enqueue((_) async {
-      if (token == _seekToken) await _nativeSeek(position, _currentTarget());
+      if (token != _seekToken || _hasPlayedOn) return;
+      await _nativeSeek(position, _currentTarget());
     }, transitionCause: PlaybackTransitionCause.userSeek);
+  }
+
+  /// Whether the plugin is proven to have gone on from the committed item:
+  /// a seek that has waited is not made in the track that followed.
+  bool get _hasPlayedOn {
+    if (_reportsPending) return false;
+    final item = _itemIdForIndex(_player.currentIndex);
+    return item != null && item != _committedCurrentItemId;
   }
 
   @override
@@ -948,7 +927,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   Stream<UnavailableAdvance> get unavailableAdvanceStream =>
       _unavailableAdvanceController.stream;
   @override
-  Stream<EngineLoadEvent> get loadEvents => _loadEventsController.stream;
+  Stream<EngineLoadFailure> get loadFailures => _loadFailuresController.stream;
   @override
   Stream<EngineSourceFailure> get sourceFailures =>
       _sourceFailuresController.stream;
@@ -992,7 +971,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     unawaited(_transportController.close());
     unawaited(_currentItemIdController.close());
     unawaited(_unavailableAdvanceController.close());
-    unawaited(_loadEventsController.close());
+    unawaited(_loadFailuresController.close());
     unawaited(_player.dispose());
   }
 
@@ -1017,17 +996,18 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
     _streamQuality = quality;
     final old = _issued[localIndex];
-    final replacement = _rebuilt(old, old.entry);
-    _issued = List<_Source>.from(_issued)..[localIndex] = replacement;
+    final changes = <_Replacement>[
+      (old: old, replacement: _rebuilt(old, old.entry)),
+    ];
+    _issue(changes);
 
     _structural(PlaybackTransitionCause.qualityRebuild, (generation) async {
-      final index = _indexOfSource(_applied, old);
-      if (index == null) return;
-      if (!await _nativeRemove(generation, index)) return;
-      if (!await _nativeInsert(generation, index, _latest(replacement))) {
-        return;
-      }
-      await _nativeSeek(seekTo, _targetOf(_applied[index]), index: index);
+      await _replaceNatively(
+        generation,
+        changes,
+        seekItem: currentItemId,
+        seekTo: seekTo,
+      );
     });
   }
 
@@ -1113,9 +1093,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final error = step.cause;
     _commandFailuresController.add(
       EngineCommandFailure(
-        runtimeId: runtimeId,
         seedRevision: _seedRevision,
-        playlistRevision: _playlistRevision,
         command: step.command,
         reason: step.reason,
         diverged: diverged,
@@ -1176,13 +1154,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       settledCause = PlaybackTransitionCause.naturalAdvance;
       if (_isOfflineFn() && !_isIndexLocallyPlayable(nativeIndex!)) {
         // Same rule as a direct index event: the core picks the target.
-        final unavailable = _applied[nativeIndex].entry;
-        _unavailableAdvanceController.add(
-          UnavailableAdvance(
-            itemId: unavailable.itemId,
-            playPosition: unavailable.playPosition,
-          ),
-        );
+        _reportUnavailable(_applied[nativeIndex].entry);
         // The plugin is proven on the unavailable item (nothing committed).
         _resetTrail(nativeIndex);
         // The core is rescuing: nothing trustworthy to attribute yet, and
@@ -1286,13 +1258,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _failedSinceLoad = true;
     final uncertain = _pendingTransitions > 0 || _diverged || _reportsPending;
     final failure = EngineSourceFailure(
-      playlistRevision: _playlistRevision,
       source: uncertain
           ? null
           : _identityAt(error.index ?? _player.currentIndex),
       uncertain: uncertain,
       errorCode: error.code,
-      errorMessage: _redacted(error.message),
     );
     _logError('Source failed: ${failure.source} ${error.code}', error);
     // Held until the transition settles (the latest one wins).
@@ -1340,21 +1310,14 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (source == null) return;
     _sourceFailuresController.add(
       EngineSourceFailure(
-        playlistRevision: _playlistRevision,
         source: source,
         uncertain: false,
         errorCode: held.code,
-        errorMessage: _redacted(held.message),
       ),
     );
   }
 
   void _onDiscontinuity(ja.PositionDiscontinuity discontinuity) {
-    if (discontinuity.reason == ja.PositionDiscontinuityReason.autoAdvance &&
-        discontinuity.previousEvent.currentIndex ==
-            discontinuity.event.currentIndex) {
-      _sound.jumped();
-    }
     if (_isDisposed ||
         _pendingTransitions > 0 ||
         _diverged ||
@@ -1504,7 +1467,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (settled == null) return _sound.settledOnNothing();
     final source = _applied.where((s) => s.identity == settled).firstOrNull;
     // Stopped in the middle of an edit: its replacement is on the way.
-    if (source != null) _sound.settledOn(settled, source.audio.uri);
+    if (source != null) {
+      _sound.settledOn(settled, source.audio.uri, _player.position);
+    }
   }
 
   EngineSourceIdentity? _identityAt(int? index) {
@@ -1631,36 +1596,20 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     return at == null ? null : _targetOf(_issued[at]);
   }
 
-  String? _redacted(String? message) =>
-      message == null ? null : _scrub(message);
+  /// Whether a newer seed has taken over from the one of [generation].
+  bool _superseded(int generation) => generation != _generation;
 
-  /// Whether a newer seed has taken over, told of the one of [revision].
-  bool _superseded(int generation, int revision, EngineSourceIdentity source) {
-    if (generation == _generation) return false;
-    _emitLoad(revision, EngineLoadOutcome.superseded, source: source);
-    return true;
-  }
-
-  void _emitLoad(
-    int revision,
-    EngineLoadOutcome outcome, {
-    Duration? duration,
+  void _reportLoadFailure(
+    int seedRevision,
+    EngineSourceIdentity source, {
     int? errorCode,
-    String? errorMessage,
-    EngineSourceIdentity? source,
-  }) {
-    if (_loadEventsController.isClosed) return;
-    _loadEventsController.add(
-      EngineLoadEvent(
-        playlistRevision: revision,
-        outcome: outcome,
-        duration: duration,
-        errorCode: errorCode,
-        errorMessage: errorMessage,
-        source: source,
-      ),
-    );
-  }
+  }) => _loadFailuresController.add(
+    EngineLoadFailure(
+      seedRevision: seedRevision,
+      source: source,
+      errorCode: errorCode,
+    ),
+  );
 
   /// Builds the audio source and its identity from one decision. A given
   /// [kind] (the resolver's choice) is applied: only `remote` overrides the
@@ -1861,13 +1810,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // what we currently have loaded) for the next locally playable entry.
     if (index != null && _isOfflineFn() && !_isIndexLocallyPlayable(index)) {
       if (index >= 0 && index < _applied.length) {
-        final unavailable = _applied[index].entry;
-        _unavailableAdvanceController.add(
-          UnavailableAdvance(
-            itemId: unavailable.itemId,
-            playPosition: unavailable.playPosition,
-          ),
-        );
+        _reportUnavailable(_applied[index].entry);
         // The plugin is proven on the unavailable item (nothing committed).
         _resetTrail(index);
       }
@@ -1879,6 +1822,15 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // The plugin is proven again: a failure held while its reports were
     // outstanding is the settled source's if the plugin stopped on it.
     if (!_reportsPending) _reportHeldFailure();
+  }
+
+  void _reportUnavailable(QueuePlaybackEntry entry) {
+    _unavailableAdvanceController.add(
+      UnavailableAdvance(
+        itemId: entry.itemId,
+        playPosition: entry.playPosition,
+      ),
+    );
   }
 
   bool _isIndexLocallyPlayable(int index) {

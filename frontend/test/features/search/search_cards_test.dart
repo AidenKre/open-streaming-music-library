@@ -18,6 +18,7 @@ const _hiddenByFilter = EmptyStatus(
 void main() {
   _emptyLibraryTests();
   _notSyncedTests();
+  _partlySyncedTests();
   _noResultTests();
   _nothingDownloadedTests();
   _errorTests();
@@ -68,6 +69,36 @@ void _notSyncedTests() {
 
       h.sync.set(const TrackSyncState(library: SyncingLine()));
       await h.shows((state) => state.status == const LoadingStatus());
+    }),
+  );
+}
+
+void _partlySyncedTests() {
+  test(
+    'before a complete sync a text without a match does not mean no results, '
+    'but a match the filter hides is offered',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create(
+        onDevice: const {'z1'},
+        hasSynced: false,
+      );
+      h.listen();
+      h.commands.submitSearchText('later');
+      await h.shows(
+        (state) =>
+            state.status ==
+            const EmptyStatus(
+              message: 'Your library has not synced to this device yet.',
+            ),
+      );
+
+      h.sync.set(const TrackSyncState(library: SyncingLine()));
+      await h.shows((state) => state.status == const LoadingStatus());
+
+      h.commands
+        ..pressDownloaded()
+        ..submitSearchText('moth');
+      await h.shows((state) => state.status == _hiddenByFilter);
     }),
   );
 }

@@ -42,11 +42,6 @@ final _answers =
         web: _desktop,
       ),
       'anchorsMenus': ((c) => c.anchorsMenus, app: _desktop, web: _desktop),
-      'unfocusedWindowIsInFront': (
-        (c) => c.unfocusedWindowIsInFront,
-        app: _desktop,
-        web: _desktop,
-      ),
       'startsInFront': (
         (c) => c.startsInFront,
         app: {_macOS, _windows, _linux, _iOS, _fuchsia},

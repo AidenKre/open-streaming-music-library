@@ -97,10 +97,11 @@ def test_a_failed_rename_with_an_original_that_changed_keeps_the_journal(world: 
 
     def seam(name: str) -> None:
         if name == "after_journal":
-            # Another file now sits at the original path (another inode), and
-            # the folder refuses the rename.
+            # Another file now sits at the original path (another time of
+            # change), and the folder refuses the rename.
             other = master.parent / "other.tmp"
             other.write_bytes(b"master A/Album/a.flac")
+            os.utime(other, (1, 1))
             os.replace(other, master)
             os.chmod(master.parent, 0o500)
 
@@ -197,7 +198,8 @@ def test_a_quarantine_file_that_changed_is_never_restored(world: World) -> None:
         if name == "after_moved":
             other = q.parent / "other.tmp"
             other.write_bytes(b"master A/a.flac")
-            os.replace(other, q)  # same size and name, another inode
+            os.utime(other, (1, 1))
+            os.replace(other, q)  # same size and name, another time of change
             _bump(world, uuid_id)
 
     make_executor(world, seam=seam).run_one()

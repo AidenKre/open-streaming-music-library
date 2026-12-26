@@ -66,8 +66,13 @@ SearchSeeAllState buildSearchSeeAllState(
 LoadStatus searchStatus(SearchReading reading) {
   final lists = [for (final list in reading.lists.values) list.rows];
   if (lists.any((rows) => rows.items.isNotEmpty)) return const ReadyStatus();
-  if (lists.any((rows) => rows.failed)) return _failedStatus(reading);
-  if (reading.libraryCount == 0) {
+  if (lists.any((rows) => rows.failed)) {
+    return statusOfFailedLibrary(
+      downloadedCount: reading.downloadedCount,
+      offersFilter: !reading.isDownloadedOnly,
+    );
+  }
+  if (reading.hasMusic == false) {
     return statusOfEmptyLibrary(
       hasSynced: reading.hasSynced,
       syncLine: reading.syncLine,
@@ -76,21 +81,19 @@ LoadStatus searchStatus(SearchReading reading) {
   }
   if (lists.isEmpty) return _statusWithoutSearch(reading);
   if (!lists.every((rows) => rows.isSettledEmpty)) return const LoadingStatus();
-  return EmptyStatus(
-    message: noResultsMessage(reading.text),
-    actions: [if (reading.isHiddenByFilter) PageAction.browseServer],
-  );
-}
-
-LoadStatus _failedStatus(SearchReading reading) {
-  final hasDownloads = (reading.downloadedCount ?? 0) > 0;
-  return ErrorStatus(
-    message: libraryLoadFailedMessage,
-    canRetry: true,
-    actions: [
-      if (hasDownloads && !reading.isDownloadedOnly) PageAction.playOffline,
-      if (hasDownloads) PageAction.shuffleDownloaded,
-    ],
+  final message = noResultsMessage(reading.text);
+  // What the filter hides is in the library, synced or not.
+  if (reading.isHiddenByFilter) {
+    return EmptyStatus(
+      message: message,
+      actions: const [PageAction.browseServer],
+    );
+  }
+  return statusOfEmptyList(
+    message: message,
+    hasMusic: reading.hasMusic,
+    hasSynced: reading.hasSynced,
+    syncLine: reading.syncLine,
   );
 }
 
@@ -98,7 +101,7 @@ LoadStatus _statusWithoutSearch(SearchReading reading) {
   final isAllHidden =
       reading.isDownloadedOnly &&
       reading.downloadedCount == 0 &&
-      reading.libraryCount != null;
+      reading.hasMusic != null;
   return isAllHidden
       ? const EmptyStatus(actions: [PageAction.browseServer])
       : const ReadyStatus();

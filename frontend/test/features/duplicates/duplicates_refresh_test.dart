@@ -1,5 +1,6 @@
 // What reads the page again, and what a library sync changes on it.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
 
@@ -9,6 +10,7 @@ import 'duplicates_harness.dart';
 void main() {
   _refreshTests();
   _returnTests();
+  _lostConnectionTests();
   _syncTests();
   _signOutTests();
 }
@@ -156,6 +158,43 @@ void _returnTests() {
     await h.open();
     await h.showsSummed('m 1 of 5, 0 dismissed');
   });
+}
+
+void _lostConnectionTests() {
+  for (final call in [DuplicatesCall.list, DuplicatesCall.summary]) {
+    test('a ${call.name} that the connection is lost for behind another page '
+        'is asked for again only on the return', () async {
+      final h = DuplicatesHarness();
+      h.server
+        ..held.add(call)
+        ..errors[call] = const LibraryToolsNotConnected();
+      await h.open();
+      h.coverWith(const OpenStats());
+      // The connection counts as verified still, as it does in the app.
+      h.goOffline();
+      h.server.held.clear();
+      await h.release(call);
+      await pumpEventQueue();
+      expect((h.lists.length, h.summaries), (1, 1));
+      expect(h.deletions.unfinishedReads, 1);
+
+      h.goBack();
+      await h.shows((state) => state.isOffline);
+      h.server.errors.clear();
+      h.goOnline();
+      await h.showsSummed('m 1 of 5, 0 dismissed');
+
+      // A sign-out while it waits for the server ends the wait too.
+      final asked = h.server.calls.length;
+      h.server.bindingVerified = false;
+      h.commands.setFilter(DuplicatePairStatus.dismissed);
+      await pumpEventQueue();
+      h.container.dispose();
+      h.server.bindingVerified = true;
+      await pumpEventQueue();
+      expect(h.server.calls, hasLength(asked));
+    });
+  }
 }
 
 void _syncTests() {

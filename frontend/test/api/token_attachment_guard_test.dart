@@ -56,6 +56,7 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
+import '../helpers/upload_manager_harness.dart' show ManualTimers;
 
 /// Pattern name -> regular expression (applied per line, comments removed).
 final _patterns = <String, RegExp>{
@@ -97,11 +98,11 @@ const _allowed = <String, Map<String, int>>{
     'session token': 2,
     'revoke exemption': 1,
   },
-  // Builds the scope's token client with the gate permit; the shared
-  // transport.
+  // Builds the scope's token client with the gate permit; makes the one kind
+  // of transport to the network.
   'lib/api/api_client_provider.dart': {
     'new AuthenticatedClient': 1,
-    'raw HTTP client': 1,
+    'raw HTTP client': 2,
   },
   // The log-out/Disconnect exemption, taken while the revoke rule holds.
   'lib/api/api_client.dart': {'revoke exemption': 2},
@@ -137,8 +138,6 @@ const _allowed = <String, Map<String, int>>{
     'mediaToken read': 1,
     'mediaToken: argument': 3,
   },
-  // The process-lifetime transport.
-  'lib/main.dart': {'raw HTTP client': 1},
 };
 
 /// Counts per file and pattern over `lib/`, comments removed. Generated
@@ -400,9 +399,6 @@ void main() {
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      final originalPoll = ConversionJobsNotifier.pollInterval;
-      addTearDown(() => ConversionJobsNotifier.pollInterval = originalPoll);
-      ConversionJobsNotifier.pollInterval = const Duration(days: 1);
       db = testDatabase(closeAtEnd: false);
       dir = await Directory.systemTemp.createTemp('osml-token-guard-');
       seen = [];
@@ -444,6 +440,9 @@ void main() {
           coverArtDirectoryProvider.overrideWithValue(dir),
           downloadDirectoryProvider.overrideWithValue(() async => dir),
           queueWarmServiceProvider.overrideWithValue(_NoWarmTimer()),
+          conversionJobsProvider.overrideWith(
+            () => ConversionJobsNotifier(timer: ManualTimers().call),
+          ),
           streamQualityProvider.overrideWithValue('320'),
         ],
       );
@@ -479,8 +478,8 @@ void main() {
             uuidId: 'u1',
             createdAt: 0,
             lastUpdated: 0,
+            revision: 1,
             title: 't',
-            artist: 'a',
             duration: 120,
             bitrateKbps: 320,
             sampleRateHz: 44100,

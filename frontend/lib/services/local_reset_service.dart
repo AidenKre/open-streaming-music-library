@@ -5,12 +5,14 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
@@ -79,8 +81,8 @@ class LocalResetService {
   int get generation => _generation;
   int _generation = 0;
 
-  /// The Disconnect confirmation's "will be lost" lines, one per
-  /// [LossReporter] that has something pending, in registry order. A
+  /// The Disconnect confirmation's "will be lost" lines: those of each
+  /// [LossReporter], in registry order. A
   /// reporter that fails is unknown, not zero: it contributes
   /// [uncountedLossSummary] (once per call) instead of being dropped, so this
   /// never throws because of a reporter.
@@ -97,9 +99,9 @@ class LocalResetService {
     var uncounted = false;
     for (final reporter in reporters) {
       try {
-        final summary = await reporter.pendingLossSummary();
-        if (summary != null) summaries.add(summary);
-      } catch (_) {
+        summaries.addAll(await reporter.pendingLosses());
+      } catch (error) {
+        if (error is PartlyCounted) summaries.add(error.known);
         if (!uncounted) summaries.add(uncountedLossSummary);
         uncounted = true;
       }
@@ -189,7 +191,9 @@ class LocalResetService {
   /// Logout: not a reset, so no marker and no wipe. Bumps the
   /// generation, quiesces (playback admission first, then listens and
   /// history, so the last checkpoint lands), rotates the binding token so
-  /// late writes from the old scope are no-ops, stops the gate, revokes the
+  /// late writes from the old scope are no-ops (not when [keepUnsent] and the
+  /// token could not be noted: its records then stay the current token's, for
+  /// the next login), stops the gate, revokes the
   /// session best effort, and deletes the stored credentials. Right after the
   /// rotation, earlier sign-ins' upload and deletion records are removed
   /// (best effort, local only), unless [keepUnsent]: then they stay for the
@@ -204,6 +208,7 @@ class LocalResetService {
     final failures = <LocalResetFailure>[];
     await _quiesceAll(failures);
     // The kept records are found again by their token after the rotation.
+    var rotates = true;
     try {
       final dead = _ref.read(deadSignInRecordsProvider);
       if (keepUnsent) {
@@ -213,13 +218,16 @@ class LocalResetService {
         await dead.forgetKept();
       }
     } catch (e) {
+      rotates = !keepUnsent;
       developer.log(
         'kept sign-in token not updated: ${e.runtimeType}',
         name: 'LocalResetService',
       );
     }
     try {
-      final record = await _ref.read(serverBindingRepositoryProvider).rotate();
+      final record = rotates
+          ? await _ref.read(serverBindingRepositoryProvider).rotate()
+          : null;
       if (record != null && !keepUnsent) {
         // Earlier sign-ins' upload and deletion records are fenced for good;
         // dropping them must never fail the log-out.
@@ -596,15 +604,47 @@ class _HistoryLossReporter implements LossReporter {
   _HistoryLossReporter(this._ref);
   final Ref _ref;
 
+  static const _answerTimeout = Duration(seconds: 5);
+
+  /// The library sync can find the server restored before the history sync has
+  /// asked: until then the listens that the server lost do not count as unsent.
+  /// Asks then, and returns false when the server did not answer.
+  Future<bool> _askAfterLibraryRestore(HistoryRepository repository) async {
+    if (!_ref.exists(trackSyncProvider) ||
+        _ref.read(trackSyncProvider).value?.library is! ServerRestoredLine ||
+        await repository.serverWasRestored()) {
+      return true;
+    }
+    return _ref
+        .read(historySyncServiceProvider)
+        .pullNow()
+        .timeout(_answerTimeout, onTimeout: () => false);
+  }
+
   @override
-  Future<String?> pendingLossSummary() async {
+  Future<List<String>> pendingLosses() async {
     final repository = _ref.read(historyRepositoryProvider);
+    final answered = await _askAfterLibraryRestore(repository);
     final counts = await repository.counts();
     // Listens not yet saved as events (in progress, or a frozen failed
     // finalization) are unsent history too: the wipe deletes them.
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
-    if (n == 0) return null;
+    final line = n == 0 ? null : await _line(repository, n);
+    if (answered) return [?line];
+    if (line != null) throw PartlyCounted(line);
+    throw StateError('the server did not say which listens it has');
+  }
+
+  Future<String> _line(HistoryRepository repository, int n) async {
+    // Sent again, so the server may hold some of them.
+    if (await repository.serverWasRestored()) {
+      return countText(
+        n,
+        '1 history event that the restored server may not have',
+        'history events that the restored server may not have',
+      );
+    }
     return countText(n, '1 unsent history event', 'unsent history events');
   }
 }

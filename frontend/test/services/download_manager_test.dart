@@ -37,6 +37,7 @@ TrackUI _track(
     uuidId: uuid,
     createdAt: 0,
     lastUpdated: 0,
+    revision: 1,
     title: title ?? 'Title $uuid',
     artist: artist ?? 'Artist',
     duration: 120,
@@ -1874,11 +1875,7 @@ void main() {
       'abc',
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    expect(
-      calls,
-      2,
-      reason: 'request factory must be invoked once per attempt',
-    );
+    expect(calls, 2, reason: 'the refused request is sent once more');
     expect(paths, everyElement('/tracks/abc/stream'));
     final job = manager.state.jobs.first;
     expect(job.status, isA<Completed>());
@@ -2545,6 +2542,7 @@ extension on TrackUI {
     filePath: filePath,
     createdAt: createdAt,
     lastUpdated: lastUpdated,
+    revision: revision,
     title: title,
     artist: artist,
     album: album,
@@ -2554,8 +2552,6 @@ extension on TrackUI {
     year: year,
     date: date,
     genre: genre,
-    trackNumber: trackNumber,
-    discNumber: discNumber,
     codec: codec,
     duration: duration,
     bitrateKbps: bitrateKbps,

@@ -13,7 +13,8 @@ from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.upload_states import HoldReason
 from app.database import core
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
-from app.services.upload_validation import UploadValidationWorker, decide_fast_upload
+from app.services.fast_upload import decide_fast_upload
+from app.services.upload_validation import UploadValidationWorker
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
 

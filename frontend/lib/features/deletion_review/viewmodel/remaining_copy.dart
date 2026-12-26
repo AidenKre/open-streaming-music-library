@@ -54,7 +54,6 @@ extension on PreviewVerdict {
   /// Whether the track is no longer the one that was selected.
   bool get isOtherThanSelected => switch (this) {
     .conflict || .alreadyDeleted || .unknownTrack => true,
-    .revisionUnknown ||
     .busy ||
     .missingMaster ||
     .fileStatusUnknown ||
@@ -65,11 +64,7 @@ extension on PreviewVerdict {
   /// Whether the track is as it was selected, with nothing under way on the
   /// server that may change or delete it.
   bool get isUntouched => switch (this) {
-    .conflict ||
-    .alreadyDeleted ||
-    .unknownTrack ||
-    .revisionUnknown ||
-    .busy => false,
+    .conflict || .alreadyDeleted || .unknownTrack || .busy => false,
     .missingMaster ||
     .fileStatusUnknown ||
     .filePermissionDenied ||
@@ -79,11 +74,6 @@ extension on PreviewVerdict {
   /// False for a track whose file is missing or cannot be read.
   bool get hasItsFile => switch (this) {
     .missingMaster || .fileStatusUnknown || .filePermissionDenied => false,
-    .conflict ||
-    .alreadyDeleted ||
-    .unknownTrack ||
-    .revisionUnknown ||
-    .busy ||
-    .ready => true,
+    .conflict || .alreadyDeleted || .unknownTrack || .busy || .ready => true,
   };
 }

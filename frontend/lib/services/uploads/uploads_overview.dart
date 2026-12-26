@@ -6,7 +6,6 @@ import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadTally, UploadUsage;
-import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/upload_group.dart';
@@ -50,40 +49,6 @@ String? serverBusyText(UploadUsage? usage) {
     return null;
   }
   return 'The server is busy. Checking is slower until it is quieter.';
-}
-
-/// The line over one tally: "{n} files", then the groups that are above 0,
-/// joined with " · ", and the run's files left out. A null [total] (the run
-/// has not counted its files yet) leaves "{n} files" out, so the line starts
-/// with its first group; null when nothing is left to show. [needAttention]
-/// counts the run's files that wait on the person (see `tallyOf`).
-String? tallyText({
-  required int? total,
-  required UploadTally tally,
-  int leftOut = 0,
-  int needAttention = 0,
-}) {
-  return joinKnownFacts([
-    if (total != null) countText(total, '1 file', 'files'),
-    if (tally.imported > 0) '${formatCount(tally.imported)} imported',
-    if (tally.skipped > 0)
-      '${formatCount(tally.skipped)} skipped (already in your library)',
-    if (tally.needReview > 0)
-      '${formatCount(tally.needReview)} '
-          '${tally.needReview == 1 ? 'needs' : 'need'} review',
-    if (tally.failed > 0) '${formatCount(tally.failed)} failed',
-    if (needAttention > 0)
-      '${formatCount(needAttention)} '
-          '${needAttention == 1 ? 'needs' : 'need'} attention',
-    if (tally.waitingToCheck > 0)
-      '${formatCount(tally.waitingToCheck)} waiting to be checked',
-    if (tally.queued > 0) '${formatCount(tally.queued)} queued',
-    if (tally.uploading > 0) '${formatCount(tally.uploading)} uploading',
-    if (tally.importing > 0) '${formatCount(tally.importing)} importing',
-    if (tally.cancelled > 0) '${formatCount(tally.cancelled)} cancelled',
-    if (tally.expired > 0) '${formatCount(tally.expired)} expired',
-    if (leftOut > 0) '${formatCount(leftOut)} left out',
-  ]);
 }
 
 /// What the tally lines need besides the batches: the run each batch belongs
@@ -359,6 +324,17 @@ class UploadCounts {
   ].join(' · ');
 }
 
+/// The tallies of [batches] together; null when one of them is not known.
+UploadTally? _sumOf(Iterable<UploadBatch> batches) {
+  var sum = UploadTally.none;
+  for (final batch in batches) {
+    final tally = batch.tally;
+    if (tally == null) return null;
+    sum = sum + tally;
+  }
+  return sum;
+}
+
 /// One upload run: its own counts as its row holds them (each null until
 /// known, never 0) and how many of its items are in each group.
 class UploadRunSummary {
@@ -371,6 +347,7 @@ class UploadRunSummary {
     this.reviewBatchUuids = const [],
     int? tallyNeedBytes,
     int? tallyKept,
+    int? tallyAwaitingReview,
     this.waitingForServer = false,
   }) : runId = run.runId,
        label = run.label,
@@ -386,6 +363,9 @@ class UploadRunSummary {
        waitingForBytes = UploadStateGroup.needsBytesHere.countIn(byState),
        unsent = UploadStateGroup.unsent.countIn(byState),
        hasFilesToReview = UploadStateGroup.reviewable.countIn(byState) > 0,
+       zipMayAwaitReview =
+           (byState[UploadItemState.expanded] ?? 0) > 0 &&
+           tallyAwaitingReview != 0,
        nothingLeftToDo =
            run.state != UploadRunState.preparing &&
            run.state != UploadRunState.needsFolder &&
@@ -494,6 +474,10 @@ class UploadRunSummary {
   final int waitingForBytes;
   final bool hasFilesToReview;
 
+  /// Files of an unpacked ZIP, which are in no run's counts, may still wait
+  /// for review: the server's tally has some, or is not known.
+  final bool zipMayAwaitReview;
+
   final String runId;
   final String label;
   final String state;
@@ -561,18 +545,11 @@ class UploadRunSummary {
     Set<String> unseenBatches = const {},
     int skippedUnsent = 0,
   }) {
-    var sum = UploadTally.none;
+    final sum = _sumOf(heldBatches);
     int? importFailed;
     final toReview = <UploadBatch>[];
-    var tallyKnown = true;
     for (final b in heldBatches) {
-      final t = b.tally;
-      if (t == null) {
-        tallyKnown = false;
-      } else {
-        sum = sum + t;
-        if (t.needReview > 0) toReview.add(b);
-      }
+      if (b.tally case final t? when t.needReview > 0) toReview.add(b);
       final failedImports = b.importFailed;
       if (failedImports != null) {
         importFailed = (importFailed ?? 0) + failedImports;
@@ -583,7 +560,7 @@ class UploadRunSummary {
       return byTime != 0 ? byTime : a.batchUuid.compareTo(b.batchUuid);
     });
     final reviewBatchUuids = [for (final b in toReview) b.batchUuid];
-    if (!tallyKnown) {
+    if (sum == null) {
       return (
         line: null,
         importFailed: importFailed,
@@ -799,17 +776,20 @@ class UploadsOverview {
     final heldIds = {for (final b in held) b.batchUuid};
     final skippedUnsent = reads.skippedUnsent[run.runId] ?? 0;
     const skipped = UploadItemState.duplicate;
+    // A batch with files waiting here that is not listed is in no tally.
+    final unseen = {
+      for (final e in reads.unsentBatchRuns.entries)
+        if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
+    };
     final tally = UploadRunSummary.tallyOf(
       run,
       {...byState, skipped: (byState[skipped] ?? 0) - skippedUnsent},
       held,
       reads.selfCancelled[run.runId] ?? (all: 0, failed: 0),
-      unseenBatches: {
-        for (final e in reads.unsentBatchRuns.entries)
-          if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
-      },
+      unseenBatches: unseen,
       skippedUnsent: skippedUnsent,
     );
+    final sum = held.isEmpty || unseen.isNotEmpty ? null : _sumOf(held);
     return UploadRunSummary(
       run,
       byState,
@@ -819,6 +799,9 @@ class UploadsOverview {
       reviewBatchUuids: tally.reviewBatchUuids,
       tallyNeedBytes: tally.needBytes,
       tallyKept: tally.kept,
+      tallyAwaitingReview: sum == null
+          ? null
+          : sum.needReview + sum.waitingToCheck,
       waitingForServer: waitingForServer,
     );
   }

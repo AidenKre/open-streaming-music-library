@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
 
@@ -78,7 +79,7 @@ void main() {
     db = _ProbingDb();
     token = (await ServerBindingRepository(
       db,
-    ).ensureProvisional('http://test:8080')).localBindingId;
+    ).bind('http://test:8080')).localBindingId;
     pages = {};
   });
 

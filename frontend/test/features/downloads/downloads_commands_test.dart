@@ -23,6 +23,7 @@ void main() {
   _redownloadDamagedTests();
   _deleteDamagedTests();
   _leftPageTests();
+  _logTests();
 }
 
 /// Waits until as many toasts as [texts] are told, and expects these.
@@ -125,6 +126,7 @@ void _tryAgainTests() {
     await _expectToasts(h, [_gone]);
     expect(h.downloads.calls, ['retry a', 'retry b']);
     expect(h.state.finished, hasLength(2));
+    expect(h.failures.lines, isEmpty);
 
     h.downloads.error = StateError('disk');
     h.commands.pressTryAgain('b');
@@ -163,6 +165,7 @@ void _redownloadChangedTests() {
     h.commands.pressRedownloadChanged('t6');
     await _expectToasts(h, [_isQueued, _notQueued]);
     expect(h.downloads.calls, ['changed t5 else 192', 'changed t6 else 192']);
+    expect(h.failures.lines, isEmpty);
   });
 
   test('all changed tracks but those that wait or run already are downloaded '
@@ -270,6 +273,14 @@ void _dismissTests() {
     h.commands.pressDismissAllChanged();
     await _expectToasts(h, [one, "Couldn't dismiss the changed downloads."]);
     expect(_changedIds(h.state), ['t6', 't5']);
+    expect(h.failures.lines, [
+      startsWith(one),
+      startsWith("Couldn't dismiss the changed downloads."),
+    ]);
+    expect(
+      h.failures.lines,
+      everyElement(isNot(anyOf(contains('disk I/O error'), contains('t6')))),
+    );
   });
 }
 
@@ -358,4 +369,28 @@ void _leftPageTests() {
       await _expectToasts(h, [toast]);
     });
   }
+}
+
+void _logTests() {
+  group('the log of the Downloads page', () {
+    test('a try again and a delete that throw are each told once, and leave '
+        'one line without the text of the error', () async {
+      final h = await DownloadsHarness.create();
+      await h.keep('t2', damaged: true);
+      h.downloads.put([job('a', status: failed)]);
+      await h.open();
+      h.downloads.error = StateError('/local/t2.flac');
+
+      h.commands
+        ..pressTryAgain('a')
+        ..pressDeleteDamaged('t2');
+
+      const notDeleted = "Couldn't delete the download.";
+      await _expectToasts(h, [_notTriedAgain, notDeleted]);
+      expect(h.failures.lines, [
+        '$_notTriedAgain StateError',
+        '$notDeleted StateError',
+      ]);
+    });
+  });
 }

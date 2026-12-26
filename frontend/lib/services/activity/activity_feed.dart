@@ -13,7 +13,8 @@ abstract interface class ActivityFeedCommands {
 }
 
 /// Every job and condition as one list, read from the sources of
-/// `activitySourcesProvider`, in the order the items first appeared.
+/// `activitySourcesProvider`, in the order the items first appeared. What
+/// begins and ends while nobody listens to the feed is missing from it.
 ///
 /// - An item a source still reports takes that report's fields and keeps its
 ///   place and its [ActivityItem.dismissedFromBanner].

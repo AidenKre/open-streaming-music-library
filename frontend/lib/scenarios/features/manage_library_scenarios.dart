@@ -214,7 +214,7 @@ ScenarioScreen _empty() => _deletionsScreen(
 
 List<DeletionTargetDto> _targetsOf(List<TrackUI> tracks) => [
   for (final track in tracks)
-    DeletionTargetDto(uuidId: track.uuidId, baseRevision: track.revision!),
+    DeletionTargetDto(uuidId: track.uuidId, baseRevision: track.revision),
 ];
 
 final _running = DeleteJob(

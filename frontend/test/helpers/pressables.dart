@@ -28,8 +28,8 @@ class Pressables {
     key: ValueKey(name),
     enabled: enabled,
     onTap: () => reports.add('$name: tap'),
-    onLongPress: hasMenu ? () => reports.add('$name: long press') : null,
-    onRightClick: hasMenu ? () => reports.add('$name: right-click') : null,
+    onLongPress: hasMenu ? (_) => reports.add('$name: long press') : null,
+    onRightClick: hasMenu ? (_) => reports.add('$name: right-click') : null,
     builder: (_, states) {
       this.states[name] = {...states};
       return SizedBox.fromSize(

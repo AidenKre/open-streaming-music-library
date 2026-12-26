@@ -85,6 +85,7 @@ TrackUI _unknownTrack({double? duration}) => TrackUI(
   uuidId: _track.uuidId,
   createdAt: _track.createdAt,
   lastUpdated: _track.lastUpdated,
+  revision: 1,
   title: _meta.title,
   artist: _meta.artist,
   codec: _meta.codec,

@@ -30,7 +30,7 @@ void _countTests(EditOutboxHarness Function() harness, _SetState set) {
       'rejected, and is one unsent edit in the warning', () async {
     final h = harness();
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
-    expect(await h.outbox.pendingLossSummary(), '1 unsent metadata edit');
+    expect(await h.outbox.pendingLosses(), ['1 unsent metadata edit']);
     for (final (status, counts) in [
       ('pending', (pending: 1, conflicted: 0, rejected: 0)),
       ('conflicted', (pending: 0, conflicted: 1, rejected: 0)),

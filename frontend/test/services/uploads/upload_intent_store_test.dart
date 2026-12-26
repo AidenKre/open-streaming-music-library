@@ -1870,7 +1870,7 @@ void main() {
         ))?.itemUuid;
 
     test('answers an intent that still waits for bytes', () async {
-      for (final state in ['needs_reselect', 'allocated', 'transferring']) {
+      for (final state in UploadStateGroup.needsBytesHere.states.wireNames) {
         await db.customStatement('DELETE FROM upload_intents');
         await put('i-$state', state: state);
         expect(await find(), 'i-$state', reason: state);
@@ -1880,7 +1880,6 @@ void main() {
     test('answers none in any other state', () async {
       var n = 0;
       for (final state in [
-        'allocating',
         'source_changed',
         'rejected',
         'cancelling',

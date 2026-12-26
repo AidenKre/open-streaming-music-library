@@ -28,9 +28,9 @@ const _permanently = Key('confirm-delete-permanently');
 const _cancel = Key('cancel-deletion');
 
 /// A preview over [specs]: uuid -> JSON from `previewTargetJson`, with the
-/// candidates' base revisions (null: unknown).
+/// candidates' base revisions.
 DeletionPreview previewOf(
-  List<({String uuid, int? base, Map<String, dynamic> json})> specs,
+  List<({String uuid, int base, Map<String, dynamic> json})> specs,
 ) => DeletionPreview.fromServer(
   [for (final s in specs) DeletionCandidate(s.uuid, s.base)],
   DeletionPreviewDto.fromJson({
@@ -38,7 +38,7 @@ DeletionPreview previewOf(
   }),
 );
 
-({String uuid, int? base, Map<String, dynamic> json}) ready(String uuid) =>
+({String uuid, int base, Map<String, dynamic> json}) ready(String uuid) =>
     (uuid: uuid, base: 1, json: previewTargetJson(uuid, 1));
 
 DeletionPreview readyPreview(List<String> uuids) =>
@@ -148,7 +148,7 @@ void main() {
   });
 
   group('per-target verdicts', () {
-    final cases = <PreviewVerdict, ({int? base, Map<String, dynamic> json})>{
+    final cases = <PreviewVerdict, ({int base, Map<String, dynamic> json})>{
       PreviewVerdict.unknownTrack: (
         base: 1,
         json: previewTargetJson('a', 1, unknown: true),
@@ -156,10 +156,6 @@ void main() {
       PreviewVerdict.alreadyDeleted: (
         base: 1,
         json: previewTargetJson('a', 1, alreadyDeleted: true),
-      ),
-      PreviewVerdict.revisionUnknown: (
-        base: null,
-        json: previewTargetJson('a', 0, revision: 5),
       ),
       PreviewVerdict.conflict: (
         base: 1,
@@ -205,9 +201,7 @@ void main() {
           ),
           findsOne,
         );
-        final refreshable =
-            e.key == PreviewVerdict.conflict ||
-            e.key == PreviewVerdict.revisionUnknown;
+        final refreshable = e.key == PreviewVerdict.conflict;
         expect(
           find.byKey(const Key('refresh-a')),
           refreshable ? findsOne : findsNothing,
@@ -308,9 +302,9 @@ void main() {
       tester,
     ) async {
       fake.canConfirm = false;
-      fake.blockedReason = notConfirmableText(needsRefresh: false);
+      fake.blockedReason = notConfirmableText();
       await openReady(tester, readyPreview(['a']));
-      expect(find.text(notConfirmableText(needsRefresh: false)), findsOne);
+      expect(find.text(notConfirmableText()), findsOne);
       expect(enabled(tester, _confirmButton), isFalse);
       await teardownTree(tester);
     });
@@ -947,7 +941,7 @@ class _PreviewOnly implements DeleteJobsManager {
         DeletionPreviewDto.fromJson({
           'targets': [
             for (final c in candidates)
-              previewTargetJson(c.uuid, c.baseRevision ?? 0),
+              previewTargetJson(c.uuid, c.baseRevision),
           ],
         }),
       );

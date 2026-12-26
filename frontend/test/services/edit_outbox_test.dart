@@ -384,7 +384,7 @@ void main() {
       onPatch: (_) async {
         container.read(serverBindingGateProvider).closeSignedOut();
         return http.Response(
-          '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
+          '{"detail":{"message":"Sign in again.","retryable":false}}',
           401,
           headers: {'content-type': 'application/json'},
         );
@@ -2319,7 +2319,7 @@ void main() {
       try {
         before = await state(f.db);
         await ServerBindingRepository(f.db).fence();
-        await seedTestBinding(f.db); // the rebuilt scope's provisional row
+        await seedTestBinding(f.db); // the rebuilt scope's row
       } finally {
         f.answer.complete(_ok());
         await f.flush;
