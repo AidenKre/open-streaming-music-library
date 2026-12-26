@@ -70,6 +70,9 @@ logger = logging.getLogger("app.services.track_editor")
 
 T = TypeVar("T")
 
+# How many files an edit finishes with one commit and one flush of their folders.
+FILES_PER_GROUP = 100
+
 
 @dataclass(frozen=True)
 class Move:

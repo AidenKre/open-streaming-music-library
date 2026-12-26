@@ -644,6 +644,9 @@ class TracksPart(DatabaseCore):
                 is not None
             )
 
+    def uuids_with_path_in_use(self, claims: list[tuple[str, str]], *, owner_id: Owner) -> set[str]:
+        raise NotImplementedError
+
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
         """Every track (of ``owner_id``, or of any owner with ``ANY_OWNER``) whose
         master file sits directly in ``folder``, with its stored exact audio hash
