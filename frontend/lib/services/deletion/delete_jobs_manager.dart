@@ -211,6 +211,7 @@ class DeleteJobsManager {
   Future<String> submit(
     DeletionPreview preview, {
     required int confirmedCount,
+    String? mustRemain,
   }) async {
     if (_closed) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.closed);

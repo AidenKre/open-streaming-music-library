@@ -45,10 +45,12 @@ class DeletionJobRequestDto {
     required this.operationUuid,
     required this.targets,
     required this.confirmedCount,
+    this.mustRemain,
   });
   final String operationUuid;
   final List<DeletionTargetDto> targets;
   final int confirmedCount;
+  final String? mustRemain;
 
   Map<String, dynamic> toJson() => {
     'operation_uuid': operationUuid,

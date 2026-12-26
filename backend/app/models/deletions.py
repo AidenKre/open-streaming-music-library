@@ -71,6 +71,7 @@ class DeletionJobRequest(BaseModel):
     operation_uuid: UUID
     targets: list[DeletionTarget] = Field(min_length=1, max_length=100)
     confirmed_count: StrictInt
+    must_remain: UUID | None = None
 
     @model_validator(mode="after")
     def _valid_job(self) -> Self:

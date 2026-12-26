@@ -171,6 +171,23 @@ def test_a_changed_body_under_the_same_uuid_is_409_operation_conflict(
     assert sql_rows(client, "SELECT * FROM deletion_job_items ORDER BY position") == items
 
 
+def test_the_copy_that_must_remain_is_checked_and_is_part_of_the_request(
+    client: AppClient,
+) -> None:
+    body = {**_body((A, 1)), "must_remain": B}
+    assert client.post(PATH, json=body).status_code == 202
+    counts = _counts(client)
+
+    for changed in (_body((A, 1)), {**body, "must_remain": UNKNOWN}):
+        response = client.post(PATH, json=changed)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["error"] == "operation_conflict"
+    for kept in (A, A.upper(), "not-a-uuid"):
+        invalid = {**_body((A, 1), op=str(uuid.uuid4())), "must_remain": kept}
+        assert client.post(PATH, json=invalid).status_code == 422, kept
+    assert _counts(client) == counts
+
+
 def test_a_hundred_targets_are_accepted(client: AppClient) -> None:
     targets = [(str(uuid.uuid4()), i) for i in range(100)]
 
