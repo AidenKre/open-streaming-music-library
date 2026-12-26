@@ -13,7 +13,6 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
@@ -183,7 +182,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: UploadIntentState.allocating);
+      ], state: .allocating);
       // Something observes the block, as the Uploads page does.
       c.listen(uploadsFeatureProvider, (_, _) {});
 
@@ -201,7 +200,7 @@ void main() {
 
   // An advertised `receives_per_device: 0` means no transfer now (a known 0 is
   // not unknown: no fallback to one slot).
-  test('7-R1-36 receives_per_device 0 runs no transfer; unknown still runs '
+  test('receives_per_device 0 runs no transfer; unknown still runs '
       'one', () async {
     h.feature = const AdvertisedFeature(
       UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 0)),
@@ -224,7 +223,7 @@ void main() {
 
   // A failed re-read arms the capability wait; entering the Uploads page still
   // re-reads at once.
-  test('R-1 entering the page re-reads even while the capability wait is '
+  test('entering the page re-reads even while the capability wait is '
       'pending', () async {
     var serverBack = false;
     h.refreshCapabilities = () async {

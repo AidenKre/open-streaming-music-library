@@ -9,8 +9,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 
+from app.core.api_errors import cover_art_not_found
 from app.core.byte_range import ranged_file_response
-from app.core.media_types import CODEC_MIME, MIME_EXTENSION
+from app.core.media_types import CODEC_MIME, COVER_ART_MIME, MIME_EXTENSION
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.sqlite_limits import SQLITE_INTEGER_MAX
@@ -35,6 +36,8 @@ from app.models import (
     GetSearchResponse,
     GetTracksResponse,
 )
+from app.models.change_stream import ChangeStreamAnswer
+from app.routers.start_marks import compare_start_mark
 from app.services import normalize_quality
 from app.services.track_source import TrackSourceError, open_track_source
 
@@ -174,11 +177,14 @@ def get_changes(
     after_revision: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(500, ge=1, le=1000),
     library: Library = Depends(current_library),
+    server: ChangeStreamAnswer = Depends(compare_start_mark),
 ) -> GetChangesResponse | PlainTextResponse:
     """Revision-based incremental sync. Returns ordered upsert/delete entries
     with ``revision > after_revision``; the client persists the last applied
     entry's revision and pages until ``nextCursor`` is null. ``after_revision=0``
-    is a full resync."""
+    is a full resync. An entry's revision is its place in the stream, not the
+    revision of the track inside it (see ``ChangeEntry``). A server restored
+    since the client's last question answers with ``restored`` and no entries."""
     try:
         changes, latest_revision, next_cursor = library.get_changes(
             after_revision=after_revision, limit=limit
@@ -208,37 +214,51 @@ def get_changes(
     ]
 
     return GetChangesResponse(
-        changes=entries,
-        nextCursor=next_cursor,
+        changes=[] if server.restored else entries,
+        nextCursor=None if server.restored else next_cursor,
         latestRevision=latest_revision,
+        startMark=server.startMark,
+        restored=server.restored,
     )
-
-
-_IMAGE_MIME: dict[str, str] = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".gif": "image/gif",
-    ".bmp": "image/bmp",
-    ".tiff": "image/tiff",
-}
 
 
 @router.get("/cover_art/{cover_art_id}")
 def get_cover_art(
+    request: Request,
     cover_art_id: int = Path(..., le=SQLITE_INTEGER_MAX),
+    size: int | None = Query(None),
     library: Library = Depends(current_library),
 ) -> FileResponse:
+    """The stored picture, or with ``size`` its JPEG thumbnail
+    (``THUMBNAIL_SIZES``; any other size is 422)."""
     art = library.get_owned_cover_art(cover_art_id)
     path = None if art is None else art.file_path
     if path is None or not path.exists():
-        raise HTTPException(status_code=404, detail="Cover art not found")
-    media_type = _IMAGE_MIME.get(path.suffix.lower(), "image/jpeg")
+        raise cover_art_not_found()
+    if size is not None:
+        try:
+            thumbnail = request.app.state.cover_art_manager.get_thumbnail(cover_art_id, size)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Unsupported thumbnail size") from exc
+        if thumbnail is None:
+            raise cover_art_not_found()
+        if thumbnail != path:
+            return FileResponse(
+                thumbnail,
+                media_type="image/jpeg",
+                headers={"Cache-Control": "private, max-age=31536000, immutable"},
+            )
+    media_type = COVER_ART_MIME.get(path.suffix.lower(), "image/jpeg")
     return FileResponse(
         path,
         media_type=media_type,
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+        # The full picture standing in for a thumbnail must not be kept as one. The app's
+        # cache stores every answer, and asks again only for one with no-cache.
+        headers={
+            "Cache-Control": (
+                "private, max-age=31536000, immutable" if size is None else "no-store, no-cache"
+            )
+        },
     )
 
 
@@ -247,6 +267,7 @@ def stream_track(
     uuid_id: UUID,
     request: Request,
     quality: str | None = None,
+    v: int | None = Query(None, ge=1, description="The track's file_version; refused when old"),
     library: Library = Depends(current_library),
 ) -> StreamingResponse:
     track_uuid = str(uuid_id)
@@ -265,6 +286,8 @@ def stream_track(
             track_uuid,
             quality_canonical,
             coordinator=request.app.state.encoder_coordinator,
+            track_locks=request.app.state.track_locks,
+            version=v,
         )
     except TrackSourceError as exc:
         raise exc.http() from exc

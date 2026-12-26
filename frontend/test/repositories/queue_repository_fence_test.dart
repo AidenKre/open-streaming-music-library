@@ -8,13 +8,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+
+Future<int> _session(QueueRepository repo) =>
+    repo.createSessionFromExplicitList(
+      sourceType: 'tracks',
+      trackUuids: ['a', 'b', 'c'],
+    );
 
 void main() {
   late AppDatabase db;
@@ -63,12 +71,6 @@ void main() {
     return out.toString();
   }
 
-  Future<int> session(QueueRepository repo) =>
-      repo.createSessionFromExplicitList(
-        sourceType: 'tracks',
-        trackUuids: ['a', 'b', 'c'],
-      );
-
   /// One call per public writer, against [sessionId] (item ids from it).
   Future<Map<String, Future<Object?> Function()>> writers(
     QueueRepository repo,
@@ -84,32 +86,22 @@ void main() {
     );
     final preparedItems = await repo.getCanonicalItemIds(prepared);
     return {
-      'createSessionFromQuery': () => repo.createSessionFromQuery(
-        sourceType: 'album',
-        sourceArtistId: 1,
-        sourceAlbumId: 1,
-        currentUuid: 'a',
-      ),
-      'createSessionFromExplicitList': () => session(repo),
+      'createSessionFromExplicitList': () => _session(repo),
       'updatePlaybackCursor': () => repo.updatePlaybackCursor(
         sessionId: sessionId,
         currentItemId: items[1],
         positionMs: 42,
       ),
-      'updateRepeatMode': () => repo.updateRepeatMode(sessionId, 'all'),
+      'updateRepeatMode': () =>
+          repo.updateRepeatMode(sessionId, QueueRepeatMode.all),
       'updateShuffleEnabled': () => repo.updateShuffleEnabled(sessionId, true),
       'replacePlayOrder': () =>
           repo.replacePlayOrder(sessionId, items.reversed.toList()),
-      'rebuildFutureSuffix': () => repo.rebuildFutureSuffix(
-        sessionId,
-        currentItemId: items[0],
-        mainFutureItemIds: [items[2], items[1]],
-      ),
       'prependManualItems': () => repo.prependManualItems(sessionId, ['c']),
       'appendManualItems': () => repo.appendManualItems(sessionId, ['c']),
       'removeItem': () => repo.removeItem(sessionId, items[2]),
-      'removeTrackUuidsFromQueues': () =>
-          repo.removeTrackUuidsFromQueues(['b']),
+      'removeItems': () => repo.removeItems(sessionId, [items[2]]),
+      'writeAtomically': () => repo.removeTracksAsSyncDoes(['b']),
       'deactivateAll': () => repo.deactivateAll(),
       'activateSession': () => repo.activateSession(prepared),
       'setPreparedCurrentItem': () =>
@@ -122,10 +114,10 @@ void main() {
   test('with the binding in place every writer works (control)', () async {
     await seedTestBinding(db);
     final repo = QueueRepository(db);
-    final names = (await writers(repo, await session(repo))).keys.toList();
+    final names = (await writers(repo, await _session(repo))).keys.toList();
     for (final name in names) {
       // Each writer against a fresh session, so writers don't interact.
-      final calls = await writers(repo, await session(repo));
+      final calls = await writers(repo, await _session(repo));
       await expectLater(calls[name]!(), completes, reason: name);
     }
   });
@@ -135,7 +127,7 @@ void main() {
     () async {
       await seedTestBinding(db);
       final repo = QueueRepository(db);
-      final id = await session(repo);
+      final id = await _session(repo);
       final calls = await writers(repo, id);
       await ServerBindingRepository(db).fence();
       final before = await queueTables();
@@ -155,7 +147,7 @@ void main() {
     () async {
       await seedTestBinding(db);
       final old = QueueRepository(db);
-      final id = await session(old);
+      final id = await _session(old);
       final calls = await writers(old, id);
       await ServerBindingRepository(db).fence();
       await seedTestBinding(db); // the rebuilt scope's provisional row
@@ -170,13 +162,13 @@ void main() {
       expect(await queueTables(), before);
 
       // The new scope's repository writes normally.
-      await expectLater(session(QueueRepository(db)), completes);
+      await expectLater(_session(QueueRepository(db)), completes);
     },
   );
 
   test('no binding row (no session): the first write is refused', () async {
     final repo = QueueRepository(db);
-    await expectLater(session(repo), throwsA(isA<BindingFencedException>()));
+    await expectLater(_session(repo), throwsA(isA<BindingFencedException>()));
     expect(await db.select(db.queueSessions).get(), isEmpty);
   });
 
@@ -192,7 +184,7 @@ void main() {
     scope.dispose();
     await ServerBindingRepository(db).fence();
     await seedTestBinding(db); // the next scope's row
-    await expectLater(session(repo), throwsA(isA<BindingFencedException>()));
+    await expectLater(_session(repo), throwsA(isA<BindingFencedException>()));
     expect(await db.select(db.queueSessions).get(), isEmpty);
   });
 }

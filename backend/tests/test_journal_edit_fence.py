@@ -16,7 +16,6 @@ and nothing is written.
 """
 
 import os
-import sqlite3
 from pathlib import Path
 from typing import NoReturn
 
@@ -24,8 +23,8 @@ import pytest
 
 from app.database.tracks import EditApplied
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services import metadata as metadata_mod
-from app.services.track_edit import WriteMode
 from app.services.track_editor import (
     MasterSwapPending,
     MasterWriteError,
@@ -36,6 +35,7 @@ from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import _editor, _world
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.track_editor_fixtures import _add_track, _lib, _make_audio
 
 pytestmark = pytest.mark.requires_ffmpeg
@@ -62,7 +62,7 @@ def _delete_locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) 
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(db, "delete_journal_entry", flaky)
@@ -261,7 +261,7 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     library, audio, db, track, _before = _world(tmp_path)
     converted = library / ".staging" / f"{track.uuid_id}.7.tagged.m4a"
     _make_audio(converted, title="Old", artist="Art", comment="converted")
-    db.insert_journal_entry("convert", track.uuid_id, str(audio), None, str(converted))
+    db.insert_journal_entry("convert", track.uuid_id, str(audio), None, str(converted), 7)
     cache = EncodedCache(EncodedCacheContext(cache_dir=tmp_path / "cache", max_size_bytes=10**9))
     cache.path_for(track.uuid_id, "320").write_bytes(b"encode of the pre-conversion bytes")
     original = audio.read_bytes()
