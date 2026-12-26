@@ -65,8 +65,8 @@ class IdentityPart(DatabaseCore):
         ).rowcount
 
     def mark_audio_identity_stale(self, uuid_id: str, reason: str, *, owner_id: int) -> bool:
-        """Owner-scoped mark, for journal recovery and the settle check. False
-        (nothing changed) for a track the owner lacks."""
+        """Owner-scoped mark in a transaction of its own. False (nothing changed)
+        for a track the owner lacks."""
         _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
             if (

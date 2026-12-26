@@ -5,8 +5,9 @@ master. When that swap is refused, the journal row and the staged copy are
 kept. While no writer holds the track's lock, the regular pass replays the staged
 copy onto the master (through runtime recovery and its guards), so the file
 catches up with the saved tags without waiting for the track's next edit or a
-restart. A relocate or a conversion row whose staged copy is still there means
-something else and stays for later.
+restart. A relocate row whose staged copy is still there is a move that was not
+made: the pass ends the row and drops the copy. A conversion's row with its copy
+stays for the next start.
 """
 
 import os

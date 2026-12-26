@@ -473,7 +473,7 @@ def finish_kept_journal_rows(
     reported: set[tuple] | None = None,
     pending_old_masters: PendingOldMasters | None = None,
 ) -> int:
-    """Finish journal rows kept after a failed identity mark, in a running server.
+    """Finish the journal rows a writer left, in a running server.
 
     A conversion's row whose staged copy is still there is left to the next start.
     Any other row is considered (a tag edit whose swap was refused is replayed; a

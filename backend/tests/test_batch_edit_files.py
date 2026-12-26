@@ -66,12 +66,6 @@ def rig(app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     return FileRig(app_client, tmp_path, monkeypatch)
 
 
-def _album(rig: FileRig) -> list[Track]:
-    """Three tracks of one album, in the order a batch takes them."""
-    names = ("Airbag", "Lucky", "Electioneering")
-    return sorted((rig.add_file(name) for name in names), key=lambda t: t.uuid_id)
-
-
 # --- a batch that goes through ----------------------------------------------------
 
 
@@ -149,7 +143,7 @@ def test_a_wav_and_a_missing_file_are_edited_in_the_database_only(rig: FileRig) 
 def test_a_batch_takes_one_tag_edit_slot_before_its_locks_and_only_when_it_writes_files(
     rig: FileRig,
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     state = rig.client.app.state
     asked: list[tuple[object, bool]] = []
     real = cast("Callable[..., object]", request_slot.acquire_for)
@@ -207,7 +201,7 @@ def _full_at_the_save(rig: FileRig, album: list[Track]) -> None:
 def test_a_full_disk_changes_nothing_and_says_so(
     rig: FileRig, fill: Callable[[FileRig, list[Track]], None], edit: dict[str, str]
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     before = rig.state()
     fill(rig, album)
 
@@ -218,23 +212,10 @@ def test_a_full_disk_changes_nothing_and_says_so(
     assert rig.state() == before
 
 
-def _held_at_each_copy(rig: FileRig) -> list[object]:
-    """Filled with the reservations there are each time a copy begins."""
-    held: list[object] = []
-    copy = cast("Callable[..., None]", rig.writer)
-
-    def watched(*args: object, **kwargs: object) -> None:
-        held.append(rig.sql("SELECT purpose, bytes FROM storage_reservations"))
-        copy(*args, **kwargs)
-
-    rig.patch.setattr(track_editor, "write_metadata_tags", watched)
-    return held
-
-
 def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     needed = sum(Path(t.file_path).stat().st_size for t in album) + TAG_WRITE_HEADROOM_BYTES
-    held = _held_at_each_copy(rig)
+    held = rig.held_at_each_copy()
     rig.set_free_space(needed - 1)
 
     assert rig.write(album, genre="Rock").status_code == 507
@@ -247,7 +228,7 @@ def test_room_for_every_copy_is_reserved_before_the_first_one(rig: FileRig) -> N
 
 
 def test_the_room_held_falls_by_the_size_of_each_finished_copy(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     first, second, third = (Path(t.file_path).stat().st_size for t in album)
     falling = [
         [("tag_write", TAG_WRITE_HEADROOM_BYTES + size)]
@@ -255,14 +236,8 @@ def test_the_room_held_falls_by_the_size_of_each_finished_copy(rig: FileRig) -> 
     ]
     # Room is given back for a group of files at a time: here one each.
     rig.patch.setattr(master_replace, "FILES_PER_GROUP", 1)
-    held = _held_at_each_copy(rig)
-    save = cast("Callable[..., object]", rig.db.apply_batch_metadata_edit)
-
-    def watched(*args: object, **kwargs: object) -> object:
-        held.append(rig.sql("SELECT purpose, bytes FROM storage_reservations"))
-        return save(*args, **kwargs)
-
-    rig.patch.setattr(rig.db, "apply_batch_metadata_edit", watched)
+    held = rig.held_at_each_copy()
+    rig.note_held_at_the_save(held)
     _failed_tag_write(rig, album[2])
 
     assert rig.write(album, genre="Rock").status_code == 500
@@ -287,7 +262,7 @@ def test_the_room_held_falls_by_the_size_of_each_finished_copy(rig: FileRig) -> 
 
 
 def test_a_full_disk_while_the_moves_are_recorded_leaves_no_copy_behind(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     before = rig.state()
     staged: list[int] = []
 
@@ -377,7 +352,7 @@ def _refusal(response: httpx.Response) -> tuple[int, object]:
 def test_one_bad_track_refuses_the_batch_with_the_single_edits_answer(
     rig: FileRig, break_track: Callable[[FileRig, Track], None], status: int, error: str
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     bad = album[-1]
     break_track(rig, bad)
     before = rig.state()
@@ -476,7 +451,7 @@ def _unknown(rig: FileRig, body: Body) -> None:
 def test_a_batch_the_save_would_refuse_is_refused_before_any_copy(
     rig: FileRig, spoil: Callable[[FileRig, Body], None], status: int
 ) -> None:
-    body = rig.body(_album(rig), genre="Rock", write_mode="db_and_master")
+    body = rig.body(rig.add_album(), genre="Rock", write_mode="db_and_master")
     spoil(rig, body)
     before = rig.state()
 
@@ -555,7 +530,7 @@ def _file_named_like_its_folder(place: Path) -> None:
 def test_anything_that_lies_at_one_new_place_refuses_the_batch_before_any_copy(
     rig: FileRig, put_in_the_way: Callable[[Path], None], stopped: int
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     put_in_the_way(_new_place(rig, album[1]))
     before = rig.state()
 
@@ -579,7 +554,7 @@ def _put_there_during_the_copies(rig: FileRig, stray: Path) -> None:
 
 
 def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     stray = _new_place(rig, album[-1])
     stray.parent.mkdir()
     body = rig.body(album, album="OKNOTOK", write_mode="db_and_master")
@@ -601,7 +576,7 @@ def test_a_failed_placement_takes_every_placed_copy_back(rig: FileRig) -> None:
 def test_a_file_that_comes_to_lie_where_the_new_folder_goes_refuses_the_batch_the_same_way(
     rig: FileRig,
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     in_the_way = _new_place(rig, album[0]).parent
     before = rig.snapshot()
     _put_there_during_the_copies(rig, in_the_way)
@@ -657,7 +632,7 @@ def test_the_moves_are_recorded_in_one_commit_and_each_folder_is_synced_once(
 
 
 def test_a_failed_save_takes_every_placed_copy_back(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     # Fails the update of whichever track comes third: two are already written.
     rig.sql(
         "CREATE TRIGGER forced_failure BEFORE UPDATE ON trackmetadata"
@@ -684,7 +659,7 @@ def test_a_failed_save_takes_every_placed_copy_back(rig: FileRig) -> None:
 
 
 def test_a_copy_that_cannot_be_taken_back_does_not_keep_the_others(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     new = rig.folder / "Radiohead" / "OKNOTOK"
     stuck = new / Path(album[0].file_path).name
     replace = cast("Callable[..., None]", os.replace)
@@ -716,7 +691,7 @@ def test_a_copy_that_cannot_be_taken_back_does_not_keep_the_others(rig: FileRig)
 
 
 def test_an_old_file_that_cannot_be_deleted_leaves_every_track_playable(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     kept = album[0]
     unlink = Path.unlink
 
@@ -763,7 +738,7 @@ def _fail_nth_write(rig: FileRig, nth: int) -> list[str]:
 def test_a_database_failure_at_any_step_leaves_all_of_the_batch_or_none(
     rig: FileRig, field: str
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     assert written(rig.write(album, **{field: "Take 0"})) == {t.uuid_id: True for t in album}
     value, nth, statuses = "Take 0", 0, set()
 
@@ -796,7 +771,7 @@ def test_a_database_failure_at_any_step_leaves_all_of_the_batch_or_none(
 
 
 def test_a_failed_swap_is_finished_by_the_running_server(rig: FileRig) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     late = album[0]
     replace = cast("Callable[..., None]", os.replace)
 
@@ -842,7 +817,7 @@ def _now(rig: FileRig, tracks: list[Track]) -> list[Track]:
 def test_a_swap_refused_for_lack_of_permission_is_told_until_the_server_may_write(
     rig: FileRig, caplog: pytest.LogCaptureFixture
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     late = album[0]
     replace = cast("Callable[..., None]", os.replace)
 
@@ -898,7 +873,7 @@ def _deletion_refused(kept: Path) -> Iterator[None]:
 def test_an_old_file_that_may_not_be_deleted_goes_with_the_next_edit_that_may(
     rig: FileRig,
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     kept = album[0]
 
     with _deletion_refused(Path(kept.file_path)):
@@ -921,7 +896,7 @@ def test_an_old_file_that_may_not_be_deleted_goes_with_the_next_edit_that_may(
 def test_an_old_file_goes_when_its_rights_were_repaired_before_the_next_edit(
     rig: FileRig,
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     kept = album[0]
 
     with _deletion_refused(Path(kept.file_path)):
@@ -953,7 +928,7 @@ def _other_file(path: Path) -> None:
 def test_another_file_in_place_of_one_that_could_not_be_deleted_is_never_deleted(
     rig: FileRig, change: Callable[[Path], None]
 ) -> None:
-    album = _album(rig)
+    album = rig.add_album()
     kept = Path(album[0].file_path)
 
     with _deletion_refused(kept):
@@ -1006,7 +981,7 @@ def _linked_out(rig: FileRig, tmp_path: Path, track: Track) -> None:
 def test_a_file_behind_a_link_out_of_the_library_is_refused_by_name(
     rig: FileRig, tmp_path: Path, route: str
 ) -> None:
-    tracks = _album(rig)
+    tracks = rig.add_album()
     linked = tracks[1]
     _linked_out(rig, tmp_path, linked)
     before = rig.state()
@@ -1030,7 +1005,7 @@ def test_a_file_behind_a_link_out_of_the_library_is_refused_by_name(
 def test_a_new_folder_that_is_a_link_out_of_the_library_is_refused_by_name(
     rig: FileRig, tmp_path: Path
 ) -> None:
-    tracks = _album(rig)
+    tracks = rig.add_album()
     (tmp_path / "outside").mkdir()
     (rig.folder / "Radiohead" / "Kid A").symlink_to(tmp_path / "outside", target_is_directory=True)
     before = rig.state()

@@ -6,9 +6,9 @@ journal row is kept so recovery can mark the identity. Until that row is gone
 every conversion of the track is refused and the identity worker skips it, so
 waiting for a restart turns a transient fault into a lockout. The journal
 finisher finishes such rows through the same per-intent recovery
-startup uses. A row is finished only when its staged temp is gone (the file
-operation is over) or it is an in-place edit's (its staged copy is replayed),
-and no writer holds the track's lock (none is in flight).
+startup uses. Only a conversion's row whose staged copy is still there is left
+to the next start, and a row is finished only while no writer holds the track's
+lock (none is in flight).
 """
 
 from collections.abc import Callable
