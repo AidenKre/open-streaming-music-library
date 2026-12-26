@@ -4,8 +4,10 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/services/artist_merge_preview.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +24,7 @@ const _quintetAsks =
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _knownArtistTests();
+  _waitingPreviewTests();
   _unknownArtistTests();
   _agreedTests();
   _conflictTests();
@@ -103,6 +106,48 @@ void _knownArtistTests() {
       expect(await h.entries(), isEmpty);
     });
   }
+}
+
+void _waitingPreviewTests() {
+  group('a rename that asks', () {
+    test('lists both artists and gives the numbers of the merge until the '
+        'person agrees', () async {
+      final server = EditServer();
+      final h = await _offlineApp(server);
+      final id = await h.rename(theBand, 'nonet');
+      server
+        ..add(placedTrack('x', (3, 'Nonet'), (53, 'Evening')))
+        ..add(placedTrack('n', (7, 'The Band'), (3, 'Morning')));
+      await _goOnline(h);
+      final entry = (await h.batchEntry(id)).id;
+      final previews = h.container.read(artistMergePreviewsProvider);
+
+      expect(await h.artists(), {3: 'Nonet', 7: 'The Band'});
+      expect(
+        await previews.readWaiting(entry),
+        ArtistMergePreview(
+          into: const ArtistScope(artistId: 3),
+          intoName: 'Nonet',
+          changedTracks: 5, // its own a, b, c, s, and n that came since
+          movedAlbums: 2,
+          movedSingles: 1,
+          tracksAfterwards: 6,
+          renamedAlbums: const [
+            RenamedAlbum(
+              albumId: 2,
+              oldName: 'Evening',
+              newName: 'Evening (The Band)',
+            ),
+          ],
+        ),
+      );
+
+      h.offline = true;
+      await h.outbox.resolveKeepMine(entry);
+      expect(await h.artists(), {3: 'Nonet'});
+      expect(await previews.readWaiting(entry), isNull);
+    });
+  });
 }
 
 void _unknownArtistTests() {

@@ -26,6 +26,8 @@ void main() {
   });
 
   _conflictTests(() => h, () => server);
+  _keptVersionTests(() => h, () => server);
+  _takeServerTurnTests(() => h, () => server);
   _yearOrDateConflictTests(() => h, () => server);
   _ownVersionTests(() => h, () => server);
   _lostAnswerTests(() => h, () => server);
@@ -73,7 +75,7 @@ void _conflictTests(_App app, _Server on) {
         'sent after the answer only', () async {
       final (h, server) = (app(), on());
       final conflict = await _titleConflict(h, server);
-      await h.editTrack('a', {'genre': 'Jazz'});
+      await h.editTrack('a', {'genre': 'Jazz'}, baseRevision: 2);
       await h.outbox.flush();
       expect(server.valuesOf('title')['a'], 'Theirs');
       expect(server.valuesOf('genre')['a'], isNull);
@@ -116,13 +118,121 @@ void _conflictTests(_App app, _Server on) {
         'file after the answer', () async {
       final (h, server) = (app(), on());
       final conflict = await _titleConflict(h, server);
-      await h.editTrack('a', {}, mode: EditWriteMode.dbAndMaster);
+      await h.editTrack(
+        'a',
+        {},
+        mode: EditWriteMode.dbAndMaster,
+        baseRevision: 2,
+      );
       await h.outbox.flush();
       expect(await _queue(h), ['conflicted {title: Mine}', 'pending {}']);
       expect(server.patched, hasLength(1));
       await h.outbox.resolveKeepMine(conflict);
       expect(server.patched.skip(1), [('a', 2), ('a', 3)]);
       expect(await h.entries(), isEmpty);
+    });
+  });
+}
+
+/// [_titleConflict] where the other device changed the genre too, and an edit
+/// of the genre from a page opened before is queued behind it.
+Future<int> _genreBehindConflict(EditOutboxHarness h, EditServer server) async {
+  final conflict = await _titleConflict(
+    h,
+    server,
+    theirs: {'title': 'Theirs', 'genre': 'Theirs'},
+  );
+  await h.editTrack('a', {'genre': 'Jazz'});
+  return conflict;
+}
+
+void _keptVersionTests(_App app, _Server on) {
+  group('the version a conflict was met with', () {
+    test('is shown, and after Keep mine an edit from before it still '
+        'asks', () async {
+      final (h, server) = (app(), on());
+      final conflict = await _genreBehindConflict(h, server);
+      expect(await h.shown('a', 'title'), 'Mine');
+      expect((await h.track('a')).revision, 2);
+
+      await h.outbox.resolveKeepMine(conflict);
+      expect(server.valuesOf('title')['a'], 'Mine');
+      expect(server.valuesOf('genre')['a'], 'Theirs');
+      expect(server.conflicts, 2);
+      expect(await _queue(h), ['conflicted {genre: Jazz}']);
+    });
+
+    test('still asks for that edit when the answer to Keep mine is '
+        'lost', () async {
+      final (h, server) = (app(), on());
+      final conflict = await _genreBehindConflict(h, server);
+      expect(await h.shown('a', 'genre'), 'Theirs');
+      server.patches.loseAnswerOnce(saved: true);
+      await h.outbox.resolveKeepMine(conflict);
+      await h.outbox.flush();
+
+      expect(server.valuesOf('genre')['a'], 'Theirs');
+      expect(await _queue(h), ['conflicted {genre: Jazz}']);
+    });
+
+    test('is the one read, when it is newer than the refusal '
+        'named', () async {
+      final (h, server) = (app(), on());
+      final read = server.http.onGetTrack;
+      server.http.onGetTrack = (uuid) {
+        server.http.onGetTrack = read;
+        server.change(uuid, {'genre': 'Newer'});
+        return read(uuid);
+      };
+      final conflict = await _titleConflict(h, server);
+      expect(await h.shown('a', 'genre'), 'Newer');
+
+      await h.outbox.resolveKeepMine(conflict);
+      expect(server.conflicts, 1);
+      expect(await h.entries(), isEmpty);
+    });
+  });
+}
+
+void _takeServerTurnTests(_App app, _Server on) {
+  group('Take server twice', () {
+    test('finishes the second once the first has read its track', () async {
+      final (h, server) = (app(), on());
+      await h.editTrack('a', {'title': 'Mine'});
+      await h.editTrack('b', {'title': 'Mine'});
+      server
+        ..change('a', {'title': 'Theirs'})
+        ..change('b', {'title': 'Theirs'});
+      await h.outbox.flush();
+      final [a, b] = await h.entries();
+      final read = server.http.onGetTrack;
+      final arrived = Completer<void>();
+      final release = Completer<void>();
+      server.http.onGetTrack = (uuid) async {
+        if (uuid == 'a') {
+          arrived.complete();
+          await release.future;
+        }
+        return read(uuid);
+      };
+
+      final first = h.outbox.resolveTakeServer(a.id);
+      await arrived.future;
+      final second = h.outbox.resolveTakeServer(b.id);
+      await expectLater(
+        h.db.select(h.db.pendingEdits).watch(),
+        emitsThrough(
+          predicate<List<PendingEdit>>(
+            (rows) => rows.every((e) => e.status == 'take_server'),
+          ),
+        ),
+      );
+      release.complete();
+      await Future.wait([first, second]);
+
+      expect(await h.entries(), isEmpty);
+      expect(await h.shown('a', 'title'), 'Theirs');
+      expect(await h.shown('b', 'title'), 'Theirs');
     });
   });
 }

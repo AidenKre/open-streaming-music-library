@@ -30,6 +30,10 @@ class ArtistMergePreviews {
           renamedAlbums: merge.renamedAlbums,
         );
       });
+
+  /// [read] for the rename [entryId] that asks whether to merge two artists.
+  Future<ArtistMergePreview?> readWaiting(int entryId) =>
+      throw UnimplementedError();
 }
 
 final artistMergePreviewsProvider = Provider<ArtistMergePreviews>(

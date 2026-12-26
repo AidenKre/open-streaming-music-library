@@ -190,6 +190,22 @@ def test_a_merge_takes_the_name_the_tracks_have_now_and_not_the_first_one(
     assert [album["new_name"] for album in answer["renamed_albums"]] == ["hits (On a Friday)"]
 
 
+def test_a_merge_keeps_the_spelling_an_album_was_corrected_to(rig: Rig) -> None:
+    rig.add("One", artist="New", album="Greatest Hits")
+    listed = [rig.add(title, artist="Old", album="greatest hits") for title in ("Two", "Three")]
+    edit = {"base_revision": listed[0].revision, "album": "Greatest Hits"}
+    assert rig.client.patch(f"/tracks/{listed[0].uuid_id}", json=edit).status_code == 200
+    # Saved after the correction, but not a track anyone still sees.
+    gone = rig.add("Four", artist="Old", album="GREATEST HITS")
+    mark_pending_deletion(rig.db.context.database_path, gone.uuid_id)
+    now = [rig.track(t.uuid_id) for t in listed]
+
+    answer = _saved(rig.post(rig.rename(now, "New")))
+
+    assert [_tags(rig, t)[2] for t in listed] == ["Greatest Hits (Old)"] * 2
+    assert [album["new_name"] for album in answer["renamed_albums"]] == ["Greatest Hits (Old)"]
+
+
 def test_a_merge_moves_the_albums_in_place_and_removes_the_old_artist(rig: Rig) -> None:
     moved = rig.add("Creep", artist="Old", album="Pablo Honey", year=1993)
     # On the same album, spelled otherwise.
@@ -244,15 +260,19 @@ def test_a_merge_renames_the_albums_both_artists_have(rig: Rig) -> None:
 
     answer = _saved(response)
     assert answer["changed_count"] == len(listed)
+    # The row of an album keeps the first spelling it had, which the answer gives as
+    # the old name. The new one is spelled as the track saved last has it.
     assert answer["renamed_albums"] == [
         {"album_id": album_id, "old_name": old_name, "new_name": new_name}
-        for album_id, (old_name, new_name) in zip((hits, live), case["renamed_albums"], strict=True)
+        for album_id, old_name, (_, new_name) in zip(
+            (hits, live), ("greatest hits", "Live"), case["renamed_albums"], strict=True
+        )
     ]
     # "greatest hits" is one album in two spellings, as the tags of its tracks have it.
     # "Live" stays where the track is on another artist's album.
     assert [_tags(rig, t)[2] for t in listed] == [
-        "greatest hits (Old)",
-        "greatest hits (Old)",
+        "Greatest Hits (Old)",
+        "Greatest Hits (Old)",
         "Live (Old)",
         "Demos",
         "Live",
