@@ -14,6 +14,7 @@ const _listPaused = ('b', Duration.zero, false);
 void main() {
   group('a pause while a list is prepared', _pauseTests);
   group('headphones pulled out', _headphoneTests);
+  group('a move after a pause', _moveTests);
 }
 
 Future<RunningQueue> _library() =>
@@ -78,6 +79,45 @@ void _headphoneTests() {
     test('$name leave the list paused', () async {
       final queue = await create();
       await _pressWhileRead(queue, () async => queue.player.onBecameNoisy());
+      _expectSilent(queue);
+    });
+  }
+}
+
+void _moveTests() {
+  Future<void> next(RunningQueue queue) => queue.player.skipNext();
+  Future<void> previous(RunningQueue queue) => queue.player.skipPrevious();
+  Future<void> tapThird(RunningQueue queue) async =>
+      queue.player.skipToTrack((await queue.itemIds())[2]);
+  Future<void> nextUnderRepeatOne(RunningQueue queue) async {
+    await queue.player.cycleQueueRepeatMode();
+    await queue.player.cycleQueueRepeatMode();
+    await queue.player.skipNext();
+  }
+
+  final moves = <String, Future<void> Function(RunningQueue)>{
+    'Next': next,
+    'Previous': previous,
+    'a tap in the queue': tapThird,
+    'Next under repeat one': nextUnderRepeatOne,
+  };
+  for (final MapEntry(key: name, value: move) in moves.entries) {
+    test('$name asks for play again, and a Pause after it wins', () async {
+      final queue = await _library();
+      await queue.start(['d', 'x', 'e'], at: 'x');
+
+      await _pressWhileRead(queue, () async {
+        await queue.player.pause();
+        await move(queue);
+      });
+      expect(queue.shown, ('b', Duration.zero, true));
+      expect(queue.engine.wantsPlaying, isTrue);
+      expect(queue.engine.seedCalls.last.autoPlay, isTrue);
+
+      await _pressWhileRead(queue, () async {
+        await move(queue);
+        await queue.player.pause();
+      });
       _expectSilent(queue);
     });
   }

@@ -138,8 +138,8 @@ class QueuePlayer extends Notifier<AudioState>
   bool _resumeWhenFocusReturns = false;
 
   /// How many pause and play commands have run in the lane, and whether the
-  /// newest of them, or a later request for a list, asked for play: an advance
-  /// ([_advancePlays]) and a prepared list go by it.
+  /// newest of them, or a later move to a track or request for a list, asked
+  /// for play: an advance ([_advancePlays]) and a prepared list go by it.
   int _transportCommands = 0;
   bool _newestCommandPlays = false;
 
@@ -401,15 +401,13 @@ class QueuePlayer extends Notifier<AudioState>
     String quality,
   ) async {
     if (state.queue.sessionId == null || _stopped != null) return;
-    if (kind == QualityChangeKind.full) {
-      return _loaded.rebuildSources(quality, all: true);
-    }
+    final all = kind == QualityChangeKind.full;
     // A downloaded file sounds the same at any stream quality: rebuilding it
     // would only interrupt playback.
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
-    if (kindOfItem == PlaybackSourceKind.local) return;
-    await _loaded.rebuildSources(quality, all: false);
+    if (!all && kindOfItem == PlaybackSourceKind.local) return;
+    await _loaded.rebuildSources(quality, all: all);
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------
@@ -563,6 +561,7 @@ class QueuePlayer extends Notifier<AudioState>
         if (_stopped != null) await _standOnStored(sessionId);
         _leaveMove();
         await _seekCurrentInLane(Duration.zero, wantPlay: true);
+        _newestCommandPlays = true;
         return _player.play();
       }
 
@@ -615,6 +614,7 @@ class QueuePlayer extends Notifier<AudioState>
     final reseeding = _engineDiverged;
     await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind);
     if (!reseeding) await _loaded.seekToItem(entry.itemId);
+    _newestCommandPlays = true;
     await _player.play();
     // The next press counts from here, not from the engine's later report.
     await _onCurrentItemChanged(entry.itemId);
