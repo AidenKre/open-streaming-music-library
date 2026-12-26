@@ -365,6 +365,17 @@ class HistorySyncService {
     }
   }
 
+  /// Asks the server for its events outside a pass, so that a restore is known
+  /// now. Whether the server answered.
+  Future<bool> pullNow() async {
+    final token = _verifiedToken();
+    if (token == null) return false;
+    return switch (await _pull(token, _verifiedConnection?.call())) {
+      PassDone() || PassMoreWork() => true,
+      PassFailed() || PassParked() => false,
+    };
+  }
+
   /// Up to [maxPagesPerPass] pages from the `history` cursor.
   Future<PassOutcome> _pull(String token, int? connection) async {
     try {

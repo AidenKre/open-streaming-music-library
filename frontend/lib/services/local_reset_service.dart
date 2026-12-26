@@ -5,12 +5,14 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
@@ -681,9 +683,26 @@ class _HistoryLossReporter implements LossReporter {
   _HistoryLossReporter(this._ref);
   final Ref _ref;
 
+  static const _answerTimeout = Duration(seconds: 5);
+
+  /// The library sync can find the server restored before the history sync has
+  /// asked: until then the listens that the server lost do not count as unsent.
+  Future<void> _askAfterLibraryRestore(HistoryRepository repository) async {
+    if (!_ref.exists(trackSyncProvider) ||
+        _ref.read(trackSyncProvider).value?.library is! ServerRestoredLine ||
+        await repository.serverWasRestored()) {
+      return;
+    }
+    final history = _ref.read(historySyncServiceProvider);
+    if (!await history.pullNow().timeout(_answerTimeout)) {
+      throw StateError('the server did not say which listens it has');
+    }
+  }
+
   @override
   Future<String?> pendingLossSummary() async {
     final repository = _ref.read(historyRepositoryProvider);
+    await _askAfterLibraryRestore(repository);
     final counts = await repository.counts();
     // Listens not yet saved as events (in progress, or a frozen failed
     // finalization) are unsent history too: the wipe deletes them.

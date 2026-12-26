@@ -128,7 +128,10 @@ class _Device {
 
   /// One pass, and those it asks for.
   Future<void> sync() async {
-    while (await service.runPass({'poll'}) is PassMoreWork) {}
+    for (var pass = 0; pass < 10; pass++) {
+      if (await service.runPass({'poll'}) is! PassMoreWork) return;
+    }
+    fail('Every pass asks for another one.');
   }
 
   Future<Set<String>> listens() async => {

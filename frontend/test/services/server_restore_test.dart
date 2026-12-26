@@ -21,6 +21,7 @@ import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/local_reset_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -92,6 +93,7 @@ void main() {
   _libraryTests();
   _historyTests();
   _listensOnlyTests();
+  _lossTests();
 }
 
 void _storeTests() {
@@ -348,5 +350,42 @@ void _listensOnlyTests() {
       null,
       for (var i = 0; i < 4; i++) 'run-1',
     ]);
+  });
+}
+
+void _lossTests() {
+  test('the question before the reset asks for the listens when only the '
+      'library is known to be restored, and says when it got no '
+      'answer', () async {
+    const library = SyncStream.catalog;
+    const history = SyncStream.history;
+    const listen = '11111111-1111-4111-8111-111111111111';
+    final server = _Server();
+    final (container, _) = await _device(server);
+    final reset = container.read(localResetServiceProvider);
+    server.answers.addAll([
+      _page(library, [_track('a', 5)], latest: 5, mark: 'run-2'),
+      _page(history, [_listen(listen, 7)], latest: 7, mark: 'run-2'),
+      _page(library, [], latest: 5, mark: 'run-3', isRestored: true),
+    ]);
+    await container.read(trackSyncProvider.notifier).sync();
+    await container.read(historySyncServiceProvider).runPass({'poll'});
+    await container.read(trackSyncProvider.notifier).sync();
+    expect(container.read(syncLineProvider), const ServerRestoredLine());
+
+    server.answers.add({'unreadable': true});
+    expect(await reset.pendingLossSummaries(), [
+      LocalResetService.uncountedLossSummary,
+    ]);
+
+    server.answers.add(
+      _page(history, [], latest: 6, mark: 'run-3', isRestored: true),
+    );
+    for (var i = 0; i < 2; i++) {
+      expect(await reset.pendingLossSummaries(), [
+        '1 history event that the restored server may not have',
+      ]);
+    }
+    expect(server.answers, isEmpty);
   });
 }

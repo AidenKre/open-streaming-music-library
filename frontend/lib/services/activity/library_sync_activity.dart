@@ -48,11 +48,8 @@ final librarySyncActivityProvider = Provider<List<ActivityItem>>(
 /// that failed in a way that another try can help has no item of its own.
 final librarySyncWithdrawnIdsProvider = Provider<Set<String>>(
   (ref) => switch (ref.watch(syncLineProvider)) {
-    NoSyncLine() || SyncingLine() => const {},
-    SyncFailedLine() ||
-    SyncRefusedLine() ||
-    ServerRestoredLine() ||
-    ListensRestoredLine() => {
+    NoSyncLine() || SyncingLine() || ListensRestoredLine() => const {},
+    SyncFailedLine() || SyncRefusedLine() || ServerRestoredLine() => {
       for (final problem in _SyncProblem.values)
         if (problem.id != ref.watch(_librarySyncItemProvider)?.id) problem.id,
     },
