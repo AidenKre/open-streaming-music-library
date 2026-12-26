@@ -25,6 +25,7 @@ from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
 from tests.crash import Crash
 from tests.sqlite_helpers import sqlite_error, trace_connections
+from tests.test_batch_edit_jobs import JobRig
 
 
 @pytest.fixture
@@ -371,6 +372,29 @@ def test_the_room_is_given_back_once_enough_copies_are_finished(rig: FileRig) ->
     assert [room[0] - nbytes for nbytes in room] == [0, sizes[0], sum(sizes[:2]), sum(sizes)]
 
 
+# --- the background edit ----------------------------------------------------------
+
+
+def test_a_background_edit_commits_per_group_besides_its_progress(
+    app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(track_editor, "monotonic", lambda: 100.0)
+    jobs = JobRig(app_client, tmp_path, monkeypatch)
+    album = jobs.add_album(7)
+    _groups_of(jobs, 3)
+    jobs.accept(jobs.file_body(album, genre="Rock"))
+    statements: list[str] = []
+    _traced(jobs, statements)
+
+    jobs.worker.process_one()
+
+    progress = sum("SET tracks_prepared" in statement for statement in statements)
+    assert progress == 7
+    # The job's own, the reservation, the save and the release, and for each of
+    # the three groups the room given back and the finished swaps.
+    assert statements.count("COMMIT") - progress == 10
+
+
 # --- killed between two steps -----------------------------------------------------
 
 
@@ -429,6 +453,7 @@ def test_a_server_killed_between_any_two_steps_of_a_group_leaves_every_file_whol
         body = rig.body(now, write_mode="db_and_master", **{field: f"Take {nth}"})
         request = TrackBatchEditRequest.model_validate(body)
         old = [Path(t.file_path) for t in now] if field == "album" else []
+        versions = _versions(rig, now)
         save = partial(
             run_batch_edit,
             library,
@@ -443,6 +468,7 @@ def test_a_server_killed_between_any_two_steps_of_a_group_leaves_every_file_whol
         reconcile_journal(rig.db, rig.music)
 
         assert [rig.tags(t)[field] for t in album] == [f"Take {nth}"] * 3, nth
+        assert all(new > old for new, old in zip(_versions(rig, now), versions, strict=True)), nth
         assert len([data for data in rig.files().values() if data is not None]) == 4, nth
         assert rig.staged() == [], nth
         assert _journal(rig) == [], nth
