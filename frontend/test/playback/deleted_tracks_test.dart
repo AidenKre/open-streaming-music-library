@@ -133,6 +133,20 @@ void _shuffledStarts() {
       expect(queue.shown.$1, 'a');
       expect(queue.state.queue.totalCount, 3);
     });
+
+    test('shuffles every track behind the tapped one, shuffle on', () async {
+      final queue = await RunningQueue.create(['a', 'b', 'c', 'd']);
+      await queue.start(['a'], at: 'a');
+      await queue.player.toggleShuffle();
+      await queue.submit(
+        _listReadBefore(queue, ['a', 'b', 'c', 'd'], ['a'], at: 1),
+      );
+
+      // Behind b, c and d change places.
+      expect(await queue.uuids(), ['b', 'd', 'c']);
+      expect(queue.shown.$1, 'b');
+      expect(queue.state.queue.totalCount, 3);
+    });
   });
 }
 
