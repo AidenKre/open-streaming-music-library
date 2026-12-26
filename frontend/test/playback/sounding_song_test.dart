@@ -33,6 +33,9 @@ void main() {
 /// playing source is told only by the test, as some platforms do it late.
 class _Plugin extends PlaylistAudioPlugin {
   bool reportsLate = false;
+  ja.ProcessingState state = ja.ProcessingState.ready;
+  @override
+  ja.ProcessingState get processingState => state;
   final removed = <int>[];
   final inserted = <(String, String?)>[];
 
@@ -125,12 +128,12 @@ void _offlineSyncTests() {
   });
 }
 
-/// The queue c, b, a [at] one of them, [_place] into it, over the real engine.
+/// The queue [uuids] [at] one of them, [_place] into it, over the real engine.
 Future<(RunningQueue, _Plugin)> _streamingB({
   List<String> downloaded = const [],
   String at = 'b',
+  List<String> uuids = const ['c', 'b', 'a'],
 }) async {
-  const uuids = ['c', 'b', 'a'];
   final plugin = _Plugin();
   final engine = JustAudioEngine(plugin, streamBaseUrl: 'http://server:9');
   addTearDown(engine.dispose);
@@ -205,6 +208,29 @@ void _qualityTests() {
         expect(plugin.position, _place);
       });
     }
+
+    test('on Android the place is still followed when the new stream of the '
+        'last one loaded fails later', () async {
+      const later = Duration(minutes: 3, seconds: 20);
+      // Four: the index Android then reports is not the one before the last.
+      final (queue, plugin) = await _streamingB(
+        uuids: ['d', 'c', 'b', 'a'],
+        at: 'a',
+      );
+      plugin.removesAsAndroid = true;
+      await _rebuilt(
+        queue,
+        (settings) async => settings.setStreamQualityTemporary('320'),
+      );
+
+      plugin.tick(later);
+      await pumpEventQueue();
+      plugin.state = ja.ProcessingState.idle;
+      plugin.tick(Duration.zero);
+      await pumpEventQueue();
+
+      expect(queue.shown.$2, later);
+    });
   });
 }
 

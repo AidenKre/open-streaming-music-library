@@ -1511,6 +1511,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     try {
       await _player.seek(position, index: index);
       _sound.jumped();
+      // Its index reports come before its result: the plugin is proven there,
+      // also when a remove reported another index than the planned one.
+      if (index != null && index == _player.currentIndex && _live(generation)) {
+        _resetTrail(index);
+      }
     } catch (error) {
       throw _NativeStepError(
         EngineCommand.seek,
