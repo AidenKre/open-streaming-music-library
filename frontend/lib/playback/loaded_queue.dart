@@ -26,6 +26,28 @@ class LoadedQueue {
   ({int itemId, Duration position})? stopped;
 
   /// The entry the engine stands on, null once it is [stopped].
+  /// The item the last certain engine observation named: the engine's
+  /// position belongs to it.
+  int? settledItemId;
+
+  /// Where a reseed of [item] resumes: a failed seek's position for its own
+  /// item; where a Stop left it; the engine's when it belongs to [item] (the
+  /// last settled one, or nothing settled yet); else the start.
+  Duration resumePlaceOf(int item, [EngineCommandFailure? failure]) {
+    if (failure != null &&
+        failure.command == EngineCommand.seek &&
+        failure.position != null &&
+        failure.target?.itemId == item) {
+      return failure.position!;
+    }
+    if (stopped case final stopped?) {
+      return stopped.itemId == item ? stopped.position : Duration.zero;
+    }
+    return settledItemId == null || item == settledItemId
+        ? _engine.position
+        : Duration.zero;
+  }
+
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
 
   /// The newest seek, move to an entry, load or rebuild, until the audio

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/playback_engine.dart';
 
 /// What the media controls of the operating system can ask for.
 abstract interface class MediaCommands {
@@ -20,12 +23,26 @@ abstract interface class MediaCommands {
 /// Bridge between audio_service and the app.
 /// Publishes now-playing/state to the OS (from the playback model) and
 /// forwards OS input to the connected [MediaCommands]. Input that arrives while
-/// none are connected does nothing.
+/// none are connected does nothing, but for a press of Play before the first
+/// ones: it may be what started the app, so they are given it.
 class AudioServiceBridge extends BaseAudioHandler {
   MediaCommands? _commands;
 
+  /// Whether a press of Play waits for the first connection; null once there
+  /// was one.
+  bool? _playWaits = false;
+
   /// From now on OS input goes to [commands], and to no earlier ones.
-  void connect(MediaCommands commands) => _commands = commands;
+  void connect(MediaCommands commands) {
+    _commands = commands;
+    final waits = _playWaits ?? false;
+    _playWaits = null;
+    if (waits) unawaited(commands.play());
+  }
+
+  void _waitToPlay(bool wanted) {
+    if (_playWaits != null) _playWaits = wanted;
+  }
 
   /// Does nothing once newer commands are connected.
   void disconnect(MediaCommands commands) {
@@ -74,15 +91,35 @@ class AudioServiceBridge extends BaseAudioHandler {
     );
   }
 
-  /// What the system is told of [state].
-  static AudioProcessingState processingStateFrom(AudioState state) =>
-      throw UnimplementedError();
+  /// What the system is told of [state]. On `idle` it takes the media
+  /// controls away, so that is told only when nothing is left to play.
+  static AudioProcessingState processingStateFrom(AudioState state) {
+    final playback = state.playback;
+    return switch (playback.status) {
+      PlayerStatus.loading => AudioProcessingState.loading,
+      PlayerStatus.playing || PlayerStatus.paused => AudioProcessingState.ready,
+      PlayerStatus.idle
+          when state.queue.sessionId == null || playback.isStopped =>
+        AudioProcessingState.idle,
+      PlayerStatus.idle
+          when playback.processing == EngineProcessingState.completed =>
+        AudioProcessingState.completed,
+      // A source failed while play is still wanted.
+      PlayerStatus.idle => AudioProcessingState.loading,
+    };
+  }
 
   @override
-  Future<void> play() async => await _commands?.play();
+  Future<void> play() async {
+    _waitToPlay(true);
+    await _commands?.play();
+  }
 
   @override
-  Future<void> pause() async => await _commands?.pause();
+  Future<void> pause() async {
+    _waitToPlay(false);
+    await _commands?.pause();
+  }
 
   @override
   Future<void> skipToNext() async => await _commands?.skipToNext();
@@ -94,12 +131,17 @@ class AudioServiceBridge extends BaseAudioHandler {
   Future<void> seek(Duration position) async => await _commands?.seek(position);
 
   @override
-  Future<void> stop() async => await _commands?.stop();
+  Future<void> stop() async {
+    _waitToPlay(false);
+    await _commands?.stop();
+  }
 
   /// Headset/media-key click. The default implementation toggles from the
   /// published OS state; route it to the app instead (media toggles from app
   /// state, next/previous skip).
   @override
-  Future<void> click([MediaButton button = MediaButton.media]) async =>
-      await _commands?.click(button);
+  Future<void> click([MediaButton button = MediaButton.media]) async {
+    if (button == MediaButton.media) _waitToPlay(true);
+    await _commands?.click(button);
+  }
 }

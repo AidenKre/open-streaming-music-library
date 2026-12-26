@@ -218,13 +218,12 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     );
   }
 
-  /// The next verification: every stream source built without the media
-  /// token, the committed current item included, is replaced natively by one
-  /// with it when the permit now allows it. The
-  /// current item is safe to replace: a source built without the token cannot
-  /// be playing (the server refuses it), so replacing it interrupts nothing
-  /// and, without it, Play would stay a dead end. It is seeked back to its
-  /// position. Nothing to do: no structural work.
+  /// The next verification: every stream source built without the media token,
+  /// the committed current item included, is replaced natively by one with it
+  /// when the permit now allows it. The current item is safe to replace: a
+  /// source built without the token cannot be playing (the server refuses it),
+  /// so replacing it interrupts nothing and, without it, Play would stay a dead
+  /// end. It is seeked back to its position. Nothing to do: no structural work.
   @override
   Future<void> refreshWithheldMediaTokens() async {
     if (_isDisposed) return;
@@ -240,18 +239,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     Duration? beforeReset;
     if ((_failedSinceLoad || _pauseFailedSinceSeed) &&
         changes.any((c) => c.old.entry.itemId == currentItemId)) {
-      // The same reset a new seed does (see [setSeed]): after a source error
-      // the plugin sits deactivated and would not start the replaced source.
-      _failedSinceLoad = false;
-      _pauseFailedSinceSeed = false;
-      _playIssued = false;
       // The stop can lose the position.
       beforeReset = _player.position;
-      unawaited(
-        _player.stop().catchError((Object error) {
-          _logError('Reset stop failed', error);
-        }),
-      );
+      unawaited(_resetPlugin());
     }
     _issue(changes);
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
@@ -387,22 +377,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _wantPlaying = false;
       _emitTransport();
     }
-    if (_failedSinceLoad || _pauseFailedSinceSeed) {
-      // After a source error the plugin sits deactivated, or stuck loading
-      // the dead source, with `playing` still true, so a seek, a play or a
-      // plain new seed never starts the next item (a new load would also
-      // interrupt the stuck activation). A stop resets it; just_audio applies
-      // it synchronously, before the load below. It is not a reverted play:
-      // the desired transport (decided just above) stays.
-      _failedSinceLoad = false;
-      _pauseFailedSinceSeed = false;
-      _playIssued = false;
-      unawaited(
-        _player.stop().catchError((Object error) {
-          _logError('Reset stop failed', error);
-        }),
-      );
-    }
+    // just_audio applies this stop before the load below.
+    if (_failedSinceLoad || _pauseFailedSinceSeed) unawaited(_resetPlugin());
 
     final seedSource = sources[localIndex].identity;
     _wantedLoad = generation;
@@ -426,7 +402,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
             initialIndex: localIndex,
             initialPosition: initialPosition,
           ),
-          reset: _player.stop,
+          reset: _resetPlugin,
           stillWanted: () => _wantedLoad == generation,
         );
         if (_superseded(generation)) return;
@@ -460,6 +436,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (autoPlay) {
       await play();
     }
+  }
+
+  /// After a source error the plugin starts nothing until a stop, which here
+  /// takes no wish to play back.
+  Future<void> _resetPlugin() {
+    _failedSinceLoad = false;
+    _pauseFailedSinceSeed = false;
+    _playIssued = false;
+    return _player.stop().catchError((Object error) {
+      _logError('Reset stop failed', error);
+    });
   }
 
   @override
@@ -786,7 +773,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   int? get currentItemId => _committedCurrentItemId;
 
   @override
-  bool get needsSeed => throw UnimplementedError();
+  bool get needsSeed =>
+      _diverged ||
+      _pauseFailedSinceSeed ||
+      // A preloaded neighbour can fail while the current source plays on.
+      (_failedSinceLoad && _player.processingState != ja.ProcessingState.ready);
 
   @override
   int get playlistRevision => _playlistRevision;
@@ -833,6 +824,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           _wantPlaying = false;
           _playIssued = false;
           _playTakenBack = null;
+          // On iOS a refused start leaves the plugin `playing`, in silence.
+          _direct(_player.pause(), 'pause');
           _emitTransport();
           _emitFailure(
             _NativeStepError(EngineCommand.play, _currentTarget(), error),
@@ -1290,12 +1283,10 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// An uncertain failure waiting for its transition to settle.
   ja.PlayerException? _heldFailure;
 
-  /// A source failed since the plugin last became ready: the next seed
-  /// resets the plugin first (see [setSeed]).
+  /// A source failed since the plugin last became ready.
   bool _failedSinceLoad = false;
 
-  /// A pause failed natively: the next seed resets the plugin, whatever it
-  /// reports meanwhile.
+  /// A pause failed natively, whatever the plugin reports meanwhile.
   bool _pauseFailedSinceSeed = false;
 
   /// At settle: if the plugin stopped on the failure, it was the settled
@@ -1983,8 +1974,11 @@ class JustAudioPreviewEngine implements PreviewEngine {
     }
   }
 
+  /// A refused start can leave just_audio `playing` in silence.
   @override
-  Future<void> play() async => unawaited(_attempt('play', _player.play));
+  Future<void> play() async => unawaited(
+    _attempt('play', _player.play).then((played) => played ? null : pause()),
+  );
 
   @override
   Future<void> pause() => _attempt('pause', _player.pause);
@@ -1996,11 +1990,14 @@ class JustAudioPreviewEngine implements PreviewEngine {
   @override
   Future<void> stop() => _attempt('stop', _player.stop);
 
-  Future<void> _attempt(String name, Future<void> Function() command) async {
+  /// Whether [command] went through.
+  Future<bool> _attempt(String name, Future<void> Function() command) async {
     try {
       await command();
+      return true;
     } catch (error) {
       _logError('preview $name failed', error);
+      return false;
     }
   }
 
