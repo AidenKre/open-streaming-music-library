@@ -153,7 +153,7 @@ class SchemaPart(DatabaseCore):
                 raise DatabaseUnreadable(
                     UNREADABLE_DATABASE_FILE.format(path=path, error=exc)
                 ) from exc
-            if "not a database" in str(exc):
+            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_NOTADB:
                 reason = "is not a SQLite database"
             else:
                 reason = f"cannot be read as a SQLite database ({exc})"

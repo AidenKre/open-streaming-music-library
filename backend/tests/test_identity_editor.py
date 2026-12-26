@@ -9,7 +9,6 @@ master leaves identity byte-identical. Every mark signals after its commit.
 """
 
 import os
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
@@ -19,12 +18,13 @@ import pytest
 import app.services.track_editor as track_editor_mod
 from app.database.tracks import SIZE_UNCHANGED, RevisionConflict
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services.metadata import write_metadata_tags
-from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import DIGEST, SpyWakeup, _editor, _identity, _settle, _world
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -413,7 +413,7 @@ def test_an_in_place_edit_whose_mark_fails_still_succeeds_and_recovery_marks(
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     with monkeypatch.context() as locked_mark:
         locked_mark.setattr(db, "mark_audio_identity_stale", locked)

@@ -7,7 +7,7 @@ import 'package:frontend/ui/widgets/convert_confirm_sheet.dart';
 import 'package:frontend/ui/widgets/convert_target_sheet.dart';
 
 export 'package:frontend/services/conversion/conversion_service.dart'
-    show canConvertTrack, conversionErrorMessage, convertWhilePlayingMessage;
+    show canConvertTrack, conversionErrorMessage;
 
 /// Starts a master-type conversion for the track at [uuidId] -- the single
 /// entry point shared by the per-track menu (`tracks_page.dart`) and the
