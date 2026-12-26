@@ -79,6 +79,7 @@ class DuplicatePairHead extends StatelessWidget {
   Widget _compact(BuildContext context) {
     final osml = context.osml;
     final detail = osml.type(.detail).copyWith(color: osml.color(.textMuted));
+    final [previous, next] = _ways();
     return Padding(
       padding: EdgeInsets.only(
         left: measures.headLeft,
@@ -114,9 +115,9 @@ class DuplicatePairHead extends StatelessWidget {
               ),
             ),
           ),
-          _ways().first,
+          previous,
           SizedBox(width: osml.space(.sm)),
-          _ways().last,
+          next,
         ],
       ),
     );

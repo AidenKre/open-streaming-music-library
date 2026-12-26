@@ -198,7 +198,7 @@ class DuplicateCopyPanel extends ConsumerWidget {
         measures.factsSide,
         osml.space(.sm),
         measures.factsSide,
-        0,
+        osml.space(.xs),
       ),
       child: Text(
         problem,
