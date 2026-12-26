@@ -30,9 +30,12 @@ class ReviewCompactBody extends StatelessWidget {
           _inMargins(ReviewCompactMeasures.formMargin, _formWithPicture()),
           if (!isDone) ...[
             SizedBox(height: context.osml.space(.sm)),
-            _inMargins(
-              ReviewCompactMeasures.formMargin,
-              ReviewSwitch(state, commands, isCompact: true),
+            Padding(
+              padding: const EdgeInsets.only(
+                left: ReviewCompactMeasures.formMargin,
+                right: ReviewCompactMeasures.textMargin,
+              ),
+              child: ReviewSwitch(state, commands, isCompact: true),
             ),
           ],
           const SizedBox(height: 6),
