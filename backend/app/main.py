@@ -28,6 +28,7 @@ from app.core.internal_dirs import (
 from app.core.invariant import not_none
 from app.core.job_runtime import CancelTokens
 from app.core.operator_log import operator_logger
+from app.core.stop_steps import StopSteps
 from app.database import (
     ANY_OWNER,
     Database,
@@ -1261,18 +1262,6 @@ def _still_running(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]
     return {worker.done for worker, _ in workers if worker.is_alive()}
 
 
-def _watchers(state: State) -> list[FileWatcher]:
-    held = (getattr(state, name, None) for name in ("file_watcher", "user_file_watcher"))
-    return [watcher for watcher in held if watcher]
-
-
-def _unfinished_jobs(state: State, deadline: float) -> set[Future[Any]]:
-    pool = getattr(state, "work_pool", None)
-    if pool is None:
-        return set()
-    return pool.unfinished_jobs(max(0.0, deadline - time.monotonic()))
-
-
 def _release_instance_lock(instance_lock: InstanceLock, not_done: set[Future[Any]]) -> None:
     if not_done:
         _release_lock_when_done(instance_lock, not_done)  # never while one lives
@@ -1313,17 +1302,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
     workers = _background_workers(state)
     leftover_imports: set[Future[Any]] = set()
     unfinished_jobs: set[Future[Any]] = set()
-    errors: list[Exception] = []
-
-    def step[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R | None:
-        try:
-            return fn(*args, **kwargs)
-        # Reason: The rest still stops; the first error is raised at the end.
-        except Exception as e:  # noqa: BLE001
-            if errors:
-                logger.warning("stop step failed: %s", type(e).__name__)
-            errors.append(e)
-            return None
+    step = StopSteps(logger)
 
     try:
         # The encoder pool is asked to stop first (its stop markers sort ahead of
@@ -1333,7 +1312,14 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         coordinator = getattr(state, "encoder_coordinator", None)
         if coordinator:
             step(coordinator.shutdown)
-        watchers = _watchers(state)
+        watchers = [
+            w
+            for w in (
+                getattr(state, "file_watcher", None),
+                getattr(state, "user_file_watcher", None),
+            )
+            if w
+        ]
         # Order matters: set the import stop flag, ask every worker to stop (each
         # closes its own registry), then close the identity registry. Closing the
         # registry kills every running hash (one that starts later is killed on
@@ -1367,7 +1353,9 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         orchestrator = getattr(state, "conversion_orchestrator", None)
         if orchestrator:
             step(orchestrator.shutdown)
-        unfinished_jobs = step(_unfinished_jobs, state, deadline) or set()
+        pool = getattr(state, "work_pool", None)
+        if pool is not None:
+            unfinished_jobs = step(pool.unfinished_jobs, deadline - time.monotonic()) or set()
         if orchestrator:
             step(orchestrator.requeue_running)
         step(_close_lastfm_client_when_sender_ends, state)
@@ -1377,8 +1365,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         database = getattr(state, "database", None)
         if database is not None:
             step(database.close)
-        if errors:
-            raise errors[0]  # reported once everything was asked to stop
+        step.raise_first()  # reported once everything was asked to stop
     finally:
         # The tool rule off and the startup lane open again, before the lock goes.
         ffmpeg_runner.require_held(False)
