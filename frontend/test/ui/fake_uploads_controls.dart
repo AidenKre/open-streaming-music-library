@@ -45,6 +45,9 @@ class FakeUploadManager implements UploadManager {
   /// True: an add stores its run (calls `onRunStored`) before it waits on
   /// [addGate], as the manager does before the files are hashed.
   bool storesRun = false;
+
+  /// The run that [addFolder] stores.
+  String storedRunId = 'stored';
   int retrySends = 0;
   int retryKept = 0;
   Object? retryError;
@@ -91,11 +94,11 @@ class FakeUploadManager implements UploadManager {
     String rootPath,
     FolderWalkResult walk, {
     required bool autoImport,
-    void Function()? onRunStored,
+    void Function(String runId)? onRunStored,
   }) async {
     calls.add('addFolder');
     folderAdds.add((path: rootPath, walk: walk, autoImport: autoImport));
-    if (storesRun) onRunStored?.call();
+    if (storesRun) onRunStored?.call(storedRunId);
     await addGate?.future;
     if (addError != null) {
       Error.throwWithStackTrace(addError!, StackTrace.current);
@@ -103,7 +106,7 @@ class FakeUploadManager implements UploadManager {
     return addResult;
   }
 
-  /// Continue a run waiting for its folder: what it answers, and each call.
+  /// Continue a run waiting for its folder: whether it goes on, and each call.
   bool continueAnswer = false;
   final continued = <({String runId, String path})>[];
 
@@ -115,7 +118,7 @@ class FakeUploadManager implements UploadManager {
   void Function(int audioFound)? continueProgress;
 
   @override
-  Future<bool> continueFolderRun(
+  Future<FolderWalkResult?> continueFolderRun(
     String runId,
     String pickedPath, {
     bool Function()? stopped,
@@ -126,7 +129,7 @@ class FakeUploadManager implements UploadManager {
     continueStopped = stopped;
     continueProgress = onProgress;
     await onContinue?.call();
-    return continueAnswer;
+    return continueAnswer ? walkResult : null;
   }
 
   @override

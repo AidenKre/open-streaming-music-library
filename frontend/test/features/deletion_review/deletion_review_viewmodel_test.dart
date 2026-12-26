@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
@@ -389,6 +390,23 @@ void _closingTests() {
       expect((review.state.isOpen, review.state.canDelete), (false, false));
       expect(await h.sent(), isEmpty);
       expect(h.toasts, isEmpty);
+    });
+
+    test('of one track closes when that is taken out, and stays as it was '
+        'otherwise', () async {
+      final h = await DeletionReviewHarness.create();
+      final request = requestOf(['a']);
+      final review = await h.openReady(request);
+      final counts = <int>[];
+      h.container.listen(
+        deletionReviewStateProvider(request),
+        (_, state) => counts.add(state.count),
+      );
+      review.commands.pressRemove('a');
+      await h.container.pump();
+      expect(review.state.isOpen, isFalse);
+      expect(review.state.ids, ['a']);
+      expect(counts, [1]);
     });
 
     test('that is cancelled sends nothing, and ignores its preview', () async {

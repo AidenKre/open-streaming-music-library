@@ -22,6 +22,10 @@ class RailRows {
   bool get isEmptiedByFilter => _isEmptiedByFilter;
   bool _isEmptiedByFilter = false;
 
+  /// Goes up with each new set of picks, not when single rows are replaced.
+  int get pickRound => _pickRound;
+  int _pickRound = 0;
+
   /// Whether the last read of picks failed.
   bool hasFailed = false;
 
@@ -60,6 +64,7 @@ class RailRows {
         : snapshot.without({currentUuid});
     hasFailed = false;
     _tracks = picks.tracks;
+    _pickRound++;
     _isEmptiedByFilter = picks.emptiedByFilter;
     _leaving.clear();
   }

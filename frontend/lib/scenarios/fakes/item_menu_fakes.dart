@@ -134,6 +134,7 @@ class ScenarioItems {
     downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
     offlineModeProvider.overrideWithBuild((_, _) => isOffline),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
+    libraryCatalogSyncedProvider.overrideWith((_) => true),
     currentTrackProvider.overrideWith((ref) {
       _follow(ref);
       return _playing;
@@ -264,7 +265,8 @@ class _ScenarioLibrary implements BrowseRepository {
   }) => _items.watchTracks(album!, limit: limit!);
 
   @override
-  Stream<ArtistUI?> watchArtist(int id) => _items.watchArtist(id);
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
+      _items.watchArtist(id);
 
   @override
   Stream<List<ArtistUI>> watchArtistRows(

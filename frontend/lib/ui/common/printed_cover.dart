@@ -17,11 +17,13 @@ typedef CoverPrint = ({CoverStyle style, CoverDrawing drawing});
 
 /// The print of a cover: the stored one, or a new one, which is then stored.
 ///
-/// A widget tells the [printer] while it shows this. One that nothing shows any
-/// more when its turn comes, or when it fails, is not kept, so that it is
-/// loaded anew when it is shown again; until then a failure stays.
+/// A widget tells the [printer] while it shows this, and whether it is in
+/// sight. One that nothing shows any more when its turn comes, or when it
+/// fails, is not kept, so that it is loaded anew when it is shown again.
 ///
-/// It fails with a [CoverNotPrinted] when only the printing failed.
+/// It fails with a [CoverNotPrinted] when only the printing failed. That
+/// failure stays for as long as a widget shows this. One of the picture is not
+/// kept: what shows this next asks for the picture again.
 class PrintedCover extends ImageProvider<PrintedCover> {
   PrintedCover({
     required this.covers,
@@ -69,9 +71,9 @@ class PrintedCover extends ImageProvider<PrintedCover> {
     try {
       final image = await _stored(decode) ?? await _printed(clearsBefore);
       if (image != null) return ImageInfo(image: image);
-      printer.giveUp(this);
-    } catch (_) {
-      printer.giveUp(this);
+      printer.forget(this);
+    } catch (error) {
+      error is CoverNotPrinted ? printer.giveUp(this) : printer.forget(this);
       if (printer.isShown(this)) rethrow;
     }
     // Nothing waits for it any more, and an error would be reported.

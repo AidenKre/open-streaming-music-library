@@ -72,8 +72,8 @@ class ScenarioEdits implements EditOutbox {
   }) async {}
 
   @override
-  Future<TrackEditStanding> sendTrackEdit(String uuidId) async =>
-      isOffline ? TrackEditStanding.waiting : TrackEditStanding.saved;
+  Future<EditStanding> sendTrackEdit(String uuidId) async =>
+      isOffline ? EditStanding.waiting : EditStanding.saved;
 
   @override
   Future<void> resolveKeepMine(int entryId) async => _settle(entryId);

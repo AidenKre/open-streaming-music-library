@@ -118,7 +118,7 @@ class _SessionResets {
     for (final f in failure.failures) {
       final kind = aborted ? 'fence' : (f.quiesce ? 'stop' : 'wipe');
       log(
-        'Reset step failed: step=${f.subsystem} kind=$kind '
+        'Reset step failed: step=${f.step} kind=$kind '
         'error=${f.error.runtimeType}',
       );
     }

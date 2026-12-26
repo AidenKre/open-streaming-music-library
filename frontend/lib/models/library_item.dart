@@ -9,7 +9,7 @@ sealed class LibraryItem {
 
   /// No other item of its list has it.
   String get id;
-  LibraryScope get scope;
+  ItemScope get scope;
 }
 
 final class ArtistItem extends LibraryItem {

@@ -364,12 +364,12 @@ class UploadManager {
   /// Creates the `folder` run for a walked folder and prepares it as
   /// [addFiles] prepares a `files` run. A walked file that cannot be opened is
   /// left out as unreadable. Throws [UploadsUnavailable] as [addFiles] does;
-  /// [onRunStored] as [addFiles]'s.
+  /// [onRunStored] as [addFiles]'s, with the id of the run.
   Future<AddFilesResult> addFolder(
     String rootPath,
     FolderWalkResult walk, {
     required bool autoImport,
-    void Function()? onRunStored,
+    void Function(String runId)? onRunStored,
   }) async {
     if (isClosed) throw const UploadsUnavailable();
     final limits = (await _feature())?.block.limits;
@@ -390,7 +390,7 @@ class UploadManager {
       _ownRuns.add(created.runId);
       return created;
     });
-    onRunStored?.call();
+    onRunStored?.call(run.runId);
     return _prepareRun(token, limits, run, sources, unreadable);
   }
 
@@ -583,14 +583,14 @@ class UploadManager {
 
   /// Continues a run waiting for its folder when [pickedPath] is that
   /// folder: walks the run's own `root_path` again, sets the run
-  /// `preparing` and resumes its preparation (not awaited); true. False, and
+  /// `preparing` and resumes its preparation (not awaited). The walk; null, and
   /// nothing changes, when the folder differs or the run does not wait for
   /// it. A folder that cannot be listed throws [UploadSourceUnavailable] and
   /// the run keeps waiting; throws [UploadsUnavailable] as [addFolder] does.
   /// [onProgress] is told the audio files found so far, as [walkFolder] does.
-  /// A walk ended by [stopped] changes nothing: false, and the run keeps
+  /// A walk ended by [stopped] changes nothing: null, and the run keeps
   /// waiting for its folder.
-  Future<bool> continueFolderRun(
+  Future<FolderWalkResult?> continueFolderRun(
     String runId,
     String pickedPath, {
     bool Function()? stopped,
@@ -603,7 +603,7 @@ class UploadManager {
         root == null ||
         run.state != UploadRunState.needsFolder ||
         !_sameFolder(pickedPath, root)) {
-      return false;
+      return null;
     }
     final limits = (await _feature())?.block.limits;
     if (limits == null) throw const UploadsUnavailable();
@@ -612,16 +612,16 @@ class UploadManager {
       stopped: () => isClosed || (stopped?.call() ?? false),
       onProgress: onProgress,
     );
-    if (isClosed || (stopped?.call() ?? false)) return false;
+    if (isClosed || (stopped?.call() ?? false)) return null;
     return _withRunsLock(() async {
       final now = await _runs.find(token, runId);
       if (now == null ||
           now.state != UploadRunState.needsFolder ||
           _preparations.containsKey(runId)) {
-        return false;
+        return null;
       }
       // A Stop pressed while the lock was awaited still writes nothing.
-      if (isClosed || (stopped?.call() ?? false)) return false;
+      if (isClosed || (stopped?.call() ?? false)) return null;
       await _runEnds.continueWithFolder(
         token,
         runId,
@@ -631,7 +631,7 @@ class UploadManager {
       _limitedRuns.remove(runId);
       _ownRuns.add(runId);
       _resumeFolderRun(token, limits, now, walked: walk);
-      return true;
+      return walk;
     });
   }
 

@@ -31,6 +31,18 @@ List<String> editSentences(Iterable<String?> reasons) => [
 String artistMergeQuestion(String name) =>
     'Another artist is now called $name. Renaming would merge the two.';
 
+/// What is said of an edit of an album or an artist that was not saved because
+/// the server has newer versions of the tracks [titles]. Three are named.
+String changedTracksSentence(List<String> titles) {
+  const mostNamed = 3;
+  final names = titles.take(mostNamed).join(', ');
+  final others = titles.length - mostNamed;
+  return titles.length == 1
+      ? 'Not saved. This track was changed on the server: $names.'
+      : 'Not saved. These tracks were changed on the server: $names'
+            '${others > 0 ? ' and ${formatCount(others)} more' : ''}.';
+}
+
 /// What a person reads of what an unsent edit is about: its name, and whose it
 /// is where that is known and not the name itself.
 typedef EditSubject = ({String name, String? artist});

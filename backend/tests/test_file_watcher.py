@@ -1850,7 +1850,6 @@ class TestStartUpGivesTheWatchersThePool:
                 music_library_dir=tmp_path / "music",
                 workspace_root=tmp_path / "workspace",
                 pool=pool,
-                name_attempts=name_attempts(hard_max),
             ),
         )
 
@@ -2463,7 +2462,7 @@ class TestTheRegularLook:
         on_file = MagicMock(return_value=ImportOutcome.IMPORTED)
         watcher = self._watcher(tmp_path, on_file)
         path = self._song(watcher)
-        os.chmod(path, stat.S_IWUSR)  # as a file copied by another account: not readable
+        is_readable = False  # as a file copied by another account
         real_signature = file_watcher.look_signature
         moved = [0]
 
@@ -2480,10 +2479,8 @@ class TestTheRegularLook:
         def stable(path: Path, *args: object, **kwargs: object) -> FileSignature | None:
             return file_watcher.file_signature(path)
 
-        def readable(
-            path: Path,
-        ) -> bool:  # the mode decides, as it would for an account other than root
-            return bool(os.stat(path).st_mode & stat.S_IRUSR)
+        def readable(_path: Path) -> bool:
+            return is_readable
 
         with (
             caplog.at_level(logging.INFO),
@@ -2505,7 +2502,7 @@ class TestTheRegularLook:
             assert self._unreadable_lines(caplog) == [UNREADABLE_LINE] * 2
 
             # Its permissions are repaired: only its change time moves.
-            os.chmod(path, 0o644)
+            is_readable = True
             moved[0] += 1
             assert watcher.look_again() == 1
             watcher.executor.run_pending()

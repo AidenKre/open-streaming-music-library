@@ -313,16 +313,19 @@ void _mergeTests() {
   });
 
   test('reading what a queued merge does rebuilds no search entry', () async {
-    final indexed = CustomStatementCounter(where: (s) => s.contains('fts_'));
+    final log = StatementLog();
     final server = EditServer();
     final h = await EditOutboxHarness.onServer(
-      testDatabase(interceptor: indexed),
+      testDatabase(interceptor: log),
       server,
     );
     await h.renameThatAsks(server);
     final question = (await h.editIssues()).single as MergeQuestion;
-    final before = indexed.count;
+    log.statements.clear();
     await readTestProvider(h.container, queuedMergeProvider(question));
-    expect(indexed.count, before);
+    expect(
+      log.countMatching((s) => s.contains('fts_') && !s.startsWith('SELECT')),
+      0,
+    );
   });
 }

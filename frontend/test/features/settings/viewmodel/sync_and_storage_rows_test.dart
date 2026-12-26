@@ -100,6 +100,12 @@ void _syncTests() {
             "device can't sync with it until it is reset.",
       ),
     ),
+    (
+      'restored listens',
+      ListensRestoredLine(),
+      null,
+      ActionControl(label: 'Sync now'),
+    ),
   ]) {
     test('Library sync with $state', () async {
       final page = await _open(SyncAndStorageSources(line: line));

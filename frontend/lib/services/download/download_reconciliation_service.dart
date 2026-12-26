@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 
 import 'package:frontend/database/database.dart';
+import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/concurrent_groups.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
@@ -17,6 +19,9 @@ import 'package:frontend/services/storage/owned_file_cleanup.dart';
 /// download-related columns for any whose file no longer exists, and bumps
 /// the change-version so derived UI providers refresh.
 ///
+/// A file is missing only after a look for it in the app's folder, which the
+/// system may have moved. When that look fails, nothing is cleared.
+///
 /// Designed to be cheap: a single SELECT pulls just the rows with a non-null
 /// `file_path`, file checks are batched in small concurrent groups to avoid
 /// stalling the event loop on slow filesystems, and each missing row is
@@ -28,20 +33,20 @@ class DownloadReconciliationService {
     Future<bool> Function(String path)? fileExists,
     OwnedPathLocks? locks,
     SyncRun Function()? startRun,
-    int batchSize = 32,
+    Future<Directory> Function()? appFiles,
   }) : _db = db,
        _statusReader = statusReader,
        _fileExists = fileExists ?? _defaultFileExists,
        _locks = locks ?? sharedOwnedPathLocks,
        _startRun = startRun,
-       _batchSize = batchSize;
+       _appFiles = appFiles;
 
   final AppDatabase _db;
   final DownloadStatusReader _statusReader;
   final Future<bool> Function(String path) _fileExists;
   final OwnedPathLocks _locks;
   final SyncRun Function()? _startRun;
-  final int _batchSize;
+  final Future<Directory> Function()? _appFiles;
 
   Future<bool>? _running;
 
@@ -61,6 +66,7 @@ class DownloadReconciliationService {
 
   Future<bool> _checkAll() async {
     final run = _startRun?.call();
+    await _findMovedFiles();
     final changed = await _run();
     await run?.endedWell();
     return changed;
@@ -74,9 +80,16 @@ class DownloadReconciliationService {
     )..where((t) => t.uuidId.equals(trackUuid))).getSingleOrNull();
     final path = row?.filePath;
     if (path == null || await _fileExists(path)) return false;
+    await _findMovedFiles();
     if (!await _clearIfStillMissing(trackUuid, path)) return false;
     _statusReader.bumpVersion();
     return true;
+  }
+
+  Future<void> _findMovedFiles() async {
+    if (_appFiles case final appFiles?) {
+      await _db.updatePathsOfMovedFiles(downloadsFolderIn(await appFiles()));
+    }
   }
 
   /// Under the path lock (the downloader holds it from rename to DB write),
@@ -122,21 +135,11 @@ class DownloadReconciliationService {
         )
         .get();
 
-    final missing = <(String, String)>[];
-    for (var i = 0; i < rows.length; i += _batchSize) {
-      final end = (i + _batchSize > rows.length) ? rows.length : i + _batchSize;
-      final batch = rows.sublist(i, end);
-      final results = await Future.wait(
-        batch.map((r) async {
-          final path = r.read<String>('file_path');
-          final exists = await _fileExists(path);
-          return exists ? null : (r.read<String>('uuid_id'), path);
-        }),
-      );
-      for (final gone in results) {
-        if (gone != null) missing.add(gone);
-      }
-    }
+    final missing = (await askInGroups(rows, (r) async {
+      final path = r.read<String>('file_path');
+      final exists = await _fileExists(path);
+      return exists ? null : (r.read<String>('uuid_id'), path);
+    })).nonNulls.toList();
 
     if (missing.isEmpty) return false;
 

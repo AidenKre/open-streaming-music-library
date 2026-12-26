@@ -284,7 +284,8 @@ class DeleteJobsManager {
   /// Reads the server's list of unfinished jobs and loads every job not
   /// finished there (pending, running, or a status this app does not know) that
   /// [jobs] does not hold yet: a deletion accepted before a relaunch, or
-  /// started on another device. The server lists a track until its deletion
+  /// started on another device. Before that, it loads this device's own that
+  /// the server has not answered. The server lists a track until its deletion
   /// runs, so only this list says it is on its way out. True when the list
   /// and each such job were read; a read the binding does not allow now
   /// fails at once (false). Sends nothing that changes the server.
@@ -293,6 +294,9 @@ class DeleteJobsManager {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return false;
     try {
+      for (final row in await _unresolved(token)) {
+        await _holdUnanswered(token, row);
+      }
       final listed = await _listUnfinished();
       if (listed == null) return false;
       final unfinished = [
@@ -511,6 +515,14 @@ class DeleteJobsManager {
   Future<List<SubmissionRecord>> _unresolved(String token) =>
       _submissions.unresolved(bindingToken: token, kind: submissionKind);
 
+  /// Puts the deletion of [row] in [jobs], unless it is there: a pass may have
+  /// got the answer to it meanwhile.
+  Future<void> _holdUnanswered(String token, SubmissionRecord row) =>
+      _apply(token, () {
+        final isHeld = _jobs.value.containsKey(row.operationUuid);
+        if (!isHeld) _putJob(unansweredDeletion(row));
+      });
+
   /// Adds the ends kept from before a restart to [jobs]; every pass does so.
   Future<void> restoreEnds() => _ends.restore((ended) {
     if (_closed) return;
@@ -542,21 +554,7 @@ class DeleteJobsManager {
       final handled = <String>{};
       for (final row in await _unresolved(token)) {
         final op = row.operationUuid;
-        if (!_jobs.value.containsKey(op)) {
-          await _apply(
-            token,
-            () => _putJob(
-              DeleteJob(
-                operationUuid: op,
-                phase: row.state == SubmissionState.ambiguous
-                    ? DeleteJobPhase.unconfirmed
-                    : DeleteJobPhase.submitting,
-                targets: knownDeletionTargets(row.frozenBodyJson),
-                submittedAtMs: row.createdAtMs,
-              ),
-            ),
-          );
-        }
+        await _holdUnanswered(token, row);
         final SubmissionOutcome outcome;
         try {
           outcome = await _sendOne(op);

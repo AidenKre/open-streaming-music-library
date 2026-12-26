@@ -15,14 +15,19 @@ enum EditWriteMode {
 }
 
 /// [fields] of an edit as the server saves them: the date sets the year too, to
-/// the four digits it starts with, and a year alone becomes the date.
-Map<String, Object?> withYearAndDate(Map<String, Object?> fields) => {
-  ...fields,
-  if (fields.containsKey('date'))
-    'year': _yearOf(fields['date'])
-  else if (fields.containsKey('year'))
-    'date': fields['year']?.toString(),
-};
+/// the four digits it starts with, and a year alone becomes the date, in four
+/// digits. Year 0 is no year.
+Map<String, Object?> withYearAndDate(Map<String, Object?> fields) {
+  if (fields.containsKey('date')) {
+    return {...fields, 'year': _yearOf(fields['date'])};
+  }
+  if (!fields.containsKey('year')) return {...fields};
+  final year = fields['year'] == 0 ? null : fields['year'];
+  return {...fields, 'year': year, 'date': year == null ? null : _dateOf(year)};
+}
+
+/// The date that stands for [year] alone.
+String _dateOf(Object year) => '$year'.padLeft(4, '0');
 
 /// The year a date starts with; null when it has none, as with year 0000.
 int? _yearOf(Object? date) {
@@ -95,6 +100,18 @@ class MetadataEdit extends ValueEqual {
         ? changes.clearTouched(key)
         : changes,
   );
+
+  /// This edit as it is submitted. An emptied date beside a typed year becomes
+  /// that year: left empty, it would empty the year too.
+  MetadataEdit get submitted {
+    final year = values['year'];
+    return year != null &&
+            year != 0 &&
+            isTouched('date') &&
+            values['date'] == null
+        ? set('date', _dateOf(year))
+        : this;
+  }
 
   /// The touched subset as a plain map — the payload a flush sends (`null`
   /// values included so a clear is transmitted).

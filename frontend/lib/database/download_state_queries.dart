@@ -9,6 +9,9 @@ typedef DownloadCounts = ({
   Map<String?, int> codecs,
 });
 
+/// The columns of `tracks` that hold the path of a file the track owns.
+const _ownedPathColumns = ['file_path', 'damaged_file_path'];
+
 mixin _DownloadStateQueries on _$AppDatabase {
   /// Dismisses the stale-download warning for [uuidIds] as of each track's
   /// CURRENT revision -- stamping `staleDismissedAtRevision` (not a bool) so
@@ -64,14 +67,17 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// `file_path` before `damaged_file_path`. All tracks when [uuids] is
   /// null; an empty [uuids] reads nothing. Run it inside
   /// the caller's transaction, before the row is cleared or deleted. This is
-  /// the one reader of "which files does a track own", so a new path column is
-  /// added here once (and to `clearedDownloadColumns`).
+  /// the one reader of "which files does a track own"; a new path column is
+  /// added to [_ownedPathColumns] (and to `clearedDownloadColumns`).
   Future<List<String>> ownedTrackFilePaths({Iterable<String>? uuids}) async {
+    final columns = _ownedPathColumns.join(', ');
+    final ownsFile = _ownedPathColumns
+        .map((column) => '$column IS NOT NULL')
+        .join(' OR ');
     final List<QueryRow> rows;
     if (uuids == null) {
       rows = await customSelect(
-        'SELECT file_path, damaged_file_path FROM tracks '
-        'WHERE file_path IS NOT NULL OR damaged_file_path IS NOT NULL',
+        'SELECT $columns FROM tracks WHERE $ownsFile',
         readsFrom: {tracks},
       ).get();
     } else {
@@ -79,18 +85,66 @@ mixin _DownloadStateQueries on _$AppDatabase {
       if (list.isEmpty) return const [];
       final placeholders = List.filled(list.length, '?').join(', ');
       rows = await customSelect(
-        'SELECT file_path, damaged_file_path FROM tracks '
-        'WHERE uuid_id IN ($placeholders) '
-        'AND (file_path IS NOT NULL OR damaged_file_path IS NOT NULL)',
+        'SELECT $columns FROM tracks '
+        'WHERE uuid_id IN ($placeholders) AND ($ownsFile)',
         variables: list.map(Variable.withString).toList(),
         readsFrom: {tracks},
       ).get();
     }
     return <String>{
       for (final row in rows)
-        for (final column in const ['file_path', 'damaged_file_path'])
+        for (final column in _ownedPathColumns)
           ?row.readNullable<String>(column),
     }.toList();
+  }
+
+  /// Stores the path in [folder] of each file that is gone from its stored path
+  /// and lies in [folder] under the same name. A file found in neither place
+  /// keeps its path.
+  Future<void> updatePathsOfMovedFiles(String folder) async {
+    // The new path of the file stored as [path]; null when it keeps its own.
+    Future<String?> movedTo(String path) async {
+      if (p.dirname(path) == folder) return null;
+      final moved = p.join(folder, p.basename(path));
+      if (await File(path).exists() || !await File(moved).exists()) return null;
+      return moved;
+    }
+
+    final stored = [
+      for (final column in _ownedPathColumns)
+        for (final row in await customSelect(
+          'SELECT $column FROM tracks WHERE $column IS NOT NULL',
+        ).get())
+          (column: column, path: row.read<String>(column)),
+    ];
+    final entries = await select(ownedFileCleanupEntries).get();
+    // Every file is looked at before the one write, which is all or nothing.
+    final movedFiles = await askInGroups(
+      stored,
+      (file) async => (file: file, to: await movedTo(file.path)),
+    );
+    final movedEntries = await askInGroups(
+      entries,
+      (entry) async => (id: entry.id, to: await movedTo(entry.path)),
+    );
+    await batch((batch) {
+      for (final (:file, :to) in movedFiles) {
+        if (to == null) continue;
+        batch.customStatement(
+          'UPDATE tracks SET ${file.column} = ? WHERE ${file.column} = ?',
+          [to, file.path],
+          [TableUpdate.onTable(tracks, kind: UpdateKind.update)],
+        );
+      }
+      for (final (:id, :to) in movedEntries) {
+        if (to == null) continue;
+        batch.update(
+          ownedFileCleanupEntries,
+          OwnedFileCleanupEntriesCompanion(path: Value(to)),
+          where: (e) => e.id.equals(id),
+        );
+      }
+    });
   }
 
   /// The usable downloads, counted again whenever one is added or deleted.
@@ -183,52 +237,53 @@ mixin _DownloadStateQueries on _$AppDatabase {
 
   // ── Download status aggregates ────────────────────────────────────────
 
-  /// Download counts for every album in one grouped query, by album id; an
-  /// album is "fully downloaded" iff `downloaded == total && total > 0`. Lets
-  /// the UI batch all visible album cards into a single read instead of one
-  /// query per card.
-  Future<Map<int, DownloadCounts>> getAllAlbumDownloadCounts() =>
-      _downloadCountsByColumn('album_id');
+  /// The counts of each of [albumIds] that the library has a track of, by id.
+  Future<Map<int, DownloadCounts>> albumDownloadCounts(Set<int> albumIds) =>
+      _downloadCountsOf('album_id', albumIds);
 
-  /// Download counts for every artist in one grouped query.
-  Future<Map<int, DownloadCounts>> getAllArtistDownloadCounts() =>
-      _downloadCountsByColumn('artist_id');
+  /// The counts of each of [artistIds] that the library has a track of, by id.
+  Future<Map<int, DownloadCounts>> artistDownloadCounts(Set<int> artistIds) =>
+      _downloadCountsOf('artist_id', artistIds);
 
-  /// The counts by [groupColumn], for every (non-null) group. [groupColumn]
-  /// is a hardcoded internal literal ('album_id'/'artist_id') — never user
-  /// input — so interpolating it is safe.
-  Future<Map<int, DownloadCounts>> _downloadCountsByColumn(
-    String groupColumn,
+  /// The counts of the tracks of each of [ids], by their
+  /// `trackmetadata.[column]`.
+  Future<Map<int, DownloadCounts>> _downloadCountsOf(
+    String column,
+    Set<int> ids,
   ) async {
-    // Without a usable download the codec column says nothing.
-    final rows = await customSelect(
-      'SELECT tm.$groupColumn AS aid, COUNT(*) AS n, '
-      '($usableDownloadPredicate) AS is_downloaded, '
-      'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
-      'AS codec '
-      'FROM trackmetadata tm '
-      'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
-      'WHERE tm.$groupColumn IS NOT NULL '
-      'GROUP BY 1, 3, 4',
-      readsFrom: {trackmetadata, tracks},
-    ).get();
-    final totals = <int, int>{};
-    final codecs = <int, Map<String?, int>>{};
-    for (final r in rows) {
-      final id = r.read<int>('aid');
-      final n = r.read<int>('n');
-      totals[id] = (totals[id] ?? 0) + n;
-      if (r.read<bool>('is_downloaded')) {
-        (codecs[id] ??= {})[r.readNullable<String>('codec')] = n;
-      }
+    final counts = <int, DownloadCounts>{};
+    for (final chunk in ids.slices(idsPerStatement)) {
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      // Without a usable download the codec column says nothing.
+      final rows = await customSelect(
+        'SELECT tm.$column AS id, ($usableDownloadPredicate) AS is_downloaded, '
+        'CASE WHEN $usableDownloadPredicate THEN t.downloaded_codec END '
+        'AS codec, COUNT(*) AS n '
+        'FROM trackmetadata tm '
+        'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id '
+        'WHERE tm.$column IN ($placeholders) GROUP BY 1, 2, 3',
+        variables: chunk.map(Variable.withInt).toList(),
+        readsFrom: {trackmetadata, tracks},
+      ).get();
+      counts.addAll(
+        rows
+            .groupListsBy((row) => row.read<int>('id'))
+            .map((id, rows) => MapEntry(id, _countsIn(rows))),
+      );
     }
-    return {
-      for (final MapEntry(key: id, value: total) in totals.entries)
-        id: (
-          total: total,
-          downloaded: codecs[id]?.values.sum ?? 0,
-          codecs: codecs[id] ?? const {},
-        ),
+    return counts;
+  }
+
+  DownloadCounts _countsIn(List<QueryRow> rows) {
+    final codecs = {
+      for (final row in rows)
+        if (row.read<bool>('is_downloaded'))
+          row.readNullable<String>('codec'): row.read<int>('n'),
     };
+    return (
+      total: [for (final row in rows) row.read<int>('n')].sum,
+      downloaded: codecs.values.sum,
+      codecs: codecs,
+    );
   }
 }

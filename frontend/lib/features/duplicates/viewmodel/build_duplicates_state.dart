@@ -38,8 +38,9 @@ typedef ListReading = ({
 DuplicatesState buildDuplicatesState(
   DuplicatesReading reading,
   SummaryReading summary,
-  ListReading list,
-) {
+  ListReading list, {
+  required bool areDeletionsKnown,
+}) {
   final (
     :filter,
     :listing,
@@ -84,6 +85,7 @@ DuplicatesState buildDuplicatesState(
       ),
     },
     isOffline: reading.isOffline,
+    areDeletionsKnown: areDeletionsKnown,
   );
 }
 
