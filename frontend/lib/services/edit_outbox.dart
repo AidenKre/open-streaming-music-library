@@ -660,11 +660,17 @@ class EditOutbox implements LossReporter {
   /// Gives up the edit of one track that waits with the server's sentence, as
   /// [resolveTakeServer] does a conflict. It may be saved already, so it is
   /// not only undone here: while the server cannot give the track, the edit
-  /// stays and the person is told so.
+  /// stays and the person is told so. A sync under way reads it at its end.
   Future<void> giveUpWaiting(int entryId) async {
-    // Its request can be out, and the answer would write over the mark.
-    if (_isConnected && await _takeServerVersion(entryId, mutex.run)) return;
-    if (!ref.mounted) return;
+    if (_isConnected) {
+      // Its request can be out, and the answer would write over the mark.
+      if (await _takeServerVersion(entryId, mutex.run)) return;
+      if (!ref.mounted) return;
+      if (ref.read(trackSyncProvider).value?.isSyncing ?? false) return;
+      final entry = db.select(db.pendingEdits)
+        ..where((t) => t.id.equals(entryId));
+      if (await entry.getSingleOrNull() == null || !ref.mounted) return;
+    }
     final why = ref.read(offlineModeProvider)
         ? unavailableOfflineMessage
         : unavailableUntilServerAnswersMessage;

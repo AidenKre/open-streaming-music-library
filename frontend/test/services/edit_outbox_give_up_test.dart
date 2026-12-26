@@ -160,6 +160,25 @@ void _unreachableTests() {
 }
 
 void _whileSentTests() {
+  test('an edit given up during a sync goes at its end, and nobody is told '
+      'that the server does not answer', () async {
+    final (h, server, id) = await _waiting();
+    server.patches.answerOnce(_unwritable);
+    final changes = server.http.onChanges;
+    late Future<void> givingUp;
+    server.http.onChanges = (request) {
+      givingUp = h.outbox.giveUpWaiting(id);
+      return changes(request);
+    };
+
+    await h.sync();
+    await givingUp;
+
+    expect(await h.entries(), isEmpty);
+    expect(await h.shown('a', 'title'), 'Noon');
+    expect(_toasts(h), isEmpty);
+  });
+
   test('an edit given up while its request is out does not come back with the '
       'answer', () async {
     final (h, server, id) = await _waiting();
