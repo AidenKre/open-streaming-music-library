@@ -12,6 +12,12 @@ class BatchEditTrack extends ValueEqual {
   /// Null when unknown.
   final int? baseRevision;
 
+  /// With the revision in [seen] for it, where an edit that started then has
+  /// one.
+  BatchEditTrack asSeen(Map<String, int?> seen) => seen.containsKey(uuidId)
+      ? BatchEditTrack(uuidId: uuidId, baseRevision: seen[uuidId])
+      : this;
+
   @override
   List<Object?> get fields => [uuidId, baseRevision];
 }

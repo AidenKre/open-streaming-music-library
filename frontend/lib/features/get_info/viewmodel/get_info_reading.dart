@@ -22,7 +22,7 @@ typedef GetInfoReading = ({
   TrackUI track,
 
   /// The tags that can be edited; none until the track is read, and once it is
-  /// gone.
+  /// gone. A single has no track and disc number.
   List<FieldDescriptor> tags,
   bool offersConvert,
 
@@ -50,10 +50,11 @@ final getInfoReadingProvider = Provider.autoDispose
         ),
         track: track,
         tags: switch (info.value) {
-          final info? when read.value != null => editableFieldsFor(
-            info,
-            'track',
-          ),
+          final info? when read.value != null => [
+            for (final tag in editableFieldsFor(info, 'track'))
+              if (namesAlbum(track.album) || !_placeOnAlbum.contains(tag.key))
+                tag,
+          ],
           _ => const [],
         },
         offersConvert:
@@ -62,6 +63,8 @@ final getInfoReadingProvider = Provider.autoDispose
             ref.watch(_fileWriteQueuedProvider(uuid)).value ?? false,
       );
     });
+
+const _placeOnAlbum = {'track_number', 'disc_number'};
 
 bool _isAnswered(AsyncValue<Object?> read) => read.hasValue || read.hasError;
 

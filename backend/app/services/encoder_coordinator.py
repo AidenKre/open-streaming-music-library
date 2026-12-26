@@ -65,12 +65,8 @@ class EncodeCause(enum.Enum):
 
 
 class PrefetchOutcome(enum.Enum):
-    """What [EncoderCoordinator.enqueue_prefetch] did for one track.
-
-    Distinguishes "really queued a background encode" from the no-op cases
-    (already cached, original-quality pass-through) so callers can report
-    accurate stats instead of overcounting work.
-    """
+    """What [EncoderCoordinator.enqueue_prefetch] did for one track, so that callers
+    count only the encodes that were really queued."""
 
     QUEUED = "queued"
     ALREADY_CACHED = "already_cached"
@@ -99,9 +95,13 @@ class SourceUnavailable(Exception):
     """
 
 
+class SourceChanged(Exception):
+    """The source was replaced or written to while the tool read it. A new encode
+    reads it as it is now."""
+
+
 class SourceRefused(Exception):
-    """The source may be examined but the system refuses to open it: refused
-    before any tool."""
+    """The system refuses to open the source; no tool was started."""
 
     def __init__(self, uuid_id: str, error: PermissionError) -> None:
         super().__init__(uuid_id)
@@ -460,9 +460,9 @@ class EncoderCoordinator:
         """Return an EncodeResult for streaming, transcoding if needed.
 
         Raises :class:`SourceUnavailable` when the source file can't be found,
-        is a symbolic link or no longer exists, and :class:`SourceRefused` when
-        the system refuses to open it before a tool would start on it; returns
-        ``None`` only when transcoding fails.
+        is a symbolic link or no longer exists, :class:`SourceRefused` when the
+        system refuses to open it, and :class:`SourceChanged`; returns ``None``
+        when transcoding fails or an eviction dropped its result.
 
         ``source_audio`` is what the caller's own read of the track row says of
         the source; without it the library is asked. A bitrate unknown there is
@@ -545,7 +545,7 @@ class EncoderCoordinator:
             signature_after = file_signature(source)
             if signature_before is None or signature_before != signature_after:
                 scratch.unlink(missing_ok=True)
-                return None
+                raise SourceChanged(uuid_id)
 
             cached_path = target_cache.insert(
                 uuid_id, quality, scratch, expected_generation=expected

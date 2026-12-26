@@ -47,7 +47,6 @@ from app.services.journal_recovery import (  # noqa: F401
     JournalOwnershipUnproven,
     JournalRecoveryDeferred,
     PendingOldMasters,
-    finish_kept_journal_rows,
     finish_track_journal_rows,
     reached_durable_point,
 )
@@ -98,8 +97,8 @@ class TrackStopsBatch(Exception):
 class MasterSwapPending(Exception):
     """An in-place ``db_and_master`` edit committed and kept its journal row,
     but swapping the new master in failed; the kept row finishes the swap
-    (the track's next edit, or startup). ``revision`` is the edit's committed
-    revision: the edit is saved, so the route answers it as saved."""
+    (the journal finisher, the track's next edit, or startup). ``revision`` is the
+    edit's committed revision: the edit is saved, so the route answers it as saved."""
 
     def __init__(
         self, revision: int, message: str = "could not write the new master to disk"
@@ -545,9 +544,8 @@ class TrackEditor:
             # It went after the look above: the same edit a moment later would
             # find it missing.
             return None
-        # On a case-insensitive disk a case-only rename builds another spelling
-        # of the same file: edit in place, keeping the on-disk spelling (it
-        # resolves on both kinds of disk, so the next edit takes this branch).
+        # A case-only rename on a case-insensitive disk builds another spelling of the
+        # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
         if _another_spelling_of(dest, source):
             dest = source
         tags = _tags_of_edit(merged, fields)
@@ -576,8 +574,7 @@ class TrackEditor:
         """The planned copy, flushed, in staging (outside the watched folders;
         ``-c copy`` keeps the encoded cache valid)."""
         self._staging.mkdir(parents=True, exist_ok=True)
-        # One name per operation, so a later edit of the track never touches a
-        # temp a kept journal row still owns.
+        # One name per operation: no later edit touches a temp a kept journal row owns.
         temp = self._staging / staged_name(
             copy.uuid_id, uuid.uuid4().hex, StagedKind.EDITED, copy.source.suffix
         )
@@ -587,6 +584,7 @@ class TrackEditor:
                 temp,
                 copy.tags,
                 unedited=copy.unedited_tags,
+                check_audio=True,
                 options=ToolOptions(held=slot),
             )
         except TagWriteError as e:

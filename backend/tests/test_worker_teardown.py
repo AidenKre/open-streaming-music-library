@@ -49,6 +49,7 @@ from app.services import batch_edit_worker as batch_edit_worker_mod
 from app.services import deletion_worker as deletion_worker_mod
 from app.services import file_watcher as file_watcher_mod
 from app.services import identity_worker as identity_worker_mod
+from app.services import journal_finisher as journal_finisher_mod
 from app.services import lastfm_sender as lastfm_sender_mod
 from app.services import settle_check as settle_check_mod
 from app.services import size_pass as size_pass_mod
@@ -91,6 +92,7 @@ WORKERS = (
     "deletion",
     "batch edit",
     "library edit",
+    "journal finisher",
     "janitor",
     "commit",
     "commit 2",
@@ -109,6 +111,7 @@ NORMAL_SHUTDOWN = [
     "deletion request_stop",
     "batch edit request_stop",
     "library edit request_stop",
+    "journal finisher request_stop",
     "janitor request_stop",
     "commit request_stop",
     "commit 2 request_stop",
@@ -128,6 +131,7 @@ NORMAL_SHUTDOWN = [
     "deletion join",
     "batch edit join",
     "library edit join",
+    "journal finisher join",
     "janitor join",
     "commit join",
     "commit 2 join",
@@ -217,6 +221,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch, inert_observer: type[InertObserver
         (deletion_worker_mod, "DeletionWorker", "deletion"),
         (batch_edit_worker_mod, "BatchEditWorker", "batch edit"),
         (batch_edit_worker_mod, "LibraryEditWorker", "library edit"),
+        (journal_finisher_mod, "JournalFinisher", "journal finisher"),
         (upload_janitor_mod, "UploadJanitorThread", "janitor"),
         (upload_commit_mod, "UploadCommitWorker", "commit"),
         (upload_validation_mod, "UploadValidationWorker", "validation"),
