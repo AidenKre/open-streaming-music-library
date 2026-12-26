@@ -62,6 +62,9 @@ from tests.track_removal import delete_track
 
 ReplaceWorlds = Callable[[Path, Writer], World]
 
+# A refused commit of a group of rows is followed by each row's own.
+GROUP_AND_ROW = 2
+
 # The sentences a client reads on a same-file conversion's job (pinned copies).
 SWAP_REFUSED = (
     "The converted file could not replace the original, so the original was kept. Convert it again."
@@ -262,7 +265,7 @@ CASES = [
     Case(
         "W1",
         "the row's deletion is refused after the old file went",
-        (("db.delete_journal_entries", "raise", {"error": busy()}),),
+        (("db.delete_journal_entries", "raise", {"error": busy(), "times": GROUP_AND_ROW}),),
         None,
         E_NEW,
         rows=1,
@@ -373,7 +376,7 @@ CASES = [
     Case(
         "W2",
         "the row's deletion is refused after the old file went",
-        (("db.delete_journal_entries", "raise", {"error": busy()}),),
+        (("db.delete_journal_entries", "raise", {"error": busy(), "times": GROUP_AND_ROW}),),
         "done",
         C_NEW,
         rows=1,
@@ -415,7 +418,7 @@ CASES = [
     Case(
         "W3",
         "the finishing commit is refused",
-        (("db.finish_swaps", "raise", {"error": busy()}),),
+        (("db.finish_swaps", "raise", {"error": busy(), "times": GROUP_AND_ROW}),),
         None,
         E_NEW,
         rows=1,

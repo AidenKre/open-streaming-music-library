@@ -191,14 +191,17 @@ def test_the_rows_own_copy_is_removed_when_its_temp_was_consumed(
 # the idle finisher nor startup recovery may delete that file.
 
 
-def _locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
-
+def _locked_once(
+    monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase, *, commits: int = 1
+) -> None:
+    """The first ``commits`` deletions of rows are refused. A settled group asks
+    twice for one row: its own commit, then the row's."""
     real = db.delete_journal_entries
     calls = []
 
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
-        if len(calls) == 1:
+        if len(calls) <= commits:
             raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
@@ -685,7 +688,7 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
     )
     first = Path(must(db.get_track_file_path(track.uuid_id)))
     rev = must(db.get_track_by_uuid(track.uuid_id)).revision
-    _locked_once(monkeypatch, db)
+    _locked_once(monkeypatch, db, commits=2)
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
     )

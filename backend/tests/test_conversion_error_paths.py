@@ -559,7 +559,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
     conv._run_submitted(coordinator)
 
     converted = source.with_suffix(".m4a")
-    assert len(calls) == 1, "the settle must ask to delete the journal row exactly once"
+    assert len(calls) == 2, "the settle must ask once for the group and once for its row"
     # Kept and logged by the settle, not raised out of it as a failed job.
     messages = [r.getMessage() for r in caplog.records]
     assert any(m.startswith("journal row kept for ") for m in messages), messages

@@ -57,12 +57,13 @@ def _replace_fails_once(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
 
 
 def _delete_locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
+    """One edit cannot delete its row: the group's commit and the row's own are refused."""
     real = db.delete_journal_entries
     calls = []
 
     def flaky(*args: object, **kwargs: object) -> None:
         calls.append(args)
-        if len(calls) == 1:
+        if len(calls) <= 2:
             raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
