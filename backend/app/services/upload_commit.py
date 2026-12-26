@@ -68,9 +68,11 @@ from app.services.upload_errors import (
 )
 from app.services.upload_journal import (
     commit_journal_fields,
+    copy_needs_no_decode,
     tag_write_supported,
     validated_extension,
     with_typed_tags,
+    writes_tags,
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
@@ -159,17 +161,6 @@ def accept(
 
 class _SourceMissing(Exception):
     """The staged source is no longer a file."""
-
-
-def _copy_needs_no_decode(claimed: dict) -> bool:
-    """An import that writes no tags, whose staged exact hash is current and
-    whose received SHA-256 is known: comparing its byte copy with that is enough."""
-    staged_row = claimed["identity"]
-    return (
-        not (claimed["write_tags"] and json.loads(claimed["edits"]))
-        and (staged_row["exact_state"] if staged_row is not None else None) == "current"
-        and claimed["received_sha256"] is not None
-    )
 
 
 class _DigestMismatch(Exception):
@@ -547,7 +538,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         """Whether this import will decode a wide codec, from the codec the
         check's probe recorded; the one place that says when an import asks for
         more slots."""
-        if _copy_needs_no_decode(claimed):
+        if copy_needs_no_decode(claimed):
             return False
         return needs_wide_decode(json.loads(claimed["detected_metadata"]).get("codec"))
 
@@ -1010,7 +1001,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         """Reserves, then writes the work file; returns the source's SHA-256."""
         if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
             raise OSError("stale work copy not removable")
-        will_tag = bool(claimed["write_tags"] and edits)
+        will_tag = writes_tags(claimed)
         reserve = os.path.getsize(source)
         if will_tag:
             reserve += IMPORT_TAG_WRITE_HEADROOM_BYTES + 2 * len(claimed["edits"].encode())
@@ -1028,7 +1019,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 raise _DigestMismatch()
             self._process_step(
                 self._tool_step,
-                self._write_tags,
+                functools.partial(self._write_tags, check_audio=True),
                 source,
                 work,
                 metadata.build_ffmpeg_tags(edits),
@@ -1185,7 +1176,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         item without an identity row has no staged identity: its copy is decoded."""
         staged_row = claimed["identity"]
         staged = staged_identity_from_row(staged_row) if staged_row is not None else None
-        if _copy_needs_no_decode(claimed):
+        if copy_needs_no_decode(claimed):
             # A copy needs no decode only with a current staged hash.
             return not_none(staged, "the staged identity"), "verified"
         work_hash = self._process_step(

@@ -51,24 +51,3 @@ final uploadReviewReadingProvider = Provider.autoDispose
         ),
       );
     });
-
-/// Plays [source], or pauses it or goes on with it when it is what [preview]
-/// has.
-void togglePreview(
-  PreviewCommands commands,
-  PreviewState preview,
-  PreviewSource source,
-) {
-  if (preview.source != source) {
-    switch (source) {
-      case StagedUploadPreview(:final itemUuid):
-        commands.playStaged(itemUuid);
-      case LibraryTrackPreview(:final trackUuid):
-        commands.playLibraryTrack(trackUuid);
-    }
-  } else if (previewIsActive(preview.status)) {
-    commands.pause();
-  } else {
-    commands.resume();
-  }
-}

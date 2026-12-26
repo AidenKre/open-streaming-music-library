@@ -99,6 +99,16 @@ class DeletionEnds {
   }
 }
 
+/// The job of [row], which the server has not answered.
+DeleteJob unansweredDeletion(SubmissionRecord row) => DeleteJob(
+  operationUuid: row.operationUuid,
+  phase: row.state == SubmissionState.ambiguous
+      ? DeleteJobPhase.unconfirmed
+      : DeleteJobPhase.submitting,
+  targets: knownDeletionTargets(row.frozenBodyJson),
+  submittedAtMs: row.createdAtMs,
+);
+
 /// The targets of a stored request; a [FormatException] when the stored
 /// text cannot be read (a submit then sends nothing new).
 List<DeletionTargetDto> frozenDeletionTargets(String? frozenBodyJson) =>

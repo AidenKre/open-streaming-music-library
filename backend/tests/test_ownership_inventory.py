@@ -425,7 +425,7 @@ ANY_OWNER_SITES: set[tuple[str, str]] = {
     # The stop puts every job still running back to queued (each by the row's owner).
     ("services/conversion.py", "ConversionOrchestrator.requeue_running"),
     ("services/journal_settle.py", "reconcile_journal"),
-    # The idle identity worker finishing journal rows kept after a failed mark.
+    # The journal finisher finishing journal rows kept after a failed mark.
     ("services/journal_recovery.py", "finish_kept_journal_rows"),
     # Journal recovery: a master of any owner at new_path is not the row's own copy.
     ("services/journal_recovery.py", "_reconcile_relocate"),

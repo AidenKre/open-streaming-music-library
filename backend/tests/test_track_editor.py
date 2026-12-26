@@ -10,7 +10,7 @@ from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.models.write_mode import WriteMode
-from app.services import ffmpeg_runner
+from app.services import audio_identity, ffmpeg_runner
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
 from app.services.audio_identity import KIND_PACKETS, ExactAudioHash
@@ -67,6 +67,8 @@ class _TagTools:
         self.probe = CaptureRunner({"ffprobe": _probe_answer()})
         monkeypatch.setattr(metadata_mod, "run_ffmpeg", self._run_ffmpeg)
         monkeypatch.setattr(metadata_mod, "run_capture", self.probe)
+        # Every copy made here is its source's bytes: one hash for every file.
+        monkeypatch.setattr(audio_identity, "hash_audio", lambda *_, **__: "same")
 
     def answer(self, result: CaptureResult) -> None:
         self.probe.answers["ffprobe"] = result

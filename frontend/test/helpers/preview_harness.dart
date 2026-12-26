@@ -57,6 +57,51 @@ class SettablePreviewPlayer extends PreviewPlayer {
       state = PreviewState(source: source, status: status, position: position);
 }
 
+/// A preview that plays at once, and keeps what it was asked for.
+class RecordedPreview extends SettablePreviewPlayer {
+  final asked = <String>[];
+  Completer<void>? _closed;
+
+  /// What is loaded; null while there is no preview.
+  PreviewSource? get shown => state.source;
+
+  /// Completes when the preview is closed next.
+  Future<void> closed() => (_closed = Completer<void>()).future;
+
+  @override
+  Future<void> play(PreviewSource source) async {
+    asked.add(switch (source) {
+      StagedUploadPreview(:final itemUuid) => 'play file $itemUuid',
+      LibraryTrackPreview(:final trackUuid) => 'play track $trackUuid',
+    });
+    show(source, PreviewStatus.playing);
+  }
+
+  @override
+  Future<void> pause() async {
+    asked.add('pause');
+    show(state.source, PreviewStatus.paused);
+  }
+
+  @override
+  Future<void> resume() async {
+    asked.add('resume');
+    show(state.source, PreviewStatus.playing);
+  }
+
+  @override
+  Future<void> seek(Duration requested) async =>
+      asked.add('seek ${requested.inSeconds}');
+
+  @override
+  Future<void> close() async {
+    if (!ref.mounted) return;
+    show(null, PreviewStatus.idle);
+    _closed?.complete();
+    _closed = null;
+  }
+}
+
 /// The real preview player on engines whose loads the test finishes, with no
 /// library that holds the output. What is known of a library track's file is
 /// what [serverFileOf] says, if it is given.
