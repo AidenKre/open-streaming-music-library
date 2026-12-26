@@ -97,11 +97,11 @@ void _noEndTests() {
 void _noQueueTest() {
   test('a late report of the engine about an emptied queue is told as '
       'closed', () {
-    const late_ = AudioState(
+    const echo = AudioState(
       playback: PlaybackSlice(processing: EngineProcessingState.ready),
     );
     expect(
-      AudioServiceBridge.processingStateFrom(late_),
+      AudioServiceBridge.processingStateFrom(echo),
       AudioProcessingState.idle,
     );
   });

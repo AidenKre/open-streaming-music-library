@@ -30,8 +30,9 @@ class LoadedQueue {
   int? settledItemId;
 
   /// Where a reseed of [item] resumes: a failed seek's position for its own
-  /// item; where a Stop left it; the engine's when it belongs to [item] (the
-  /// last settled one, or nothing settled yet); else the start.
+  /// item; where its sound ended, if it is [stopped]; the engine's when that
+  /// belongs to [item] (the last settled one, or nothing settled yet); else the
+  /// start.
   Duration resumePlaceOf(int item, [EngineCommandFailure? failure]) {
     if (failure != null &&
         failure.command == EngineCommand.seek &&

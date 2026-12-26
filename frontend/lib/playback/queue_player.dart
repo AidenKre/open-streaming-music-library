@@ -694,9 +694,9 @@ class QueuePlayer extends Notifier<AudioState>
     return result;
   }
 
-  /// Adds around the saved entry of the queue [sessionId], while that entry is
-  /// not the shown one, and shows the queue paused if it can play now (at
-  /// start-up the restore still does that).
+  /// Adds around the saved entry of the queue [sessionId] while that is not the
+  /// shown one. A shown stand-in stays; with none, the queue is shown paused if
+  /// it can play now (at start-up the restore still does that).
   Future<EnqueueResult> _enqueueToSaved(
     int sessionId,
     List<String> uuids,
@@ -704,14 +704,19 @@ class QueuePlayer extends Notifier<AudioState>
   ) async {
     final added = await _saved.add(sessionId, uuids, position);
     if (added == null) return const EnqueueSuperseded();
-    try {
-      if (ref.mounted &&
-          !_admissionClosed &&
-          ref.read(sessionReadinessProvider).isReady) {
-        await _showSavedQueue();
+    if (state.queue.sessionId != null) {
+      Future<void> follow() => _loadStoredFuture(sessionId);
+      await _followStoredEdit(sessionId, follow, again: follow);
+    } else {
+      try {
+        if (ref.mounted &&
+            !_admissionClosed &&
+            ref.read(sessionReadinessProvider).isReady) {
+          await _showSavedQueue();
+        }
+      } catch (error, stack) {
+        _reportTaskFailure('saved queue', error, stack);
       }
-    } catch (error, stack) {
-      _reportTaskFailure('saved queue', error, stack);
     }
     final shown = added.itemIds.contains(state.queue.currentItemId);
     return EnqueueApplied(addition: shown ? null : added.description);
@@ -2096,7 +2101,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// void. Written only in the lane.
   ({int sessionId, int itemId, Duration position})? _stoppedForServerBlock;
 
-  /// Where [stop] left the current entry, null while the engine is seeded.
+  /// Where the sound of the shown entry ended, null while the engine is seeded.
   ({int itemId, Duration position})? get _stopped => _loaded.stopped;
 
   void _engineSeeded() {

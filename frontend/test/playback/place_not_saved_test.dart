@@ -10,7 +10,7 @@ void main() {
   _interruptionTest();
 }
 
-/// `a b c` at `a`, on a disk that has filled up since.
+/// A queue of [uuids] at its first, on a disk that has filled up since.
 Future<RunningQueue> _full(List<String> uuids) async {
   final queue = await RunningQueue.create(uuids);
   await queue.start(uuids, at: uuids.first);

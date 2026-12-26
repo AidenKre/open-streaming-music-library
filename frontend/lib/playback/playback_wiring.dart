@@ -81,13 +81,16 @@ class PlaybackWiring implements MediaCommands {
   /// what the OS was last told. With no queue shown it is a press of play.
   @override
   Future<void> click(MediaButton button) => switch (button) {
-    MediaButton.media =>
-      _ref.read(queuePlayerProvider).queue.sessionId == null
-          ? play()
-          : _player.togglePlayPause(),
+    MediaButton.media => _toggle(),
     MediaButton.next => _player.skipNext(),
     MediaButton.previous => _player.skipPrevious(),
   };
+
+  Future<void> _toggle() {
+    if (_ref.read(queuePlayerProvider).queue.sessionId == null) return play();
+    _presses++;
+    return _player.togglePlayPause();
+  }
 }
 
 final playbackWiringProvider = Provider<PlaybackWiring>((ref) {

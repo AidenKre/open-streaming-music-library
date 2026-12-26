@@ -208,9 +208,11 @@ void _addWhileAnotherIsShownTests() {
         final queue = await _offline(at: saved, downloaded: [shown, 'x']);
         expect(queue.shown, (shown, Duration.zero, false));
 
-        await queue.submit(Enqueue(const ['x'], position));
+        final accepted = await queue.submit(Enqueue(const ['x'], position));
 
-        expect(queue.shown, ('x', Duration.zero, false));
+        expect(accepted.addition, isNotNull);
+        expect(queue.shown, (shown, Duration.zero, false));
+        expect(queue.state.queue.totalCount, 4);
         expect(await queue.storedPlace(), (saved, 12345));
         await queue.goOnline();
         expect(queue.shown, (saved, _place, false));

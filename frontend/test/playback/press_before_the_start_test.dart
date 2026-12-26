@@ -105,15 +105,24 @@ void _anotherQueueTest() {
     await _becomeReady(alone);
     expect(alone.shown, ('b', _at, true));
 
-    final queue = await _starting();
-    _connect(queue);
-    unawaited(click(queue));
-    await queue.container
-        .read(playbackRequestsProvider)
-        .submit(const PlayList(['c'], 0, ListSource('search')));
-    await _becomeReady(queue);
+    Future<RunningQueue> startedMeanwhile({required bool thenClicked}) async {
+      final queue = await _starting();
+      _connect(queue);
+      unawaited(click(queue));
+      await queue.container
+          .read(playbackRequestsProvider)
+          .submit(const PlayList(['c'], 0, ListSource('search')));
+      if (thenClicked) await click(queue);
+      await _becomeReady(queue);
+      return queue;
+    }
 
+    final queue = await startedMeanwhile(thenClicked: false);
     expect(queue.shown, ('c', Duration.zero, true));
     expect(queue.engine.wantsPlaying, isTrue);
+
+    final paused = await startedMeanwhile(thenClicked: true);
+    expect(paused.shown, ('c', Duration.zero, false));
+    expect(paused.engine.wantsPlaying, isFalse);
   });
 }

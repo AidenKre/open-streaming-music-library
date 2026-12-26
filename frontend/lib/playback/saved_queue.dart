@@ -95,8 +95,8 @@ class SavedQueue {
     }
   }
 
-  /// Adds [uuids] to the queue [sessionId] that is not shown yet, around its
-  /// saved entry. Null when that is not the saved queue (any more).
+  /// Adds [uuids] to the queue [sessionId] around its saved entry, which is not
+  /// shown. Null when that is not the saved queue (any more).
   Future<StoredAddition?> add(
     int sessionId,
     List<String> uuids,
