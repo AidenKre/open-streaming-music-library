@@ -49,10 +49,7 @@ class SourceFailureClassifier {
     required String trackUuid,
     required String? filePath,
     required int? streamedVersion,
-    required bool uncertain,
   }) async {
-    // Without a settled identity nothing can be confirmed.
-    if (uncertain) return _verdict(SourceFailureKind.unknown);
     if (filePath != null && filePath.isNotEmpty) {
       // A file on disk that failed to play is a suspected damaged download.
       // The plugin gives no portable decode error, so this is

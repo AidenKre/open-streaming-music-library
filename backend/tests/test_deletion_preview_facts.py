@@ -5,20 +5,23 @@ tombstone's revision. Another user's live track or tombstone is absent from
 the result, exactly like a UUID nobody has. It writes nothing.
 
 Busy: an active (queued or running) conversion, an edit journal row, a
-non-terminal upload commit journal row naming the track, or a pending deletion
-(a deletion journal row).
+non-terminal upload commit journal row naming the track, a pending deletion
+(a deletion journal row), or an accepted deletion that still waits or runs.
 """
 
 import sqlite3
+import uuid
 
 import pytest
 
 from app.database.track_writes import JournalRow
 from app.library import Library
 from app.models import Track, TrackMetaData
+from app.models.deletions import DeletionJobRequest
 from tests.database_fixtures import OwnedTestDatabase
 from tests.deletion_world import dump
 from tests.pending_deletion import mark_pending_deletion
+from tests.rows import must
 from tests.sqlite_helpers import sql_exec
 from tests.track_removal import delete_track
 
@@ -164,6 +167,47 @@ def test_a_pending_deletion_makes_the_track_busy(me: Library) -> None:
 
     assert facts[uuid_id]["state"] == "live"
     assert facts[uuid_id]["busy"] is True
+
+
+def _accept_deletion(library: Library, *uuids: str, now: int = 1) -> str:
+    op = str(uuid.uuid4())
+    request = DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": op,
+            "targets": [{"uuid_id": u, "base_revision": 0} for u in uuids],
+            "confirmed_count": len(uuids),
+        }
+    )
+    assert library.create_deletion_job(request, now=now)
+    return op
+
+
+def test_an_accepted_deletion_makes_the_track_busy_until_its_target_ends(
+    me: Library, sam: Library
+) -> None:
+    first, second = _add(me, "First"), _add(me, "Second")
+
+    def busy() -> list[bool]:
+        facts = me.get_deletion_preview_facts([first, second])
+        return [facts[first]["busy"], facts[second]["busy"]]
+
+    _accept_deletion(sam, first, now=2)  # claimed after mine
+    assert busy() == [False, False]
+    op = _accept_deletion(me, first, second)
+    assert busy() == [True, True]
+    database = me.unbound_database
+    claimed = must(database.claim_next_deletion_item(boot_id="boot"))
+    assert claimed["uuid_id"] == first
+    assert busy() == [True, True]
+    assert database.finish_deletion_item(
+        owner_id=me.owner_id,
+        operation_uuid=op,
+        uuid_id=first,
+        boot_id="boot",
+        status="conflict",
+        error_code="conflict",
+    )
+    assert busy() == [False, True]
 
 
 def test_another_users_busy_rows_do_not_make_my_track_busy(me: Library, sam: Library) -> None:

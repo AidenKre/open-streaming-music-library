@@ -77,7 +77,6 @@ class FakePlaybackEngine implements PlaybackEngine {
     PlaybackTransitionCause cause = PlaybackTransitionCause.queueReplacement,
     Duration initialPosition = Duration.zero,
     bool autoPlay = false,
-    bool shuffleEnabled = false,
     PlaybackSourceKind? currentSourceKind,
   }) async {
     if (!entries.any((entry) => entry.itemId == currentItemId)) {
@@ -103,7 +102,6 @@ class FakePlaybackEngine implements PlaybackEngine {
         cause: cause,
         initialPosition: initialPosition,
         autoPlay: autoPlay,
-        shuffleEnabled: shuffleEnabled,
         currentSourceKind: currentSourceKind,
       ),
     );
@@ -123,12 +121,9 @@ class FakePlaybackEngine implements PlaybackEngine {
     }
   }
 
-  /// The next seeds that fail after they replaced the playlist (its
-  /// revision already moved on). The `PlaybackEngine` interface lets
-  /// `setSeed` throw; `JustAudioEngine` throws only before it changes
-  /// anything (a current item missing from the entries), so this stands for
-  /// a failure today's engine does not produce. It is what reaches the
-  /// queue player's restore of the previous queue after a failed start.
+  /// The next seeds that fail after they replaced the playlist. The interface
+  /// lets `setSeed` throw; `JustAudioEngine` does so only before it changes
+  /// anything.
   int seedFailuresAfterReplacing = 0;
 
   @override
@@ -168,11 +163,8 @@ class FakePlaybackEngine implements PlaybackEngine {
         .toList(growable: false);
   }
 
-  /// Set by the test harness so the fake can decide, on a per-itemId basis,
-  /// whether the simulated local file is currently considered present. The
-  /// production controller goes through dart:io File.existsSync() — in tests
-  /// we steer it through the same external set the QueueRepository fixture
-  /// uses to decide playability.
+  /// Whether the local file of an entry counts as present, which
+  /// `JustAudioEngine` asks the disk.
   bool Function(QueuePlaybackEntry entry) sourceAvailability = (entry) =>
       entry.filePath != null && entry.filePath!.isNotEmpty;
 
@@ -391,16 +383,24 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   int playlistRevision = 0;
 
-  /// The playlist revision of the latest seed (what a typed command
-  /// failure of the current playlist carries).
+  /// The playlist revision of the latest seed.
   int seedRevision = 0;
 
-  final _loadEventsController = StreamController<EngineLoadEvent>.broadcast();
+  final _loadFailuresController =
+      StreamController<EngineLoadFailure>.broadcast();
 
   @override
-  Stream<EngineLoadEvent> get loadEvents => _loadEventsController.stream;
+  Stream<EngineLoadFailure> get loadFailures => _loadFailuresController.stream;
 
-  void emitLoadEvent(EngineLoadEvent event) => _loadEventsController.add(event);
+  /// The load of the seed [ofSeed] (default: the latest) failed. Its [source]
+  /// is that of the current item, unless another one is given.
+  void emitLoadFailure({int? ofSeed, EngineSourceIdentity? source}) =>
+      _loadFailuresController.add(
+        EngineLoadFailure(
+          seedRevision: ofSeed ?? seedRevision,
+          source: source ?? _sourceOf(_loadedEntries[_currentLocalIndex!]),
+        ),
+      );
 
   final _sourceFailuresController =
       StreamController<EngineSourceFailure>.broadcast();
@@ -422,29 +422,34 @@ class FakePlaybackEngine implements PlaybackEngine {
     final entry = _loadedEntries.where((e) => e.itemId == item).firstOrNull;
     _sourceFailuresController.add(
       EngineSourceFailure(
-        playlistRevision: playlistRevision,
         source: uncertain || entry == null
             ? null
-            : EngineSourceIdentity(
-                // Like the engine: a source keeps its id across reports.
-                sourceId: sourceId ?? entry.itemId + _failureSourceIds,
-                sessionId: null,
-                itemId: entry.itemId,
-                trackUuid: entry.uuidId,
-                // Like the engine: what the loaded source plays (the
-                // kind the core applied wins over the recorded download).
-                localPath:
-                    (entry.filePath?.isEmpty ?? true) ||
-                        _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
-                    ? null
-                    : entry.filePath,
-                fileVersion: fileVersion ?? builtVersions[entry.itemId],
-              ),
+            : _sourceOf(entry, sourceId: sourceId, fileVersion: fileVersion),
         uncertain: uncertain,
         errorCode: code,
       ),
     );
   }
+
+  EngineSourceIdentity _sourceOf(
+    QueuePlaybackEntry entry, {
+    int? sourceId,
+    int? fileVersion,
+  }) => EngineSourceIdentity(
+    // Like the engine: a source keeps its id across reports.
+    sourceId: sourceId ?? entry.itemId + _failureSourceIds,
+    sessionId: null,
+    itemId: entry.itemId,
+    trackUuid: entry.uuidId,
+    // Like the engine: what the loaded source plays (the kind the core
+    // applied wins over the recorded download).
+    localPath:
+        (entry.filePath?.isEmpty ?? true) ||
+            _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
+        ? null
+        : entry.filePath,
+    fileVersion: fileVersion ?? builtVersions[entry.itemId],
+  );
 
   static const _failureSourceIds = 1000;
 
@@ -513,9 +518,8 @@ class FakePlaybackEngine implements PlaybackEngine {
             : PlaybackSourceKind.remote);
   }
 
-  /// The play itself is not reported (tests emit `playing` by hand), but it
-  /// is a change: the next pause or stop reports again, as after the real
-  /// engine's own play report.
+  /// Not reported itself (tests emit `playing` by hand), but the next pause
+  /// or stop reports again.
   @override
   Future<void> play() async {
     playCalls++;
@@ -536,9 +540,8 @@ class FakePlaybackEngine implements PlaybackEngine {
     _reportNotPlaying();
   }
 
-  /// The processing state a pause or stop is reported with: the last one
-  /// the test reported through [emitPlayerState]; `ready` after a seed (a
-  /// seeded load that settled); `idle` before any seed and after a stop.
+  /// What a pause or stop is reported with: the last state a test emitted,
+  /// `ready` after a seed, `idle` before any and after a stop.
   EngineProcessingState _processing = EngineProcessingState.idle;
   EngineTransportState? _lastTransport;
 
@@ -581,8 +584,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     _reportNotPlaying();
   }
 
-  /// Never throws, like `JustAudioEngine.setLoopMode` (a native failure is
-  /// reported on [commandFailures], not thrown).
+  /// Never throws: a native failure is reported on [commandFailures].
   @override
   Future<void> setLoopMode(EngineLoopMode mode) async {
     lastLoopMode = mode;
@@ -718,7 +720,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     unawaited(_playingSoundsController.close());
     unawaited(_sourceFailuresController.close());
     unawaited(_commandFailuresController.close());
-    unawaited(_loadEventsController.close());
+    unawaited(_loadFailuresController.close());
     unawaited(_currentItemIdController.close());
     unawaited(_unavailableAdvanceController.close());
   }
@@ -771,7 +773,6 @@ class SeedCall {
   final PlaybackTransitionCause cause;
   final Duration initialPosition;
   final bool autoPlay;
-  final bool shuffleEnabled;
 
   /// The kind the core asked the engine to apply to the current item.
   final PlaybackSourceKind? currentSourceKind;
@@ -783,7 +784,6 @@ class SeedCall {
     required this.cause,
     required this.initialPosition,
     required this.autoPlay,
-    required this.shuffleEnabled,
     this.currentSourceKind,
   });
 }

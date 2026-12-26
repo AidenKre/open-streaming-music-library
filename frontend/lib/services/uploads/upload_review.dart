@@ -166,14 +166,16 @@ class UploadReview {
     required bool writeTags,
   }) => _send(item, edits.submitted.toPayload(), writeTags);
 
-  /// Imports as is: empty edits, no tag writing; the draft is ignored.
-  Future<void> skip(UploadItem item) => _send(item, const {}, false);
+  /// Imports with the file's own tags and writes none; the draft is ignored.
+  Future<void> skip(UploadItem item) =>
+      _send(item, const {}, false, useFileTags: true);
 
   Future<void> _send(
     UploadItem item,
     Map<String, Object?> edits,
-    bool writeTags,
-  ) => _manager.submitReviewAction(
+    bool writeTags, {
+    bool useFileTags = false,
+  }) => _manager.submitReviewAction(
     item.itemUuid,
     ReviewActionKind.commit,
     reviewVersion: item.reviewVersion,
@@ -181,6 +183,7 @@ class UploadReview {
       baseReviewVersion: item.reviewVersion,
       edits: edits,
       writeTags: writeTags,
+      useFileTags: useFileTags,
       acknowledged: _decisions.acknowledgementsFor(item),
     ).toJson(),
   );

@@ -17,7 +17,7 @@ class JobsApi {
     required String uuidId,
     required String targetCodec,
     required int? targetBitrateKbps,
-    required int? baseRevision,
+    required int baseRevision,
   }) async {
     final json = await _apiClient.postJson(
       ['jobs'],

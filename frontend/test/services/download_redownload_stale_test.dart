@@ -14,6 +14,7 @@ TrackUI _t(String uuid, String? quality) => TrackUI(
   downloadedQuality: quality,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: 1,
   bitrateKbps: null,
   sampleRateHz: 44100,

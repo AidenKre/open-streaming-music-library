@@ -38,8 +38,8 @@ void main() {
     );
   });
 
-  Future<SourceFailureKind> classify({String? path, bool uncertain = false}) =>
-      _kind(classifier, path: path, uncertain: uncertain);
+  Future<SourceFailureKind> classify({String? path}) =>
+      _kind(classifier, path: path);
 
   test('a recorded file that is not on disk is missingLocalFile', () async {
     expect(await classify(path: '/gone'), SourceFailureKind.missingLocalFile);
@@ -51,14 +51,6 @@ void main() {
     files.add('/here');
     expect(await classify(path: '/here'), SourceFailureKind.damagedLocalFile);
     expect(probes, 0);
-  });
-
-  test('an uncertain failure of a present file stays unknown', () async {
-    files.add('/here');
-    expect(
-      await classify(path: '/here', uncertain: true),
-      SourceFailureKind.unknown,
-    );
   });
 
   test("a track the local catalog no longer has (tombstone) is gone", () async {
@@ -85,19 +77,10 @@ void main() {
     expect(probes, before, reason: 'no network check while offline');
   });
 
-  test(
-    'a track the server still has, or an uncertain failure, is unknown',
-    () async {
-      statuses['t'] = 200;
-      expect(await classify(), SourceFailureKind.unknown);
-      known.clear();
-      expect(
-        await classify(uncertain: true),
-        SourceFailureKind.unknown,
-        reason: 'identity was not settled: nothing is confirmed',
-      );
-    },
-  );
+  test('a failure of a track the server still has is unknown', () async {
+    statuses['t'] = 200;
+    expect(await classify(), SourceFailureKind.unknown);
+  });
 
   // A 401 keeps the failure non-skipping; the session is already signed out.
   test('a 401 from the bounded track check is unknown: never gone or '
@@ -140,13 +123,11 @@ void main() {
 Future<SourceFailureKind> _kind(
   SourceFailureClassifier classifier, {
   required String? path,
-  required bool uncertain,
 }) async {
   final verdict = await classifier.classify(
     trackUuid: 't',
     filePath: path,
     streamedVersion: null,
-    uncertain: uncertain,
   );
   return verdict.kind;
 }
@@ -164,12 +145,7 @@ Future<SourceFailureVerdict> _verdictOn(int? streamed, {required int? now}) =>
       trackKnownLocally: (_) async => true,
       askTrack: (uuid) => askTrackVia(_Api(() async => _dto(now)), uuid),
       isOffline: () => false,
-    ).classify(
-      trackUuid: 't',
-      filePath: null,
-      streamedVersion: streamed,
-      uncertain: false,
-    );
+    ).classify(trackUuid: 't', filePath: null, streamedVersion: streamed);
 
 void _versionTests() {
   test('a stream of a file the server has replaced is told with the version '

@@ -157,7 +157,7 @@ def test_the_warm_literal_is_never_read_as_a_track_id(module_app_client: AppClie
     assert app_client.get("/tracks/warm").status_code == 405
     assert app_client.patch("/tracks/warm", json={}).status_code == 405
     response = app_client.post(
-        "/tracks/warm", json={"current_index": 0, "quality": "128", "count": 1, "track_uuids": []}
+        "/tracks/warm", json={"quality": "128", "count": 1, "track_uuids": []}
     )
     assert response.status_code == 200, response.text
 

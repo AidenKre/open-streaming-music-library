@@ -3,6 +3,7 @@
 import time
 from collections.abc import AsyncIterator
 from contextlib import AbstractContextManager
+from functools import partial
 from uuid import UUID
 
 import anyio.to_thread
@@ -31,6 +32,7 @@ from app.models.uploads import (
 )
 from app.routers.request_slot import request_slot
 from app.services import uploads as upload_rules
+from app.services.lost_tracks import has_lost_file
 from app.services.upload_cover import UPLOAD_COVER_WAIT_S, has_no_cover, read_upload_cover
 from app.services.upload_errors import UploadError, range_not_satisfiable
 from app.services.upload_limits import effective_upload_limits
@@ -110,7 +112,8 @@ def post_known_files(
     """Which of the listed files the caller's library already has, or is waiting on."""
     return KnownFilesOut(
         known=library.known_uploaded_files(
-            [(entry.sha256, entry.byte_length) for entry in body.files]
+            [(entry.sha256, entry.byte_length) for entry in body.files],
+            is_gone=partial(has_lost_file, library),
         )
     )
 

@@ -515,8 +515,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
         'stale_dismissed_at_revision = CASE '
         'WHEN stale_dismissed_at_revision = made_on AND made > made_on '
         'THEN made ELSE stale_dismissed_at_revision END, '
-        'revision = CASE WHEN revision IS NULL OR revision < made THEN made '
-        'ELSE revision END',
+        'revision = MAX(revision, made)',
       );
 
   /// Sets the range of own versions of a track after an edit of the person that

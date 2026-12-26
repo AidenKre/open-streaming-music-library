@@ -95,7 +95,6 @@ class _SettingsPage extends ConsumerWidget {
     required double width,
   }) {
     final isSearch = state._searched.isNotEmpty;
-    final (atFoot, beside) = _splitForWide(state.sections);
     return PageSpec(
       listValue: state._searched,
       returnsToPlace: !isSearch,
@@ -104,13 +103,16 @@ class _SettingsPage extends ConsumerWidget {
           pageWidth: width,
           search: _searchField(state, commands),
           places: places,
-          serverRows: isSearch || atFoot.isEmpty
+          serverRows: state.serverRows.isEmpty
               ? null
-              : SettingsRows(atFoot, commands: commands),
+              : SettingsRows(state.serverRows, commands: commands),
           rows: ({required isInTwoColumns}) => isSearch
               ? _results(state, commands)
               : SettingsSections(
-                  beside,
+                  [
+                    for (final section in state.sections)
+                      if (section.section != .serverAndAccount) section,
+                  ],
                   isInTwoColumns: isInTwoColumns,
                   keyOf: places.keyOf,
                   commands: commands,
@@ -142,18 +144,6 @@ class _SettingsPage extends ConsumerWidget {
 extension on SettingsState {
   /// Empty when every row is shown.
   String get _searched => searchText.trim();
-}
-
-/// The rows of Server & account, and the sections beside them.
-(List<SettingsRowState>, List<SettingsSectionState>) _splitForWide(
-  List<SettingsSectionState> sections,
-) {
-  bool isServer(SettingsSectionState section) =>
-      section.section == .serverAndAccount;
-  return (
-    [for (final section in sections.where(isServer)) ...section.rows],
-    [...sections.where((section) => !isServer(section))],
-  );
 }
 
 /// The names of the sections in a row from edge to edge of the page.
