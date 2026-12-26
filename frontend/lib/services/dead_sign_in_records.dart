@@ -26,9 +26,6 @@ class DeadSignInRecords {
   /// preferences wipe of a reset clears it.
   static const keptTokensKey = 'keptSignInTokens';
 
-  /// The single kept token of earlier builds, read once as a listed token.
-  static const _oldKeptTokenKey = 'keptSignInToken';
-
   /// The tables that hold the records of a sign-in. [takeOver] and
   /// [removeAllBut] both go through this one list. A run belongs with its
   /// intents.
@@ -54,21 +51,14 @@ class DeadSignInRecords {
     if (!await prefs.setStringList(keptTokensKey, kept)) {
       throw StateError('kept sign-in tokens could not be saved');
     }
-    if (prefs.containsKey(_oldKeptTokenKey)) {
-      await prefs.remove(_oldKeptTokenKey);
-    }
   }
 
   /// The tokens whose records a log-out kept and no take-over has moved yet.
   Future<List<String>> keptTokens() async => _keptTokens(await _prefs());
 
-  /// The listed kept tokens, with the single kept token of earlier builds.
-  List<String> _keptTokens(SharedPreferences prefs) {
-    final kept = [...?prefs.getStringList(keptTokensKey)];
-    final old = prefs.getString(_oldKeptTokenKey);
-    if (old != null && !kept.contains(old)) kept.add(old);
-    return kept;
-  }
+  List<String> _keptTokens(SharedPreferences prefs) => [
+    ...?prefs.getStringList(keptTokensKey),
+  ];
 
   /// Gives every row of [tables] of token [from] to token [to], changing
   /// only `local_binding_id`. Runs inside the caller's fenced transaction.
@@ -88,8 +78,7 @@ class DeadSignInRecords {
   /// Forgets the kept tokens (the records are being discarded).
   Future<void> forgetKept() async {
     final prefs = await _prefs();
-    if (!await prefs.remove(keptTokensKey) ||
-        !await prefs.remove(_oldKeptTokenKey)) {
+    if (!await prefs.remove(keptTokensKey)) {
       throw StateError('kept sign-in tokens could not be removed');
     }
   }
@@ -99,14 +88,17 @@ class DeadSignInRecords {
   /// nothing). Only uploads and
   /// deletions write `durable_submissions`.
   Future<void> removeAllBut(String currentToken) =>
-      _binding.runFenced(currentToken, () async {
-        for (final table in tables) {
-          await _db.customStatement(
-            'DELETE FROM $table WHERE local_binding_id <> ?',
-            [currentToken],
-          );
-        }
-      });
+      _binding.runFenced(currentToken, () => _deleteAllBut(currentToken));
+
+  /// Runs inside the caller's fenced transaction.
+  Future<void> _deleteAllBut(String token) async {
+    for (final table in tables) {
+      await _db.customStatement(
+        'DELETE FROM $table WHERE local_binding_id <> ?',
+        [token],
+      );
+    }
+  }
 
   /// In one fenced transaction: gives the rows of every kept token (other
   /// than [currentToken]) to [currentToken], changing only
@@ -120,12 +112,7 @@ class DeadSignInRecords {
       for (final token in kept) {
         if (token != currentToken) await _moveRows(token, currentToken);
       }
-      for (final table in tables) {
-        await _db.customStatement(
-          'DELETE FROM $table WHERE local_binding_id <> ?',
-          [currentToken],
-        );
-      }
+      await _deleteAllBut(currentToken);
     });
     if (kept.isNotEmpty) await forgetKept();
   }

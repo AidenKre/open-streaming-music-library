@@ -45,7 +45,6 @@ DuplicatePairDto dupPair(
   band: band,
   score: band == 'exact' ? null : (score ?? 0.9),
   status: status,
-  detectedAt: 1,
   trackA: trackA ?? dupTrack(a),
   trackB: trackB ?? dupTrack(b),
 );

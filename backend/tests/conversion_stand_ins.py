@@ -27,6 +27,8 @@ recovery's media lookups, and ``orch``'s own ``compute_identity`` and
 ``check_strict_decode``. The tool runners themselves refuse to start: a case
 that still reaches a real tool fails. ``install_media_tools(monkeypatch)`` puts
 the same stand-ins in place without an orchestrator, for a test with none.
+``install_real_tag_writer(monkeypatch)``, called after either, puts the real tag
+writer back, over a runner and a probe that work on the marker files.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ import functools
 import hashlib
 import inspect
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
@@ -47,6 +49,7 @@ from app.core.media_types import is_lossless, is_lossy
 from app.services import (
     audio_identity,
     conversion,
+    ffmpeg_runner,
     metadata,
     recovery_audio,
     track_editor,
@@ -258,6 +261,7 @@ def _write_tags(
     dest: Path,
     tags: Mapping[str, str | None],
     *,
+    unedited: Collection[str] = (),
     options: ToolOptions | None = None,
 ) -> None:
     marker = _read_marker(source)
@@ -315,21 +319,23 @@ def _bound_plain(real: Callable[..., object]) -> BindsTo:
     return wrap
 
 
+_probe = _bound_plain(metadata.ffprobe_for_metadata)(
+    lambda file_path, input_format=None, timeout=None: probe_master(file_path)
+)
+
+
 def _no_real_tool(*args: object, **kwargs: object) -> NoReturn:
     raise AssertionError("a real media tool was started in a test with the tool stand-ins")
 
 
 def install_media_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stand-ins at the modules' names for this test (undone with ``monkeypatch``)."""
-    probe = _bound_plain(metadata.ffprobe_for_metadata)(
-        lambda file_path, input_format=None, timeout=None: probe_master(file_path)
-    )
     tags = bound_to(metadata.write_metadata_tags)(_write_tags)
     monkeypatch.setattr(conversion, "transcode", bound_to(transcoder.transcode)(_transcode))
     monkeypatch.setattr(conversion, "write_metadata_tags", tags)
-    monkeypatch.setattr(conversion, "ffprobe_for_metadata", probe)
+    monkeypatch.setattr(conversion, "ffprobe_for_metadata", _probe)
     monkeypatch.setattr(track_editor, "write_metadata_tags", tags)
-    monkeypatch.setattr(recovery_audio, "ffprobe_for_metadata", probe)
+    monkeypatch.setattr(recovery_audio, "ffprobe_for_metadata", _probe)
     monkeypatch.setattr(
         audio_identity, "compute_exact", bound_to(audio_identity.compute_exact)(_exact)
     )
@@ -337,6 +343,22 @@ def install_media_tools(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(module, "run_capture", _no_real_tool)
     for module in (metadata, transcoder):
         monkeypatch.setattr(module, "run_ffmpeg", _no_real_tool)
+
+
+def _run_tag_write(cmd: list[str], output_path: Path, *args: object, **kwargs: object) -> None:
+    """ffmpeg's stream copy with the ``-metadata`` arguments of ``cmd`` applied."""
+    source = Path(cmd[cmd.index("-i") + 1])
+    given = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"]
+    _write_tags(source, output_path, dict(tag.split("=", 1) for tag in given))
+
+
+def install_real_tag_writer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real tag writer for an edit and a conversion, its tools on marker files."""
+    run = bound_to(ffmpeg_runner.run_ffmpeg)(_run_tag_write)
+    monkeypatch.setattr(metadata, "run_ffmpeg", run)
+    monkeypatch.setattr(metadata, "ffprobe_for_metadata", _probe)
+    for module in (conversion, track_editor):
+        monkeypatch.setattr(module, "write_metadata_tags", metadata.write_metadata_tags)
 
 
 def install_conversion_tools(monkeypatch: pytest.MonkeyPatch, orch: ConversionOrchestrator) -> None:

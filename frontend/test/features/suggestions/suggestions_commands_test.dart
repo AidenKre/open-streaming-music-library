@@ -15,6 +15,7 @@ void main() {
   _tapTests();
   _offTests();
   _menuTests();
+  _filteredMenuTests();
   _rowActionTests();
 }
 
@@ -92,6 +93,20 @@ void _menuTests() {
       h.destinations,
       List.filled(3, OpenItemMenu(LibraryItemSubject(track), _anchor)),
     );
+  });
+}
+
+void _filteredMenuTests() {
+  test('with the filter on the menu is for what is on this device', () async {
+    final h = await SuggestionsHarness.opened(onDevice: {oldId(3)});
+    h.commands.setDownloadedOnly(true);
+    await h.shows((state) => '${state.names[rediscover]}' == '[Old 03]');
+    h.commands.pressRowMore(rediscover, oldId(3), _anchor);
+    final subject = LibraryItemSubject(
+      await h.track(oldId(3)),
+      downloadedOnly: true,
+    );
+    expect(h.destinations, [OpenItemMenu(subject, _anchor)]);
   });
 }
 

@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' show Color;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/cover_print_job.dart';
 
@@ -41,6 +41,31 @@ class HeldPrints {
   void fail() => _open.removeLast().completeError(StateError('no print'));
 }
 
-/// Prints at once, on the isolate of the test.
-Future<Uint8List> printHere(CoverDrawing drawing, CoverPrintJob job) async =>
-    drawing(job);
+/// The prints that [printHere] has made in this test file, by all they were
+/// made from but the bytes of the picture and of the masks.
+final _made = <Object, List<(CoverPrintJob, Uint8List)>>{};
+
+/// Prints at once, on the isolate of the test. A print that was made before,
+/// from all the same, is given again.
+Future<Uint8List> printHere(CoverDrawing drawing, CoverPrintJob job) async {
+  final CoverPrintJob(:picture, :size, :masks, :inks, :seed) = job;
+  final alike = _made.putIfAbsent((
+    drawing,
+    size,
+    inks,
+    seed,
+    picture.width,
+    picture.height,
+    masks.width,
+    masks.height,
+  ), () => []);
+  for (final (made, print) in alike) {
+    if (listEquals(made.picture.rgba, picture.rgba) &&
+        listEquals(made.masks.ink, masks.ink)) {
+      return print;
+    }
+  }
+  final print = drawing(job);
+  alike.add((job, print));
+  return print;
+}

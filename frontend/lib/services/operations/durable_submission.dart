@@ -16,7 +16,6 @@ import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
-import 'package:frontend/services/local_resettable.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Submission states: `prepared → sent → accepted | rejected |
@@ -203,7 +202,7 @@ typedef SubmissionSend =
 typedef SubmissionStatusQuery =
     Future<SubmissionStatus> Function(String operationUuid);
 
-class DurableSubmission implements Quiescable {
+class DurableSubmission {
   DurableSubmission({
     required AppDatabase db,
     required ServerBindingRepository binding,
@@ -735,13 +734,9 @@ class DurableSubmission implements Quiescable {
     return [for (final r in await query.get()) _toRecord(r)];
   }
 
-  @override
-  String get quiesceName => 'submissions';
-
   /// Reset quiesce: closes admission, aborts every send in flight, stops
   /// waiting for every status query in flight (that submit throws
   /// [SubmissionClosed]) and waits for the submits to settle. Idempotent.
-  @override
   Future<void> quiesce() async {
     _closed = true;
     for (final abort in _openAborts.toList()) {
