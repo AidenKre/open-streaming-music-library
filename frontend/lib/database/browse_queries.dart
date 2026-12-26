@@ -12,11 +12,13 @@ mixin _BrowseQueries on _$AppDatabase {
   /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
   /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
   /// search text its match is `found` (see [_foundJoin]). [joins] are
-  /// further joins, without variables.
+  /// further joins, without variables. [byAddedIndex] reads every track from
+  /// the newest added to the oldest.
   (String, List<Variable>) _trackRows(
     _TrackFilter filter, {
     bool withAlbums = false,
     String joins = '',
+    bool byAddedIndex = false,
   }) {
     final _TrackFilter(:artistId, :albumId, :singlesOnly) = filter;
     if (albumId != null && artistId == null) {
@@ -25,7 +27,9 @@ mixin _BrowseQueries on _$AppDatabase {
 
     var from =
         'FROM trackmetadata AS tm '
-        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id$joins';
+        'INNER JOIN tracks AS t '
+        '${byAddedIndex ? 'INDEXED BY idx_tracks_added_order ' : ''}'
+        'ON tm.uuid_id = t.uuid_id$joins';
     final vars = <Variable>[];
     final whereClauses = <String>[];
 
@@ -83,6 +87,12 @@ mixin _BrowseQueries on _$AppDatabase {
       joins: [
         for (final join in joins) join.sql('uuid_id', 'tm.uuid_id'),
       ].join(),
+      // Left to choose, SQLite sorts the whole library. The tracks of one
+      // artist or of a search are few, and found by their own index.
+      byAddedIndex:
+          orderBy.firstOrNull?.column == 'created_at' &&
+          filter.artistId == null &&
+          _SearchTable.tracks.matches(filter.text) == null,
     );
     var sql = 'SELECT $columns $rows';
 
