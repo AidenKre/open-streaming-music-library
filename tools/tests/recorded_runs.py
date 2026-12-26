@@ -34,6 +34,8 @@ class RecordedRuns:
         self.work = work
         self.calls: list[Call] = []
         self.seconds = 0
+        # how long each command takes
+        self.takes = 7
         # (side, test name) -> outcome; a test not named here passes
         self.outcomes: dict[tuple[str, str], str] = {}
         # (side, file name) that cannot be loaded
@@ -56,7 +58,7 @@ class RecordedRuns:
     def run(self, argv: Sequence[str], folder: Path) -> int | None:
         side = "old" if self.work in folder.parents else "new"
         self.calls.append(Call(side, list(argv), folder.name))
-        self.seconds += 7
+        self.seconds += self.takes
         for (where, word), code in self.stops.items():
             if where == side and word in argv:
                 return code
