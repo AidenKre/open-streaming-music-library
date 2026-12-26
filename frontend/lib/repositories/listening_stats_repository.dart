@@ -329,13 +329,15 @@ class ListeningStatsRepository {
     ];
   }
 
-  /// Rows `(k, micros, q)` grouped by [keyExpr] (a SQL expression over a
-  /// history row; NULL = not ranked), ranked by seconds, qualified plays,
+  /// Rows `(k, micros, q)` grouped by [keyExpr] (a SQL expression over an
+  /// `entity_ref`; NULL = not ranked), ranked by seconds, qualified plays,
   /// then key. Seconds are summed as integer microseconds so equal recorded
   /// time ties exactly whatever the split (double sums differ in the last bit).
   /// With [after] only rows strictly after that keyset position are returned;
   /// a null [limit] returns all of them.
   /// The one ranking definition: the top lists and the paged lists share it.
+  /// The plays of a track are added up first, so its key is looked up once: the
+  /// inner LIMIT keeps SQLite from putting [keyExpr] wherever `k` stands.
   Future<List<QueryRow>> _ranking(
     List<Variable> vars,
     String keyExpr, {
@@ -354,12 +356,13 @@ class ListeningStatsRepository {
     };
     return _db
         .customSelect(
-          'SELECT $keyExpr AS k, '
-          '$_listeningMicros AS micros, '
-          'COUNT(CASE WHEN $_qualified THEN 1 END) AS q '
-          'FROM history_events '
-          'WHERE $_baseFilter AND $_inRange AND k IS NOT NULL '
-          'GROUP BY k '
+          'SELECT k, SUM(track_micros) AS micros, SUM(track_plays) AS q '
+          'FROM (SELECT $keyExpr AS k, track_micros, track_plays '
+          'FROM (SELECT entity_ref, $_listeningMicros AS track_micros, '
+          'COUNT(CASE WHEN $_qualified THEN 1 END) AS track_plays '
+          'FROM history_events WHERE $_baseFilter AND $_inRange '
+          'GROUP BY entity_ref) LIMIT -1) '
+          'WHERE k IS NOT NULL GROUP BY k '
           '${after == null ? '' : 'HAVING micros < ?7 OR (micros = ?7 AND '
                     '(q < ?8 OR (q = ?8 AND k > ?9))) '}'
           'ORDER BY micros DESC, q DESC, k ASC LIMIT ?6',

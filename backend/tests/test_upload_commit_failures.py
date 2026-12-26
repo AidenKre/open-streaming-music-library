@@ -13,6 +13,7 @@ and a retryable error (or to ``failed upload_source_missing`` when the staged
 source itself is gone). A crash leaves a ``committing`` journal that the next
 boot claims again and re-runs from the start."""
 
+import contextlib
 import copy
 import errno
 import logging
@@ -33,6 +34,7 @@ from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
+from tests.chmod_denial import without_access
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import no_room_question
@@ -1200,8 +1202,6 @@ def closed_album_folder(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, P
     """The import's album folder exists at mode 000 when the destination is
     checked, under a library folder the server may enter; its mode is given
     back before the test ends. Answers the checked final path."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
     from app.services import upload_placement
 
     real_check = upload_placement.assert_final_within
@@ -1210,14 +1210,13 @@ def closed_album_folder(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, P
     def close_then_check(final: Path, root: Path) -> None:
         folder = Path(final).parent
         folder.mkdir(parents=True, exist_ok=True)
-        folder.chmod(0)
-        seen.update(final=Path(final), folder=folder)
+        closed.enter_context(without_access(folder))
+        seen["final"] = Path(final)
         return real_check(final, root)
 
     monkeypatch.setattr(upload_placement, "assert_final_within", close_then_check)
-    yield seen
-    if "folder" in seen:
-        seen["folder"].chmod(0o755)
+    with contextlib.ExitStack() as closed:
+        yield seen
 
 
 def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(

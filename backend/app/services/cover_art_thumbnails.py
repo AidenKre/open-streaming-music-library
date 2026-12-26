@@ -1,12 +1,13 @@
 """Thumbnails of cover art: the sizes a client may ask for, where each is kept
 beside its picture, and how one is made."""
 
+import struct
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 
-from PIL import Image, ImageCms, ImageOps
+from PIL import ExifTags, Image, ImageCms
 
 from app.core.disk_full import is_disk_full
 from app.core.invariant import not_none
@@ -22,6 +23,17 @@ THUMBNAIL_BACKGROUND = (255, 255, 255)
 # A decode can hold a whole original in memory, so few run at once.
 _THUMBNAIL_SLOTS = BoundedSemaphore(2)
 
+# What makes a picture upright, by its EXIF orientation; 1 is upright already.
+_UPRIGHT_BY_ORIENTATION = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
 
 def thumbnail_path(original: Path, size: int) -> Path:
     """Where the thumbnail of the cover art kept at ``original`` is kept: beside
@@ -34,7 +46,8 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
         opened.draft("RGB", (size, size))
         transparent = _has_transparency(opened)
         profile = opened.info.get("icc_profile")
-        upright = _in_eight_bits(ImageOps.exif_transpose(opened))
+        opened.load()
+        upright = _in_eight_bits(_upright(opened))
     small = _resizable(upright, transparent)
     small.thumbnail((size, size), Image.Resampling.LANCZOS)
     picture = _in_srgb(small, profile, "RGBA" if transparent else "RGB")
@@ -44,6 +57,18 @@ def thumbnail_bytes(original: Path, size: int) -> bytes:
     out = BytesIO()
     picture.convert("RGB").save(out, "JPEG", quality=85)
     return out.getvalue()
+
+
+def _upright(picture: Image.Image) -> Image.Image:
+    """The picture turned as its EXIF says, or as it is where that cannot be read.
+    Pillow's own ``exif_transpose`` also writes the EXIF anew, which fails for a picture
+    with one broken entry."""
+    try:
+        orientation = picture.getexif().get(ExifTags.Base.Orientation, 1)
+    except (SyntaxError, ValueError, struct.error):
+        return picture
+    turn = _UPRIGHT_BY_ORIENTATION.get(orientation)
+    return picture if turn is None else picture.transpose(turn)
 
 
 def _in_eight_bits(picture: Image.Image) -> Image.Image:

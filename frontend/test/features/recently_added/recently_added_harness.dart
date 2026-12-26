@@ -12,6 +12,7 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -73,26 +74,34 @@ class RecentlyAddedHarness extends SteeredLibraryHarness {
     required super.offline,
     required Set<String> onDevice,
     required bool isEmpty,
+    required bool hasSynced,
     required bool hasMany,
+    required this.clock,
   }) : _onDevice = onDevice,
        _isEmpty = isEmpty,
+       _hasSynced = hasSynced,
        _hasMany = hasMany,
        super(codecs: const CodecSupport.unknown());
 
   /// Nothing is listened to yet. The tracks [onDevice] are downloaded. With
   /// [hasMany] the artist Gil has the album Gale of [manyCount] tracks, 'Take
-  /// 001' and so on, all older than the others and added at one time.
+  /// 001' and so on, all older than the others and added at one time. Without
+  /// [hasSynced] no complete sync has ended on the device.
   static Future<RecentlyAddedHarness> create({
     bool offline = false,
     Set<String> onDevice = const {'w1', 'q1', 'o1'},
     bool isEmpty = false,
+    bool hasSynced = true,
     bool hasMany = false,
+    FakeClock? clock,
   }) async {
     final harness = RecentlyAddedHarness._(
       offline: offline,
       onDevice: onDevice,
       isEmpty: isEmpty,
+      hasSynced: hasSynced,
       hasMany: hasMany,
+      clock: clock ?? FakeClock(),
     );
     await harness.start();
     return harness;
@@ -100,8 +109,9 @@ class RecentlyAddedHarness extends SteeredLibraryHarness {
 
   final Set<String> _onDevice;
   final bool _isEmpty;
+  final bool _hasSynced;
   final bool _hasMany;
-  final clock = FakeClock();
+  final FakeClock clock;
   final _shown =
       <RecentlyAddedPageKey?, ProviderSubscription<RecentlyAddedState>>{};
 
@@ -116,6 +126,7 @@ class RecentlyAddedHarness extends SteeredLibraryHarness {
 
   @override
   Future<void> seed(CatalogSeed seed) async {
+    if (_hasSynced) await seedTestBinding(db, reconciled: true);
     if (_isEmpty) return;
     for (final MapEntry(key: id, value: name) in _artists.entries) {
       await seed.artist(id, name);

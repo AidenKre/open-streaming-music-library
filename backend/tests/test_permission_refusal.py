@@ -4,11 +4,10 @@ failed: the user, the path inside the music folder (never an absolute path),
 what the server tried and the system's own words. Each path is named once per
 server start, and the memory of named paths is bounded."""
 
-import contextlib
 import errno
 import logging
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -29,6 +28,7 @@ from app.models.track import Track
 from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.track_locks import TrackLocks
+from tests.chmod_denial import without_access
 from tests.rows import must
 
 DENIED = PermissionError(errno.EACCES, "Permission denied")
@@ -267,19 +267,6 @@ def test_folder_entry_refusal_is_the_refusal_or_none(
 # its details; only an open for reading meets the refusal a tool would meet.
 
 
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a file's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
-
-
 def _song(tmp_path: Path, name: str = "song.flac") -> Path:
     song = tmp_path / name
     song.write_bytes(b"not really flac")
@@ -290,7 +277,7 @@ def test_a_file_the_server_may_not_open_answers_its_refusal(tmp_path: Path) -> N
     song = _song(tmp_path)
 
     assert permission_refusal.read_refusal(song) is None
-    with _mode_000(song):
+    with without_access(song):
         refused = permission_refusal.read_refusal(song)
 
     assert isinstance(refused, PermissionError)
@@ -399,7 +386,7 @@ def test_an_encode_of_a_file_the_server_may_not_open_starts_no_tool(
     coordinator, started = _recording_coordinator(tmp_path, monkeypatch)
     song = _song(tmp_path)
 
-    with _mode_000(song), pytest.raises(SourceRefused) as raised:
+    with without_access(song), pytest.raises(SourceRefused) as raised:
         _encode(coordinator, song, hint=hint)
 
     assert started == []
@@ -420,7 +407,7 @@ def test_a_cache_hit_and_direct_play_of_a_file_the_server_may_not_open_make_no_n
     looks: list[Path] = []
     monkeypatch.setattr(encoder_module, "read_refusal", looks.append)
 
-    with _mode_000(song):
+    with without_access(song):
         cached = must(_encode(coordinator, song, hint=900))
         direct = must(_encode(coordinator, song, quality="original", hint=900))
         passthrough = must(_encode(coordinator, song, quality="320", hint=256))
