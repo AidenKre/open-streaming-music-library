@@ -91,9 +91,8 @@ class ConversionService {
     // Another try cannot help.
     SyncRefusedLine(:final message) ||
     ServerRestoredLine(:final message) => ConversionRefused(message),
-    null || SyncingLine() || SyncFailedLine() => const ConversionRefused(
-      "Couldn't sync with the server. Try again.",
-    ),
+    null || SyncingLine() || SyncFailedLine() || ListensRestoredLine() =>
+      const ConversionRefused("Couldn't sync with the server. Try again."),
   };
 
   /// Online + a fresh completed sync + no pending edit for the track + the

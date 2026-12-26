@@ -299,11 +299,10 @@ class ConversionJobsPart(DatabaseCore):
         (``journal_settle``) relies on to redo the pending replace. That commit
         also marks the identity stale ('conversion', old digest cleared), so it
         never leaves the old digest ``current``. A non-None ``result.identity`` is
-        written in the same transaction (None leaves it untouched) with
-        ``result.stat``, the new master's snapshot (None stores NULL). ``file_size`` is the size of
-        the file that becomes the master (the moved file, or the staged copy
-        of an in-place swap), None when it cannot be read. Returns
-        ``(revision, journal_id)``."""
+        written in the same transaction (None leaves it untouched).
+        ``file_size`` is the size of the file that becomes the master (the moved
+        file, or the staged copy of an in-place swap), None when it cannot be
+        read. Returns ``(revision, journal_id)``."""
         _require_owner(owner_id)
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
@@ -334,7 +333,7 @@ class ConversionJobsPart(DatabaseCore):
                     uuid_id,
                     result.identity,
                     audio_unchanged=result.audio_unchanged,
-                    stat=result.stat,
+                    file_size=file_size,
                 )
             journal_id = None
             if result.inplace_journal is not None:

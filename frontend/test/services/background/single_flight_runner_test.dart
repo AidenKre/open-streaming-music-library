@@ -155,7 +155,7 @@ void main() {
     await settle();
     pending[1].complete(const PassFailed(BackoffReason.capabilityMissing));
     await settle();
-    expect(timers.scheduled.last.delay, BackoffSchedule.defaultCapabilityWait);
+    expect(timers.scheduled.last.delay, BackoffSchedule.capabilityWait);
   });
 
   test(

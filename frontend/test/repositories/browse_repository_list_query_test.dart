@@ -410,19 +410,12 @@ void _pageTests() {
 
         for (final sort in sortsOfEveryKind) {
           final query = ListQuery(kind: kind, sort: sort);
-          final isTracksByArtist =
-              kind == MediaKind.tracks && sort == LibrarySort.artist;
           expect(
             [
               for (var offset = 0; offset < all.length; offset += 2)
                 ...await _rows(query, limit: 2, offset: offset),
             ],
-            // Five artists of one name: the tracks of each are together.
-            isTracksByArtist
-                ? [
-                    for (var i = 1; i <= 5; i++) ...['lp$i', 'one$i'],
-                  ]
-                : all,
+            all,
             reason: sort.name,
           );
           expect(

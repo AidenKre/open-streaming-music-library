@@ -97,10 +97,17 @@ class BrowseRepository {
 
   /// The live summary of [album], over the tracks [watchTracks] lists for it.
   /// An album that got another artist is found by the one it had. Null while
-  /// the library has no such album or no track of it.
-  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+  /// the library has no such album or no track of it. With
+  /// [downloadedArtFirst] a cover that is on the device is taken before others.
+  Stream<AlbumSummary?> watchAlbumSummary(
+    AlbumScope album, {
+    required bool downloadedArtFirst,
+  }) {
     return _db
-        .watchAlbumSummary(album.albumId)
+        .watchAlbumSummary(
+          album.albumId,
+          downloadedArtFirst: downloadedArtFirst,
+        )
         .map(
           (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
         );
@@ -161,10 +168,13 @@ class BrowseRepository {
   }
 
   /// The artist [id], live. Null while the library does not have them; one
-  /// without a track is there.
-  Stream<ArtistUI?> watchArtist(int id) => _db
-      .watchArtist(id)
-      .map((rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first));
+  /// without a track is there. [downloadedArtFirst] as in [watchAlbumSummary].
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
+      _db
+          .watchArtist(id, downloadedArtFirst: downloadedArtFirst)
+          .map(
+            (rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first),
+          );
 
   /// The live facts of each of [artistIds], by artist id, read in one
   /// statement however many there are. The numbers are those of [watchCount]

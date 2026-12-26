@@ -119,8 +119,9 @@ class RevisionConflict(Exception):
         )
 
 
-# Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
-_YEAR_PREFIX = re.compile(r"^\s*(\d{4})")
+# Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019"). Only the
+# digits 0-9, which are all the app reads.
+_YEAR_PREFIX = re.compile(r"^\s*([0-9]{4})")
 
 
 def year_from_date(date_val: object) -> int | None:
@@ -148,7 +149,7 @@ def normalize_edit_fields(fields: dict) -> dict:
     - Keeps ``year``/``date`` consistent, with ``date`` canonical: editing
       ``date`` re-derives ``year`` from its leading 4 digits (unparseable /
       cleared -> ``year`` cleared); editing only ``year`` sets ``date`` to the
-      bare year.
+      year in four digits. Year 0 is no year.
 
     Applied by the database layer, so every edit gets the invariants without its
     caller knowing about them."""
@@ -158,8 +159,9 @@ def normalize_edit_fields(fields: dict) -> dict:
     if "date" in out:
         out["year"] = year_from_date(out["date"])
     elif "year" in out:
-        y = out["year"]
-        out["date"] = str(y) if y is not None else None
+        y = out["year"] or None
+        out["year"] = y
+        out["date"] = None if y is None else f"{y:04d}"
     return out
 
 
@@ -186,18 +188,17 @@ class TracksPart(DatabaseCore):
 
         try:
             # app.services imports this module
-            from app.services.audio_identity import stat_snapshot
+            from app.services.audio_identity import snapshot_size, stat_snapshot
 
-            # Stat before taking the write lock.
-            stat = stat_snapshot(track.file_path)
+            # Look at the file before taking the write lock.
+            file_size = snapshot_size(stat_snapshot(track.file_path))
             with self._connection(commit=True, timeout=timeout) as conn:
                 self._insert_track_in(
                     conn,
                     track,
                     owner_id=owner_id,
                     fingerprinter_present=fingerprinter_present,
-                    stat=stat,
-                    file_size=None if stat is None else stat[0],
+                    file_size=file_size,
                 )
 
             return True

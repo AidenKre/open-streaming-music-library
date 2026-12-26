@@ -127,43 +127,62 @@ String _newestJoin(String column, String id) =>
 
 /// Scalar subquery picking the cover art for the tracks whose
 /// `trackmetadata.[column]` equals [owner]: the lowest-numbered track with
-/// art. With [downloadedOnly] only downloaded tracks qualify; otherwise the
-/// chosen `cover_art_id` may belong to a streaming-only track and resolving
-/// it needs a network round trip. Shared by browse and search so an artist or
-/// album shows the same cover in both.
+/// art. With [downloadedOnly] only downloaded tracks qualify, and with
+/// [downloadedFirst] they go before the others; any other `cover_art_id` may
+/// belong to a streaming-only track and resolving it needs a network round
+/// trip. Shared by browse and search so an artist or album shows the same cover
+/// in both.
 String _coverArtSubquery(
   String column,
   String owner, {
   required bool downloadedOnly,
-}) =>
-    'SELECT tm.cover_art_id FROM trackmetadata tm '
-    '${downloadedOnly ? 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id ' : ''}'
-    'WHERE tm.$column = $owner '
-    'AND tm.has_album_art = 1 '
-    'AND tm.cover_art_id IS NOT NULL '
-    '${downloadedOnly ? 'AND $usableDownloadPredicate ' : ''}'
-    'ORDER BY tm.track_number ASC, tm.uuid_id ASC '
-    'LIMIT 1';
+  bool downloadedFirst = false,
+}) {
+  final readsDownloads = downloadedOnly || downloadedFirst;
+  return 'SELECT tm.cover_art_id FROM trackmetadata tm '
+      '${readsDownloads ? _joinedTracks : ''}'
+      'WHERE tm.$column = $owner '
+      'AND tm.has_album_art = 1 '
+      'AND tm.cover_art_id IS NOT NULL '
+      '${downloadedOnly ? 'AND $usableDownloadPredicate ' : ''}'
+      'ORDER BY ${downloadedFirst ? '$usableDownloadPredicate DESC, ' : ''}'
+      'tm.track_number ASC, tm.uuid_id ASC '
+      'LIMIT 1';
+}
+
+const _joinedTracks = 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id ';
 
 /// The one album display projection (browse, search, by-ID). Rows alias the
 /// album `a` and its artist `ar`. Uses the same cover rule everywhere, so a
 /// result shows the same art as its browse card (and, filtered, art that
 /// resolves offline).
-String _albumProjection({required bool downloadedOnly}) =>
-    'SELECT a.id, a.name, ar.name AS artist, a.artist_id, '
-    'a."year", a.is_single_grouping, '
-    '('
-    '${_coverArtSubquery('album_id', 'a.id', downloadedOnly: downloadedOnly)}'
-    ') AS cover_art_id '
-    'FROM albums a '
-    'JOIN artists ar ON a.artist_id = ar.id';
+String _albumProjection({
+  bool downloadedOnly = false,
+  bool downloadedArtFirst = false,
+}) {
+  final coverArt = _coverArtSubquery(
+    'album_id',
+    'a.id',
+    downloadedOnly: downloadedOnly,
+    downloadedFirst: downloadedArtFirst,
+  );
+  return 'SELECT a.id, a.name, ar.name AS artist, a.artist_id, '
+      'a."year", a.is_single_grouping, '
+      '($coverArt) AS cover_art_id '
+      'FROM albums a '
+      'JOIN artists ar ON a.artist_id = ar.id';
+}
 
 /// The one artist display projection. Rows come from `artists`.
-String _artistProjection({required bool downloadedOnly}) {
+String _artistProjection({
+  bool downloadedOnly = false,
+  bool downloadedArtFirst = false,
+}) {
   final coverArt = _coverArtSubquery(
     'artist_id',
     'artists.id',
     downloadedOnly: downloadedOnly,
+    downloadedFirst: downloadedArtFirst,
   );
   return 'SELECT id, name, '
       '($coverArt) AS cover_art_id '
