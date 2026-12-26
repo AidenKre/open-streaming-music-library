@@ -22,7 +22,7 @@ void main() {
   _playTests();
   _tapTests();
   _albumTests();
-  _endedAlbumTests();
+  group('an ended album', _endedAlbumTests);
   _offlineTests();
   _busyTests();
   _menuTests();

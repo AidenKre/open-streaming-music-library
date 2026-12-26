@@ -9,8 +9,8 @@ import '../helpers/running_queue.dart';
 typedef _Press = Future<void> Function(RunningQueue queue);
 
 void main() {
-  _nextTwiceTest();
-  _otherPressTests();
+  group('Next', _nextTwiceTest);
+  group('another press', _otherPressTests);
 }
 
 /// The queue a, b, c at a, streamed. From then on the seeks and loads of the

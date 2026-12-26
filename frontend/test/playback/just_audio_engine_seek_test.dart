@@ -8,7 +8,7 @@ import '../helpers/playlist_audio_plugin.dart';
 
 void main() {
   _waitingSeekTests();
-  _leftTrackTests();
+  group('a seek for a track that is left', _leftTrackTests);
 }
 
 void _waitingSeekTests() {

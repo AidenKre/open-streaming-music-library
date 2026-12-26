@@ -17,7 +17,7 @@ QueuePlaybackEntry _entry(int itemId) => QueuePlaybackEntry(
 );
 
 void main() {
-  _roundTests();
+  group('one song on repeat', _roundTests);
 }
 
 void _roundTests() {

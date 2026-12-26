@@ -12,8 +12,8 @@ const _list = PlayList(['a', 'b', 'c', 'd', 'e'], 1, ListSource('search'));
 const _listPaused = ('b', Duration.zero, false);
 
 void main() {
-  _pauseTests();
-  _headphoneTests();
+  group('a pause while a list is prepared', _pauseTests);
+  group('headphones pulled out', _headphoneTests);
 }
 
 Future<RunningQueue> _library() =>
@@ -75,7 +75,7 @@ void _headphoneTests() {
     ('while music plays', _playingX),
     ('before anything has played', _library),
   ]) {
-    test('headphones pulled out $name leave the list paused', () async {
+    test('$name leave the list paused', () async {
       final queue = await create();
       await _pressWhileRead(queue, () async => queue.player.onBecameNoisy());
       _expectSilent(queue);
