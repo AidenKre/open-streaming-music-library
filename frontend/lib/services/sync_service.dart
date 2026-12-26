@@ -154,6 +154,7 @@ class SyncService {
             searchBefore,
             parentsPruned: page.parentRowsPruned > 0,
           );
+          await _db.spellWaitingRenames();
           // Without a change the mark stays too: this device holds nothing that
           // an older copy of the server could lack.
           if (newCursor != null) {
@@ -267,6 +268,7 @@ class SyncService {
       before,
       parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
     );
+    await _db.spellWaitingRenames();
   }
 
   /// The search state of what a write of [trackIds] changes. The artists and

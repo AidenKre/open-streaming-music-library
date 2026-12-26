@@ -297,6 +297,32 @@ def test_a_merge_renames_the_albums_both_artists_have(rig: Rig) -> None:
     assert rig.snapshot() == before
 
 
+@pytest.mark.parametrize(
+    "case",
+    ARTIST_MERGES["queued_edits"],
+    ids=[case["id"] for case in ARTIST_MERGES["queued_edits"]],
+)
+def test_a_merge_takes_the_spellings_of_the_tracks_saved_last(rig: Rig, case: Body) -> None:
+    tracks = {
+        t["title"]: rig.add(t["title"], artist=t["artist"], album=t["album"])
+        for t in case["library"]
+    }
+    for queued in case["edits"]:
+        track = tracks[queued["title"]]
+        edit = {"base_revision": track.revision, **queued["fields"]}
+        assert rig.client.patch(f"/tracks/{track.uuid_id}", json=edit).status_code == 200
+    listed = [
+        rig.track(tracks[t["title"]].uuid_id)
+        for t in case["library"]
+        if t["artist"].lower() == case["renamed"].lower()
+    ]
+
+    answer = _saved(rig.post(rig.rename(listed, case["new_name"])))
+
+    assert [album["new_name"] for album in answer["renamed_albums"]] == case["renamed_albums"]
+    assert {_tags(rig, t)[0] for t in listed} == {case["name"]}
+
+
 @pytest.mark.parametrize("taker", ["New", "Old"], ids=["target", "merged_in"])
 def test_a_merge_whose_renamed_album_has_a_taken_name_is_refused(rig: Rig, taker: str) -> None:
     rig.add("One", artist="New", album="Greatest Hits")

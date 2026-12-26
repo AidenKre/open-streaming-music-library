@@ -1,8 +1,41 @@
 part of 'database.dart';
 
 /// The merge that a new name of an artist is: the other artist who has the
-/// name, and the albums that get another one, in the order of their ids.
-typedef ArtistMerge = ({Artist into, List<RenamedAlbum> renamedAlbums});
+/// name, how the server will spell it, and the albums that get another one, in
+/// the order of their ids.
+typedef ArtistMerge = ({
+  Artist into,
+  String name,
+  List<RenamedAlbum> renamedAlbums,
+});
+
+/// The tags of a track, and whether it is [ahead] of what a sync has brought:
+/// a queued edit will save it, or one of this device has since the last sync.
+typedef _SavedTags = ({
+  String? album,
+  String? artist,
+  String? albumArtist,
+  bool ahead,
+});
+
+/// The newest open entry of each kind that saves the track `tm` again. `?2` is
+/// the rename that is worked out, or null: it does not count, and neither does
+/// a later entry of one of its tracks, which `r` has.
+final _openEditsOfTrack = () {
+  final open =
+      "e.status IN ('${PendingEditStatus.unsettled.join("', '")}') "
+      'AND (?2 IS NULL OR e.id < ?2 OR (e.id > ?2 AND r.uuid_id IS NULL))';
+  return '(SELECT MAX(e.id) FROM pending_edits e '
+      'WHERE e.uuid_id = tm.uuid_id AND $open) AS single, '
+      '(SELECT MAX(e.id) FROM pending_batch_tracks b '
+      'JOIN pending_edits e ON e.id = b.edit_id '
+      'WHERE b.uuid_id = tm.uuid_id AND $open) AS batched';
+}();
+
+/// The tag [name] of the track `tm` as it is without the rename `?2`.
+String _tagWithoutRename(String name) =>
+    'CASE WHEN r.original_values_json IS NULL THEN tm.$name '
+    "ELSE json_extract(r.original_values_json, '\$.$name') END AS $name";
 
 /// Giving an artist another name: what it changes, decided as the server
 /// decides it, and the rows of artists, albums and tracks that a queued one
@@ -22,8 +55,14 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
 
   /// Null when artist [artistId] keeps its rows and gets the name [newName]: no
   /// other artist has it, or it is the artist's own in other letter case. Of
-  /// several artists with the name, the one with the lowest id.
-  Future<ArtistMerge?> artistMergeOf(int artistId, String newName) async {
+  /// several artists with the name, the one with the lowest id. Its names are
+  /// spelled as the server will have them when it saves the rename, which is
+  /// [rename] once that is queued.
+  Future<ArtistMerge?> artistMergeOf(
+    int artistId,
+    String newName, {
+    int? rename,
+  }) async {
     final key = tagMatchKey(newName);
     final artist = await _artist(artistId);
     if (key == null || artist == null || tagMatchKey(artist.name) == key) {
@@ -31,31 +70,113 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     }
     final into = (await _artistsNamed(key)).firstOrNull;
     if (into == null) return null;
-    // An album's row can keep an older spelling than its tracks, whose last
-    // saved one the server takes. A track moved elsewhere does not count.
-    final renamed =
-        await customSelect(
-          'SELECT a.id, COALESCE((SELECT tm.album FROM trackmetadata tm '
-          'JOIN tracks t ON t.uuid_id = tm.uuid_id WHERE tm.album_id = a.id '
-          'AND lower(trim(tm.album)) = a.name_lower '
-          'ORDER BY t.revision DESC LIMIT 1), a.name) AS name FROM albums a '
-          'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
-          'AND EXISTS (SELECT 1 FROM albums b '
-          'WHERE b.name_lower = a.name_lower '
-          'AND b.artist_id = ? AND b.is_single_grouping = 0) '
-          'ORDER BY a.id',
-          variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
-          readsFrom: {albums, tracks, trackmetadata},
-        ).map((row) {
-          final name = row.read<String>('name').trim();
-          return RenamedAlbum(
-            albumId: row.read<int>('id'),
-            oldName: name,
-            newName: '$name (${savedName(artist.name)})',
-          );
-        }).get();
-    return (into: into, renamedAlbums: renamed);
+    final spelled = await _nameOnTracks(artist, rename);
+    final shared = await customSelect(
+      'SELECT a.id, a.name FROM albums a '
+      'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
+      'AND EXISTS (SELECT 1 FROM albums b '
+      'WHERE b.name_lower = a.name_lower '
+      'AND b.artist_id = ? AND b.is_single_grouping = 0) '
+      'ORDER BY a.id',
+      variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
+      readsFrom: {albums},
+    ).get();
+    final renamed = <RenamedAlbum>[];
+    for (final row in shared) {
+      final id = row.read<int>('id');
+      final name = await _albumNameOnTracks(
+        id,
+        row.read<String>('name'),
+        rename,
+      );
+      renamed.add(
+        RenamedAlbum(albumId: id, oldName: name, newName: '$name ($spelled)'),
+      );
+    }
+    return (
+      into: into,
+      name: await _nameOnTracks(into, rename),
+      renamedAlbums: renamed,
+    );
   }
+
+  /// The name of [artist] as the track the server will have changed last spells
+  /// it; else as the row says, which a sync took from that track.
+  Future<String> _nameOnTracks(Artist artist, int? rename) async {
+    final key = tagMatchKey(artist.name);
+    for (final track in await _savedLastFirst('artist_id', artist.id, rename)) {
+      if (!track.ahead) break;
+      final name = listedArtistName(
+        albumArtist: track.albumArtist,
+        artist: track.artist,
+      );
+      if (tagMatchKey(name) == key) return name!;
+    }
+    return savedName(artist.name)!;
+  }
+
+  /// The name of album [albumId] as the track the server will have saved last
+  /// spells it. An album's row can keep an older spelling than its tracks, and
+  /// a track moved elsewhere does not count.
+  Future<String> _albumNameOnTracks(
+    int albumId,
+    String rowName,
+    int? rename,
+  ) async {
+    final key = tagMatchKey(rowName);
+    for (final track in await _savedLastFirst('album_id', albumId, rename)) {
+      final name = savedName(track.album);
+      if (name != null && tagMatchKey(name) == key) return name;
+    }
+    return rowName.trim();
+  }
+
+  /// The tags of the tracks whose [column] is [id], the one the server will
+  /// have saved last first: it saves the queued edits of single tracks before
+  /// the batches, those in their order, and the tracks of one batch by uuid.
+  Future<List<_SavedTags>> _savedLastFirst(
+    String column,
+    int id,
+    int? rename,
+  ) =>
+      customSelect(
+            'SELECT * FROM (SELECT ${_tagWithoutRename('album')}, '
+            '${_tagWithoutRename('artist')}, '
+            '${_tagWithoutRename('album_artist')}, '
+            'tm.uuid_id, t.revision, $_openEditsOfTrack, '
+            't.revision = t.own_edits_to AND t.revision > (SELECT value '
+            "FROM sync_cursors WHERE stream = 'catalog') "
+            'AS unsynced FROM trackmetadata tm '
+            'JOIN tracks t ON t.uuid_id = tm.uuid_id '
+            'LEFT JOIN pending_batch_tracks r '
+            'ON r.edit_id = ?2 AND r.uuid_id = tm.uuid_id '
+            'WHERE tm.$column = ?1) '
+            'ORDER BY batched IS NULL AND single IS NULL, batched DESC, '
+            'CASE WHEN batched IS NULL OR single > batched '
+            'THEN single END DESC, '
+            'CASE WHEN batched IS NOT NULL THEN uuid_id END DESC, '
+            'revision DESC',
+            variables: [Variable.withInt(id), Variable<int>(rename)],
+            readsFrom: {
+              trackmetadata,
+              tracks,
+              pendingEdits,
+              pendingBatchTracks,
+              syncCursors,
+            },
+          )
+          .map(
+            (row) => (
+              album: row.read<String?>('album'),
+              artist: row.read<String?>('artist'),
+              albumArtist: row.read<String?>('album_artist'),
+              ahead:
+                  row.data['single'] != null ||
+                  row.data['batched'] != null ||
+                  row.data['unsynced'] == 1,
+            ),
+          )
+          .get();
 
   /// The tracks, by uuid, with the name of artist [artistId] as Artist or
   /// Album artist, whichever artist they are listed under, but not under
@@ -126,18 +247,19 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
           .getSingle();
 
   /// What giving artist [artistId] the name [newName] writes on each track of
-  /// [shown], which holds their editable columns by uuid. Null when this
-  /// device does not have the artist.
+  /// [shown], which holds their editable columns by uuid. [rename] as
+  /// [artistMergeOf] takes it. Null when this device does not have the artist.
   Future<Map<String, Map<String, Object?>>?> _renameValues(
     int artistId,
     String newName,
-    Map<String, Map<String, Object?>> shown,
-  ) async {
+    Map<String, Map<String, Object?>> shown, {
+    int? rename,
+  }) async {
     final artist = await _artist(artistId);
     if (artist == null) return null;
     final key = tagMatchKey(artist.name);
-    final merge = await artistMergeOf(artistId, newName);
-    final name = savedName(merge?.into.name ?? newName);
+    final merge = await artistMergeOf(artistId, newName, rename: rename);
+    final name = merge?.name ?? savedName(newName);
     final albumNames = <String, String>{
       for (final album in merge?.renamedAlbums ?? const <RenamedAlbum>[])
         for (final track in await (select(
@@ -164,7 +286,11 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   Future<bool> _showRename(PendingEdit edit) async {
     final artist = await _artist(edit.artistId!);
     if (artist == null) return false;
-    final merge = await artistMergeOf(artist.id, edit.newArtistName!);
+    final merge = await artistMergeOf(
+      artist.id,
+      edit.newArtistName!,
+      rename: edit.id,
+    );
     if (merge != null &&
         (merge.into.id != edit.agreedMergeArtistId ||
             await _takesAlbumName(merge, artist.id))) {

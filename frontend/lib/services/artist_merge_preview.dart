@@ -2,7 +2,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -28,6 +27,7 @@ class ArtistMergePreviews {
         return _read(
           rename.target.artistId,
           rename.newName,
+          rename: entryId,
           ownTracks: rename.tracks,
         );
       });
@@ -35,9 +35,10 @@ class ArtistMergePreviews {
   Future<ArtistMergePreview?> _read(
     int artistId,
     String newName, {
+    int? rename,
     List<BatchEditTrack> ownTracks = const [],
   }) async {
-    final merge = await _db.artistMergeOf(artistId, newName);
+    final merge = await _db.artistMergeOf(artistId, newName, rename: rename);
     if (merge == null) return null;
     final into = merge.into.id;
     final counts = await _db.countArtistMerge(artistId, into);
@@ -47,7 +48,7 @@ class ArtistMergePreviews {
     };
     return ArtistMergePreview(
       into: ArtistScope(artistId: into),
-      intoName: savedName(merge.into.name)!,
+      intoName: merge.name,
       changedTracks: changed.length,
       movedAlbums: counts.albums,
       movedSingles: counts.singles,

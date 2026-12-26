@@ -54,5 +54,39 @@
       ["Greatest Hits", "Greatest Hits (Old)"],
       ["Live", "Live (Old)"]
     ]
-  }
+  },
+  "queued_edits": [
+    {
+      "id": "album_corrected",
+      "renamed": "The Band",
+      "new_name": "quintet",
+      "library": [
+        { "title": "One", "artist": "The Band", "album": "Evening" },
+        { "title": "Two", "artist": "The Band", "album": "Morning" },
+        { "title": "Three", "artist": "The Band", "album": "Morning" },
+        { "title": "Four", "artist": "Quintet", "album": "morning" }
+      ],
+      "edits": [{ "title": "Two", "fields": { "album": "MORNING" } }],
+      "name": "Quintet",
+      "renamed_albums": ["MORNING (The Band)"]
+    },
+    {
+      "id": "other_fields",
+      "renamed": "The Band",
+      "new_name": "quintet",
+      "library": [
+        { "title": "One", "artist": "The Band", "album": "Evening" },
+        { "title": "Two", "artist": "THE BAND", "album": "MORNING" },
+        { "title": "Three", "artist": "The Band", "album": "Morning" },
+        { "title": "Four", "artist": "Quintet", "album": "Dusk" },
+        { "title": "Five", "artist": "QUINTET", "album": "morning" }
+      ],
+      "edits": [
+        { "title": "Two", "fields": { "genre": "Jazz" } },
+        { "title": "Five", "fields": { "genre": "Jazz" } }
+      ],
+      "name": "QUINTET",
+      "renamed_albums": ["MORNING (THE BAND)"]
+    }
+  ]
 }
