@@ -10,10 +10,12 @@ const nothingToReviewMessage = 'Nothing to review';
 
 const editIssuesFailedMessage = "Couldn't load your edits.";
 
+const mergeQuestionTitle = 'Merge two artists?';
+
 /// The name of the sheet that asks [question].
 String editQuestionName(EditQuestion question) => switch (question) {
   EditConflict() => 'Edit conflict',
-  MergeQuestion() => 'Merge two artists?',
+  MergeQuestion() => mergeQuestionTitle,
 };
 
 /// What the person is asked about [question].
@@ -52,19 +54,22 @@ List<String> changedTrackLines(EditConflict conflict) {
 }
 
 /// What the merge does that gives the artist [oldName] the name of another one.
+/// The albums it renames follow.
 String artistMergeText(String oldName, ArtistMergePreview merge) {
-  final ArtistMergePreview(:intoName, :movedAlbums, :movedSingles) = merge;
-  final tracks = MediaKind.tracks.countLine(merge.changedTracks);
-  final afterwards = MediaKind.tracks.countLine(merge.tracksAfterwards);
+  final into = merge.intoName;
+  final changed = countText(merge.changedTracks, '1 track', 'tracks');
   final moved = [
-    if (movedAlbums > 0) MediaKind.albums.countLine(movedAlbums),
-    if (movedSingles > 0) MediaKind.singles.countLine(movedSingles),
-  ].join(' and ');
-  final move = movedAlbums + movedSingles == 1 ? 'moves' : 'move';
-  final after = moved.isEmpty
-      ? '“$intoName” then has $afterwards.'
-      : '$moved $move to “$intoName”, which then has $afterwards.';
-  return '“$oldName” becomes “$intoName” on $tracks. $after';
+    if (merge.movedAlbums > 0)
+      countText(merge.movedAlbums, '1 album', 'albums'),
+    if (merge.movedSingles > 0)
+      countText(merge.movedSingles, '1 single', 'singles'),
+  ];
+  final moves = moved.isEmpty
+      ? ''
+      : ' and moves ${moved.join(' and ')} to $into';
+  final afterwards = formatCount(merge.tracksAfterwards);
+  return 'Saving merges the two$moves. The name changes on $changed, and $into '
+      'then has $afterwards. $oldName is no longer listed.';
 }
 
 /// '“Live” becomes “Live (Quintet)”.'
