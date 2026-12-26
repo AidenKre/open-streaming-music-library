@@ -507,7 +507,7 @@ class UploadPreparation {
       _token,
       [itemUuid],
       source: Value(_descriptorOf(source, key)),
-      onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
+      onlyIfStateIn: UploadStateGroup.needsBytesHere.states,
     );
     await _intents.update(
       _token,

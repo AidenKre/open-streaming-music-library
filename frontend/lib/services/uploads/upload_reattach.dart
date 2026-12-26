@@ -15,7 +15,8 @@ import 'package:frontend/services/uploads/upload_types.dart';
 /// Before the first intent of a batch is given out, the server is asked for
 /// that batch once; the intents whose items ended there are written so, and a
 /// file of theirs is a new one. When the server cannot be asked, the batch's
-/// intents are given out as they are. Made for one preparation.
+/// intents are given out as they are. An intent the server was not told of yet
+/// is given out unasked. Made for one preparation.
 class ServerCheckedReattach implements ReattachLookup {
   ServerCheckedReattach({
     required ReattachLookup waiting,
@@ -44,9 +45,13 @@ class ServerCheckedReattach implements ReattachLookup {
     while (true) {
       final itemUuid = await _waiting.waitingIntentFor(sha256, length);
       if (itemUuid == null) return null;
-      final batch = (await _intents.find(_token, itemUuid))?.batchUuid;
-      if (batch == null || !_askedBatches.add(batch)) return itemUuid;
-      await _writeEnded(batch);
+      final intent = await _intents.find(_token, itemUuid);
+      if (intent == null ||
+          intent.state == UploadItemState.allocating ||
+          !_askedBatches.add(intent.batchUuid)) {
+        return itemUuid;
+      }
+      await _writeEnded(intent.batchUuid);
     }
   }
 

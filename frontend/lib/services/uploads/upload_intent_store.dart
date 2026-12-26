@@ -718,8 +718,8 @@ class UploadIntentStore {
           .map(UploadIntentRecord._fromRow)
           .getSingleOrNull();
 
-  /// The newest intent of this binding still waiting for bytes with this
-  /// digest and length, or null.
+  /// The newest intent of this binding with this digest and length that still
+  /// needs its bytes from this device, or null.
   Future<UploadIntentRecord?> findWaitingByDigest(
     String bindingToken, {
     required String sha256,
@@ -737,9 +737,7 @@ class UploadIntentStore {
             t.localBindingId.equals(bindingToken) &
             t.expectedSha256.equals(sha256) &
             t.expectedLength.equals(length) &
-            t.lastState.isIn(
-              UploadStateGroup.waitingForBytes.states.wireNames,
-            ) &
+            t.lastState.isIn(UploadStateGroup.needsBytesHere.states.wireNames) &
             (t.runId.isNull() | t.runId.isNotInQuery(waitingForFolder)),
       )
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
