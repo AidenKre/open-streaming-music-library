@@ -16,6 +16,7 @@ import 'get_info_harness.dart';
 
 void main() {
   _tagTests();
+  _noNamedTrackTest();
   _mixedTagTests();
   _convertTests();
   _whereaboutsTests();
@@ -81,6 +82,27 @@ void _tagTests() {
       );
     },
   );
+}
+
+void _noNamedTrackTest() {
+  test('an artist whose name is on no track any more does not offer to edit '
+      'it', () async {
+    final h = await GetInfoCollectionHarness.create(theBand);
+    for (final uuid in const ['a', 'b', 'c', 's']) {
+      await h.writeMetadata(
+        uuid,
+        const TrackmetadataCompanion(
+          artist: Value('Trio'),
+          albumArtist: Value('Trio'),
+        ),
+      );
+    }
+    final state = await h.open();
+    expect(state.reach, 'Renames the artist on 0 tracks');
+    expect(state.offersEdit, isFalse);
+    h.commands.pressEdit();
+    expect(h.state.isEditing, isFalse);
+  });
 }
 
 void _mixedTagTests() {
