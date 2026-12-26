@@ -29,7 +29,7 @@ from tests.identity_worker_fixtures import add_journal, sql
 from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
-from tests.rows import must, track_of
+from tests.rows import must, stored_tracks, track_of
 from tests.sqlite_helpers import sqlite_error
 from tests.test_journal_settle import World as SettleWorld
 from tests.test_journal_settle import _sql as settle_sql
@@ -233,7 +233,7 @@ def test_an_unchanged_size_with_a_new_path_is_refused_and_nothing_is_written(
         )
 
     assert _row(db, track.uuid_id) == before
-    assert [t.metadata.title for t in db.get_tracks()] == ["Airbag"]
+    assert [t.metadata.title for t in stored_tracks(db)] == ["Airbag"]
 
 
 def test_an_in_place_tag_edit_commits_the_size_of_the_staged_copy(
