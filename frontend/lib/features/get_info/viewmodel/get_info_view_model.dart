@@ -21,8 +21,9 @@ class GetInfoViewModel extends GetInfoEditor<GetInfoState> {
 
   GetInfoReading? _lastReading;
 
-  /// The revision of the track when Edit was pressed.
+  /// The revision and the tags of the track when Edit was pressed.
   int? _editedRevision;
+  Map<String, Object?>? _editedTags;
 
   GetInfoReading get _reading => _lastReading!;
 
@@ -42,7 +43,10 @@ class GetInfoViewModel extends GetInfoEditor<GetInfoState> {
       buildGetInfoState(_reading, editing);
 
   @override
-  void rememberVersion() => _editedRevision = _reading.track.revision;
+  void rememberVersion() {
+    _editedRevision = _reading.track.revision;
+    _editedTags = _reading.track.editableTags;
+  }
 
   @override
   Future<SendEdit?> store(MetadataEdit changes, EditWriteMode mode) async {
@@ -68,6 +72,7 @@ class GetInfoViewModel extends GetInfoEditor<GetInfoState> {
       edit: changes,
       writeMode: mode,
       baseRevision: revision,
+      seenTags: _editedTags,
     );
     return () async => standingMessage(await outbox.sendTrackEdit(uuid));
   }

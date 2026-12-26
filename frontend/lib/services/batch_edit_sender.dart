@@ -5,6 +5,7 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
+import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -24,7 +25,8 @@ enum RefusedBatch {
   /// It stays in the queue, and in the way of the edits behind it.
   waits,
 
-  /// It can be sent again at once, without the tracks that were deleted.
+  /// It can be sent again at once: on newer versions of its tracks, or
+  /// without those that were deleted.
   goesAgain,
 
   /// It is rejected, and the edits behind it may go.
@@ -278,6 +280,9 @@ class BatchEditSender {
         return RefusedBatch.rejected;
       case EditInConflict():
         final conflicts = batchEditConflictsFromJson(e.details!);
+        if (await _buildOnNewVersions(batch.entryId, conflicts.keys, token)) {
+          return RefusedBatch.goesAgain;
+        }
         await _record(
           token,
           () => db.setBatchInConflict(batch.entryId, conflicts),
@@ -297,5 +302,36 @@ class BatchEditSender {
         );
     }
     return RefusedBatch.waits;
+  }
+
+  /// Reads the tracks [uuids] that batch [entryId] is behind on, up to the
+  /// first that lost a tag of before the edit. True when none did, and the
+  /// batch now builds on them.
+  Future<bool> _buildOnNewVersions(
+    int entryId,
+    Iterable<String> uuids,
+    String token,
+  ) async {
+    final versions = <ClientTrackDto>[];
+    try {
+      for (final uuid in uuids) {
+        final version = await api.getTrack(uuid);
+        if (!await db.holdsTagsBefore(entryId, version)) return false;
+        versions.add(version);
+      }
+    } on ApiException catch (e) {
+      if (editRefusalOf(e) is EditWaits) rethrow;
+      return false;
+    }
+    final sync = ref.read(trackSyncProvider.notifier);
+    return mutex.run(
+      () => binding.runFenced(token, () async {
+        if (!await db.buildBatchOn(entryId, versions)) return false;
+        for (final version in versions) {
+          await sync.storeTrack(token, version);
+        }
+        return true;
+      }),
+    );
   }
 }

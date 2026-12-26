@@ -57,14 +57,16 @@ mixin _TrackEditQueries
   /// year or a date replaces both. A rejected edit was undone and is not shown
   /// any more.
   ///
-  /// [baseRevision] is the version the person saw. If it is one that their own
-  /// edits have replaced since, the edit builds on the newest of those.
+  /// [baseRevision] is the version the person saw, with the tags [seenTags].
+  /// If it is one that their own edits have replaced since, the edit builds on
+  /// the newest of those ([_buildOnSeenTags] for any other).
   Future<void> saveTrackEdit(
     String uuid,
     MetadataEdit edit, {
     required EditWriteMode writeMode,
     required int? baseRevision,
     required int now,
+    Map<String, Object?>? seenTags,
   }) => transaction(() async {
     final taken = await _takenInBy(uuid, edit);
     final (:answered, :rejected, joined: _) = taken;
@@ -76,6 +78,7 @@ mixin _TrackEditQueries
     }
     // A later rename can have got the track back, and the edit goes behind it.
     if (joined != null) joined = (await _takenInBy(uuid, edit)).joined;
+    (int, Map<String, Object?>)? added;
     if (joined != null) {
       await _writeEntry(
         joined.id,
@@ -88,24 +91,33 @@ mixin _TrackEditQueries
         ),
       );
     } else {
+      final original = await readEditableColumns(uuid);
       final id = await into(pendingEdits).insert(
         PendingEditsCompanion(
           uuidId: Value(uuid),
           valuesJson: Value(jsonEncode(edit.toPayload())),
           writeMode: mode,
           baseRevision: Value(baseRevision),
-          originalValuesJson: Value(
-            jsonEncode(await readEditableColumns(uuid)),
-          ),
+          originalValuesJson: Value(jsonEncode(original)),
           updatedAt: Value(now),
         ),
       );
       await _buildOnOwnEdits(pendingEdits, pendingEdits.id, id);
+      added = (id, original);
     }
     if (answered?.serverRevision case final revision?) {
       await _buildLaterEditsOn([
         (uuid: uuid, from: null, to: revision),
       ], after: answered!.id);
+    }
+    if (added case (final id, final original)) {
+      await _buildOnSeenTags(
+        pendingEdits,
+        pendingEdits.id,
+        id,
+        seen: {uuid: ?seenTags},
+        now: {uuid: original},
+      );
     }
     await applyOptimisticTrackEdit(uuid, withYearAndDate(edit.toPayload()));
   });
@@ -163,15 +175,6 @@ mixin _TrackEditQueries
       rejected: last?.status == PendingEditStatus.rejected ? last : null,
     );
   }
-
-  /// Whether [server] is a newer version of a track of entry [entryId] that
-  /// still has every tag the edit was made on: the edit can be sent on it.
-  Future<bool> holdsTagsBefore(int entryId, ClientTrackDto server) =>
-      throw UnimplementedError();
-
-  /// The entry [entryId] waits to be sent again, on [versions] of its tracks.
-  Future<void> buildEditOn(int entryId, Iterable<ClientTrackDto> versions) =>
-      throw UnimplementedError();
 
   /// [nextTrackEditToSend], as it was before it is marked as sent now.
   Future<PendingEdit?> takeTrackEditToSend(Set<int> leavingOut) =>
@@ -293,6 +296,13 @@ mixin _TrackEditQueries
                 status: const Constant(PendingEditStatus.pending),
                 baseRevision: pendingEdits.serverRevision,
                 serverRevision: const Constant(null),
+                // The tags it was made on are those of the version the person
+                // answered about when this device has that one.
+                tagsChanged: CustomExpression(
+                  'tags_changed AND NOT EXISTS (SELECT 1 FROM tracks t '
+                  'WHERE t.uuid_id = pending_edits.uuid_id '
+                  'AND t.revision = pending_edits.server_revision)',
+                ),
               ),
             );
     return waiting > 0 || await rebaseBatch(entryId);

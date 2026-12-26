@@ -8,7 +8,6 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/count_text.dart';
-import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/pending_edit_display.dart';
@@ -27,6 +26,7 @@ import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/track_edit_conflict.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -51,6 +51,17 @@ enum EditStanding {
   /// The server has a newer version of what it changes, or refused it. It is
   /// listed with the edits that need an answer.
   unresolved,
+}
+
+/// What came of sending one edit of a single track.
+enum _Answer {
+  recorded,
+
+  /// Saved in the library only, though the person wanted its file changed.
+  fileLeft,
+
+  /// It waits to be sent once more, on the version the server has now.
+  sendAgain,
 }
 
 /// What one turn of sending the edits of single tracks did.
@@ -210,6 +221,7 @@ class EditOutbox implements LossReporter {
         edit,
         writeMode: writeMode,
         baseRevision: baseRevision,
+        seenTags: seenTags,
         now: ref.read(clockProvider).nowUtcMs(),
       ),
     );
@@ -230,7 +242,7 @@ class EditOutbox implements LossReporter {
   }) async {
     if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return null;
     final listed = {for (final track in tracks) track.uuidId};
-    return _queueBatch((batchId) async {
+    return _queueBatch(seenTags: seenTags, (batchId) async {
       final moved = await db.tracksMovedInto(
         target,
         syncedTo: await SyncCursorStore(db).read(SyncStream.catalog),
@@ -267,6 +279,7 @@ class EditOutbox implements LossReporter {
     final name = savedName(newName);
     if (name == null) return null;
     return _queueBatch(
+      seenTags: seenTags,
       (batchId) async => ArtistRename(
         batchId: batchId,
         target: artist,
@@ -283,14 +296,16 @@ class EditOutbox implements LossReporter {
 
   /// Queues the batch [make] gives for a new id; null when there is no track.
   Future<String?> _queueBatch(
-    Future<BatchEdit> Function(String batchId) make,
-  ) async {
+    Future<BatchEdit> Function(String batchId) make, {
+    required Map<String, Map<String, Object?>> seenTags,
+  }) async {
     final token = await _captureToken();
     final batchId = const Uuid().v4();
     final now = ref.read(clockProvider).nowUtcMs();
     final queued = await binding.runFenced(
       token,
-      () async => db.queueBatchEdit(await make(batchId), now: now),
+      () async =>
+          db.queueBatchEdit(await make(batchId), now: now, seenTags: seenTags),
     );
     if (!queued) return null;
     _batches.releaseAll();
@@ -299,7 +314,15 @@ class EditOutbox implements LossReporter {
 
   /// [AppDatabase.closeAnsweredMerges], once a sync has written the server's
   /// changes.
-  Future<void> closeAnsweredMerges() => throw UnimplementedError();
+  Future<void> closeAnsweredMerges() async {
+    final token = (await binding.current())?.localBindingId;
+    if (token == null) return;
+    try {
+      await binding.runFenced(token, db.closeAnsweredMerges);
+    } on BindingFencedException {
+      // A reset or a sign-out: the queue is gone.
+    }
+  }
 
   /// Sends what waits: the pending rows of single tracks under the shared
   /// mutex, so a `/changes` pull never reads the server while one of them is
@@ -485,7 +508,13 @@ class EditOutbox implements LossReporter {
     }
     tried.add(row.id);
     try {
-      if (await _flushOne(row, bindingToken)) unchangedFiles.add(row.uuidId!);
+      switch (await _flushOne(row, bindingToken)) {
+        case _Answer.fileLeft:
+          unchangedFiles.add(row.uuidId!);
+        case _Answer.sendAgain:
+          tried.remove(row.id);
+        case _Answer.recorded:
+      }
     } on ServerInstanceChangedException {
       // Nothing more is sent. The edit stays marked as sent: an earlier attempt
       // of the same request can have reached the bound server.
@@ -517,10 +546,9 @@ class EditOutbox implements LossReporter {
     }
   }
 
-  /// Returns whether [row] is saved in the library only, though the person
-  /// wanted its file changed too. An answer that does not say so is no reason
+  /// An answer that does not say that the file is left as it was is no reason
   /// to think it.
-  Future<bool> _flushOne(PendingEdit row, String bindingToken) async {
+  Future<_Answer> _flushOne(PendingEdit row, String bindingToken) async {
     final values = row.values;
     final body = <String, dynamic>{
       ...values,
@@ -537,19 +565,20 @@ class EditOutbox implements LossReporter {
           revision: newRevision is int ? newRevision : null,
         ),
       );
-      return row.writeMode == EditWriteMode.dbAndMaster.wire &&
+      final isFileLeft =
+          row.writeMode == EditWriteMode.dbAndMaster.wire &&
           resp['master_written'] == false &&
           resp['master_pending'] == false;
+      return isFileLeft ? _Answer.fileLeft : _Answer.recorded;
     } on ApiException catch (e) {
-      await _recordRefusal(row, e, bindingToken);
-      return false;
+      return _recordRefusal(row, e, bindingToken);
     }
   }
 
   /// The server refused the edit [row] with [e]. A waiting edit keeps the
   /// sentence it waits with through an answer that settles nothing and has none
   /// of its own.
-  Future<void> _recordRefusal(
+  Future<_Answer> _recordRefusal(
     PendingEdit row,
     ApiException e,
     String bindingToken,
@@ -565,7 +594,16 @@ class EditOutbox implements LossReporter {
         // What may be edited can have changed on the server.
         if (e.statusCode == 422) ref.invalidate(appInfoProvider);
       case EditInConflict():
-        await _recordConflict(row, e, bindingToken);
+        final sendAgain = await recordTrackConflict(
+          row,
+          e,
+          bindingToken,
+          db: db,
+          api: api,
+          binding: binding,
+          ref: ref,
+        );
+        return sendAgain ? _Answer.sendAgain : _Answer.recorded;
       case EditWaits(:final sentence?):
         // It may be saved all the same: the client sends a request again whose
         // answer was lost, and this can be the answer to the second one.
@@ -577,52 +615,7 @@ class EditOutbox implements LossReporter {
       case EditWaits() || EditWouldMerge():
         break; // no edit of one track merges artists
     }
-  }
-
-  /// The server has another version of the track than [row] was sent on. When
-  /// that has every value of the edit, it is the edit's own, whose answer was
-  /// lost (our transport's retry can cause this), or one like it: the row is
-  /// settled. Else the row is in conflict, and the version read here is stored,
-  /// so the person sees what they are asked about. Throws when the server
-  /// cannot be asked now: the row then stays as it was sent.
-  Future<void> _recordConflict(
-    PendingEdit row,
-    ApiException refusal,
-    String bindingToken,
-  ) async {
-    ClientTrackDto? read;
-    try {
-      read = await api.getTrack(row.uuidId!);
-    } on ApiException catch (e) {
-      if (editRefusalOf(e) is EditWaits) rethrow;
-    }
-    final server = read;
-    // A master-file edit the server refused while it waited: equal database
-    // values do not show the file was written, so the person resolves it.
-    final mayBeUnwritten =
-        EditWriteMode.fromWire(row.writeMode) == EditWriteMode.dbAndMaster &&
-        row.rejectionReason != null;
-    if (server != null && !mayBeUnwritten && row.isSavedIn(server)) {
-      await binding.runFenced(
-        bindingToken,
-        () => db.settleSavedTrackEdit(row, server),
-      );
-      developer.log(
-        '409 was our own applied edit — resolved: ${row.uuidId}',
-        name: 'EditOutbox',
-      );
-      return;
-    }
-    final sync = ref.read(trackSyncProvider.notifier);
-    await binding.runFenced(bindingToken, () async {
-      // In conflict first: the stored version must not be taken for one the
-      // edit made while it still counts as under way.
-      await db.setTrackEditInConflict(
-        row.id,
-        server?.revision ?? _serverRevisionFrom(refusal),
-      );
-      if (server != null) await sync.storeTrack(bindingToken, server);
-    });
+    return _Answer.recorded;
   }
 
   /// "Keep my edit": rebase onto the server's current revision and re-queue, a
@@ -748,11 +741,6 @@ class EditOutbox implements LossReporter {
   Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
     db.pendingEdits,
   )..where((t) => t.status.equals(status))).watch();
-
-  int? _serverRevisionFrom(ApiException e) {
-    final rev = e.details?['current_revision'];
-    return rev is int ? rev : null;
-  }
 }
 
 final editOutboxProvider = Provider<EditOutbox>((ref) {

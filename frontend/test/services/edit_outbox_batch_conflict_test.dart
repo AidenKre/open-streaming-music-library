@@ -222,6 +222,7 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
       server().change('b', {'genre': 'Theirs'});
       await h.outbox.flush();
+      server().http.requests.clear();
       await h.editTrack('a', {'title': 'Mine'});
       await h.outbox.resolveTakeServer((await h.batchEntry(id)).id);
 
@@ -239,6 +240,7 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
       server().change('b', {'genre': 'Theirs'});
       await h.outbox.flush();
+      server().http.requests.clear();
       await h.editTrack('a', {'title': 'Mine'});
       server().delete('b');
       await h.sync();

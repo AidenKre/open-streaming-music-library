@@ -252,40 +252,58 @@ void _fileOnlyTests() {
   }
 }
 
-/// A conflict the person answers with "Keep mine", with a rename behind it.
+/// A conflict the person answers with "Keep mine", with a rename behind it
+/// that lists the track.
 void _keptTests() {
-  for (final isRefused in [true, false]) {
-    test('a rename behind a kept edit that is then '
-        '${isRefused ? 'refused' : 'saved'} asks nothing about the answered '
-        'change', () async {
-      final server = EditServer();
-      final h = await _offlineApp(server);
-      await h.editTrack('b', {'title': 'Mine'});
-      final rename = await h.rename(theBand, 'Octet');
-      server.change('b', {'genre': 'Pop'});
-      await _send(h);
-      final kept = (await h.entries()).first.id;
-      if (isRefused) server.patches.answerOnce(nameInUse);
-
-      await h.outbox.resolveKeepMine(kept);
-      expect(server.saved, [rename]);
-      expect(server.conflicts, 1);
-      expect(server.valuesOf('artist').values.toSet(), {'Octet'});
-    });
-  }
-
-  test('a rename behind a kept album edit asks nothing about the answered '
-      'change', () async {
+  test('a rename behind a kept edit that is then refused asks nothing about '
+      'the answered change', () async {
     final server = EditServer();
     final h = await _offlineApp(server);
-    final album = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+    await h.editTrack('b', {'title': 'Mine'});
+    final rename = await h.rename(theBand, 'Octet');
+    server.change('b', {'genre': 'Pop'});
+    await _send(h);
+    server.patches.answerOnce(nameInUse);
+
+    await h.outbox.resolveKeepMine((await h.entries()).first.id);
+    expect(server.saved, [rename]);
+    expect(server.conflicts, 1);
+    expect(server.valuesOf('artist').values.toSet(), {'Octet'});
+  });
+
+  test('a rename that takes back the tracks of a refused album edit asks '
+      'nothing about the answered change', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    final album = await h.editAll(
+      firstAlbum,
+      ['b', 'a'],
+      {'artist': 'Other', 'album_artist': 'Other'},
+    );
     final rename = await h.rename(theBand, 'Octet');
     server.change('a', {'genre': 'Pop'});
     await _send(h);
+    server.answerOnce(nameInUse);
 
     await h.outbox.resolveKeepMine((await h.batchEntry(album)).id);
-    expect(server.saved, [album, rename]);
+    expect(server.saved, [rename]);
     expect(server.conflicts, 1);
+    expect(server.valuesOf('artist').values.toSet(), {'Octet'});
+  });
+
+  test('a conversion after "Keep mine" asks nothing again', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    await h.editTrack('b', {'title': 'Mine'});
+    server.change('b', {'title': 'Theirs'});
+    await _send(h);
+    h.offline = true;
+    await h.outbox.resolveKeepMine((await h.entries()).single.id);
+    server.convert('b');
+
+    await _send(h);
+    expect(server.conflicts, 2);
+    expect(server.valuesOf('title')['b'], 'Mine');
     expect(await h.entries(), isEmpty);
   });
 }

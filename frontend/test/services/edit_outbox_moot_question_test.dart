@@ -50,7 +50,7 @@ void _goneTests() {
     test('a merge question closes and the renames are sent once the other '
         'artist is ${isDeleted ? 'deleted' : 'renamed'}', () async {
       final (:h, :server, :id, :later) = await _asking();
-      server.change('v', {'genre': 'Jazz'});
+      server.convert('v');
       await _syncAndSend(h);
       expect((await h.batchEntry(id)).askedMergeArtistId, 3);
 

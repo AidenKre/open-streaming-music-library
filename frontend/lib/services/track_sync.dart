@@ -152,6 +152,10 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     if (isGood && ref.mounted) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
+    // Before the batches are sent: a rename may have nothing left to ask.
+    if (isGood && ref.mounted) {
+      await ref.read(editOutboxProvider).closeAnsweredMerges();
+    }
     // Not awaited: a batch can take minutes.
     if (sendsBatches && ref.mounted) {
       unawaited(ref.read(editOutboxProvider).sendBatches());

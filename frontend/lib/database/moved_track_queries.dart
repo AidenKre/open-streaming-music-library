@@ -588,7 +588,14 @@ mixin _MovedTrackQueries
         }
       }
       for (final edit in own) {
-        await _setSnapshot(edit, row!);
+        await _setSnapshot(
+          edit,
+          row!,
+          hasNewTags:
+              onServerValues &&
+              edit.before.isNotEmpty &&
+              !const MapEquality<String, Object?>().equals(edit.before, row),
+        );
         row = {...row, ...edit.values};
       }
       shown[uuid] = {for (final edit in own) ...edit.values};

@@ -1,0 +1,139 @@
+part of 'database.dart';
+
+/// What becomes of an edit, or of the question it asks, once this device reads
+/// a newer version of what it is about.
+mixin _NewerVersionQueries
+    on
+        _$AppDatabase,
+        _SearchIndex,
+        _ArtistRenameQueries,
+        _AlbumEditRows,
+        _EditOutboxQueries,
+        _MovedTrackQueries,
+        _BatchEditQueries {
+  /// [entry] waits to be sent again on [server], when that is a newer version
+  /// that still has every tag the edit was made on. Else nothing is written,
+  /// and the answer is false.
+  Future<bool> buildEditOn(PendingEdit entry, ClientTrackDto server) async {
+    final base = entry.baseRevision;
+    final original = _decodeFields(entry.originalValuesJson ?? '{}');
+    if (entry.tagsChanged ||
+        base == null ||
+        server.revision <= base ||
+        original.isEmpty ||
+        !SavedEdit._hasTags(server, original)) {
+      return false;
+    }
+    await _writeEntry(
+      entry.id,
+      PendingEditsCompanion(
+        status: const Value(PendingEditStatus.pending),
+        baseRevision: Value(server.revision),
+        sent: const Value(false),
+        rejectionReason: const Value(null),
+      ),
+    );
+    return true;
+  }
+
+  /// Whether [server] differs from the version [entry] was sent on in its
+  /// number only, as after a write of the file alone whose answer was lost.
+  Future<bool> isFileAloneRewritten(
+    PendingEdit entry,
+    ClientTrackDto server,
+  ) async =>
+      entry.values.isEmpty &&
+      !entry.tagsChanged &&
+      entry._isOnlyChangeIn(server) &&
+      await revisionOf(server.uuidId) == entry.baseRevision &&
+      await hasAudioAndArtOf(server);
+
+  /// Whether [server] is a newer version of a track of batch [entryId] that
+  /// still has every tag the edit was made on.
+  Future<bool> holdsTagsBefore(int entryId, ClientTrackDto server) async {
+    final track =
+        await (select(pendingBatchTracks)..where(
+              (t) => t.editId.equals(entryId) & t.uuidId.equals(server.uuidId),
+            ))
+            .getSingleOrNull();
+    final base = track?.baseRevision;
+    final original = track?.originalValuesJson;
+    return base != null &&
+        original != null &&
+        !track!.tagsChanged &&
+        server.revision > base &&
+        SavedEdit._hasTags(server, _decodeFields(original));
+  }
+
+  /// The batch [entryId] waits to be sent again on [versions] of its tracks,
+  /// when [holdsTagsBefore] each of them. Else nothing is written, and the
+  /// answer is false.
+  Future<bool> buildBatchOn(
+    int entryId,
+    List<ClientTrackDto> versions,
+  ) => transaction(() async {
+    for (final version in versions) {
+      if (!await holdsTagsBefore(entryId, version)) return false;
+    }
+    for (final ClientTrackDto(:uuidId, :revision) in versions) {
+      await (update(pendingBatchTracks)
+            ..where((t) => t.editId.equals(entryId) & t.uuidId.equals(uuidId)))
+          .write(PendingBatchTracksCompanion(baseRevision: Value(revision)));
+    }
+    await keepEditWaiting(entryId, maybeSaved: false);
+    return versions.isNotEmpty;
+  });
+
+  /// Looks again at each rename that asks whether to merge two artists: one
+  /// whose reason is gone asks no longer.
+  Future<void> closeAnsweredMerges() => transaction(() async {
+    final asking =
+        await (select(pendingEdits)..where(
+              (t) =>
+                  t.status.equals(PendingEditStatus.conflicted) &
+                  t.askedMergeArtistId.isNotNull(),
+            ))
+            .get();
+    if (asking.isEmpty) return;
+    await withRowEditsLifted(() async {
+      for (final entry in asking) {
+        await _closeIfAnswered(entry);
+      }
+    });
+  });
+
+  /// The rename [entry] is finished when its artist is gone and its tracks
+  /// have the new name. It waits to be sent when the artist it asks about does
+  /// not have that name any more. With the row edits lifted.
+  Future<void> _closeIfAnswered(PendingEdit entry) async {
+    final newName = entry.newArtistName!;
+    if (await _artist(entry.artistId!) == null &&
+        await _allNamed(entry.id, newName)) {
+      return deleteEdit(entry.id);
+    }
+    final merge = await artistMergeOf(
+      entry.artistId!,
+      newName,
+      rename: entry.id,
+    );
+    if (merge?.into.id == entry.askedMergeArtistId) return;
+    await _writeEntry(
+      entry.id,
+      const PendingEditsCompanion(
+        status: Value(PendingEditStatus.pending),
+        askedMergeArtistId: Value(null),
+        rejectionReason: Value(null),
+      ),
+    );
+  }
+
+  /// Whether every track of batch [id] has the artist name [name] on the
+  /// server, as far as a sync has brought its tags.
+  Future<bool> _allNamed(int id, String name) async {
+    final key = tagMatchKey(name);
+    return (await _tracksOfBatch(id)).every((track) {
+      final tags = _decodeFields(track.originalValuesJson ?? '{}');
+      return tags.isEmpty || _MovedTrackQueries._namesArtist(tags, key);
+    });
+  }
+}

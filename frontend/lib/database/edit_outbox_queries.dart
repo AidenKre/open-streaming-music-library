@@ -166,65 +166,71 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// becomes the newest of theirs. A track this device no longer has is left
   /// out. Returns false, with nothing queued, when no track is left or the
   /// artist to rename is gone.
-  Future<bool> queueBatchEdit(BatchEdit batch, {required int now}) =>
-      transaction(() async {
-        final before = await readEditableColumnsOf({
-          for (final track in batch.tracks) track.uuidId,
-        });
-        if (before.isEmpty) return false;
-        final target = batch.target;
-        final (rename, values) = switch (batch) {
-          ArtistRename() => (batch, const <String, Object?>{}),
-          BatchFieldsEdit(:final values) => (null, values),
-        };
-        final renamed = rename == null
-            ? null
-            : await _renameValues(target.artistId, rename.newName, before);
-        if (rename != null && renamed == null) return false;
-        final id = await into(pendingEdits).insert(
-          PendingEditsCompanion.insert(
-            batchId: Value(batch.batchId),
-            albumId: Value(target is AlbumScope ? target.albumId : null),
-            artistId: Value(target.artistId),
-            newArtistName: Value(rename?.newName),
-            agreedMergeArtistId: Value(rename?.mergeWith?.artistId),
-            valuesJson: jsonEncode(values),
-            writeMode: batch.writeMode.wire,
-            originalValuesJson: Value(jsonEncode(await _rowOf(target))),
-            updatedAt: now,
-          ),
-        );
-        await this.batch((b) {
-          b.insertAll(pendingBatchTracks, [
-            for (final track in batch.tracks)
-              if (before[track.uuidId] case final original?)
-                PendingBatchTracksCompanion.insert(
-                  editId: id,
-                  uuidId: track.uuidId,
-                  baseRevision: Value(track.baseRevision),
-                  originalValuesJson: Value(jsonEncode(original)),
-                  valuesJson: Value.absentIfNull(
-                    renamed == null ? null : jsonEncode(renamed[track.uuidId]),
-                  ),
-                ),
-          ]);
-        });
-        await _buildOnOwnEdits(
-          pendingBatchTracks,
-          pendingBatchTracks.editId,
-          id,
-        );
-        for (final (shown, uuids) in _byValues({
-          for (final uuid in before.keys)
-            uuid: renamed?[uuid] ?? withYearAndDate(values),
-        })) {
-          await applyOptimisticTrackEdits(uuids, shown);
-        }
-        if (target is AlbumScope || renamed != null) {
-          await withRowEditsLifted(() async {});
-        }
-        return true;
-      });
+  Future<bool> queueBatchEdit(
+    BatchEdit batch, {
+    required int now,
+    Map<String, Map<String, Object?>> seenTags = const {},
+  }) => transaction(() async {
+    final before = await readEditableColumnsOf({
+      for (final track in batch.tracks) track.uuidId,
+    });
+    if (before.isEmpty) return false;
+    final target = batch.target;
+    final (rename, values) = switch (batch) {
+      ArtistRename() => (batch, const <String, Object?>{}),
+      BatchFieldsEdit(:final values) => (null, values),
+    };
+    final renamed = rename == null
+        ? null
+        : await _renameValues(target.artistId, rename.newName, before);
+    if (rename != null && renamed == null) return false;
+    final id = await into(pendingEdits).insert(
+      PendingEditsCompanion.insert(
+        batchId: Value(batch.batchId),
+        albumId: Value(target is AlbumScope ? target.albumId : null),
+        artistId: Value(target.artistId),
+        newArtistName: Value(rename?.newName),
+        agreedMergeArtistId: Value(rename?.mergeWith?.artistId),
+        valuesJson: jsonEncode(values),
+        writeMode: batch.writeMode.wire,
+        originalValuesJson: Value(jsonEncode(await _rowOf(target))),
+        updatedAt: now,
+      ),
+    );
+    await this.batch((b) {
+      b.insertAll(pendingBatchTracks, [
+        for (final track in batch.tracks)
+          if (before[track.uuidId] case final original?)
+            PendingBatchTracksCompanion.insert(
+              editId: id,
+              uuidId: track.uuidId,
+              baseRevision: Value(track.baseRevision),
+              originalValuesJson: Value(jsonEncode(original)),
+              valuesJson: Value.absentIfNull(
+                renamed == null ? null : jsonEncode(renamed[track.uuidId]),
+              ),
+            ),
+      ]);
+    });
+    await _buildOnOwnEdits(pendingBatchTracks, pendingBatchTracks.editId, id);
+    await _buildOnSeenTags(
+      pendingBatchTracks,
+      pendingBatchTracks.editId,
+      id,
+      seen: seenTags,
+      now: before,
+    );
+    for (final (shown, uuids) in _byValues({
+      for (final uuid in before.keys)
+        uuid: renamed?[uuid] ?? withYearAndDate(values),
+    })) {
+      await applyOptimisticTrackEdits(uuids, shown);
+    }
+    if (target is AlbumScope || renamed != null) {
+      await withRowEditsLifted(() async {});
+    }
+    return true;
+  });
 
   /// The tracks that get the same values together, so that they are written by
   /// one statement.
@@ -363,20 +369,34 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     return (own, later);
   }
 
-  /// Replaces what undoing [edit] goes back to.
+  /// Replaces what undoing [edit] goes back to. [hasNewTags]: another tag
+  /// than before is on the server now ([PendingEdits.tagsChanged]).
   Future<void> _setSnapshot(
     _TrackEdit edit,
-    Map<String, Object?> before,
-  ) async {
+    Map<String, Object?> before, {
+    bool hasNewTags = false,
+  }) async {
     final json = jsonEncode(before);
+    final changed = hasNewTags ? const Value(true) : const Value<bool>.absent();
     if (edit.inBatch) {
       await (update(pendingBatchTracks)..where(
             (t) => t.editId.equals(edit.entryId) & t.uuidId.equals(edit.uuidId),
           ))
-          .write(PendingBatchTracksCompanion(originalValuesJson: Value(json)));
+          .write(
+            PendingBatchTracksCompanion(
+              originalValuesJson: Value(json),
+              tagsChanged: changed,
+            ),
+          );
     } else {
-      await (update(pendingEdits)..where((t) => t.id.equals(edit.entryId)))
-          .write(PendingEditsCompanion(originalValuesJson: Value(json)));
+      await (update(
+        pendingEdits,
+      )..where((t) => t.id.equals(edit.entryId))).write(
+        PendingEditsCompanion(
+          originalValuesJson: Value(json),
+          tagsChanged: changed,
+        ),
+      );
     }
   }
 
@@ -575,6 +595,53 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
       updates: {edits},
       updateKind: UpdateKind.update,
     );
+  }
+
+  /// The rows of [edits] with [id] in [key] that build on an older version of
+  /// their track than this device has were made on a form. Where the tags
+  /// [seen] there are those the track has [now], they build on this device's
+  /// version. Else a tag may have changed since.
+  Future<void> _buildOnSeenTags(
+    TableInfo<Table, Object?> edits,
+    GeneratedColumn<int> key,
+    int id, {
+    required Map<String, Map<String, Object?>> seen,
+    required Map<String, Map<String, Object?>> now,
+  }) async {
+    final table = edits.actualTableName;
+    final older = await customSelect(
+      'SELECT e.uuid_id FROM $table e '
+      'JOIN tracks t ON t.uuid_id = e.uuid_id '
+      'WHERE e.${key.name} = ? AND e.base_revision < t.revision',
+      variables: [Variable.withInt(id)],
+      readsFrom: {edits, tracks},
+    ).map((row) => row.read<String>('uuid_id')).get();
+    const same = MapEquality<String, Object?>();
+    final unchanged = <String>[];
+    final changed = <String>[];
+    for (final uuid in older) {
+      (same.equals(seen[uuid], now[uuid]) ? unchanged : changed).add(uuid);
+    }
+    for (final (uuids, assignment) in [
+      (
+        unchanged,
+        'base_revision = (SELECT t.revision FROM tracks t '
+            'WHERE t.uuid_id = $table.uuid_id)',
+      ),
+      (changed, 'tags_changed = 1'),
+    ]) {
+      if (uuids.isEmpty) continue;
+      await customUpdate(
+        'UPDATE $table SET $assignment WHERE ${key.name} = ? '
+        'AND uuid_id IN (SELECT value FROM json_each(?))',
+        variables: [
+          Variable.withInt(id),
+          Variable.withString(jsonEncode(uuids)),
+        ],
+        updates: {edits},
+        updateKind: UpdateKind.update,
+      );
+    }
   }
 
   /// Live counts of outstanding edits for the pending-edits surface.
