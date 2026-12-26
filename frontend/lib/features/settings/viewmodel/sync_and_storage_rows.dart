@@ -40,7 +40,7 @@ final syncAndStorageRowsProvider = Provider.autoDispose<List<SettingsRow>>((
 LinkRow _historyRow(HistoryDiagnostics? state) => LinkRow(
   id: 'syncAndStorage.history',
   title: 'History sync',
-  subtitle: state?.summary,
+  subtitle: state?.summary(isOffline: false),
   keywords: const ['listens', 'plays'],
   label: 'Details',
   destination: const OpenSyncDiagnostics(),

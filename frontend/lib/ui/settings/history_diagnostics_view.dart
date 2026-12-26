@@ -22,7 +22,9 @@ class _HistorySyncRow extends ConsumerWidget {
     return ListTile(
       leading: const Icon(Icons.history),
       title: const Text('History sync'),
-      subtitle: diagnostics == null ? null : Text(diagnostics.summary),
+      subtitle: diagnostics == null
+          ? null
+          : Text(diagnostics.summary(isOffline: false)),
       onTap: () => askForDestination(context, const OpenSyncDiagnostics()),
     );
   }

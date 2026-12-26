@@ -24,7 +24,7 @@ SyncPartFacts historyFacts(
   EventCopy copyOf(HistoryEventPayload event) =>
       _copyOf(event, history.trackNames, times);
   return (
-    summary: [history.summary],
+    summary: [history.summary(isOffline: isOffline)],
     details: SyncPartDetails(
       lines: [
         _count('Waiting to upload', history.pending),
@@ -131,7 +131,6 @@ SyncPartFacts uploadsFacts(
         _count('Need your attention', uploads.quarantined),
         _count('Uploads being prepared', uploads.preparing),
         _count('Uploads waiting for their folder', uploads.waitingForFolder),
-        _count('From an earlier sign-in', uploads.earlierSignIn),
       ],
     ),
   );
