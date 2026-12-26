@@ -21,6 +21,7 @@ import pytest
 
 from app.core.byte_sizes import format_bytes
 from app.core.disk_full import DISK_FULL_CATEGORY
+from app.database.edit_journal import EditJournalPart
 from app.database.tracks import TracksPart
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -569,16 +570,20 @@ def test_a_full_disk_at_the_relocating_commit_moves_the_copy_back_after_its_row(
 
 
 def _journal_delete_fails(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> dict[str, bool]:
-    """The journal row's delete raises ``error`` until ``failing["on"]`` is cleared."""
+    """The commit that ends the edit's journal row raises ``error`` until
+    ``failing["on"]`` is cleared."""
     failing = {"on": True}
-    real: Callable[..., None] = TracksPart.delete_journal_entry
 
-    def delete(self: TracksPart, entry_id: int, **kwargs: object) -> None:
-        if failing["on"]:
-            raise error
-        return real(self, entry_id, **kwargs)
+    def failed(real: Callable[..., None]) -> Callable[..., None]:
+        def end(*args: object, **kwargs: object) -> None:
+            if failing["on"]:
+                raise error
+            real(*args, **kwargs)
 
-    monkeypatch.setattr(TracksPart, "delete_journal_entry", delete)
+        return end
+
+    for name in ("delete_journal_entries", "finish_swaps"):
+        monkeypatch.setattr(EditJournalPart, name, failed(getattr(EditJournalPart, name)))
     return failing
 
 

@@ -163,8 +163,8 @@ void main() {
     // But SharedPreferences was not touched.
     expect(prefs.getString('settings.streamQuality'), isNull);
     expect(
-      container.read(settingsProvider).value!.streamQualityChangeKind,
-      QualityChangeKind.temporary,
+      container.read(settingsProvider).value!.isStreamQualityChosen,
+      isTrue,
     );
   });
 
@@ -314,8 +314,8 @@ void main() {
       expect(puts.single.url.path, '/settings/quality');
       expect(jsonDecode(puts.single.body), {'quality': '320'});
       expect(
-        container.read(settingsProvider).value!.streamQualityChangeKind,
-        QualityChangeKind.full,
+        container.read(settingsProvider).value!.isStreamQualityChosen,
+        isTrue,
       );
     });
   });
@@ -421,33 +421,28 @@ void main() {
       expect(container.read(settingsProvider).value!.streamQuality, '128');
     });
 
-    test(
-      'backend reconcile leaves streamQualityChangeKind null (no rebuild)',
-      () async {
-        // A silent backend sync must not look like a user change-kind, or the
-        // QueuePlayer would rebuild the whole playlist on startup.
-        SharedPreferences.setMockInitialValues({
-          'settings.streamQuality': '256',
-        });
-        final prefs = await SharedPreferences.getInstance();
-        api = testApiClient(
-          'http://localhost:8000',
-          MockClient((_) async => qualityResponse('128')),
-        );
+    test('backend reconcile does not count as a choice (no rebuild)', () async {
+      // A silent backend sync must not look like a choice of the person, or the
+      // QueuePlayer would rebuild the whole playlist on startup.
+      SharedPreferences.setMockInitialValues({'settings.streamQuality': '256'});
+      final prefs = await SharedPreferences.getInstance();
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((_) async => qualityResponse('128')),
+      );
 
-        final container = _containerWith(prefs);
-        addTearDown(container.dispose);
+      final container = _containerWith(prefs);
+      addTearDown(container.dispose);
 
-        await container.read(settingsProvider.future);
-        await container.read(settingsProvider.notifier).debugBackendSyncDone;
+      await container.read(settingsProvider.future);
+      await container.read(settingsProvider.notifier).debugBackendSyncDone;
 
-        expect(container.read(settingsProvider).value!.streamQuality, '128');
-        expect(
-          container.read(settingsProvider).value!.streamQualityChangeKind,
-          isNull,
-        );
-      },
-    );
+      expect(container.read(settingsProvider).value!.streamQuality, '128');
+      expect(
+        container.read(settingsProvider).value!.isStreamQualityChosen,
+        isFalse,
+      );
+    });
 
     testWidgets('backend timeout leaves AppSettings on the cached pref, not '
         'loading', (tester) async {

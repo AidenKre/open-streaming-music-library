@@ -256,8 +256,7 @@ mixin _MovedTrackQueries
     PendingEdit entry, {
     Set<String>? only,
   }) async {
-    final (own, later) = await _trackEditsFrom(entry.id);
-    if (only != null) own.removeWhere((uuid, _) => !only.contains(uuid));
+    final (own, later) = await _trackEditsFrom(entry.id, only: only);
     // The tags of each track before the next edit, without [entry] and with it.
     final tags = await readEditableColumnsOf(own.keys.toSet());
     final tagsIfSaved = <String, Map<String, Object?>>{};
@@ -312,9 +311,15 @@ mixin _MovedTrackQueries
       await _changeRename(id, from: written, to: now);
       return now;
     }
+    final ofAlbum = batch.entry.albumId != null;
+    final present = _placeOf(
+      await _rowOf(_targetOf(batch.entry)),
+      ofAlbum: ofAlbum,
+    );
     final leaving = {
       for (final uuid in written.keys)
-        if (_isMovedInto(batch, uuid, tags[uuid]!, tagsIfSaved[uuid]!)) uuid,
+        if (_isMovedInto(batch, present, uuid, tags[uuid]!, tagsIfSaved[uuid]!))
+          uuid,
     };
     await _takeOutOfBatch(id, leaving);
     return {
@@ -407,16 +412,23 @@ mixin _MovedTrackQueries
 
   /// Whether the track [uuid] is in [batch], which is no rename, only because
   /// of an edit that is undone: it has [tags] now, and [tagsIfSaved] with that
-  /// edit.
+  /// edit. They can name the album or artist of the batch as it was when that
+  /// was queued, or as it is at [present]: it can have been renamed since.
   static bool _isMovedInto(
     _LaterBatch batch,
+    _Place present,
     String uuid,
     Map<String, Object?> tags,
     Map<String, Object?> tagsIfSaved,
-  ) =>
-      !batch.listed.contains(uuid) &&
-      _isAbout(batch.entry, tagsIfSaved) &&
-      !_isAbout(batch.entry, tags);
+  ) {
+    final ofAlbum = batch.entry.albumId != null;
+    bool isThere(Map<String, Object?> tags) =>
+        _isAbout(batch.entry, tags) ||
+        (present.artist != null && _placeOf(tags, ofAlbum: ofAlbum) == present);
+    return !batch.listed.contains(uuid) &&
+        isThere(tagsIfSaved) &&
+        !isThere(tags);
+  }
 
   /// Whether a track with [tags] has the name with the [tagMatchKey] [artist].
   static bool _namesArtist(Map<String, Object?> tags, String? artist) =>
@@ -509,7 +521,7 @@ mixin _MovedTrackQueries
   static _Place _placeOf(Map<String, Object?> tags, {required bool ofAlbum}) {
     final album = ofAlbum ? tagMatchKey(tags['album'] as String?) : null;
     return (
-      artist: tagMatchKey(_AlbumEditRows._listedArtist(tags)),
+      artist: _AlbumEditRows._listedArtistKey(tags),
       album: album,
       singlesOf: ofAlbum && album == null ? tags['year'] : null,
     );

@@ -537,16 +537,16 @@ void main() {
     try {
       final reset = pool.reset(); // gives up on 'a' after the bound
       await timers.armed.future;
-      // While the reset waits, a new download starts.
       queue.addAll([trackJob('b')]);
       pool.pump();
+      await atRenameB.future; // 'b' has its file before the folder is removed
       timers.fire(WorkerPool.resetWorkerWaitBound);
       await reset;
-      await atRenameB.future;
 
       var deleted = false;
       delete = pool.fenceUuid('b').then((_) => deleted = true);
       expect(pool.isFenced('b'), isTrue);
+      await pumpEventQueue();
       expect(
         deleted,
         isFalse,

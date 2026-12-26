@@ -74,6 +74,8 @@ OWNED_METHODS = frozenset(
         "track_identities_in_folder",
         "live_track_paths",
         "delete_journal_entry",
+        "delete_journal_entries",
+        "finish_swaps",
         "get_tracks_missing_cover_art",
         "update_track_cover_art_id",
         "filter_owned_track_uuids",

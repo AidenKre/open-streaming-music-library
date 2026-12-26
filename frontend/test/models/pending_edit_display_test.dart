@@ -5,6 +5,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
+void _blankNameTests() {
+  test('a title, artist or album of only spaces reads as none', () {
+    expect(editTrackName(track: _track(title: '   ')), 'Unknown track');
+    expect(
+      editTrackName(originalValuesJson: '{"title":"  ","artist":"Band"}'),
+      'Unknown track',
+    );
+    expect(
+      editTrackName(
+        track: _track(title: ' ', artist: 'Band'),
+        originalValuesJson: '{"title":"Before","artist":"  "}',
+      ),
+      'Before',
+    );
+    expect(
+      editCollectionName(
+        isAlbum: true,
+        originalValuesJson: '{"album":"  ","artist":"Band"}',
+      ),
+      'Singles — Band',
+    );
+  });
+}
+
 TrackUI _track({String? title, String? artist}) => TrackUI(
   uuidId: '3f2c9a00-0000-4000-8000-000000000001',
   createdAt: 0,
@@ -20,6 +44,7 @@ TrackUI _track({String? title, String? artist}) => TrackUI(
 );
 
 void main() {
+  _blankNameTests();
   group('pendingEditsSummary', () {
     test('singular and plural', () {
       expect(

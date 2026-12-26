@@ -106,7 +106,9 @@ void _mediaSessionTests() {
   });
 
   test('the media session reaches the player, with every click', () async {
-    final player = RecordingQueuePlayer();
+    final player = RecordingQueuePlayer(
+      const AudioState(queue: QueueSlice(sessionId: 1)),
+    );
     _scope(player).listen(playbackWiringProvider, (_, _) {});
     await pressEverything();
     expect(player.calls, [

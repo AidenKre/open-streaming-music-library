@@ -83,9 +83,8 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       if (current.persistedStreamQuality != initial.persistedStreamQuality) {
         return;
       }
-      // A backend reconcile is a silent sync — clear any pending change-kind so
-      // the QueuePlayer's streamQualityProvider listener doesn't mistake
-      // it for a user-initiated full/temporary change and rebuild the playlist.
+      // A backend reconcile is a silent sync: left unmarked as chosen, so that
+      // the QueuePlayer doesn't rebuild the playlist for it.
       state = AsyncData(
         current.withStreamQuality(
           persisted: reconciled.persistedStreamQuality,
@@ -146,8 +145,8 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       }
       await prefs.setString(_streamQualityKey, quality as String);
       if (local.persistedStreamQuality == quality) return local;
-      // Intentionally do NOT set streamQualityChangeKind so the
-      // QueuePlayer doesn't attempt a playlist rebuild at startup.
+      // Intentionally not marked as chosen, so the QueuePlayer doesn't attempt
+      // a playlist rebuild at startup.
       return local.withStreamQuality(persisted: quality);
     } catch (e) {
       developer.log(
@@ -219,9 +218,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
           temporary: isSessionChoiceNewer
               ? _current.temporaryStreamQuality
               : null,
-          changeKind: isSessionChoiceNewer
-              ? _current.streamQualityChangeKind
-              : QualityChangeKind.full,
+          isChosen: true,
         ),
       );
     });
@@ -246,7 +243,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   }
 
   /// Sets [quality] for this session only — not persisted to prefs and reverts
-  /// on app restart. Only rebuilds the current playlist source (cheap).
+  /// on app restart.
   void setStreamQualityTemporary(String quality) {
     if (!isValidQuality(quality)) {
       throw ArgumentError('invalid stream quality: $quality');
@@ -256,7 +253,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       _current.withStreamQuality(
         persisted: _current.persistedStreamQuality,
         temporary: quality,
-        changeKind: QualityChangeKind.temporary,
+        isChosen: true,
       ),
     );
   }
@@ -292,9 +289,9 @@ final streamQualityProvider = Provider<String>((ref) {
   return settings?.streamQuality ?? originalQuality;
 });
 
-/// The kind of the most recent stream quality change — `null` on first load.
-final streamQualityChangeKindProvider = Provider<QualityChangeKind?>((ref) {
-  return ref.watch(settingsProvider).value?.streamQualityChangeKind;
+/// [AppSettings.isStreamQualityChosen], false until the settings are read.
+final isStreamQualityChosenProvider = Provider<bool>((ref) {
+  return ref.watch(settingsProvider).value?.isStreamQualityChosen ?? false;
 });
 
 final downloadQualityProvider = Provider<String>(

@@ -575,7 +575,7 @@ def test_every_worker_step_leaves_every_row_legal(
 
 STATEMENTS_BY_METHOD = {
     "_requeue_match_in": 1,  # set_duplicate_candidate_status (restore)
-    "_mark_audio_identity_stale_in": 1,  # mark_audio_identity_stale, apply_track_metadata_edit
+    "_mark_audio_identity_stale_in": 1,  # the mark, a metadata edit, finish_swaps
     "_write_conversion_identity_in": 1,  # write_conversion_identity, complete_conversion_job
     "update_identity_if_unchanged": 1,  # the worker's exact and fingerprint steps
     "_write_fingerprint_in": 1,  # the worker's fingerprint step, reclassify, a precomputed insert

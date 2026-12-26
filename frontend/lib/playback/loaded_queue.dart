@@ -25,6 +25,29 @@ class LoadedQueue {
   /// or a stream as the engine last had it. Null while it is seeded.
   ({int itemId, Duration position})? stopped;
 
+  /// The item the last certain engine observation named: the engine's
+  /// position belongs to it.
+  int? settledItemId;
+
+  /// Where a reseed of [item] resumes: a failed seek's position for its own
+  /// item; where its sound ended, if it is [stopped]; the engine's when that
+  /// belongs to [item] (the last settled one, or nothing settled yet); else the
+  /// start.
+  Duration resumePlaceOf(int item, [EngineCommandFailure? failure]) {
+    if (failure != null &&
+        failure.command == EngineCommand.seek &&
+        failure.position != null &&
+        failure.target?.itemId == item) {
+      return failure.position!;
+    }
+    if (stopped case final stopped?) {
+      return stopped.itemId == item ? stopped.position : Duration.zero;
+    }
+    return settledItemId == null || item == settledItemId
+        ? _engine.position
+        : Duration.zero;
+  }
+
   /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
 
@@ -58,9 +81,9 @@ class LoadedQueue {
     _follow();
   }
 
-  /// Has the engine build its streams again, [all] of them or the current one.
-  Future<void> rebuildSources({required bool all}) async {
-    await (all ? _engine.rebuildAllSources() : _engine.rebuildCurrentSource());
+  /// Has the engine build its streams again.
+  Future<void> rebuildStreams({required bool keepCurrent}) async {
+    await _engine.rebuildStreams(keepCurrent: keepCurrent);
     _follow();
   }
 
@@ -224,8 +247,9 @@ class LoadedQueue {
     await refreshMetadata(sessionId);
   }
 
-  /// Takes out what is gone from the store, and leaves the rest, the playing
-  /// entry included, as it is loaded. That one has to be in the store.
+  /// Takes out what is gone from the store, loads what it has between the
+  /// loaded entries, and leaves the rest, the playing entry included, as it is.
+  /// That one has to be in the store.
   Future<void> removeDeleted(int sessionId) async {
     if (stopped != null) return;
     final stored = await _stored(sessionId);

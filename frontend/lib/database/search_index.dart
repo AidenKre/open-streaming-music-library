@@ -129,8 +129,8 @@ bool isSearchIndexMismatch(Object error) {
 
 mixin _SearchIndex on _$AppDatabase {
   /// Empties the three search tables and fills them again from the catalog
-  /// tables. A sync runs it only when a write finds the index does not hold
-  /// what the tables say (see [isSearchIndexMismatch]); otherwise each write
+  /// tables. A write runs it only when it finds the index does not hold what
+  /// the tables say (see [isSearchIndexMismatch]); otherwise each write
   /// updates its own entries ([applySearchDelta]). It is also for a
   /// migration step that renumbers trackmetadata's rowids (see
   /// [AppDatabase.schemaVersion]).
@@ -159,6 +159,8 @@ mixin _SearchIndex on _$AppDatabase {
       "INSERT INTO fts_albums(fts_albums) VALUES('delete-all')",
     );
     await customStatement(_SearchTable.albums.insertRows());
+    // The statements above tell no watcher, and an open search reads them.
+    notifyUpdates({TableUpdate.onTable(artists), TableUpdate.onTable(albums)});
   });
 
   /// Run inside the transaction of a write, before it: the indexed values of
@@ -202,11 +204,36 @@ mixin _SearchIndex on _$AppDatabase {
   /// when what they hold changed: a row of [before]'s artist and album ids is
   /// new, renamed, moved or gone, or the orphan prune removed a row
   /// ([parentsPruned]).
+  ///
+  /// If the index turns out not to hold what the tables say, the partial
+  /// update is undone (it ran in a savepoint) and the three search tables are
+  /// rebuilt in full from the rows just written, so the write is saved. Any
+  /// other error fails it.
   Future<void> applySearchDelta(
     SearchBeforeWrite before, {
     required bool parentsPruned,
   }) async {
     if (before.trackIds.isEmpty) return;
+    try {
+      await transaction(
+        () => writeSearchDelta(before, parentsPruned: parentsPruned),
+      );
+    } on Object catch (e) {
+      if (!isSearchIndexMismatch(e)) rethrow;
+      developer.log(
+        'The search index did not match the library; rebuilt it in full',
+        name: 'SearchIndex',
+      );
+      await rebuildFtsIndexes();
+    }
+  }
+
+  /// The update of [applySearchDelta], without its repair.
+  @protected
+  Future<void> writeSearchDelta(
+    SearchBeforeWrite before, {
+    required bool parentsPruned,
+  }) async {
     // Every old entry goes before any new one: a rowid freed by a deleted
     // track can be taken by one the same write inserted.
     if (before.tracks.isNotEmpty) {

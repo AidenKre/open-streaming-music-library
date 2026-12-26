@@ -54,6 +54,7 @@ class _QueueStore extends QueueRepository {
   int _failedMetadataReads = 0;
   int? failTrackReadExceptOf;
   bool failOrderWrite = false;
+  bool failPlaceWrites = false;
   bool failRepeatWrite = false;
   void Function()? asNextWriteBegins;
   void Function()? asNextEntryIsRead;
@@ -157,6 +158,20 @@ class _QueueStore extends QueueRepository {
     _editWritten();
     _failedMetadataReads = failMetadataReadAfterRemoval ? 1 : 0;
     failMetadataReadAfterRemoval = false;
+  }
+
+  @override
+  Future<void> updatePlaybackCursor({
+    required int sessionId,
+    required int currentItemId,
+    required int positionMs,
+  }) async {
+    if (failPlaceWrites) throw StateError('disk is full');
+    await super.updatePlaybackCursor(
+      sessionId: sessionId,
+      currentItemId: currentItemId,
+      positionMs: positionMs,
+    );
   }
 
   @override
@@ -269,9 +284,14 @@ class TrackServer extends TracksApi {
   /// When set, the next answer waits for it.
   Completer<void>? heldAnswer;
 
+  /// When set, it is called as the next track is asked for.
+  void Function()? asAsked;
+
   @override
   Future<ClientTrackDto> getTrack(String uuidId) async {
     asked.add(uuidId);
+    asAsked?.call();
+    asAsked = null;
     final held = heldAnswer;
     heldAnswer = null;
     await held?.future;
@@ -344,7 +364,8 @@ class RunningQueue {
   late final ProviderContainer container;
 
   /// The app is started with [saved] as the queue of the last run and with the
-  /// tracks [downloaded] on the device.
+  /// tracks [downloaded] on the device. With a [readiness] that is not marked
+  /// yet, the start waits for [becomeReady].
   static Future<RunningQueue> create(
     List<String> library, {
     QueryInterceptor? interceptor,
@@ -354,6 +375,7 @@ class RunningQueue {
     Random? random,
     ApiClient? api,
     PlaybackEngine? playedBy,
+    SessionReadiness? readiness,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
@@ -369,13 +391,26 @@ class RunningQueue {
       await queue.download(uuid);
     }
     if (saved != null) await saved._store(db);
-    queue._open(api ?? noServerApi());
-    await queue._startedUp.future;
-    await queue.settled();
+    queue._open(api ?? noServerApi(), readiness);
+    if (readiness == null) await queue._started();
     return queue;
   }
 
-  void _open(ApiClient api) {
+  Future<void> _started() async {
+    await _startedUp.future;
+    await settled();
+  }
+
+  /// The session is ready now; waits for what the start then does.
+  Future<void> becomeReady() {
+    container.read(sessionReadinessProvider).markReady();
+    return _started();
+  }
+
+  /// From now on the place in the queue cannot be written, as on a full disk.
+  void failPlaceWrites() => _store.failPlaceWrites = true;
+
+  void _open(ApiClient api, SessionReadiness? readiness) {
     final session = FakeAudioSessionPort();
     addTearDown(session.controller.close);
     addTearDown(gate.dispose);
@@ -388,7 +423,7 @@ class RunningQueue {
       overrides: [
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
         sessionReadinessProvider.overrideWithValue(
-          SessionReadiness()..markReady(),
+          readiness ?? (SessionReadiness()..markReady()),
         ),
         offlineModeProvider.overrideWith(() => _offline),
         playbackEngineProvider.overrideWithValue(_playedBy ?? engine),

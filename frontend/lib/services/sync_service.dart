@@ -150,7 +150,7 @@ class SyncService {
             upserted: [for (final e in response.changes) ?e.track],
           );
           await _applyChanges(response.changes, page);
-          await _updateSearchIndex(
+          await _db.applySearchDelta(
             searchBefore,
             parentsPruned: page.parentRowsPruned > 0,
           );
@@ -232,7 +232,7 @@ class SyncService {
       final before = await _readSearchBefore({uuidId}, upserted: const []);
       await _removeFromQueues([uuidId], effects);
       await _deleteTracks([uuidId], effects);
-      await _updateSearchIndex(
+      await _db.applySearchDelta(
         before,
         parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
       );
@@ -269,7 +269,7 @@ class SyncService {
       rebuildParentFts: rebuildParentFts,
       keepsParentRows: isKnown,
     );
-    await _updateSearchIndex(
+    await _db.applySearchDelta(
       before,
       parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
     );
@@ -286,30 +286,6 @@ class SyncService {
     artistIds: {for (final track in upserted) ?track.metadata.artistId},
     albumIds: {for (final track in upserted) ?track.metadata.albumId},
   );
-
-  /// The search update of a page or a refetch, run in its transaction after its
-  /// writes. If the index turns out not to hold what the tables say (FTS5
-  /// raises SQLITE_CORRUPT_VTAB, see [isSearchIndexMismatch]), the partial
-  /// update is undone (it ran in a savepoint) and the three search tables are
-  /// rebuilt in full from the rows just written, so these are saved and the
-  /// sync goes on. Any other error fails the write.
-  Future<void> _updateSearchIndex(
-    SearchBeforeWrite before, {
-    required bool parentsPruned,
-  }) async {
-    try {
-      await _db.transaction(
-        () => _db.applySearchDelta(before, parentsPruned: parentsPruned),
-      );
-    } on Object catch (e) {
-      if (!isSearchIndexMismatch(e)) rethrow;
-      developer.log(
-        'The search index did not match the library; rebuilt it in full',
-        name: 'SyncService',
-      );
-      await _db.rebuildFtsIndexes();
-    }
-  }
 
   /// Applies an ordered change page, grouping consecutive runs of the same
   /// type so upserts and deletes are batched without reordering across a
