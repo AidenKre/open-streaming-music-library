@@ -332,14 +332,14 @@ void _logTests() {
     queue.failNextTitleRead();
     final pick = await queue.pick(['h']);
     final failed = await runner.run((actions) => actions.playNext(pick));
-    expect(queue.loggedErrors, [(failed! as Failed).error]);
-    expect('${queue.loggedErrors.single}', contains('track read refused'));
+    expect(queue.failures.errors, [(failed! as Failed).error]);
+    expect('${queue.failures.errors.single}', contains('track read refused'));
 
     final thrown = StateError('no queue');
     await runner.run((_) async => throw thrown);
-    expect(queue.loggedErrors, [anything, same(thrown)]);
+    expect(queue.failures.errors, [anything, same(thrown)]);
     await runner.runOrTell((_) async => throw thrown, failure: 'Not removed.');
-    expect(queue.loggedErrors, [anything, same(thrown), same(thrown)]);
+    expect(queue.failures.errors, [anything, same(thrown), same(thrown)]);
     expect(queuedToasts(queue.container).last.message, 'Not removed.');
   });
 
@@ -348,7 +348,7 @@ void _logTests() {
     final queue = await _playingQueue();
     queue.failNextTitleRead();
     final failed = await queue.actions.playNext(await queue.pick(['h']));
-    expect(queue.loggedErrors, [(failed as Failed).error]);
+    expect(queue.failures.errors, [(failed as Failed).error]);
 
     await queue.actions.play(const TracksScope([]));
     await queue.actions.play(const AlbumScope(artistId: 1, albumId: 99));
@@ -357,7 +357,7 @@ void _logTests() {
       _album,
       () => queue.start(['d'], at: 'd'),
     );
-    expect(queue.loggedErrors, hasLength(1));
+    expect(queue.failures.errors, hasLength(1));
   });
 }
 
