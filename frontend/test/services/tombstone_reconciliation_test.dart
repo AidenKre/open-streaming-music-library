@@ -18,7 +18,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_repository.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
@@ -28,6 +27,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 import '../repositories/catalog_seed.dart';
 
 Map<String, Object?> _delete(String uuid, int rev) => {
@@ -88,11 +88,10 @@ void main() {
         return http.Response('gone', 404);
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
+    return testSyncService(
+      db,
+      TracksApi(api: api),
+      token,
       ownedFileCleanup: OwnedFileCleanup(
         db: db,
         documentsDirectory: () async => Directory.systemTemp, // no files
@@ -105,7 +104,7 @@ void main() {
       .into(db.pendingEdits)
       .insert(
         PendingEditsCompanion.insert(
-          uuidId: uuid,
+          uuidId: Value(uuid),
           valuesJson: jsonEncode({'title': 'Mine $uuid'}),
           writeMode: 'db_only',
           baseRevision: const Value(1),
@@ -118,10 +117,10 @@ void main() {
 
   Future<Map<String, (String, String?, int?)>> edits() async => {
     for (final r in await db.select(db.pendingEdits).get())
-      r.uuidId: (r.status, r.rejectionReason, r.serverRevision),
+      r.uuidId!: (r.status, r.rejectionReason, r.serverRevision),
   };
 
-  group('D26: outbox entries of a tombstoned track', () {
+  group('outbox entries of a tombstoned track', () {
     setUp(() async {
       for (final u in ['u1', 'u2', 'u3', 'u4']) {
         await seed.track(u, artistId: 1, albumId: 1);

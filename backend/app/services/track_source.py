@@ -8,6 +8,7 @@ from typing import BinaryIO, Literal, overload
 
 from fastapi import HTTPException
 
+from app.core.api_errors import api_error
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import (
@@ -106,6 +107,16 @@ class StreamFileRefused(TrackSourceError):
         return permission_refused_error(503, "track_file_unreadable")
 
 
+class StreamFileChanged(TrackSourceError):
+    """The address names another version of the track's file than the one there is."""
+
+    def __init__(self) -> None:
+        super().__init__(409, "The track's file on the server is another one now.")
+
+    def http(self) -> HTTPException:
+        return api_error(self.status, "track_file_changed", self.detail, retryable=False)
+
+
 @dataclass(frozen=True)
 class OpenedTrackSource:
     file: BinaryIO
@@ -121,21 +132,41 @@ def _open_source(path: Path) -> BinaryIO:
     return Path(path).open("rb")
 
 
-def _read_live_row(library: Library, uuid_id: str) -> Track:
+def _open_result(
+    library: Library, track: Track, result: EncodeResult, version: int | None
+) -> BinaryIO:
+    """The file to serve. The row can be a step ahead of the master's place: who
+    asks for a version gets the file of that version, still in its staged copy."""
+    if version is not None and not result.transcoded:
+        staged = library.staged_master_copy(track.uuid_id)
+        if staged is not None:
+            try:
+                return _open_source(Path(staged))
+            except FileNotFoundError:
+                pass  # Moved into the master's place since.
+    return _open_source(result.path)
+
+
+def _read_live_row(library: Library, uuid_id: str, version: int | None) -> Track:
     track = library.get_track_by_uuid(uuid_id)
     if track is None:
         raise TrackGone(uuid_id)
     if library.is_pending_deletion(uuid_id):
         raise StreamTrackPendingDeletion()
+    if version is not None and version != track.file_version:
+        raise StreamFileChanged()
     return track
 
 
-def _changed(library: Library, uuid_id: str, track: Track, token: GenerationToken) -> bool:
-    """Re-read the row: raises if gone or pending; True when the master moved.
+def _changed(
+    library: Library, uuid_id: str, track: Track, token: GenerationToken, version: int | None
+) -> bool:
+    """Re-read the row: raises if gone, pending or no longer of ``version``; True
+    when the master moved.
 
     Compares the file path and the cache generation, never ``revision``, so a
     DB-only edit does not trigger a retry."""
-    current = _read_live_row(library, uuid_id)
+    current = _read_live_row(library, uuid_id, version)
     return current.file_path != track.file_path or token.moved()
 
 
@@ -189,6 +220,7 @@ def _attempt(
     quality: str,
     coordinator: EncoderCoordinator,
     *,
+    version: int | None,
     final: Literal[True],
 ) -> OpenedTrackSource: ...
 @overload
@@ -198,16 +230,23 @@ def _attempt(
     quality: str,
     coordinator: EncoderCoordinator,
     *,
+    version: int | None,
     final: Literal[False],
 ) -> OpenedTrackSource | None: ...
 def _attempt(
-    library: Library, uuid_id: str, quality: str, coordinator: EncoderCoordinator, *, final: bool
+    library: Library,
+    uuid_id: str,
+    quality: str,
+    coordinator: EncoderCoordinator,
+    *,
+    version: int | None,
+    final: bool,
 ) -> OpenedTrackSource | None:
     """One full open. None means the master changed underneath it: retry."""
     # Captured before the row is read: an eviction after this point
     # makes the encode's insert drop instead of caching a replaced master.
     token = coordinator.capture_generation(uuid_id, quality, owner_id=library.owner_id)
-    track = _read_live_row(library, uuid_id)
+    track = _read_live_row(library, uuid_id, version)
     _after_row_read(track)
     # None = unknown; a real 0 is kept so the header can report it.
     source_bitrate = (
@@ -216,7 +255,7 @@ def _attempt(
 
     def failed(error: TrackSourceError) -> OpenedTrackSource | None:
         # Re-read first: a gone or pending track answers 404/410, not 500.
-        if _changed(library, uuid_id, track, token) and not final:
+        if _changed(library, uuid_id, track, token, version) and not final:
             return None
         raise error
 
@@ -244,13 +283,11 @@ def _attempt(
     except SourceUnavailable:
         # Row exists but its source file is not at its path: 404 says the file
         # is gone, not a passing failure (clients keep the track).
-        return failed(
-            TrackSourceError(404, f"Source file for track {uuid_id} is no longer available")
-        )
+        gone = f"Source file for track {uuid_id} is no longer available"
+        return failed(TrackSourceError(404, gone))
     if result is None:
-        return failed(
-            TrackSourceError(500, f"Unable to encode track {uuid_id} at quality {quality}")
-        )
+        unable = f"Unable to encode track {uuid_id} at quality {quality}"
+        return failed(TrackSourceError(500, unable))
 
     # Open eagerly (before the response starts) so the file descriptor pins the
     # inode. EncodedCache pruning and default-quality changes may unlink the
@@ -258,20 +295,19 @@ def _attempt(
     # Unix the open handle keeps the data readable even after unlink, so
     # streaming survives concurrent cache eviction.
     try:
-        f = _open_source(result.path)
+        f = _open_result(library, track, result, version)
     except OSError as exc:
         return failed(_error_after_failed_open(library, track, result, exc))
 
     try:
-        changed = _changed(library, uuid_id, track, token)
+        changed = _changed(library, uuid_id, track, token, version)
     except BaseException:
         f.close()
         raise
     if changed:
         f.close()
         if final:
-            # The row still exists (the re-read raised for a gone or pending one):
-            # a passing state, not absence.
+            # The row still exists (the re-read raised otherwise): a passing state.
             raise TrackSourceError(
                 503, "The track's file changed while it was being opened. Try again."
             )
@@ -280,12 +316,19 @@ def _attempt(
 
 
 def open_track_source(
-    library: Library, uuid_id: str, quality: str, *, coordinator: EncoderCoordinator
+    library: Library,
+    uuid_id: str,
+    quality: str,
+    *,
+    coordinator: EncoderCoordinator,
+    version: int | None = None,
 ) -> OpenedTrackSource:
+    """The opened file of a track; with ``version``, only of that file version.
+    Raises a ``TrackSourceError``."""
     # At most two attempts: one retry when the master changed mid-open.
-    opened = _attempt(library, uuid_id, quality, coordinator, final=False)
+    opened = _attempt(library, uuid_id, quality, coordinator, version=version, final=False)
     if opened is None:
-        opened = _attempt(library, uuid_id, quality, coordinator, final=True)
+        opened = _attempt(library, uuid_id, quality, coordinator, version=version, final=True)
     return opened
 
 

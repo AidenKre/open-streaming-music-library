@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +31,7 @@ import '../helpers/test_database.dart';
 /// parent-FTS rebuild so a test can assert it runs once per batch, not
 /// once per row.
 class _CountingDb extends AppDatabase {
-  _CountingDb() : super(NativeDatabase.memory());
+  _CountingDb() : super(memoryExecutor());
   int parentFtsRebuilds = 0;
 
   @override
@@ -277,7 +276,7 @@ void main() {
       final values = jsonDecode(row.valuesJson) as Map<String, dynamic>;
       expect(values, {'title': 'A', 'artist': 'B'});
       expect(row.writeMode, 'db_and_master'); // escalated, never downgrades
-      expect(row.baseRevision, 5); // first base of the batch
+      expect(row.baseRevision, 5); // first base of the row
 
       // Optimistic local write applied to the denormalized columns.
       final meta = await db
@@ -364,7 +363,7 @@ void main() {
       await outbox.flush();
       expect(_patchCalls, hasLength(1)); // rejected rows are not re-sent
 
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     },
   );
@@ -430,7 +429,7 @@ void main() {
     );
     await outbox.flush(); // -> conflicted
     conflict = false;
-    await outbox.resolveKeepMine('u1');
+    await outbox.resolveKeepMine(1);
 
     expect(_patchCalls.last.body['base_revision'], 9); // rebased
     expect(await db.select(db.pendingEdits).get(), isEmpty); // applied
@@ -458,10 +457,9 @@ void main() {
         onPatch: (_) async => _ok(),
       ).read(editOutboxProvider);
 
-      await outbox.resolveKeepMine(
-        'u1',
-      ); // rebase: baseRevision=9, status=pending
-      await outbox.resolveKeepMine('u1'); // stale duplicate call
+      // rebase: baseRevision=9, status=pending
+      await outbox.resolveKeepMine(1);
+      await outbox.resolveKeepMine(1); // stale duplicate call
 
       final row = await db.select(db.pendingEdits).getSingle();
       expect(row.baseRevision, 9);
@@ -609,7 +607,7 @@ void main() {
         hasLength(1),
       );
 
-      await outbox.resolveTakeServer('u1');
+      await outbox.resolveTakeServer(1);
       expect(_getCalls, ['u1', 'u1'], reason: 'the take-server refetch');
 
       // Converged to the server's current value (not 'Old', not 'New'); the
@@ -928,7 +926,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(row.rejectionReason, contains('no title'));
 
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     },
   );
@@ -946,7 +944,7 @@ void main() {
         db,
         onPatch: (_) async => ++patches == 1
             ? http.Response(
-                jsonEncode({'detail': 'locked field'}),
+                jsonEncode({'detail': 'Year is locked.'}),
                 422,
                 headers: {'content-type': 'application/json'},
               )
@@ -969,10 +967,10 @@ void main() {
         writeMode: EditWriteMode.dbOnly,
         baseRevision: 5,
       );
-      final dismiss = outbox.dismissRejected('u1');
+      final dismiss = outbox.dismissRejected(1);
       await Future.wait([save, dismiss]);
       // A Dismiss arriving once the save is in changes nothing either.
-      await outbox.dismissRejected('u1');
+      await outbox.dismissRejected(1);
 
       final rows = await db.select(db.pendingEdits).get();
       expect(rows, hasLength(1), reason: 'the Dismiss deleted the new edit');
@@ -1000,7 +998,7 @@ void main() {
       final outbox = _container(
         db,
         onPatch: (_) async => http.Response(
-          jsonEncode({'detail': 'locked field'}),
+          jsonEncode({'detail': 'Year is locked.'}),
           422,
           headers: {'content-type': 'application/json'},
         ),
@@ -1081,7 +1079,7 @@ void main() {
       expect(row.status, 'rejected');
       expect(
         row.rejectionReason,
-        'Rejected by the server (invalid or locked field)',
+        'The server did not accept this edit. One of its values is not valid.',
       );
     },
   );
@@ -1798,7 +1796,7 @@ void main() {
       );
       await outbox.flush();
 
-      // An empty batch has no field to verify server-side, so a 409 on it must
+      // An empty edit has no field to verify server-side, so a 409 on it must
       // never be treated as "already applied" — that would silently drop the
       // master retag with no visible surface. It must land in the normal
       // conflict path instead.
@@ -1890,7 +1888,7 @@ void main() {
         onPatch: (_) async => _ok(),
       ).read(editOutboxProvider);
 
-      await offlineOutbox.resolveTakeServer('u1');
+      await offlineOutbox.resolveTakeServer(1);
 
       // Offline, the authoritative refetch cannot run: the already-synced
       // server truth must not be reverted to the stale pre-edit snapshot, and
@@ -1950,7 +1948,7 @@ void main() {
         revision: 5,
       ); // optimistic value lingers
       // A take-server resolution made offline: the refetch couldn't run, so the
-      // marker survives. Its values/base belong to the batch the user DISCARDED.
+      // marker survives. Its values/base belong to the edit the user DISCARDED.
       await db.customStatement(
         'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
         'base_revision, status, original_values_json, updated_at) VALUES '
@@ -1971,9 +1969,9 @@ void main() {
         baseRevision: 9,
       );
 
-      // The new batch must not resurrect the discarded values, inherit the
-      // discarded batch's write mode, or coalesce onto its stale base.
-      final row = await db.select(db.pendingEdits).getSingle();
+      // The new edit must not resurrect the discarded values, inherit the
+      // discarded edit's write mode, or coalesce onto its stale base.
+      final [_, row] = await db.select(db.pendingEdits).get();
       expect(row.status, 'pending');
       expect(
         jsonDecode(row.valuesJson),
@@ -1985,14 +1983,14 @@ void main() {
       expect(
         row.baseRevision,
         9,
-        reason: 'the new edit coalesced onto the discarded batch\'s stale base',
+        reason: 'the new edit coalesced onto the discarded edit\'s stale base',
       );
       expect(
         row.writeMode,
         'db_only',
         reason:
-            'the discarded batch\'s master-write escalation leaked into '
-            'the new batch',
+            'the discarded edit\'s master-write escalation leaked into '
+            'the new edit',
       );
     },
   );
@@ -2000,7 +1998,7 @@ void main() {
   test('re-editing a track with a rejected edit starts fresh', () async {
     final db = await _boundDb();
     await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
-    // A permanently-rejected batch: the optimistic write was already
+    // A permanently-rejected edit: the optimistic write was already
     // reverted, but the row itself (with its stale, refused values) is left
     // around as a visible rejection until dismissed.
     await db.customStatement(
@@ -2030,7 +2028,7 @@ void main() {
       jsonDecode(row.valuesJson),
       {'album': 'Greatest Hits'},
       reason:
-          'the rejected batch\'s discarded title/artist:null values '
+          'the rejected edit\'s discarded title/artist:null values '
           'were coalesced into a save the user never made',
     );
     expect(row.baseRevision, 9);
@@ -2038,7 +2036,7 @@ void main() {
       row.writeMode,
       'db_only',
       reason:
-          'the rejected batch\'s master-write escalation leaked into '
+          'the rejected edit\'s master-write escalation leaked into '
           'the new edit',
     );
   });
@@ -2057,16 +2055,13 @@ void main() {
       );
       final outbox = _container(
         db,
+        offline: true,
         onPatch: (_) async => _ok(),
-        onGetTrack: (_) async => _trackResponse(title: 'Server', revision: 9),
       ).read(editOutboxProvider);
 
-      // Fire both without awaiting between them: resolveTakeServer's marker
-      // write and enqueue's read-modify-write both go through the shared
-      // mutex, so enqueue's mutex.run() call (issued second, in this
-      // synchronous order) is queued behind resolveTakeServer's, and so must
-      // observe the marker already written.
-      final resolve = outbox.resolveTakeServer('u1');
+      // Fire both without awaiting between them: each is one transaction, so
+      // the enqueue, issued second, must observe the marker already written.
+      final resolve = outbox.resolveTakeServer(1);
       final enqueueFuture = outbox.enqueue(
         uuidId: 'u1',
         edit: const MetadataEdit.empty().set('album', 'NewAlbum'),
@@ -2077,19 +2072,19 @@ void main() {
       await resolve;
 
       final rows = await db.select(db.pendingEdits).get();
-      expect(rows, hasLength(1));
+      expect(rows.map((r) => r.status), ['take_server', 'pending']);
       expect(
-        jsonDecode(rows.single.valuesJson),
+        jsonDecode(rows.last.valuesJson),
         {'album': 'NewAlbum'},
         reason:
             'enqueue coalesced onto the pre-marker conflicted row '
             'instead of observing the take_server marker already written',
       );
       expect(
-        rows.single.baseRevision,
+        rows.last.baseRevision,
         9,
         reason:
-            'enqueue rebased onto the stale conflicted batch instead of '
+            'enqueue rebased onto the stale conflicted edit instead of '
             'starting fresh',
       );
     },
@@ -2142,8 +2137,7 @@ void main() {
         '(\'u1\', \'{"title":"Mine"}\', \'db_only\', 5, \'take_server\', '
         '\'{"title":"Old"}\', 0)',
       );
-      // Gate the single-track GET so the refetch holds the edit-sync mutex
-      // while we queue a concurrent enqueue behind it.
+      // Gate the single-track GET so the row changes while it runs.
       final getArrived = Completer<void>();
       final releaseGet = Completer<void>();
       final container = _container(
@@ -2160,12 +2154,8 @@ void main() {
       // The post-sync retry starts the refetch (mutex held during the GET)...
       final retry = outbox.retryTakeServerResolutions();
       await getArrived.future;
-      // ...and the user re-edits the same track meanwhile. A real enqueue
-      // queues behind the mutex and can land in the microtask window between
-      // the refetch releasing the mutex and the marker delete executing —
-      // which side wins is scheduler-dependent, so pin the losing-side state
-      // directly: by the time the reap runs, the row is a fresh pending edit,
-      // not the marker anymore.
+      // ...and by the time the reap runs, the row is a waiting edit, not the
+      // marker anymore.
       await db.customStatement(
         'UPDATE pending_edits SET values_json = \'{"artist":"NewArtist"}\', '
         'write_mode = \'db_only\', base_revision = 9, status = \'pending\' '
@@ -2213,7 +2203,7 @@ void main() {
   // write is fenced by the session binding, so an answer or edit that outlives
   // a reset (or a re-bind) changes nothing in the new store and is never sent
   // to another server.
-  group('fenced by the session binding (SC-01)', () {
+  group('fenced by the session binding', () {
     Future<
       ({AppDatabase db, Completer<http.Response> answer, Future<void> flush})
     >
@@ -2276,7 +2266,7 @@ void main() {
         headers: {'content-type': 'application/json'},
       ),
       '422': () => http.Response(
-        jsonEncode({'detail': 'locked field'}),
+        jsonEncode({'detail': 'Year is locked.'}),
         422,
         headers: {'content-type': 'application/json'},
       ),
@@ -2307,7 +2297,7 @@ void main() {
       );
     }
 
-    test('review: a flush holding a pre-fence token sends nothing', () async {
+    test('a flush holding a pre-fence token sends nothing', () async {
       final db = await _boundDb();
       await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
       final container = _container(db, onPatch: (_) async => _ok());
@@ -2326,7 +2316,7 @@ void main() {
       // The flush took its token, then waited on the edit mutex while the
       // reset fence committed (the sheet said these edits will be lost).
       await ServerBindingRepository(db).fence();
-      await outbox.flushLocked(bindingToken: token);
+      await outbox.flushTrackEditsThen(token, () async => true);
       expect(_patchCalls, isEmpty, reason: 'no PATCH after the fence');
       expect((await db.select(db.pendingEdits).get()).single.status, 'pending');
     });
@@ -2421,8 +2411,6 @@ void main() {
       },
     );
 
-    // A flush waiting for a verified connection never holds the edit mutex, so
-    // editing keeps working meanwhile.
     test(
       'editing is not blocked while a flush waits for verification',
       () async {
@@ -2500,9 +2488,9 @@ void main() {
       await ServerBindingRepository(db).fence();
       final before = (await db.select(db.pendingEdits).getSingle()).toJson();
       for (final resolve in <Future<void> Function()>[
-        () => outbox.resolveKeepMine('u1'),
-        () => outbox.resolveTakeServer('u1'),
-        () => outbox.dismissRejected('u1'),
+        () => outbox.resolveKeepMine(1),
+        () => outbox.resolveTakeServer(1),
+        () => outbox.dismissRejected(1),
       ]) {
         await expectLater(resolve(), throwsA(isA<BindingFencedException>()));
       }
@@ -2515,7 +2503,7 @@ void main() {
   // "wait a moment", not a revision conflict: the edit stays pending and is
   // sent again at the next flush, no conflict prompt, no self-resolve read.
   // Once the tombstone syncs, the tombstone rule rejects it without a PATCH.
-  group('8B.2b: a 409 for a track being deleted', () {
+  group('a 409 for a track being deleted', () {
     http.Response pendingDeletion() => http.Response(
       jsonEncode({
         'detail': {
@@ -2597,7 +2585,7 @@ void main() {
   // A tombstone can turn a conflicted row into `rejected` while the conflict
   // sheet is open; a later "Take server" must not overwrite that rejection
   // (only a conflicted row can be resolved).
-  test('8B.2b review: Take server on a row a tombstone already rejected '
+  test('Take server on a row a tombstone already rejected '
       'keeps the rejection', () async {
     final db = await _boundDb();
     await seedTrackRow(db, 'u1', revision: 5);
@@ -2612,7 +2600,7 @@ void main() {
       "'Track no longer exists on the server', 1)",
     );
 
-    await outbox.resolveTakeServer('u1');
+    await outbox.resolveTakeServer(1);
 
     final row = await db.select(db.pendingEdits).getSingleOrNull();
     expect(

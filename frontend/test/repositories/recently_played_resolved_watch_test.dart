@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -31,7 +32,7 @@ String card(ResolvedRecent r) => switch (r.entity) {
   _ => 'unexpected',
 };
 
-RecentRef ref(RecentEntityType type, String ref, int at) =>
+RecentRef ref(ItemKind type, String ref, int at) =>
     RecentRef(type: type, ref: ref, occurredAt: at, eventUuid: 'ev-$ref');
 
 class Recorder {
@@ -82,10 +83,10 @@ void main() {
 
   // Loaded snapshot order (deliberately not the current history order).
   final loaded = [
-    ref(RecentEntityType.track, 'b', 500),
-    ref(RecentEntityType.album, 'srv-1:1', 400),
-    ref(RecentEntityType.track, 'a', 300),
-    ref(RecentEntityType.artist, 'srv-1:2', 200),
+    ref(ItemKind.track, 'b', 500),
+    ref(ItemKind.album, 'srv-1:1', 400),
+    ref(ItemKind.track, 'a', 300),
+    ref(ItemKind.artist, 'srv-1:2', 200),
   ];
 
   setUp(() async {
@@ -203,8 +204,8 @@ void main() {
   test('a ref that does not resolve at the start is never shown', () async {
     final rec = Recorder(
       repo.watchResolved([
-        ref(RecentEntityType.track, 'missing', 600),
-        ref(RecentEntityType.album, 'other:1', 550),
+        ref(ItemKind.track, 'missing', 600),
+        ref(ItemKind.album, 'other:1', 550),
         ...loaded,
       ]),
     );
@@ -256,10 +257,10 @@ void main() {
       final seen = <String>{};
       return [
         for (final r in rows)
-          if (RecentEntityType.values.any((t) => t.name == r.entityType) &&
+          if (ItemKind.values.any((t) => t.name == r.entityType) &&
               seen.add('${r.entityType}|${r.entityRef}'))
             RecentRef(
-              type: RecentEntityType.values.byName(r.entityType),
+              type: ItemKind.values.byName(r.entityType),
               ref: r.entityRef,
               occurredAt: r.occurredAt,
               eventUuid: r.eventUuid,
