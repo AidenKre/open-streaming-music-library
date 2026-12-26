@@ -54,6 +54,11 @@ void _pagesTests() {
     await stage.untilPrinting(1);
     stage.prints.finish(_green);
     await stage.untilLook(_coverOn('second'), .picture);
+    await runAsyncUntil(
+      tester,
+      () => stage.covers.drawn.isNotEmpty,
+      reason: 'the print to be stored',
+    );
 
     await stage.show([
       _page('first', isInSight: true),
@@ -61,6 +66,7 @@ void _pagesTests() {
     ]);
     await stage.untilLook(_coverOn('first'), .picture);
     expect(stage.prints.seeds, [1]);
+    expect(stage.covers.loads, hasLength(3));
   });
 
   testWidgets('a printed cover that failed once, without the connection going, '

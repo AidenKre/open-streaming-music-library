@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -35,8 +36,8 @@ class CoverNotPrinted implements Exception {
   String toString() => 'CoverNotPrinted: $cause';
 }
 
-/// Prints covers one after the other, and knows which of them are on the
-/// screen. A cover is named by the [ImageProvider] that shows it.
+/// Prints covers one after the other, those in sight first. A cover is named by
+/// the [ImageProvider] that shows it.
 class CoverPrinter {
   CoverPrinter(this._run);
 
@@ -46,40 +47,40 @@ class CoverPrinter {
   /// How many widgets show each cover.
   final _shown = <ImageProvider, int>{};
 
-  /// Those of them that failed.
+  /// How many of those widgets are in sight, and not on a hidden tab or under
+  /// another page.
+  final _inSight = <ImageProvider, int>{};
+
+  /// Those of the shown covers that could not be printed.
   final _failed = <ImageProvider>{};
 
-  /// The end of the last print that was asked for.
-  Future<void> _last = Future.value();
+  /// The prints that wait for their turn, in the order they were asked for.
+  final _waiting = <({ImageProvider cover, Completer<void> turn})>[];
+  bool _isPrinting = false;
 
   /// Notes that one more widget shows [cover].
-  void show(ImageProvider cover) =>
-      _shown.update(cover, (widgets) => widgets + 1, ifAbsent: () => 1);
+  void show(ImageProvider cover) => _shown.addOne(cover);
 
   /// Notes that one widget less shows [cover].
   void leave(ImageProvider cover) {
-    final widgets = _shown[cover]! - 1;
-    if (widgets > 0) {
-      _shown[cover] = widgets;
-      return;
-    }
-    _shown.remove(cover);
-    if (_failed.remove(cover)) _forget(cover);
+    _shown.takeOne(cover);
+    if (!isShown(cover) && _failed.remove(cover)) forget(cover);
   }
 
-  /// Notes that the load of [cover] came to nothing. It is loaded anew when it
-  /// is shown again after every widget that shows it now has left.
+  /// Notes that [cover] could not be printed. It is loaded anew when it is
+  /// shown again after every widget that shows it now has left.
   void giveUp(ImageProvider cover) =>
-      isShown(cover) ? _failed.add(cover) : _forget(cover);
+      isShown(cover) ? _failed.add(cover) : forget(cover);
 
-  void _forget(ImageProvider cover) =>
+  /// Has [cover] loaded anew wherever it is shown next.
+  void forget(ImageProvider cover) =>
       PaintingBinding.instance.imageCache.evict(cover);
 
   /// Notes that one more of the widgets that show [cover] is in sight.
-  void comeIntoSight(ImageProvider cover) => throw UnimplementedError();
+  void comeIntoSight(ImageProvider cover) => _inSight.addOne(cover);
 
   /// Notes that one of them less is in sight.
-  void goOutOfSight(ImageProvider cover) => throw UnimplementedError();
+  void goOutOfSight(ImageProvider cover) => _inSight.takeOne(cover);
 
   bool isShown(ImageProvider cover) => _shown.containsKey(cover);
 
@@ -91,36 +92,57 @@ class CoverPrinter {
     required PicturePixels picture,
     required CoverPrintSize size,
     required int seed,
-  }) {
-    Future<ui.Image?> inTurn() async {
-      try {
-        final masks = await _masks.of(size.characterSize);
-        if (!isShown(cover)) return null;
-        // In the light theme too: a cover looks the same in both.
-        const theme = OsmlTokens.dark;
-        final job = CoverPrintJob(
-          picture: picture,
-          size: size,
-          masks: masks,
-          inks: (
-            text: theme.color(.text),
-            first: theme.color(.firstInk),
-            second: theme.color(.secondInk),
-          ),
-          seed: seed,
-        );
-        return await _imageOf(await _run(drawing, job), size.width);
-      } catch (error) {
-        throw CoverNotPrinted(error);
-      }
+  }) async {
+    final turn = Completer<void>();
+    _waiting.add((cover: cover, turn: turn));
+    _callNext();
+    await turn.future;
+    try {
+      final masks = await _masks.of(size.characterSize);
+      if (!isShown(cover)) return null;
+      // In the light theme too: a cover looks the same in both.
+      const theme = OsmlTokens.dark;
+      final job = CoverPrintJob(
+        picture: picture,
+        size: size,
+        masks: masks,
+        inks: (
+          text: theme.color(.text),
+          first: theme.color(.firstInk),
+          second: theme.color(.secondInk),
+        ),
+        seed: seed,
+      );
+      return await _imageOf(await _run(drawing, job), size.width);
+    } catch (error) {
+      throw CoverNotPrinted(error);
+    } finally {
+      _isPrinting = false;
+      _callNext();
     }
+  }
 
-    final print = _last.then((_) => inTurn());
-    _last = print.then<void>((_) {}, onError: (_) {});
-    return print;
+  void _callNext() {
+    if (_isPrinting || _waiting.isEmpty) return;
+    _isPrinting = true;
+    final inSight = _waiting.indexWhere(
+      (print) => _inSight.containsKey(print.cover),
+    );
+    _waiting.removeAt(max(inSight, 0)).turn.complete();
   }
 
   void dispose() => _masks.dispose();
+}
+
+/// Counts widgets by the cover they show.
+extension on Map<ImageProvider, int> {
+  void addOne(ImageProvider cover) =>
+      update(cover, (widgets) => widgets + 1, ifAbsent: () => 1);
+
+  void takeOne(ImageProvider cover) {
+    final left = this[cover]! - 1;
+    left > 0 ? this[cover] = left : remove(cover);
+  }
 }
 
 Future<ui.Image> _imageOf(Uint8List pixels, int width) async {

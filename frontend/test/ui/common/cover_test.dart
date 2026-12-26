@@ -299,6 +299,8 @@ void _reconnectTests() {
     await stage.reconnect();
     expect(stage.covers.loadedIds, [1, 2, 3, 3]);
     await stage.fail(3);
+    // The failure is drawn first.
+    await tester.pump();
     expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
     expect(lookOf(tester, coverOf(3)), {CoverLook.shimmer});
 
