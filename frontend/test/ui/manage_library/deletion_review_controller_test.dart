@@ -122,7 +122,7 @@ void main() {
     });
 
     test('a file the server could not check can still be confirmed: the '
-        'server decides (sign-off OPEN-8-07 row 2)', () async {
+        'server decides', () async {
       select('a', 1);
       select('b', 2);
       serverSays({
@@ -620,7 +620,7 @@ void main() {
       expect(h.api.callsOf('createJob'), isEmpty);
     });
 
-    test('8-V01: the switch turned off between preview and confirm is '
+    test('the switch turned off between preview and confirm is '
         'refused and explained', () async {
       select('a', 1);
       final shown = await previewed();
@@ -643,7 +643,7 @@ void main() {
     });
   });
 
-  test('review r1-3: when the awaited answer arrives, the block lifts and '
+  test('when the awaited answer arrives, the block lifts and '
       'the page is notified', () async {
     final store = h.api.onCreateJob;
     h.api.onCreateJob = (body) async {

@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_list_text.dart';
+import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/upload_cancel_text.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show FolderWalkResult;
+    show FolderWalkResult, folderReadText;
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/ui/uploads/upload_children_page.dart';
 import 'package:frontend/ui/uploads/upload_explained.dart';
@@ -17,8 +20,8 @@ import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
-/// The Uploads page (`SessionDestination.uploads`).
-/// Renders only what [UploadsControls] says and forwards every input to it.
+/// The Uploads page. Renders only what [UploadsControls] says and forwards
+/// every input to it.
 class UploadsPage extends ConsumerStatefulWidget {
   const UploadsPage({super.key});
 
@@ -62,11 +65,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
 
   void _reviewTags(UploadRow row) {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
-        ),
+      openUploadReview(
+        context,
+        UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
       ),
     );
   }
@@ -79,14 +80,9 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     String? runId,
   }) {
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => UploadReviewPage(
-            batchUuid: batchUuid,
-            moreBatches: more,
-            runId: runId,
-          ),
-        ),
+      openUploadReview(
+        context,
+        UploadReviewPage(batchUuid: batchUuid, moreBatches: more, runId: runId),
       ),
     );
   }
@@ -288,17 +284,13 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
             if (rowsFailed) {
               return const Padding(
                 padding: EdgeInsets.all(32),
-                child: Center(
-                  child: Text(
-                    "Couldn't read the list of uploads on this device.",
-                  ),
-                ),
+                child: Center(child: Text(uploadsUnreadableText)),
               );
             }
             if (count == 0) {
-              return const Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: Text('No uploads yet.')),
+              return Padding(
+                padding: const EdgeInsets.all(32),
+                child: Center(child: Text(noUploadsText(UploadFilter.all))),
               );
             }
             return _RowSlot(
@@ -589,13 +581,10 @@ class _Header extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        (folderWalk!.audioFound ?? 0) == 0
-                            ? 'Looking for audio files in '
-                                  '${folderWalk!.folderName}…'
-                            : 'Looking for audio files in '
-                                  '${folderWalk!.folderName}: '
-                                  '${formatCount(folderWalk!.audioFound!)} '
-                                  'found',
+                        folderReadText(
+                          folderWalk!.folderName,
+                          found: folderWalk!.audioFound,
+                        ),
                         key: const ValueKey('folder-walk-line'),
                         style: style,
                       ),

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
@@ -6,8 +6,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 /// `<server_instance_id>:<positive canonical decimal id>`.
 ///
 /// The only formatter and parser of collection refs in the app.
-@immutable
-final class CollectionRef {
+final class CollectionRef extends ValueEqual {
   const CollectionRef._(this.instanceId, this.id);
 
   final String instanceId;
@@ -60,13 +59,7 @@ final class CollectionRef {
   String format() => '$instanceId:$id';
 
   @override
-  bool operator ==(Object other) =>
-      other is CollectionRef &&
-      other.instanceId == instanceId &&
-      other.id == id;
-
-  @override
-  int get hashCode => Object.hash(instanceId, id);
+  List<Object?> get fields => [instanceId, id];
 
   @override
   String toString() => 'CollectionRef(${format()})';

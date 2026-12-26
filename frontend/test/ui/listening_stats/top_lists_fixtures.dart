@@ -130,7 +130,7 @@ class TopListsHarness {
           ),
     );
     await tester.pumpWidget(
-      browse.wrap(
+      browse.wrapSignedIn(
         const ListeningStatsPage(),
         offline: offline,
         overrides: [

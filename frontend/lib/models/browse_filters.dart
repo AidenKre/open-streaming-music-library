@@ -1,29 +1,27 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// How a surface's Downloaded filter reacts to connectivity.
 enum OfflineFilterPolicy {
   /// Offline switches Downloaded on; reconnecting undoes only that ON.
-  /// The root browse tabs and Search.
+  /// For a page with a filter of its own.
   autoApply,
 
-  /// Never touched by connectivity (Home's chip and See all).
+  /// Never touched by connectivity: Home's filter, and the one of its recently
+  /// played list.
   manual,
 }
 
-/// The filter-chip selection for one browse surface (a root browse tab,
-/// Search or Home). Session-only: the surface's
-/// `BrowseFilterControls` holds it; it is never global or persisted.
+/// The filter-chip selection for one browse surface. Session-only: it is held
+/// by the page or view model it belongs to, never global or persisted.
 ///
 /// Minimal on purpose — a new filter is a new field + `copyWith` arg, a chip in
-/// `FilterBar`, and its query clause. The search query is deliberately NOT
-/// here; it belongs to `LibrarySearchController`.
+/// `FilterBar`, and its query clause. The search text is not part of it.
 ///
 /// Offline mode switches Downloaded on ([wentOffline]) as a sensible default,
 /// but never locks it: the user can switch it off to browse the full library
 /// from local metadata. Reconnecting ([cameOnline]) undoes only an ON that
 /// offline applied and the user left alone.
-@immutable
-class BrowseFilters {
+class BrowseFilters extends ValueEqual {
   const BrowseFilters({
     this.downloaded = false,
     this.downloadedByOffline = false,
@@ -75,15 +73,17 @@ class BrowseFilters {
       ? copyWith(downloaded: false, downloadedByOffline: false)
       : this;
 
-  @override
-  bool operator ==(Object other) =>
-      other is BrowseFilters &&
-      other.downloaded == downloaded &&
-      other.downloadedByOffline == downloadedByOffline &&
-      other.policy == policy;
+  /// The filters once the connection, last seen [wasOffline], is [isOffline].
+  BrowseFilters withConnection({
+    required bool wasOffline,
+    required bool isOffline,
+  }) {
+    if (isOffline == wasOffline) return this;
+    return isOffline ? wentOffline() : cameOnline();
+  }
 
   @override
-  int get hashCode => Object.hash(downloaded, downloadedByOffline, policy);
+  List<Object?> get fields => [downloaded, downloadedByOffline, policy];
 
   @override
   String toString() =>

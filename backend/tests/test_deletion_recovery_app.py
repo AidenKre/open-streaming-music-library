@@ -62,7 +62,7 @@ def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(
     assert names[at - 1 : at + 2] == [
         ("upload validation", False),
         ("deletion jobs", False),
-        ("storage reservations", False),
+        ("batch edits", False),
     ]
     assert names[-1] == ("deletion janitor", False)
 
