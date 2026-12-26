@@ -740,11 +740,15 @@ mixin _BatchEditQueries
       });
 
   /// The person took the server's version of [uuid], which is [revision]: the
-  /// edits of it made after the one they gave up build on that version.
+  /// edits of it made after the one they gave up build on that version. Not so
+  /// after a waiting edit, which keeps its sentence: nobody was asked about
+  /// another version, so the server still says when those edits are behind.
   Future<void> buildOnTakenServerVersion(String uuid, int revision) async {
     final taken = await customSelect(
       'SELECT MAX(id) AS id FROM ($_editedTracks) WHERE uuid_id = ? '
-      "AND status = '${PendingEditStatus.takeServer}'",
+      "AND status = '${PendingEditStatus.takeServer}' "
+      'AND id NOT IN (SELECT id FROM pending_edits '
+      'WHERE uuid_id IS NOT NULL AND rejection_reason IS NOT NULL)',
       variables: [Variable.withString(uuid)],
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).getSingle();

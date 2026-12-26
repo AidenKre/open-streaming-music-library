@@ -31,10 +31,6 @@ Future<(EditOutboxHarness, EditServer, int)> _waiting() async {
   return (h, server, id!);
 }
 
-/// The title this device shows for [uuid].
-Future<Object?> _title(EditOutboxHarness h, String uuid) async =>
-    (await h.db.readEditableColumns(uuid))['title'];
-
 List<String> _toasts(EditOutboxHarness h) => [
   for (final toast in queuedToasts(h.container)) toast.message,
 ];
@@ -42,6 +38,7 @@ List<String> _toasts(EditOutboxHarness h) => [
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _reasonTests();
+  _otherDeviceTests();
   _unreachableTests();
   _whileSentTests();
 }
@@ -51,7 +48,7 @@ void _reasonTests() {
       'giving it up shows what the server has and lets the next edit of the '
       'track go', () async {
     final (h, server, id) = await _waiting();
-    final [waiting] = await h.outbox.watchWaitingTracks().first;
+    final [waiting] = await h.outbox.watchWaitingTrackEdits().first;
     expect((waiting.id, waiting.rejectionReason), (id, _sentence));
     server.patches.answerOnce(_unwritable);
     await h.editTrack('a', {'genre': 'Jazz'});
@@ -63,7 +60,7 @@ void _reasonTests() {
     expect(await h.entries(), isEmpty);
     expect(server.valuesOf('genre')['a'], 'Jazz');
     expect(server.valuesOf('title')['a'], 'Noon');
-    expect(await _title(h, 'a'), 'Noon');
+    expect(await h.shown('a', 'title'), 'Noon');
     expect(_toasts(h), isEmpty);
 
     // A batch with a reason is not sent by itself again, so it gets none.
@@ -91,7 +88,7 @@ void _reasonTests() {
       expect(batchEntry.rejectionReason, isNotNull);
 
       expect(
-        [for (final e in await h.outbox.watchWaitingTracks().first) e.id],
+        [for (final e in await h.outbox.watchWaitingTrackEdits().first) e.id],
         [id],
       );
       await h.outbox.giveUpWaiting(batchEntry.id);
@@ -100,9 +97,36 @@ void _reasonTests() {
       expect({
         for (final e in await h.entries()) e.id: e.status,
       }, containsPair(batchEntry.id, 'pending'));
-      expect(await _title(h, 'c'), 'Two');
+      expect(await h.shown('c', 'title'), 'Two');
     },
   );
+}
+
+void _otherDeviceTests() {
+  test('giving up an edit does not send the one behind it over a change of '
+      'another device', () async {
+    final (h, server, id) = await _waiting();
+    await h.editTrack('a', {'genre': 'Jazz'});
+    server.change('a', {'genre': 'Rock'});
+
+    await h.outbox.giveUpWaiting(id);
+
+    expect(server.valuesOf('genre')['a'], 'Rock');
+    final [behind] = await h.entries();
+    expect(behind.status, 'conflicted');
+  });
+
+  test('the edit behind a given-up one that the server had saved is sent '
+      'without a question', () async {
+    final (h, server, id) = await _waiting();
+    await h.editTrack('a', {'genre': 'Jazz'});
+    server.change('a', {'title': 'Mine'});
+
+    await h.outbox.giveUpWaiting(id);
+
+    expect(server.valuesOf('genre')['a'], 'Jazz');
+    expect(await h.entries(), isEmpty);
+  });
 }
 
 void _unreachableTests() {
@@ -114,7 +138,7 @@ void _unreachableTests() {
 
     final [entry] = await h.entries();
     expect((entry.status, entry.rejectionReason), ('pending', _sentence));
-    expect(await _title(h, 'a'), 'Mine');
+    expect(await h.shown('a', 'title'), 'Mine');
     expect(_toasts(h), [unavailableOfflineMessage]);
   });
 
@@ -126,12 +150,12 @@ void _unreachableTests() {
 
     await h.outbox.giveUpWaiting(id);
 
-    expect(await _title(h, 'a'), 'Mine');
+    expect(await h.shown('a', 'title'), 'Mine');
     expect(_toasts(h), [unavailableUntilServerAnswersMessage]);
     server.http.onGetTrack = answers;
     await h.outbox.retryTakeServerResolutions();
     expect(await h.entries(), isEmpty);
-    expect(await _title(h, 'a'), 'Noon');
+    expect(await h.shown('a', 'title'), 'Noon');
   });
 }
 

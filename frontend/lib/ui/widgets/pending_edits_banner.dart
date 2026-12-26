@@ -23,17 +23,17 @@ class PendingEditsBanner extends ConsumerWidget {
     final total = counts.pending + counts.conflicted + counts.rejected;
     if (total == 0) return const SizedBox.shrink();
 
-    // The server's sentences of edits that wait on its admin: they will not
-    // go away by themselves, so they read in the attention colours.
+    // Edits the server gave a reason for can take the person to clear, so they
+    // read in the attention colours and open the sheet.
     final waiting =
         ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
     final colors = Theme.of(context).colorScheme;
-    final needsAttention = counts.conflicted > 0 || counts.rejected > 0;
-    final attention = needsAttention || waiting.isNotEmpty;
+    final attention =
+        counts.conflicted > 0 || counts.rejected > 0 || waiting.isNotEmpty;
     return Material(
       color: attention ? colors.errorContainer : colors.secondaryContainer,
       child: InkWell(
-        onTap: needsAttention ? () => showEditIssues(context) : null,
+        onTap: attention ? () => showEditIssues(context) : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
@@ -62,7 +62,7 @@ class PendingEditsBanner extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (needsAttention) const Text('Review'),
+              if (attention) const Text('Review'),
             ],
           ),
         ),

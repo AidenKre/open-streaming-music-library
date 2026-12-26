@@ -72,11 +72,11 @@ final rejectedEditIssuesProvider = FutureProvider<List<EditIssue>>(
 /// The waiting edits of single tracks that can be given up.
 final waitingEditIssuesProvider = FutureProvider<List<EditIssue>>(
   (ref) async =>
-      _issuesFor(ref, await ref.watch(_waitingTracksProvider.future)),
+      _issuesFor(ref, await ref.watch(_waitingTrackEditsProvider.future)),
 );
 
-final _waitingTracksProvider = StreamProvider<List<PendingEdit>>(
-  (ref) => ref.watch(editOutboxProvider).watchWaitingTracks(),
+final _waitingTrackEditsProvider = StreamProvider<List<PendingEdit>>(
+  (ref) => ref.watch(editOutboxProvider).watchWaitingTrackEdits(),
 );
 
 Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {

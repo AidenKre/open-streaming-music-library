@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../../helpers/pump_app.dart';
+import '../../helpers/recording_edits.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
 import '../../helpers/test_database.dart';
@@ -103,43 +104,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // An edit the server refused with a sentence of its own (its admin must
-  // act) waits: the banner shows the count and, under it, each sentence once.
-  testWidgets("waiting edits show the server's sentences once each", (
-    tester,
-  ) async {
-    const s1 =
-        "The server doesn't have permission to read this music. "
-        "The server's admin needs to fix it.";
-    const s2 = 'Another sentence.';
-    final db = testDatabase();
-    await seedTestBinding(db); // queue/outbox writes are fenced
-    for (final (uuid, reason) in [('u1', s1), ('u2', s1), ('u3', s2)]) {
-      await db.customStatement(
-        'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
-        "rejection_reason, updated_at) VALUES (?, '{\"title\":\"T\"}', "
-        "'db_only', 'pending', ?, 0)",
-        [uuid, reason],
-      );
-    }
-
-    await pumpApp(
-      tester,
-      const PendingEditsBanner(),
-      scaffold: true,
-      overrides: [databaseProvider.overrideWithValue(db)],
-    );
-    await tester.pump();
-    await tester.pump();
-
-    expect(find.text('3 edits pending'), findsOneWidget);
-    expect(find.text(s1), findsOneWidget);
-    expect(find.text(s2), findsOneWidget);
-    expect(find.text('Review'), findsNothing);
-    expect(_bannerColor(tester), _colors(tester).errorContainer);
-
-    await teardownTree(tester);
-  });
+  _waitingSentenceTests();
 
   testWidgets('Dismiss goes through EditControls', (tester) async {
     final db = testDatabase();
@@ -157,7 +122,7 @@ void main() {
       scaffold: true,
       overrides: [
         databaseProvider.overrideWithValue(db),
-        editControlsProvider.overrideWithValue(_RecordingEdits(calls)),
+        editControlsProvider.overrideWithValue(RecordingEdits(calls)),
       ],
     );
     await tester.pump();
@@ -257,7 +222,7 @@ void main() {
           await seedTrackRow(db, id, title: 'Song'); // artist 'OldA'
           await insertEdit(db, id, status: 'conflicted');
           final calls = <String>[];
-          await pumpBanner(tester, db, edits: _RecordingEdits(calls));
+          await pumpBanner(tester, db, edits: RecordingEdits(calls));
           await openSheet(tester);
 
           expect(find.text('Song — OldA'), findsOneWidget);
@@ -322,7 +287,7 @@ void main() {
         await pumpBanner(
           tester,
           db,
-          edits: _RecordingEdits(calls),
+          edits: RecordingEdits(calls),
           trackLookupFails: true,
         );
         await openSheet(tester);
@@ -366,6 +331,51 @@ void main() {
 ColorScheme _colors(WidgetTester tester) =>
     Theme.of(tester.element(find.byType(PendingEditsBanner))).colorScheme;
 
+void _waitingSentenceTests() {
+  // An edit the server refused with a sentence of its own (its admin must
+  // act) waits: the banner shows the count and, under it, each sentence once.
+  testWidgets("waiting edits show the server's sentences once each", (
+    tester,
+  ) async {
+    const s1 =
+        "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    const s2 = 'Another sentence.';
+    final db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
+    for (final (uuid, reason) in [('u1', s1), ('u2', s1), ('u3', s2)]) {
+      await db.customStatement(
+        'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
+        "rejection_reason, updated_at) VALUES (?, '{\"title\":\"T\"}', "
+        "'db_only', 'pending', ?, 0)",
+        [uuid, reason],
+      );
+    }
+
+    await pumpApp(
+      tester,
+      const PendingEditsBanner(),
+      scaffold: true,
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('3 edits pending'), findsOneWidget);
+    expect(find.text(s1), findsOneWidget);
+    expect(find.text(s2), findsOneWidget);
+    expect(find.text('Review'), findsOneWidget);
+    expect(_bannerColor(tester), _colors(tester).errorContainer);
+
+    await tester.tap(find.text('Review'));
+    await tester.pump(); // start the sheet route
+    await tester.pump(const Duration(seconds: 1)); // finish its animation
+    expect(find.text('Take server'), findsNWidgets(3));
+
+    await teardownTree(tester);
+  });
+}
+
 Color? _bannerColor(WidgetTester tester) => tester
     .widget<Material>(
       find
@@ -376,22 +386,6 @@ Color? _bannerColor(WidgetTester tester) => tester
           .first,
     )
     .color;
-
-class _RecordingEdits implements EditControls {
-  _RecordingEdits(this.calls);
-  final List<String> calls;
-  @override
-  Future<void> resolveKeepMine(int entryId) async => calls.add('keep $entryId');
-  @override
-  Future<void> resolveTakeServer(int entryId) async =>
-      calls.add('take $entryId');
-  @override
-  Future<void> dismissRejected(int entryId) async =>
-      calls.add('dismiss $entryId');
-  @override
-  Future<void> giveUpWaiting(int entryId) async =>
-      calls.add('give up $entryId');
-}
 
 /// The local track read fails (a database error).
 class _FailingTrackLookup extends BrowseRepository {

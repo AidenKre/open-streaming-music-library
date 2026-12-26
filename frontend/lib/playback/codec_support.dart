@@ -23,6 +23,10 @@ enum AudioCodecFamily {
   /// How the codec is named to the user.
   final String label;
 
+  /// Whether a track of [codec] is a WAV file, to which the server writes no
+  /// tags. The server tells one by its name, which the app does not have.
+  static bool takesNoTags(String? codec) => of(codec) == pcm;
+
   /// The family of a codec name as the server reports it (ffprobe's
   /// `codec_name`), or null for a codec outside the five (unknown, never
   /// assumed unsupported).

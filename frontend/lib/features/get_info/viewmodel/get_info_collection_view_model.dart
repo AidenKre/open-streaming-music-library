@@ -147,7 +147,7 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
     );
   }
 
-  /// Asks before files are rewritten. The server never writes to a WAV file.
+  /// Asks before files are rewritten.
   static Future<bool> _mayWriteFiles(
     PromptCommands prompts,
     CollectionInfo info,
@@ -155,9 +155,7 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
   ) async {
     if (mode == EditWriteMode.dbOnly) return true;
     final files = info.editedTracks
-        .where(
-          (track) => AudioCodecFamily.of(track.codec) != AudioCodecFamily.pcm,
-        )
+        .where((track) => !AudioCodecFamily.takesNoTags(track.codec))
         .length;
     return files == 0 || await askAboutFileWrite(prompts, files: files);
   }

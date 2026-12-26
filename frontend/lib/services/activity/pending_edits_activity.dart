@@ -30,8 +30,8 @@ final editsToAnswerActivityProvider = Provider<List<ActivityItem>>((ref) {
   ];
 });
 
-/// The unsent edits that need no answer. While the server says what they wait
-/// for, its admin has to act: only then is the item a warning and opens them.
+/// The unsent edits that need no answer. Only while the server says what they
+/// wait for is the item a warning that opens them.
 final waitingEditsActivityProvider = Provider<List<ActivityItem>>((ref) {
   final pending = ref.watch(pendingEditCountsProvider).value?.pending ?? 0;
   if (pending == 0) return const [];

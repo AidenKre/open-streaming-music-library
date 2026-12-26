@@ -5,6 +5,7 @@ import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
 import '../../helpers/pump_app.dart';
+import '../../helpers/recording_edits.dart';
 
 /// Opens the sheet over these edits.
 Future<void> _openSheet(
@@ -64,17 +65,10 @@ void _waitingTests() {
   });
 }
 
-class _GivenUp extends Fake implements EditControls {
-  final ids = <int>[];
-
-  @override
-  Future<void> giveUpWaiting(int entryId) async => ids.add(entryId);
-}
-
 void _heldTests() {
   testWidgets('a waiting edit of one track is listed by name with its reason, '
       'which is not listed twice, and can be given up', (tester) async {
-    final controls = _GivenUp();
+    final calls = <String>[];
     await _openSheet(
       tester,
       waitingFor: const ['The disk is full.', 'Check at next start.'],
@@ -85,14 +79,14 @@ void _heldTests() {
           rejectionReason: 'Check at next start.',
         ),
       ],
-      controls: controls,
+      controls: RecordingEdits(calls),
     );
 
     expect(find.widgetWithText(ListTile, 'Naima'), findsOneWidget);
     expect(find.text('Check at next start.'), findsOneWidget);
     expect(find.text('The disk is full.'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Take server'));
-    expect(controls.ids, [7]);
+    expect(calls, ['give up 7']);
     await teardownTree(tester);
   });
 }

@@ -614,12 +614,11 @@ class EditOutbox implements LossReporter {
           ref: ref,
         );
         if (sendAgain) return _Answer.sendAgain;
-        // The answer to the save was lost, and the server never writes tags to
-        // a WAV file. It tells one by its name, which the app does not have.
+        // The answer to the save, which tells of its file, was lost.
         final isFileLeft =
             saved != null &&
             _wantsFile(row) &&
-            AudioCodecFamily.of(saved.metadata.codec) == AudioCodecFamily.pcm;
+            AudioCodecFamily.takesNoTags(saved.metadata.codec);
         return isFileLeft ? _Answer.fileLeft : _Answer.recorded;
       case EditWaits(:final sentence?):
         // It may be saved all the same: the client sends a request again whose
@@ -723,7 +722,7 @@ class EditOutbox implements LossReporter {
       _watchThoseIn(PendingEditStatus.rejected);
 
   /// The edits that [giveUpWaiting] takes.
-  Stream<List<PendingEdit>> watchWaitingTracks() =>
+  Stream<List<PendingEdit>> watchWaitingTrackEdits() =>
       (db.select(db.pendingEdits)..where((t) => t.isWaitingTrackEdit)).watch();
 
   Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
@@ -750,7 +749,7 @@ final pendingEditCountsProvider =
       return ref.watch(databaseProvider).watchPendingEditCounts();
     });
 
-/// The server's sentences for the pending edits that wait on its admin (each
+/// The server's sentences for the pending edits it gave a reason for (each
 /// once), shown under the pending-edits banner's count.
 final waitingEditSentencesProvider = StreamProvider<List<String>>((ref) {
   return ref
