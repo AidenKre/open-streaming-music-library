@@ -275,6 +275,7 @@ mixin _BatchEditQueries
             writeMode: entry.writeMode,
             baseRevision: Value(track.baseRevision),
             originalValuesJson: Value(track.originalValuesJson),
+            tagsChanged: Value(track.tagsChanged),
             updatedAt: entry.updatedAt,
           ),
       ]);
