@@ -28,7 +28,7 @@ AlbumInfoFacts albumFacts({
   Duration? length = const Duration(minutes: 40, seconds: 37),
   int? serverBytes = 292000000,
   int downloadedCount = 4,
-  String? format = 'FLAC',
+  String? format = 'FLAC · 16 bit · 44.1 kHz (all 11)',
   int? discCount = 1,
 }) => AlbumInfoFacts(
   trackCount: trackCount,

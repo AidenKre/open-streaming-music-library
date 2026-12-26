@@ -3,8 +3,10 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/sample_rate_text.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/collection_facts.dart';
 import 'package:frontend/models/ui/collection_info.dart';
@@ -185,6 +187,29 @@ class CollectionInfoRepository {
     return milliseconds == null ? null : Duration(milliseconds: milliseconds);
   }
 
+  static String _oneFormat(String codec, List<TrackUI> tracks) {
+    final bits = _sharedBy(tracks, (track) => track.bitDepth);
+    final hz = _sharedBy(tracks, (track) => track.sampleRateHz);
+    final format = joinKnownFacts([
+      codec,
+      if (bits != null) formatBitDepth(bits),
+      if (hz != null) formatSampleRate(hz),
+    ])!;
+    return tracks.length == 1
+        ? format
+        : '$format (all ${formatCount(tracks.length)})';
+  }
+
+  /// The value that every one of [tracks] has; null where one differs or has
+  /// none.
+  static T? _sharedBy<T>(
+    Iterable<TrackUI> tracks,
+    T? Function(TrackUI track) valueOf,
+  ) {
+    final values = tracks.map(valueOf).toSet();
+    return values.length == 1 ? values.single : null;
+  }
+
   static int? _discsOf(List<TrackUI> tracks) {
     final discs = {for (final track in tracks) track.discNumber};
     return discs.contains(null) ? null : discs.length;
@@ -197,7 +222,9 @@ class CollectionInfoRepository {
       if (codec != null) counts[codec] = (counts[codec] ?? 0) + 1;
     }
     if (counts.isEmpty) return null;
-    if (counts.values.first == tracks.length) return counts.keys.first;
+    if (counts.values.first == tracks.length) {
+      return _oneFormat(counts.keys.first, tracks);
+    }
     final commonFirst = counts.entries.sorted(
       (a, b) => b.value != a.value
           ? b.value.compareTo(a.value)

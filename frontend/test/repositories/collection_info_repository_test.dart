@@ -52,6 +52,8 @@ Future<void> _track(
   bool downloaded = false,
   bool damaged = false,
   int disc = 1,
+  int? sampleRate = 44100,
+  int? bitDepth = 16,
   Set<String> unknown = const {},
 }) => _seed.track(
   uuid,
@@ -65,6 +67,8 @@ Future<void> _track(
   downloaded: downloaded,
   damaged: damaged,
   discNumber: disc,
+  sampleRate: sampleRate,
+  bitDepth: bitDepth,
   unknown: unknown,
 );
 
@@ -95,7 +99,10 @@ void _albumFactTests() {
         'and name a codec alone only when all tracks have it', () async {
       await _track('a');
       await _track('b');
-      expect((await _info(_air)).facts, _factsOfTwo(format: 'FLAC'));
+      expect(
+        (await _info(_air)).facts,
+        _factsOfTwo(format: 'FLAC · 16 bit · 44.1 kHz (all 2)'),
+      );
 
       await _track('c', duration: null, codec: null);
       await _track('d', masterSize: null, codec: null);

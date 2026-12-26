@@ -46,8 +46,9 @@ final class AlbumInfoFacts extends CollectionFacts {
     required this.discCount,
   });
 
-  /// 'FLAC' when all tracks have that codec, else how many have each: 'FLAC 9,
-  /// MP3 2'. Null when no codec is known.
+  /// When all tracks have one codec, that with the bit depth and sample rate
+  /// they share: 'FLAC · 16 bit · 44.1 kHz (all 11)'. Else how many have each
+  /// codec: 'FLAC 9, MP3 2'. Null when no codec is known.
   final String? format;
 
   /// How many discs the tracks are on; null while one has no disc number.

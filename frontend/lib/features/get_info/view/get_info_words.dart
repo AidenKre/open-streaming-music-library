@@ -20,7 +20,7 @@ List<FactLine> trackFactLines(GetInfoFacts facts) => [
   ('Codec', facts.codec ?? _unknown),
   ('Bitrate', _known(facts.bitrateKbps, (kbps) => '$kbps kbps')),
   ('Sample rate', _known(facts.sampleRateHz, formatSampleRate)),
-  if (facts.bitDepth case final bits?) ('Bit depth', '$bits bit'),
+  if (facts.bitDepth case final bits?) ('Bit depth', formatBitDepth(bits)),
   ('Duration', _known(facts.length, formatTrackTime)),
   ('Channels', _known(facts.channels, _channelsText)),
   if (facts.serverBytes case final bytes?) ('Size', formatBytesBriefly(bytes)),
