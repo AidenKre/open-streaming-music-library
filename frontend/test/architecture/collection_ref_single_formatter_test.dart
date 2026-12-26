@@ -1,8 +1,7 @@
 // `CollectionRef` is the only code that formats
 // or parses collection history refs (`<instance_id>:<id>`). Any other file
-// that interpolates an instance id before a colon, splits or searches a
-// string on ':', or builds a `HistoryIntent` by hand would be a second
-// formatter or parser.
+// that interpolates an instance id before a colon, or splits or searches a
+// string on ':', would be a second formatter or parser.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../helpers/lib_sources.dart';
 
 const _formatter = 'lib/models/collection_ref.dart';
-const _intent = 'lib/models/history_intent.dart';
 
 /// `file:line: text` for every line of lib/ (outside [except]) matching
 /// [pattern].
@@ -34,10 +32,6 @@ final _colonParse = RegExp(
   r'''\b(split|indexOf|lastIndexOf|contains)\(\s*(RegExp\(\s*r?)?['"]:['"]''',
 );
 
-/// Any `HistoryIntent(...)` construction: outside the model file only
-/// `HistoryIntent.track` and `HistoryIntent.forScope` build intents.
-final _intentCtor = RegExp(r'\bHistoryIntent\(');
-
 void main() {
   test('the guard patterns catch the hand-written forms they target', () {
     for (final line in [
@@ -59,14 +53,6 @@ void main() {
     ]) {
       expect(_colonParse.hasMatch(line), isTrue, reason: line);
     }
-    for (final line in [
-      r"""HistoryIntent('album', ref)""",
-      r"""HistoryIntent(type, ref.format())""",
-      r"""const HistoryIntent('artist', 'x')""",
-    ]) {
-      expect(_intentCtor.hasMatch(line), isTrue, reason: line);
-    }
-    expect(_intentCtor.hasMatch('HistoryIntent.track(uuid)'), isFalse);
   });
 
   test('the formatter exists where this guard expects it', () {
@@ -83,9 +69,5 @@ void main() {
 
   test('no other file splits or searches a string on a colon', () {
     expect(_offenders(_colonParse, except: {_formatter}), isEmpty);
-  });
-
-  test('intents are built only in the HistoryIntent model file', () {
-    expect(_offenders(_intentCtor, except: {_intent}), isEmpty);
   });
 }

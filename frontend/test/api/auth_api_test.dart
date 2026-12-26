@@ -152,7 +152,7 @@ void main() {
         'username': 'alice',
         'password': 'pw-secret-1',
       });
-      expect(session.credentials.token, 'api-token-A');
+      expect(session.credentials.sessionToken, 'api-token-A');
       expect(session.serverInstanceId, 'inst-1');
     });
 
