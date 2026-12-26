@@ -40,12 +40,13 @@ from typing import Self, TypedDict, Unpack, cast
 
 import pytest
 
+from app.core.journaled_file import JournaledFile
 from app.database.database import Database
 from app.services import deletion_recovery, deletion_worker
 from app.services.cover_art_manager import CoverArtManager
 from app.services.deletion_recovery import DeletionJanitor
 from app.services.deletion_worker import DeletionExecutor, DeletionWorker
-from app.services.master_paths import JournaledFile, MasterVerdict
+from app.services.master_paths import MasterVerdict
 from app.services.track_locks import TrackLocks
 from tests.deletion_world import (
     BOOT,

@@ -8,7 +8,6 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Iterable
-from typing import TYPE_CHECKING
 
 from app.core import job_runtime
 from app.core.deletion_states import (
@@ -16,13 +15,11 @@ from app.core.deletion_states import (
     ITEM_DETAIL_CODES,
     ITEM_ERROR_CODES,
 )
+from app.core.journaled_file import JournaledFile
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.database.operation_receipts import Replay as OpReplay
 from app.models.deletions import DeletionJobRequest
-
-if TYPE_CHECKING:
-    from app.services.master_paths import JournaledFile
 
 
 class DeletionRecheckFailed(Exception):
@@ -302,7 +299,7 @@ class DeletionPart(DatabaseCore):
         base_revision: int,
         original_path: str,
         quarantine_path: str | None,
-        identity: "JournaledFile | None",
+        identity: JournaledFile | None,
         cover_art_id: int | None,
         master_missing: bool,
         now: int,

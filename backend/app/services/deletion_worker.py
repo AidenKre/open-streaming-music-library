@@ -13,6 +13,7 @@ from typing import ClassVar, Protocol
 
 from app.core.durable_fs import fsync_dir
 from app.core.invariant import not_none
+from app.core.journaled_file import JournaledFile
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
@@ -31,7 +32,6 @@ from app.services.keyed_locks import LocksBusy
 
 # The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (
-    JournaledFile,
     MasterState,
     check_master_path,
     is_journaled_file,

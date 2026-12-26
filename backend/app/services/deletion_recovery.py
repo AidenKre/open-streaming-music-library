@@ -9,6 +9,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
+from app.core.journaled_file import JournaledFile
 from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.library import library_root
@@ -17,7 +18,6 @@ from app.services.deletion_worker import _EXTENSION, ArtRelease, DeletionExecuto
 from app.services.encoded_cache import TrackCaches
 from app.services.keyed_locks import LocksBusy
 from app.services.master_paths import (
-    JournaledFile,
     MasterState,
     check_master_path,
     is_journaled_file,
