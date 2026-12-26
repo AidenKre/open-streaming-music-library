@@ -208,8 +208,8 @@ void _queryTests() {
       await _add('plain', title: 'Emile again');
 
       expect(await _singles(query: 'beyonce'), ['accent']);
-      expect(await _singles(query: 'émile'), ['plain', 'capital']);
-      expect(await _singles(query: 'emile'), ['plain', 'capital']);
+      expect(await _singles(query: 'émile'), ['capital', 'plain']);
+      expect(await _singles(query: 'emile'), ['capital', 'plain']);
     });
 
     test('a blank query keeps every single', () async {

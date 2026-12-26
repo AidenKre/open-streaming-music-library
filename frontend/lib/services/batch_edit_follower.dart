@@ -5,12 +5,12 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/batch_edit.dart';
-import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
+import 'package:frontend/services/edit_refusals.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What the server last said of the batches this app asks about, by batch id.
@@ -216,26 +216,19 @@ class BatchEditFollower {
   /// Whether [batch] has ended.
   Future<bool> _askAbout(SentBatch batch, String token) async {
     final batchId = batch.batchId;
-    final BatchEditAnswer answer;
+    final BatchEditStatus answer;
     try {
       answer = await sender.api.batchEditStatus(batchId);
     } on ApiException catch (e) {
-      if (!_isRefusal(e)) rethrow;
-      final outcome = await sender.recordRefusal(
-        batch,
-        e,
-        token,
-        // The batch can have ended with it, or the question alone.
-        maybeSaved: e.errorCode == libraryFolderUnusableCode,
-      );
-      _tellEnded(batchId);
-      if (outcome != RefusedBatch.waits) onOutOfTheWay();
-      return true;
+      if (!isUnknownBatch(e)) rethrow;
+      return _endRefused(batch, e, token);
     }
     switch (answer) {
       case BatchEditRunning(:final progress):
         _tell(progress: {..._told.progress, batchId: ?progress});
         return false;
+      case BatchEditRefused(:final error):
+        return _endRefused(batch, error, token);
       case BatchEditSaved(:final filesLeft):
         await sender.recordSaved(batch.entryId, answer, token);
         _tellEnded(batchId);
@@ -248,6 +241,23 @@ class BatchEditFollower {
         onOutOfTheWay();
         return true;
     }
+  }
+
+  /// Records that [batch] ended with [error] and nothing of it was saved.
+  Future<bool> _endRefused(
+    SentBatch batch,
+    ApiException error,
+    String token,
+  ) async {
+    final outcome = await sender.recordRefusal(
+      batch,
+      error,
+      token,
+      maybeSaved: false,
+    );
+    _tellEnded(batch.batchId);
+    if (outcome != RefusedBatch.waits) onOutOfTheWay();
+    return true;
   }
 
   void _tellEnded(String batchId) =>
@@ -268,12 +278,4 @@ class BatchEditFollower {
     _filesWaits[batchId] = (interval: interval, left: interval);
     _tell(filesLeft: {..._told.filesLeft, batchId: left});
   }
-
-  /// Whether [e] is how the server ended the batch. Any other answer, such as
-  /// a proxy's or that of a busy database, is about the question alone.
-  static bool _isRefusal(ApiException e) =>
-      e.servedBy != null &&
-      (e.details != null || e.hasStringDetail) &&
-      !const {401, 403, 408, 429}.contains(e.statusCode) &&
-      e.errorCode != databaseBusyCode;
 }

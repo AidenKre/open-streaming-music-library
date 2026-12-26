@@ -121,7 +121,7 @@ void main() {
   test('raising a revision never leaves a row without one', () async {
     await db.into(db.tracks).insert(tracksCompanionFromDto(_dto('u1', 3)));
 
-    await db.updateTrackRevision('u1', 4);
+    await db.setRevision('u1', 4);
     expect(await _revisionOf(db, 'u1'), 4);
 
     await db.recordOwnEditRevision('u1', 6, currentAsOf: null);

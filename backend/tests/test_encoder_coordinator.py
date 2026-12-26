@@ -27,6 +27,7 @@ from app.services.encoder_coordinator import (
     EncodeResult,
     PrefetchOutcome,
     SourceAudio,
+    SourceChanged,
     SourceUnavailable,
     TranscodeFn,
 )
@@ -689,7 +690,7 @@ class TestSourceChangedDuringEncode:
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn)
         _, default_cache, _ = c._snapshot_default_state()
 
-        assert (
+        with pytest.raises(SourceChanged):
             c.encode_for_stream(
                 "u1",
                 quality,
@@ -698,8 +699,6 @@ class TestSourceChangedDuringEncode:
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
-            is None
-        )
         assert not c.cache.has("u1", quality)
         assert not must(default_cache).has("u1", quality)
         assert list(c._scratch_dir.glob("*.m4a")) == []
@@ -770,11 +769,11 @@ class TestShutdown:
             c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
         )
         conversions: list[int] = []
-        c.enqueue_prefetch("running", "320")
+        c.enqueue_prefetch(["running"], "320")
         assert first_started.wait(timeout=10)
         # The backlog: prefetches, the warm of a default change and a conversion.
-        c.enqueue_prefetch("queued-1", "320")
-        c.enqueue_prefetch("queued-2", "256")
+        c.enqueue_prefetch(["queued-1"], "320")
+        c.enqueue_prefetch(["queued-2"], "256")
         c.set_default_quality("128")
         c.submit_conversion(lambda slot: conversions.append(7))
         c.shutdown()
@@ -850,7 +849,7 @@ class TestPoolErrorLog:
         c.owner_lookup = owner_of
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
-            c.enqueue_prefetch("uuid-a", "320")
+            c.enqueue_prefetch(["uuid-a"], "320")
             assert must(c.pool).wait_idle(10)
             c.drain()
 
@@ -1123,7 +1122,7 @@ class TestToolsRunUnderTheirSlotOrLane:
         c.pool = _NoSlotPool()
         c.owner_lookup = lambda _uuid: ADMIN_OWNER
 
-        assert c.enqueue_prefetch("uuid-a", "320") is PrefetchOutcome.QUEUED
+        assert c.enqueue_prefetch(["uuid-a"], "320") == [PrefetchOutcome.QUEUED]
         c.drain()
 
         assert [o.held for o in probed] == [ToolLane.PLAYBACK]

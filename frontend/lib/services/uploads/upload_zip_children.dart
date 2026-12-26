@@ -8,9 +8,13 @@ import 'dart:developer' as developer;
 
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/count_text.dart' show formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/uploads/upload_folder_walk.dart'
+    show otherFilesIgnoredText;
+import 'package:frontend/services/uploads/upload_item_pages.dart'
+    show uploadItemPageSize;
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show isServerRefusedReview, needsUserAttention, offersReview;
 import 'package:frontend/services/uploads/upload_status_text.dart';
@@ -71,15 +75,14 @@ class ZipChildren {
   String get countsText => [
     '${formatCount(valid)} valid',
     '${formatCount(failed)} failed',
-    if (skipped != null)
-      countText(skipped!, '1 other file ignored', 'other files ignored'),
+    if (skipped != null) otherFilesIgnoredText(skipped!),
     if (checking > 0) '${formatCount(checking)} still checking',
     if (cancelled > 0) '${formatCount(cancelled)} cancelled',
   ].join(' · ');
 }
 
-/// [UploadZipChildren.open] was overtaken by a newer open before its first
-/// page answered: the reader now holds the newer list, not this one.
+/// [UploadZipChildren.open] was overtaken by a newer open, or closed, before
+/// its first page answered: the reader does not hold its list.
 class ListSuperseded implements Exception {
   const ListSuperseded();
 }
@@ -165,7 +168,8 @@ class UploadZipChildren {
   String? _batchUuid;
   String? _parentItemUuid;
   var _list = _ReadSoFar(more: false);
-  // Bumped by every [open]: a page that answers for an older list is dropped.
+  // Bumped by [open], [refresh] and [close]: a page that answers for an older
+  // list is dropped.
   var _generation = 0;
   Future<void>? _loading;
   void Function(ZipChildren snapshot)? _onRefreshed;
@@ -188,7 +192,7 @@ class UploadZipChildren {
   /// Starts the list of [parentItemUuid]'s files in [batchUuid] and reads its
   /// first server page. Errors reach the caller; the list is then not open.
   /// A [loadMore] asked meanwhile joins this read. Throws [ListSuperseded]
-  /// when a newer [open] started before this one's page answered.
+  /// when a newer [open] or [close] came before this one's page answered.
   /// [onRefreshed] receives the list each time it was read again.
   Future<ZipChildren> open(
     String batchUuid,
@@ -280,9 +284,12 @@ class UploadZipChildren {
     return future;
   }
 
-  /// [parentItemUuid]'s list is no longer shown: it is not read again.
+  /// [parentItemUuid]'s list is no longer shown: no more of it is read, and
+  /// what a read under way still answers is dropped.
   void close(String parentItemUuid) {
     if (parentItemUuid != _parentItemUuid) return;
+    _generation++;
+    _loading = null;
     _onRefreshed = null;
     _refreshTimer?.cancel();
     _refreshTimer = null;
@@ -381,7 +388,7 @@ class UploadZipChildren {
     return _api.listItems(
       _batchUuid!,
       after: after,
-      limit: 100,
+      limit: uploadItemPageSize,
       wait: BindingWait.forPendingVerdict,
     );
   }
@@ -455,5 +462,12 @@ class UploadZipChildren {
 }
 
 final uploadZipChildrenProvider = Provider<UploadZipChildren>(
-  (ref) => UploadZipChildren(ref.read(uploadsApiProvider)),
+  (ref) => ref.read(newUploadZipChildrenProvider)(),
+);
+
+/// Makes a reader of its own for each page of an archive's files, as the pages
+/// of several archives can be open at once.
+final newUploadZipChildrenProvider = Provider<UploadZipChildren Function()>(
+  (ref) =>
+      () => UploadZipChildren(ref.read(uploadsApiProvider)),
 );

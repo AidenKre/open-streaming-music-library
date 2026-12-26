@@ -1085,7 +1085,7 @@ void main() {
     );
   });
 
-  group('watchBatch', () {
+  group('watchBatches of one batch', () {
     test('the intents of one batch of this sign-in, in the display order, '
         'through the batch index', () async {
       await store.insertAll(token, [
@@ -1109,7 +1109,7 @@ void main() {
           );
 
       counter.reset();
-      final rows = await store.watchBatch(token, 'b-1').first;
+      final rows = await store.watchBatches(token, ['b-1']).first;
       final intentSql = _intentReads(counter);
 
       expect([for (final r in rows) r.itemUuid], ['a', 'b']);
@@ -1137,7 +1137,7 @@ void main() {
       await store.insertAll(token, [_intent('a', 0)], state: .allocating);
       final seen = <List<String>>[];
       final sub = store
-          .watchBatch(token, 'b-1')
+          .watchBatches(token, ['b-1'])
           .listen((rows) => seen.add([for (final r in rows) r.itemUuid]));
       addTearDown(sub.cancel);
       await pumpEventQueue();
@@ -1870,7 +1870,7 @@ void main() {
         ))?.itemUuid;
 
     test('answers an intent that still waits for bytes', () async {
-      for (final state in ['needs_reselect', 'allocated', 'transferring']) {
+      for (final state in UploadStateGroup.needsBytesHere.states.wireNames) {
         await db.customStatement('DELETE FROM upload_intents');
         await put('i-$state', state: state);
         expect(await find(), 'i-$state', reason: state);
@@ -1880,7 +1880,6 @@ void main() {
     test('answers none in any other state', () async {
       var n = 0;
       for (final state in [
-        'allocating',
         'source_changed',
         'rejected',
         'cancelling',

@@ -47,11 +47,11 @@ void _stateTests() {
             album: 'Mezzanine',
             hasAlbumArt: true,
             coverArtId: 7,
+            length: const Duration(seconds: 330),
           ),
           status: PlayerStatus.playing,
           playWhenReady: true,
           processing: EngineProcessingState.ready,
-          catalogDuration: const Duration(seconds: 330),
           measuredDuration: const Duration(seconds: 331),
           volume: 0.3,
         ),
@@ -102,8 +102,7 @@ void _stateTests() {
       // The number of a cover the track no longer has.
       playing: playingAt(
         Duration.zero,
-        track: playerTrack('first', coverArtId: 7),
-        length: null,
+        track: playerTrack('first', coverArtId: 7, length: null),
       ),
     );
 

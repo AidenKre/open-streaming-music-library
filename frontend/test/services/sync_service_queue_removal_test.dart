@@ -45,7 +45,7 @@ void main() {
     );
     await repo.updatePlaybackCursor(
       sessionId: sessionId,
-      currentItemId: (await repo.getPlayOrderItemIds(sessionId))[300],
+      currentItemId: (await repo.itemIdsInPlayOrder(sessionId))[300],
       positionMs: 8000,
     );
     final writes = await watchPlaceWrites(db);

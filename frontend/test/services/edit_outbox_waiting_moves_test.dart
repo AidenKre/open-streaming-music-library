@@ -126,7 +126,9 @@ void _movedTogetherTests(_App app, _Server server) {
     await h.editAll(theBand, band, {
       'album_artist': 'Solo',
     }, revisions: _revisions);
+    server().http.changesStatus = 403;
     await h.outbox.flush();
+    server().http.changesStatus = 200;
     final id = await h.editAll(theBand, band, {
       'genre': 'Jazz',
     }, revisions: _revisions);
@@ -442,14 +444,12 @@ void _refusedNameTests(_App app, _Server server) {
 void _takenRenameTests() {
   test('taking the new name of an artist for sending rebuilds the search '
       'entries of artists and albums once', () async {
-    final rebuilds = CustomStatementCounter(
-      where: (sql) => sql.contains("VALUES('delete-all')"),
-    );
-    final db = testDatabase(interceptor: rebuilds);
+    final log = StatementLog();
+    final db = testDatabase(interceptor: log);
     final h = await EditOutboxHarness.seeded(db);
     final id = await h.rename(theBand, 'Octet');
     await h.editAll(firstAlbum, ['b', 'a'], {'album': 'Dawn'});
-    rebuilds.count = 0;
+    log.statements.clear();
 
     final taken = await db.takeBatchToSend(
       leavingOut: const {},
@@ -458,7 +458,11 @@ void _takenRenameTests() {
     );
 
     expect((taken! as ReadyBatch).batch.batchId, id);
-    expect(rebuilds.count, 2, reason: 'one for artists, one for albums');
+    expect(
+      log.countMatching((sql) => sql.contains("VALUES('delete-all')")),
+      2,
+      reason: 'one for artists, one for albums',
+    );
     expect(await h.foundArtists('Octet'), {7});
     expect(await h.foundAlbums('Dawn'), {3});
   });

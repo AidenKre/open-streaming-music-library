@@ -34,7 +34,7 @@ from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import ConfigureApp
 from tests.cover_art_manager_fixtures import files_under, stored_paths
 from tests.owned_database import OwnedTestDatabase
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sql_rows, sqlite_error
 
 EXTRACT = "app.services.cover_art_manager.extract_cover_art_bytes"
@@ -217,7 +217,7 @@ def test_an_oserror_for_one_track_does_not_stop_the_backfill(
     manager.backfill_cover_art()
 
     assert len(seen) == 2
-    assigned = [t for t in db.get_tracks() if t.metadata.cover_art_id is not None]
+    assigned = [t for t in stored_tracks(db) if t.metadata.cover_art_id is not None]
     assert len(assigned) == 1
 
 
@@ -275,7 +275,7 @@ def test_a_failed_read_of_the_waiting_tracks_starts_with_nothing_and_says_so(
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
         "Failed to get tracks missing cover art: database is locked"
     ]
-    assert [t.metadata.cover_art_id for t in db.get_tracks()] == [None]
+    assert [t.metadata.cover_art_id for t in stored_tracks(db)] == [None]
 
 
 def test_a_missing_file_marks_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -298,7 +298,7 @@ def test_a_usable_picture_is_assigned_and_not_marked(
     manager.backfill_cover_art()
 
     assert _unusable(db, track.uuid_id) == 0
-    assert next(t.metadata.cover_art_id for t in db.get_tracks()) is not None
+    assert next(t.metadata.cover_art_id for t in stored_tracks(db)) is not None
 
 
 def test_the_mark_changes_only_the_owners_track(tmp_path: Path) -> None:
@@ -447,7 +447,7 @@ class TestTheMarkIsClearedWithTheArt:
             file_size=SIZE_UNCHANGED,
         )
 
-        assert [t.metadata.title for t in db.get_tracks()] == ["Another title"]
+        assert [t.metadata.title for t in stored_tracks(db)] == ["Another title"]
         assert _unusable(db, track.uuid_id) == 1
 
 
@@ -553,7 +553,7 @@ class TestAFailedWriteForLackOfRoom:
 
     @staticmethod
     def _cover_art_ids(db: OwnedTestDatabase) -> dict[str | None, int | None]:
-        return {t.metadata.title: t.metadata.cover_art_id for t in db.get_tracks()}
+        return {t.metadata.title: t.metadata.cover_art_id for t in stored_tracks(db)}
 
     def _lines(self, caplog: pytest.LogCaptureFixture) -> list[str]:
         return [r.getMessage() for r in caplog.records if self.LINE in r.getMessage()]
@@ -887,7 +887,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             assert all(h.source == "cover_art" and h.level is WorkLevel.MAINTENANCE for h in helds)
             assert [released for _, _, released in w.extracted] == [False, False]
             assert helds[0] is not helds[1]
-            assert all(t.metadata.cover_art_id is not None for t in w.db.get_tracks())
+            assert all(t.metadata.cover_art_id is not None for t in stored_tracks(w.db))
             assert w.waiting._entries == {}
 
             self._look(w)  # handed back once
@@ -910,7 +910,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             entry = w.waiting._entries[BACKFILL_WAIT_KEY]
             assert list(w.waiting._entries) == [BACKFILL_WAIT_KEY] and not entry.in_flight
             assert len(self._lines(caplog, self.ROOM_LINE)) == 1
-            assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
+            assert all(t.metadata.cover_art_id is None for t in stored_tracks(w.db))
         finally:
             self._close(w)
 
@@ -1059,7 +1059,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look_and_settle(w)
 
             assert [p for p, _, _ in w.extracted] == [t.file_path for t in w.tracks]
-            ids = {t.uuid_id: t.metadata.cover_art_id for t in w.db.get_tracks()}
+            ids = {t.uuid_id: t.metadata.cover_art_id for t in stored_tracks(w.db)}
             assert ids[w.tracks[0].uuid_id] is None and ids[w.tracks[1].uuid_id] is not None
             # The track that failed unexpectedly is not owed: the wait ends.
             assert w.waiting._entries == {}
@@ -1113,7 +1113,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)
 
             assert len(w.extracted) == 1
-            assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
+            assert all(t.metadata.cover_art_id is None for t in stored_tracks(w.db))
             assert files_under(tmp_path / "cover_art") == []
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
             assert w.pool.running == 0
@@ -1225,7 +1225,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)
 
             assert len(w.extracted) == 1
-            assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
+            assert all(t.metadata.cover_art_id is None for t in stored_tracks(w.db))
             assert stored_paths(w.db) == set()
             assert files_under(tmp_path / "cover_art") == []
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
@@ -1260,7 +1260,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)
 
             assert len(w.extracted) == 1
-            assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
+            assert all(t.metadata.cover_art_id is None for t in stored_tracks(w.db))
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
             assert w.pool.running == 0
         finally:
@@ -1336,7 +1336,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             with caplog.at_level("INFO", logger="uvicorn.error"):
                 self._look(w)
 
-            assert all(t.metadata.cover_art_id is not None for t in w.db.get_tracks())
+            assert all(t.metadata.cover_art_id is not None for t in stored_tracks(w.db))
             lines = self._lines(caplog, "failed unexpectedly")
             assert lines == [self.PASS_FAILED_LINE]
             assert "still owed" not in lines[0]
@@ -1363,7 +1363,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
                 self._look(w)
 
             # Which of the two was done first is the database's order: exactly one has art.
-            ids = [t.metadata.cover_art_id for t in w.db.get_tracks()]
+            ids = [t.metadata.cover_art_id for t in stored_tracks(w.db)]
             assert sum(1 for art_id in ids if art_id is not None) == 1
             assert w.waiting._entries == {}
             assert self._lines(caplog, "failed unexpectedly") == [self.PASS_FAILED_LINE]
@@ -1391,87 +1391,12 @@ class TestTheBackfillWaitsAndIsRunAgain:
         finally:
             w.waiting.close()
 
-    def test_the_teardown_sees_a_pass_from_its_submission_on(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        # The pool starts a granted job's thread before its submit returns: the pass must already
-        # count as running then, or the teardown releases the instance lock while it still runs.
-        import threading
-        from concurrent.futures import Future
-
-        from app.services.cover_art_manager import _RunningPass
-
-        w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
-        adapter = _RunningPass(w.manager)
-        started, release = threading.Event(), threading.Event()
-        held = Future()
-        calls = []
-
-        def held_submission(*args: object, **kwargs: object) -> Future[object]:
-            calls.append(args)
-            started.set()
-            release.wait(timeout=5)
-            return held
-
-        helper = None
-        try:
-            w.free[0] = 10**9
-            w.pool.submit = held_submission
-            w.now[0] += 600
-            helper = threading.Thread(target=w.waiting.pass_due, args=(w.now[0],))
-            helper.start()
-            assert started.wait(timeout=5)
-
-            assert len(calls) == 1
-            assert adapter.is_alive() is True
-            assert adapter.done is not None and not adapter.done.done()
-
-            release.set()
-            helper.join(timeout=5)
-            assert not helper.is_alive()
-            assert adapter.is_alive() is True
-
-            held.set_result(None)
-            assert adapter.is_alive() is False
-        finally:
-            release.set()
-            if helper is not None:
-                helper.join(timeout=5)
-            self._close(w)
-
-    def test_a_job_the_closed_pool_cancelled_counts_as_done_at_once(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        from concurrent.futures import Future, wait
-
-        from app.services.cover_art_manager import BACKFILL_WAIT_KEY, _RunningPass
-
-        w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
-        adapter = _RunningPass(w.manager)
-        try:
-            w.free[0] = 10**9
-
-            def cancelled(*args: object, **kwargs: object) -> Future[object]:
-                f = Future()
-                f.cancel()
-                return f
-
-            w.pool.submit = cancelled
-            w.now[0] += 600
-            w.waiting.pass_due(w.now[0])
-
-            assert wait([adapter.done], timeout=0).done == {adapter.done}
-            assert not w.waiting._entries[BACKFILL_WAIT_KEY].in_flight
-        finally:
-            self._close(w)
-
     def test_a_submission_that_raises_leaves_no_pass_running(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from app.services.cover_art_manager import _RunningPass
+        from app.services.cover_art_manager import BACKFILL_WAIT_KEY
 
         w = self._owed_at_start_up(tmp_path, monkeypatch, caplog)
-        adapter = _RunningPass(w.manager)
         try:
             w.free[0] = 10**9
 
@@ -1482,8 +1407,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.now[0] += 600
             w.waiting.pass_due(w.now[0])
 
-            assert adapter.is_alive() is False
-            assert adapter.done is not None and adapter.done.done()
+            assert not w.waiting._entries[BACKFILL_WAIT_KEY].in_flight
         finally:
             self._close(w)
 
@@ -1662,7 +1586,7 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
     row = db.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest())
     if journaled:
         assert row is not None
-        assert row.file_path.read_bytes() == image
+        assert (tmp_path / "cover_art" / row.file_name).read_bytes() == image
     else:
         assert row is None
         assert files_under(tmp_path / "cover_art") == []
@@ -1718,7 +1642,7 @@ class TestTheStartUpPassGoesOnAfterAnUnexpectedError:
         with caplog.at_level("INFO", logger="uvicorn.error"):
             manager.backfill_cover_art()
 
-        ids = {t.uuid_id: t.metadata.cover_art_id for t in db.get_tracks()}
+        ids = {t.uuid_id: t.metadata.cover_art_id for t in stored_tracks(db)}
         assert [ids[t.uuid_id] is None for t in tracks] == [True, True, False]
         assert [
             r.getMessage() for r in caplog.records if "failed unexpectedly" in r.getMessage()
@@ -1785,7 +1709,7 @@ def test_a_backfill_line_names_the_file_inside_the_music_folder_and_its_owner(
         if r.levelname == "WARNING" and "too large" in r.getMessage()
     ]
     assert len(lines) == 1
-    owner = db.get_tracks()[0].owner_id
+    owner = stored_tracks(db)[0].owner_id
     assert f'"Artist/Album/01 Song.mp3" of user {owner}' in lines[0]
     assert "someone/" not in lines[0]
     assert str(tmp_path) not in lines[0]
@@ -1813,7 +1737,7 @@ def test_the_name_in_a_line_is_made_even_when_a_path_cannot_be_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     db, manager, track = _setup(tmp_path)
-    owner = db.get_tracks()[0].owner_id
+    owner = stored_tracks(db)[0].owner_id
     manager = CoverArtManager(
         ctx=CoverArtContext(
             cover_art_dir=tmp_path / "cover_art",
@@ -1859,7 +1783,7 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     db, manager, _track = _setup(tmp_path)
-    owner = db.get_tracks()[0].owner_id
+    owner = stored_tracks(db)[0].owner_id
     _counting(monkeypatch, _png())
     monkeypatch.setattr(db, "update_track_cover_art_id", lambda *a, **k: False)
 

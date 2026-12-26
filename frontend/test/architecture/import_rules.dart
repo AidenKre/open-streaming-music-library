@@ -330,10 +330,11 @@ class StateHolderShapeRule extends Rule {
 /// own feature, of [mayHold] and of packages.
 ///
 /// The state is the second type argument of the class's state provider (see
-/// [StateHolderShapeRule]). Each type of the feature in it is looked into: what
-/// it holds (see [SourceType]) and the classes and enums that extend or
-/// implement it. Its fields need a written type, as nothing else tells what
-/// they are. A type of a package is left to the rules on imports.
+/// [StateHolderShapeRule]). Each type of the feature or of [mayHold] in it is
+/// looked into: what it holds (see [SourceType]) and the classes and enums
+/// beside it that extend or implement it. Its fields need a written type, as
+/// nothing else tells what they are. A type of a package is left to the rules
+/// on imports.
 class StateTypesRule extends Rule {
   const StateTypesRule(
     this.base, {
@@ -349,7 +350,7 @@ class StateTypesRule extends Rule {
   /// provider itself, the holder is the class.
   @override
   Iterable<Offence> offencesIn(SourceTree tree) sync* {
-    final lookedInto = <_Declared>{};
+    final lookedInto = (types: <_Declared>{}, families: <_Declared>{});
     for (final holder in _holdersOf(tree, base)) {
       final states = {
         for (final (file, provider) in _providersOf(
@@ -360,7 +361,8 @@ class StateTypesRule extends Rule {
           if (provider.arguments.elementAtOrNull(1) case final state?)
             ..._declaredAs(tree, state.names, seenFrom: file),
       };
-      yield* _offencesOf(tree, holder, states, lookedInto);
+      final feature = tree.files[holder.file]!.feature;
+      yield* _offencesOf(tree, holder, states, lookedInto, feature: feature);
     }
   }
 
@@ -370,40 +372,65 @@ class StateTypesRule extends Rule {
     SourceTree tree,
     _Declared holder,
     Set<_Declared> madeOf,
-    Set<_Declared> lookedInto,
-  ) sync* {
-    final feature = tree.files[holder.file]!.feature;
+    _LookedInto lookedInto, {
+    required String feature,
+  }) sync* {
+    final extendedOnly = _basesOf(
+      tree,
+      holder,
+    ).difference(_inFieldsOf(tree, holder));
     for (final type in madeOf) {
-      if (tree.files[type.file]!.feature == feature) {
-        if (lookedInto.add(type)) {
-          if (_declarationsOf(tree, type).any((own) => own.hasUntypedField)) {
-            yield Offence(
-              type.file,
-              'keeps a field without a written type in ${type.name}',
-              because,
-            );
-          }
-          yield* _offencesOf(tree, type, _madeOf(tree, type), lookedInto);
-        }
-      } else if (!mayHold.any((layer) => layer.holds(type.file))) {
+      final isPlain = mayHold.any((layer) => layer.holds(type.file));
+      if (!isPlain && tree.files[type.file]!.feature != feature) {
         yield Offence(
           holder.file,
           'keeps ${type.name} of ${type.file} in ${holder.name}',
           because,
         );
+        continue;
+      }
+      if (lookedInto.types.add(type)) {
+        if (_declarationsOf(tree, type).any((own) => own.hasUntypedField)) {
+          yield Offence(
+            type.file,
+            'keeps a field without a written type in ${type.name}',
+            because,
+          );
+        }
+        final held = _heldBy(tree, type);
+        yield* _offencesOf(tree, type, held, lookedInto, feature: feature);
+      }
+      // Of a plain model that is only extended, no other class is in the state.
+      if (isPlain && extendedOnly.contains(type)) continue;
+      if (lookedInto.families.add(type)) {
+        final family = _familyOf(tree, type);
+        yield* _offencesOf(tree, type, family, lookedInto, feature: feature);
       }
     }
   }
 
-  /// What [type] holds and what in its feature may stand in its place.
-  Set<_Declared> _madeOf(SourceTree tree, _Declared type) {
-    final file = tree.files[type.file]!;
+  Set<_Declared> _basesOf(SourceTree tree, _Declared type) => {
+    for (final declared in tree.files[type.file]!.classes)
+      if (declared.name == type.name)
+        ..._declaredAs(tree, declared.supertypes, seenFrom: type.file),
+  };
+
+  Set<_Declared> _heldBy(SourceTree tree, _Declared type) => _declaredAs(tree, [
+    for (final declared in _declarationsOf(tree, type)) ...declared.holds,
+  ], seenFrom: type.file);
+
+  Set<_Declared> _inFieldsOf(SourceTree tree, _Declared type) => _declaredAs(
+    tree,
+    [for (final declared in _declarationsOf(tree, type)) ...declared.inFields],
+    seenFrom: type.file,
+  );
+
+  /// What in the feature of [type] may stand in its place.
+  Set<_Declared> _familyOf(SourceTree tree, _Declared type) {
+    final feature = tree.files[type.file]!.feature;
     return {
-      ..._declaredAs(tree, [
-        for (final declared in _declarationsOf(tree, type)) ...declared.holds,
-      ], seenFrom: type.file),
       for (final other in tree.files.values)
-        if (other.feature == file.feature)
+        if (other.feature == feature)
           for (final declared in other.classes)
             if (_declaredAs(
               tree,
@@ -415,6 +442,137 @@ class StateTypesRule extends Rule {
             ).contains(type))
               (name: declared.name, file: other.path),
     };
+  }
+}
+
+/// The types whose fields were judged, and those whose subtypes were.
+typedef _LookedInto = ({Set<_Declared> types, Set<_Declared> families});
+
+/// No class of [layer] is, directly or through other types, a stand-in for
+/// - [base] or a class that extends it,
+/// - an interface such a class `implements`, or one that a class on one of
+///   [otherHolders] does and a `Provider` offers,
+/// - or a type of the old [pages].
+///
+/// Each is known by its type, never by its name. A class that extends [base]
+/// itself is left to a [BaseClassRule].
+class StandInRule extends Rule {
+  const StandInRule(
+    this.layer, {
+    required this.base,
+    required this.otherHolders,
+    required this.pages,
+    required super.because,
+  });
+
+  final Layer layer;
+  final String base;
+  final Set<String> otherHolders;
+  final Layer pages;
+
+  /// A class `declares Fake, a stand-in for TillOrders of shop/till.dart`. What
+  /// lies behind an original is not told too.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    final originals = _originalsIn(tree);
+    for (final file in _filesIn(layer, tree)) {
+      for (final type in file.classes) {
+        if (tree.ancestorsOf(type).contains(base)) continue;
+        final behind = _firstBehind(tree, (
+          name: type.name,
+          file: file.path,
+        ), (it) => pages.holds(it.file) || originals.contains(it));
+        for (final original in behind) {
+          yield Offence(
+            file.path,
+            'declares ${type.name}, a stand-in for ${original.name} of '
+            '${original.file}',
+            because,
+          );
+        }
+      }
+    }
+  }
+
+  Set<_Declared> _originalsIn(SourceTree tree) {
+    final originals = <_Declared>{};
+    void addWithItsInterfaces(_Declared commands) {
+      if (originals.add(commands)) {
+        _directlyBehind(tree, commands).forEach(addWithItsInterfaces);
+      }
+    }
+
+    final holders = _classesOn(tree, {base}).toSet();
+    for (final holder in holders) {
+      _interfacesOf(tree, holder).forEach(addWithItsInterfaces);
+    }
+    for (final holder in _classesOn(tree, otherHolders)) {
+      for (final commands in _interfacesOf(tree, holder)) {
+        if (_providersOf(tree, 'Provider', of: {commands}).isNotEmpty) {
+          addWithItsInterfaces(commands);
+        }
+      }
+    }
+    return originals..addAll([
+      ...holders,
+      for (final file in tree.files.values)
+        for (final type in file.classes)
+          if (type.name == base) (name: base, file: file.path),
+    ]);
+  }
+
+  /// The types behind [type] that [isOriginal] accepts, without those that lie
+  /// only behind another one of them.
+  Set<_Declared> _firstBehind(
+    SourceTree tree,
+    _Declared type,
+    bool Function(_Declared) isOriginal,
+  ) {
+    final found = <_Declared>{};
+    final visited = <_Declared>{};
+    void visit(_Declared type) {
+      for (final next in _directlyBehind(tree, type)) {
+        if (!visited.add(next)) continue;
+        isOriginal(next) ? found.add(next) : visit(next);
+      }
+    }
+
+    visit(type);
+    return found;
+  }
+}
+
+/// No class of [layer] takes code from a class of [from], directly or through
+/// another class: what it left out would run there.
+class BorrowedCodeRule extends Rule {
+  const BorrowedCodeRule(
+    this.layer, {
+    required this.from,
+    required super.because,
+  });
+
+  final Layer layer;
+  final Layer from;
+
+  /// A class `declares Fake, which runs the code of Till of shop/till.dart`.
+  @override
+  Iterable<Offence> offencesIn(SourceTree tree) sync* {
+    for (final file in _filesIn(layer, tree)) {
+      for (final type in file.classes) {
+        final borrowed = _codeOf(tree, (
+          name: type.name,
+          file: file.path,
+        )).where((code) => from.holds(code.$1)).firstOrNull;
+        if (borrowed case (final path, final original)) {
+          yield Offence(
+            file.path,
+            'declares ${type.name}, which runs the code of ${original.name} of '
+            '$path',
+            because,
+          );
+        }
+      }
+    }
   }
 }
 
@@ -458,16 +616,39 @@ Set<_Declared> _declaredAs(
 
 /// The classes that extend [base], directly or through a class of the app, and
 /// of which an object can be made.
-Iterable<_Declared> _holdersOf(SourceTree tree, String base) {
+Iterable<_Declared> _holdersOf(SourceTree tree, String base) =>
+    _classesOn(tree, {base}, withAbstract: false);
+
+/// The classes that extend one of [bases], directly or through a class of the
+/// app.
+Iterable<_Declared> _classesOn(
+  SourceTree tree,
+  Set<String> bases, {
+  bool withAbstract = true,
+}) {
   bool extendsBase(_Declared type) => _codeOf(tree, type)
       .expand((code) => code.$2.supertypes)
-      .any((supertype) => supertype.name == base);
+      .any((supertype) => bases.contains(supertype.name));
 
   return [
     for (final file in tree.files.values)
       for (final declared in file.classes)
-        if (!declared.isAbstract) (name: declared.name, file: file.path),
+        if (withAbstract || !declared.isAbstract)
+          (name: declared.name, file: file.path),
   ].where(extendsBase);
+}
+
+/// The types of the app that [type] extends, mixes in or implements; for a
+/// typedef, those it stands for.
+Set<_Declared> _directlyBehind(SourceTree tree, _Declared type) {
+  final classes = tree.files[type.file]!.classes.where(
+    (own) => own.name == type.name,
+  );
+  return _declaredAs(tree, [
+    for (final own in classes) ...[...own.supertypes, ...own.interfaces],
+    if (classes.isEmpty)
+      for (final own in _declarationsOf(tree, type)) ...own.holds,
+  ], seenFrom: type.file);
 }
 
 /// The interfaces of the app that [type], or a class it takes code from,
@@ -484,8 +665,12 @@ Iterable<(String, SourceClass)> _codeOf(SourceTree tree, _Declared type) {
   final visited = <_Declared>{};
   void visit(_Declared type) {
     if (!visited.add(type)) return;
-    for (final declared in tree.files[type.file]!.classes) {
-      if (declared.name != type.name) continue;
+    final classes = tree.files[type.file]!.classes.where(
+      (own) => own.name == type.name,
+    );
+    // A typedef has no code of its own.
+    if (classes.isEmpty) _directlyBehind(tree, type).forEach(visit);
+    for (final declared in classes) {
       code.add((type.file, declared));
       _declaredAs(
         tree,

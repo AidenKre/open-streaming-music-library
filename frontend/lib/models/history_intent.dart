@@ -6,8 +6,8 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 /// The entity a user explicitly asked to play. Null intent on a request
 /// means no clicked entity (automations, shuffle-all).
 class HistoryIntent extends ValueEqual {
-  const HistoryIntent(this.entityType, this.entityRef);
-  const HistoryIntent.track(String trackUuid) : this('track', trackUuid);
+  const HistoryIntent._(this.entityType, this.entityRef);
+  const HistoryIntent.track(String trackUuid) : this._('track', trackUuid);
 
   /// The clicked entity of a scope action. A track (or a one-track list) is
   /// a track click. Album/artist scopes give one collection intent via
@@ -32,7 +32,7 @@ class HistoryIntent extends ValueEqual {
     ServerBindingRecord? binding,
   ) {
     final ref = CollectionRef.fromScope(scope, binding);
-    return ref == null ? null : HistoryIntent(type, ref.format());
+    return ref == null ? null : HistoryIntent._(type, ref.format());
   }
 
   final String entityType;

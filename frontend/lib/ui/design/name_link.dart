@@ -1,9 +1,14 @@
 import 'package:flutter/widgets.dart';
 
+import 'button.dart';
 import 'osml_theme.dart';
 import 'pressable.dart';
 import 'pressed_ground.dart';
 import 'slab.dart';
+import 'text_scale_cap.dart';
+import 'tokens.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// The name of a page or of a part of one, among others: a press goes there,
 /// and that of where the user is stands on a slab, turned a little with it.
@@ -28,9 +33,9 @@ class NameLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = textScaleOf(context);
     return Pressable(
-      minHeight: 44,
+      minHeight: Button.leastSize.height,
       onTap: onPress,
       builder: (context, states) => Semantics(
         button: true,
@@ -38,7 +43,7 @@ class NameLink extends StatelessWidget {
         label: name,
         excludeSemantics: true,
         child: SizedBox(
-          height: 44,
+          height: Button.leastSize.height,
           child: Align(
             alignment: Alignment.centerLeft,
             widthFactor: 1,
@@ -75,13 +80,13 @@ class NameLink extends StatelessWidget {
 
   Widget _word(BuildContext context) {
     final osml = context.osml;
-    final style = osml.type(.title).copyWith(fontSize: 15.03);
+    final style = osml.type(.title).copyWith(fontSize: osml.typeSize(.tab));
     return isMarked
         ? SlabLabel(name, style: style)
         : Text(
             name,
             style: style.copyWith(
-              fontWeight: isQuiet ? const FontWeight(320) : FontWeight.w400,
+              fontWeight: isQuiet ? OsmlWeight.quiet : FontWeight.w400,
               color: osml.color(isQuiet ? .textMuted : .text),
             ),
           );

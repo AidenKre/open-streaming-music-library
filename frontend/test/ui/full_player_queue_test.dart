@@ -9,6 +9,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -588,14 +589,11 @@ void main() {
       ))!.currentItem!;
 
       await repo.prependManualItems(sessionId, const ['x', 'y']);
-      await repo.rebuildFutureSuffix(
+      await QueueOrderManager(repo).rebuildEffectiveOrder(
         sessionId,
         currentItemId: currentItem.itemId,
-        mainFutureItemIds: await repo.getFutureMainItemIds(
-          sessionId,
-          currentItemId: currentItem.itemId,
-          usePlayOrder: false,
-        ),
+        preserveShuffledMainFuture: false,
+        isShuffleOn: false,
       );
 
       final atStartContainer = ProviderContainer(
@@ -864,9 +862,9 @@ void main() {
         uuidId: 'with-art',
         createdAt: 1,
         lastUpdated: 1,
+        revision: 1,
         title: 'Art Track',
         artist: 'Artist',
-        album: 'Album',
         duration: 180,
         bitrateKbps: 320,
         sampleRateHz: 44100,
@@ -1048,7 +1046,6 @@ AudioState _audioStateFor({
     playback: PlaybackSlice(
       currentTrack: currentTrack,
       status: PlayerStatus.playing,
-      catalogDuration: const Duration(minutes: 3),
     ),
     queue: QueueSlice(
       sessionId: sessionId,
@@ -1065,6 +1062,7 @@ TrackUI _track(String uuidId) {
     uuidId: uuidId,
     createdAt: 1,
     lastUpdated: 1,
+    revision: 1,
     title: 'Track ${uuidId.toUpperCase()}',
     artist: 'Artist',
     album: 'Album',

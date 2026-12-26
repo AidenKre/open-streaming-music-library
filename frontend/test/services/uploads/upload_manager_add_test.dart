@@ -476,16 +476,16 @@ void main() {
 
     test('a folder run waits for its folder, and the same folder continues '
         'it with the files not prepared', () async {
-      final folder = Directory('${dir.path}/Music')..createSync();
+      final music = Directory('${dir.path}/Music')..createSync();
       final files = [
         for (var i = 0; i < 6; i++)
-          File('${folder.path}/f$i.flac')..writeAsStringSync('content $i'),
+          File('${music.path}/f$i.flac')..writeAsStringSync('content $i'),
       ];
       final bytes = files.fold<int>(0, (n, f) => n + f.lengthSync());
 
       await expectLater(
         manager.addFolder(
-          folder.path,
+          music.path,
           FolderWalkResult(audioFiles: files, bytesFound: bytes, otherFiles: 0),
           autoImport: false,
         ),
@@ -501,7 +501,7 @@ void main() {
           .tableUpdates(TableUpdateQuery.onTableName('upload_runs'))
           .asyncMap((_) => runs.find(token, run.runId))
           .firstWhere((r) => r?.state == UploadRunState.sending);
-      expect(await manager.continueFolderRun(run.runId, folder.path), isTrue);
+      expect(await manager.continueFolderRun(run.runId, music.path), isNotNull);
       final continued = await withinTime(
         sending,
         reason: 'the continued run being prepared',

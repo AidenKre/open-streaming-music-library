@@ -42,6 +42,7 @@ from app.services.conversion import (
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import MoveResult
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.load_probe import LoadProbe
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
@@ -1389,8 +1390,8 @@ class TestEndToEndConversion:
         assert len(hashed) == 2
         assert hashed[0] == source.name
         assert ".tagged." in hashed[1]
-        # The source probe of a lossless target, and the result's probe.
-        assert names.count("ffprobe_for_metadata") == 2
+        # Of the source and of the result, and both again to compare their lengths.
+        assert names.count("ffprobe_for_metadata") == 4
         assert "write_metadata_tags" in names
 
     def test_mp3_to_mp3_new_bitrate__same_path__replaces_in_place(
@@ -3138,10 +3139,8 @@ class TestSameFileSwapRefused:
     def test_the_running_server_never_puts_the_file_in_place(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The idle pass leaves the row to the next start, also when its staged
+        """The regular pass leaves the row to the next start, also when its staged
         file has gone missing meanwhile."""
-        from app.services.track_editor import finish_kept_journal_rows
-
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         committed = must(db.get_track_by_uuid(track.uuid_id))
 

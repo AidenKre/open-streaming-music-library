@@ -7,6 +7,10 @@ import 'package:frontend/models/library_scope.dart';
 /// library was restored. The batch is sent again.
 const _unknownBatch = 'batch_edit_not_found';
 
+/// Whether [e] is the music server's own word that it does not know a batch.
+bool isUnknownBatch(ApiException e) =>
+    e.servedBy != null && e.errorCode == _unknownBatch;
+
 /// What an error answer of the server means for the queued edit it is about.
 sealed class EditRefusal {
   const EditRefusal();

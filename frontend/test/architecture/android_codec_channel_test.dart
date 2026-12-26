@@ -8,6 +8,7 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/device_storage.dart';
 
 import '../helpers/android_sources.dart';
+import '../helpers/asked_methods.dart';
 import '../helpers/devices.dart';
 
 const _channels = [CodecSupport.channel, ChannelDeviceStorage.channel];
@@ -27,24 +28,22 @@ void main() {
   });
 
   test('the Kotlin handlers answer the methods Dart calls', () async {
-    final asked = <String, String>{};
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    for (final channel in _channels) {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        asked[channel.name] = call.method;
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    }
-    await CodecSupport.probe(androidDevice);
-    await ChannelDeviceStorage().volumeBytes('/downloads');
+    final asked = {
+      ...await askedOf(
+        CodecSupport.channel,
+        () => CodecSupport.probe(androidDevice),
+      ),
+      ...await askedOf(
+        ChannelDeviceStorage.channel,
+        () => ChannelDeviceStorage().volumeBytes('/downloads'),
+      ),
+    };
     final handled = {
       for (final m in RegExp(
         r'MethodChannel\([^,]+,\s*"([^"]+)".*?call\.method == "([^"]+)"',
         dotAll: true,
       ).allMatches(kotlin))
-        m.group(1)!: m.group(2)!,
+        m.group(1)!: {m.group(2)!},
     };
     expect(asked, hasLength(_channels.length));
     expect(handled, asked);

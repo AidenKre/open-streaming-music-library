@@ -1482,8 +1482,7 @@ void main() {
           'user_id',
         ]),
       );
-      expect(binding['instance_id'], 0, reason: 'NULL = provisional/legacy');
-      expect(binding['user_id'], 0, reason: 'NULL = unknown user, never 0');
+      expect((binding['instance_id'], binding['user_id']), (1, 1));
       expect(
         (await _notNull(db, 'sync_cursors')).keys,
         containsAll(['stream', 'value']),
@@ -1747,7 +1746,7 @@ void main() {
           '"value" INTEGER NOT NULL, "stream" TEXT NOT NULL',
         ),
         'CREATE statements: table sync_cursors, column order: snapshot value, '
-            'stream; live stream, value',
+            'stream, start_mark; live stream, value, start_mark',
       ),
       (
         'the table options',
@@ -1903,8 +1902,8 @@ void main() {
           final columns = data(s, 'sync_cursors')['columns']! as List;
           columns.add(columns.removeAt(0));
         },
-        'entities: table sync_cursors, column order: snapshot value, stream; '
-            'live stream, value',
+        'entities: table sync_cursors, column order: snapshot value, '
+            'start_mark, stream; live stream, value, start_mark',
       ),
       (
         'an entity virtual table',

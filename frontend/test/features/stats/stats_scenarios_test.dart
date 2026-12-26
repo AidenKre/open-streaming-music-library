@@ -91,7 +91,8 @@ void _runTests() {
       [SyncingLine.sentence, SyncFailedLine.sentence, 'UNIQUE TRACKS'],
       [
         ['UNIQUE TRACKS'],
-        [SyncingLine.sentence, 'UNIQUE TRACKS'],
+        // A sync that runs shows on the refresh button alone.
+        ['UNIQUE TRACKS'],
         [SyncFailedLine.sentence, 'UNIQUE TRACKS'],
         ['UNIQUE TRACKS'],
       ],

@@ -1,5 +1,5 @@
-// What the library-tools pages (Possible duplicates and Deletion history)
-// share. Model code: nothing from ui/.
+// What the library-tools pages (Manage library, Possible duplicates and
+// Deletion history) share. Model code: nothing from ui/.
 import 'dart:async';
 
 import 'package:frontend/api/gated_send.dart';
@@ -68,6 +68,18 @@ String deletionHistoryUnreachableText(LibraryToolsUnreachable reason) =>
             'this address.',
       LibraryToolsUnreachable.signedOut =>
         'Deletion history is not available: you are signed out.',
+    };
+
+/// What Manage library says while the session's server is [blocked]; null while
+/// it is not.
+String? serverDeletionBlockedText(ServerBlockedReason blocked) =>
+    switch (blocked) {
+      ServerBlockedReason.none => null,
+      ServerBlockedReason.differentServer =>
+        'Server deletion is not available: a different server answers at '
+            'this address.',
+      ServerBlockedReason.signedOut =>
+        'Server deletion is not available: you are signed out.',
     };
 
 /// One pending wait (no polling) for the library-tools binding to verify

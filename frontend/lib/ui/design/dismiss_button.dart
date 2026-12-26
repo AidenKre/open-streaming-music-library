@@ -6,6 +6,8 @@ import 'pressed_ground.dart';
 import 'sign.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The x that takes a notice away: a small [OsmlSign.close] in
 /// [OsmlColor.textMuted], in the middle of a frame in [OsmlColor.border].
 class DismissButton extends StatelessWidget {

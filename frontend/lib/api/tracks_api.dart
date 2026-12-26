@@ -31,14 +31,17 @@ class TracksApi {
 
   /// Fetches one page of the revision-based change stream for incremental
   /// sync. Pass the last applied revision as [afterRevision] (0 = full
-  /// resync); page until the response's nextCursor is null.
+  /// resync) with the [startMark] stored with it; page until the response's
+  /// nextCursor is null.
   Future<GetChangesResponseDto> getChangesPage({
     int afterRevision = 0,
+    String? startMark,
     int limit = 500,
   }) async {
     final query = <String, String>{
       'after_revision': afterRevision.toString(),
       'limit': limit.toString(),
+      'start_mark': ?startMark,
     };
 
     final response = await _apiClient.getJsonResponse([
@@ -94,17 +97,19 @@ class TracksApi {
     return batchEditAnswerFromJson(answer, batchId: edit.batchId);
   }
 
-  /// Where the batch [batchId] stands. One the server refused in the background
-  /// throws what [batchEdit] would have thrown, and an id it does not know a
-  /// 404 `batch_edit_not_found`. The answer for a saved batch lists each of its
+  /// Where the batch [batchId] stands. An error that this throws is about the
+  /// question alone, but for the 404 `batch_edit_not_found` of an id the
+  /// server does not know. The answer for a saved batch lists each of its
   /// tracks, so on a slow connection it can take minutes.
-  Future<BatchEditAnswer> batchEditStatus(String batchId) async {
+  Future<BatchEditStatus> batchEditStatus(String batchId) async {
+    final response = await _apiClient.getJsonResponse([
+      'tracks',
+      'batch-edit',
+      batchId,
+    ], policy: _batchPolicy);
     return batchEditStatusFromJson(
-      await _apiClient.getJson([
-        'tracks',
-        'batch-edit',
-        batchId,
-      ], policy: _batchPolicy),
+      response.body,
+      servedBy: instanceStampFrom(response.headers),
     );
   }
 }

@@ -73,11 +73,7 @@ class _Review {
 
   ScenarioScreen screen(List<ScenarioStep> steps) => ScenarioScreen(
     home: const PageTemplate(
-      PageSpec(
-        exit: .back,
-        title: PageTitle('Manage library', kind: .item),
-        body: [],
-      ),
+      PageSpec(exit: .back, title: PageTitle('Manage library'), body: []),
     ),
     overrides: _deletions.overrides,
     opener: _opener,

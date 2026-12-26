@@ -18,6 +18,16 @@ final _design = Layer.folder('ui/design/');
 final _common = Layer.folder('ui/common/');
 final _shell = Layer.folder('ui/shell/');
 
+/// The pages from before `features/`, with their controllers.
+final _oldPages = Layer(
+  'the old pages',
+  (target) =>
+      target.startsWith('ui/') &&
+      !_design.holds(target) &&
+      !_common.holds(target) &&
+      !_shell.holds(target),
+);
+
 /// The debug-only scripted runs: they open real pages over made-up data.
 final scenarioCode = Layer(
   'the scenario code',
@@ -37,11 +47,14 @@ final _model = Layer(
 );
 
 final _packages = Layer('packages', (target) => target.contains(':'));
+final _ioFreePackages = Layer(
+  'packages without files, network or database',
+  (target) => _packages.holds(target) && !_io.holds(target),
+);
 final _viewPackages = Layer(
   'packages without a ready-made look, files, network or database',
   (target) =>
-      _packages.holds(target) &&
-      !_io.holds(target) &&
+      _ioFreePackages.holds(target) &&
       !const {
         'package:flutter/cupertino.dart',
         'package:flutter/material.dart',
@@ -58,6 +71,10 @@ final _headlessPackages = Layer(
         'package:flutter/widgets.dart',
       }.contains(target) &&
       !target.startsWith('package:flutter_riverpod/'),
+);
+final _handedPackages = Layer(
+  'packages without widgets, files, network or database',
+  (target) => _headlessPackages.holds(target) && _ioFreePackages.holds(target),
 );
 final _modelPackages = Layer(
   'packages without widgets, or the legacy Riverpod',
@@ -88,6 +105,7 @@ List<Rule> layeringRules(SourceTree lib) {
       mayImport: [_model, _modelPackages],
       because: 'the model knows no screens and no widgets, nor their Riverpod',
     ),
+    ..._viewModelElsewhereRules(lib),
     ..._scenarioRules,
     NamesRule(
       Layer.anythingBut(
@@ -123,13 +141,13 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _models,
       mayImport: [Layer.anything()],
-      mayExport: [_plainModels(lib), _packages],
+      mayExport: [_plainModels(lib), _ioFreePackages],
       because: 'what a view may import of models/ hands it nothing else',
     ),
-    ..._playbackRules,
-    for (final (:importer, :target, :because) in soleImporters)
+    ..._playbackRules(lib),
+    for (final (:importers, :target, :because) in soleImporters)
       LayerRule(
-        Layer.anythingBut(Layer.files(importer, [importer])),
+        Layer.anythingBut(Layer.files('its importers', importers)),
         mayImport: [Layer.anythingBut(Layer.folder(target))],
         because: because,
       ),
@@ -148,6 +166,16 @@ List<Rule> layeringRules(SourceTree lib) {
       because: 'a page does not know the shell around it',
     ),
     ..._oldPageRules(lib),
+  ];
+}
+
+/// What the rules find in a lib/ of [sources], as `<file> <what it does>`.
+List<String> layeringOffences(Map<String, String> sources) {
+  final lib = SourceTree(sources, package: 'frontend');
+  return [
+    for (final rule in layeringRules(lib))
+      for (final offence in rule.offencesIn(lib))
+        '${offence.file} ${offence.does}',
   ];
 }
 
@@ -221,10 +249,10 @@ List<Rule> _featureRules(SourceTree lib) {
     LayerRule(
       viewModels,
       mayImport: [viewModels, _model, _headlessPackages],
-      mayExport: [viewModels, plainModels, _headlessPackages],
+      mayExport: [viewModels, plainModels, _handedPackages],
       because:
           'a ViewModel, with what it imports of its feature, uses no widgets '
-          'and hands no view the model',
+          'and hands no view the model, files, the network or a database',
     ),
     PrivateSubfoldersRule(
       'features/',
@@ -244,6 +272,24 @@ List<Rule> _featureRules(SourceTree lib) {
       because: 'state in a feature is held by a ViewModel',
     ),
     ..._shapeRules(viewModels, views, plainModels),
+  ];
+}
+
+/// A view model that is not in `features/`.
+List<Rule> _viewModelElsewhereRules(SourceTree lib) {
+  final viewModels = Layer.files(
+    'view models outside features/',
+    _viewModelFilesOf(lib, Layer.anythingBut(_features)),
+  );
+  return [
+    LayerRule(
+      viewModels,
+      mayImport: [viewModels, _model, _headlessPackages],
+      mayExport: [viewModels, _model, _handedPackages],
+      because:
+          'a ViewModel uses no widgets and hands on no files, network or '
+          'database, wherever it is',
+    ),
   ];
 }
 
@@ -291,6 +337,14 @@ const _colorsAndInsets = {
 
 /// The design layer and the widgets that features share.
 List<Rule> _sharedUiRules(SourceTree lib) => [
+  NumbersRule(
+    Layer(
+      'the design layer without its tokens',
+      (target) => _design.holds(target) && target != 'ui/design/tokens.dart',
+    ),
+    arguments: const {'fontSize'},
+    because: 'a type size that no step has is named once, in the tokens',
+  ),
   LayerRule(
     _design,
     mayImport: [_design, _viewPackages],
@@ -314,7 +368,7 @@ List<Rule> _sharedUiRules(SourceTree lib) => [
 ];
 
 /// What playback may look up, and who may start it.
-final List<Rule> _playbackRules = [
+List<Rule> _playbackRules(SourceTree lib) => [
   LayerRule(
     _playback,
     mayImport: [
@@ -324,16 +378,15 @@ final List<Rule> _playbackRules = [
   ),
   NamesRule(
     _playback,
-    barred: const {
+    barred: {
       'BrowseRepository',
       'browseRepositoryProvider',
-      'getTracksForScope',
-      'getTracksByUuids',
+      // The query of the database behind those of the repository.
       'getTracks',
-      'watchTracks',
-      'watchAlbums',
-      'watchArtists',
+      ..._queriesOf(lib),
     },
+    // The server's answer for one track.
+    allowed: const {'api.getTrack'},
     because: 'playback is handed its tracks and looks up no collection',
   ),
   NamesRule(
@@ -379,6 +432,13 @@ final List<Rule> _playbackRules = [
   ),
 ];
 
+/// The public methods of the repository in [libraryQueries].
+Iterable<String> _queriesOf(SourceTree lib) => [
+  for (final method in lib.files[libraryQueries]?.methods ?? <SourceMethod>[])
+    if (method.type == 'BrowseRepository' && !method.name.startsWith('_'))
+      method.name,
+];
+
 /// The debug-only scripted runs.
 final List<Rule> _scenarioRules = [
   LayerRule(
@@ -408,6 +468,21 @@ final List<Rule> _scenarioRules = [
     scenarioCode,
     barred: const {'ViewModel', ..._stateHolders},
     because: 'a scripted run shows the real view models',
+  ),
+  StandInRule(
+    scenarioCode,
+    base: 'ViewModel',
+    otherHolders: _stateHolders,
+    pages: _oldPages,
+    because: 'a scripted run shows the real view models and controllers',
+  ),
+  BorrowedCodeRule(
+    scenarioCode,
+    from: Layer(
+      'the model but its plain data',
+      (target) => _model.holds(target) && !_models.holds(target),
+    ),
+    because: 'what a fake leaves out must fail, not run the real thing',
   ),
 ];
 
@@ -451,31 +526,42 @@ List<Rule> _oldPageRules(SourceTree lib) {
 /// Answers which tracks, albums and artists the library holds.
 const libraryQueries = 'repositories/browse_repository.dart';
 
-/// What a single file of lib/ may import: a file, or everything whose URI
-/// starts with [target].
+/// What only the files `importers` of lib/ may import: a file, or everything
+/// whose URI starts with `target`.
 const soleImporters = [
   (
-    importer: 'playback/just_audio_engine.dart',
+    importers: {'playback/just_audio_engine.dart'},
     target: 'package:just_audio/',
     because: 'the app plays through PlaybackEngine',
   ),
   (
-    importer: 'playback/audio_session_port.dart',
+    importers: {'playback/audio_session_port.dart'},
     target: 'package:audio_session/',
     because: 'the app reaches the audio session through AudioSessionPort',
   ),
   (
-    importer: 'services/external_browser.dart',
+    importers: {
+      'main.dart',
+      'playback/audio_service_bridge.dart',
+      'playback/playback_wiring.dart',
+    },
+    target: 'package:audio_service/',
+    because:
+        'it brings a widget, and the app reaches the media controls of the '
+        'system through MediaCommands',
+  ),
+  (
+    importers: {'services/external_browser.dart'},
     target: 'package:url_launcher',
     because: 'the app opens links through ExternalBrowser',
   ),
   (
-    importer: 'services/lastfm/lastfm_links.dart',
+    importers: {'services/lastfm/lastfm_links.dart'},
     target: 'services/external_browser.dart',
     because: 'the only links the app opens are the checked Last.fm ones',
   ),
   (
-    importer: 'services/download_providers.dart',
+    importers: {'services/download_providers.dart'},
     target: 'package:flutter_riverpod/legacy.dart',
     because: 'the download manager is still a ChangeNotifier',
   ),
@@ -500,6 +586,32 @@ const _stateHolders = {
 /// Every other file is a view, so logic written without the base class cannot
 /// import the model.
 Set<String> viewModelFiles(SourceTree lib) {
+  final found = _viewModelFilesOf(lib, _features);
+  final files = [
+    for (final file in lib.files.values)
+      if (_features.holds(file.path)) file,
+  ];
+  final plainModels = _plainModels(lib);
+  // Each round may let in a file that only reaches those of the round before.
+  int before;
+  do {
+    before = found.length;
+    for (final file in files) {
+      final isHeadless = file.targets.every(
+        (target) =>
+            found.contains(target) ||
+            plainModels.holds(target) ||
+            _handedPackages.holds(target),
+      );
+      if (isHeadless) found.add(file.path);
+    }
+  } while (found.length > before);
+  return found;
+}
+
+/// The files of [layer] that declare a class extending `ViewModel`, and those
+/// of the same feature that one of them imports, and so on.
+Set<String> _viewModelFilesOf(SourceTree lib, Layer layer) {
   final found = <String>{};
   void addWithImports(SourceFile file) {
     if (!found.add(file.path)) return;
@@ -511,32 +623,14 @@ Set<String> viewModelFiles(SourceTree lib) {
     }
   }
 
-  final files = [
-    for (final file in lib.files.values)
-      if (_features.holds(file.path)) file,
-  ];
-  for (final file in files) {
-    final declaresViewModel = file.classes.any(
-      (type) => lib.ancestorsOf(type).contains('ViewModel'),
-    );
-    if (declaresViewModel) addWithImports(file);
-  }
-
-  final plainModels = _plainModels(lib);
-  // Each round may let in a file that only reaches those of the round before.
-  int before;
-  do {
-    before = found.length;
-    for (final file in files) {
-      final isHeadless = file.targets.every(
-        (target) =>
-            found.contains(target) ||
-            plainModels.holds(target) ||
-            (_headlessPackages.holds(target) && !_io.holds(target)),
-      );
-      if (isHeadless) found.add(file.path);
+  for (final file in lib.files.values) {
+    if (layer.holds(file.path) &&
+        file.classes.any(
+          (type) => lib.ancestorsOf(type).contains('ViewModel'),
+        )) {
+      addWithImports(file);
     }
-  } while (found.length > before);
+  }
   return found;
 }
 
@@ -616,6 +710,5 @@ const uploadsPlainValues = {
   'services/uploads/upload_zip_children.dart',
   'services/uploads/upload_folder_walk.dart',
   'services/uploads/upload_cancel_text.dart',
-  'services/uploads/upload_duplicate_banners.dart',
   'services/uploads/upload_review_rules.dart',
 };

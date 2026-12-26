@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'noise.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The outline of [strip] as if cut by hand: its edges wander up to
 /// [amplitude] pixels off the line, for the same [seed] always alike. The top
 /// and the bottom one are torn instead where [tornTop] and [tornBottom] say how
@@ -21,29 +23,35 @@ Path cutRoughly(
     strip.bottomRight,
     strip.bottomLeft,
   ];
-  final reaches = [
-    tornTop ?? amplitude,
-    amplitude,
-    tornBottom ?? amplitude,
-    amplitude,
-  ];
+  final torn = [tornTop, null, tornBottom, null];
   return Path()..addPolygon([
     for (final (side, from) in corners.indexed)
-      ..._edge(from, corners[(side + 1) % 4], side, seed, reaches[side]),
+      ..._edge(
+        from,
+        corners[(side + 1) % 4],
+        side,
+        seed,
+        reach: torn[side] ?? amplitude,
+        toothGap: torn[side] == null ? _cutTooth : _tornTooth,
+      ),
   ], true);
 }
+
+/// About how far one tooth of an edge is from the next: a torn one has more.
+const _cutTooth = 10.0;
+const _tornTooth = 6.0;
 
 Iterable<Offset> _edge(
   Offset from,
   Offset to,
   int side,
-  int seed,
-  double reach,
-) sync* {
+  int seed, {
+  required double reach,
+  required double toothGap,
+}) sync* {
   final along = to - from;
   final across = Offset(-along.dy, along.dx) / along.distance;
-  // An edge that is torn far off the line has more teeth.
-  final points = math.max(1, (along.distance / (reach > 2 ? 6 : 10)).round());
+  final points = math.max(1, (along.distance / toothGap).round());
   for (var i = 0; i < points; i++) {
     final off = (noiseAt(i, side, seed) - 0.5) * 2 * reach;
     yield from + along * (i / points) + across * off;

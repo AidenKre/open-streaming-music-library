@@ -15,6 +15,7 @@ TrackUI _kept({
   uuidId: 'x',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   codec: codec,
   duration: 1,
   bitrateKbps: kbps,

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
@@ -108,6 +109,20 @@ class UploadsApi {
         ]);
         return UploadItem.fromJson(json);
       }, abortTrigger);
+
+  /// `GET /tracks/uploads/items/{item}/cover`: the picture inside a file that
+  /// waits for review. A file without one answers 404. A page shows it, so it
+  /// waits as [BindingWait.forPendingVerdict] says, is asked for once, and a
+  /// failure does not make the app go offline.
+  Future<Uint8List> itemCover(String itemUuid) => _gated(
+    () => _api.getBytes(
+      ['tracks', 'uploads', 'items', itemUuid, 'cover'],
+      retry: false,
+      triggerOfflineHook: false,
+    ),
+    null,
+    wait: BindingWait.forPendingVerdict,
+  );
 
   /// `GET /tracks/uploads/{batch}`.
   Future<UploadBatch> getBatch(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // The refresh, what takes the numbers again, and the rows.
 import 'dart:ui' show Rect;
 
@@ -45,9 +47,8 @@ void _refreshTests() {
       _december(1),
     ]);
     await h.open();
-    h.commands
-      ..pressRefresh()
-      ..pressRefresh();
+    unawaited(h.commands.pressRefresh());
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, hasLength(1));
     await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
     h.commands.pressPrevious();
@@ -62,22 +63,40 @@ void _refreshTests() {
     expect(state.title, 'November 2026');
     expect(h.stats.asked, hasLength(3));
 
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, hasLength(2));
   });
+
+  test(
+    'Refresh is busy until the library and the history have synced',
+    () async {
+      final h = await StatsHarness.create([_december(1)]);
+      await h.open();
+      var ended = false;
+      unawaited(h.commands.pressRefresh().then((_) => ended = true));
+      h.sync.userSyncs.single.complete(const NoSyncLine());
+      await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
+      await pumpEventQueue();
+      expect(ended, isFalse);
+
+      h.historyPasses.single.complete(const PassDone());
+      await pumpEventQueue();
+      expect(ended, isTrue);
+    },
+  );
 
   test('Refresh syncs the history at once, also while a sync that failed waits '
       'for its next try', () async {
     final h = await StatsHarness.create([_december(1)]);
     await h.open();
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
     h.historyPasses.single.complete(const PassFailed(BackoffReason.transient));
     await turnsUntil(() => h.stats.asked.length == 2, reason: 'a snapshot');
     expect(h.historyTimers.active, hasLength(1));
 
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     await turnsUntil(() => h.historyPasses.length == 2, reason: 'a pass');
     expect(h.historyTimers.active, isEmpty);
   });
@@ -95,7 +114,7 @@ void _failedRefreshTests() {
       final before = await h.open();
       await h.hear(_december(2));
       h.states.clear();
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       h.sync.set(const TrackSyncState(library: SyncingLine()));
       expect(h.state.syncLine, const SyncingLine());
       h.sync.set(TrackSyncState(library: line));
@@ -106,7 +125,7 @@ void _failedRefreshTests() {
       expect(h.stats.asked, hasLength(1));
       expect(h.state.status, const ReadyStatus());
       expect({for (final state in h.states) state.numbers}, {before.numbers});
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       expect(h.sync.userSyncs, hasLength(2));
     });
   }
@@ -171,7 +190,7 @@ void _retakeTests() {
     final h = await StatsHarness.create([_december(1)]);
     final before = await h.open();
     h.stats.fails = true;
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
     h.historyPasses.single.complete(const PassDone());
@@ -252,8 +271,8 @@ void _offlineTests() {
     expect(canTap(ItemKind.track, 'Glow'), isTrue);
     expect(canTap(ItemKind.artist, 'Ann'), isTrue);
 
+    unawaited(h.commands.pressRefresh());
     h.commands
-      ..pressRefresh()
       ..tapRow(ItemKind.track, 'm1')
       ..tapRow(ItemKind.track, 'z1');
     expect(h.sync.userSyncs, isEmpty);

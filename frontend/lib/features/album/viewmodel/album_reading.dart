@@ -4,6 +4,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/paged_window.dart';
@@ -26,6 +27,9 @@ typedef AlbumReading = ({
   /// Whether the album can play. Its `offline` is true too while the server
   /// gives this device nothing.
   PlaybackAvailability availability,
+
+  /// What this device can play.
+  CodecSupport codecs,
   PagedRows<TrackUI> tracks,
 
   /// Those of [tracks], by their uuid.
@@ -47,6 +51,7 @@ final albumReadingProvider = Provider.autoDispose
         summary: summary,
         isGone: summary.isGone,
         availability: ref.watch(playbackAvailabilityProvider(album)),
+        codecs: ref.watch(codecSupportProvider),
         tracks: tracks,
         marks: watchTrackMarks(ref, tracks.items),
       );
@@ -61,3 +66,10 @@ final albumTracksProvider = Provider.autoDispose
         ({required limit}) => library.watchTracks(album: album, limit: limit),
       );
     });
+
+/// All tracks of the album, live, however many of them its page has read.
+final albumMembersProvider = StreamProvider.autoDispose
+    .family<List<TrackUI>, AlbumScope>(
+      (ref, album) =>
+          ref.watch(browseRepositoryProvider).watchTracks(album: album),
+    );

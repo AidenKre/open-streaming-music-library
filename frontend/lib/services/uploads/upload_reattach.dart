@@ -7,14 +7,16 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/forgotten_uploads.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
-/// The waiting intents of [_waiting] that the server still waits for as well.
+/// The waiting intents of [_waiting], without those that ended on the server.
 /// Before the first intent of a batch is given out, the server is asked for
 /// that batch once; the intents whose items ended there are written so, and a
 /// file of theirs is a new one. When the server cannot be asked, the batch's
-/// intents are given out as they are. Made for one preparation.
+/// intents are given out as they are. An intent the server was not told of yet
+/// is given out unasked. Made for one preparation.
 class ServerCheckedReattach implements ReattachLookup {
   ServerCheckedReattach({
     required ReattachLookup waiting,
@@ -27,8 +29,6 @@ class ServerCheckedReattach implements ReattachLookup {
        _intents = intents,
        _token = bindingToken,
        _stopped = stopped;
-
-  static const _pageSize = 100;
 
   final ReattachLookup _waiting;
   final UploadsApi _api;
@@ -45,9 +45,13 @@ class ServerCheckedReattach implements ReattachLookup {
     while (true) {
       final itemUuid = await _waiting.waitingIntentFor(sha256, length);
       if (itemUuid == null) return null;
-      final batch = (await _intents.find(_token, itemUuid))?.batchUuid;
-      if (batch == null || !_askedBatches.add(batch)) return itemUuid;
-      await _writeEnded(batch);
+      final intent = await _intents.find(_token, itemUuid);
+      if (intent == null ||
+          intent.state == UploadItemState.allocating ||
+          !_askedBatches.add(intent.batchUuid)) {
+        return itemUuid;
+      }
+      await _writeEnded(intent.batchUuid);
     }
   }
 
@@ -71,25 +75,15 @@ class ServerCheckedReattach implements ReattachLookup {
     }
   }
 
-  Future<List<UploadItem>> _endedItems(String batch) async {
-    final ended = <UploadItem>[];
-    final cursors = <String>{};
-    String? after;
-    do {
-      final page = await _api.listItems(
-        batch,
-        after: after,
-        limit: _pageSize,
-        wait: BindingWait.failFast,
-        abortTrigger: _stopped(),
-      );
-      ended.addAll(
-        page.items.where((i) => UploadStateGroup.ended.contains(i.state)),
-      );
-      after = page.nextAfter;
-    } while (after != null && cursors.add(after));
-    return ended;
-  }
+  Future<List<UploadItem>> _endedItems(String batch) async => [
+    await for (final items in uploadItemPages(
+      _api,
+      batch,
+      wait: BindingWait.failFast,
+      abortTrigger: _stopped(),
+    ))
+      ...items.where((i) => UploadStateGroup.ended.contains(i.state)),
+  ];
 
   Future<void> _writeForgotten(String batch) async {
     final rows = await _intents.forBatches(_token, {

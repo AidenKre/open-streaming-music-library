@@ -150,6 +150,8 @@ class HistoryPage {
     required this.events,
     required this.nextCursor,
     required this.latestRevision,
+    this.startMark,
+    this.isRestored = false,
     this.servedBy,
   });
 
@@ -157,15 +159,27 @@ class HistoryPage {
   final int? nextCursor;
   final int latestRevision;
 
+  /// The mark of the server's current run; null when the answer carried none.
+  final String? startMark;
+
+  /// The server does not know the mark it was sent: it was restored from an
+  /// older copy, and the page holds nothing.
+  final bool isRestored;
+
   /// The server instance that served this page; null when the response
   /// carried no stamp.
   final String? servedBy;
 }
 
-/// One upload batch: the events and the exact UTF-8 request body.
+/// The events of one POST /history.
 class HistoryUploadBatch {
-  HistoryUploadBatch(this.events, this.body);
+  HistoryUploadBatch(List<HistoryEventPayload> events)
+    : events = List.unmodifiable(events);
   final List<HistoryEventPayload> events;
-  final Uint8List body;
   List<String> get eventUuids => [for (final e in events) e.eventUuid];
+
+  /// The request body.
+  Map<String, Object?> toJson() => {
+    'events': [for (final event in events) event.toJson()],
+  };
 }

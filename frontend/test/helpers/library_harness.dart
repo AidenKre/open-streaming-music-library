@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -20,8 +20,10 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import '../repositories/catalog_seed.dart';
 import 'activity_fakes.dart';
 import 'fake_library_actions.dart';
+import 'queued_destinations.dart';
 import 'recording_queue_player.dart';
 import 'run_async_until.dart';
+import 'server_binding.dart';
 import 'stub_track_sync.dart';
 import 'sync_tombstone.dart';
 import 'test_container.dart';
@@ -110,14 +112,23 @@ abstract class LibraryHarness {
     );
   }
 
+  /// The question that opens after [press].
+  Future<ConfirmPrompt> questionAfter(FutureOr<void> Function() press) async {
+    final before = container.read(activePromptProvider);
+    await press();
+    final question = await firstState(
+      activePromptProvider,
+      (prompt) => prompt != null && !identical(prompt, before),
+      describe: (prompt) => 'the question ${prompt?.title}',
+    );
+    return question!;
+  }
+
   Future<TrackScope> track(String uuid) async => TrackScope(
     (await container.read(browseRepositoryProvider).getTrack(uuid))!,
   );
 
-  List<Destination> get destinations => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case DestinationEffect(:final destination)) destination,
-  ];
+  List<Destination> get destinations => queuedDestinations(container);
 
   /// The tracks of the list that was started last, in its order.
   Future<List<String>?> startedTracks() => container
@@ -184,6 +195,12 @@ abstract class LibraryHarness {
               ..where((t) => t.albumId.equals(album.albumId)))
             .write(TrackmetadataCompanion(artistId: artistId));
       });
+
+  /// The first complete sync of the library ends.
+  Future<void> endFirstSync() async {
+    await seedTestBinding(db, reconciled: true);
+    sync.set(const TrackSyncState());
+  }
 
   /// A sync takes [uuids] out of the library.
   Future<void> removeFromLibrary(List<String> uuids) async {

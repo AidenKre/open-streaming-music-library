@@ -155,12 +155,13 @@ def _artist_tags_matching(track: Row, key: str | None) -> list[str]:
 def _target(conn: Connection, request: TrackBatchEditRequest, owner_id: int) -> dict[str, int]:
     """The revision of every track the batch is about, by uuid."""
     if request.new_artist_name is None:
-        # The id that was not given is NULL, which matches no track.
+        # The id that was not given is NULL, which matches no track. The + keeps SQLite from
+        # reading every track of the owner instead of the album's or artist's.
         return dict(
             conn.execute(
                 "SELECT t.uuid_id, t.revision FROM live_tracks l "
                 "JOIN tracks t ON t.id = l.id JOIN trackmetadata m ON m.uuid_id = t.uuid_id "
-                "WHERE l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
+                "WHERE +l.owner_id = ? AND (m.album_id = ? OR m.artist_id = ?)",
                 (owner_id, request.album_id, request.artist_id),
             )
         )

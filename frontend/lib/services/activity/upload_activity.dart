@@ -30,9 +30,59 @@ final uploadActivityProvider = Provider<List<ActivityItem>>((ref) {
             (closedBefore != null &&
                 (run.notSentLimit ?? 0) > (closedBefore[_idOf(run)] ?? 0)))
           _itemFor(run, paused: paused),
-    ..._countItems(overview.counts),
+    ..._countItems(
+      overview.counts,
+      reviewStaysClosed: ref.watch(_reviewNoticeProvider).closedAt != null,
+    ),
   ];
 });
+
+const _reviewId = 'upload:review';
+
+/// How the notice of the uploads to review stands: the number above which it
+/// comes back, null while it is open, and whether it has come back during the
+/// upload that runs now.
+typedef _ReviewNoticeState = ({int? closedAt, bool hasComeBack});
+
+/// The closed notice comes back when there are more than when it was closed,
+/// and only once while an upload runs, which raises the number file by file:
+/// what comes after that is told when the upload has ended. The number falls
+/// with the files, but not for one being imported: a refused import gives it
+/// back.
+class _ReviewNotice extends Notifier<_ReviewNoticeState> {
+  @override
+  _ReviewNoticeState build() {
+    final before = stateOrNull ?? (closedAt: null, hasComeBack: false);
+    final overview = ref.watch(uploadsOverviewProvider);
+    if (overview == null) return before;
+    final isUploading = _isUploading(overview);
+    final closedAt = before.closedAt;
+    final hasComeBack = before.hasComeBack && isUploading;
+    if (closedAt == null) return (closedAt: null, hasComeBack: hasComeBack);
+    final UploadCounts(:readyForReview, :importing) = overview.counts;
+    if (readyForReview > closedAt && !hasComeBack) {
+      return (closedAt: null, hasComeBack: isUploading);
+    }
+    return (
+      closedAt: math.min(closedAt, readyForReview + importing),
+      hasComeBack: hasComeBack,
+    );
+  }
+
+  /// Files that only the person can move, as one to be picked again, are left
+  /// out: they can stay for days.
+  static bool _isUploading(UploadsOverview overview) =>
+      overview.counts.inProgress > 0 ||
+      overview.runs.any((run) => run.state == UploadRunState.preparing);
+
+  void close() => state = (
+    closedAt: ref.read(uploadsOverviewProvider)?.counts.readyForReview,
+    hasComeBack: state.hasComeBack,
+  );
+}
+
+final _reviewNoticeProvider =
+    NotifierProvider<_ReviewNotice, _ReviewNoticeState>(_ReviewNotice.new);
 
 /// The item of a run with files over the storage limit leaves with its run:
 /// "ended" alone would hide that they were not uploaded.
@@ -98,7 +148,8 @@ Map<String, int> _closedCounts(Set<String> notices) {
 }
 
 /// Keeps for the next start that the banner of an upload with files over the
-/// storage limit was closed. The other items of uploads are not kept.
+/// storage limit was closed, and until the app ends that of the uploads to
+/// review. The other items of uploads are not kept.
 final uploadBannerClosedProvider = Provider<void Function(String id)>((ref) {
   Future<void> keep(String notice) async {
     try {
@@ -110,6 +161,7 @@ final uploadBannerClosedProvider = Provider<void Function(String id)>((ref) {
   }
 
   return (id) {
+    if (id == _reviewId) ref.read(_reviewNoticeProvider.notifier).close();
     final files = ref.read(_overLimitProvider)[id];
     if (files != null) unawaited(keep(_closedNotice(id, files)));
   };
@@ -120,7 +172,10 @@ String _idOf(UploadRunSummary run) => 'upload:${run.runId}';
 /// The counts also cover runs that no longer offer Cancel. Possible
 /// duplicates have an item of their own. Files whose bytes another device has
 /// are left out: offline the app cannot tell whether they are being sent.
-List<ActivityItem> _countItems(UploadCounts counts) {
+List<ActivityItem> _countItems(
+  UploadCounts counts, {
+  required bool reviewStaysClosed,
+}) {
   final attention =
       counts.needsAttention - counts.possibleDuplicates - counts.onOtherDevice;
   final review = counts.readyForReview;
@@ -142,7 +197,7 @@ List<ActivityItem> _countItems(UploadCounts counts) {
       ),
     if (review > 0)
       ActivityItem(
-        id: 'upload:review',
+        id: _reviewId,
         kind: ActivityKind.upload,
         severity: ActivitySeverity.info,
         title: countText(
@@ -154,6 +209,7 @@ List<ActivityItem> _countItems(UploadCounts counts) {
         endedTitle: 'No upload is ready for review',
         isWork: false,
         count: review,
+        staysClosed: reviewStaysClosed,
       ),
   ];
 }

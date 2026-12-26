@@ -66,8 +66,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
         title: 'Connect to a different server?',
         body:
             'The server at $url is not the one this library belongs to. '
-            'Connecting resets this device: the local library, downloads, '
-            'queue and settings are deleted.',
+            'Connecting $resetsThisDevice',
         confirmLabel: 'Reset and connect',
         losses: losses,
       );
@@ -95,8 +94,8 @@ class _StartupGateState extends ConsumerState<StartupGate> {
         context,
         title: 'Log in as $username?',
         body:
-            "Signing in as $username removes the previous account's "
-            'downloads and unsent plays from this device.',
+            "This device holds another account's data. "
+            'Signing in as $username $resetsThisDevice',
         confirmLabel: 'Remove and log in',
         losses: losses,
       );

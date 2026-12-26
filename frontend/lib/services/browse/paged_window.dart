@@ -261,6 +261,9 @@ class PagedWindow<T> extends ChangeNotifier {
   void _onWindowError(Object error, StackTrace stack) {
     // Only the type: an error's text can carry paths or SQL.
     debugPrint('pagination failed: ${error.runtimeType}');
+    // An answer from before the failure, delivered later, would hide it.
+    _items = _pendingItems ?? _items;
+    _pendingItems = null;
     _failed = true;
     _wantsMore = false;
     _extent = _Extent.settled;

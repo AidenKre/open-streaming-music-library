@@ -32,6 +32,7 @@ import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/announced_upload.dart';
 import 'package:frontend/services/uploads/throttled_rows.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -43,20 +44,17 @@ const storageLimitExceededCode = 'storage_limit_exceeded';
 /// The refusal of a file larger than its allocation.
 const uploadTooLargeCode = 'upload_too_large';
 
-class NewUploadIntent {
+class NewUploadIntent extends AnnouncedUpload {
   const NewUploadIntent({
-    required this.itemUuid,
-    required this.batchUuid,
-    required this.selectionIndex,
-    required this.displayName,
+    required super.itemUuid,
+    required super.batchUuid,
+    required super.selectionIndex,
+    required super.displayName,
     required this.descriptor,
     this.runId,
     this.createdAtMs,
   });
-  final String itemUuid;
-  final String batchUuid;
-  final int selectionIndex;
-  final String displayName;
+  @override
   final UploadSourceDescriptor descriptor;
 
   /// The run the intent belongs to; null = none.
@@ -66,13 +64,13 @@ class NewUploadIntent {
   final int? createdAtMs;
 }
 
-class UploadIntentRecord {
+class UploadIntentRecord extends AnnouncedUpload {
   const UploadIntentRecord({
-    required this.itemUuid,
-    required this.batchUuid,
+    required super.itemUuid,
+    required super.batchUuid,
     required this.parentItemUuid,
-    required this.selectionIndex,
-    required this.displayName,
+    required super.selectionIndex,
+    required super.displayName,
     required this.lastState,
     required this.lastErrorCode,
     required this.operationUuid,
@@ -90,11 +88,7 @@ class UploadIntentRecord {
     this.lastErrorRetryable,
   });
 
-  final String itemUuid;
-  final String batchUuid;
   final String? parentItemUuid;
-  final int selectionIndex;
-  final String displayName;
 
   /// The state's name as it was stored; [state] is what it means.
   final String lastState;
@@ -125,7 +119,7 @@ class UploadIntentRecord {
   bool get waitingForServer =>
       state == UploadItemState.allocated && lastErrorCode == slotsBusyCode;
 
-  /// Null when the source must be selected again.
+  @override
   final UploadSourceDescriptor? descriptor;
 
   /// The run this intent belongs to; null for an item adopted from the
@@ -724,8 +718,8 @@ class UploadIntentStore {
           .map(UploadIntentRecord._fromRow)
           .getSingleOrNull();
 
-  /// The newest intent of this binding still waiting for bytes with this
-  /// digest and length, or null.
+  /// The newest intent of this binding with this digest and length that still
+  /// needs its bytes from this device, or null.
   Future<UploadIntentRecord?> findWaitingByDigest(
     String bindingToken, {
     required String sha256,
@@ -743,9 +737,7 @@ class UploadIntentStore {
             t.localBindingId.equals(bindingToken) &
             t.expectedSha256.equals(sha256) &
             t.expectedLength.equals(length) &
-            t.lastState.isIn(
-              UploadStateGroup.waitingForBytes.states.wireNames,
-            ) &
+            t.lastState.isIn(UploadStateGroup.needsBytesHere.states.wireNames) &
             (t.runId.isNull() | t.runId.isNotInQuery(waitingForFolder)),
       )
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
@@ -1059,15 +1051,6 @@ class UploadIntentStore {
     Selectable<T> select,
     Set<ResultSetImplementation<dynamic, dynamic>> tables,
   ) => throttledRows(_db, select, tables: tables, gap: countGap);
-
-  /// The intents of one batch of this binding, in the display order, read
-  /// through `idx_upload_intents_batch`; live.
-  Stream<List<UploadIntentRecord>> watchBatch(
-    String bindingToken,
-    String batchUuid,
-  ) => (_query(bindingToken)..where((t) => t.batchUuid.equals(batchUuid)))
-      .watch()
-      .map((rows) => [for (final r in rows) UploadIntentRecord._fromRow(r)]);
 
   /// The intents of [batchUuids] of this binding, in the display order,
   /// live, from one watched statement: what a review across several batches

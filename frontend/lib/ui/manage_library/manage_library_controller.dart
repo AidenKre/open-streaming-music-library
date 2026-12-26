@@ -381,7 +381,7 @@ class ManageLibraryController extends ChangeNotifier
     final shown = {for (final j in ordered) ...idsOf(j)};
     _jobLocal.removeWhere((u, _) => !shown.contains(u));
     final local = _jobLocal;
-    ({String title, String? artist}) names(DeleteJob j, String u) {
+    ({String? title, String? artist}) names(DeleteJob j, String u) {
       DeleteJobItem? item;
       for (final i in j.items) {
         if (i.uuid == u) item = i;
@@ -411,7 +411,7 @@ class ManageLibraryController extends ChangeNotifier
 
   DeleteJobView _viewOf(
     DeleteJob job,
-    ({String title, String? artist}) Function(String) names,
+    ({String? title, String? artist}) Function(String) names,
   ) {
     final rows = job.items.isNotEmpty
         ? [
@@ -441,7 +441,7 @@ class ManageLibraryController extends ChangeNotifier
         for (final r in rows)
           JobTargetView(
             uuid: r.uuid,
-            title: names(r.uuid).title,
+            title: trackTitleOrUnknown(names(r.uuid).title),
             artist: names(r.uuid).artist,
             outcome: r.outcome,
             deleted: r.deleted,

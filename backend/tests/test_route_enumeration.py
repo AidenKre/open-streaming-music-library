@@ -48,7 +48,7 @@ def test_the_enumeration_sees_every_route(module_app_client: AppClient) -> None:
     paths = {template for _, template, _ in _probes(module_app_client.app)}
 
     assert {
-        "/tracks",
+        "/changes",
         "/tracks/{uuid_id:uuid}/stream",
         "/history",
         "/auth/logout",
@@ -307,7 +307,7 @@ _SECRET = "SECRET-INPUT-NOT-ECHOED"
 @pytest.mark.parametrize(
     "method, path, body",
     [
-        ("POST", "/tracks/warm", {"current_index": _SECRET, "quality": "high", "track_uuids": []}),
+        ("POST", "/tracks/warm", {"count": _SECRET, "quality": "high", "track_uuids": []}),
         ("PUT", "/settings/quality", {"quality": {_SECRET: 1}}),
         ("PATCH", f"/tracks/{SAMPLE_ID}", {"base_revision": _SECRET}),
         (

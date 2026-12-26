@@ -40,16 +40,47 @@ from app.database.core import TrackNotFound
 from app.database.database import Database
 from app.database.errors import TrackPendingDeletion
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
-from app.database.tracks import EDITABLE_METADATA_COLUMNS, RevisionConflict
+from app.database.tracks import RevisionConflict
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
-from app.services.conversion_texts import TRACK_CHANGED_ERROR
+from app.services.conversion_reservation import art_bytes, reservation_bytes
+from app.services.conversion_texts import (
+    ALREADY_IN_FORMAT_ERROR,
+    AUDIO_CHECK_STOPPED_ERROR,
+    AUDIO_MISMATCH_ERROR,
+    AUDIO_UNREADABLE_ERROR,
+    AUDIO_UNVERIFIED_ERROR,
+    CONVERSION_DISK_FULL_ERROR,
+    CONVERSION_FAILED_ERROR,
+    CUT_SHORT_ERROR,
+    DESTINATION_OUTSIDE_ERROR,
+    FILE_CHANGED_ERROR,
+    INTERRUPTED_ERROR,
+    LIBRARY_FOLDER_ERROR,
+    MASTER_MISSING_ERROR,
+    OUTSIDE_LIBRARY_ERROR,
+    PLACEMENT_FAILED_ERROR,
+    PROBE_FAILED_ERROR,
+    SOURCE_DAMAGED_ERROR,
+    SWAP_PENDING_ERROR,
+    SWAP_REFUSED_ERROR,
+    TAG_WRITE_FAILED_ERROR,
+    TARGET_FILE_TAKEN_ERROR,
+    TARGET_TRACK_TAKEN_ERROR,
+    TRACK_CHANGED_ERROR,
+    TRACK_DELETING_ERROR,
+    TRACK_GONE_ERROR,
+    UNFINISHED_OPERATION_ERROR,
+    WRITE_FAILED_ERROR,
+)
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
+from app.services.identity_reasons import is_content_failure
+from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -83,85 +114,8 @@ from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns
 
 LOSSY_BITRATE_PRESETS_KBPS: frozenset[int] = frozenset(QUALITY_BITRATES_KBPS.values())
 
-AUDIO_CHECK_STOPPED_ERROR = (
-    "Conversion stopped before its audio check finished, so the original was kept."
-)
-AUDIO_UNREADABLE_ERROR = (
-    "Conversion stopped: the converted audio could not be read back, so the original was kept."
-)
-AUDIO_MISMATCH_ERROR = (
-    "Conversion stopped: the converted audio did not match the original, so the original was kept."
-)
-AUDIO_UNVERIFIED_ERROR = (
-    "Conversion stopped: the converted audio could not be verified against "
-    "the original, so the original was kept."
-)
-SOURCE_DAMAGED_ERROR = (
-    "Conversion stopped: the original has damaged audio, so it was not converted."
-)
-# What a job says when it failed for a reason the server has no sentence for.
-# Such a job never committed (only a queued or running job is marked failed), so
-# the original is still the track's file.
-CONVERSION_FAILED_ERROR = "The conversion failed. The original was kept."
-TRACK_DELETING_ERROR = "This track is being deleted, so it was not converted."
-MASTER_MISSING_ERROR = "The track's file is missing on the server, so it was not converted."
-TRACK_GONE_ERROR = "This track no longer exists, so it was not converted."
-OUTSIDE_LIBRARY_ERROR = "This track's file is outside the library folder, so it was not converted."
-# The places a job's run refuses, each with the sentence that is true for it: the
-# track's own file (OUTSIDE_LIBRARY_ERROR), the name the converted file would
-# take, and the owner's library folder.
-DESTINATION_OUTSIDE_ERROR = (
-    "The place the converted file would go is outside the library folder, "
-    "so the track was not converted."
-)
-# A library folder that leads outside the music folder; a refused one stores the
-# permission sentence.
-LIBRARY_FOLDER_ERROR = (
-    "This account's library folder is not usable, so the track was not converted."
-)
 # Raised when the job's row says cancelled; the cancel itself stores no text.
 _CANCELLED_REASON = "cancelled"
-# The failures of the run's own steps; in each the original was kept.
-PROBE_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be read after it was written, "
-    "so the original was kept."
-)
-TAG_WRITE_FAILED_ERROR = (
-    "Conversion stopped: the tags could not be written to the converted file, "
-    "so the original was kept."
-)
-WRITE_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be written to disk, so the original was kept."
-)
-PLACEMENT_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be put in place, so the original was kept."
-)
-TARGET_FILE_TAKEN_ERROR = (
-    "A file already exists where the converted file would go, so the track was not converted."
-)
-TARGET_TRACK_TAKEN_ERROR = (
-    "Another track is recorded where the converted file would go, so the track was not converted."
-)
-UNFINISHED_OPERATION_ERROR = (
-    "This track had an unfinished file operation that the server had not settled "
-    "when the conversion ran, so it was not converted."
-)
-INTERRUPTED_ERROR = "Interrupted by a server restart."
-CONVERSION_DISK_FULL_ERROR = (
-    "The server's disk is full. The conversion stopped and the original was kept."
-)
-# A same-file swap that was refused is taken back once: the conversion fails and
-# says to convert again.
-SWAP_REFUSED_ERROR = (
-    "The converted file could not replace the original, so the original was kept. Convert it again."
-)
-# Only when that could not be taken back: the committed conversion and
-# its journal row stay, and every start reads the row again: it settles the job
-# from what it finds, or keeps the row (the rename may or may not have happened,
-# and may be refused again).
-SWAP_PENDING_ERROR = (
-    "The conversion could not be finished. The server checks this track at its next start."
-)
 # A lossy target whose codec the track already has, at a preset no lower than the
 # stored bitrate (less this tolerance: encoders land near, not on, their preset),
 # would only lose quality: re-encoding cannot add what the file lacks.
@@ -169,9 +123,6 @@ SAME_FORMAT_BITRATE_TOLERANCE_KBPS = 8.0
 # The longest wait before lost claims are tried again: a claim error that is not
 # a busy database doubles the wait from BUSY_RETRY_S up to this.
 CLAIM_RETRY_MAX_S = 300.0
-ALREADY_IN_FORMAT_ERROR = (
-    "The track is already in this format. Converting it again at this bitrate cannot improve it."
-)
 
 _INT_SAMPLE_FMT_BITS = {"u8": 8, "u8p": 8, "s16": 16, "s16p": 16, "s32": 32, "s32p": 32}
 
@@ -402,62 +353,25 @@ def _probe_intrinsic_fields(
     return target_codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
 
 
-def _estimate_output_bytes(
-    track: Track, source_size: int, target_codec: str, target_bitrate_kbps: int | None
-) -> int:
-    meta = track.metadata
-    duration = meta.duration or 0.0
-    if is_lossy(target_codec) and target_bitrate_kbps and duration > 0:
-        return int(duration * target_bitrate_kbps * 1000 / 8)
-    if meta.codec is not None and is_lossless(meta.codec):
-        return source_size  # lossless -> lossless: roughly the same size
-    if duration > 0 and meta.sample_rate_hz and meta.channels:
-        return int(duration * meta.sample_rate_hz * meta.channels * 2)  # 16-bit PCM bound
-    return source_size * 10
-
-
-# What one temporary file may hold for a cover picture whose size is not known.
-ART_UNKNOWN_BYTES = 16 * 1024 * 1024
-
-
-def _art_bytes(library: Library, track: Track) -> int | None:
-    """The size of the track's attached picture, read without a tool: 0 when the
-    track has none; the size on disk of the stored image (the embedded picture's
-    bytes unchanged) when the track has one; None when that is not known."""
-    meta = track.metadata
-    if not meta.has_album_art:
-        return 0
-    if meta.cover_art_id is None:
+def _cut_short(original: Path, converted: Path) -> bool | None:
+    """Whether the converted file is more than a second shorter than its lossless
+    original: a read error can end a transcode early without an error. False when a
+    length is not certain: a lossy file may state an estimate, and of several audio
+    streams another one may have been converted. None when a probe gave no answer."""
+    raw = ffprobe_for_metadata(original)
+    if raw is None:
         return None
-    cover = library.get_owned_cover_art(meta.cover_art_id)
-    if cover is None:
+    if _audio_stream_count(raw) != 1:
+        return False
+    stated = build_track_metadata(raw)
+    if stated is None or stated.duration is None or not is_lossless(stated.codec or ""):
+        return False
+    converted_raw = ffprobe_for_metadata(converted)
+    if converted_raw is None:
         return None
-    try:
-        return os.stat(cover.file_path).st_size
-    except OSError:
-        return None
-
-
-def _reservation_bytes(
-    track: Track,
-    source: Path,
-    target_codec: str,
-    target_bitrate_kbps: int | None,
-    *,
-    art_bytes: int | None = None,
-) -> int:
-    """Peak usage is the transcoded temp + the tag-baked temp side by side
-    (the final move is a same-filesystem rename, the old master already
-    exists), so reserve ~2x the estimated output plus headroom. The picture is
-    copied into both temporary files, so it counts twice: ``art_bytes`` (None:
-    not known, so ``ART_UNKNOWN_BYTES`` per file)."""
-    try:
-        source_size = source.stat().st_size
-    except OSError:
-        source_size = 0
-    estimate = _estimate_output_bytes(track, source_size, target_codec, target_bitrate_kbps)
-    art = art_bytes if art_bytes is not None else ART_UNKNOWN_BYTES
-    return int(estimate * 2.2) + 16 * 1024 * 1024 + art * 2
+    read_back = build_track_metadata(converted_raw)
+    length = None if read_back is None else read_back.duration
+    return length is not None and length < stated.duration - 1
 
 
 def _resolve_dest(
@@ -568,10 +482,11 @@ class _Run:
     target_codec: str
     target_bitrate: int | None
     slot: Slot
+    original_signature: FileSignature | None  # of the track's file before the job read it
     transcoded_temp: Path
     tagged_temp: Path
     journal_owns_temp: bool = False  # a journal row names tagged_temp: the clean-up leaves it
-    committed: bool = False  # the clean-up evicts the track's caches
+    evict_left: bool = False  # the clean-up still has to evict the track's caches
 
 
 @dataclass(frozen=True)
@@ -591,6 +506,7 @@ class ConversionOrchestrator:
     database: Database
     music_library_dir: Path
     staging_dir: Path
+    cover_art_dir: Path
     track_locks: TrackLocks
     encoder_coordinator: EncoderCoordinator
     cache: EncodedCache
@@ -708,12 +624,12 @@ class ConversionOrchestrator:
             self.storage_ledger.check(
                 owner_id=library.owner_id,
                 purpose=CONVERSION,
-                nbytes=_reservation_bytes(
+                nbytes=reservation_bytes(
                     track,
                     source,
                     target_codec,
                     target_bitrate_kbps,
-                    art_bytes=_art_bytes(library, track),
+                    cover_bytes=art_bytes(library, track, self.cover_art_dir),
                 ),
             )
 
@@ -986,12 +902,12 @@ class ConversionOrchestrator:
         reservation = self.storage_ledger.reserve(
             owner_id=library.owner_id,
             purpose=CONVERSION,
-            nbytes=_reservation_bytes(
+            nbytes=reservation_bytes(
                 track,
                 source,
                 target_codec,
                 target_bitrate,
-                art_bytes=_art_bytes(library, track),
+                cover_bytes=art_bytes(library, track, self.cover_art_dir),
             ),
             subject_ref=str(job_id),
         )
@@ -1004,6 +920,7 @@ class ConversionOrchestrator:
             target_codec=target_codec,
             target_bitrate=target_bitrate,
             slot=slot,
+            original_signature=file_signature(source),
             transcoded_temp=self.staging_dir
             / staged_name(uuid_id, job_id, StagedKind.CONVERTED, ext),
             tagged_temp=self.staging_dir / staged_name(uuid_id, job_id, StagedKind.TAGGED, ext),
@@ -1016,6 +933,9 @@ class ConversionOrchestrator:
             source_side = self._transcode(library, run, track, source)
             self._bake_tags(library, run, track)
             converted = self._read_converted(library, run, source_side)
+            # A changed original is no measure of the new file: the last check names it.
+            if not converted.audio_unchanged and file_signature(source) == run.original_signature:
+                self._refuse_cut_short(source, run.tagged_temp)
             with self.track_locks.lock(uuid_id):
                 current = self._recheck(library, run, track, converted.source_side)
                 if dest != source:
@@ -1024,6 +944,16 @@ class ConversionOrchestrator:
                     self._swap_in_place(library, run, converted, current, source, root)
         finally:
             self._clean_up(run, reservation)
+
+    def _refuse_cut_short(self, original: Path, converted: Path) -> None:
+        short = _cut_short(original, converted)
+        if short is False:
+            return
+        if short:
+            raise ConversionFailed(CUT_SHORT_ERROR)
+        if self._registry.closed:
+            raise _StoppedByShutdown()
+        raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
 
     def _preflight(self, library: Library, job: dict) -> tuple[Track, Path, Path, Path]:
         """Every check ``enqueue`` made, made again: a queued job can sit behind
@@ -1141,23 +1071,21 @@ class ConversionOrchestrator:
                 "conversion job %s: transcode to %s failed", run.job_id, run.target_codec
             )
             raise ConversionFailed(CONVERSION_FAILED_ERROR)
+        # Before the hash and the length: against a replaced file they blame the conversion.
+        self._recheck(library, run, track, source_side)
         return source_side
 
     def _bake_tags(self, library: Library, run: _Run, track: Track) -> None:
-        """Write every editable tag the database holds into ``run.tagged_temp``:
-        the transcode carried over only what was in the source file, which a
-        database-only edit leaves stale. An empty column is left out, not
-        cleared: the database cannot tell "cleared" from "never read"."""
-        fields = {
-            col: value
-            for col in EDITABLE_METADATA_COLUMNS
-            if (value := getattr(track.metadata, col)) is not None
-        }
+        """Write the tags a database-only edit left stale in the source file, whose
+        tags the transcode carried over, into ``run.tagged_temp``. An empty column
+        is left out: the database cannot tell "cleared" from "never read"."""
+        tags = build_ffmpeg_tags(track.metadata.model_dump(exclude_none=True))
         try:
             write_metadata_tags(
                 run.transcoded_temp,
                 run.tagged_temp,
-                build_ffmpeg_tags(fields),
+                tags,
+                unedited=tags.keys(),
                 options=self._tool_options(run),
             )
         except TagWriteError as e:
@@ -1187,6 +1115,7 @@ class ConversionOrchestrator:
             run.tagged_temp, run.target_codec, options=self._tool_options(run)
         )
         self._raise_if_cancelled(library, run.job_id)
+        self._require_readable(library, run.job_id, identity.exact)
         audio_unchanged, source_side = self._verify_lossless(
             library, run.uuid_id, run.job_id, source_side, identity, run.slot
         )
@@ -1201,10 +1130,11 @@ class ConversionOrchestrator:
     def _recheck(
         self, library: Library, run: _Run, track: Track, source_side: _SourceSide | None
     ) -> Track:
-        """Under the track lock, just before the commit: the track is still the
-        one the job read (an edit in between would leave the baked tags stale),
-        is not being deleted, has the audio identity the check read, and the
-        job was not cancelled. Answers the track as it is now."""
+        """The track is still the one the job read (an edit in between would leave
+        the baked tags stale), is not being deleted, has the audio identity the
+        check read, the job was not cancelled and the file is still the one it
+        read. Run after the transcode, and under the track lock just before the
+        commit. Answers the track as it is now."""
         current = library.get_track_by_uuid(run.uuid_id)
         if (
             current is None
@@ -1221,6 +1151,8 @@ class ConversionOrchestrator:
         ):
             raise ConversionFailed(TRACK_CHANGED_ERROR)
         self._raise_if_cancelled(library, run.job_id)
+        if file_signature(Path(track.file_path)) != run.original_signature:
+            raise ConversionFailed(FILE_CHANGED_ERROR)
         return current
 
     def _place_at_new_path(
@@ -1244,20 +1176,19 @@ class ConversionOrchestrator:
             run.journal_owns_temp = False
 
         def after_commit() -> None:
-            run.committed = True
-            self._evict(run.uuid_id)
+            run.evict_left = True
+            self._evict(run)
 
         def commit() -> tuple[int, int | None]:
-            stat = audio_identity.stat_snapshot(dest)
+            file_size = audio_identity.snapshot_size(audio_identity.stat_snapshot(dest))
             result = ConversionResult(
                 converted.audio,
                 file_path=str(dest),
                 identity=converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=stat,
             )
             return library.complete_conversion_job(
-                run.job_id, run.uuid_id, result=result, file_size=audio_identity.snapshot_size(stat)
+                run.job_id, run.uuid_id, result=result, file_size=file_size
             )
 
         try:
@@ -1298,7 +1229,7 @@ class ConversionOrchestrator:
             result=ConversionResult(converted.audio, inplace_journal=(str(source), str(staged))),
             file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(staged)),
         )
-        run.committed = True
+        run.evict_left = True
         run.journal_owns_temp = True
         # Best effort: the replace goes ahead either way.
         if not reached_durable_point(self.database):
@@ -1311,24 +1242,38 @@ class ConversionOrchestrator:
         # The original as it is just before the swap: a refused swap is
         # taken back only while this very file is still in place.
         original = _master_identity(source)
+        if is_replaced(source, run.original_signature):
+            logger.warning("conversion of %s: the file changed before its swap", run.uuid_id)
+            self._undo_refused_swap(
+                library,
+                run.job_id,
+                run.uuid_id,
+                entry,
+                current,
+                staged,
+                original_in_place=original is not None,
+                original_size=None if original is None else original[1][2],
+                error_text=FILE_CHANGED_ERROR,
+            )
+            return
         try:
             os.replace(staged, source)
         except OSError as e:
             self._swap_failed(library, run, entry, current, source, root, original, e)
             return
         flush_move(source, staged)
-        self._evict(run.uuid_id)
+        self._evict(run)
         try:
             library.write_conversion_identity(
                 run.uuid_id,
                 converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=audio_identity.stat_snapshot(source),
+                file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(source)),
             )
         # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
         except Exception as e:  # noqa: BLE001
-            # The job stays done; the kept journal row lets the identity worker
-            # (when idle) or start-up recovery mark the identity stale.
+            # The job stays done; the kept journal row lets the journal finisher
+            # or start-up recovery mark the identity stale.
             logger.warning(
                 "conversion identity write failed for %s: %s",
                 run.uuid_id,
@@ -1377,7 +1322,7 @@ class ConversionOrchestrator:
             run.tagged_temp,
             original_in_place=(original is not None and _master_identity(source) == original),
             original_size=None if original is None else original[1][2],
-            refused=refused,
+            error_text=SWAP_REFUSED_ERROR if refused is None else PERMISSION_REFUSED_MESSAGE,
         )
 
     def _clean_up(self, run: _Run, reservation: int) -> None:
@@ -1387,11 +1332,10 @@ class ConversionOrchestrator:
             run.transcoded_temp.unlink(missing_ok=True)
             if not run.journal_owns_temp:
                 run.tagged_temp.unlink(missing_ok=True)
-            if run.committed:
-                # Covers an exception after the commit; a hard crash there is
-                # covered by start-up evicting every uuid with a convert
-                # journal row (eviction always precedes the row's deletion).
-                self._evict(run.uuid_id)
+            if run.evict_left:
+                # An exception after the commit; start-up covers a hard crash there.
+                # Never twice: the track is free again, and a request would be refused.
+                self._evict(run)
         finally:
             self._release(reservation)
 
@@ -1421,42 +1365,37 @@ class ConversionOrchestrator:
         *,
         original_in_place: bool,
         original_size: int | None,
-        refused: PermissionError | None = None,
+        error_text: str = SWAP_REFUSED_ERROR,
     ) -> None:
         """The same-file swap was refused after its commit: take the commit back.
         The caller holds the track lock; ``before`` is the track as read under
         it just before the commit; ``original_in_place`` says that the file at
-        the master's path is still the very file that was there just before the
-        swap (same file, size and times); ``original_size`` is the size of the
-        file it reads as, written back with the row (None: unknown).
+        the master's path was not replaced by the swap (same file, size and times
+        as just before it); ``original_size`` is the size of the file it reads
+        as, written back with the row (None: unknown).
 
         One transaction (``undo_inplace_conversion``) writes the catalog row back,
-        deletes the journal row and fails the job: with ``SWAP_REFUSED_ERROR``,
-        retryable, or, when ``refused`` (the swap was refused by permission) is
-        not None, with ``PERMISSION_REFUSED_MESSAGE``, not retryable.
-        Then, in this order: the identity worker is woken (the commit's mark
-        stays: the unchanged file is hashed again, no old digest is put back
-        unverified); a durable point; the staged copy goes. Without the durable
-        point the staged copy stays: a power cut could bring its journal row
-        back, which needs it; the next start removes a copy no row names.
+        deletes the journal row and fails the job with ``error_text``: retryable,
+        unless that is ``PERMISSION_REFUSED_MESSAGE``.
+        Then the identity worker is woken (the commit's mark stays: the file is
+        hashed again, no old digest is put back unverified), and after a durable
+        point the staged copy goes. Without that point it stays: a power cut
+        could bring back the journal row, which needs it.
 
-        When the commit cannot be taken back (the transaction is refused; the
-        staged copy is no longer there, so the rename may have happened; or the
-        original is not shown to be in place: a file system that copies instead
-        of renaming can write over it and fail with the staged copy still there)
-        nothing is improvised: the committed conversion, its journal row and
-        whatever is staged stay, as after a crash at this instant, the job says
-        the next start checks the track, and every start reads the row until it
-        is settled."""
+        When the commit cannot be taken back (a refused transaction, a staged
+        copy that is gone, or an original not shown to be in place) nothing is
+        improvised: the conversion, its journal row and the staged copy stay, the
+        job says the next start checks the track, and every start reads the row
+        until it is settled."""
         undone = None
         if original_in_place and is_regular_file(staged):
             meta = before.metadata
             try:
                 undo = ConversionUndo(
                     entry,
-                    SWAP_REFUSED_ERROR if refused is None else PERMISSION_REFUSED_MESSAGE,
+                    error_text,
                     AudioColumns(meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels),
-                    retryable=refused is None,
+                    retryable=error_text != PERMISSION_REFUSED_MESSAGE,
                 )
                 undone = library.undo_inplace_conversion(
                     job_id, uuid_id, undo=undo, file_size=original_size
@@ -1611,14 +1550,27 @@ class ConversionOrchestrator:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
+        self._stop_if_killed(library, job_id, reason)
+        logger.warning(
+            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
+        )
+
+    def _stop_if_killed(self, library: Library, job_id: int, reason: str | None) -> None:
+        """A killed check stops the job: it says nothing about the file."""
         if reason == audio_identity.REASON_KILLED:
             self._raise_if_cancelled(library, job_id)
             if self._registry.closed:
                 raise _StoppedByShutdown()
             raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        logger.warning(
-            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
-        )
+
+    def _require_readable(
+        self, library: Library, job_id: int, exact: ExactAudioHash | ExactUnavailable
+    ) -> None:
+        """Refuse a new file whose audio cannot be read, whatever its format."""
+        if isinstance(exact, ExactUnavailable):
+            self._stop_if_killed(library, job_id, exact.reason)
+            if is_content_failure(exact.reason):
+                raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
     def _verify_lossless(
         self,
@@ -1632,7 +1584,7 @@ class ConversionOrchestrator:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
         check does not apply or cannot run. Raises ``ConversionFailed`` on a
-        killed check, a source change or a digest mismatch.
+        killed source check, a source change or a digest mismatch.
 
         A stored source hash that disagrees with the converted audio in any way
         (digest or sample rate/channels) is not trusted yet: the source is hashed
@@ -1651,21 +1603,8 @@ class ConversionOrchestrator:
             return False, None
         source_hash, generation = source_side.exact, source_side.generation
         temp_hash = identity.exact
-        for exact in (source_hash, temp_hash):
-            if not isinstance(exact, ExactAudioHash):
-                reason = "unsupported" if exact.state == "unsupported" else exact.reason
-                if reason == audio_identity.REASON_KILLED:
-                    self._raise_if_cancelled(library, job_id)
-                    if self._registry.closed:
-                        raise _StoppedByShutdown()
-                    raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        if not isinstance(temp_hash, ExactAudioHash) and getattr(temp_hash, "reason", None) in (
-            audio_identity.REASON_DECODE_ERROR,
-            audio_identity.REASON_PROBE_ERROR,
-            audio_identity.REASON_OUTPUT_ERROR,
-        ):
-            raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
         if not isinstance(source_hash, ExactAudioHash):
+            self._stop_if_killed(library, job_id, source_hash.reason)
             return self._check_unavailable(uuid_id, source_hash, source_side)
         if not isinstance(temp_hash, ExactAudioHash):
             return self._check_unavailable(uuid_id, temp_hash, source_side)
@@ -1690,11 +1629,7 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            if getattr(fresh, "reason", None) == audio_identity.REASON_KILLED:
-                self._raise_if_cancelled(library, job_id)
-                if self._registry.closed:
-                    raise _StoppedByShutdown()
-                raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
+            self._stop_if_killed(library, job_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.
@@ -1747,9 +1682,10 @@ class ConversionOrchestrator:
         if self.identity_signal is not None:
             self.identity_signal.notify()
 
-    def _evict(self, uuid_id: str) -> None:
+    def _evict(self, run: _Run) -> None:
         # Lazy re-warm: the next stream re-encodes from the new master.
-        evict_track_caches(uuid_id, self.cache, self.default_cache)
+        evict_track_caches(run.uuid_id, self.cache, self.default_cache)
+        run.evict_left = False
 
     def _raise_if_cancelled(self, library: Library, job_id: int) -> None:
         job = library.get_conversion_job(job_id)

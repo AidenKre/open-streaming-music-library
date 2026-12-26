@@ -5,23 +5,8 @@
   }
  },
  "backend/app/database/browse.py": {
-  "<file>": {
-   "file-lines": 987
-  },
   "BrowsePart.get_changes": {
    "function-lines": 95
-  },
-  "BrowsePart.get_search_results": {
-   "function-lines": 106
-  },
-  "BrowsePart.get_tracks": {
-   "C901": 18,
-   "PLR0913": 9,
-   "PLR0915": 62,
-   "function-lines": 114
-  },
-  "filter_for_album_cursor": {
-   "function-lines": 81
   }
  },
  "backend/app/database/deletion.py": {
@@ -136,14 +121,6 @@
   },
   "_teardown": {
    "function-lines": 88
-  }
- },
- "backend/app/routers/catalog.py": {
-  "get_albums": {
-   "function-lines": 93
-  },
-  "get_tracks": {
-   "function-lines": 125
   }
  },
  "backend/app/services/audio_identity.py": {
@@ -470,7 +447,7 @@
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3647
+   "file-lines": 2154
   }
  },
  "backend/tests/test_file_watcher.py": {
@@ -568,11 +545,6 @@
  "frontend/lib/models/lastfm_authorization_url.dart": {
   "LastfmAuthorizationUrl.tryParse": {
    "cyclomatic-complexity": 23
-  }
- },
- "frontend/lib/playback/audio_service_bridge.dart": {
-  "AudioServiceBridge.bindCallbacks": {
-   "number-of-parameters": 8
   }
  },
  "frontend/lib/playback/just_audio_engine.dart": {
@@ -774,17 +746,6 @@
   },
   "TransferExecutor.dispatch": {
    "cyclomatic-complexity": 22
-  }
- },
- "frontend/lib/services/uploads/upload_duplicate_banners.dart": {
-  "DuplicateBanners.of": {
-   "cyclomatic-complexity": 18,
-   "source-lines-of-code": 93
-  }
- },
- "frontend/lib/services/uploads/upload_duplicate_summary.dart": {
-  "DuplicateSummary.of": {
-   "cyclomatic-complexity": 16
   }
  },
  "frontend/lib/services/uploads/upload_folder_walk.dart": {
@@ -1024,11 +985,6 @@
  "frontend/lib/ui/widgets/library_card.dart": {
   "LibraryCard.build": {
    "source-lines-of-code": 97
-  }
- },
- "frontend/lib/ui/widgets/mini_player.dart": {
-  "MiniPlayer.build": {
-   "source-lines-of-code": 139
   }
  },
  "frontend/lib/ui/widgets/track_tile.dart": {

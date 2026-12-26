@@ -250,7 +250,7 @@ void main() {
   Future<List<QueueTrackEntry>> sessionTracksOf(ProviderContainer c) async {
     final sessionId = c.read(queuePlayerProvider).queue.sessionId;
     if (sessionId == null) return const [];
-    return repo.getSessionTracksInPlayOrder(sessionId);
+    return repo.tracksInPlayOrder(sessionId);
   }
 
   Future<void> markDownloaded(String uuid, String path) async {
@@ -310,7 +310,7 @@ void main() {
       () async {
         final c = await start(['a']);
         final id = c.read(queuePlayerProvider).queue.sessionId!;
-        await repo.removeTrackUuidsFromQueues(['a']);
+        await repo.removeTracksAsSyncDoes(['a']);
         await c
             .read(queuePlayerProvider.notifier)
             .reconcileAfterSyncQueueMutation({id});
@@ -1578,12 +1578,7 @@ void main() {
           repo.trackReadGateItem = tracks[99].itemId;
           final skipping = notifier.skipToTrack(tracks[99].itemId);
           await repo.trackReadEntered.future; // seeded; state not yet published
-          fakePlayer.emitLoadEvent(
-            EngineLoadEvent(
-              playlistRevision: fakePlayer.playlistRevision,
-              outcome: EngineLoadOutcome.failed,
-            ),
-          );
+          fakePlayer.emitLoadFailure();
           await pumpEventQueue();
           gate.complete();
           await skipping;
@@ -1942,9 +1937,7 @@ void main() {
         );
         final accepted = await replacing as Accepted;
         expect(await enqueue, isA<Accepted>());
-        final tracks = await repo.getSessionTracksInPlayOrder(
-          accepted.sessionId,
-        );
+        final tracks = await repo.tracksInPlayOrder(accepted.sessionId);
         // Add to queue plays right after the current track (manual queue).
         expect(tracks.map((t) => t.track.uuidId), ['a', 'x', 'b']);
       },
@@ -2494,7 +2487,7 @@ void main() {
       await pumpEventQueue();
       final id = c.read(queuePlayerProvider).queue.sessionId!;
       final stops = fakePlayer.stopCalls;
-      await repo.removeTrackUuidsFromQueues(['a']);
+      await repo.removeTracksAsSyncDoes(['a']);
       await c
           .read(queuePlayerProvider.notifier)
           .reconcileAfterSyncQueueMutation({id});
@@ -2530,10 +2523,7 @@ void main() {
       );
       await pumpEventQueue();
       final id = c.read(queuePlayerProvider).queue.sessionId!;
-      await repo.removeTrackUuidsFromQueues([
-        'a',
-        'b',
-      ]); // the server deleted them
+      await repo.removeTracksAsSyncDoes(['a', 'b']); // the server deleted them
       sync.push(
         const TrackSyncState(
           queueMutationVersion: 0,
@@ -3202,12 +3192,7 @@ void main() {
         );
         final seedRevision = fakePlayer.playlistRevision;
         fakePlayer.playlistRevision++; // a download refresh since
-        fakePlayer.emitLoadEvent(
-          EngineLoadEvent(
-            playlistRevision: seedRevision,
-            outcome: EngineLoadOutcome.failed,
-          ),
-        );
+        fakePlayer.emitLoadFailure(ofSeed: seedRevision);
         await pumpEventQueue();
         expect(c.read(currentTrackProvider)?.uuidId, 'b');
       },
@@ -3275,7 +3260,7 @@ void main() {
       await pumpEventQueue();
       await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
           .write(const TrackmetadataCompanion(title: Value('Renamed')));
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await notifier.reconcileAfterSyncQueueMutation({
         c.read(queuePlayerProvider).queue.sessionId!,
       });
@@ -3377,7 +3362,7 @@ void main() {
           sourceType: 'search',
         );
         expect(c.read(audioDurationProvider), isNull);
-        expect(c.read(queuePlayerProvider).playback.catalogDuration, isNull);
+        expect(c.read(queuePlayerProvider).playback.duration, isNull);
       },
     );
 
@@ -3518,7 +3503,7 @@ void main() {
           fakePlayer.seedCalls.last.cause,
           PlaybackTransitionCause.queueReplacement,
         );
-        await repo.removeTrackUuidsFromQueues(const ['c']);
+        await repo.removeTracksAsSyncDoes(const ['c']);
         await notifier.reconcileAfterSyncQueueMutation({sessionId});
         expect(fakePlayer.seedCalls, hasLength(1));
         expect(fakePlayer.loadedItemIds, hasLength(2));
@@ -3538,7 +3523,7 @@ void main() {
           sourceType: 'search',
         );
         final sessionId = c.read(queuePlayerProvider).queue.sessionId!;
-        await repo.removeTrackUuidsFromQueues(const ['b']);
+        await repo.removeTracksAsSyncDoes(const ['b']);
         await notifier.reconcileAfterSyncQueueMutation({sessionId});
         expect(
           fakePlayer.seedCalls.last.cause,
@@ -3720,7 +3705,7 @@ void main() {
     });
   });
 
-  group('lifecycle, admission closure, quiesce', () {
+  group('admission closure, quiesce', () {
     Future<QueuePlayer> playing(ProviderContainer c) async {
       await fixture.insertAlbum(
         artist: 'Artist',
@@ -3736,32 +3721,29 @@ void main() {
     Future<int> sessionCount() async =>
         (await db.select(db.queueSessions).get()).length;
 
-    test('lifecycle is none until the session is ready, then active', () async {
+    test('requests are taken before and after the session is ready', () async {
       final readiness = SessionReadiness();
-      final c = createContainer(readiness: readiness);
-      final notifier = c.read(queuePlayerProvider.notifier);
-      await Future<void>.delayed(Duration.zero);
-      expect(notifier.lifecycle, PlaybackLifecycle.none);
+      final notifier = await playing(createContainer(readiness: readiness));
+      expect(fakePlayer.seedCalls, hasLength(1));
       readiness.markReady();
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-      expect(notifier.lifecycle, PlaybackLifecycle.active);
+      await pumpEventQueue();
+      await notifier.skipNext();
+      expect(fakePlayer.seekedItems, hasLength(1));
     });
 
     test(
-      'quiesce closes admission synchronously, then reaches quiesced',
+      'quiesce closes admission synchronously, then stops the engine',
       () async {
         final c = createContainer();
         final notifier = await playing(c);
-        expect(notifier.lifecycle, PlaybackLifecycle.active);
         final quiescing = notifier.quiesce();
-        expect(notifier.lifecycle, PlaybackLifecycle.stopping);
+        expect(notifier.isCurrentRequest(notifier.requestRevision), isFalse);
         // A command issued in the same turn, before quiesce settles, is
         // refused.
         final sessionsBefore = await sessionCount();
         await playFromAlbum(c, _album, await fixture.track('b'));
         await quiescing;
-        expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
+        expect(fakePlayer.stopCalls, 1);
         expect(await sessionCount(), sessionsBefore);
       },
     );
@@ -3809,7 +3791,6 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getDouble('audioVolume'), isNot(0.13));
 
-      expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
       expect(c.read(queuePlayerProvider), state);
       expect(fakePlayer.playCalls, plays);
       expect(fakePlayer.pauseCalls, pauses);
@@ -3826,7 +3807,7 @@ void main() {
       await bridge.click(MediaButton.media);
       await bridge.skipToNext();
       expect(fakePlayer.playCalls, plays);
-      expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
+      expect(fakePlayer.seekedItems, isEmpty);
     });
 
     test('quiesce waits for lane work already admitted', () async {
@@ -3858,7 +3839,7 @@ void main() {
       final participants = c.read(localQuiescablesProvider);
       expect(participants.first.quiesceName, 'playback');
       await participants.first.quiesce();
-      expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
+      expect(notifier.isCurrentRequest(notifier.requestRevision), isFalse);
     });
   });
 
@@ -3878,10 +3859,12 @@ void main() {
     test(
       'the playback model does not bind the OS bridge (the wiring does)',
       () async {
-        createContainer();
-        expect(bridge.onPlay, isNull);
-        expect(bridge.onPause, isNull);
-        expect(bridge.onClick, isNull);
+        final notifier = await playing(createContainer());
+        await notifier.pause();
+        final plays = fakePlayer.playCalls;
+        await bridge.play();
+        await bridge.click(MediaButton.media);
+        expect(fakePlayer.playCalls, plays);
       },
     );
 
@@ -3972,11 +3955,6 @@ void main() {
         playback = c.read(queuePlayerProvider).playback;
         expect(playback.playWhenReady, isFalse);
         expect(playback.processing, EngineProcessingState.buffering);
-        expect(
-          c.read(queuePlayerProvider.notifier).lifecycle,
-          PlaybackLifecycle.active,
-          reason: 'lifecycle is a separate axis',
-        );
       },
     );
 
@@ -4362,7 +4340,7 @@ void main() {
         trackUuids: const ['a', 'b', 'c', 'd', 'e'],
         currentIndex: 4,
       );
-      final ordered = await repo.getSessionTracksInPlayOrder(sessionId);
+      final ordered = await repo.tracksInPlayOrder(sessionId);
       final idsByUuid = {
         for (final entry in ordered) entry.uuidId: entry.itemId,
       };
@@ -4416,7 +4394,7 @@ void main() {
       trackUuids: const ['a', 'b', 'c', 'd', 'e'],
       currentIndex: 0,
     );
-    final ordered = await repo.getSessionTracksInPlayOrder(sessionId);
+    final ordered = await repo.tracksInPlayOrder(sessionId);
     final idsByUuid = {for (final entry in ordered) entry.uuidId: entry.itemId};
     await repo.replacePlayOrder(sessionId, [
       idsByUuid['a']!,
@@ -4878,21 +4856,11 @@ void main() {
       c.listen(playbackWiringProvider, (_, _) {});
       c.read(queuePlayerProvider.notifier); // build the queue player
       await repo.startupRead.future;
-      expect(bridge.onPlay, isNotNull);
-
       container?.dispose();
       container = null;
 
-      expect(bridge.onPlay, isNull);
-      expect(bridge.onPause, isNull);
-      expect(bridge.onSkipToNext, isNull);
-      expect(bridge.onSkipToPrevious, isNull);
-      expect(bridge.onSeek, isNull);
-      expect(bridge.onStop, isNull);
-      expect(bridge.onClick, isNull);
-
       // audio_service still routes media button events through the bridge.
-      // After clearCallbacks they must be no-ops, not throws.
+      // After the scope is gone they must be no-ops, not throws.
       await bridge.play();
       await bridge.pause();
       await bridge.skipToNext();
@@ -4907,41 +4875,39 @@ void main() {
     'a newer scope rebinding the bridge survives the old one disposing',
     () async {
       // Two queue players in sequence: scope A binds, scope B binds, then
-      // scope A disposes. Owner-aware clearCallbacks must leave B's
-      // callbacks intact.
+      // scope A disposes. That must leave B's media commands connected.
       await fixture.insertSingles(['a']);
 
       final cA = createContainer();
       cA.listen(playbackWiringProvider, (_, _) {});
       cA.read(queuePlayerProvider.notifier);
       await repo.startupRead.future;
-      final firstOnPlay = bridge.onPlay;
-      expect(firstOnPlay, isNotNull);
 
       // Build a second container against the same bridge — its queue player
-      // rebinds the callbacks.
+      // takes over the media commands.
+      final newer = FakePlaybackEngine();
       final cB = testContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
           coverArtCacheProvider.overrideWithValue(coverArt),
-          playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+          playbackEngineProvider.overrideWithValue(newer),
           audioServiceProvider.overrideWithValue(bridge),
         ],
       );
       cB.listen(playbackWiringProvider, (_, _) {});
-      // Wiring is lazy; proving owner-token isolation does not require
-      // constructing a second engine or starting its restore work.
-      expect(
-        identical(bridge.onPlay, firstOnPlay),
-        isFalse,
-        reason: 'the second scope\'s wiring should have rebound onPlay',
-      );
 
-      // Disposing scope A must NOT clear scope B's callbacks.
       cA.dispose();
       container = null;
-      expect(bridge.onPlay, isNotNull);
-      expect(bridge.onPause, isNotNull);
+      await playFromTrackList(
+        cB,
+        ['a'],
+        await fixture.track('a'),
+        sourceType: 'search',
+      );
+      final (plays, pauses) = (newer.playCalls, newer.pauseCalls);
+      await bridge.pause();
+      await bridge.play();
+      expect((newer.playCalls, newer.pauseCalls), (plays + 1, pauses + 1));
     },
   );
 
@@ -5403,7 +5369,7 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(audioPositionProvider), const Duration(seconds: 45));
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       final sessionRow = await (db.select(
@@ -5444,7 +5410,7 @@ void main() {
       final sessionId = c.read(queuePlayerProvider).queue.sessionId!;
       expect(c.read(currentTrackProvider)?.uuidId, 'a');
 
-      await repo.removeTrackUuidsFromQueues(const ['a']);
+      await repo.removeTracksAsSyncDoes(const ['a']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
@@ -5482,7 +5448,7 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(queuePlayerProvider).queue.currentPlayPosition, 1);
 
-      await repo.removeTrackUuidsFromQueues(const ['a']);
+      await repo.removeTracksAsSyncDoes(const ['a']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       final sessionRow = await (db.select(
@@ -5525,7 +5491,7 @@ void main() {
       final sessionId = c.read(queuePlayerProvider).queue.sessionId!;
       final currentItemId = c.read(queuePlayerProvider).queue.currentItemId;
 
-      await repo.removeTrackUuidsFromQueues(const ['c']);
+      await repo.removeTracksAsSyncDoes(const ['c']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
@@ -5994,7 +5960,7 @@ void main() {
       final c = await playing(sync, const ['a', 'b', 'c'], 'b');
       final id = c.read(queuePlayerProvider).queue.sessionId!;
 
-      final removal = await repo.removeTrackUuidsFromQueues(const ['b']);
+      final removal = await repo.removeTracksAsSyncDoes(const ['b']);
       await c.read(queuePlayerProvider.notifier).pause();
       sync.push(
         TrackSyncState(
@@ -6015,7 +5981,7 @@ void main() {
       final c = await playing(sync, const ['a', 'b', 'c'], 'b');
       final id = c.read(queuePlayerProvider).queue.sessionId!;
       final item = c.read(queuePlayerProvider).queue.currentItemId;
-      await repo.removeTrackUuidsFromQueues(const ['c']);
+      await repo.removeTracksAsSyncDoes(const ['c']);
 
       sync.push(
         TrackSyncState(
@@ -6164,7 +6130,7 @@ void main() {
   });
 
   group('PlayCollection', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
     const albumScope = AlbumScope(artistId: 1, albumId: 1);
 
     Future<List<HistoryEvent>> clicks() =>
@@ -6226,12 +6192,13 @@ void main() {
       expect(session.sourceType, 'album');
       expect(session.sourceArtistId, albumScope.artistId);
       expect(session.sourceAlbumId, albumScope.albumId);
-      expect(
-        (await repo.getSessionTracksInPlayOrder(
-          sessionId,
-        )).map((e) => e.uuidId),
-        ['a', 'b', 'c', 'd', 'e'],
-      );
+      expect((await repo.tracksInPlayOrder(sessionId)).map((e) => e.uuidId), [
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+      ]);
       expect(fakePlayer.seedCalls.last.autoPlay, isTrue);
       await pumpEventQueue();
       final rows = await clicks();
@@ -6283,9 +6250,9 @@ void main() {
         final outcome = await c
             .read(playbackRequestsProvider)
             .submit(
-              const PlayCollection(
+              PlayCollection(
                 albumScope,
-                [],
+                const [],
                 shuffle: ShuffleStart.random,
                 intent: albumIntent,
               ),
@@ -6320,9 +6287,9 @@ void main() {
         final outcome = await c
             .read(playbackRequestsProvider)
             .submit(
-              const PlayCollection(
+              PlayCollection(
                 albumScope,
-                ['a', 'b'],
+                const ['a', 'b'],
                 shuffle: ShuffleStart.canonical,
                 intent: albumIntent,
               ),
@@ -6360,9 +6327,9 @@ void main() {
       final c = createContainer();
       final requests = c.read(playbackRequestsProvider);
       final collection = requests.submit(
-        const PlayCollection(
+        PlayCollection(
           albumScope,
-          ['a', 'b'],
+          const ['a', 'b'],
           shuffle: ShuffleStart.random,
           intent: albumIntent,
         ),
@@ -6395,9 +6362,9 @@ void main() {
       final outcome = await c
           .read(playbackRequestsProvider)
           .submit(
-            const PlayCollection(
+            PlayCollection(
               albumScope,
-              ['a', 'b'],
+              const ['a', 'b'],
               shuffle: ShuffleStart.canonical,
               intent: albumIntent,
             ),
@@ -6415,7 +6382,7 @@ void main() {
   });
 
   group('PlayCollection random start', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
 
     Future<AlbumScope> album(List<String> uuids) async {
       await fixture.insertAlbum(artist: 'Artist', album: 'Album', uuids: uuids);
@@ -7039,10 +7006,10 @@ void main() {
       final sessionId = await repo.createSessionFromExplicitList(
         sourceType: 'album',
         trackUuids: canonical,
-        repeatMode: 'all',
+        repeatMode: QueueRepeatMode.all,
       );
       final ids = {
-        for (final e in await repo.getSessionTracksInPlayOrder(sessionId))
+        for (final e in await repo.tracksInPlayOrder(sessionId))
           e.uuidId: e.itemId,
       };
       const stored = ['d', 'b', 'e', 'a', 'c'];
@@ -7246,9 +7213,7 @@ void main() {
       await playNext(c, [await fixture.track('z')]);
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,
@@ -7504,9 +7469,7 @@ void main() {
       await playNext(c, [await fixture.track('z')]);
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,
@@ -7665,7 +7628,7 @@ void main() {
   });
 
   group('a prepared session gone before activation', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
 
     Future<List<HistoryEvent>> clicks() => (db.select(
       db.historyEvents,
@@ -7683,9 +7646,9 @@ void main() {
       ),
       (
         'PlayCollection',
-        const PlayCollection(
-          AlbumScope(artistId: 1, albumId: 1),
-          ['a', 'b'],
+        PlayCollection(
+          const AlbumScope(artistId: 1, albumId: 1),
+          const ['a', 'b'],
           shuffle: ShuffleStart.canonical,
           intent: albumIntent,
         ),
@@ -7747,9 +7710,9 @@ void main() {
       final outcome = await c
           .read(playbackRequestsProvider)
           .submit(
-            const PlayCollection(
-              AlbumScope(artistId: 1, albumId: 1),
-              ['a', 'b'],
+            PlayCollection(
+              const AlbumScope(artistId: 1, albumId: 1),
+              const ['a', 'b'],
               shuffle: ShuffleStart.canonical,
               intent: albumIntent,
             ),
@@ -7786,7 +7749,7 @@ void main() {
 
   group('catalog removal between prepare '
       'and activation', () {
-    const albumIntent = HistoryIntent('album', 'inst-1:1');
+    final albumIntent = albumIntentOf(1);
 
     Future<List<HistoryEvent>> clicks() => (db.select(
       db.historyEvents,
@@ -7842,7 +7805,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['c']);
+        await repo.removeTracksAsSyncDoes(const ['c']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -7869,7 +7832,7 @@ void main() {
         repo.beforeActivation = (sessionId) async {
           if (sessionId == active) return;
           repo.beforeActivation = null;
-          await repo.removeTrackUuidsFromQueues(const ['a']);
+          await repo.removeTracksAsSyncDoes(const ['a']);
         };
         final outcome = await c
             .read(playbackRequestsProvider)
@@ -7908,7 +7871,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['a']);
+        await repo.removeTracksAsSyncDoes(const ['a']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -7938,7 +7901,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['c']);
+        await repo.removeTracksAsSyncDoes(const ['c']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -7965,7 +7928,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active || newer != null) return;
         collectionSession = sessionId;
-        await repo.removeTrackUuidsFromQueues(const ['a']);
+        await repo.removeTracksAsSyncDoes(const ['a']);
         newer = requests.submit(const PlayList(['y'], 0, ListSource('search')));
       };
       final outcome = await requests.submit(
@@ -7996,7 +7959,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['a', 'b', 'c']);
+        await repo.removeTracksAsSyncDoes(const ['a', 'b', 'c']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -8035,7 +7998,7 @@ void main() {
             sessionId,
           ))?.currentItem;
           if (current != null) {
-            await repo.removeTrackUuidsFromQueues([current.uuidId]);
+            await repo.removeTracksAsSyncDoes([current.uuidId]);
           }
         };
         final outcome = await c
@@ -8907,7 +8870,7 @@ void main() {
   // A typed engine command failure is published and, when the engine diverged,
   // answered by a rebuild from queue data: a new seed around the item the core
   // asked for, never a natural advance. A failed load is classified by the
-  // source the engine built (the load event names it), never by the catalog's
+  // source the engine built (the load failure names it), never by the catalog's
   // recorded path.
   group('a load failure is classified by the source the engine '
       'built', () {
@@ -8925,17 +8888,13 @@ void main() {
         sourceType: 'test',
       );
       final queue = c.read(queuePlayerProvider).queue;
-      fakePlayer.emitLoadEvent(
-        EngineLoadEvent(
-          playlistRevision: fakePlayer.seedRevision,
-          outcome: EngineLoadOutcome.failed,
-          // The engine streamed it (no local path).
-          source: EngineSourceIdentity(
-            sourceId: 41,
-            sessionId: queue.sessionId,
-            itemId: queue.currentItemId!,
-            trackUuid: 'a',
-          ),
+      fakePlayer.emitLoadFailure(
+        // The engine streamed it (no local path).
+        source: EngineSourceIdentity(
+          sourceId: 41,
+          sessionId: queue.sessionId,
+          itemId: queue.currentItemId!,
+          trackUuid: 'a',
         ),
       );
       await pumpEventQueue();
@@ -9162,9 +9121,7 @@ void main() {
         final seeds = fakePlayer.seedCalls.length;
         fakePlayer.emitCommandFailure(
           EngineCommandFailure(
-            runtimeId: fakePlayer.runtimeId,
             seedRevision: fakePlayer.seedRevision,
-            playlistRevision: fakePlayer.playlistRevision,
             command: EngineCommand.insert,
             reason: EngineCommandFailureReason.failed,
             diverged: true,
@@ -9236,9 +9193,7 @@ void main() {
       PlaybackTransitionCause? cause,
       int? seedRevision,
     }) => EngineCommandFailure(
-      runtimeId: fakePlayer.runtimeId,
       seedRevision: seedRevision ?? fakePlayer.seedRevision,
-      playlistRevision: fakePlayer.playlistRevision,
       command: command,
       reason: reason,
       diverged: diverged,
@@ -9554,9 +9509,7 @@ void main() {
     Future<void> failOnce() async {
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,
@@ -9694,9 +9647,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         fakePlayer.emitCommandFailure(
           EngineCommandFailure(
-            runtimeId: fakePlayer.runtimeId,
             seedRevision: fakePlayer.seedRevision,
-            playlistRevision: fakePlayer.playlistRevision,
             command: EngineCommand.insert,
             reason: EngineCommandFailureReason.failed,
             diverged: true,
@@ -10003,9 +9954,7 @@ void main() {
     }) {
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: command,
           reason: reason,
           diverged: true,
@@ -11220,7 +11169,7 @@ void main() {
       await fixture.insertSingles(['d']);
       repo.beforeSetPreparedCurrentItem = (sessionId) async {
         repo.beforeSetPreparedCurrentItem = null;
-        await repo.removeTrackUuidsFromQueues(const ['c']); // a catalog sync
+        await repo.removeTracksAsSyncDoes(const ['c']); // a catalog sync
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -11782,7 +11731,7 @@ class _ObservedStartupRepository extends QueueRepository {
     int? sourceAlbumId,
     required List<String> trackUuids,
     int currentIndex = 0,
-    String repeatMode = 'off',
+    QueueRepeatMode repeatMode = QueueRepeatMode.off,
     bool shuffleEnabled = false,
     bool activate = true,
     List<int>? playOrder,

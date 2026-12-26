@@ -44,6 +44,10 @@ _TrackEdit _trackEditOf(QueryRow row) => (
   before: _decodeFields(row.read<String?>('original_values_json') ?? '{}'),
 );
 
+/// An edit of the person that led the track [uuid] on the server from one
+/// version (null: not known) to the next.
+typedef _OwnEdit = ({String uuid, int? from, int to});
+
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without
@@ -386,25 +390,6 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     await (delete(pendingEdits)..where((t) => t.id.equals(id))).go();
   }
 
-  /// Raises a track's stored `revision` to [revision]; never lowers it, so a
-  /// concurrently-synced higher revision is not regressed. No app code calls
-  /// it: a successful edit records its revision through
-  /// [recordOwnEditRevision]. Tests use it to stand in for a server-side
-  /// revision change.
-  Future<void> updateTrackRevision(String uuidId, int revision) async {
-    await customUpdate(
-      'UPDATE tracks SET revision = ? '
-      'WHERE uuid_id = ? AND (revision IS NULL OR revision < ?)',
-      variables: [
-        Variable.withInt(revision),
-        Variable.withString(uuidId),
-        Variable.withInt(revision),
-      ],
-      updates: {tracks},
-      updateKind: UpdateKind.update,
-    );
-  }
-
   /// Snapshot of the editable column values (the pre-edit state) of each of
   /// [uuids] this device has, used to revert an optimistic edit locally on
   /// take-server/discard.
@@ -496,9 +481,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
           .get();
 
   /// Records the revision the user's OWN successful edit produced (raising
-  /// `revision` exactly like [updateTrackRevision]) and, when the downloaded
-  /// file was current as of [currentAsOf] -- the revision the server held
-  /// immediately before the edit -- advances `downloaded_at_revision` to
+  /// `revision`, never lowering it) and, when the downloaded file was current
+  /// as of [currentAsOf] -- the revision the server held immediately before the
+  /// edit -- advances `downloaded_at_revision` to
   /// [newRevision] in the same statement. The app displays metadata from this
   /// DB, not the file's tags, so a self-edit doesn't make the download
   /// meaningfully outdated; server-originated changes (a conversion, another
@@ -513,57 +498,60 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     String uuidId,
     int newRevision, {
     required int? currentAsOf,
-  }) async {
-    // SET expressions all read the pre-update row, so the CASEs see the old
-    // downloaded_at_revision / stale_dismissed_at_revision regardless of
-    // clause order.
-    await customUpdate(
-      'UPDATE tracks SET '
-      '${currentAsOf == null ? '' : '$_extendOwnEdits, '}'
-      'downloaded_at_revision = CASE '
-      'WHEN ?1 IS NOT NULL AND file_path IS NOT NULL '
-      'AND downloaded_at_revision = ?1 AND ?2 > ?1 THEN ?2 '
-      'ELSE downloaded_at_revision END, '
-      'stale_dismissed_at_revision = CASE '
-      'WHEN ?1 IS NOT NULL AND stale_dismissed_at_revision = ?1 '
-      'AND ?2 > ?1 THEN ?2 '
-      'ELSE stale_dismissed_at_revision END, '
-      'revision = CASE WHEN revision IS NULL OR revision < ?2 THEN ?2 '
-      'ELSE revision END '
-      'WHERE uuid_id = ?3',
-      variables: [
-        currentAsOf == null
-            ? const Variable<int>(null)
-            : Variable.withInt(currentAsOf),
-        Variable.withInt(newRevision),
-        Variable.withString(uuidId),
-      ],
-      updates: {tracks},
-      updateKind: UpdateKind.update,
-    );
-  }
+  }) => _recordOwnEdits([(uuid: uuidId, from: currentAsOf, to: newRevision)]);
 
-  /// Sets the range of own versions of a track after the step from ?1 to ?2.
+  /// [recordOwnEditRevision] for the tracks of [steps], in one statement.
+  Future<void> _recordOwnEdits(List<_OwnEdit> steps) =>
+      // SET expressions all read the pre-update row, so the CASEs see the old
+      // downloaded_at_revision / stale_dismissed_at_revision regardless of
+      // clause order.
+      _updateOwnEdited(
+        steps,
+        '$_extendOwnEdits, '
+        'downloaded_at_revision = CASE '
+        'WHEN file_path IS NOT NULL AND downloaded_at_revision = made_on '
+        'AND made > made_on THEN made '
+        'ELSE downloaded_at_revision END, '
+        'stale_dismissed_at_revision = CASE '
+        'WHEN stale_dismissed_at_revision = made_on AND made > made_on '
+        'THEN made ELSE stale_dismissed_at_revision END, '
+        'revision = MAX(revision, made)',
+      );
+
+  /// Sets the range of own versions of a track after an edit of the person that
+  /// led from the version `made_on` to `made`. It stays when the first is null.
   static const _extendOwnEdits =
-      'own_edits_from = CASE WHEN ?1 BETWEEN own_edits_from AND own_edits_to '
-      'THEN own_edits_from ELSE ?1 END, own_edits_to = ?2';
+      'own_edits_from = CASE WHEN made_on IS NULL '
+      'OR made_on BETWEEN own_edits_from AND own_edits_to '
+      'THEN own_edits_from ELSE made_on END, '
+      'own_edits_to = CASE WHEN made_on IS NULL THEN own_edits_to '
+      'ELSE made END';
 
-  /// An edit of the person led the track [uuid] on the server [from] one
-  /// version [to] the next.
-  Future<void> _noteOwnEdit(
-    String uuid, {
-    required int from,
-    required int to,
-  }) => customUpdate(
-    'UPDATE tracks SET $_extendOwnEdits WHERE uuid_id = ?3',
-    variables: [
-      Variable.withInt(from),
-      Variable.withInt(to),
-      Variable.withString(uuid),
-    ],
-    updates: {tracks},
-    updateKind: UpdateKind.update,
-  );
+  /// An edit of the person led the track on the server from one version to the
+  /// next.
+  Future<void> _noteOwnEdit(_OwnEdit step) =>
+      _updateOwnEdited([step], _extendOwnEdits);
+
+  /// Writes [assignments] to the track of each of [steps], where `made_on` and
+  /// `made` are the versions the step leads from and to.
+  Future<void> _updateOwnEdited(List<_OwnEdit> steps, String assignments) =>
+      customUpdate(
+        'UPDATE tracks SET $assignments FROM ('
+        "SELECT json_extract(value, '\$.uuid') AS edited, "
+        "json_extract(value, '\$.from') AS made_on, "
+        "json_extract(value, '\$.to') AS made FROM json_each(?)) "
+        'WHERE uuid_id = edited',
+        variables: [
+          Variable.withString(
+            jsonEncode([
+              for (final (:uuid, :from, :to) in steps)
+                {'uuid': uuid, 'from': from, 'to': to},
+            ]),
+          ),
+        ],
+        updates: {tracks},
+        updateKind: UpdateKind.update,
+      );
 
   /// The rows of [edits] with [id] in [key], made on a version of their track
   /// that the person's own edits have replaced, build on the newest of those.

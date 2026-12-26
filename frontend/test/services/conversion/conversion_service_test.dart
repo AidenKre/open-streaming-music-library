@@ -126,6 +126,7 @@ TrackUI _loaded(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   codec: 'flac',
   duration: 60,
   bitrateKbps: 900,
@@ -339,9 +340,7 @@ void main() {
     );
 
     test('the revision is read after the fresh sync', () async {
-      final s = scope(
-        sync: _Sync(onSync: () => db.updateTrackRevision('u1', 7)),
-      );
+      final s = scope(sync: _Sync(onSync: () => db.setRevision('u1', 7)));
       final prep = await service(s.c).prepare('u1');
       expect((prep as ConversionNeedsTarget).draft.revision, 7);
     });

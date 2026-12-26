@@ -78,8 +78,12 @@ void _motionTests() {
 
 AudioState _playingAt(int seconds) => playingAt(
   Duration(seconds: seconds),
-  track: playerTrack('first', title: 'Night Drive', artist: 'Mira Velde'),
-  length: sampleLength,
+  track: playerTrack(
+    'first',
+    title: 'Night Drive',
+    artist: 'Mira Velde',
+    length: sampleLength,
+  ),
 );
 
 void _paintTests() {

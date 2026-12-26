@@ -64,6 +64,7 @@ class ScenarioDeletions implements DeleteJobsManager {
   Future<String> submit(
     DeletionPreview preview, {
     required int confirmedCount,
+    String? mustRemain,
   }) async {
     final operation = 'operation ${_jobs.value.length + 1}';
     _jobs.value = {
@@ -75,7 +76,7 @@ class ScenarioDeletions implements DeleteJobsManager {
           for (final target in preview.targets)
             DeletionTargetDto(
               uuidId: target.uuid,
-              baseRevision: target.baseRevision!,
+              baseRevision: target.baseRevision,
             ),
         ],
       ),

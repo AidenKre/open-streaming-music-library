@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:ui' show Rect;
 
 import 'package:file_selector/file_selector.dart' as fs;
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:path_provider/path_provider.dart' as pp;
 import 'package:riverpod/riverpod.dart';
@@ -83,9 +84,12 @@ class NativeRecapExportPlatform implements RecapExportPlatform {
   }) : _capabilities = capabilities,
        _getSaveLocation = getSaveLocation ?? fs.getSaveLocation,
        _share = share ?? SharePlus.instance.share,
-       _temporaryDirectory = temporaryDirectory ?? pp.getTemporaryDirectory,
-       _applicationCacheDirectory =
-           applicationCacheDirectory ?? pp.getApplicationCacheDirectory;
+       _temporaryDirectory = privateTemporaryDirectoryFor(
+         capabilities,
+         temporary: temporaryDirectory ?? pp.getTemporaryDirectory,
+         applicationCache:
+             applicationCacheDirectory ?? pp.getApplicationCacheDirectory,
+       );
 
   final Capabilities _capabilities;
   final Future<fs.FileSaveLocation?> Function({
@@ -95,7 +99,6 @@ class NativeRecapExportPlatform implements RecapExportPlatform {
   _getSaveLocation;
   final Future<ShareResult> Function(ShareParams params) _share;
   final Future<Directory> Function() _temporaryDirectory;
-  final Future<Directory> Function() _applicationCacheDirectory;
 
   @override
   bool get canSave => _capabilities.canSaveThroughPanel;
@@ -107,10 +110,7 @@ class NativeRecapExportPlatform implements RecapExportPlatform {
   bool get confirmsReplace => _capabilities.savePanelConfirmsReplace;
 
   @override
-  Future<Directory> temporaryDirectory() =>
-      _capabilities.temporaryFolderIsPrivate
-      ? _temporaryDirectory()
-      : _applicationCacheDirectory();
+  Future<Directory> temporaryDirectory() => _temporaryDirectory();
 
   @override
   Future<String?> chooseSaveLocation({

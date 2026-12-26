@@ -1,8 +1,9 @@
 // What the architecture tests know of a tree of Dart files: how long each one
-// is, which files it imports and exports, which types it declares, which values
-// and providers it offers and which names and numbers its code holds. Dart's
-// own parser reads them; nothing is resolved, so a type is known by its name
-// and, through [SourceTree.fileDeclaring], by the file that declares it.
+// is, which files it imports and exports, which types and methods it declares,
+// which values and providers it offers and which names and numbers its code
+// holds. Dart's own parser reads them; nothing is resolved, so a type is known
+// by its name and, through [SourceTree.fileDeclaring], by the file that
+// declares it.
 import 'dart:convert';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
@@ -45,6 +46,9 @@ class SourceFile {
 
   /// In the order of the code.
   final List<SourceNumber> numbers = [];
+
+  /// In the order of the code.
+  final List<SourceMethod> methods = [];
 
   Set<String> get targets => {...imports, ...exports};
 
@@ -89,9 +93,10 @@ typedef SourceValue = ({String name, Set<String> types});
 /// the types its own instance fields are declared with, in those it takes code
 /// from (`extends`, `with`, a mixin's `on`), in an extension type's
 /// representation or in what a typedef stands for. Every name counts, however
-/// deep: in the type arguments of any type, in records and in functions. With
-/// [hasUntypedField], an instance field of its own has no written type, so
-/// [holds] does not tell what that one is.
+/// deep: in the type arguments of any type, in records and in functions.
+/// [inFields] are those of its own instance fields alone. With
+/// [hasUntypedField], one of these has no written type, so neither tells what
+/// that one is.
 ///
 /// [fields] are the names of its own instance fields, and [listed] the names
 /// and words of Dart in its getter `fields`, but for those after a dot
@@ -101,6 +106,7 @@ typedef SourceValue = ({String name, Set<String> types});
 typedef SourceType = ({
   String name,
   Set<SourceName> holds,
+  Set<SourceName> inFields,
   bool hasUntypedField,
   Set<String> fields,
   Set<String>? listed,
@@ -128,6 +134,10 @@ typedef SourceTypeArgument = ({SourceName? name, Set<SourceName> names});
 /// shorthand. It is empty where that has no name, as in `super(8)`. [argument]
 /// is the name of a named argument.
 typedef SourceNumber = ({String literal, String call, String? argument});
+
+/// A method, getter, setter or operator that the type [type] declares, with a
+/// body or without. [names] are those of [SourceFile.names] from its own on.
+typedef SourceMethod = ({String type, String name, List<String> names});
 
 /// The files of one package's lib/, by path, generated `.g.dart` files left
 /// out.
@@ -265,21 +275,31 @@ SourceFile _read(String path, String text, String package) {
   file.providers.addAll(unit.declarations.expand(_providersOf));
   final code = _CodeReader();
   unit.accept(code);
-  file.names.addAll(_namesIn(unit, code.operators));
+  final start = unit.directives.lastOrNull?.endToken.next ?? unit.beginToken;
+  file.names.addAll(_namesIn(start, unit.endToken, code.operators));
   file.numbers.addAll(code.numbers);
+  for (final (type, method) in code.methods) {
+    final own = method.operatorKeyword ?? method.name;
+    file.methods.add((
+      type: type,
+      name: method.name.lexeme,
+      names: [..._namesIn(own, method.endToken, code.operators)],
+    ));
+  }
   return file;
 }
 
-/// [operators] holds the names of the declared operators by their `operator`.
+/// The entries of [SourceFile.names] from [first] to [last]. [operators] holds
+/// the names of the declared operators by their `operator`.
 Iterable<String> _namesIn(
-  CompilationUnit unit,
+  Token first,
+  Token last,
   Map<Token, String> operators,
 ) sync* {
-  Token? token = unit.directives.lastOrNull?.endToken.next ?? unit.beginToken;
-  while (token != null && !token.isEof) {
+  for (Token? token = first; token != null && !token.isEof;) {
     final name = operators[token] ?? _nameAt(token);
     if (name != null) yield name;
-    token = token.next;
+    token = token == last ? null : token.next;
   }
 }
 
@@ -307,22 +327,27 @@ class _CodeReader extends RecursiveAstVisitor<void> {
   final Map<Token, String> operators = {};
   final List<SourceNumber> numbers = [];
 
+  /// Each with the name of its type, empty for an extension without one.
+  final List<(String, MethodDeclaration)> methods = [];
+
   /// The `<` of each list of type arguments by its `>`.
   final Map<Token, Token> _typeArguments = {};
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
+    final type = switch (node.parent?.parent) {
+      ClassDeclaration(:final namePart) => namePart.typeName,
+      EnumDeclaration(:final namePart) => namePart.typeName,
+      MixinDeclaration(:final name) => name,
+      ExtensionDeclaration(:final name) => name,
+      ExtensionTypeDeclaration(:final primaryConstructor) =>
+        primaryConstructor.typeName,
+      _ => null,
+    };
+    final typeName = type?.lexeme ?? '';
+    methods.add((typeName, node));
     if (node.operatorKeyword case final keyword?) {
-      final type = switch (node.parent?.parent) {
-        ClassDeclaration(:final namePart) => namePart.typeName,
-        EnumDeclaration(:final namePart) => namePart.typeName,
-        MixinDeclaration(:final name) => name,
-        ExtensionDeclaration(:final name) => name,
-        ExtensionTypeDeclaration(:final primaryConstructor) =>
-          primaryConstructor.typeName,
-        _ => null,
-      };
-      operators[keyword] = '${type?.lexeme ?? ''}.operator ${node.name.lexeme}';
+      operators[keyword] = '$typeName.operator ${node.name.lexeme}';
     }
     super.visitMethodDeclaration(node);
   }
@@ -355,7 +380,7 @@ class _CodeReader extends RecursiveAstVisitor<void> {
         case NamedExpression():
           argument = parent.name.label.name;
         case BinaryExpression(operator: Token(:final type))
-            when !type.isRelationalOperator && !type.isEqualityOperator:
+            when !_compares(type):
         case SwitchExpression() when node != parent.expression:
         case SwitchExpressionCase() || ConditionalExpression():
         case ParenthesizedExpression() || PrefixExpression():
@@ -372,6 +397,9 @@ class _CodeReader extends RecursiveAstVisitor<void> {
     return _nameAt(_typeArguments[last]?.previous ?? last) ?? '';
   }
 }
+
+bool _compares(TokenType operator) =>
+    operator.isRelationalOperator || operator.isEqualityOperator;
 
 CompilationUnit _parse(String text) =>
     parseString(content: text, throwIfDiagnostics: false).unit;
@@ -481,6 +509,7 @@ SourceType _type(Token name, List<AstNode> nodes, {AstNode? body}) {
   return (
     name: name.lexeme,
     holds: _typeNamesIn([...nodes, for (final field in fields) ?field.type]),
+    inFields: _typeNamesIn([for (final field in fields) ?field.type]),
     hasUntypedField: fields.any((field) => field.type == null),
     fields: {
       for (final field in fields)
@@ -658,7 +687,10 @@ Set<String> _typesIn(AstNode? node) => switch (node) {
   DoubleLiteral() => {'double'},
   PrefixExpression() => _typesIn(node.operand),
   ParenthesizedExpression() => _typesIn(node.expression),
-  BinaryExpression() => _typesIn(node.leftOperand),
+  BinaryExpression(operator: Token(:final type)) when !_compares(type) => {
+    ..._typesIn(node.leftOperand),
+    ..._typesIn(node.rightOperand),
+  },
   NamedExpression() => _typesIn(node.expression),
   TypedLiteral() => {
     ..._typesInAll(node.typeArguments?.arguments),

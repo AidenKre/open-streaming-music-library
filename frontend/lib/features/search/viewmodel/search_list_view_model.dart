@@ -34,7 +34,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
     () => ref,
     onBusy: (_) => state = currentState(),
   );
-  late final _refresh = LibraryRefresh(() => ref, onEnd: _readAgain);
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) => _readAgain());
 
   /// As the last [filterFor] or press left them.
   @protected
@@ -77,7 +77,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
 
   @override
   void pressRefresh() {
-    if (!reading.isOffline) _refresh.press();
+    if (!reading.isOffline) unawaited(_refresh.press());
   }
 
   void _readAgain() {
@@ -101,11 +101,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
 
   @override
   void pressAction(PageAction action) {
-    final offered = switch (searchStatus(reading)) {
-      EmptyStatus(:final actions) || ErrorStatus(:final actions) => actions,
-      LoadingStatus() || ReadyStatus() => const <PageAction>[],
-    };
-    if (!offered.contains(action)) return;
+    if (!searchStatus(reading).actions.contains(action)) return;
     switch (action) {
       case PageAction.uploadFiles:
         goTo(const OpenUploads());

@@ -49,7 +49,7 @@ void _refusedTagTests() {
       );
       h.api.onGetItem = (_) async => ready;
       await h.store
-          .watchBatch(h.token, 'u-1')
+          .watchPage(h.token, offset: 0, limit: 10)
           .firstWhere((rows) => rows.single.state == .reviewReady);
 
       await h.manager.submitReviewAction(

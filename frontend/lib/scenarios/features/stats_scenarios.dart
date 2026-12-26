@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
@@ -120,7 +122,7 @@ ScenarioScreen _sync() {
         label: 'Syncing',
         action: 'refresh',
         press: (commands) {
-          commands.pressRefresh();
+          unawaited(commands.pressRefresh());
           stats.sync.line = const SyncingLine();
         },
       ),

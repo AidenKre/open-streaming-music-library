@@ -114,10 +114,7 @@ final artistReadingProvider = Provider.autoDispose
         open: open,
         lists: lists,
         albums: watchCollectionMarks(ref, items),
-        tracks: watchTrackMarks(ref, [
-          for (final item in items)
-            if (item case TrackItem(:final track)) track,
-        ]),
+        tracks: watchTrackMarks(ref, tracksAmong(items)),
       );
     });
 

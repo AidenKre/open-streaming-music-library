@@ -11,6 +11,8 @@ import 'sign.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// The button of a [Toast], such as 'Undo' with [OsmlSign.undo]. [onTap] runs
 /// at most once.
 typedef ToastButton = ({String label, OsmlSign? sign, VoidCallback onTap});
@@ -152,8 +154,8 @@ class _ToastState extends State<Toast> {
           child: NoticeLines(
             title: widget.title,
             titleStyle: TextStyle(
-              fontSize: isNarrow ? 13.3 : null,
-              fontWeight: const FontWeight(560),
+              fontSize: isNarrow ? context.osml.typeSize(.small) : null,
+              fontWeight: OsmlWeight.label,
             ),
             detail: widget.detail,
             isAnnounced: true,

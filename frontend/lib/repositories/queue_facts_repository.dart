@@ -151,7 +151,7 @@ class QueueFactsRepository {
     Future<TrackUI?> firstFrom(int place) =>
         _firstFrom(sessionId, place, playsOffline: playsOffline);
     final next = await firstFrom(shown.playPosition + 1);
-    return next == null && repeat == QueueRepeatMode.all ? firstFrom(0) : next;
+    return next == null && repeat.wrapsAround ? firstFrom(0) : next;
   });
 
   /// The first track from [place] on, or the first download there that

@@ -73,10 +73,7 @@ class SearchViewModel extends SearchListViewModel<SearchState>
     SearchListReading list,
     TrackUI track,
   ) {
-    final tracks = [
-      for (final item in list.rows.items)
-        if (item case TrackItem(:final track)) track,
-    ];
+    final tracks = tracksAmong(list.rows.items);
     return actions.playFromList(
       tracks,
       tracks.indexOf(track),

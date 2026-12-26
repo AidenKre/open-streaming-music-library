@@ -7,6 +7,8 @@ import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'typed_width.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// Where a second print lies, from the first.
 const _secondPrintShift = Offset(-1, 1.2);
 const _secondPrintOpacity = 0.75;
@@ -139,7 +141,7 @@ enum SignSize {
 
   /// As large as the letters of a button and as far apart, for a sign that is
   /// typed like a word: '...'.
-  word(12.66, letterSpacing: 1.4),
+  word.ofStep(.detail, letterSpacing: 1.4),
 
   /// The main one in the mini player.
   miniPlayerMain(13.3, letterSpacing: -0.4),
@@ -157,14 +159,23 @@ enum SignSize {
   /// The mark of a banner, and the main one of several on a wide page.
   extraLarge(20);
 
-  const SignSize(this._pixels, {double letterSpacing = 0})
-    : _spacing = letterSpacing;
+  const SignSize(double this._pixels, {double letterSpacing = 0})
+    : _step = null,
+      _spacing = letterSpacing;
 
-  final double _pixels;
+  const SignSize.ofStep(OsmlType this._step, {double letterSpacing = 0})
+    : _pixels = null,
+      _spacing = letterSpacing;
+
+  /// Null for the size of [_step].
+  final double? _pixels;
+  final OsmlType? _step;
 
   /// The room after each character, at the text scale 1; below 0 they stand
   /// closer together than typed.
   final double _spacing;
+
+  double _pixelsIn(OsmlTokens osml) => _pixels ?? osml.type(_step!).fontSize!;
 }
 
 /// How thick the characters of a sign are.
@@ -209,17 +220,18 @@ class Sign extends StatelessWidget {
   double widthAt(BuildContext context) {
     final scale = textScaleOf(context);
     final style = _styleIn(context.osml);
+    final pixels = size._pixelsIn(context.osml);
     return sign._marks
         .map((mark) {
           final character = TextSpan(
             text: mark.character,
             style: style.copyWith(
-              fontSize: size._pixels * mark.size,
+              fontSize: pixels * mark.size,
               letterSpacing: size._spacing * scale,
             ),
           );
           return typedWidth(context, character) +
-              2 * mark.at.dx.abs() * size._pixels * scale;
+              2 * mark.at.dx.abs() * pixels * scale;
         })
         .reduce(max);
   }
@@ -239,7 +251,8 @@ class Sign extends StatelessWidget {
   /// [context] is below the [OsmlTextScaleCap].
   Widget _buildPrints(BuildContext context) {
     final osml = context.osml;
-    final scaledSize = MediaQuery.textScalerOf(context).scale(size._pixels);
+    final pixels = size._pixelsIn(osml);
+    final scaledSize = MediaQuery.textScalerOf(context).scale(pixels);
     final style = _styleIn(osml);
     final secondInk = osml
         .color(.secondInk)
@@ -257,7 +270,7 @@ class Sign extends StatelessWidget {
               textScaler: TextScaler.noScaling,
               style: style.copyWith(
                 fontSize: scaledSize * mark.size,
-                letterSpacing: size._spacing * scaledSize / size._pixels,
+                letterSpacing: size._spacing * scaledSize / pixels,
                 color: inkOf(mark),
               ),
             ),

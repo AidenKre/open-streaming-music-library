@@ -92,14 +92,12 @@ def test_the_app_starts_one_identity_worker_per_core_on_one_shared_state(
         params = MatcherParams.from_settings(c.app.state.settings)
         shared = {id(w.shared) for w in workers}
         instances = [w.instance for w in workers]
-        finishers = [w._journal_finisher is not None for w in workers]
         strong = [w._params.strong for w in workers]
         versions = {w._matcher_version for w in workers}
 
     assert len(workers) == hard_maximum
     assert len(shared) == 1
     assert instances == list(range(hard_maximum))
-    assert finishers == [True] + [False] * (hard_maximum - 1)
     assert strong == [0.95] * hard_maximum
     assert all(w._params == params for w in workers)
     assert versions == {identity_worker_mod.default_matcher_version()}
@@ -248,7 +246,8 @@ def test_shutdown_stops_the_worker_before_the_orchestrator(
 
     assert worker.events[0] == "start"
     assert worker.events.index("request_stop") < worker.events.index("registry close")
-    assert worker.events.index("join") < worker.events.index("orchestrator shutdown")
+    asked, stopped = worker.events.index("request_stop"), worker.events.index("join")
+    assert asked < worker.events.index("orchestrator shutdown") < stopped
 
 
 def test_the_instance_lock_is_kept_until_a_slow_worker_ends(

@@ -10,6 +10,8 @@ import 'panel_paper.dart';
 import 'scrolling_content.dart';
 import 'torn_sheet.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// What a [Dialog] asks, which decides the sheet it is printed on.
 enum DialogKind {
   /// Something to confirm or to fill in, on a plain sheet. On a phone it has 16
@@ -133,7 +135,7 @@ class Dialog extends StatelessWidget {
           nameAlign: .center,
         ),
         // A scrollbar, which only a mouse shows, comes close to the rows here:
-        // the rows are as wide as they were approved.
+        // the rows are as wide as in the drawing.
         (.choiceList, false) => const PaperMargins(
           side: 26,
           top: 13,

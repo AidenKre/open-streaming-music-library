@@ -45,8 +45,9 @@ abstract interface class StatsCommands {
   void pressSeeAll(ItemKind kind);
 
   /// Syncs the library, then takes the numbers again. They stay as they are
-  /// when the sync does not end well.
-  void pressRefresh();
+  /// when the sync does not end well. Completes once the sync has ended;
+  /// pressed again until then it starts no second one.
+  Future<void> pressRefresh();
 
   /// Opens the settings, where a device whose server was restored can be reset.
   void pressSettings();

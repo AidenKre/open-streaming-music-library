@@ -27,15 +27,19 @@ SettingsRowState settingsRow(
   control: control,
 );
 
+/// The page with [rows]. During a search [serverRows] are those of Server &
+/// account that it has without one.
 SettingsState settingsState(
   Map<SettingsSection, List<SettingsRowState>> rows, {
   String searchText = '',
+  List<SettingsRowState>? serverRows,
 }) => SettingsState(
   searchText: searchText,
   sections: [
     for (final MapEntry(key: section, value: rows) in rows.entries)
       SettingsSectionState(section, rows),
   ],
+  serverRows: serverRows ?? rows[SettingsSection.serverAndAccount] ?? const [],
 );
 
 /// [count] links in each of [sections]: the first of Home is 'home 1'.
@@ -107,10 +111,6 @@ ScrollPosition settingsScroll(WidgetTester tester) => tester
           .first,
     )
     .position;
-
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
 
 /// The name of a section in the row or the list of names, not its heading.
 Finder sectionName(SettingsSection section) => find.byElementPredicate(

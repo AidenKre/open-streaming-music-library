@@ -31,8 +31,10 @@ class FieldSuggestions extends ChangeNotifier {
     if (!_given.contains(_marked)) _marked = null;
   }
 
+  /// Marks none: the one marked before was for another text.
   void openAfterTyping() {
     _isWanted = true;
+    _marked = null;
     notifyListeners();
   }
 
@@ -51,10 +53,10 @@ class FieldSuggestions extends ChangeNotifier {
   /// Uses the keys of an open list, and the repeats of the one that has chosen.
   /// It leaves all others.
   KeyEventResult pressKey(KeyEvent event) {
-    if (event is KeyRepeatEvent && event.physicalKey == _choosingKey) {
-      return .handled;
+    if (event.physicalKey == _choosingKey) {
+      if (event is KeyRepeatEvent) return .handled;
+      _choosingKey = null;
     }
-    _choosingKey = null;
     if (open.isEmpty) return .ignored;
     final marked = _marked;
     if (event.isPressOf(.arrowDown)) {

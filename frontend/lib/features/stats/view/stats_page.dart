@@ -39,7 +39,7 @@ class StatsPage extends ConsumerWidget {
             exit: .back,
             refresh: RefreshButton(
               enabled: state.canRefresh,
-              onRefresh: () async => commands.pressRefresh(),
+              onRefresh: commands.pressRefresh,
             ),
             awaitsList: switch (state.status) {
               LoadingStatus() || ErrorStatus() => true,

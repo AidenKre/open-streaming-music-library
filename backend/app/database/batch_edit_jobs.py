@@ -8,6 +8,7 @@ row of a refused batch stays with the answer, until the same id is sent again.
 
 import json
 import sqlite3
+from collections.abc import Callable
 from typing import Any, Literal, NamedTuple
 
 from app.core import job_runtime
@@ -16,6 +17,7 @@ from app.database.batch_edits import BATCH_EDIT_KIND, SavedBatch, saved_batch
 from app.database.core import DatabaseCore
 from app.database.operation_receipts import OperationConflict, Replay, request_hash
 from app.models.batch_edit import TrackBatchEditRequest
+from app.models.write_mode import WriteMode
 
 
 class BatchEditJob(NamedTuple):
@@ -35,11 +37,10 @@ class UnendedBatch(NamedTuple):
 
 
 class RefusedBatch(NamedTuple):
-    """The HTTP error the batch ended with."""
+    """The HTTP error the batch ended with, as the request would have been answered."""
 
     status_code: int
     detail: Any
-    headers: dict[str, str] | None = None
 
 
 def _unended_in(conn: sqlite3.Connection, request: TrackBatchEditRequest, owner: int) -> bool:
@@ -55,15 +56,20 @@ def _unended_in(conn: sqlite3.Connection, request: TrackBatchEditRequest, owner:
     return True
 
 
-def _next_waiting(conn: sqlite3.Connection, found: sqlite3.Row | None = None) -> sqlite3.Row | None:
-    """The batch to run next; with ``found`` only that one, if it still is to be run."""
+def _claimable(
+    conn: sqlite3.Connection, *, library_only: bool, job_id: int | None = None
+) -> list[sqlite3.Row]:
+    """The oldest unended batch of each owner, where it waits and may run now, oldest
+    first; with ``job_id`` only that one."""
     return conn.execute(
-        "SELECT j.id, j.owner_id, j.batch_id, j.request FROM batch_edit_jobs j"
+        "SELECT j.id, j.owner_id, j.batch_id FROM batch_edit_jobs j"
         " JOIN users u ON u.id = j.owner_id"
-        " WHERE j.status = 'waiting' AND u.deleting_at IS NULL AND j.id = COALESCE(?, j.id)"
-        " ORDER BY j.id LIMIT 1",
-        (None if found is None else found["id"],),
-    ).fetchone()
+        " WHERE j.id IN (SELECT MIN(id) FROM batch_edit_jobs"
+        " WHERE status <> 'refused' GROUP BY owner_id)"
+        " AND j.status = 'waiting' AND j.writes_files <= ? AND u.deleting_at IS NULL"
+        " AND j.id = COALESCE(?, j.id) ORDER BY j.id",
+        (not library_only, job_id),
+    ).fetchall()
 
 
 class BatchEditJobsPart(DatabaseCore):
@@ -77,7 +83,7 @@ class BatchEditJobsPart(DatabaseCore):
     def accept_batch_edit(
         self, request: TrackBatchEditRequest, *, owner_id: int
     ) -> SavedBatch | None:
-        """Put the batch at the end of the queue; None once it waits there, also
+        """Put the batch behind its owner's others; None once it waits there, also
         when it already did. A batch saved before is answered with its result.
         ``OperationConflict`` when the id is another request's, unless that one was
         refused: a refused batch does not hold its id."""
@@ -96,34 +102,59 @@ class BatchEditJobsPart(DatabaseCore):
                 # Replaces the row of a refused batch: a new id, so a new place in the queue.
                 conn.execute(
                     "INSERT OR REPLACE INTO batch_edit_jobs"
-                    " (owner_id, batch_id, request_hash, request, track_count)"
-                    " VALUES (?, ?, ?, ?, ?)",
+                    " (owner_id, batch_id, request_hash, request, writes_files, track_count)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
                     (
                         owner,
                         str(request.batch_id),
                         request_hash(request.receipt_model()),
                         # An unset field is untouched, a null one is cleared.
                         request.model_dump_json(exclude_unset=True),
+                        request.write_mode is not WriteMode.db_only,
                         len(request.tracks),
                     ),
                 )
         return None
 
-    def claim_next_batch_edit(self, *, boot_id: str) -> BatchEditJob | None:
-        """Claim the batch that has waited longest, of any owner who is not being
-        deleted. None when none waits."""
+    def claim_next_batch_edit(
+        self,
+        *,
+        boot_id: str,
+        library_only: bool = False,
+        turns: Callable[[list[int]], list[int]] | None = None,
+        served: Callable[[int], None] | None = None,
+    ) -> BatchEditJob | None:
+        """Claim the oldest batch of the first owner in ``turns``, which is asked with the
+        owners in the order their batches came (None: in that order), and pass the owner to
+        ``served`` before the commit. An owner whose batch runs, or who is being deleted, is
+        left out; with ``library_only`` also one whose oldest batch writes files, since the
+        batches of one owner run in their order. None when there is none to claim."""
+
+        def find(conn: sqlite3.Connection) -> sqlite3.Row | None:
+            rows = {row["owner_id"]: row for row in _claimable(conn, library_only=library_only)}
+            owners = list(rows)
+            if turns is not None:
+                owners = turns(owners)
+            return rows[owners[0]] if owners else None
+
+        def reselect(conn: sqlite3.Connection, found: sqlite3.Row) -> sqlite3.Row | None:
+            rows = _claimable(conn, library_only=library_only, job_id=found["id"])
+            return rows[0] if rows else None
 
         def take(conn: sqlite3.Connection, row: sqlite3.Row) -> BatchEditJob | None:
-            job = BatchEditJob(row["owner_id"], row["batch_id"], row["request"])
-            key = {"owner_id": job.owner_id, "batch_id": job.batch_id}
-            claimed = job_runtime.claim(
+            key = {"owner_id": row["owner_id"], "batch_id": row["batch_id"]}
+            if not job_runtime.claim(
                 conn, "batch_edit_jobs", key, boot_id=boot_id, from_state="waiting"
-            )
-            return job if claimed else None
+            ):
+                return None
+            [request] = conn.execute(
+                "SELECT request FROM batch_edit_jobs WHERE id = ?", (row["id"],)
+            ).fetchone()
+            return BatchEditJob(**key, request_json=request)
 
         with self._connection() as conn:
             return job_runtime.claim_next(
-                conn, find=_next_waiting, reselect=_next_waiting, take=take, served=None
+                conn, find=find, reselect=reselect, take=take, served=served
             )
 
     def record_batch_edit_progress(

@@ -130,13 +130,12 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
 
   void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
 
-  void _openMenu(LibraryScope scope, Rect anchor) =>
+  void _openMenu(ItemScope scope, Rect anchor) =>
       _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
 
   @override
-  void pressRefresh() {
-    if (!state.canRefresh) return;
-    unawaited(ref.read(sessionServiceProvider).syncLibrary());
+  Future<void> pressRefresh() async {
+    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
   }
 
   @override

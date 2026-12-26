@@ -3,7 +3,8 @@ import 'package:flutter/widgets.dart';
 const _cap = 1.3;
 
 /// How many times its plain size a text has at [context]. What is drawn beside
-/// text grows with it.
+/// text grows with it. The size of a text itself goes through the [TextScaler],
+/// with which a system may let large letters grow less.
 double textScaleOf(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(1);
 

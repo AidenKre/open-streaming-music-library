@@ -7,6 +7,8 @@ import 'line_look.dart';
 import 'osml_theme.dart';
 import 'rough_cut.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 typedef _Inks = ({Color signs, Color secondPrint, Color dashes, Color? handle});
 
 typedef _Setting = ({
@@ -132,21 +134,29 @@ class _LinePainter extends CustomPainter {
 
   static const _looseDashes = MarkLine('-', gap: 8, size: 11, missing: 0.05);
 
+  /// The least length of a line of signs.
+  static const _leastSigns = 8.0;
+
+  /// How far below the line the middle of the handle is, and by how many
+  /// degrees it is turned.
+  static const _handleDrop = 1.0;
+  static const _handleTurn = 5.0;
+
   @override
   void paint(Canvas canvas, Size size) {
     final start = Offset(0, size.height / 2);
-    final heavy = InkMarks(canvas, weight: FontWeight.w800);
+    final heavy = InkMarks.kept(canvas, weight: FontWeight.w800);
     if (value case final value?) {
       // On a whole pixel the handle keeps its shape from value to value.
       final reached = (size.width * value).roundToDouble();
-      final hasSigns = reached >= 8;
+      final hasSigns = reached >= _leastSigns;
       final dashesFrom = hasSigns || !_setting.fillsEmptyLine
           ? reached + _setting.dashesFrom
           : 0.0;
       _paintDashes(canvas, start.translate(dashesFrom, 0), size.width);
       if (hasSigns) _paintSigns(heavy, start, reached);
       if (inks.handle case final ink?) {
-        _paintHandle(canvas, start.translate(reached, 1), ink);
+        _paintHandle(canvas, start.translate(reached, _handleDrop), ink);
       }
     } else {
       heavy.strikeLine(
@@ -162,7 +172,7 @@ class _LinePainter extends CustomPainter {
 
   void _paintDashes(Canvas canvas, Offset from, double end) {
     if (from.dx > end) return;
-    InkMarks(canvas, weight: _setting.dashesWeight)
+    InkMarks.kept(canvas, weight: _setting.dashesWeight)
       ..strikeLine(
         _setting.dashes,
         from,
@@ -201,7 +211,7 @@ class _LinePainter extends CustomPainter {
     canvas
       ..save()
       ..translate(center.dx, center.dy)
-      ..rotate(5 * math.pi / 180)
+      ..rotate(_handleTurn * math.pi / 180)
       ..drawPath(
         cutRoughly(paper.shift(-paper.center), seed: 4, amplitude: 0.6),
         Paint()..color = ink,

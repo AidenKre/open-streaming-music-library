@@ -101,15 +101,16 @@ final _scenes = [
   ),
   _Scene(
     'album',
-    (pages) => pages.album(),
+    (pages) => pages.album,
     windows: const [compactWindow],
     bell: const SampleBell(count: 3),
   ),
   _Scene(
     'album_scrolled',
-    (pages) => pages.album(start: const StartAtRow(0, rowHeight: 48)),
+    (pages) => pages.album,
     windows: const [compactWindow],
     bell: const SampleBell(count: 3),
+    enter: _scrollDown,
   ),
   _Scene(
     'home',

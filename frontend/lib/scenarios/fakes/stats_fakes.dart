@@ -63,7 +63,7 @@ class ScenarioStats {
       ),
       streamsUnavailableNowProvider.overrideWithValue(isOffline),
       libraryActionsProvider.overrideWith(
-        (ref) => ScenarioLibraryActions(ref, ScenarioItems()),
+        (_) => ScenarioLibraryActions(ScenarioItems()),
       ),
     ];
   }

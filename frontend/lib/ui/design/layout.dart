@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// A class of widths, by the width it begins at.
 @immutable
 class OsmlWidthClass {
@@ -14,6 +16,24 @@ class OsmlWidthClass {
   static const values = [compact, medium, wide];
 
   final double _from;
+}
+
+/// The room at the sides of a page.
+abstract final class PageMargins {
+  /// On compact and medium. A text begins 2 pixels further in than a frame or a
+  /// rule.
+  static const compact = EdgeInsets.only(
+    left: _compactSide + 2,
+    right: _compactSide,
+  );
+  static const compactFrames = EdgeInsets.symmetric(horizontal: _compactSide);
+
+  /// Of a line on compact that begins with the button that leaves the page.
+  static const compactAtExit = EdgeInsets.only(left: 10, right: _compactSide);
+
+  static const wide = EdgeInsets.symmetric(horizontal: 40);
+
+  static const _compactSide = 16.0;
 }
 
 /// How much room a page is laid out for: `layout.atLeast(.wide)`,

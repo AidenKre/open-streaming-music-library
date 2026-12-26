@@ -29,6 +29,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -165,7 +166,7 @@ Completer<void>? statGate;
 
 Future<void> start({
   required bool reconciled,
-  String? instanceId = 'srv-1',
+  String instanceId = 'srv-1',
   int? sessionId = 7,
   bool offline = false,
   CodecSupport codecs = const CodecSupport.unknown(),
@@ -325,15 +326,6 @@ void _readinessTests() {
 }
 
 void _noClickTests() {
-  group('a reconciled binding without an instance id', () {
-    setUp(() => start(reconciled: true, instanceId: null));
-
-    test('records no collection click', () async {
-      expect(await actions().playNext(album), isA<Accepted>());
-      expect(await clicks(), isEmpty);
-    });
-  });
-
   test('an empty collection submits nothing and records nothing', () async {
     await start(reconciled: true);
     expect(
@@ -459,7 +451,7 @@ void _playAndShuffleTests() {
         expect(await run(actions()), isA<Accepted>());
         final queued = await container
             .read(queueRepositoryProvider)
-            .getSessionTracksInPlayOrder(player.activated.single);
+            .tracksInPlayOrder(player.activated.single);
         expect(
           queued.map((t) => t.uuidId),
           ['n2'],
@@ -497,7 +489,7 @@ void _downloadedOnlyTests() {
               for (final track
                   in await container
                       .read(queueRepositoryProvider)
-                      .getSessionTracksInPlayOrder(player.activated.single))
+                      .tracksInPlayOrder(player.activated.single))
                 track.uuidId,
             ];
       expect(queued, ['n2']);
@@ -604,7 +596,7 @@ Future<List<String>> playOrder(int sessionId) async => [
   for (final entry
       in await container
           .read(queueRepositoryProvider)
-          .getSessionTracksInPlayOrder(sessionId))
+          .tracksInPlayOrder(sessionId))
     entry.uuidId,
 ];
 

@@ -12,6 +12,8 @@ import 'text_scale_cap.dart';
 import 'tokens.dart';
 import 'touch_target.dart';
 
+// The measures here are from the approved drawing: see tokens.dart.
+
 /// What the label of a [Button] stands on.
 enum _Ground { slab, frame, none }
 
@@ -134,6 +136,10 @@ class Button extends StatelessWidget {
        _showsLabel = false,
        assert(label != '', 'A button needs a spoken label.');
 
+  /// The least height of a framed one, and the least width and height of one
+  /// that shows only its sign. What stands in a line with buttons is as high.
+  static const leastSize = Size.square(44);
+
   /// What it reads, 'Play next', and what is spoken unless [spokenLabel] is
   /// given. It is drawn in capitals, but as it is written on a
   /// [ButtonKind.textOnly] button and on one that opens a menu. A
@@ -199,8 +205,8 @@ class Button extends StatelessWidget {
         excludeSemantics: true,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minWidth: _showsLabel ? 0 : 44,
-            minHeight: 44,
+            minWidth: _showsLabel ? 0 : leastSize.width,
+            minHeight: leastSize.height,
           ),
           child: Padding(
             padding: EdgeInsets.symmetric(

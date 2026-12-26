@@ -31,6 +31,18 @@ List<String> editSentences(Iterable<String?> reasons) => [
 String artistMergeQuestion(String name) =>
     'Another artist is now called $name. Renaming would merge the two.';
 
+/// What is said of an edit of an album or an artist that was not saved because
+/// the server has newer versions of the tracks [titles]. Three are named.
+String changedTracksSentence(List<String> titles) {
+  const mostNamed = 3;
+  final names = titles.take(mostNamed).join(', ');
+  final others = titles.length - mostNamed;
+  return titles.length == 1
+      ? 'Not saved. This track was changed on the server: $names.'
+      : 'Not saved. These tracks were changed on the server: $names'
+            '${others > 0 ? ' and ${formatCount(others)} more' : ''}.';
+}
+
 /// The name a person reads for the track of an unsent edit: the track on this
 /// device (`Title — Artist`, or just `Title`), else the edit's original values
 /// by the same rule, else [unknownTrackName]. Never the track's internal ID.

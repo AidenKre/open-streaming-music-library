@@ -67,22 +67,26 @@ class DeleteJobsHarness {
     fromCache: false,
   );
 
-  /// A manager over the same database (a relaunch, or a new scope).
-  DeleteJobsManager build() => DeleteJobsManager(
-    api: api,
-    submissions: DurableSubmission(db: db, binding: binding, clock: clock),
-    binding: binding,
-    gate: gate.gate,
-    feature: () async => feature,
-    isOffline: () => offline,
-    requestSync: () async {
-      syncRequests++;
-      return syncSucceeds;
-    },
-    newUuid: () => 'op-${++_n}',
-    timer: timers.call,
-    backoff: BackoffSchedule(jitter: 0),
-  );
+  /// A manager over the same database (a relaunch, or a new scope), which
+  /// reads its rows through [submissions], if given.
+  DeleteJobsManager build({DurableSubmission? submissions}) =>
+      DeleteJobsManager(
+        api: api,
+        submissions:
+            submissions ??
+            DurableSubmission(db: db, binding: binding, clock: clock),
+        binding: binding,
+        gate: gate.gate,
+        feature: () async => feature,
+        isOffline: () => offline,
+        requestSync: () async {
+          syncRequests++;
+          return syncSucceeds;
+        },
+        newUuid: () => 'op-${++_n}',
+        timer: timers.call,
+        backoff: BackoffSchedule(jitter: 0),
+      );
 
   /// Verifies the gate's connection: answers exactly that attempt's probe
   /// and returns once the attempt has ended.
@@ -103,13 +107,13 @@ class DeleteJobsHarness {
   }
 
   /// Previews [candidates] (uuid, base revision) through the manager.
-  Future<DeletionPreview> preview(List<(String, int?)> candidates) =>
+  Future<DeletionPreview> preview(List<(String, int)> candidates) =>
       manager.preview([
         for (final (uuid, base) in candidates) DeletionCandidate(uuid, base),
       ]);
 
   /// Previews then submits [candidates] with the matching count.
-  Future<String> submitAll(List<(String, int?)> candidates) async {
+  Future<String> submitAll(List<(String, int)> candidates) async {
     final p = await preview(candidates);
     return manager.submit(p, confirmedCount: p.count);
   }

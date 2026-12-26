@@ -18,7 +18,7 @@ from tests.cover_art_manager_fixtures import OwnedManager, files_under
 from tests.cover_art_manager_fixtures import create_database as _create_database
 from tests.cover_art_manager_fixtures import create_manager as _create_manager
 from tests.owned_database import OwnedTestDatabase
-from tests.rows import must
+from tests.rows import must, stored_artists, stored_tracks
 
 if TYPE_CHECKING:
     from app.library import Library
@@ -383,7 +383,7 @@ class TestAddAlbumArt:
         sha256 = hashlib.sha256(png_bytes).hexdigest()
         row = manager.ctx.database.get_cover_art_by_sha256(sha256)
         assert row is not None
-        assert row.file_path.exists()
+        assert row.file_name == files[0].name
 
     def test_cleans_up_file_when_db_insert_fails(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)
@@ -826,7 +826,7 @@ class TestCoverArtDatabaseIntegration:
         track = Track(file_path=tmp_path / "song.mp3", metadata=metadata)
         db.add_track(track)
 
-        tracks = db.get_tracks()
+        tracks = stored_tracks(db)
         assert len(tracks) == 1
         assert tracks[0].metadata.cover_art_id == cover_art_id
 
@@ -848,7 +848,7 @@ class TestCoverArtDatabaseIntegration:
         track = Track(file_path=tmp_path / "song.mp3", metadata=metadata)
         db.add_track(track)
 
-        tracks = db.get_tracks()
+        tracks = stored_tracks(db)
         assert len(tracks) == 1
         assert tracks[0].metadata.cover_art_id is None
 
@@ -876,7 +876,7 @@ class TestCoverArtDatabaseIntegration:
             track = Track(file_path=tmp_path / f"song_{i}.mp3", metadata=metadata)
             db.add_track(track)
 
-        tracks = db.get_tracks()
+        tracks = stored_tracks(db)
         assert len(tracks) == 3
         for t in tracks:
             assert t.metadata.cover_art_id == cover_art_id
@@ -988,7 +988,7 @@ class TestUpdateTrackCoverArtId:
         result = db.update_track_cover_art_id(track.uuid_id, cover_art_id)
 
         assert result is True
-        tracks = db.get_tracks()
+        tracks = stored_tracks(db)
         assert tracks[0].metadata.cover_art_id == cover_art_id
 
     def test_returns_false_for_nonexistent_uuid(self, tmp_path: Path) -> None:
@@ -1033,11 +1033,11 @@ class TestUpdateTrackCoverArtId:
                 "UPDATE tracks SET last_updated = last_updated - 10 WHERE uuid_id = ?",
                 (track.uuid_id,),
             )
-        original = db.get_tracks()[0].last_updated
+        original = stored_tracks(db)[0].last_updated
 
         assert db.update_track_cover_art_id(track.uuid_id, cover_art_id) is True
 
-        bumped = db.get_tracks()[0].last_updated
+        bumped = stored_tracks(db)[0].last_updated
         assert bumped > original
 
 
@@ -1088,7 +1088,7 @@ class TestDedupeReuseRace:
             db.add_track(track)
 
         assert db.get_track_by_uuid(track.uuid_id) is None
-        assert db.get_artists() == []
+        assert stored_artists(db) == []
 
     def test_a_release_between_dedupe_and_insert_is_healed_by_re_registering(
         self, tmp_path: Path
@@ -1143,7 +1143,7 @@ class TestDedupeReuseRace:
             )
             assert organizer.organize(file_path=source) is ImportOutcome.IMPORTED
 
-        [track] = db.get_tracks()
+        [track] = stored_tracks(db)
         cover_art_id = track.metadata.cover_art_id
         assert cover_art_id is not None
         assert calls[0] == stale_id
@@ -1214,7 +1214,7 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
         ):
             assert organizer.organize(source) is ImportOutcome.IMPORTED
 
-        [track] = db.get_tracks()
+        [track] = stored_tracks(db)
         assert track.metadata.cover_art_id is None
         assert (root / "Artist" / "song.mp3").is_file()
 
@@ -1243,7 +1243,7 @@ class TestAnOversizedImageIsRefusedLikeAnyInvalidImage:
 
         manager.backfill_cover_art()
 
-        by_title = {t.metadata.title: t.metadata.cover_art_id for t in db.get_tracks()}
+        by_title = {t.metadata.title: t.metadata.cover_art_id for t in stored_tracks(db)}
         assert by_title["A"] is None
         assert by_title["B"] is not None
 

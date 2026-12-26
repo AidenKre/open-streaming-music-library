@@ -19,7 +19,7 @@ final _titleSteps = [
 /// How wide the letters of 'Library' are in [step], and whether they are
 /// printed twice; null for a step that no title uses.
 ({double width, bool twice})? _libraryIn(OsmlType step) => switch (step) {
-  .label || .detail || .body || .title || .artistPlayer => null,
+  .label || .detail || .body || .title => null,
   .headingCompact => (width: 55.9, twice: false),
   .heading => (width: 68.4, twice: false),
   .displaySmall => (width: 87.0, twice: true),

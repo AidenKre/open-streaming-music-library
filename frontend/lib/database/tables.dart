@@ -120,46 +120,31 @@ class Tracks extends Table {
   Set<Column> get primaryKey => {uuidId};
 }
 
-@TableIndex(name: 'idx_title', columns: {#title})
 @TableIndex(name: 'idx_artist', columns: {#artist})
-@TableIndex(name: 'idx_album', columns: {#album})
 @TableIndex(name: 'idx_album_artist', columns: {#albumArtist})
 @TableIndex(name: 'idx_tm_artist_id', columns: {#artistId})
 @TableIndex(name: 'idx_tm_album_id', columns: {#albumId})
-@TableIndex(name: 'idx_year', columns: {#year})
-@TableIndex(name: 'idx_date', columns: {#date})
-@TableIndex(name: 'idx_genre', columns: {#genre})
-// NOCASE companion to idx_genre (which is BINARY) so the autocomplete prefix
-// scan `genre LIKE ?` stays index-backed and case-insensitive.
+@TableIndex(name: 'idx_tm_cover_art_id', columns: {#coverArtId})
+// NOCASE, as the autocomplete prefix scan `genre LIKE ?` compares.
 @TableIndex.sql(
   'CREATE INDEX idx_genre_nocase ON trackmetadata (genre COLLATE NOCASE)',
 )
-@TableIndex(name: 'idx_track_number', columns: {#trackNumber})
-@TableIndex(name: 'idx_disc_number', columns: {#discNumber})
-@TableIndex(name: 'idx_codec', columns: {#codec})
-@TableIndex(name: 'idx_duration', columns: {#duration})
-@TableIndex(name: 'idx_bitrate_kbps', columns: {#bitrateKbps})
-@TableIndex(name: 'idx_sample_rate_hz', columns: {#sampleRateHz})
-@TableIndex(name: 'idx_channels', columns: {#channels})
-@TableIndex(name: 'idx_has_album_art', columns: {#hasAlbumArt})
 // This index and the next serve only an ORDER BY of these same expressions, as
 // [_trackOrderClause] writes them for the whole library and for the titles: a
 // change of either is one of both.
 @TableIndex.sql(
   'CREATE INDEX idx_tm_library_queue_order ON trackmetadata ('
   'artist IS NULL, '
-  "CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END "
-  'COLLATE NOCASE, '
+  'order_text(artist, 1), '
   'artist_id, '
   'album IS NULL, '
-  "CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END "
-  'COLLATE NOCASE, '
+  'order_text(album, 1), '
   'CASE WHEN album IS NOT NULL THEN album_id END, '
-  'disc_number, track_number, uuid_id)',
+  'disc_number, track_number, order_text(title, 0), uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_title_order ON trackmetadata ('
-  'title IS NULL, title COLLATE NOCASE, uuid_id)',
+  'title IS NULL, order_text(title, 0), uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_artist_queue_order '
@@ -212,10 +197,6 @@ class QueueSessions extends Table {
 }
 
 @TableIndex(
-  name: 'idx_queue_session_items_session_position',
-  columns: {#sessionId, #queueType, #position},
-)
-@TableIndex(
   name: 'idx_queue_session_items_session_uuid',
   columns: {#sessionId, #uuidId},
 )
@@ -233,14 +214,6 @@ class QueueSessionItems extends Table {
   ];
 }
 
-@TableIndex(
-  name: 'idx_queue_session_play_order_session_position',
-  columns: {#sessionId, #playPosition},
-)
-@TableIndex(
-  name: 'idx_queue_session_play_order_session_item',
-  columns: {#sessionId, #itemId},
-)
 class QueueSessionPlayOrder extends Table {
   IntColumn get sessionId =>
       integer().references(QueueSessions, #id, onDelete: KeyAction.cascade)();
@@ -392,9 +365,8 @@ class ServerBinding extends Table {
       // ignore: recursive_getters
       integer().withDefault(const Constant(1)).check(id.equals(1))();
 
-  /// The server's persistent instance id. The sign-in, the row's one writer,
-  /// always stores it; null would mean unknown, never "any server".
-  TextColumn get instanceId => text().nullable()();
+  /// The server's persistent instance id.
+  TextColumn get instanceId => text()();
 
   /// Random UUID minted when the row is created.
   TextColumn get localBindingId => text()();
@@ -405,9 +377,8 @@ class ServerBinding extends Table {
   BoolColumn get catalogReconciledAtBinding =>
       boolean().withDefault(const Constant(false))();
 
-  /// The bound user's server id. NULL = unknown user, so the next login
-  /// resets (unknown is never 0).
-  IntColumn get userId => integer().nullable()();
+  /// The bound user's server id.
+  IntColumn get userId => integer()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -417,6 +388,10 @@ class ServerBinding extends Table {
 class SyncCursors extends Table {
   TextColumn get stream => text()();
   IntColumn get value => integer()();
+
+  /// The server's start mark that came with the page read up to [value]. NULL
+  /// = that answer carried none.
+  TextColumn get startMark => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {stream};
@@ -515,7 +490,8 @@ class DurableSubmissions extends Table {
     "'ambiguous'))",
   )();
 
-  /// NULL until accepted.
+  /// NULL until accepted, or rejected with a sentence of the server's own,
+  /// which it then holds.
   TextColumn get receiptJson => text().nullable()();
 
   /// NULL unless rejected.

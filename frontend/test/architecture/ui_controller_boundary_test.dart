@@ -128,7 +128,6 @@ void _boundaryTests() {
       'uploadsApiProvider',
       'uploadSourcePickerProvider',
       'uploadsVisibilityProvider',
-      'uploadBatchIntentsProvider',
       'uploadReviewIntentsProvider',
       'uploadStateCountsProvider',
       'uploadIntentStoreProvider',

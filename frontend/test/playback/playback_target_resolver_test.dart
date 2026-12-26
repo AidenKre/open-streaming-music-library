@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
@@ -124,7 +125,7 @@ void main() {
         sessionId: 1,
         fromPlayPosition: 0,
         direction: PlayOrderDirection.forward,
-        repeatMode: 'off',
+        repeatMode: QueueRepeatMode.off,
         totalCount: 3,
         offline: false,
       );
@@ -140,7 +141,7 @@ void main() {
       sessionId: 1,
       fromPlayPosition: 1,
       direction: PlayOrderDirection.forward,
-      repeatMode: 'all',
+      repeatMode: QueueRepeatMode.all,
       totalCount: 2,
       offline: true,
     );
@@ -163,27 +164,27 @@ void main() {
 
   test('online advance boundaries', () async {
     queue.entries = [entry(1), entry(2), entry(3)];
-    Future<int?> adv(int from, PlayOrderDirection d, String repeat) async =>
+    Future<int?> adv(int from, PlayOrderDirection d, QueueRepeatMode r) async =>
         (await resolver.resolveAdvance(
           sessionId: 1,
           fromPlayPosition: from,
           direction: d,
-          repeatMode: repeat,
+          repeatMode: r,
           totalCount: 3,
           offline: false,
         )).target?.entry.itemId;
     expect(
-      await adv(2, PlayOrderDirection.forward, 'off'),
+      await adv(2, PlayOrderDirection.forward, QueueRepeatMode.off),
       isNull,
       reason: 'end, repeat off',
     );
     expect(
-      await adv(0, PlayOrderDirection.backward, 'all'),
+      await adv(0, PlayOrderDirection.backward, QueueRepeatMode.all),
       3,
       reason: 'wraps backward',
     );
     expect(
-      await adv(2, PlayOrderDirection.forward, 'one'),
+      await adv(2, PlayOrderDirection.forward, QueueRepeatMode.one),
       isNull,
       reason: 'repeat one acts like off here',
     );
@@ -207,7 +208,7 @@ void main() {
         sessionId: 1,
         fromPlayPosition: 0,
         direction: PlayOrderDirection.forward,
-        repeatMode: 'off',
+        repeatMode: QueueRepeatMode.off,
         totalCount: 3,
         offline: true,
       );

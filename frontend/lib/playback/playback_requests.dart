@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
@@ -433,7 +434,7 @@ class PlaybackRequests {
   Future<int> _prepare(
     ReplaceQueue request,
     bool stickyShuffle,
-    String repeatMode,
+    QueueRepeatMode repeatMode,
   ) async => switch (request) {
     PlayList(:final source) => await _queue.createSessionFromExplicitList(
       sourceType: source.sourceType,
@@ -453,7 +454,7 @@ class PlaybackRequests {
     QueueSource source,
     List<String> uuids,
     ShuffleStart shuffle,
-    String repeatMode,
+    QueueRepeatMode repeatMode,
   ) {
     final random = shuffle == ShuffleStart.random;
     return _queue.createSessionFromExplicitList(
@@ -589,8 +590,7 @@ class PlaybackRequests {
         // Nothing is written that a newer request would have to wait for.
         if (!player.isCurrentRequest(revision)) return const Superseded();
         final AudioState(:shuffle, :queue) = _ref.read(queuePlayerProvider);
-        final repeat = queue.repeatMode.name;
-        prepared = await _prepare(request, shuffle.shuffleOn, repeat);
+        prepared = await _prepare(request, shuffle.shuffleOn, queue.repeatMode);
       } catch (error) {
         if (!player.isCurrentRequest(revision)) return const Superseded();
         if (_rejectionOf(error) case final rejection?) return rejection;

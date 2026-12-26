@@ -8,8 +8,11 @@ import 'pressed_ground.dart';
 import 'pressed_slab.dart';
 import 'sign.dart';
 import 'slab.dart';
+import 'spaced_capitals.dart';
 import 'text_scale_cap.dart';
 import 'tokens.dart';
+
+// The measures here are from the approved drawing: see tokens.dart.
 
 /// One row of a [ChoiceList].
 class Choice<T extends Object> {
@@ -110,6 +113,8 @@ class ChoiceList<T extends Object> extends StatelessWidget {
       builder: (_, states) => Semantics(
         inMutuallyExclusiveGroup: true,
         checked: isChosen,
+        // VoiceOver says nothing of a checked part in a group.
+        selected: isChosen,
         label: [title, detail, ?mark, ?disabledBecause].join('\n'),
         value: '${index + 1} of ${choices.length}',
         excludeSemantics: true,
@@ -166,7 +171,7 @@ class _ChoiceFace extends StatelessWidget {
   }
 
   /// How thick the title and the mark are.
-  FontWeight get _heavy => FontWeight(isOnSlab ? 750 : 600);
+  FontWeight get _heavy => isOnSlab ? OsmlWeight.onSlab : FontWeight.w600;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +192,9 @@ class _ChoiceFace extends StatelessWidget {
                 _type(
                   osml,
                   choice.detail,
-                  body.copyWith(fontWeight: FontWeight(isOnSlab ? 520 : 320)),
+                  body.copyWith(
+                    fontWeight: isOnSlab ? OsmlWeight.medium : OsmlWeight.quiet,
+                  ),
                   _inks.weak,
                 ),
                 if (choice.disabledBecause case final reason?)
@@ -206,7 +213,10 @@ class _ChoiceFace extends StatelessWidget {
               child: _type(
                 osml,
                 OsmlSign.boxTick,
-                body.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
+                body.copyWith(
+                  fontSize: osml.typeSize(.tick),
+                  fontWeight: FontWeight.w800,
+                ),
                 _inks.strong,
               ),
             ),
@@ -232,7 +242,7 @@ class _ChoiceFace extends StatelessWidget {
         _type(
           osml,
           mark.toUpperCase(),
-          osml.type(.detail).copyWith(letterSpacing: 1.4, fontWeight: _heavy),
+          SpacedCapitals.styleOf(osml).copyWith(fontWeight: _heavy),
           _inks.mark,
         ),
     ],

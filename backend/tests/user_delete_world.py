@@ -66,7 +66,7 @@ USER_ROWS = {
     "lastfm_connections": "owner_id = :uid",
     "scrobble_outbox": "owner_id = :uid",
 }
-SERVER_WIDE_TABLES = {"app_settings", "revision_counter", "cover_arts"}
+SERVER_WIDE_TABLES = {"app_settings", "revision_counter", "start_marks", "cover_arts"}
 FTS_TABLES = {"fts_tracks", "fts_artists", "fts_albums"}
 
 # Tokens of everything Sam ever had in the FTS tables (current and edited-away).
@@ -182,8 +182,9 @@ def _batch_edit_row(world: World, uid: int) -> None:
     """A batch edit that waits, under the same batch id for both users."""
     sql(
         world.db,
-        "INSERT INTO batch_edit_jobs (owner_id, batch_id, request_hash, request, track_count) "
-        "VALUES (?, ?, ?, '{}', 300)",
+        "INSERT INTO batch_edit_jobs"
+        " (owner_id, batch_id, request_hash, request, writes_files, track_count)"
+        " VALUES (?, ?, ?, '{}', 0, 300)",
         (uid, SHARED_BATCH, "b" * 64),
     )
 
@@ -213,8 +214,8 @@ def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path, "
-        "quarantine_path, base_revision, src_dev, src_ino, src_size, master_missing, "
-        "stage, created_at, updated_at) VALUES (?, ?, ?, '/m/o', '/m/q', 1, 1, 2, 3, 0, "
+        "quarantine_path, base_revision, src_size, src_mtime_ns, master_missing, "
+        "stage, created_at, updated_at) VALUES (?, ?, ?, '/m/o', '/m/q', 1, 2, 3, 0, "
         "'committed', 0, 0)",
         (uid, SHARED_DELETION, track_uuid),
     )

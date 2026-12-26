@@ -318,14 +318,14 @@ def settle_old_masters(
 ) -> None:
     """After the commit that points each track at its ``dest``: delete the old
     masters and the journal rows once the commit is durable. Otherwise both stay,
-    the old files are remembered, and a later edit, conversion or idle pass settles
-    them. ``wait=False`` (the first point already failed) asks once without waiting."""
+    the old files are remembered, and a later edit, conversion or regular pass
+    settles them. ``wait=False`` (the first point already failed) asks once without waiting."""
     if not entries:
         return
     if reached_durable_point(library.unbound_database, wait=wait):
         for move, entry_id in entries.items():
             # A failing step keeps the row (and the old file);
-            # the identity worker or start-up settles both.
+            # the journal finisher or start-up settles both.
             try:
                 # Never delete the new master through another spelling of its path.
                 if not is_current_master(str(move.source), str(move.dest)):

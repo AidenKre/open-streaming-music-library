@@ -7,6 +7,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/first_pick_random.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -66,7 +67,7 @@ void main() {
         isShuffleOn: false,
       );
 
-      final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+      final entries = await repo.tracksInPlayOrder(sessionId);
       expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'c', 'd', 'e']);
     });
 
@@ -90,7 +91,7 @@ void main() {
         isShuffleOn: true,
       );
 
-      final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+      final entries = await repo.tracksInPlayOrder(sessionId);
       expect(entries.first.uuidId, 'track-1');
       expect(entries.map((e) => e.uuidId).toSet(), hasLength(20));
       final future = entries.skip(1).map((e) => e.uuidId).toList();
@@ -188,7 +189,7 @@ void main() {
       );
       if (manual.isNotEmpty) await repo.appendManualItems(sessionId, manual);
       final ids = <String, int>{};
-      final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+      final entries = await repo.tracksInPlayOrder(sessionId);
       final counts = <String, int>{};
       for (final u in uuids) {
         counts[u] = (counts[u] ?? 0) + 1;
@@ -212,7 +213,7 @@ void main() {
     Future<List<String>> orderOf(int sessionId, Map<String, int> ids) async {
       final byId = {for (final e in ids.entries) e.value: e.key};
       return [
-        for (final id in await repo.getPlayOrderItemIds(sessionId)) byId[id]!,
+        for (final id in await repo.itemIdsInPlayOrder(sessionId)) byId[id]!,
       ];
     }
 
@@ -408,9 +409,9 @@ void main() {
             order: ['a', 'x', 'b', 'c'],
             current: 'c',
           );
-          final before = await repo.getPlayOrderItemIds(s);
+          final before = await repo.itemIdsInPlayOrder(s);
           expect(await restart(s), isFalse);
-          expect(await repo.getPlayOrderItemIds(s), before);
+          expect(await repo.itemIdsInPlayOrder(s), before);
           expect(await orderOf(s, ids), ['a', 'x', 'b', 'c']);
         },
       );
