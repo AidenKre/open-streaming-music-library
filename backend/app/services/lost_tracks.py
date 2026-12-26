@@ -111,18 +111,21 @@ def _is_lost(library: Library, uuid_id: str, path: Path) -> bool:
     return True
 
 
+def is_gone(library: Library, uuid_id: str, path: str) -> bool:
+    """Whether the file of the track at ``path`` is proven gone from the library folder:
+    no upload is a copy of such a track. What cannot be told now counts as there."""
+    if library.root is None:
+        return False
+    try:
+        return _is_lost(library, uuid_id, Path(path))
+    except LossUnknown:
+        return False
+
+
 def gone_tracks(library: Library, uuid_ids: Iterable[str]) -> frozenset[str]:
-    """The tracks of ``uuid_ids`` whose file is proven gone from the library folder:
-    no upload is a copy of one. What cannot be told now counts as there."""
-    gone = set()
-    for uuid_id in uuid_ids if library.root is not None else ():
-        path = library.get_track_file_path(uuid_id)
-        try:
-            if path is not None and _is_lost(library, uuid_id, Path(path)):
-                gone.add(uuid_id)
-        except LossUnknown:
-            pass
-    return frozenset(gone)
+    """The tracks of ``uuid_ids`` that are ``is_gone``."""
+    paths = {uuid_id: library.get_track_file_path(uuid_id) for uuid_id in uuid_ids}
+    return frozenset(u for u, path in paths.items() if path and is_gone(library, u, path))
 
 
 def gone_tracks_of(

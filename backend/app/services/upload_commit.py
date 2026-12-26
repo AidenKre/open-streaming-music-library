@@ -24,6 +24,7 @@ from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.operation_receipts import OperationConflict
+from app.database.upload_typed_tags import reviewed_fields
 from app.library import folder_entry_refusal, is_plain_folder_name
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
@@ -67,7 +68,6 @@ from app.services.upload_errors import (
 )
 from app.services.upload_journal import (
     commit_journal_fields,
-    reviewed_fields,
     tag_write_supported,
     validated_extension,
 )

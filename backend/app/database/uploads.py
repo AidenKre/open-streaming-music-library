@@ -35,7 +35,7 @@ from app.database.core import (
     tag_match_key,
 )
 from app.database.operation_receipts import Replay as OpReplay
-from app.database.upload_review_return import return_to_review_in
+from app.database.upload_typed_tags import keep_typed_tags_in
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -1660,9 +1660,7 @@ class UploadsPart(DatabaseCore):
                 (error_code, now, owner, key),
             )
             reason = (
-                return_to_review_in(conn, owner, item, key)
-                if item_state == "review_ready"
-                else None
+                keep_typed_tags_in(conn, owner, item, key) if item_state == "review_ready" else None
             )
             cursor = conn.execute(
                 "UPDATE upload_items SET state = ?, review_version = review_version + 1,"
@@ -2026,7 +2024,7 @@ class UploadsPart(DatabaseCore):
                     error_code,
                     error_message,
                     int(retryable),
-                    return_to_review_in(conn, owner, row["item_uuid"], key),
+                    keep_typed_tags_in(conn, owner, row["item_uuid"], key),
                     now,
                     now,
                     owner,

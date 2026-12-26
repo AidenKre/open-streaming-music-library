@@ -165,11 +165,19 @@ def test_a_track_whose_file_is_gone_does_not_answer_for_its_file(
     (root / "kept.flac").write_bytes(b"audio")
     kept = add_track(db, root / "kept.flac", owner_id=admin)
     lost = add_track(db, root / "lost.flac", owner_id=admin)
+    lost_too = add_track(db, root / "lost-too.flac", owner_id=admin)
     again = stage_item(db, tmp_path / "staging", owner_id=admin, state="review_ready")
     sha = hashlib.sha256(again["source"].read_bytes()).hexdigest()
     length = again["source"].stat().st_size
     _remember(db, admin, sha, length, lost)
     _remember(db, admin, SHA_B, 20, lost)
+    imported = stage_item(db, tmp_path / "staging", owner_id=admin, state="review_ready")
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'imported', result_revision = 1, result_track_uuid = ?,"
+        " expected_sha256 = ?, expected_bytes = 20 WHERE item_uuid = ?",
+        (lost_too, SHA_B, imported["item_uuid"]),
+    )
     _remember(db, admin, SHA_C, 30, kept)
 
     known = _post(app_client, [_entry(sha, length), _entry(SHA_B, 20), _entry(SHA_C, 30)]).json()

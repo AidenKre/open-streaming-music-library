@@ -97,3 +97,17 @@ def test_a_failed_publish_hands_the_typed_tags_back_to_review(
 
     reason, tags = _shown(db, staged)
     assert (reason, tags["title"]) == (None, "Typed")
+
+
+def test_a_year_typed_after_a_failed_import_replaces_the_typed_date(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    staged = import_without_review(db, ready_item(db, music / ".uploads"))
+    accept(db, staged, edits={"date": "1990-05-05"})
+    _fail_for_no_room(db, music)
+    assert (_shown(db, staged)[1]["date"], _shown(db, staged)[1]["year"]) == ("1990-05-05", 1990)
+
+    last = _confirm(db, music, staged, edits={"year": 2001})
+    assert make_commit_worker(db, music).process_one() == "prepared"
+    final = json.loads(journal(db, last)["final_metadata"])
+    assert (final["year"], final["date"]) == (2001, "2001")

@@ -15,7 +15,7 @@ from app.services.lost_tracks import gone_tracks_of
 from app.services.upload_journal import commit_journal_fields, validated_extension
 
 Decide = Callable[[Sequence[ExactMatchTags], str], FastDecision]
-CommitFields = Callable[[dict, str, str], dict]
+_CommitFields = Callable[[dict, str, str], dict]
 
 
 def decide_fast_upload(
@@ -59,8 +59,10 @@ def fast_upload_steps(
     detected_json: str,
     stored: Mapping[str, Any],
     outside: tuple[object, DuplicateReport] | None,
+    *,
     uploads_root: Path,
-) -> tuple[Decide, CommitFields]:
+    music_library_dir: Path,
+) -> tuple[Decide, _CommitFields]:
     """``decide`` runs ``decide_fast_upload`` on what was found under the lock; a library
     track whose file is gone is no copy. ``commit_fields`` freezes a server-made commit:
     empty edits, no tags written, nothing acknowledged.
@@ -72,8 +74,7 @@ def fast_upload_steps(
         for m in (() if outside is None else outside[1].matches)
         if m.kind == "exact" and isinstance(m.subject, TrackRef)
     ]
-    # The staging folder lies directly in the music folder.
-    gone = gone_tracks_of(database, uploads_root.parent, claimed["owner_id"], exact)
+    gone = gone_tracks_of(database, music_library_dir, claimed["owner_id"], exact)
 
     def decide(exact_matches: Sequence[ExactMatchTags], report_json: str) -> FastDecision:
         return decide_fast_upload(

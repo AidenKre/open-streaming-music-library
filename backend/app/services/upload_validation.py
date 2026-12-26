@@ -504,6 +504,12 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         self._matching_helper = matching_helper
         self._database = database
         self._uploads_root = uploads_root
+        self._fast_upload_steps = partial(
+            fast_upload_steps,
+            database,
+            uploads_root=uploads_root,
+            music_library_dir=settings.music_library_dir,
+        )
         self._boot_id = boot_id
         self._tokens = tokens
         self._registry = registry
@@ -904,8 +910,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 return why
             decide, commit_fields = None, None
             if claimed["batch_auto_import"]:
-                decide, commit_fields = fast_upload_steps(
-                    self._database, claimed, detected_json, stored, outside, self._uploads_root
+                decide, commit_fields = self._fast_upload_steps(
+                    claimed, detected_json, stored, outside
                 )
             done = self._database.finish_upload_validation(
                 owner_id=claimed["owner_id"],

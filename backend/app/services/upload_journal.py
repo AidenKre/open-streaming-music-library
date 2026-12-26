@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from app.core.invariant import not_none
-from app.database.tracks import normalize_edit_fields
 from app.services.metadata import is_wav
 from app.services.upload_errors import upload_item_not_committable
 from app.services.upload_receipt import _item_dir
@@ -47,17 +46,18 @@ def commit_journal_fields(
     with its private ``source_path`` and ``detected_metadata``; ``acknowledged`` holds the
     ``library_tracks`` and ``staged_items`` UUIDs the commit acknowledged (none when absent);
     ``new_uuid`` is the track UUID reserved for the result. Tags typed for an earlier, failed
-    commit of the item are kept under ``edits``."""
+    commit of the item are kept under ``edits``; an edit of year or date replaces both."""
     detected = None if row["detected_metadata"] is None else json.loads(row["detected_metadata"])
     extension = validated_extension(detected)
     if extension is None:
         raise upload_item_not_committable(row["state"])
+    typed = not_none(detected, "the detected metadata").get("typed_tags", {})
+    if edits.keys() & {"year", "date"}:
+        typed = {k: v for k, v in typed.items() if k not in ("year", "date")}
     return {
         "base_review_version": row["review_version"],
         "reserved_track_uuid": new_uuid,
-        "edits": json.dumps(
-            {**not_none(detected, "the detected metadata").get("typed", {}), **edits}
-        ),
+        "edits": json.dumps({**typed, **edits}),
         "write_tags": 1 if write_tags else 0,
         "acknowledged_duplicates": json.dumps(
             {
@@ -70,12 +70,3 @@ def commit_journal_fields(
             _item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"
         ),
     }
-
-
-def reviewed_fields(journaled: str) -> dict:
-    """The journaled edits with year and date in agreement. A year typed beside an
-    emptied date is an edit of the year alone: the emptied date would empty it too."""
-    edits = json.loads(journaled)
-    if edits.get("year") is not None and edits.get("date") is None:
-        edits.pop("date", None)
-    return normalize_edit_fields(edits)
