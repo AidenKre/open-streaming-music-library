@@ -4,7 +4,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
 
 /// Function signatures for media button callbacks.
-/// `playbackWiringProvider` binds these (to PlayerControls).
+/// `playbackWiringProvider` binds these (to `QueuePlayer`).
 typedef AsyncAction = Future<void> Function();
 typedef AsyncSeekAction = Future<void> Function(Duration position);
 typedef AsyncClickAction = Future<void> Function(MediaButton button);
@@ -12,7 +12,7 @@ typedef AsyncClickAction = Future<void> Function(MediaButton button);
 /// Bridge between audio_service and the app.
 /// Publishes now-playing/state to the OS (from the playback model) and
 /// forwards OS input to callbacks bound by `playbackWiringProvider` (which
-/// routes them to `PlayerControls`). Callbacks that arrive before binding
+/// routes them to `QueuePlayer`). Callbacks that arrive before binding
 /// are intentional no-ops.
 class AudioServiceBridge extends BaseAudioHandler {
   AsyncAction? onPlay;
