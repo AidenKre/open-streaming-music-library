@@ -302,7 +302,7 @@ def test_art_that_vanished_and_is_gone_from_the_file_publishes_without_art(
 
 
 def test_art_that_vanished_and_is_over_the_size_cap_publishes_without_art(
-    db: OwnedTestDatabase, music: Path, tmp_path: Path
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     from app.services.metadata import CoverArtTooLarge
 
@@ -316,6 +316,7 @@ def test_art_that_vanished_and_is_over_the_size_cap_publishes_without_art(
         db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)
     ) == [{"cover_art_id": None}]
     assert sql(db, "SELECT id FROM cover_arts") == []
+    assert "could not be read" not in caplog.text
 
 
 def test_art_registered_again_is_read_with_the_probed_demuxer_forced(
