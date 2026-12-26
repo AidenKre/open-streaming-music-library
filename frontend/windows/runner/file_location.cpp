@@ -1,10 +1,12 @@
 #include "file_location.h"
 
+// The shell headers need this one first.
+#include <windows.h>
+
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <windows.h>
 
 #include <string>
 #include <variant>
