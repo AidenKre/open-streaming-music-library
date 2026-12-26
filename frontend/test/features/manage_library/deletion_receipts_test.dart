@@ -221,7 +221,30 @@ void _connectionTests() => group('a list that could not be read', () {
   });
 });
 
+void _finishedTests() => group('a deletion that finished', () {
+  test('while the receipts cannot be read is not under way, beside one that '
+      'is', () async {
+    final h = await DeletionsHarness.create();
+    h.historyError = NetworkException('down', attemptsMade: 1);
+    final over = await h.delete(['a']);
+    final running = await h.delete(['b']);
+    await h.showsPage();
+
+    h.serverEnds(over, 'succeeded', itemStatus: 'deleted');
+    await h.poll();
+
+    final state = await h.shows(
+      (state) => state.unfinished.any((row) => row.statusText == 'Deleted'),
+    );
+    expect(state.receipts, isEmpty);
+    expect(state.row(over).isUnderWay, isFalse);
+    expect(state.row(over).needsAttention, isFalse);
+    expect(state.row(running).isUnderWay, isTrue);
+  });
+});
+
 void main() {
+  _finishedTests();
   _moreTests();
   _connectionTests();
   _closedTests();

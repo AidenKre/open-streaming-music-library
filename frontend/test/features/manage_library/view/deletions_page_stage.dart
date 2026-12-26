@@ -19,6 +19,7 @@ DeletionRow deletionRow(
   String? date,
   String? count,
   String? names,
+  bool isUnderWay = false,
   bool needsAttention = false,
   bool offersDismiss = false,
   DeletionDetails? details,
@@ -29,6 +30,7 @@ DeletionRow deletionRow(
   dateText: date,
   countText: count,
   namesText: names,
+  isUnderWay: isUnderWay,
   needsAttention: needsAttention,
   offersDismiss: offersDismiss,
   details: details,
@@ -54,6 +56,7 @@ final runningDeletion = deletionRow(
   status: 'Deleting',
   count: '3 tracks',
   names: 'Salt Line, Velvet Notes, Hollow Road',
+  isUnderWay: true,
 );
 
 final refusedDeletion = deletionRow(
@@ -120,6 +123,7 @@ DeletionRow openedRow(DeletionRow row, DeletionDetails details) => deletionRow(
   date: row.dateText,
   count: row.countText,
   names: row.namesText,
+  isUnderWay: row.isUnderWay,
   needsAttention: row.needsAttention,
   offersDismiss: row.offersDismiss,
   details: details,

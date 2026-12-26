@@ -49,6 +49,7 @@ final class DeletionRow extends ValueEqual {
     required this.dateText,
     required this.countText,
     required this.namesText,
+    required this.isUnderWay,
     required this.needsAttention,
     required this.offersDismiss,
     required this.details,
@@ -70,6 +71,9 @@ final class DeletionRow extends ValueEqual {
   /// is known, and for a receipt, whose names are read by themselves.
   final String? namesText;
 
+  /// Whether it is not over yet.
+  final bool isUnderWay;
+
   /// Whether it is over and some track may not have been deleted.
   final bool needsAttention;
   final bool offersDismiss;
@@ -85,6 +89,7 @@ final class DeletionRow extends ValueEqual {
     dateText,
     countText,
     namesText,
+    isUnderWay,
     needsAttention,
     offersDismiss,
     details,

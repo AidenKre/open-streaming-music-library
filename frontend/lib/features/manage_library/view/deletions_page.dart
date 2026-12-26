@@ -49,7 +49,7 @@ class DeletionsPage extends ConsumerWidget {
 
   /// Null where there is nothing to count.
   static String? _numbersOf(DeletionsState state) {
-    final running = state.unfinished.where((row) => !row.needsAttention).length;
+    final running = state.unfinished.where((row) => row.isUnderWay).length;
     final receipts = state.receipts.length;
     final numbers = [
       if (running > 0) '${formatCount(running)} running',

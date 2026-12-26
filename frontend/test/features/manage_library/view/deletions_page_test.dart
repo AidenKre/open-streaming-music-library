@@ -38,7 +38,11 @@ void _rowTests() => group('a deletion', () {
         unfinished: [
           runningDeletion,
           refusedDeletion,
-          deletionRow('bare', status: 'Sending to the server'),
+          deletionRow(
+            'bare',
+            status: 'Sending to the server',
+            isUnderWay: true,
+          ),
         ],
         receipts: approvedReceipts.take(2).toList(),
       ),
@@ -99,6 +103,18 @@ void _rowTests() => group('a deletion', () {
       width: 390,
     );
     expect(tester.getSize(find.byType(JobRow)).height, lessThan(150));
+  });
+
+  testWidgets('that is over and not among the receipts yet is done, and is not '
+      'counted as running', (tester) async {
+    await showDeletions(
+      tester,
+      deletionsState(unfinished: [runningDeletion, deletionRow('over')]),
+      width: 390,
+    );
+    expect(tester.widget<JobRow>(_row('Deleting')).status, JobStatus.running);
+    expect(tester.widget<JobRow>(_row('Deleted')).status, JobStatus.done);
+    expect(find.text('1 running'), findsOneWidget);
   });
 
   testWidgets('that went wrong can be dismissed, by its own id', (

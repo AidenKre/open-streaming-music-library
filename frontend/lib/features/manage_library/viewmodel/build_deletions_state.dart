@@ -143,11 +143,24 @@ final class DeletionsParts {
           ? null
           : MediaKind.tracks.countLine(named.length),
       namesText: trackNamesText(named.map((track) => track.title)),
+      isUnderWay: _isUnderWay(job.phase),
       needsAttention: job.phase.wentWrong,
       offersDismiss: _offersDismiss(job),
       details: opened.contains(job.operationUuid) ? _detailsOf(named) : null,
     );
   }
+
+  static bool _isUnderWay(DeleteJobPhase phase) => switch (phase) {
+    DeleteJobPhase.submitting ||
+    DeleteJobPhase.unconfirmed ||
+    DeleteJobPhase.accepted ||
+    DeleteJobPhase.running => true,
+    DeleteJobPhase.rejected ||
+    DeleteJobPhase.completed ||
+    DeleteJobPhase.partial ||
+    DeleteJobPhase.failed ||
+    DeleteJobPhase.unknown => false,
+  };
 
   DeletionRow _receiptRow(DeletionJobSummaryDto receipt) {
     final id = receipt.operationUuid;
@@ -160,6 +173,7 @@ final class DeletionsParts {
       dateText: reading.times.dateTime(receipt.createdAt * 1000),
       countText: MediaKind.tracks.countLine(receipt.itemCount),
       namesText: null,
+      isUnderWay: false,
       needsAttention: phase.wentWrong,
       offersDismiss: job != null && _offersDismiss(job),
       details: !opened.contains(id)

@@ -46,9 +46,9 @@ class DeletionRowView extends ConsumerWidget {
           details: [?names, ?row.reason, ?row.dateText],
           status: row.needsAttention
               ? .incomplete
-              : isReceipt
-              ? .done
-              : .running,
+              : row.isUnderWay
+              ? .running
+              : .done,
           buttons: [
             if (row.details == null)
               Button(label: 'Details', size: .low, onTap: () => onOpen(row.id))
