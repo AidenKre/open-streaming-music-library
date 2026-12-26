@@ -16,6 +16,9 @@ import 'package:just_audio/just_audio.dart' as ja;
 
 part 'just_audio_preview_engine.dart';
 
+/// What just_audio reports for a load that a newer load has replaced.
+const _replacedLoad = 10000000;
+
 /// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.
 ///
@@ -1269,7 +1272,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// Raw failure of one source, with its identity (classification and
   /// recovery belong to the playback core).
   void _onSourceError(ja.PlayerException error) {
-    if (_isDisposed || _sourceFailuresController.isClosed) return;
+    if (_isDisposed ||
+        _sourceFailuresController.isClosed ||
+        error.code == _replacedLoad) {
+      return;
+    }
     _failedSinceLoad = true;
     final uncertain = _pendingTransitions > 0 || _diverged || _reportsPending;
     final failure = EngineSourceFailure(

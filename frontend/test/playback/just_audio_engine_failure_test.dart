@@ -129,6 +129,21 @@ void _needsSeedTests() {
       expect(engine.needsSeed, needs);
     });
   }
+
+  test('the report of a load that a newer one replaced is no failure of the '
+      'song that loads', () async {
+    final (engine, plugin) = _engine();
+    final failures = <EngineSourceFailure>[];
+    addTearDown(engine.sourceFailures.listen(failures.add).cancel);
+    await _seed(engine);
+    plugin.processing = ja.ProcessingState.loading;
+
+    plugin.errors.add(ja.PlayerException(10000000, 'Connection aborted', 0));
+    await pumpEventQueue();
+
+    expect(engine.needsSeed, isFalse);
+    expect(failures, isEmpty);
+  });
 }
 
 void _resetTests() {
