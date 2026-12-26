@@ -66,7 +66,7 @@ from app.services.planned_copy import BatchPlan, PlannedCopy, tags_of_edit
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit_errors import MasterFileRefused, NewFolderRefused, TagEditDiskFull
-from app.services.track_locks import FILE_SWAP_WAIT_S
+from app.services.track_locks import FILE_SWAP_MARGIN_S, FILE_SWAP_WAIT_S
 from app.services.work_pool import Slot
 
 
@@ -436,6 +436,11 @@ class TrackEditor:
                     # The row of a refused swap stays: runtime recovery makes the swap.
                     with contextlib.suppress(OSError):
                         swapped.append(self._swap_in(library, copy, temp, entry, saved_at))
+                    # A late file is ended at once: until then a request can get the
+                    # new file under the version an earlier one got the old file by.
+                    if swapped and swapped[-1].late:
+                        self._finish_swaps(library, swapped)
+                        swapped = []
                 self._finish_swaps(library, swapped)
 
         try:
@@ -682,7 +687,7 @@ class TrackEditor:
                         type(e).__name__,
                     )
                 raise
-        late = monotonic() - saved_at >= FILE_SWAP_WAIT_S
+        late = monotonic() - saved_at >= FILE_SWAP_WAIT_S - FILE_SWAP_MARGIN_S
         return _Swapped(copy.uuid_id, copy.source, temp, entry, late)
 
     @staticmethod

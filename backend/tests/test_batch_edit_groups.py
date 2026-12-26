@@ -160,6 +160,37 @@ def test_one_refused_commit_of_swapped_files_leaves_nothing_pending(rig: FileRig
 # --- files swapped in late --------------------------------------------------------
 
 
+def test_a_late_file_is_counted_again_before_the_next_swap(rig: FileRig) -> None:
+    """A request may have got the old file under the version the save gave."""
+    album = rig.add_album()
+    first, second, third = (rig.path(t) for t in album)
+    asked: list[tuple[int, str]] = []
+
+    def ask(dest: Path) -> None:
+        earlier = {second: album[0], third: album[1]}.get(dest)
+        if earlier is not None:
+            url = f"/tracks/{earlier.uuid_id}/stream"
+            answer = rig.client.get(url, params={"v": 2}, headers={"Range": "bytes=0-"})
+            code = answer.json()["detail"]["error"] if answer.status_code == 409 else ""
+            asked.append((answer.status_code, code))
+
+    _slow_swaps(rig, {first: 2.0}, ask)
+
+    written(rig.write(album, genre="Rock"))
+
+    assert asked == [(409, "track_file_changed")] * 2
+
+
+def test_a_swap_that_ends_just_before_the_wait_does_counts_as_late(rig: FileRig) -> None:
+    """A request can start its wait before the save has returned to the editor."""
+    [track] = rig.add_album(1)
+    _slow_swaps(rig, {rig.path(track): 1.6}, lambda _dest: None)
+
+    written(rig.write([track], genre="Rock"))
+
+    assert _versions(rig, [track]) == [3]
+
+
 def test_a_late_file_is_counted_again_after_one_refused_commit(rig: FileRig) -> None:
     [track] = rig.add_album(1)
     _slow_swaps(rig, {rig.path(track): 2.0}, lambda _dest: None)
