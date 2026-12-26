@@ -2,6 +2,7 @@
 files that keep their path, and the notes of moved ones, are saved in groups, and
 the new paths are asked for together."""
 
+import contextlib
 import errno
 import os
 import sqlite3
@@ -14,7 +15,7 @@ import pytest
 
 from app.database.track_writes import JournalRow
 from app.models.batch_edit import TrackBatchEditRequest
-from app.services import file_ops, master_replace
+from app.services import file_ops, master_replace, track_editor
 from app.services.batch_edit_worker import run_batch_edit
 from app.services.journal_recovery import finish_track_journal_rows, swap_waits_for_start
 from app.services.journal_settle import reconcile_journal
@@ -165,6 +166,84 @@ def test_after_a_failed_save_and_a_refused_delete_the_running_server_removes_the
     rig.recover()
     assert _journal(rig) == []
     assert rig.files() == before
+
+
+# --- a failed edit ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("step", ["refuse_taken_paths", "_journal_moves"])
+def test_a_database_that_cannot_be_opened_leaves_no_copy(rig: FileRig, step: str) -> None:
+    album = rig.add_album()
+    down: list[int] = []
+    connect = sqlite3.connect
+
+    def refusing(*args: object, **kwargs: object) -> sqlite3.Connection:
+        if down:
+            raise sqlite_error("unable to open database file")
+        return cast("Callable[..., sqlite3.Connection]", connect)(*args, **kwargs)
+
+    rig.patch.setattr("app.database.core.sqlite3.connect", refusing)
+    real = cast("Callable[..., object]", getattr(master_replace, step))
+
+    def from_here_on(*args: object) -> object:
+        down.append(1)
+        return real(*args)
+
+    rig.patch.setattr(master_replace, step, from_here_on)
+    move = cast("Callable[..., object]", track_editor.move_all_to_new_paths)
+
+    def back_after(*args: object, **kwargs: object) -> object:
+        try:
+            return move(*args, **kwargs)
+        finally:
+            down.clear()
+
+    rig.patch.setattr(track_editor, "move_all_to_new_paths", back_after)
+
+    with pytest.raises(sqlite3.OperationalError):
+        rig.write(album, album="OKNOTOK")
+
+    assert rig.staged() == []
+
+
+def _refuse_one_copy(rig: FileRig) -> list[Path]:
+    """The first staged copy to be deleted cannot be; filled with it."""
+    unlink = Path.unlink
+    refused: list[Path] = []
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if ".staging" in path.parts and not refused:
+            refused.append(path)
+            raise OSError(errno.EIO, "io")
+        unlink(path, missing_ok)
+
+    rig.patch.setattr(Path, "unlink", refuse)
+    return refused
+
+
+@pytest.mark.parametrize(
+    ("field", "fails_at"),
+    [("album", "save"), ("genre", "save"), ("genre", "copy")],
+    ids=["moved", "swapped", "copying"],
+)
+def test_a_copy_that_cannot_be_deleted_does_not_keep_the_others(
+    rig: FileRig, field: str, fails_at: str
+) -> None:
+    album = rig.add_album()
+
+    def full(*args: object, **kwargs: object) -> None:
+        raise sqlite_error("database or disk is full")
+
+    if fails_at == "save":
+        rig.patch.setattr(type(rig.db), "_set_operation_result_in", staticmethod(full))
+    else:
+        rig.writer.fails[rig.path(album[2])] = OSError(errno.EIO, "io")
+    refused = _refuse_one_copy(rig)
+
+    with contextlib.suppress(OSError):
+        assert rig.write(album, **{field: "OKNOTOK"}).status_code >= 500
+
+    assert rig.staged() == [refused[0].relative_to(rig.music).as_posix()]
 
 
 # --- killed between two steps -----------------------------------------------------

@@ -51,6 +51,7 @@ from app.services.journal_settle import reconcile_journal  # noqa: F401
 from app.services.master_replace import (
     Move,
     MoveRefused,
+    delete_copies,
     groups,
     move_all_to_new_paths,
     move_to_new_path,
@@ -190,8 +191,7 @@ def _staged_copies() -> Iterator[dict[str, Path]]:
     try:
         yield staged
     except BaseException:
-        for temp in staged.values():
-            temp.unlink(missing_ok=True)
+        delete_copies(staged.values())
         raise
 
 
@@ -456,8 +456,7 @@ class TrackEditor:
         finally:
             # Nothing was saved, so no journal row names these.
             if saved is None:
-                for _, temp in swaps:
-                    temp.unlink(missing_ok=True)
+                delete_copies(temp for _, temp in swaps)
 
     def _without_master(
         self,

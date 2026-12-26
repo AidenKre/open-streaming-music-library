@@ -151,6 +151,25 @@ def report_move_refusal(library: Library, root: Path, dest: Path, refusal: Permi
     )
 
 
+def _on_each[I](items: Iterable[I], act: Callable[[I], object]) -> list[OSError]:
+    """``act`` on every item, also after one is refused; the refusals."""
+    refused: list[OSError] = []
+    for item in items:
+        try:
+            act(item)
+        except OSError as e:
+            refused.append(e)
+    return refused
+
+
+def delete_copies(paths: Iterable[Path]) -> None:
+    """Delete every staged copy. One that cannot be deleted does not keep the
+    others; the first refusal is raised at the end."""
+    refused = _on_each(paths, lambda path: path.unlink(missing_ok=True))
+    if refused:
+        raise refused[0]
+
+
 def move_to_new_path[T](
     library: Library,
     move: Move,
@@ -274,8 +293,8 @@ def _undo_moves(
 ) -> None:
     """Nothing was committed: put every placed copy back in staging, then delete
     the rows and release the staged copies. A copy that cannot be taken back keeps
-    its row and does not keep the others where they are; its error is raised at the
-    end."""
+    its row and does not keep the others where they are, and one that cannot be
+    released does not keep the others; the first error is raised at the end."""
     stuck: dict[Move, OSError] = {}
     for move, was_placed in placed.items():
         try:
@@ -291,12 +310,14 @@ def _undo_moves(
     # Each staged copy stays until its row is gone: while the row exists it shows
     # recovery that the move never happened, or was undone. Rows that cannot be
     # deleted are left, with their copies, to the running server's next pass.
+    refused = list(stuck.values())
     for group in groups(move for move in moves if move not in stuck):
-        library.delete_journal_entries([entries[move] for move in group if move in entries])
-        for move in group:
-            release_staged(move)
-    if stuck:
-        raise next(iter(stuck.values()))
+        # Without rows the database is not asked: it may be why the edit failed.
+        if rows := [entries[move] for move in group if move in entries]:
+            library.delete_journal_entries(rows)
+        refused += _on_each(group, release_staged)
+    if refused:
+        raise refused[0]
 
 
 def flush_journal_rows(database: Database, entries: Mapping[Move, int]) -> bool:
