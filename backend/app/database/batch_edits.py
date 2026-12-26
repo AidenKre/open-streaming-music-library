@@ -136,6 +136,7 @@ def batch_answer(
         batch_id=batch_id,
         changed_count=len(saved.tracks),
         renamed_albums=saved.renamed_albums,
+        files_pending=len(unfinished),
         tracks=[
             BatchEditedTrack(
                 uuid_id=uuid_id,

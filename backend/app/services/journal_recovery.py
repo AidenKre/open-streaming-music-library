@@ -36,6 +36,11 @@ from typing import Optional, TypeGuard
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import STAGING
 from app.core.operator_log import operator_logger
+from app.core.permission_refusal import (
+    OPEN_FOR_WRITING,
+    permission_refusal,
+    report_permission_refusal,
+)
 from app.database import ANY_OWNER
 from app.database.database import Database
 from app.library import Library, library_root
@@ -55,9 +60,11 @@ def finish_track_journal_rows(
     music_library_dir: Path,
     identity_signal: Notifier | None,
     pending_old_masters: "PendingOldMasters | None",
-) -> None:
+) -> PermissionError | None:
     """Finish this track's kept journal rows at runtime (``reconcile_one``).
-    The caller holds the track lock; a row that cannot finish stays."""
+    The caller holds the track lock; a row that cannot finish stays. Returns the
+    first refusal of access that kept one."""
+    refusal = None
     for entry in library.list_journal_entries():
         if entry["uuid_id"] != uuid_id:
             continue
@@ -76,6 +83,20 @@ def finish_track_journal_rows(
                 entry["id"],
                 type(e).__name__,
             )
+            refused = permission_refusal(e)
+            if refused is not None:
+                refusal = refusal or refused
+                # Named once per start. The refused file is the old one, whether
+                # it was to be replaced or deleted.
+                database = library.unbound_database
+                report_permission_refusal(
+                    user_id=entry["owner_id"],
+                    root=library_root(music_library_dir, database.get_user(entry["owner_id"])),
+                    path=entry["old_path"],
+                    attempt=OPEN_FOR_WRITING,
+                    exc=refused,
+                )
+    return refusal
 
 
 def reached_durable_point(database: Database, *, wait: bool = True) -> bool:
@@ -165,8 +186,9 @@ def mark_identity_stale(database: Database, entry: dict, identity_signal: Notifi
 
 class PendingOldMasters:
     """Old masters this process kept because the commit that replaced them was not
-    yet durable, keyed by journal row. Runtime recovery deletes one only while the
-    file at its path is still that same file object."""
+    yet durable or their deletion was refused, keyed by journal row. Runtime
+    recovery deletes one only while the file at its path is still that same file
+    object."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

@@ -88,7 +88,7 @@ def batch_edit_tracks(
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
     - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
-    - 500 ``track_folder_not_writable`` (not retryable): no right to write to the new folder;
+    - 500 ``track_folder_not_writable`` (not retryable): no right to write to a file's folder;
     - 422 ``master_write_failed`` (not retryable): a file never takes the new tags;
     - 500 ``master_write_failed`` (retryable): a file could not be written this time.
 
@@ -130,15 +130,12 @@ def get_batch_edit_status(
     if isinstance(found, RefusedBatch):
         return BatchEditRefused(batch_id=str(batch_id), status="refused", **found._asdict())
     if isinstance(found, UnendedBatch):
-        return BatchEditStatus(
-            batch_id=str(batch_id), files_pending=None, result=None, **found._asdict()
-        )
+        return BatchEditStatus(batch_id=str(batch_id), result=None, **found._asdict())
     unfinished = library.unfinished_batch_files(found)
     return BatchEditStatus(
         batch_id=str(batch_id),
         status="saved",
         track_count=len(found.tracks),
         tracks_prepared=len(found.tracks),
-        files_pending=len(unfinished),
         result=batch_answer(str(batch_id), found, unfinished),
     )

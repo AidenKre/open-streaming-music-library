@@ -192,6 +192,7 @@ def _batch_step(uuid_id: str, title: str | None) -> Iterator[None]:
         NewPathOccupied,
         MasterFileRefused,
         MasterWriteError,
+        NewFolderRefused,
         TagWriteError,
     ) as error:
         raise TrackStopsBatch(uuid_id, title, error) from error
@@ -488,13 +489,13 @@ class TrackEditor:
         return rev, False
 
     def _finish_kept_rows(self, library: Library, uuid_id: str) -> None:
-        """Finish this track's kept journal rows (runtime recovery,
-        ``journal_recovery.reconcile_one``) before staging or writing; refuse
-        the edit if any row remains."""
-        finish_track_journal_rows(
+        """Finish this track's kept journal rows; refuse the edit if any remains."""
+        refusal = finish_track_journal_rows(
             library, uuid_id, self._library, self._identity_signal, self._pending
         )
         if library.has_journal_entry_for_uuid(uuid_id):
+            if refusal is not None:
+                raise NewFolderRefused() from refusal
             raise MasterWriteError("an earlier file operation on this track could not be finished")
 
     def _plan_copy(self, library: Library, track: Track, fields: dict) -> _PlannedCopy | None:

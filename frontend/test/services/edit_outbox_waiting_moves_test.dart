@@ -481,7 +481,7 @@ void _newNameTests(_App app, _Server server) {
       expect(_writes(server()), writes);
       expect(await h.entries(), isEmpty);
       expect(server().conflicts, 0);
-      expect(server().valuesOf('title')['z'], titled ? 'Mine' : 'z');
+      expect(server().valuesOf('title')['z'], titled ? 'Mine' : 'Title z');
       _expectWithQ(server(), 'z');
     });
   }

@@ -28,7 +28,7 @@ class MasterFileRefused(Exception):
 
 
 class NewFolderRefused(Exception):
-    """The track's file could not be placed at its new path: permission refused; nothing
+    """The track's file could not be placed in its folder: permission refused; nothing
     was changed."""
 
 

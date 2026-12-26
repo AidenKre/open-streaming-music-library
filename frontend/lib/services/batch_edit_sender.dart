@@ -6,12 +6,10 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
@@ -49,7 +47,7 @@ class BatchEditSender {
     required this.ref,
     required this.sendTrackEdits,
     required this.onSaving,
-    required this.onFilesLeft,
+    required this.onFilesSaved,
   });
 
   final AppDatabase db;
@@ -66,8 +64,8 @@ class BatchEditSender {
   /// The server took a batch and saves it in the background.
   final void Function() onSaving;
 
-  /// The batch is saved, and files of it may still have to be written.
-  final void Function(String batchId) onFilesLeft;
+  /// A batch that was to change files is saved, as [saved] tells.
+  final void Function(String batchId, BatchEditSaved saved) onFilesSaved;
 
   /// The entries the server refused for a state of its own, such as a full
   /// disk. They are not sent until something released them.
@@ -195,9 +193,7 @@ class BatchEditSender {
         case final BatchEditSaved saved:
           await recordSaved(next.entryId, saved, token);
           if (batch.writeMode == EditWriteMode.dbAndMaster) {
-            await _mayHaveFilesLeft(saved)
-                ? onFilesLeft(batch.batchId)
-                : tellUnchangedFiles(saved, filesLeft: 0);
+            onFilesSaved(batch.batchId, saved);
           }
           return null;
       }
@@ -291,22 +287,5 @@ class BatchEditSender {
         );
     }
     return RefusedBatch.waits;
-  }
-
-  /// Tells the person of the files that a batch was to change and never will,
-  /// now that [saved] and the number of [filesLeft] to write are known.
-  void tellUnchangedFiles(BatchEditSaved saved, {required int filesLeft}) {
-    if (!ref.mounted) return;
-    ref.read(unchangedFilesToastProvider)(
-      saved.unwritten,
-      stillToWrite: filesLeft,
-    );
-  }
-
-  /// Whether a file that [saved] does not call written may still be: the server
-  /// never writes tags to a WAV file.
-  Future<bool> _mayHaveFilesLeft(BatchEditSaved saved) async {
-    final codecs = await db.codecsOf(saved.unwritten);
-    return codecs.any((c) => AudioCodecFamily.of(c) != AudioCodecFamily.pcm);
   }
 }
