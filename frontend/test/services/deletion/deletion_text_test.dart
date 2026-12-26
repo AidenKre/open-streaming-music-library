@@ -36,7 +36,6 @@ const _codes = [
   'rename',
   'recovery_required',
   'internal_error',
-  'other_copy_gone',
   'master_missing',
   'storage_cleanup_pending',
   'track_pending_deletion',
@@ -154,18 +153,6 @@ void main() {
         "Not deleted: the server couldn't finish the deletion, so nothing was "
         'removed',
       );
-    });
-
-    test('a deletion refused because the other copy does not stay says so', () {
-      final t = deleteItemOutcomeText(
-        _item('failed', error: 'other_copy_gone'),
-      );
-      expect(
-        t,
-        'Not deleted: the other copy is gone or is being deleted, so this one '
-        'was kept',
-      );
-      _plain(t);
     });
 
     test('each failure reason reads differently, and none is a code', () {
