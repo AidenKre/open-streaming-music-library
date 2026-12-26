@@ -2,11 +2,15 @@
 // with it and goes with every send of it.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/services/deletion/delete_job.dart';
+import 'package:frontend/services/deletion/deletion_text.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 
 void main() {
   _lostAnswerTests();
+  _refusalTests();
 }
 
 void _lostAnswerTests() => group('a deletion that keeps another copy,', () {
@@ -37,5 +41,25 @@ void _lostAnswerTests() => group('a deletion that keeps another copy,', () {
       'getJob op-1',
       'createJob op-1',
     ]);
+  });
+});
+
+void _refusalTests() => group('a track that the server kept', () {
+  test('because the other copy does not stay says so', () {
+    final item = DeleteJobItem.fromDto(
+      const DeletionJobItemDto(
+        uuidId: 'a',
+        baseRevision: 3,
+        status: 'failed',
+        error: 'other_copy_gone',
+        tombstoneRevision: null,
+        details: [],
+      ),
+    );
+    expect(
+      deleteItemOutcomeText(item),
+      'Not deleted: the other copy is gone or is being deleted, so this one '
+      'was kept',
+    );
   });
 });

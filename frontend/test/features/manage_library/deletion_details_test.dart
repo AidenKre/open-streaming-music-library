@@ -7,7 +7,6 @@ import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/deletion_history_text.dart';
 import 'package:frontend/services/session_service.dart';
 
-import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/run_async_until.dart';
 import 'deletions_harness.dart';
 
@@ -73,8 +72,8 @@ void _openTests() => group('an open deletion', () {
       expect(outcomesOf(state.row('old')), [
         (
           'Amber',
-          'Not deleted: the other copy is gone or is being deleted, so this one '
-              'was kept',
+          'Not deleted: the other copy is gone or is being deleted, so this '
+              'one was kept',
         ),
       ]);
     },
