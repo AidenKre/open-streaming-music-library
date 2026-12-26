@@ -1,5 +1,5 @@
 // Home registers `home.rediscover` and `home.more_from_artists` after the
-// recents rail, each hideable through `HomeLayoutPreferences` (the registry
+// recents rail, each hideable by a setting (the registry
 // filters a hidden section out; Home's widget tree is not edited). The
 // sections render only what `HomeSuggestionsControls` says and forward every
 // input to it.
@@ -136,13 +136,13 @@ void main() {
 
   group('registry', () {
     Future<List<HomeSectionSpec>> sections(ProviderContainer c) async {
-      final sub = c.listen(homeLayoutPreferencesProvider, (_, _) {});
+      final sub = c.listen(settingsProvider, (_, _) {});
       addTearDown(sub.close);
-      await c.read(homeLayoutPreferencesProvider.future);
+      await c.read(settingsProvider.future);
       return c.read(homeSectionsProvider);
     }
 
-    test('both rails follow recents, hideable by their own id', () async {
+    test('both rails follow recents, hideable by their own setting', () async {
       final c = ProviderContainer();
       addTearDown(c.dispose);
       final specs = await sections(c);
@@ -150,18 +150,18 @@ void main() {
       final recents = ids.indexOf(HomeSectionIds.recents);
       expect(ids.indexOf(HomeSectionIds.rediscover), recents + 1);
       expect(ids.indexOf(HomeSectionIds.moreFromArtists), recents + 2);
-      final keys = {for (final s in specs) s.id: s.hidePreferenceKey};
-      expect(keys[HomeSectionIds.rediscover], HomeSectionIds.rediscover);
+      final settings = {for (final s in specs) s.id: s.shownSetting};
+      expect(settings[HomeSectionIds.rediscover], Setting.showRediscover);
       expect(
-        keys[HomeSectionIds.moreFromArtists],
-        HomeSectionIds.moreFromArtists,
+        settings[HomeSectionIds.moreFromArtists],
+        Setting.showMoreFromArtists,
       );
-      expect(keys[HomeSectionIds.recents], isNull);
+      expect(settings[HomeSectionIds.recents], isNull);
     });
 
     test('a hidden rail is not in the list; the other stays', () async {
       SharedPreferences.setMockInitialValues({
-        'settings.homeHiddenSections': [HomeSectionIds.rediscover],
+        'settings.home.showRediscover': false,
       });
       final c = ProviderContainer();
       addTearDown(c.dispose);
@@ -171,7 +171,7 @@ void main() {
       expect(ids, contains(HomeSectionIds.recents));
     });
 
-    test('hideable rails are left out while the preference is unknown', () {
+    test('hideable rails are left out while the settings are unknown', () {
       final c = ProviderContainer();
       addTearDown(c.dispose);
       final ids = [for (final s in c.read(homeSectionsProvider)) s.id];
@@ -188,9 +188,9 @@ void main() {
       await pumpHome(tester);
       expect(find.text('Rediscover'), findsOneWidget);
       final element = tester.element(find.byType(HomePage));
-      await ProviderScope.containerOf(element)
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden(HomeSectionIds.rediscover, true);
+      await ProviderScope.containerOf(
+        element,
+      ).read(settingsProvider.notifier).set(Setting.showRediscover, false);
       await tester.pumpAndSettle();
       expect(find.text('Rediscover'), findsNothing);
       expect(find.text('More from your artists'), findsOneWidget);
@@ -282,7 +282,7 @@ void main() {
     testWidgets('a card tap that does not start playback says so', (
       tester,
     ) async {
-      fake.playOutcome = const RejectedUnplayableOffline();
+      fake.playOutcome = const RejectedUnplayableOffline(isOffline: true);
       fake.set(_rd, _ready(['a', 'b']));
       fake.set(_more, _ready(['c']));
       await pumpHome(tester, inScaffold: true);

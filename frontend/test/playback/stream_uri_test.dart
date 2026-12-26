@@ -5,6 +5,19 @@ import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/services/quality_presets.dart';
 
 void main() {
+  test('the version of the file is sent as v', () {
+    expect(
+      buildTrackStreamUri(
+        'http://a:1',
+        'abc',
+        quality: '256',
+        fileVersion: 7,
+        mediaToken: 't',
+      ).queryParameters,
+      {'quality': '256', 'v': '7', 'access_token': 't'},
+    );
+  });
+
   test('builds on the given base URL, keeping its path', () {
     expect(
       buildTrackStreamUri(

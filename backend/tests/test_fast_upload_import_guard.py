@@ -20,7 +20,7 @@ from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import FakeCoverArt, journal, make_commit_worker, reservations
 from tests.upload_publish_fixtures import (
-    library_track,
+    library_copy,
     make_publisher,
     meta_row,
     prepared_commit,
@@ -67,23 +67,6 @@ def _commit(db: OwnedTestDatabase, music: Path, *, decided_by: str) -> dict:
         (owner, commit["op"], len(commit["content"])),
     )
     return commit
-
-
-def _library_copy(
-    db: OwnedTestDatabase,
-    music: Path,
-    *,
-    title: str = "Airbag",
-    artist: str = "Radiohead",
-    album: str = "OK Computer",
-) -> str:
-    track = library_track(db, music)
-    sql(
-        db,
-        "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
-        (title, artist, album, track),
-    )
-    return track
 
 
 def _rows(db: OwnedTestDatabase, commit: dict, purpose: str) -> list[dict]:
@@ -140,7 +123,7 @@ def test_a_server_made_import_whose_copy_has_the_same_tags_is_skipped(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     commit = _commit(db, music, decided_by="server")
-    track = _library_copy(db, music, title=" airbag", album="ok computer")
+    track = library_copy(db, music, title=" airbag", album="ok computer")
 
     outcome, covers = _publish(db, music, commit)
 
@@ -163,8 +146,8 @@ def test_a_server_made_import_whose_copy_has_the_same_tags_is_skipped(
 
 def test_the_skip_names_the_first_copy_whose_tags_match(db: OwnedTestDatabase, music: Path) -> None:
     commit = _commit(db, music, decided_by="server")
-    _library_copy(db, music, title="Lucky")
-    track = _library_copy(db, music)
+    library_copy(db, music, title="Lucky")
+    track = library_copy(db, music)
 
     assert _publish(db, music, commit)[0] == "duplicate"
 
@@ -176,7 +159,7 @@ def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(
     db: OwnedTestDatabase, music: Path, field: str
 ) -> None:
     commit = _commit(db, music, decided_by="server")
-    track = _library_copy(db, music, **{field: "Something else"})
+    track = library_copy(db, music, commit["content"], **{field: "Something else"})
 
     outcome, covers = _publish(db, music, commit)
 
@@ -188,7 +171,7 @@ def test_a_server_made_import_whose_copy_has_other_tags_is_held_with_its_source(
 
 def test_a_commit_a_person_made_is_never_skipped(db: OwnedTestDatabase, music: Path) -> None:
     commit = _commit(db, music, decided_by="user")
-    track = _library_copy(db, music)
+    track = library_copy(db, music)
 
     outcome, _ = _publish(db, music, commit)
 
@@ -200,7 +183,7 @@ def test_the_conflict_record_answers_the_skip_and_the_hold(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     skipped = _commit(db, music, decided_by="server")
-    same = _library_copy(db, music)
+    same = library_copy(db, music)
     held = _commit(db, music, decided_by="user")
 
     assert (
@@ -228,7 +211,7 @@ def test_a_copy_found_after_the_move_with_the_same_tags_is_skipped(
 ) -> None:
     commit = _commit(db, music, decided_by="server")
     seam, seen = _after_the_move(
-        db, music, commit, lambda final: _library_copy(db, music, album="OK COMPUTER")
+        db, music, commit, lambda final: library_copy(db, music, album="OK COMPUTER")
     )
 
     outcome, covers = _publish(db, music, commit, seam)
@@ -259,7 +242,7 @@ def test_a_placed_file_whose_path_a_track_now_names_is_never_removed(
 
     def copy_and_a_track_on_the_path(final: Path) -> str:
         add_track(db, final, owner_id=add_test_user(db, "bob"))
-        return _library_copy(db, music)
+        return library_copy(db, music)
 
     seam, seen = _after_the_move(db, music, commit, copy_and_a_track_on_the_path)
 
@@ -275,7 +258,7 @@ def test_a_copy_found_after_the_move_with_other_tags_is_held_with_its_source(
 ) -> None:
     commit = _commit(db, music, decided_by="server")
     seam, seen = _after_the_move(
-        db, music, commit, lambda final: _library_copy(db, music, artist="Muse")
+        db, music, commit, lambda final: library_copy(db, music, artist="Muse")
     )
 
     outcome, covers = _publish(db, music, commit, seam)
