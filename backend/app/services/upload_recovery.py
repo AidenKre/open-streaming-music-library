@@ -134,7 +134,7 @@ def reconcile_upload_commits(
                         valid, why = True, None  # that decode was the check: one decode at restart
                     else:
                         audio = None
-                        valid, why = _valid(database, row, compute, uploads_root, music_library_dir)
+                        valid, why = _valid(database, row, compute)
                 except OSError as e:  # the placement proof could not examine the final name
                     valid, why = (
                         None,
@@ -190,16 +190,13 @@ def clean_finished_journal(
     """Finish what a finished (imported, duplicate_conflict, failed) commit journal
     left behind, then delete the journal row (the receipt stays). Every removal
     is proven the operation's own first. True when the row was deleted; False
-    keeps it for the next pass, also when a folder that held its files is not
-    there: the disk may not be mounted."""
+    keeps it for the next pass."""
     owner = row["owner_id"]
     op = row["operation_uuid"]
     state = row["state"]
     if state not in ("imported", "duplicate_conflict", "failed"):
         return False
     stage = owner_dir(uploads_root, owner)
-    if not os.path.isdir(stage):
-        return False
     files = ReceiptFiles()
     clean = True
     if row.get("work_path"):
@@ -265,7 +262,7 @@ def _release_source(
         owner_id=owner,
         remove=remove_verified,
     )
-    return released is not None  # None: the file is not known to be gone
+    return released is not None  # None: the file is still there
 
 
 def _remove_placed_final(database: Database, row: dict, root: Path, files: ReceiptFiles) -> bool:
@@ -277,31 +274,14 @@ def _remove_placed_final(database: Database, row: dict, root: Path, files: Recei
     upload_placement.assert_final_within(final, root)
     if database.track_path_in_use(str(final), owner_id=ANY_OWNER):
         return True
-    if not os.path.isdir(root) or not remove_verified(files, final):
+    if not remove_verified(files, final):
         return False
     organizer.prune_empty_dirs(final.parent, root)
     return True
 
 
-def _folders_are_there(
-    database: Database, row: dict, uploads_root: Path, music_library_dir: Path
-) -> bool:
-    """Is every folder there that can hold the file the publisher would publish?
-    A prepared row's file may already lie in the library: a crash can come between
-    its move and the journal's. A library folder may be a link."""
-    owner = row["owner_id"]
-    user = not_none(database.get_user(owner), "the user")
-    if not os.path.isdir(music_library_dir / user["library_folder"]):
-        return False
-    return row["state"] == "moved" or os.path.isdir(owner_dir(uploads_root, owner))
-
-
 def _valid(
-    database: Database,
-    row: dict,
-    compute_exact: _ComputeExact,
-    uploads_root: Path,
-    music_library_dir: Path,
+    database: Database, row: dict, compute_exact: _ComputeExact
 ) -> tuple[bool | None, str | None]:
     """``(verdict, reason)``. The file the publisher would publish (work when
     prepared, final when moved) is a non-empty regular file and, with a current
@@ -309,8 +289,7 @@ def _valid(
     digest that differs or cannot be computed because of the file's content, or the
     journal's own stored data is deterministically unusable (a parse error on values
     already read: ``is_stored_data_failure``). None:
-    the check did not finish (an exception, or the tool or the run failed), or
-    the file is missing and so is a folder that can hold it (a disk that may not be mounted):
+    the check did not finish (an exception, or the tool or the run failed):
     unknown, not different; the caller leaves everything untouched. ``reason``
     says why for None (a fixed reason or the system's error text), never a path."""
     try:
@@ -334,9 +313,7 @@ def _valid(
             return _digest_verdict(compute_exact, path, codec, expected, demuxer)
         return True, None
     except (FileNotFoundError, NotADirectoryError):
-        if _folders_are_there(database, row, uploads_root, music_library_dir):
-            return False, None
-        return None, "a folder that can hold its file is not there"
+        return False, None
     # Reason: A check that did not finish proves nothing: unknown, never invalid.
     except Exception as e:  # noqa: BLE001
         # A check that did not finish proves nothing: unknown, never invalid.

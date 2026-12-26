@@ -184,18 +184,16 @@ def remove_then_release[T](
     ``within`` (when given; ``ValueError`` otherwise: nothing removed, nothing
     released), remove it verifiably, and only once it is gone call
     ``release()``, the database write that forgets the path and its quota row.
-    A file that is still there is never released, so its bytes stay counted; nor
-    is one while the folder ``within`` is not there (a disk that may not be mounted).
+    A file that is still there is never released, so its bytes stay counted.
 
     ``between`` (a crash seam) runs after the removal attempt, whatever its outcome,
     and before the release. Returns
-    ``None`` while the file is not known to be gone, else what ``release()`` returned.
+    ``None`` while the file is still there, else what ``release()`` returned.
     Raises what the check, the seam or the release raise; each caller keeps its
     own handling and log line."""
     if within is not None:
         assert_within(path, within)
-    reachable = within is None or os.path.isdir(within)
-    gone = reachable and (remove or remove_verified)(files, path)
+    gone = (remove or remove_verified)(files, path)
     if between is not None:
         between()
     if not gone:
@@ -222,7 +220,7 @@ def release_staged_source(
     released. Otherwise ``remove_then_release`` inside ``within``, the release
     being ``release_removed_upload_source`` guarded on ``from_states`` and the
     path. ``owner_id`` is left out when None: ``database`` is then an owner's
-    ``Library``, which binds it. Returns None while the file is not known to be gone,
+    ``Library``, which binds it. Returns None while the file is still there,
     else the release's answer; raises what the check, the seam or the release
     raise."""
     if path is None:
@@ -1054,26 +1052,28 @@ def _file_matches(path: Path, expected_bytes: int, expected_sha256: str) -> bool
     return digest.hexdigest() == expected_sha256
 
 
+def _source_remains(path: str, *, regular_only: bool = False) -> bool:
+    """Gone only when verifiably so; a source that cannot be inspected stays counted."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return stat.S_ISREG(mode) if regular_only else True
+
+
 def _reservation_kept(reservation: dict, uploads_root: Path) -> bool:
-    """A path outside the owner's own folder keeps nothing; an ended item's keeps any file.
-    Gone only when verifiably so: a source that cannot be inspected, or whose owner's
-    folder is not there (a disk that may not be mounted), stays counted."""
+    """A path outside the owner's own folder keeps nothing; an ended item's keeps any file."""
     try:
         source_path, state = reservation["source_path"], reservation["state"]
         if source_path is None or state is None:
             return False
-        folder = owner_dir(uploads_root, reservation["owner_id"])
-        assert_within(Path(source_path), folder)
+        assert_within(Path(source_path), owner_dir(uploads_root, reservation["owner_id"]))
+        return _source_remains(source_path, regular_only=state not in ENDED_STATES)
     # Reason: A reservation whose path cannot be proven inside the owner's folder keeps nothing.
     except Exception:  # noqa: BLE001
         return False
-    try:
-        mode = os.lstat(source_path).st_mode
-    except FileNotFoundError:
-        return not os.path.isdir(folder)
-    except OSError:
-        return True
-    return state in ENDED_STATES or stat.S_ISREG(mode)
 
 
 def reconcile_upload_receipts(
@@ -1085,9 +1085,8 @@ def reconcile_upload_receipts(
     source exists with the allocated length and digest, else its partials are
     removed and it returns to allocated. A cancelled row's leftovers are
     removed. Every received file keeps its quota row only while its item still
-    holds the file. While an owner's folder is not there (a disk that may not be
-    mounted) the owner's rows stay as they are. Idempotent; one bad row never stops
-    the rest; nothing outside an owner's own folder is touched. Returns the number of changes."""
+    holds the file. Idempotent; one bad row never stops the rest; nothing
+    outside an owner's own folder is touched. Returns how many changes were made."""
     files = files or ReceiptFiles()
     uploads_root = Path(uploads_root)
     now = int(time.time())
@@ -1120,10 +1119,10 @@ def reconcile_upload_receipts(
             now=now,
         )
 
-    rows = database.list_upload_receipts_to_reconcile(boot_id=boot_id)
-    for row in (r for r in rows if os.path.isdir(owner_dir(uploads_root, r["owner_id"]))):
+    for row in database.list_upload_receipts_to_reconcile(boot_id=boot_id):
         try:
-            source = _item_dir(uploads_root, row["owner_id"], row) / "source"
+            folder = _item_dir(uploads_root, row["owner_id"], row)
+            source = folder / "source"
             owner, item = row["owner_id"], row["item_uuid"]
             if row["state"] != "receiving":
                 gone = remove_owned(row["part_path"], row["owner_id"])
@@ -1137,6 +1136,7 @@ def reconcile_upload_receipts(
                 complete = _file_matches(source, row["expected_bytes"], row["expected_sha256"])
             # Reason: An unreadable source is not a trusted one, and the row must not stall.
             except Exception as exc:  # noqa: BLE001
+                # An unreadable source is not a trusted one; the row must not stall.
                 logger.warning("upload source check failed (%s)", type(exc).__name__)
                 complete = False
             part_gone = remove_owned(row["part_path"], row["owner_id"])

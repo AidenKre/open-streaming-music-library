@@ -495,9 +495,8 @@ def record_proves_final(row: dict, *, uploads_root: Path, library_root: Path) ->
 def clear_leftovers(row: dict, *, uploads_root: Path, library_root: Path) -> bool:
     """Remove what this operation's fallback left: the temp its record proves it
     made, then the record (both removals flushed). True when nothing is left;
-    False keeps the journal row for a later pass, also while ``library_root`` is
-    not there (a disk that may not be mounted). The temp is found from the record,
-    never from the row."""
+    False keeps the journal row for a later pass. The temp is found from the
+    record, never from the row."""
     if not row.get("work_path"):
         return True  # no work file, so no record
     try:
@@ -512,7 +511,7 @@ def clear_leftovers(row: dict, *, uploads_root: Path, library_root: Path) -> boo
         return True
     if isinstance(record, dict) and record["temp"] is True:
         temp = _temp_of(record["final"], library_root)
-        if temp is None or not os.path.isdir(library_root):
+        if temp is None:
             return False  # touch nothing
         removed, gone = _remove_own_temp(temp)
         if not gone:

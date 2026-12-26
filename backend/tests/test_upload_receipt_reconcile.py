@@ -12,8 +12,7 @@ non-fatal and idempotent.
 
 import hashlib
 import uuid
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import NoReturn
@@ -905,63 +904,3 @@ def test_a_live_items_source_that_is_not_a_regular_file_is_released(
     reconcile(receipt_world)
 
     assert reservations(receipt_world) == []
-
-
-# ── the uploads folder is not mounted ───────────────────────────────────────
-
-
-@contextmanager
-def _uploads_away(server: SimpleNamespace) -> Iterator[None]:
-    """An empty uploads folder, as a start makes it in an empty mount point."""
-    aside = server.root.parent / "aside"
-    server.root.rename(aside)
-    server.root.mkdir()
-    yield
-    server.root.rmdir()
-    aside.rename(server.root)
-
-
-def test_a_waiting_upload_counts_through_a_start_without_the_music_disk(
-    receipt_world: SimpleNamespace,
-) -> None:
-    """So does what an ended upload left, even when it is no regular file."""
-    _staged(receipt_world, 0, state="review_ready")
-    _staged(receipt_world, 1, state="cancelled", source=False)
-    source, leftover = (item_dir(receipt_world, it) / "source" for it in receipt_world.items[:2])
-    leftover.mkdir(parents=True)
-    size = len(CONTENTS[0])
-    before = reservations(receipt_world)
-    assert len(before) == 2
-
-    with _uploads_away(receipt_world):
-        reconcile(receipt_world)
-        assert reservations(receipt_world) == before
-        assert _counted(receipt_world)[0] == size + len(CONTENTS[1])
-
-    reconcile(receipt_world)
-    assert source.read_bytes() == CONTENTS[0]
-    assert reservations(receipt_world) == before
-
-    source.unlink()  # its folder is there: now it is gone
-    reconcile(receipt_world)
-    assert reservations(receipt_world) == before[1:]
-    assert _counted(receipt_world)[0] == len(CONTENTS[1])
-
-
-def test_a_transfer_cut_short_is_settled_only_with_the_music_disk_there(
-    receipt_world: SimpleNamespace,
-) -> None:
-    part = died_while_receiving(receipt_world, 0, source=CONTENTS[0])
-    before = (item(receipt_world, 0), reservations(receipt_world))
-
-    with _uploads_away(receipt_world):
-        assert reconcile(receipt_world) == 0
-        assert (item(receipt_world, 0), reservations(receipt_world)) == before
-
-    reconcile(receipt_world)
-
-    assert item(receipt_world, 0)["state"] == "validating"
-    assert not part.exists()
-    assert reservations(receipt_world) == [
-        ("upload_source", receipt_world.items[0], len(CONTENTS[0]), None)
-    ]

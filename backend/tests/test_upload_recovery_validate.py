@@ -20,7 +20,7 @@ from app.services.audio_identity import ExactUnavailable
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
 from tests.sqlite_helpers import sqlite_error
-from tests.upload_commit_fixtures import FakeExact, journal, library_root, reservations
+from tests.upload_commit_fixtures import FakeExact, journal, reservations
 from tests.upload_publish_fixtures import track_row
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
@@ -60,7 +60,6 @@ def test_a_prepared_journal_whose_work_file_is_gone_fails_safely(world: World) -
     commit = world.crash_at("before_link")
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
-    library_root(world.db, world.music, commit["owner_id"]).mkdir()
     os.unlink(commit["work"])
 
     world.recover()
