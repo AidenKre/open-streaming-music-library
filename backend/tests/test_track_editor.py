@@ -20,7 +20,7 @@ from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, san
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
 from tests.owned_database import OwnedTestDatabase, add_test_user
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -618,7 +618,7 @@ class TestTrackEditorMaster:
         temp = Path(entries[0]["temp_path"])  # the staged copy, named per operation
         assert temp.parent == library / ".staging"
         assert temp.exists()
-        assert db.get_tracks()[0].revision > track.revision
+        assert stored_tracks(db)[0].revision > track.revision
         assert audio.read_bytes() == marker
         staged = temp.read_bytes()
         assert staged == marker + RETAGGED
@@ -893,7 +893,7 @@ class TestTemporalNormalization:
         self._editor(db, tmp_path).apply_edit(
             _lib(db), track.uuid_id, {"date": "2019-05-01"}, track.revision, WriteMode.db_only
         )
-        meta = db.get_tracks()[0].metadata
+        meta = stored_tracks(db)[0].metadata
         assert meta.date == "2019-05-01"
         assert meta.year == 2019  # derived from the date's leading digits
 
@@ -903,7 +903,7 @@ class TestTemporalNormalization:
         self._editor(db, tmp_path).apply_edit(
             _lib(db), track.uuid_id, {"year": 2020}, track.revision, WriteMode.db_only
         )
-        meta = db.get_tracks()[0].metadata
+        meta = stored_tracks(db)[0].metadata
         assert meta.year == 2020
         assert meta.date == "2020"  # date column kept consistent
 
@@ -936,7 +936,7 @@ class TestReconcileJournal:
         new.parent.mkdir(parents=True)
         new.write_bytes(b"new")
         _add_track(db, new, "T", "Art")  # DB already points at new_path
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry("relocate", uuid, str(old), str(new), None)
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
@@ -954,7 +954,7 @@ class TestReconcileJournal:
         new.parent.mkdir(parents=True)
         new.write_bytes(b"new")
         _add_track(db, old, "T", "Art")  # DB still points at old_path
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry(
             "relocate", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
         )  # the move consumed it
@@ -974,7 +974,7 @@ class TestReconcileJournal:
         temp.parent.mkdir(parents=True)
         temp.write_bytes(b"fresh")
         _add_track(db, target, "T", "Art")
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry("inplace", uuid, str(target), None, str(temp))
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
@@ -1000,7 +1000,7 @@ class TestReconcileJournal:
         new.parent.mkdir(parents=True)
         new.write_bytes(b"new")
         _add_track(db, new, "T", "Art")  # DB already points at new_path
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry("relocate", uuid, str(old), str(new), None)
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
@@ -1022,7 +1022,7 @@ class TestReconcileJournal:
         new.parent.mkdir(parents=True)
         new.write_bytes(b"new")
         _add_track(db, old, "T", "Art")  # DB still points at old_path
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry(
             "relocate", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
         )  # the move consumed it
@@ -1047,7 +1047,7 @@ class TestReconcileJournal:
         new = tmp_path / "owner" / "new.m4a"
         new.write_bytes(b"new")
         _add_track(db, new, "T", "Art")  # DB already points at new_path
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry("convert", uuid, str(old), str(new), None)
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)
@@ -1064,7 +1064,7 @@ class TestReconcileJournal:
         new = tmp_path / "owner" / "new.m4a"
         new.write_bytes(b"new")
         _add_track(db, old, "T", "Art")  # DB still points at old_path
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry(
             "convert", uuid, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
         )  # the move consumed it
@@ -1085,7 +1085,7 @@ class TestReconcileJournal:
         temp.parent.mkdir(parents=True)
         temp.write_bytes(b"fresh")
         _add_track(db, target, "T", "Art")
-        uuid = db.get_tracks()[0].uuid_id
+        uuid = stored_tracks(db)[0].uuid_id
         db.insert_journal_entry("convert", uuid, str(target), None, str(temp))
 
         reconcile_journal(db, tmp_path, read_audio=_refused_reading)

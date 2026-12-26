@@ -2687,25 +2687,6 @@
       "type": "index",
       "data": {
         "on": 3,
-        "name": "idx_title",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "title",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 28,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
         "name": "idx_artist",
         "sql": null,
         "unique": false,
@@ -2718,26 +2699,7 @@
       }
     },
     {
-      "id": 29,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_album",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "album",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 30,
+      "id": 28,
       "references": [
         3
       ],
@@ -2756,7 +2718,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 29,
       "references": [
         3
       ],
@@ -2775,7 +2737,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 30,
       "references": [
         3
       ],
@@ -2794,64 +2756,26 @@
       }
     },
     {
-      "id": 33,
+      "id": 31,
       "references": [
         3
       ],
       "type": "index",
       "data": {
         "on": 3,
-        "name": "idx_year",
+        "name": "idx_tm_cover_art_id",
         "sql": null,
         "unique": false,
         "columns": [
           {
-            "column": "year",
+            "column": "cover_art_id",
             "order_by": null
           }
         ]
       }
     },
     {
-      "id": 34,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_date",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "date",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 35,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_genre",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "genre",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 36,
+      "id": 32,
       "references": [
         3
       ],
@@ -2865,159 +2789,7 @@
       }
     },
     {
-      "id": 37,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_track_number",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "track_number",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 38,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_disc_number",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "disc_number",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 39,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_codec",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "codec",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 40,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_duration",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "duration",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 41,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_bitrate_kbps",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "bitrate_kbps",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 42,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_sample_rate_hz",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "sample_rate_hz",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 43,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_channels",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "channels",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 44,
-      "references": [
-        3
-      ],
-      "type": "index",
-      "data": {
-        "on": 3,
-        "name": "idx_has_album_art",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "has_album_art",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 45,
+      "id": 33,
       "references": [
         3
       ],
@@ -3031,7 +2803,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 34,
       "references": [
         3
       ],
@@ -3045,7 +2817,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 35,
       "references": [
         3
       ],
@@ -3059,7 +2831,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 36,
       "references": [
         3
       ],
@@ -3073,34 +2845,7 @@
       }
     },
     {
-      "id": 49,
-      "references": [
-        5
-      ],
-      "type": "index",
-      "data": {
-        "on": 5,
-        "name": "idx_queue_session_items_session_position",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "session_id",
-            "order_by": null
-          },
-          {
-            "column": "queue_type",
-            "order_by": null
-          },
-          {
-            "column": "position",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 50,
+      "id": 37,
       "references": [
         5
       ],
@@ -3123,53 +2868,7 @@
       }
     },
     {
-      "id": 51,
-      "references": [
-        6
-      ],
-      "type": "index",
-      "data": {
-        "on": 6,
-        "name": "idx_queue_session_play_order_session_position",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "session_id",
-            "order_by": null
-          },
-          {
-            "column": "play_position",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 52,
-      "references": [
-        6
-      ],
-      "type": "index",
-      "data": {
-        "on": 6,
-        "name": "idx_queue_session_play_order_session_item",
-        "sql": null,
-        "unique": false,
-        "columns": [
-          {
-            "column": "session_id",
-            "order_by": null
-          },
-          {
-            "column": "item_id",
-            "order_by": null
-          }
-        ]
-      }
-    },
-    {
-      "id": 53,
+      "id": 38,
       "references": [
         7
       ],
@@ -3188,7 +2887,7 @@
       }
     },
     {
-      "id": 54,
+      "id": 39,
       "references": [
         8
       ],
@@ -3207,7 +2906,7 @@
       }
     },
     {
-      "id": 55,
+      "id": 40,
       "references": [
         11
       ],
@@ -3230,7 +2929,7 @@
       }
     },
     {
-      "id": 56,
+      "id": 41,
       "references": [
         11
       ],
@@ -3244,7 +2943,7 @@
       }
     },
     {
-      "id": 57,
+      "id": 42,
       "references": [
         15
       ],
@@ -3258,7 +2957,7 @@
       }
     },
     {
-      "id": 58,
+      "id": 43,
       "references": [
         16
       ],
@@ -3285,7 +2984,7 @@
       }
     },
     {
-      "id": 59,
+      "id": 44,
       "references": [
         17
       ],
@@ -3312,7 +3011,7 @@
       }
     },
     {
-      "id": 60,
+      "id": 45,
       "references": [
         17
       ],
@@ -3351,7 +3050,7 @@
       }
     },
     {
-      "id": 61,
+      "id": 46,
       "references": [
         17
       ],
@@ -3374,7 +3073,7 @@
       }
     },
     {
-      "id": 62,
+      "id": 47,
       "references": [
         17
       ],
@@ -3397,7 +3096,7 @@
       }
     },
     {
-      "id": 63,
+      "id": 48,
       "references": [
         17
       ],
@@ -3428,7 +3127,7 @@
       }
     },
     {
-      "id": 64,
+      "id": 49,
       "references": [
         17
       ],
@@ -3728,29 +3427,11 @@
       ]
     },
     {
-      "name": "idx_title",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_title ON trackmetadata (title)"
-        }
-      ]
-    },
-    {
       "name": "idx_artist",
       "sql": [
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_artist ON trackmetadata (artist)"
-        }
-      ]
-    },
-    {
-      "name": "idx_album",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_album ON trackmetadata (album)"
         }
       ]
     },
@@ -3782,29 +3463,11 @@
       ]
     },
     {
-      "name": "idx_year",
+      "name": "idx_tm_cover_art_id",
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_year ON trackmetadata (year)"
-        }
-      ]
-    },
-    {
-      "name": "idx_date",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_date ON trackmetadata (date)"
-        }
-      ]
-    },
-    {
-      "name": "idx_genre",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_genre ON trackmetadata (genre)"
+          "sql": "CREATE INDEX idx_tm_cover_art_id ON trackmetadata (cover_art_id)"
         }
       ]
     },
@@ -3814,78 +3477,6 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_genre_nocase ON trackmetadata (genre COLLATE NOCASE)"
-        }
-      ]
-    },
-    {
-      "name": "idx_track_number",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_track_number ON trackmetadata (track_number)"
-        }
-      ]
-    },
-    {
-      "name": "idx_disc_number",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_disc_number ON trackmetadata (disc_number)"
-        }
-      ]
-    },
-    {
-      "name": "idx_codec",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_codec ON trackmetadata (codec)"
-        }
-      ]
-    },
-    {
-      "name": "idx_duration",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_duration ON trackmetadata (duration)"
-        }
-      ]
-    },
-    {
-      "name": "idx_bitrate_kbps",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_bitrate_kbps ON trackmetadata (bitrate_kbps)"
-        }
-      ]
-    },
-    {
-      "name": "idx_sample_rate_hz",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_sample_rate_hz ON trackmetadata (sample_rate_hz)"
-        }
-      ]
-    },
-    {
-      "name": "idx_channels",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_channels ON trackmetadata (channels)"
-        }
-      ]
-    },
-    {
-      "name": "idx_has_album_art",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_has_album_art ON trackmetadata (has_album_art)"
         }
       ]
     },
@@ -3926,38 +3517,11 @@
       ]
     },
     {
-      "name": "idx_queue_session_items_session_position",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_queue_session_items_session_position ON queue_session_items (session_id, queue_type, position)"
-        }
-      ]
-    },
-    {
       "name": "idx_queue_session_items_session_uuid",
       "sql": [
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_queue_session_items_session_uuid ON queue_session_items (session_id, uuid_id)"
-        }
-      ]
-    },
-    {
-      "name": "idx_queue_session_play_order_session_position",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_queue_session_play_order_session_position ON queue_session_play_order (session_id, play_position)"
-        }
-      ]
-    },
-    {
-      "name": "idx_queue_session_play_order_session_item",
-      "sql": [
-        {
-          "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_queue_session_play_order_session_item ON queue_session_play_order (session_id, item_id)"
         }
       ]
     },
