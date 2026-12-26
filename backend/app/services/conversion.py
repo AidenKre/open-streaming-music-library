@@ -80,7 +80,7 @@ from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
 from app.services.identity_reasons import is_content_failure
-from app.services.import_outcome import FileSignature, file_signature
+from app.services.import_outcome import FileSignature, file_signature, is_replaced
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -1242,6 +1242,20 @@ class ConversionOrchestrator:
         # The original as it is just before the swap: a refused swap is
         # taken back only while this very file is still in place.
         original = _master_identity(source)
+        if is_replaced(source, run.original_signature):
+            logger.warning("conversion of %s: the file changed before its swap", run.uuid_id)
+            self._undo_refused_swap(
+                library,
+                run.job_id,
+                run.uuid_id,
+                entry,
+                current,
+                staged,
+                original_in_place=original is not None,
+                original_size=None if original is None else original[1][2],
+                error_text=FILE_CHANGED_ERROR,
+            )
+            return
         try:
             os.replace(staged, source)
         except OSError as e:
@@ -1308,7 +1322,7 @@ class ConversionOrchestrator:
             run.tagged_temp,
             original_in_place=(original is not None and _master_identity(source) == original),
             original_size=None if original is None else original[1][2],
-            refused=refused,
+            error_text=SWAP_REFUSED_ERROR if refused is None else PERMISSION_REFUSED_MESSAGE,
         )
 
     def _clean_up(self, run: _Run, reservation: int) -> None:
@@ -1352,7 +1366,7 @@ class ConversionOrchestrator:
         *,
         original_in_place: bool,
         original_size: int | None,
-        refused: PermissionError | None = None,
+        error_text: str = SWAP_REFUSED_ERROR,
     ) -> None:
         """The same-file swap was refused after its commit: take the commit back.
         The caller holds the track lock; ``before`` is the track as read under
@@ -1362,9 +1376,8 @@ class ConversionOrchestrator:
         as, written back with the row (None: unknown).
 
         One transaction (``undo_inplace_conversion``) writes the catalog row back,
-        deletes the journal row and fails the job: with ``SWAP_REFUSED_ERROR``, retryable,
-        or, when ``refused`` (the swap was refused by permission) is not None,
-        with ``PERMISSION_REFUSED_MESSAGE``, not retryable.
+        deletes the journal row and fails the job with ``error_text``: retryable,
+        unless that is ``PERMISSION_REFUSED_MESSAGE``.
         Then the identity worker is woken (the commit's mark stays: the file is
         hashed again, no old digest is put back unverified), and after a durable
         point the staged copy goes. Without that point it stays: a power cut
@@ -1381,9 +1394,9 @@ class ConversionOrchestrator:
             try:
                 undo = ConversionUndo(
                     entry,
-                    SWAP_REFUSED_ERROR if refused is None else PERMISSION_REFUSED_MESSAGE,
+                    error_text,
                     AudioColumns(meta.codec, meta.bitrate_kbps, meta.sample_rate_hz, meta.channels),
-                    retryable=refused is None,
+                    retryable=error_text != PERMISSION_REFUSED_MESSAGE,
                 )
                 undone = library.undo_inplace_conversion(
                     job_id, uuid_id, undo=undo, file_size=original_size

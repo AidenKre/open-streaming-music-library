@@ -11,7 +11,8 @@ import pytest
 from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.services import conversion, track_editor
-from tests.batch_edit_rig import FileRig
+from app.services.track_editor import TrackEditor, reconcile_journal
+from tests.batch_edit_rig import FileRig, written
 from tests.conftest import AppClient
 from tests.conversion_fixtures import (
     _add_track,
@@ -188,6 +189,29 @@ def test_a_length_check_ended_by_a_stop_of_the_server_leaves_the_job_queued(
 
     assert (job["status"], job["error_text"]) == ("queued", None)
     _assert_track_untouched(rig.db, rig.track, rig.source, original)
+
+
+def test_an_original_replaced_between_the_save_and_the_swap_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "mp3_192", "mp3")
+    rig.once_during("reached_durable_point", lambda: write_master(rig.source, "mp3_320"))
+
+    job = rig.run("mp3", 128)
+
+    kept = rig.source.read_bytes()
+    write_master(rig.tmp_path / "better.mp3", "mp3_320")
+    assert kept == (rig.tmp_path / "better.mp3").read_bytes()
+    assert (job["status"], job["error_text"], bool(job["retryable"])) == (
+        "failed",
+        FILE_CHANGED,
+        True,
+    )
+    assert must(rig.db.get_track_by_uuid(rig.track.uuid_id)).metadata.bitrate_kbps == 192.0
+    reconcile_journal(rig.db, rig.orch.music_library_dir)
+    assert rig.source.read_bytes() == kept
+    assert _lib(rig.orch).list_journal_entries() == []
+    assert _staging_files(tmp_path) == []
 
 
 def _touch(path: Path) -> None:
@@ -376,3 +400,28 @@ def _album(files: FileRig) -> list[Track]:
         (files.add_file(name) for name in ("Airbag", "Lucky", "Karma Police")),
         key=lambda track: track.uuid_id,
     )
+
+
+def test_an_edit_of_many_tracks_keeps_a_file_replaced_between_the_save_and_its_swap(
+    files: FileRig,
+) -> None:
+    album = _album(files)
+    later = Path(album[2].file_path)
+    better = b'Better|{"comment": "better"}'
+    swap = cast("Callable[..., bool]", TrackEditor._swap_in)
+
+    def replaced_during_the_first(*args: object) -> bool:
+        if files.writer.sources and later.read_bytes() != better:
+            later.write_bytes(better)
+        return swap(*args)
+
+    files.patch.setattr(TrackEditor, "_swap_in", staticmethod(replaced_during_the_first))
+
+    written(files.write(album, genre="Rock"))
+
+    files.recover()
+    reconcile_journal(files.db, files.music)
+    assert later.read_bytes() == better
+    assert files.db.list_journal_entries(owner_id=files.owner) == []
+    assert files.staged() == []
+    assert [files.tags(track)["genre"] for track in album[:2]] == ["Rock"] * 2
