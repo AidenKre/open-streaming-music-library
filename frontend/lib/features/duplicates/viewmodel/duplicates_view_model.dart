@@ -92,8 +92,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     return _stateNow();
   }
 
-  /// Everything but the library, which only a sync brings. What is on screen
-  /// stays until the answers are there.
+  /// All but the library. What is on screen stays until the answers come.
   void _readAgain({bool fromFirstPage = true}) {
     if (_reading.isOffline) return;
     _isUnsure = false;

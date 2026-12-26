@@ -29,6 +29,7 @@ class DuplicatePairHead extends StatelessWidget {
   final DuplicatesMeasures measures;
 
   static const _wideTextTop = 14.0;
+  static const _wideTextLeft = 2.0;
   static const _compactBelow = 10.0;
 
   /// 'Pair 1 of 2', without the number of pairs while that is not known.
@@ -59,7 +60,10 @@ class DuplicatePairHead extends StatelessWidget {
         children: [
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(top: _wideTextTop, left: 2),
+              padding: const EdgeInsets.only(
+                top: _wideTextTop,
+                left: _wideTextLeft,
+              ),
               child: SpacedCapitals(
                 [_place, pair.badge].join(' · '),
                 ink: .secondInk,
