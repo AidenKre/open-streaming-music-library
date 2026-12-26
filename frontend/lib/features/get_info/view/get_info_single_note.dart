@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/get_info/view/get_info_measures.dart';
-import 'package:frontend/features/get_info/view/muted_detail.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/muted_detail.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
 import 'package:frontend/ui/design/typed_frame.dart';
 

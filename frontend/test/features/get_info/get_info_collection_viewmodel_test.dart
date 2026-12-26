@@ -2,12 +2,15 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/get_info/viewmodel/build_get_info_collection_state.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/collection_facts.dart';
+import 'package:frontend/models/ui/collection_info.dart';
 
 import '../../helpers/edit_outbox_harness.dart';
 import '../../helpers/library_seed.dart';
@@ -201,11 +204,17 @@ void _whereaboutsTests() {
     'page shows and edits the album its tracks are on',
     withoutShortWaits(() async {
       const other = (artist: (20, 'Trio'), album: (30, 'Night'));
-      for (final (typed, title, moved) in const [
-        ({'album': 'Evening'}, 'Evening', AlbumScope(artistId: 7, albumId: 2)),
+      for (final (typed, title, artist, moved) in const [
+        (
+          {'album': 'Evening'},
+          'Evening',
+          'The Band',
+          AlbumScope(artistId: 7, albumId: 2),
+        ),
         (
           {'album': 'Night', 'album_artist': 'Trio'},
           'Night',
+          'Trio',
           AlbumScope(artistId: 20, albumId: 30),
         ),
       ]) {
@@ -216,6 +225,7 @@ void _whereaboutsTests() {
         await h.edit(typed);
         await h.save();
         expect(await h.told(1), ['Saved']);
+        expect(h.state.artist, artist);
         await h.syncFromServer();
         final state = await h.shows((state) => state.facts?.trackCount == 3);
         expect(state.status, const ReadyStatus());
@@ -244,6 +254,40 @@ void _drawnFactTests() {
     final question = await h.save();
     expect(question?.body, contains(' 1 file '));
     h.answer(yes: false);
+  });
+
+  test('an album artist that was just saved is named before the album is read '
+      'again', () {
+    final state = buildGetInfoCollectionState(
+      (
+        status: const ReadyStatus(),
+        tabName: 'Library',
+        info: AlbumInfo(
+          album: const AlbumUI(id: 1, artist: 'The Band', artistId: 7),
+          editedTracks: const [],
+          facts: const AlbumInfoFacts(
+            trackCount: 0,
+            length: null,
+            serverBytes: null,
+            downloadedCount: 0,
+            addedAt: 0,
+            format: null,
+          ),
+        ),
+        tags: const [],
+        offersConvert: false,
+        serverSave: null,
+      ),
+      (
+        isEditing: false,
+        edit: const MetadataEdit.empty(),
+        justSaved: const MetadataEdit.empty().set('album_artist', 'Trio'),
+        writesFile: null,
+        isSaving: false,
+        suggestions: null,
+      ),
+    );
+    expect(state.artist, 'Trio');
   });
 
   test('an artist has no artist of its own to name', () async {

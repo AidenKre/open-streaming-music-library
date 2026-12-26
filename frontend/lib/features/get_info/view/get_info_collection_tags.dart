@@ -1,12 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/get_info/view/get_info_measures.dart';
-import 'package:frontend/features/get_info/view/muted_detail.dart';
 import 'package:frontend/features/get_info/view/name_places_section.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/muted_detail.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/section.dart';
@@ -54,6 +54,7 @@ class CollectionTags extends StatelessWidget {
       if (state.isServerSaving) ...[
         const StatusLine.running(serverIsSavingText),
         ProgressBar(label: serverIsSavingText, value: state.serverProgress),
+        const SizedBox(height: GetInfoMeasures.belowProgress),
       ],
       _buildForm(),
       switch (collection) {
@@ -167,6 +168,7 @@ class _AlbumNote extends StatelessWidget {
           compact: _kept,
           wide: "$_kept To change one track, open that track's Get info.",
         ),
+        wideWidth: GetInfoMeasures.wideNoteWidth,
       ),
     ),
   );

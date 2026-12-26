@@ -52,15 +52,22 @@ enum GetInfoMeasures {
   static const aboveWideReach = 7.0;
   static const belowWideReach = 16.0;
 
+  /// The room below the bar of a save that the server still runs.
+  static const belowProgress = 14.0;
+
+  /// The width at which the note below the fields of an album wraps on a wide
+  /// page.
+  static const wideNoteWidth = 488.0;
+
   /// The room above and below a note below the fields of a compact page.
-  static const aboveNote = 16.0;
-  static const belowNote = 8.0;
+  static const aboveNote = 13.0;
+  static const belowNote = 4.0;
 
   /// The room above that note on a wide page.
-  static const aboveWideNote = 18.0;
+  static const aboveWideNote = 20.0;
 
   /// The room above the sentence about the places of a name.
-  static const abovePlacesSentence = 13.0;
+  static const abovePlacesSentence = 5.0;
 
   /// The room above the frame of a single's note, and inside it.
   static const aboveSingleBox = 18.0;

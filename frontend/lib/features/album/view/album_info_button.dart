@@ -23,7 +23,7 @@ class AlbumInfoButton extends StatelessWidget {
 
   final VoidCallback onTap;
 
-  /// So far '(i)' stays from the right edge.
+  /// How far '(i)' stands from the right edge of the lines.
   final double roomAtRight;
 
   static const _above = 10.0;

@@ -55,18 +55,18 @@ ArtistInfoFacts artistFacts({
 /// The albums with the artist's name, and the singles.
 NamePlaces namePlaces({int albums = 5, int singles = 7}) => NamePlaces(
   albums: [
-    for (final (index, (title, year, count)) in const [
-      ('Salt and Signal', 2019, 11),
-      ('Paper Hearts', 2020, 9),
-      ('Quiet Hours', 2022, 10),
-      ('Night Glass', 2024, 8),
-      ('White Room', 2025, 11),
+    for (final (index, (title, year, count, cover)) in const [
+      ('Salt and Signal', 2019, 11, 0),
+      ('Paper Hearts', 2020, 9, 1),
+      ('Quiet Hours', 2022, 10, 2),
+      ('Night Glass', 2024, 8, 3),
+      ('White Room', 2025, 11, 22),
     ].take(albums).indexed)
       NamedAlbum(
         albumId: index + 1,
         title: title,
         year: year,
-        coverArtId: index,
+        coverArtId: cover,
         trackCount: count,
       ),
   ],

@@ -15,6 +15,7 @@ import 'field_selection.dart';
 import 'field_suggestions.dart';
 import 'key_press.dart';
 import 'layout.dart';
+import 'muted_detail.dart';
 import 'osml_theme.dart';
 import 'selection_tools.dart';
 import 'sign.dart';
@@ -475,17 +476,17 @@ class _TextFieldState extends State<TextField> {
   }
 
   /// The [line] below the frame. A helper is spoken with the field instead.
-  Widget _buildLine(OsmlTokens osml, String line, {required bool isError}) {
-    final text = Text(
-      line,
-      style: osml
-          .type(.detail)
-          .copyWith(color: osml.color(isError ? .error : .textMuted)),
-    );
-    return isError
-        ? Semantics(container: true, liveRegion: true, child: text)
-        : ExcludeSemantics(child: text);
-  }
+  Widget _buildLine(OsmlTokens osml, String line, {required bool isError}) =>
+      isError
+      ? Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            line,
+            style: osml.type(.detail).copyWith(color: osml.color(.error)),
+          ),
+        )
+      : ExcludeSemantics(child: MutedDetail(line));
 
   Widget _buildFrame(FieldMeasures measures) {
     final hasFocus = _focusNode.hasFocus;

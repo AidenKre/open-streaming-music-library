@@ -33,7 +33,7 @@ void main() {
   _unknownSizeTests();
 }
 
-const _covers = {0, 1, 2, 3, 4};
+const _covers = {0, 1, 2, 3, 22};
 
 Future<void> _draw(
   WidgetTester tester,
@@ -75,12 +75,17 @@ void _albumTests() {
                 'Salt and Signal  ·  Mira Velde': Offset(18, 108),
                 'ALBUM METADATA': Offset(18, 146),
                 'Applies to all 11 tracks': Offset(48, 184),
+                'and track number.': Offset(18, 565),
                 'INFO': Offset(18, 600),
               }
             : const {
                 'Salt and Signal  ·  Mira Velde': Offset(48, 143),
                 'ALBUM METADATA': Offset(50, 190),
                 'Applies to all 11 tracks': Offset(80, 230),
+                "change one track, open that track's Get info.": Offset(
+                  50,
+                  537,
+                ),
                 'INFO': Offset(662, 190),
                 'Tracks': Offset(662, 234),
                 'Convert all 11 tracks to another format.': Offset(664, 494),
@@ -111,6 +116,9 @@ void _mixedTests() {
             tester.getSize(shown).height,
             window == compactWindow ? greaterThan(30) : lessThan(30),
           );
+          if (window == compactWindow && scale == 1) {
+            expectTextsAt(tester, const {'type one here.': Offset(18, 495)});
+          }
         },
       );
     });

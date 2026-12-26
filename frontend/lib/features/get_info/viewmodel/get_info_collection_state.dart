@@ -1,9 +1,6 @@
 import 'package:frontend/features/get_info/viewmodel/get_info_state.dart';
 import 'package:frontend/models/ui/collection_facts.dart';
 
-/// What is said while the server saves an edit in the background.
-const serverIsSavingText = 'The server is saving the changes.';
-
 /// The Get info page of an album or an artist. An edit of it changes every one
 /// of its tracks.
 final class GetInfoCollectionState extends GetInfoEditState {

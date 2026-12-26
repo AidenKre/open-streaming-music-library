@@ -5,6 +5,7 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/design/text_field.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -726,6 +727,8 @@ void _mixedTests() {
       page.rebuild();
       await tester.pump();
       expect(page.edit.toPayload(), {'genre': null});
+
+      expect(tester.widget<TextField>(genre).hintIsContent, isFalse);
     },
   );
 

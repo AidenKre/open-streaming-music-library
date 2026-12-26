@@ -4,6 +4,9 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 
+/// What is said while the server saves an edit in the background.
+const serverIsSavingText = 'The server is saving the changes.';
+
 /// What a Get info page shows of anything it can be opened for: its tags, and
 /// how they are being edited.
 abstract class GetInfoEditState extends ValueEqual {

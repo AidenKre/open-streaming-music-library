@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:frontend/features/get_info/viewmodel/get_info_collection_state.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_commands.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_prompts.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_state.dart';

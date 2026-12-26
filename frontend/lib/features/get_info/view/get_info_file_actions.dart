@@ -2,9 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/get_info/view/get_info_measures.dart';
 import 'package:frontend/features/get_info/view/get_info_words.dart';
-import 'package:frontend/features/get_info/view/muted_detail.dart';
 import 'package:frontend/ui/common/buttons_beside_texts.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/muted_detail.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/switch.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
@@ -136,16 +136,8 @@ class FileWriteSwitch extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 7),
-            Align(
-              alignment: .centerLeft,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: GetInfoMeasures.noteWidth * textScaleOf(context),
-                ),
-                child: MutedDetail(note),
-              ),
-            ),
+            const SizedBox(height: 5),
+            MutedDetail(note, wideWidth: GetInfoMeasures.noteWidth),
           ],
         ),
       );
