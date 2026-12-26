@@ -116,6 +116,27 @@ void _otherDeviceTests() {
     expect(behind.status, 'conflicted');
   });
 
+  test('an edit that becomes a conflict before its turn to be given up stays '
+      'one, and the edit behind it is not sent', () async {
+    final (h, server, id) = await _waiting();
+    await h.editTrack('a', {'genre': 'Jazz'});
+    server.change('a', {'genre': 'Rock'});
+    final held = server.patches.holdOnce();
+    final sending = h.outbox.flush();
+    await held.arrived;
+    final givingUp = h.outbox.giveUpWaiting(id);
+
+    held.release();
+    await sending;
+    await givingUp;
+
+    expect(server.valuesOf('genre')['a'], 'Rock');
+    expect(
+      [for (final entry in await h.entries()) entry.status],
+      ['conflicted', 'pending'],
+    );
+  });
+
   test('the edit behind a given-up one that the server had saved is sent '
       'without a question', () async {
     final (h, server, id) = await _waiting();

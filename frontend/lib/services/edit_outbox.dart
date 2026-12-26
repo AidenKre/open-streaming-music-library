@@ -664,7 +664,7 @@ class EditOutbox implements LossReporter {
   Future<void> giveUpWaiting(int entryId) async {
     if (_isConnected) {
       // Its request can be out, and the answer would write over the mark.
-      if (await _takeServerVersion(entryId, mutex.run)) return;
+      if (await _takeServerVersion(entryId, mutex.run, waiting: true)) return;
       if (!ref.mounted) return;
       if (ref.read(trackSyncProvider).value?.isSyncing ?? false) return;
       final entry = db.select(db.pendingEdits)
@@ -681,14 +681,19 @@ class EditOutbox implements LossReporter {
   /// when a track could not be read.
   Future<bool> _takeServerVersion(
     int entryId,
-    Future<bool?> Function(Future<bool?> Function() mark) inTurn,
-  ) async {
+    Future<bool?> Function(Future<bool?> Function() mark) inTurn, {
+    bool waiting = false,
+  }) async {
     final token = await _captureToken();
-    // Only an unresolved conflict (or an earlier take-server marker) or a
-    // waiting edit is resolved: a row a tombstone already rejected keeps its
-    // rejection.
+    // With [waiting] only a waiting edit is resolved, else only an unresolved
+    // conflict or an earlier take-server marker: a waiting edit that became a
+    // conflict meanwhile is asked about, and a row a tombstone already rejected
+    // keeps its rejection.
     final isFinished = await inTurn(
-      () => binding.runFenced(token, () => db.markTakeServer(entryId)),
+      () => binding.runFenced(
+        token,
+        () => db.markTakeServer(entryId, waiting: waiting),
+      ),
     );
     if (isFinished == null) return true;
     final isRead = isFinished || await _takeServer.finish(entryId: entryId);
