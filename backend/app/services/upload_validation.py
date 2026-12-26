@@ -784,7 +784,10 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         )
 
     def fail(self, claimed: dict, error: BaseException) -> CheckOutcome:
-        return self._safe_fail(claimed, upload_errors.upload_validation_failed(), None)
+        outcome = self._safe_fail(claimed, upload_errors.upload_validation_failed(), None)
+        if outcome is CheckOutcome.INTERRUPTED:  # not through run's give-back
+            self.give_back(claimed)
+        return outcome
 
     def process_one(self, *, level: WorkLevel | None = None, slot: Slot | None = None) -> object:
         outcome = super().process_one(level=level, slot=slot)
@@ -856,8 +859,7 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         return self._stop.is_set() or (step_token is not None and step_token.cancelled)
 
     def _reweigh_stops(self, token: CancelToken) -> bool:
-        """A wide re-weigh's wait ends: the worker stops or the item is
-        cancelled (a closed pool ends the re-weigh by its own answer)."""
+        """A wide re-weigh's wait ends: the worker stops or the item is cancelled."""
         return self._stop.is_set() or token.cancelled
 
     def _run(
@@ -1035,9 +1037,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
 
     def _release_skipped(self, claimed: dict, path: Path) -> None:
         """After the transaction that ended the item as a duplicate: give its
-        staged source back at once, from ``duplicate`` only. A release that
-        raises leaves the item ``duplicate`` with its source recorded; the
-        janitor's next pass removes it."""
+        staged source back at once, from ``duplicate`` only. A release that raises
+        leaves the item ``duplicate``, source recorded, for the janitor's next pass."""
         owner = claimed["owner_id"]
         try:  # the path was checked inside the owner's stage when the step read it
             release_staged_source(
@@ -1058,14 +1059,13 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     def _safe_fail(
         self, claimed: dict, error: upload_errors.UploadError, path: Path | None
     ) -> CheckOutcome:
-        """Writes the failure, or gives the item back while the music disk is away.
-        A write the full database refused (later: or the busy one) keeps this boot's
-        lease and waits on the list; the same failure is written again, never a new
-        check, until it lands or is no longer this boot's to write."""
+        """Writes the failure; interrupted while the music disk is away, and the caller
+        gives the item back. A write the full database refused (later: or the busy one)
+        keeps this boot's lease and waits on the list; the same failure is written again,
+        never a new check, until it lands or is no longer this boot's to write."""
         key = ("upload check failure", claimed["owner_id"], claimed["item_uuid"])
         late = key in self._unrecorded
         if not late and not self._disk_there():  # no fault of the file
-            self.give_back(claimed)
             return CheckOutcome.INTERRUPTED
         try:
             outcome = self._fail(claimed, error, path=path)

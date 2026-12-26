@@ -4,7 +4,7 @@ and it goes on once the disk is back."""
 import errno
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
 
@@ -65,15 +65,47 @@ def test_a_file_waiting_to_be_checked_waits_for_the_music_disk(
     assert worker.process_one() == "review_ready"
 
 
+def _count_releases(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    released = []
+    real = db.release_upload_validation_lease
+
+    # Reason: the real write's keywords are passed through untyped
+    def release(**kwargs: Any) -> None:  # noqa: ANN401
+        released.append(kwargs["item_uuid"])
+        real(**kwargs)
+
+    monkeypatch.setattr(db, "release_upload_validation_lease", release)
+    return released
+
+
 def test_a_check_that_loses_the_music_disk_gives_the_file_back(
-    db: OwnedTestDatabase, music: Path
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     disk = Disk(db, music)
     staged = stage_item(db, disk.uploads, state="validating")
 
     worker = make_worker(db, disk.uploads, probe=_leaving(disk))
+    released = _count_releases(db, monkeypatch)
 
     assert worker.process_one() == "interrupted"
+    assert _state(db, staged) == ("validating", None, None)
+    assert released == [staged["item_uuid"]]
+
+
+def test_a_check_that_fails_outside_its_run_gives_the_file_back_once(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    disk = Disk(db, music)
+    staged = stage_item(db, disk.uploads, state="validating")
+    worker = make_worker(db, disk.uploads)
+    claimed = worker.claim(None)
+    assert claimed is not None
+    released = _count_releases(db, monkeypatch)
+    disk.leave()
+
+    assert worker.fail(claimed, RuntimeError("outside the run")) == "interrupted"
+
+    assert released == [staged["item_uuid"]]
     assert _state(db, staged) == ("validating", None, None)
 
 
