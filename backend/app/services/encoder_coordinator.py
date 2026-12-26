@@ -442,7 +442,7 @@ class EncoderCoordinator:
         self,
         uuid_id: str,
         quality: str,
-        source_bitrate_kbps: int | None = None,
+        source_audio: SourceAudio | None = None,
         source_path: Path | None = None,
         *,
         owner_id: int | None,
@@ -457,8 +457,9 @@ class EncoderCoordinator:
         the system refuses to open it before a tool would start on it; returns
         ``None`` only when transcoding fails.
 
-        ``source_bitrate_kbps`` spares the look for the source's own bitrate: in
-        the library, else in the file.
+        ``source_audio`` is what the caller's own read of the track row says of
+        the source; without it the library is asked. A bitrate unknown there is
+        looked for in the file.
 
         ``source_path`` lets callers that already hold the source path (e.g. the
         streaming endpoint, which just queried the track row) skip the redundant
@@ -483,7 +484,7 @@ class EncoderCoordinator:
             _refuse_a_missing_master(uuid_id, source)
             return EncodeResult(
                 path=source,
-                bitrate_kbps=source_bitrate_kbps,
+                bitrate_kbps=None if source_audio is None else source_audio.bitrate_kbps,
                 transcoded=False,
             )
 
@@ -523,7 +524,8 @@ class EncoderCoordinator:
             _refuse_a_linked_master(uuid_id, source)
             _refuse_a_missing_master(uuid_id, source)
             options = self._tool_options(held)
-            sent_at = self._sent_as_it_is(uuid_id, source, bitrate, source_bitrate_kbps, options)
+            audio = source_audio or self._stored_audio(uuid_id)
+            sent_at = self._sent_as_it_is(uuid_id, source, bitrate, audio, options)
             if sent_at is not None:
                 return EncodeResult(path=source, bitrate_kbps=sent_at, transcoded=False)
 
@@ -551,7 +553,7 @@ class EncoderCoordinator:
         uuid_id: str,
         source: Path,
         preset_kbps: int,
-        source_kbps: int | None,
+        audio: SourceAudio,
         options: ToolOptions,
     ) -> int | None:
         """The bitrate of a source that is sent as it is at ``preset_kbps``, or None:
@@ -559,10 +561,8 @@ class EncoderCoordinator:
         preset would gain nothing. Any other is converted, however low its bitrate:
         not every device plays its codec. Runs under the key's lock: one probe at
         most. Raises :class:`SourceRefused` before a tool would start on it."""
-        stored = self._stored_audio(uuid_id)
-        may_pass = stored.codec is None or is_lossy(stored.codec)
-        if source_kbps is None:
-            source_kbps = stored.bitrate_kbps
+        codec, source_kbps = audio
+        may_pass = codec is None or is_lossy(codec)
         # Known to pass: no tool starts, so there is no look at the file.
         if may_pass and source_kbps and source_kbps <= preset_kbps:
             return source_kbps
@@ -613,14 +613,10 @@ class EncoderCoordinator:
         self,
         uuid_id: str,
         quality: str,
-        source_bitrate_kbps: int | None = None,
     ) -> "PrefetchOutcome":
         """Schedule a background encode. Returns a [PrefetchOutcome] so
         callers can distinguish "I actually queued work" from
         "no-op because nothing was needed."
-
-        ``source_bitrate_kbps`` is threaded through to the worker so it can
-        skip transcoding for low-bitrate sources.
         """
         if quality == ORIGINAL_QUALITY:
             return PrefetchOutcome.SKIPPED_ORIGINAL
@@ -632,7 +628,6 @@ class EncoderCoordinator:
             self._prefetch_one,
             uuid_id,
             quality,
-            source_bitrate_kbps,
             priority=_PriorityPool.PRIORITY_HIGH,
         )
         return PrefetchOutcome.QUEUED
@@ -703,7 +698,6 @@ class EncoderCoordinator:
         self,
         uuid_id: str,
         quality: str,
-        source_bitrate_kbps: int | None,
     ) -> None:
         try:
             if self.owner_lookup is None:
@@ -714,7 +708,6 @@ class EncoderCoordinator:
             self.encode_for_stream(
                 uuid_id,
                 quality,
-                source_bitrate_kbps,
                 owner_id=owner,
                 cause=EncodeCause.PREFETCH,
                 held=ToolLane.PLAYBACK,
