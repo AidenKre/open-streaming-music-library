@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
@@ -18,9 +19,9 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/upload_manager_harness.dart';
 
 /// The grouped counts the sync is fed: the number of items in each state.
-Map<String, int> _counts(Map<String, String> states) {
-  final counts = <String, int>{};
-  for (final state in states.values) {
+Map<UploadItemState, int> _counts(Map<String, String> states) {
+  final counts = <UploadItemState, int>{};
+  for (final state in states.values.map(UploadItemState.of)) {
     counts[state] = (counts[state] ?? 0) + 1;
   }
   return counts;

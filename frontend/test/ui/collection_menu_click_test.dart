@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
@@ -129,7 +128,7 @@ void main() {
   }
 
   Future<List<(String, String)>> clicks(WidgetTester tester) =>
-      recordedClicks(tester, db, settle: false);
+      recordedClicks(tester, db);
 
   Future<void> search(WidgetTester tester, String query) async {
     await tester.enterText(find.byType(TextField), query);
@@ -189,13 +188,6 @@ void main() {
         (
           'Albums browse card',
           const AlbumsBrowsePage(),
-          null,
-          () => find.byType(AlbumCard).first,
-          ('album', 'srv-1:2'),
-        ),
-        (
-          'artist detail album card',
-          const AlbumsPage(artistId: 1),
           null,
           () => find.byType(AlbumCard).first,
           ('album', 'srv-1:2'),

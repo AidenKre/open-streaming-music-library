@@ -29,6 +29,10 @@ SubmissionFailureDisposition? refusalIsFinal(Object error) =>
     ? SubmissionTerminal(error.errorCode ?? 'http_${error.statusCode}')
     : null;
 
+/// The code [refusalIsFinal] gives a request with a value the server does not
+/// accept (a 422 without a code of the server's own).
+const valuesRefusedCode = 'http_422';
+
 /// A 401 answer: a wait for sign-in, never a refusal or a failure.
 bool isUnauthorized(Object cause) =>
     cause is ApiException && cause.statusCode == 401;
