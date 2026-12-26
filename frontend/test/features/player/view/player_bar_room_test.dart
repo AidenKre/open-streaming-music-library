@@ -60,6 +60,19 @@ void _largeTextTests() {
       }
     });
   }
+  testWidgets("with text at 130% a window that has room for the words of 'Now "
+      "playing' with plain text has its sign alone", (tester) async {
+    for (final (scale, words) in [(1.0, findsOneWidget), (1.3, findsNothing)]) {
+      setTextScale(tester, scale);
+      await showPlayer(
+        tester,
+        playerWith(title: longTitle, artist: longArtist),
+        width: 1100,
+      );
+      expect(find.text('NOW PLAYING'), words, reason: '$scale');
+      expect(buttonNamed('Now playing').hitTestable(), findsOneWidget);
+    }
+  });
 }
 
 void _longQueueTests() {
