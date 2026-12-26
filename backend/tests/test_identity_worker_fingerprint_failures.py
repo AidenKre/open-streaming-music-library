@@ -17,7 +17,6 @@ next_attempt_at / failure_reason columns are the fingerprint's, so:
 """
 
 import logging
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -38,6 +37,7 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.track_paths import set_track_path
 
@@ -268,7 +268,7 @@ def test_a_locked_database_is_not_an_attempt(
     monkeypatch.setattr(
         db,
         "update_identity_if_unchanged",
-        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+        lambda *a, **k: (_ for _ in ()).throw(sqlite_error("database is locked")),
     )
     assert worker.process_one().outcome == "busy"
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
