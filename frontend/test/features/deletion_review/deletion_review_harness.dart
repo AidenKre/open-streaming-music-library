@@ -1,8 +1,6 @@
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart' show TracksCompanion;
 import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -19,6 +17,7 @@ import '../../helpers/library_harness.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/steered_reads.dart';
 import '../../helpers/sync_tombstone.dart';
+import '../../helpers/test_database.dart';
 import '../../repositories/catalog_seed.dart';
 
 const _revisions = {'a': 5, 'b': 3, 'c': 7, 'k': 4};
@@ -80,9 +79,7 @@ class DeletionReviewHarness extends LibraryHarness {
   }
 
   Future<void> setRevision(String uuid, int revision) =>
-      (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-        TracksCompanion(revision: Value(revision)),
-      );
+      db.setRevision(uuid, revision);
 
   /// Takes [uuids] out of the library, without the end of a sync.
   Future<void> takeOut(List<String> uuids) => applySyncTombstone(db, uuids);

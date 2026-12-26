@@ -17,6 +17,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/library_harness.dart';
 import '../../helpers/library_seed.dart';
+import '../../helpers/queue_fixtures.dart';
 import '../../helpers/server_binding.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -151,7 +152,7 @@ class QueueHarness extends LibraryHarness {
   }
 
   /// The entries in play order.
-  Future<List<int>> order() => queue.getPlayOrderItemIds(sessionId);
+  Future<List<int>> order() => queue.itemIdsInPlayOrder(sessionId);
 
   /// The player stands on the entry [entryId] of the stored queue.
   Future<void> moveTo(int entryId) async {

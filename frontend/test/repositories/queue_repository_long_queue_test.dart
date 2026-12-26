@@ -6,6 +6,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 import '../helpers/fixed_random.dart';
 import '../helpers/library_fixture.dart';
 import '../helpers/query_probes.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
@@ -102,7 +103,7 @@ void _newQueueTests() {
       expect(store.inserts.take(), statements);
       expect(await store.listed(many), _manyTracks);
       expect(
-        (await store.repo.getPlayOrderItemIds(many)).toSet(),
+        (await store.repo.itemIdsInPlayOrder(many)).toSet(),
         hasLength(5000),
       );
     });
@@ -115,13 +116,13 @@ void _orderTests() {
     () async {
       final store = await _Store.create();
       final sessionId = await store.start(_manyTracks);
-      final listed = await store.repo.getPlayOrderItemIds(sessionId);
+      final listed = await store.repo.itemIdsInPlayOrder(sessionId);
       store.inserts.take();
 
       final backwards = listed.reversed.toList();
       await store.repo.replacePlayOrder(sessionId, backwards);
       expect(store.inserts.take(), 1);
-      expect(await store.repo.getPlayOrderItemIds(sessionId), backwards);
+      expect(await store.repo.itemIdsInPlayOrder(sessionId), backwards);
     },
   );
 }

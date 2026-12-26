@@ -6,8 +6,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 enum PlaybackSourceKind { local, remote }
 
 /// What the engine is doing (processing axis), independent of the
-/// desired transport ([EngineTransportState.playing]) and of the playback
-/// lifecycle.
+/// desired transport ([EngineTransportState.playing]).
 enum EngineProcessingState { idle, loading, buffering, ready, completed }
 
 /// Native looping over the loaded window. The model owns logical end and

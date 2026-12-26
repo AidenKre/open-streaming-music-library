@@ -21,8 +21,12 @@ void main() {
 
 AudioState _playingAt(int seconds) => playingAt(
   Duration(seconds: seconds),
-  track: playerTrack('long', title: longTitle, artist: longArtist),
-  length: sampleLength,
+  track: playerTrack(
+    'long',
+    title: longTitle,
+    artist: longArtist,
+    length: sampleLength,
+  ),
 );
 
 /// The cover and the buttons.
