@@ -26,7 +26,9 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
 
   GetInfoCollectionReading? _lastReading;
 
-  /// The revision of each track when Edit was pressed.
+  /// The album or artist when Edit was pressed, and the revision of each of its
+  /// tracks then.
+  CollectionScope? _editedScope;
   Map<String, int?> _editedRevisions = const {};
 
   GetInfoCollectionReading get _reading => _lastReading!;
@@ -47,10 +49,25 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
       buildGetInfoCollectionState(_reading, editing);
 
   @override
-  void rememberVersion() => _editedRevisions = {
-    for (final track in _reading.info!.editedTracks)
-      track.uuidId: track.revision,
-  };
+  void rememberVersion() {
+    final info = _reading.info!;
+    _editedScope = info.scope;
+    _editedRevisions = {
+      for (final track in info.editedTracks) track.uuidId: track.revision,
+    };
+  }
+
+  /// The page follows the tracks to another album or artist, and an edit of the
+  /// one before must not change that one.
+  @override
+  ToastMessage? get whyEditEnds {
+    final info = _reading.info;
+    if (info == null || info.scope == _editedScope) return null;
+    return ToastMessage(
+      'The tracks are now under "${info.title}", '
+      'so your changes were not saved.',
+    );
+  }
 
   @override
   Future<SendEdit?> store(MetadataEdit changes, EditWriteMode mode) async {

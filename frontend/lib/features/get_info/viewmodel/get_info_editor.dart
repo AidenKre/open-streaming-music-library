@@ -58,6 +58,9 @@ abstract class GetInfoEditor<S extends GetInfoEditState> extends ViewModel<S>
   /// Editing starts: remembers the version that an edit builds on.
   void rememberVersion();
 
+  /// Why the open edit cannot go on, as the user is told it; null while it can.
+  ToastMessage? get whyEditEnds => null;
+
   /// Puts [changes] in the edit outbox, once each question about them has its
   /// yes. Null when they are not there. The page can close before this has
   /// ended.
@@ -74,8 +77,16 @@ abstract class GetInfoEditor<S extends GetInfoEditState> extends ViewModel<S>
 
   S _currentState() {
     final state = _stateNow();
-    if (state.offersEdit || !_isEditing) return state;
+    if (!_isEditing) return state;
+    // A save that runs keeps what it started with.
+    final why = _isSaving ? null : whyEditEnds;
+    if (why == null && state.offersEdit) return state;
     _dropEdit();
+    if (why != null) {
+      // Not at once: this can run while the state is being built.
+      final effects = ref.read(effectsCommandsProvider);
+      scheduleMicrotask(() => effects.showToast(why));
+    }
     return _stateNow();
   }
 
