@@ -57,8 +57,8 @@ abstract interface class LibraryCommands {
   /// Plays the tracks of [pressPlayArtist] in a random order.
   void pressShuffleArtist(String id);
 
-  /// Syncs the library.
-  void pressRefresh();
+  /// Syncs the library. Completes when that sync is over.
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();

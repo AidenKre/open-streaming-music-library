@@ -11,7 +11,9 @@ class PageFrameScope extends StatelessWidget {
     this.place,
     this.isInView,
     this.startOffset,
+    this.startListValue,
     this.onOffset,
+    this.onListValue,
     this.toTopCount,
     this.bell,
     this.panelArea,
@@ -27,8 +29,15 @@ class PageFrameScope extends StatelessWidget {
   /// The scroll offset at which the page starts.
   final double? startOffset;
 
+  /// What the page's list showed at [startOffset]. That is not the place of a
+  /// page whose list shows something else.
+  final Object? startListValue;
+
   /// Is told the page's scroll offset; see [reportOffset].
   final ValueChanged<double>? onOffset;
+
+  /// Is told what the page's list shows, right before each [onOffset].
+  final ValueChanged<Object?>? onListValue;
 
   /// The page goes to its top each time this rises.
   final int? toTopCount;
@@ -59,6 +68,10 @@ class PageFrameScope extends StatelessWidget {
   static double? startOffsetOf(BuildContext context) =>
       _PageFrame.of(context, _Part.startOffset)?.startOffset;
 
+  /// The [startListValue], or null; [context] rebuilds when it changes.
+  static Object? startListValueOf(BuildContext context) =>
+      _PageFrame.of(context, _Part.startListValue)?.startListValue;
+
   /// The [toTopCount], or null; [context] rebuilds when it changes.
   static int? toTopCountOf(BuildContext context) =>
       _PageFrame.of(context, _Part.toTopCount)?.toTopCount;
@@ -82,19 +95,27 @@ class PageFrameScope extends StatelessWidget {
   static bool? _showsScrollbarOf(BuildContext context) =>
       _PageFrame.of(context, _Part.showsScrollbar)?.showsScrollbar;
 
-  /// Tells [offset] to the [onOffset] there is now, if any. [context] does not
-  /// rebuild when that changes.
-  static void reportOffset(BuildContext context, double offset) => context
-      .getInheritedWidgetOfExactType<_PageFrame>()
-      ?.onOffset
-      ?.call(offset);
+  /// Tells [listValue] and [offset] to the [onListValue] and the [onOffset]
+  /// there are now, if any. [context] does not rebuild when those change.
+  static void reportOffset(
+    BuildContext context,
+    double offset, {
+    Object? listValue,
+  }) {
+    final frame = context.getInheritedWidgetOfExactType<_PageFrame>();
+    frame?.onListValue?.call(listValue);
+    frame?.onOffset?.call(offset);
+  }
 
   @override
   Widget build(BuildContext context) => _PageFrame(
     place: place ?? placeOf(context),
     isInView: isInView ?? _isInViewOf(context),
     startOffset: startOffset ?? startOffsetOf(context),
+    startListValue: startListValue ?? startListValueOf(context),
     onOffset: onOffset ?? _PageFrame.of(context, _Part.onOffset)?.onOffset,
+    onListValue:
+        onListValue ?? _PageFrame.of(context, _Part.onListValue)?.onListValue,
     toTopCount: toTopCount ?? toTopCountOf(context),
     bell: bell ?? bellOf(context),
     panelArea: panelArea ?? _panelAreaOf(context),
@@ -107,7 +128,9 @@ enum _Part {
   place,
   isInView,
   startOffset,
+  startListValue,
   onOffset,
+  onListValue,
   toTopCount,
   bell,
   panelArea,
@@ -120,7 +143,9 @@ class _PageFrame extends InheritedModel<_Part> {
     required this.place,
     required this.isInView,
     required this.startOffset,
+    required this.startListValue,
     required this.onOffset,
+    required this.onListValue,
     required this.toTopCount,
     required this.bell,
     required this.panelArea,
@@ -131,7 +156,9 @@ class _PageFrame extends InheritedModel<_Part> {
   final BottomSlotPlace? place;
   final bool? isInView;
   final double? startOffset;
+  final Object? startListValue;
   final ValueChanged<double>? onOffset;
+  final ValueChanged<Object?>? onListValue;
   final int? toTopCount;
   final Widget? bell;
   final PanelArea? panelArea;
@@ -148,7 +175,9 @@ class _PageFrame extends InheritedModel<_Part> {
     _Part.place => place,
     _Part.isInView => isInView,
     _Part.startOffset => startOffset,
+    _Part.startListValue => startListValue,
     _Part.onOffset => onOffset,
+    _Part.onListValue => onListValue,
     _Part.toTopCount => toTopCount,
     _Part.bell => bell,
     _Part.panelArea => panelArea,

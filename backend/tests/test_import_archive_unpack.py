@@ -814,8 +814,29 @@ def test_a_passing_error_opening_the_archive_is_tried_again(
         assert len(unpacked.files) == 2
 
 
+@pytest.mark.parametrize(
+    "err",
+    [
+        errno.EIO,
+        errno.EMFILE,
+        errno.ENFILE,
+        errno.ENOMEM,
+        errno.EAGAIN,
+        errno.EACCES,
+        errno.ENXIO,
+        errno.ENODEV,
+        errno.ESTALE,
+        errno.ETIMEDOUT,
+        errno.ECONNRESET,
+        errno.EHOSTDOWN,
+        errno.EHOSTUNREACH,
+        errno.ENETDOWN,
+        errno.ENETUNREACH,
+    ],
+    ids=errno.errorcode.get,
+)
 def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
-    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
     """libarchive reports a failed read as ArchiveError carrying the errno (a RAR,
     or a tar it lists): environmental, like the same OSError."""
@@ -828,7 +849,7 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
     def fails_once(*args: object, **kwargs: object) -> ArchivePlan:
         if not failed:
             failed.append(True)
-            raise ArchiveError("read failed", errno=errno.EIO)
+            raise ArchiveError("read failed", errno=err)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(import_archive, "_list", fails_once)
@@ -842,6 +863,80 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
 
     assert failed
     assert not unpacker.remembered(archive)
+    with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
+        assert len(unpacked.files) == 2
+
+
+# -1 is libarchive's ARCHIVE_ERRNO_MISC; EILSEQ and EINVAL are its numbers for a bad file format
+# and a programmer's error.
+@pytest.mark.parametrize("err", [-1, errno.EILSEQ, errno.EINVAL], ids=["misc", "format", "use"])
+def test_libarchives_own_errnos_for_a_broken_archive_are_a_refusal(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, err: int
+) -> None:
+    from libarchive.exception import ArchiveError
+
+    def fails(*args: object, **kwargs: object) -> NoReturn:
+        raise ArchiveError("broken", errno=err)
+
+    monkeypatch.setattr(import_archive, "_list", fails)
+    unpacker = _unpacker(db, tmp_path, owner)
+    archive = _tar(tmp_path / "a.tar")
+
+    with (
+        pytest.raises(ArchiveRefused),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
+
+    assert unpacker.remembered(archive)
+
+
+@pytest.mark.parametrize("kind", ["zip", "tar"])
+def test_a_passing_read_error_while_copying_is_tried_again(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from libarchive.exception import ArchiveError
+
+    archive = _album_zip(tmp_path / "a.zip") if kind == "zip" else _tar(tmp_path / "a.tar")
+    failed: list[bool] = []
+    if kind == "zip":
+        real_end = vars(zipfile)["_EndRecData"]
+        real_copy = vars(ArchiveUnpacker)["_copy"]
+        copying: list[bool] = []
+
+        def copy(*args: object) -> object:
+            copying.append(True)
+            return real_copy(*args)
+
+        def fails_in_the_copy(*args: object) -> object:
+            if copying and not failed:
+                failed.append(True)
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return real_end(*args)
+
+        monkeypatch.setattr(ArchiveUnpacker, "_copy", copy)
+        monkeypatch.setattr(zipfile, "_EndRecData", fails_in_the_copy)
+    else:
+        real_reads = vars(ArchiveUnpacker)["_listed_reads"]
+
+        def fails_once(*args: object) -> object:
+            if not failed:
+                failed.append(True)
+                raise ArchiveError("read failed", errno=errno.EIO)
+            return real_reads(*args)
+
+        monkeypatch.setattr(ArchiveUnpacker, "_listed_reads", fails_once)
+    unpacker = _unpacker(db, tmp_path, owner)
+
+    with (
+        pytest.raises(ArchiveWriteFailed),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
+
+    assert failed
+    assert not unpacker.remembered(archive)
+    assert _rows(db) == []
     with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
         assert len(unpacked.files) == 2
 
