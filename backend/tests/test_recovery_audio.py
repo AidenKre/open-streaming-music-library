@@ -40,7 +40,7 @@ from app.services.ffmpeg_runner import (
     ToolLane,
     run_capture,
 )
-from app.services.metadata import ProbeUnavailable, probe_unavailable_raises
+from app.services.metadata import ProbeUnavailable
 from app.services.recovery_audio import (
     LEAVE,
     MAKE_TRACK,
@@ -307,7 +307,7 @@ def test_other_callers_get_the_shared_probe_bound(
     assert seen["timeout_s"] == audio_identity.PROBE_TIMEOUT_S
 
 
-def test_a_timed_out_probe_answers_none_or_raises_unavailable_when_asked(
+def test_a_timed_out_probe_raises_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def slow(cmd: list[str], **kwargs: object) -> NoReturn:
@@ -316,10 +316,9 @@ def test_a_timed_out_probe_answers_none_or_raises_unavailable_when_asked(
 
     monkeypatch.setattr(metadata_mod, "run_capture", slow)
 
-    assert metadata_mod.ffprobe_for_metadata(tmp_path / "a.m4a", timeout=5) is None
-    with probe_unavailable_raises(), pytest.raises(ProbeUnavailable):
+    with pytest.raises(ProbeUnavailable):
         metadata_mod.ffprobe_for_metadata(tmp_path / "a.m4a", timeout=5)
-    with probe_unavailable_raises(), pytest.raises(ProbeUnavailable):
+    with pytest.raises(ProbeUnavailable):
         metadata_mod.get_track_metadata(tmp_path / "a.m4a", timeout=5)
 
 
