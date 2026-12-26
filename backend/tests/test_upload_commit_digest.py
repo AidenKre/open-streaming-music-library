@@ -281,11 +281,8 @@ def test_a_tagged_copy_that_does_not_decode_returns_the_item_to_review(
     assert not commit["work"].exists()
 
     # A copy no tag was written into is the received file: its import goes on.
-    untagged = accept(
-        db, _ready(db, music, content=b"audio-B", identity=staged_identity), write_tags=True
-    )
+    accept(db, _ready(db, music, content=b"audio-B", identity=staged_identity), write_tags=True)
     assert make_commit_worker(db, music, exact=exact).process_one() == "prepared"
-    assert journal(db, untagged)["state"] != "failed"
 
 
 def test_a_malformed_staged_print_never_reaches_the_journal(

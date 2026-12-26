@@ -108,8 +108,6 @@ def test_a_check_that_did_not_end_refuses_the_edit_without_calling_the_file_brok
 
 
 def test_a_copy_with_the_same_audio_replaces_the_file(edit: _Edit) -> None:
-    edit.written = AUDIO
-
     edit.apply()
 
     assert must(edit.db.get_track_by_uuid(edit.track.uuid_id)).metadata.title == "New"
