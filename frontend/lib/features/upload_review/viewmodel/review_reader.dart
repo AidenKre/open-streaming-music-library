@@ -61,6 +61,10 @@ class ReviewReader {
   TrackUI? trackOf(String? itemUuid) =>
       _tracks[files[itemUuid ?? '']?.resultTrackUuid]?.read().value;
 
+  /// The library's track [trackUuid], if it is one of those of
+  /// [watchTracksOf]; null until the library has it.
+  TrackUI? watchedTrack(String trackUuid) => _tracks[trackUuid]?.read().value;
+
   /// Watches the tracks that the files [itemUuids] became, and no others: each
   /// is read again whenever the library changes.
   void watchTracksOf(List<String?> itemUuids) {

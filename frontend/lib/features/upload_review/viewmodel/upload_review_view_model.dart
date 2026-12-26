@@ -64,6 +64,7 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   int _moves = 0;
   ({String itemUuid, String text})? _outcome;
 
+  EffectsCommands get _effects => ref.read(effectsCommandsProvider);
   UploadReview get _review => ref.read(uploadReviewProvider);
   PreviewCommands get _preview => ref.read(previewCommandsProvider);
   FieldSuggester get _suggester =>
@@ -84,6 +85,7 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
     );
     _picture = ReviewPicture(ref, onLoaded: _show);
     keepWhileOpen(ref, opened);
+    endPreviewOnLeaving(ref, opened, () => _preview.closeOwn(state.previews));
     listenForArrivals(ref, opened, () => unawaited(_readAll()));
     ref.listen(uploadReviewReadingProvider(opened), (_, reading) {
       final wasBlocked = _reading.blocked != ServerBlockedReason.none;
@@ -376,13 +378,12 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
 
   @override
   void pressViewTrack(String trackUuid) {
-    for (final itemUuid in [_files.current?.itemUuid, _outcome?.itemUuid]) {
-      final track = _reader.trackOf(itemUuid);
-      if (track?.uuidId != trackUuid) continue;
-      ref.read(effectsCommandsProvider).open(OpenGetInfo(TrackScope(track!)));
-      return;
-    }
+    final track = _reader.watchedTrack(trackUuid);
+    if (track != null) _effects.open(OpenGetInfo(TrackScope(track)));
   }
+
+  @override
+  void pressSettings() => _effects.open(const OpenSettings());
 
   @override
   void dismissNotice() => _say(null);

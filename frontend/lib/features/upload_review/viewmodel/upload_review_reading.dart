@@ -1,5 +1,6 @@
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/audio_preview.dart';
@@ -51,3 +52,19 @@ final uploadReviewReadingProvider = Provider.autoDispose
         ),
       );
     });
+
+/// Calls [end] once [opened], having been open on a tab, is open no more. Its
+/// page is still drawn while it slides out, and the preview must not sound
+/// then.
+void endPreviewOnLeaving(
+  Ref ref,
+  OpenUploadReview opened,
+  void Function() end,
+) {
+  var wasOpen = false;
+  ref.listen(navigationProvider, (_, navigation) {
+    final isOpen = navigation.isOpen(opened);
+    if (wasOpen && !isOpen) end();
+    wasOpen = isOpen;
+  }, fireImmediately: true);
+}

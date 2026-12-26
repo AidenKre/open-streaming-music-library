@@ -83,13 +83,18 @@ class Cover extends ConsumerWidget {
     return ExcludeSemantics(
       child: switch (ref.watch(coverStyleProvider)) {
         null => coverArtId == null ? missing : loading,
-        .asciiFullColor || .asciiMutedColor => picture(_inFullColour),
-        .asciiThemeInks => picture(_inThemeInks),
-        .plain => picture(),
+        final style => picture(coverPrintFor(style)),
       },
     );
   }
 }
+
+/// How a cover in [style] is printed; null for the picture itself.
+CoverPrint? coverPrintFor(CoverStyle style) => switch (style) {
+  .asciiFullColor || .asciiMutedColor => _inFullColour,
+  .asciiThemeInks => _inThemeInks,
+  .plain => null,
+};
 
 const CoverPrint _inFullColour = (
   style: .asciiFullColor,

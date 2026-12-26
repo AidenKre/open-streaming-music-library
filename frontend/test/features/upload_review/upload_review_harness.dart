@@ -78,7 +78,9 @@ class UploadReviewHarness {
     List<UploadItem> files = const [],
     OpenUploadReview? opened,
     bool offline = false,
-  }) : opened = opened ?? OpenUploadReview(batchUuid: 'b-1'),
+    FakeClock? clock,
+  }) : clock = clock ?? FakeClock(),
+       opened = opened ?? OpenUploadReview(batchUuid: 'b-1'),
        offline = TestOffline(offline) {
     review.snap = files;
     for (final file in files) {
@@ -91,6 +93,7 @@ class UploadReviewHarness {
   /// The page that the state, the commands and the waits are of.
   OpenUploadReview opened;
   final TestOffline offline;
+  final FakeClock clock;
   final review = FakeUploadReview();
   final sync = RecordingTrackSync();
   final player = RecordedPreview();
@@ -109,7 +112,7 @@ class UploadReviewHarness {
   ProviderSubscription<Object?>? _page;
 
   late final ProviderContainer container = testContainer(
-    clock: FakeClock(),
+    clock: clock,
     overrides: [
       offlineModeProvider.overrideWith(() => offline),
       trackSyncProvider.overrideWith(() => sync),
@@ -198,6 +201,13 @@ class UploadReviewHarness {
     final navigation = container.read(navigationProvider);
     _navigation.close(navigation.openPagesOf(navigation.tab).last);
     _page?.close();
+  }
+
+  /// Closes the page in the navigation while it is still drawn, as it is while
+  /// it slides out.
+  void slidesOut() {
+    final navigation = container.read(navigationProvider);
+    _navigation.close(navigation.openPagesOf(navigation.tab).last);
   }
 
   /// Opens the page and waits until its files are read.

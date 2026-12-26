@@ -55,29 +55,12 @@ class PrintedCover extends ImageProvider<PrintedCover> {
     PrintedCover key,
     ImageDecoderCallback decode,
   ) {
-    final loaded = _load(decode);
-    final stream = OneFrameImageStreamCompleter(loaded);
-    // Its end finds the stream there even when nothing listens any more and
-    // the pictures in memory were dropped; an error would be reported.
-    final handle = stream.keepAlive();
-    unawaited(
-      loaded.then((_) => handle.dispose(), onError: (_) => handle.dispose()),
-    );
-    return stream;
-  }
-
-  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
     final clearsBefore = covers.clears;
-    try {
-      final image = await _stored(decode) ?? await _printed(clearsBefore);
-      if (image != null) return ImageInfo(image: image);
-      printer.forget(this);
-    } catch (error) {
-      error is CoverNotPrinted ? printer.giveUp(this) : printer.forget(this);
-      if (printer.isShown(this)) rethrow;
-    }
-    // Nothing waits for it any more, and an error would be reported.
-    return Completer<ImageInfo>().future;
+    return printStream(
+      this,
+      printer,
+      () async => await _stored(decode) ?? await _printed(clearsBefore),
+    );
   }
 
   /// Null when there is none, or none that can be read.
@@ -97,49 +80,23 @@ class PrintedCover extends ImageProvider<PrintedCover> {
 
   /// Null when nothing showed the cover when its turn came.
   Future<ui.Image?> _printed(int clearsBefore) async {
-    final picture = await _loadedPicture();
-    final PicturePixels pixels;
-    try {
-      pixels = await _pixelsOf(picture.image);
-    } finally {
-      picture.dispose();
-    }
+    // No larger than the print needs it.
+    final picture = covers.imageProvider(
+      coverArtId,
+      cacheWidth: size.pictureWidth,
+      cacheHeight: size.pictureWidth,
+      retry: retry,
+      size: CoverSize.forWidth(size.pictureWidth),
+    );
     final image = await printer.print(
       this,
       drawing: print.drawing,
-      picture: pixels,
+      picture: await pixelsOf(picture),
       size: size,
       seed: coverArtId,
     );
     if (image != null) unawaited(_store(image.clone(), clearsBefore));
     return image;
-  }
-
-  /// The picture of the cover, no larger than the print needs it.
-  Future<ImageInfo> _loadedPicture() {
-    final loaded = Completer<ImageInfo>();
-    final stream = covers
-        .imageProvider(
-          coverArtId,
-          cacheWidth: size.pictureWidth,
-          cacheHeight: size.pictureWidth,
-          retry: retry,
-          size: CoverSize.forWidth(size.pictureWidth),
-        )
-        .resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (picture, _) {
-        stream.removeListener(listener);
-        loaded.complete(picture);
-      },
-      onError: (error, stack) {
-        stream.removeListener(listener);
-        loaded.completeError(error, stack);
-      },
-    );
-    stream.addListener(listener);
-    return loaded.future;
   }
 
   Future<void> _store(ui.Image image, int clearsBefore) async {
@@ -175,7 +132,7 @@ class PrintedCover extends ImageProvider<PrintedCover> {
 /// the print once more. Null while the cover shows none: without a picture,
 /// while its first print loads, or in a style that is not printed.
 class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
-  PrintedCover? _followed;
+  ImageProvider? _followed;
   ImageStream? _stream;
   ImageInfo? _shown;
 
@@ -191,7 +148,7 @@ class ShownPrint extends ChangeNotifier implements ValueListenable<ui.Image?> {
   /// Takes the image of [print], or none for null. Only for a print that is
   /// loaded: any other would be loaded by this at once, also during a fast
   /// scroll, when an [Image] waits.
-  void follow(PrintedCover? print) {
+  void follow(ImageProvider? print) {
     if (print == _followed) return;
     _stream?.removeListener(_listener);
     _followed = print;
@@ -228,12 +185,69 @@ class ShownPrintScope extends InheritedWidget {
   bool updateShouldNotify(ShownPrintScope old) => shown != old.shown;
 }
 
-Future<PicturePixels> _pixelsOf(ui.Image image) async {
-  final bytes = await image.toByteData();
-  if (bytes == null) throw const CoverNotPrinted('the picture is not readable');
-  return (
-    rgba: bytes.buffer.asUint8List(),
-    width: image.width,
-    height: image.height,
+/// The image stream of a print of [cover], which [load] makes: null when
+/// nothing showed the cover when its turn came.
+ImageStreamCompleter printStream(
+  ImageProvider cover,
+  CoverPrinter printer,
+  Future<ui.Image?> Function() load,
+) {
+  final loaded = _shownPrint(cover, printer, load);
+  final stream = OneFrameImageStreamCompleter(loaded);
+  // Its end finds the stream there even when nothing listens any more and the
+  // pictures in memory were dropped; an error would be reported.
+  final handle = stream.keepAlive();
+  unawaited(
+    loaded.then((_) => handle.dispose(), onError: (_) => handle.dispose()),
   );
+  return stream;
+}
+
+Future<ImageInfo> _shownPrint(
+  ImageProvider cover,
+  CoverPrinter printer,
+  Future<ui.Image?> Function() load,
+) async {
+  try {
+    final image = await load();
+    if (image != null) return ImageInfo(image: image);
+    printer.forget(cover);
+  } catch (error) {
+    error is CoverNotPrinted ? printer.giveUp(cover) : printer.forget(cover);
+    if (printer.isShown(cover)) rethrow;
+  }
+  // Nothing waits for it any more, and an error would be reported.
+  return Completer<ImageInfo>().future;
+}
+
+/// The pixels of [picture], for the printer.
+Future<PicturePixels> pixelsOf(ImageProvider picture) async {
+  final loaded = Completer<ImageInfo>();
+  final stream = picture.resolve(ImageConfiguration.empty);
+  late final ImageStreamListener listener;
+  listener = ImageStreamListener(
+    (picture, _) {
+      stream.removeListener(listener);
+      loaded.complete(picture);
+    },
+    onError: (error, stack) {
+      stream.removeListener(listener);
+      loaded.completeError(error, stack);
+    },
+  );
+  stream.addListener(listener);
+  final info = await loaded.future;
+  try {
+    final bytes = await info.image.toByteData();
+    if (bytes == null) {
+      throw const CoverNotPrinted('the picture is not readable');
+    }
+    return (
+      rgba: bytes.buffer.asUint8List(),
+      width: info.image.width,
+      height: info.image.height,
+    );
+  } finally {
+    info.dispose();
+  }
 }

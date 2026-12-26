@@ -169,6 +169,10 @@ void _importedTests() {
     await h.shows((state) => state.outcome!.trackUuid == 't-2');
     h.commands.pressViewTrack('t-2');
     expect(h.destinations, [OpenGetInfo(TrackScope(imported))]);
+
+    h.libraryTracks = [];
+    final gone = await h.shows((state) => state.outcome!.trackUuid == null);
+    expect(gone.outcome!.text, '“u2.flac” was imported');
   });
 
   test('the last file stays when it turns out to be in the library', () async {

@@ -61,3 +61,8 @@ String tagWritingText({required bool? isSupported}) => switch (isSupported) {
     "It isn't known yet whether this file can take written tags. The server "
         'checks when you import.',
 };
+
+/// The line under the title of the review: 'File 1 of 3 ready for review'.
+String reviewHeadText(String positionText, String statusText) =>
+    '$positionText ${statusText.substring(0, 1).toLowerCase()}'
+    '${statusText.substring(1)}';

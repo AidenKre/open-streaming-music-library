@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/upload_filter.dart';
@@ -12,10 +13,10 @@ import 'package:frontend/services/uploads/upload_cancel_text.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show FolderWalkResult, folderReadText;
 import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/uploads/upload_children_page.dart';
 import 'package:frontend/ui/uploads/upload_explained.dart';
 import 'package:frontend/ui/uploads/upload_folder_sheet.dart';
-import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
@@ -63,14 +64,10 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     super.dispose();
   }
 
-  void _reviewTags(UploadRow row) {
-    unawaited(
-      openUploadReview(
-        context,
-        UploadReviewPage(batchUuid: row.batchUuid, startAt: row.itemUuid),
-      ),
-    );
-  }
+  void _reviewTags(UploadRow row) => askForDestination(
+    context,
+    OpenUploadReview(batchUuid: row.batchUuid, startAt: row.itemUuid),
+  );
 
   /// The files that need review of [batchUuid] and then of [more] (no start
   /// item: exactly those).
@@ -78,14 +75,10 @@ class _UploadsPageState extends ConsumerState<UploadsPage> {
     String batchUuid, {
     List<String> more = const [],
     String? runId,
-  }) {
-    unawaited(
-      openUploadReview(
-        context,
-        UploadReviewPage(batchUuid: batchUuid, moreBatches: more, runId: runId),
-      ),
-    );
-  }
+  }) => askForDestination(
+    context,
+    OpenUploadReview(batchUuid: batchUuid, moreBatches: more, runId: runId),
+  );
 
   /// Add folder's and Choose folder's `confirm`: the sheet, Upload true,
   /// Cancel and a dismissal false. It follows the controls so its switch

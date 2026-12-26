@@ -14,6 +14,7 @@ import 'upload_review_harness.dart';
 void main() {
   _pictureTests();
   _previewTests();
+  _leavingTests();
   _otherPagesPreviewTests();
   _pauseTests();
   _suggestionTests();
@@ -116,6 +117,44 @@ void _previewTests() {
     h.commands.pressPreview();
     expect(h.player.asked, isEmpty);
   });
+}
+
+void _leavingTests() {
+  test('the preview ends when the page is closed, also while it still slides '
+      'out', () async {
+    final h = UploadReviewHarness(files: [file('u1')]);
+    await h.opens();
+    h.commands.pressPreview();
+    expect(h.player.shown, const StagedUploadPreview('u1'));
+    h.slidesOut();
+    await h.container.pump();
+    expect(h.player.shown, isNull);
+  });
+
+  test(
+    'a new position of the preview gives no new state of the review',
+    () async {
+      final h = UploadReviewHarness(files: [file('u1')]);
+      await h.opens();
+      h.commands.pressPreview();
+      await h.shows((state) => state.preview.isPlaying);
+      var states = 0;
+      h.container.listen(
+        uploadReviewStateProvider(h.opened),
+        (_, _) => states++,
+      );
+      h.player.show(
+        const StagedUploadPreview('u1'),
+        PreviewStatus.playing,
+        position: const Duration(seconds: 3),
+      );
+      await h.container.pump();
+      expect(states, 0);
+      h.slidesOut();
+      await h.container.pump();
+      expect(h.player.shown, isNull);
+    },
+  );
 }
 
 void _otherPagesPreviewTests() {

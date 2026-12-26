@@ -126,12 +126,6 @@ class FakeUploadReview implements UploadReview {
 
   Exception? cancelError;
 
-  @override
-  Future<List<String>> suggestions(String key, String query) async {
-    calls.add('suggestions $key $query');
-    return ['$query-1'];
-  }
-
   /// Every file a picture was asked for, with what completes its answer.
   final pictures = <(String, Completer<Uint8List?>)>[];
 

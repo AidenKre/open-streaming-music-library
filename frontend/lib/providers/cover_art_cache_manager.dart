@@ -141,7 +141,7 @@ class CoverArtCacheManager implements LocalResettable {
   }) {
     final whole = _wholeImage(coverArtId, retry: retry, size: size);
     if (cacheWidth == null && cacheHeight == null) return whole;
-    return _CoveringImage(whole, width: cacheWidth, height: cacheHeight);
+    return CoveringImage(whole, width: cacheWidth, height: cacheHeight);
   }
 
   ImageProvider _wholeImage(
@@ -247,8 +247,8 @@ class CoverArtCacheManager implements LocalResettable {
 /// Decodes an image in its own proportions, just large enough to cover [width]
 /// by [height]; a plain [ResizeImage] squeezes it to exactly that. It is never
 /// enlarged, nor wider or higher than [maxDecodedCoverPixels].
-class _CoveringImage extends ResizeImage {
-  const _CoveringImage(super.imageProvider, {super.width, super.height});
+class CoveringImage extends ResizeImage {
+  const CoveringImage(super.imageProvider, {super.width, super.height});
 
   @override
   ImageStreamCompleter loadImage(

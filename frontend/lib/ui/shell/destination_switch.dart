@@ -10,6 +10,7 @@ import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/upload_review/upload_review.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
@@ -33,7 +34,6 @@ import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
-import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
@@ -74,7 +74,7 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenLicences() => const OpensAboveFrame(LicensePage()),
   OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
   OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
-  OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
+  OpenUploadReview() => OpensPage(UploadReviewPage(opened: destination)),
   OpenManageLibrary() ||
   OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
   OpenDeletionReview(:final request) => RunsAction(
@@ -267,10 +267,3 @@ OpensPage _scopePage(LibraryScope scope) => switch (scope) {
   ArtistScope() => OpensPage(ArtistPage(artist: scope)),
   TrackScope() || TracksScope() => _oldPage(const TracksBrowsePage()),
 };
-
-UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(
-  batchUuid: review.batchUuid,
-  runId: review.runId,
-  startAt: review.startAt,
-  moreBatches: review.moreBatches,
-);

@@ -160,25 +160,4 @@ void _boundaryTests() {
       expect(source.contains(forbidden), isFalse, reason: forbidden);
     }
   });
-
-  // The review controller reaches the model only through the review model, the
-  // preview controller and observed providers.
-  test('the review controller does no I/O of its own', () {
-    final source = _source('ui/uploads/upload_review_controller.dart');
-    const names = [
-      'uploadsApiProvider',
-      'apiClientProvider',
-      'databaseProvider',
-      'uploadIntentStoreProvider',
-      'uploadManagerProvider',
-      'browseRepositoryProvider',
-      'trackSyncProvider',
-      'editOutboxProvider',
-    ];
-    _expectNamedThingsExist(names);
-    for (final forbidden in names) {
-      expect(source.contains(forbidden), isFalse, reason: forbidden);
-    }
-    expect(_views, contains('ui/uploads/upload_review_page.dart'));
-  });
 }

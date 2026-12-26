@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/upload_review/upload_review.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -15,7 +16,6 @@ import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
-import 'package:frontend/ui/uploads/upload_review_page.dart';
 
 import '../../architecture/layering_rules.dart';
 import '../../helpers/pump_app.dart';
@@ -160,22 +160,15 @@ void _scopePages() {
 }
 
 void _uploadReview() {
-  group('old session pages', () {
-    test('upload review keeps its batch, run, start and later batches', () {
-      final page =
-          pageOf(
-                OpenUploadReview(
-                  batchUuid: 'b1',
-                  runId: 'r1',
-                  startAt: 'i2',
-                  moreBatches: const ['b2', 'b3'],
-                ),
-              )
-              as UploadReviewPage;
-      expect(page.batchUuid, 'b1');
-      expect(page.runId, 'r1');
-      expect(page.startAt, 'i2');
-      expect(page.moreBatches, ['b2', 'b3']);
+  group('upload review', () {
+    test('keeps its batch, run, start and later batches', () {
+      final opened = OpenUploadReview(
+        batchUuid: 'b1',
+        runId: 'r1',
+        startAt: 'i2',
+        moreBatches: const ['b2', 'b3'],
+      );
+      expect((pageOf(opened) as UploadReviewPage).opened, opened);
     });
   });
 }

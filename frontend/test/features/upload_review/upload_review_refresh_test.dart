@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/providers/providers.dart' show TrackSyncState;
@@ -13,6 +14,7 @@ import 'upload_review_harness.dart';
 void main() {
   _refreshTests();
   _readAgainTests();
+  _settingsTests();
 }
 
 Future<UploadReviewHarness> _editedSecondFile() async {
@@ -81,6 +83,15 @@ void _refreshTests() {
     await h.shows((state) => !state.canRefresh);
     h.commands.pressRefresh();
     expect(h.sync.userSyncs, isEmpty);
+  });
+}
+
+void _settingsTests() {
+  test('pressSettings opens the settings', () async {
+    final h = UploadReviewHarness(files: [file('u1')]);
+    await h.opens();
+    h.commands.pressSettings();
+    expect(h.destinations, [const OpenSettings()]);
   });
 }
 

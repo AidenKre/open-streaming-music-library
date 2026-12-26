@@ -12,7 +12,6 @@ import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -34,9 +33,7 @@ class UploadReview {
     required ServerBindingRepository binding,
     required UploadManager manager,
     required UploadDuplicateDecisions decisions,
-    Future<List<String>> Function(String key, String query)? suggest,
-  }) : _suggest = suggest ?? ((_, _) async => const []),
-       _api = api,
+  }) : _api = api,
        _intents = intents,
        _binding = binding,
        _manager = manager,
@@ -47,7 +44,6 @@ class UploadReview {
   final ServerBindingRepository _binding;
   final UploadManager _manager;
   final UploadDuplicateDecisions _decisions;
-  final Future<List<String>> Function(String key, String query) _suggest;
 
   Future<String> _token() async {
     final token = (await _binding.current())?.localBindingId;
@@ -210,10 +206,6 @@ class UploadReview {
   /// Back to review: the server re-checks the item.
   Future<RetryOutcome> backToReview(String itemUuid) =>
       _manager.retry(itemUuid);
-
-  /// Values already used for [key] that start with [query] (local cache).
-  Future<List<String>> suggestions(String key, String query) =>
-      _suggest(key, query);
 }
 
 final uploadReviewProvider = Provider<UploadReview>(
@@ -223,7 +215,6 @@ final uploadReviewProvider = Provider<UploadReview>(
     binding: ref.read(serverBindingRepositoryProvider),
     manager: ref.read(uploadManagerProvider),
     decisions: ref.read(uploadDuplicateDecisionsProvider),
-    suggest: ref.read(editOutboxProvider).fieldSuggestions,
   ),
 );
 

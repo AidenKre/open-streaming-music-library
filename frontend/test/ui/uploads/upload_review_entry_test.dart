@@ -9,26 +9,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
-import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/uploads/upload_review_controller.dart';
-import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
-import '../../helpers/fake_preview_engine.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/pump_app.dart';
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart' show uploadChildRow;
 import '../../helpers/zip_children_load_all.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
 void main() {
@@ -62,7 +59,6 @@ void main() {
     late AppDatabase db;
     late BrowseHarness harness;
     late FakeUploadsControls uploads;
-    late FakeUploadReviewControls review;
     late Directory directory;
 
     setUpAll(() async {
@@ -77,7 +73,6 @@ void main() {
       harness = await BrowseHarness.create(db, directory: directory);
       // Before the database closes.
       addTearDown(harness.dispose);
-      review = FakeUploadReviewControls();
     });
 
     Future<void> pump(WidgetTester tester, UploadsOverview overview) async {
@@ -89,8 +84,6 @@ void main() {
         overrides: [
           uploadsControllerFactoryProvider.overrideWithValue(() => uploads),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-          uploadReviewControllerFactoryProvider.overrideWithValue(() => review),
-          previewControlsProvider.overrideWithValue(RecordingPreviewControls()),
         ],
         wrap: (home, overrides) =>
             harness.wrap(home, appInfo: defaultAppInfo(), overrides: overrides),
@@ -110,8 +103,9 @@ void main() {
         await tester.tap(find.text('Review tags'));
         await tester.pumpAndSettle();
 
-        expect(find.byType(UploadReviewPage), findsOneWidget);
-        expect(review.calls, contains('start b-7 c'));
+        expect(destinationsAskedBy(tester, find.byType(UploadsPage)), [
+          OpenUploadReview(batchUuid: 'b-7', startAt: 'c'),
+        ]);
         await teardownTree(tester);
       },
     );
@@ -173,8 +167,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(UploadReviewPage), findsOneWidget);
-      expect(review.calls, contains('start b-3 c1'));
+      expect(
+        destinationsAskedBy(
+          tester,
+          find.byType(UploadsPage, skipOffstage: false),
+        ),
+        [OpenUploadReview(batchUuid: 'b-3', startAt: 'c1')],
+      );
       await teardownTree(tester);
     });
 

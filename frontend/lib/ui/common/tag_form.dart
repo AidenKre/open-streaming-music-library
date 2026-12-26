@@ -7,15 +7,19 @@ import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/text_field.dart';
 
 /// The fields of a [TagForm] that stand beside each other, from the left and
-/// equally wide.
+/// equally wide, or as [flex] says.
 class TagLine {
-  const TagLine(this.keys, {this.indent = 0});
+  const TagLine(this.keys, {this.indent = 0, this.flex});
 
   /// By [FieldDescriptor.key]. One that the form has no field for is left out.
   final List<String> keys;
 
   /// Room left free before the first field, for a cover the page puts there.
   final double indent;
+
+  /// The parts of the line that the field of each of [keys] takes; null for
+  /// equal ones.
+  final List<int>? flex;
 }
 
 /// In what lines a [TagForm] of one width puts its fields.
@@ -125,7 +129,9 @@ class _TagFormState extends State<TagForm> {
               Padding(
                 padding: .only(left: line.indent),
                 child: _buildLine([
-                  for (final key in line.keys) ?fields[key],
+                  for (final (index, key) in line.keys.indexed)
+                    if (fields[key] case final field?)
+                      (field, line.flex?[index] ?? 1),
                 ], spacing: layout.responsive(compact: 16, wide: 12)),
               ),
         ],
@@ -141,16 +147,21 @@ class _TagFormState extends State<TagForm> {
     ]);
   }
 
-  Widget _buildLine(List<FieldDescriptor> fields, {required double spacing}) =>
-      Row(
-        // The frames are level beside a long value, which wraps where it can
-        // only be read, and elsewhere beside a label of two lines.
-        crossAxisAlignment: fields.any(_isReadOnly) ? .start : .end,
-        spacing: spacing,
-        children: [
-          for (final field in fields) Expanded(child: _buildField(field)),
-        ],
-      );
+  Widget _buildLine(
+    List<(FieldDescriptor, int)> fields, {
+    required double spacing,
+  }) => Row(
+    // The frames are level beside a long value, which wraps where it can
+    // only be read, and elsewhere beside a label of two lines.
+    crossAxisAlignment: fields.any((field) => _isReadOnly(field.$1))
+        ? .start
+        : .end,
+    spacing: spacing,
+    children: [
+      for (final (field, flex) in fields)
+        Expanded(flex: flex, child: _buildField(field)),
+    ],
+  );
 
   bool _isReadOnly(FieldDescriptor field) =>
       widget.isReadOnly || !field.editable;

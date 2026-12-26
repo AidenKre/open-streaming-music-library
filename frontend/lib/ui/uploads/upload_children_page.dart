@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart' show UploadRow;
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/uploads/upload_explained.dart';
-import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 
 /// The files of one unpacked ZIP. Borrows the Uploads page's [controls]
@@ -32,15 +33,6 @@ class _UploadChildrenPageState extends State<UploadChildrenPage> {
     super.dispose();
   }
 
-  /// The review may have changed the archive's files: read them again while
-  /// this page is still open.
-  void _reviewed() {
-    if (!mounted) return;
-    unawaited(
-      controls.loadChildren(parent.batchUuid, parent.itemUuid, quiet: true),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -57,7 +49,6 @@ class _UploadChildrenPageState extends State<UploadChildrenPage> {
           zip: children,
           controls: controls,
           parent: parent,
-          onReviewed: _reviewed,
         ),
         ChildListFailed() => _failed(),
         ChildListGone(:final text) => Center(
@@ -122,20 +113,15 @@ class _Files extends StatelessWidget {
     required this.zip,
     required this.controls,
     required this.parent,
-    required this.onReviewed,
   });
   final ZipChildren zip;
   final UploadsControls controls;
   final UploadRow parent;
-  final VoidCallback onReviewed;
 
-  Future<void> _review(BuildContext context, UploadChildRow child) async {
-    await openUploadReview(
-      context,
-      UploadReviewPage(batchUuid: parent.batchUuid, startAt: child.itemUuid),
-    );
-    onReviewed();
-  }
+  void _review(BuildContext context, UploadChildRow child) => askForDestination(
+    context,
+    OpenUploadReview(batchUuid: parent.batchUuid, startAt: child.itemUuid),
+  );
 
   Widget _reviewButton(BuildContext context, UploadChildRow child) {
     final button = TextButton(

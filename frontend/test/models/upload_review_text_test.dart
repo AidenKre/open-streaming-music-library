@@ -7,6 +7,20 @@ import 'package:frontend/services/library_tools_pages.dart';
 void main() {
   _reviewTextTests();
   _duplicateTextTests();
+  _headTextTests();
+}
+
+void _headTextTests() {
+  test('the line under the title reads the status on from the place of the '
+      'file', () {
+    expect(
+      [
+        reviewHeadText('File 1 of 1', 'Ready for review'),
+        reviewHeadText('File 2 of 3', 'Needs a decision'),
+      ],
+      ['File 1 of 1 ready for review', 'File 2 of 3 needs a decision'],
+    );
+  });
 }
 
 void _reviewTextTests() {

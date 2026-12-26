@@ -5,14 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
-import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_children_page.dart';
-import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 
-import '../../helpers/fake_preview_engine.dart' show RecordingPreviewControls;
 import '../../helpers/upload_intent_record.dart' show uploadChildRow;
-import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
 void main() {
@@ -51,49 +47,6 @@ void main() {
     expect(fake.calls, ['loadMoreChildren zip retry']);
   });
 
-  testWidgets('the file list is read again after a review even when the '
-      'list under it was replaced meanwhile', (tester) async {
-    final parent = fakeUploadRow('zip', name: 'album.zip', children: true);
-    final fake = FakeUploadsControls(overview: fakeUploadsOverview([parent]));
-    ZipChildren two(List<String> uuids) => ZipChildren(
-      children: [
-        for (final u in uuids) uploadChildRow(u, offersReviewTags: true),
-      ],
-      valid: 0,
-      failed: 0,
-      checking: uuids.length,
-      cancelled: 0,
-      skipped: null,
-    );
-    fake.setChildren('zip', ChildListLoaded(two(['c0', 'c1'])));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          uploadReviewControllerFactoryProvider.overrideWithValue(
-            FakeUploadReviewControls.new,
-          ),
-          previewControlsProvider.overrideWithValue(RecordingPreviewControls()),
-        ],
-        child: MaterialApp(
-          home: UploadChildrenPage(controls: fake, parent: parent),
-        ),
-      ),
-    );
-    await tester.tap(find.widgetWithText(TextButton, 'Review tags').last);
-    await tester.pumpAndSettle();
-    expect(
-      find.byType(UploadChildrenPage, skipOffstage: false),
-      findsOneWidget,
-    );
-    // While the review is on top the list is replaced: the rows (and the
-    // widget that held them) are gone, the page is still open.
-    fake.setChildren('zip', const ChildListFailed());
-    await tester.pump();
-    tester.state<NavigatorState>(find.byType(Navigator)).pop();
-    await tester.pumpAndSettle();
-    expect(fake.calls, ['loadChildren b-1/zip quiet']);
-  });
-
   group('while transfers are paused', () {
     const why = "Can't reach your server right now.";
     final parent = fakeUploadRow('zip', name: 'album.zip', children: true);
@@ -109,14 +62,6 @@ void main() {
       fake.setChildren('zip', list);
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            uploadReviewControllerFactoryProvider.overrideWithValue(
-              FakeUploadReviewControls.new,
-            ),
-            previewControlsProvider.overrideWithValue(
-              RecordingPreviewControls(),
-            ),
-          ],
           child: MaterialApp(
             home: UploadChildrenPage(controls: fake, parent: parent),
           ),

@@ -11,6 +11,7 @@
 //
 // The gate never verifies: its probe never answers and its timers never fire.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
@@ -25,12 +26,17 @@ import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/upload_review/upload_review_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -50,18 +56,21 @@ import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
-import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
-import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/delete_jobs_harness.dart';
 import '../helpers/duplicate_fixtures.dart';
+import '../helpers/fake_clock.dart';
 import '../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
+import '../helpers/library_suggestions.dart';
+import '../helpers/preview_harness.dart';
 import '../helpers/run_once_track_sync.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/stub_track_sync.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 import '../helpers/upload_intent_record.dart';
@@ -215,6 +224,9 @@ class _Review implements UploadReview {
       const MetadataEdit.empty();
 
   @override
+  Future<Uint8List?> pictureOf(String itemUuid) async => null;
+
+  @override
   Set<DuplicateGroup> chosenDuplicates(UploadItem item) => const {};
 
   @override
@@ -230,19 +242,6 @@ class _Review implements UploadReview {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Preview implements PreviewControls {
-  @override
-  Future<void> playStaged(String itemUuid) async {}
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async {}
-  @override
-  Future<void> pause() async {}
-  @override
-  Future<void> resume() async {}
-  @override
-  Future<void> close() async {}
 }
 
 /// Verifies [gate]'s connection: its probe is answered as soon as it is
@@ -272,12 +271,16 @@ UploadItem _conflictItem(String uuid) => UploadItem.fromJson({
 ProviderContainer _reviewScope(
   _Review review, {
   Stream<List<UploadIntentRecord>> intents = const Stream.empty(),
-}) => ProviderContainer(
+}) => testContainer(
+  clock: FakeClock(),
   overrides: [
+    offlineModeProvider.overrideWith(() => TestOffline(false)),
+    trackSyncProvider.overrideWith(RecordingTrackSync.new),
     serverBlockedProvider.overrideWith((ref) => ServerBlockedReason.none),
     uploadReviewProvider.overrideWithValue(review),
     appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-    previewControlsProvider.overrideWithValue(_Preview()),
+    previewPlayerProvider.overrideWith(RecordedPreview.new),
+    editOutboxProvider.overrideWithValue(LibrarySuggestions()),
     uploadReviewIntentsProvider.overrideWithValue((_) => intents),
     uploadsOverviewProvider.overrideWith(
       (ref) => fakeUploadsOverview(const []),
@@ -287,6 +290,30 @@ ProviderContainer _reviewScope(
     ),
   ],
 );
+
+/// The review of the batch 'b-1', open and drawn, once its files are there.
+Future<
+  ({
+    UploadReviewCommands commands,
+    DuplicateChoicesCommands choices,
+    UploadReviewState Function() state,
+  })
+>
+_openReview(ProviderContainer c) async {
+  final opened = OpenUploadReview(batchUuid: 'b-1');
+  c.read(navigationCommandsProvider).open(opened);
+  final ready = Completer<void>();
+  c.listen(duplicateChoicesProvider(opened), (_, _) {});
+  c.listen(uploadReviewStateProvider(opened), (_, state) {
+    if (state.status is ReadyStatus && !ready.isCompleted) ready.complete();
+  }, fireImmediately: true);
+  await ready.future;
+  return (
+    commands: c.read(uploadReviewCommandsProvider(opened)),
+    choices: c.read(duplicateChoicesCommandsProvider(opened)),
+    state: () => c.read(uploadReviewStateProvider(opened)),
+  );
+}
 
 /// The upload manager as the usage figures see it: it has no batches.
 class _NoBatches implements UploadManager {
@@ -570,40 +597,15 @@ void main() {
         final errors = await _unhandled(() async {
           final db = AppDatabase(memoryExecutor());
           final gate = _WatchedGate(db);
-          final c = ProviderContainer(
-            overrides: [
-              serverBlockedProvider.overrideWith(
-                (ref) => ServerBlockedReason.none,
-              ),
-              uploadReviewProvider.overrideWithValue(_Review(gate)),
-              appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-              previewControlsProvider.overrideWithValue(_Preview()),
-              uploadReviewIntentsProvider.overrideWithValue(
-                (_) => const Stream<List<UploadIntentRecord>>.empty(),
-              ),
-              uploadsOverviewProvider.overrideWith(
-                (ref) => fakeUploadsOverview(const []),
-              ),
-              libraryTrackProvider.overrideWith(
-                (ref, uuid) => const Stream<TrackUI?>.empty(),
-              ),
-            ],
-          );
-          final review = c.read(uploadReviewControllerFactoryProvider)();
-          await review.start('b-1');
+          final c = _reviewScope(_Review(gate));
+          final (:commands, choices: _, state: _) = await _openReview(c);
           // Moving to the next item reads it from the server, not awaited.
-          await review.next();
+          commands.pressNext();
           await gate.waiterPresent;
-          if (close == _Close.scope) {
-            review.dispose();
-            c.dispose();
-          }
+          if (close == _Close.scope) c.dispose();
           gate.dispose();
           await _afterQueuedWork();
-          if (close == _Close.gate) {
-            review.dispose();
-            c.dispose();
-          }
+          if (close == _Close.gate) c.dispose();
           await db.close();
         });
         expect(errors, isEmpty);
@@ -680,15 +682,13 @@ void main() {
             onBackToReview: (_) async => RetryOutcome.accepted,
           ),
         );
-        final review = c.read(uploadReviewControllerFactoryProvider)();
-        await review.start('b-1');
-        expect(review.current?.canBackToReview, isTrue);
+        final (commands: _, :choices, :state) = await _openReview(c);
+        expect(state().file!.canGoBackToReview, isTrue);
         // The read that follows an accepted retry is not awaited.
-        await review.backToReview();
+        choices.pressAnswer(state().file!.shown, .backToReview);
         await gate.waiterPresent;
         gate.dispose();
         await _afterQueuedWork();
-        review.dispose();
         c.dispose();
         await db.close();
       });
@@ -701,13 +701,11 @@ void main() {
         final gate = _WatchedGate(db);
         final intents = StreamController<List<UploadIntentRecord>>();
         final c = _reviewScope(_Review(gate), intents: intents.stream);
-        final review = c.read(uploadReviewControllerFactoryProvider)();
-        await review.start('b-1');
+        await _openReview(c);
         intents.add([intentRecord('a', state: 'committing')]);
         await gate.waiterPresent;
         gate.dispose();
         await _afterQueuedWork();
-        review.dispose();
         c.dispose();
         await intents.close();
         await db.close();
@@ -735,8 +733,7 @@ void main() {
           ),
           intents: intents.stream,
         );
-        final review = c.read(uploadReviewControllerFactoryProvider)();
-        await review.start('b-1');
+        await _openReview(c);
         intents.add([intentRecord('a', state: 'committing')]);
         await firstRead.future;
         await _afterQueuedWork(); // the item is now owed a read
@@ -745,7 +742,6 @@ void main() {
         await gate.waiterPresent;
         gate.dispose();
         await _afterQueuedWork();
-        review.dispose();
         c.dispose();
         await intents.close();
         await db.close();
@@ -760,21 +756,12 @@ void main() {
         final c = _reviewScope(
           _Review(gate, onConfirm: () => gate.awaitVerified().then((_) {})),
         );
-        final review = c.read(uploadReviewControllerFactoryProvider)();
-        await review.start('b-1');
-        final shown = review.current!;
-        unawaited(
-          review.confirm(
-            itemUuid: shown.itemUuid,
-            reviewVersion: shown.reviewVersion,
-            writeTags: false,
-          ),
-        );
+        final (:commands, choices: _, :state) = await _openReview(c);
+        commands.pressConfirm(state().file!.shown);
         await gate.waiterPresent;
         gate.dispose();
         await _afterQueuedWork();
-        expect(review.notice, isNotNull);
-        review.dispose();
+        expect(state().notice, isNotNull);
         c.dispose();
         await db.close();
       });

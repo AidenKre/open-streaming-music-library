@@ -37,6 +37,9 @@ abstract interface class UploadReviewCommands {
   /// Adds the files that became ready since the last read.
   void pressShowNewFiles();
 
+  /// Opens the settings, where this device can be reset.
+  void pressSettings();
+
   /// Plays the file on screen, or pauses it.
   void pressPreview();
 

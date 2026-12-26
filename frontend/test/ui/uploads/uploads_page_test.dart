@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/uploads_notice.dart';
@@ -18,19 +19,17 @@ import 'package:frontend/services/uploads/upload_zip_children.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/uploads/upload_review_controller.dart';
-import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
 /// The Uploads list's reads, answered by hand: each subscription gets a fresh
@@ -144,7 +143,6 @@ void main() {
   late BrowseHarness harness;
   late FakeUploadsControls fake;
   late FakeSessionControls session;
-  late FakeUploadReviewControls review;
   late FakeUploadManager progress;
 
   setUp(() async {
@@ -171,14 +169,12 @@ void main() {
     fake = (controls ?? FakeUploadsControls())
       ..overview = overview
       ..runs = runs;
-    review = FakeUploadReviewControls();
     await tester.pumpWidget(
       harness.wrap(
         const UploadsPage(),
         overrides: [
           uploadsControllerFactoryProvider.overrideWithValue(() => fake),
           sessionControlsProvider.overrideWithValue(session),
-          uploadReviewControllerFactoryProvider.overrideWithValue(() => review),
         ],
       ),
     );
@@ -564,7 +560,6 @@ void main() {
       fake = controls
         ..overview = fakeUploadsOverview([fakeUploadRow('a')])
         ..runs = [run('send', 'B', cancel: true, cancelCount: 5, keptCount: 1)];
-      review = FakeUploadReviewControls();
       await tester.pumpWidget(
         harness.wrap(
           Navigator(
@@ -575,9 +570,6 @@ void main() {
           overrides: [
             uploadsControllerFactoryProvider.overrideWithValue(() => fake),
             sessionControlsProvider.overrideWithValue(session),
-            uploadReviewControllerFactoryProvider.overrideWithValue(
-              () => review,
-            ),
           ],
         ),
       );
@@ -752,8 +744,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.calls, ['cancel a', 'reselect b']);
     // Review tags opens the review of the row's batch at that file.
-    expect(find.byType(UploadReviewPage), findsOneWidget);
-    expect(review.calls, contains('start b-1 c'));
+    expect(destinationsAskedBy(tester, find.byType(UploadsPage)), [
+      OpenUploadReview(batchUuid: 'b-1', startAt: 'c'),
+    ]);
     await teardownTree(tester);
   });
 
@@ -1072,53 +1065,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // A file reviewed from the list changes the list; it is read again when
-  // the review closes.
-  testWidgets(
-    "returning from a file's review reads the archive's files again",
-    (tester) async {
-      await openZip(tester);
-      fake.setChildren(
-        'zip',
-        ChildListLoaded(
-          zip([
-            const UploadChildRow(
-              itemUuid: 'c1',
-              displayName: 'c1.flac',
-              statusText: 'Ready for review',
-              detailText: null,
-              needsAttention: false,
-              offersReviewTags: true,
-            ),
-            child('c2'),
-          ]),
-        ),
-      );
-      await tester.pump();
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('upload-child-c1')),
-          matching: find.text('Review tags'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(UploadReviewPage), findsOneWidget);
-      expect(review.calls, contains('start b-1 c1'));
-      expect(fake.calls, ['loadChildren b-1/zip']);
-
-      Navigator.of(tester.element(find.byType(UploadReviewPage))).pop();
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(UploadReviewPage), findsNothing);
-      // Quietly: the list stays on screen while it is read.
-      expect(fake.calls, [
-        'loadChildren b-1/zip',
-        'loadChildren b-1/zip quiet',
-      ]);
-      await teardownTree(tester);
-    },
-  );
-
   // The archive's own row keeps its state: upload_manager_adoption_test,
   // 'an unpacked archive whose batch the server forgot keeps its state'.
   testWidgets('a list the server no longer keeps says so, with no Try again', (
@@ -1285,8 +1231,9 @@ void main() {
     expect(fake.calls, ['cancel a', 'reselect b', 'loadChildren b-1/d']);
     // Review tags opened the review of the row's batch at that file.
     await tester.pumpAndSettle();
-    expect(find.byType(UploadReviewPage), findsOneWidget);
-    expect(review.calls, contains('start b-1 c'));
+    expect(destinationsAskedBy(tester, find.byType(UploadsPage)), [
+      OpenUploadReview(batchUuid: 'b-1', startAt: 'c'),
+    ]);
     await teardownTree(tester);
   });
 
@@ -2140,8 +2087,9 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Review tags').first);
       await tester.pumpAndSettle();
-      expect(find.byType(UploadReviewPage), findsOneWidget);
-      expect(review.calls, contains('start b-run - @r1'));
+      expect(destinationsAskedBy(tester, find.byType(UploadsPage)), [
+        OpenUploadReview(batchUuid: 'b-run', runId: 'r1'),
+      ]);
       await teardownTree(tester);
     });
 
@@ -2161,8 +2109,13 @@ void main() {
       );
       await tester.tap(find.text('Review tags'));
       await tester.pumpAndSettle();
-      expect(find.byType(UploadReviewPage), findsOneWidget);
-      expect(review.calls, contains('start b-1 - +b-2,b-3 @r1'));
+      expect(destinationsAskedBy(tester, find.byType(UploadsPage)), [
+        OpenUploadReview(
+          batchUuid: 'b-1',
+          runId: 'r1',
+          moreBatches: const ['b-2', 'b-3'],
+        ),
+      ]);
       await teardownTree(tester);
 
       // Another device's batch line is one batch: no more batches.
@@ -2172,7 +2125,9 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Review tags'));
       await tester.pumpAndSettle();
-      expect(review.calls, contains('start o1 -'));
+      expect(destinationsAskedBy(tester, find.byType(UploadsPage)), [
+        OpenUploadReview(batchUuid: 'o1'),
+      ]);
       await teardownTree(tester);
     });
 
