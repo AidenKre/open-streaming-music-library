@@ -156,6 +156,7 @@ void _jumps() {
     await setup.engine.seek(const Duration(seconds: 10));
     await setup.engine.whenApplied();
     setup.player.tick(const Duration(seconds: 11));
+    await pumpEventQueue();
     expect(published, [setup.sound]);
   });
 

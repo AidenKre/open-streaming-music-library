@@ -18,6 +18,7 @@ import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/browse/library_rows.dart';
@@ -184,7 +185,9 @@ class ArtistViewModel extends ViewModel<ArtistState> implements ArtistCommands {
   void pressPlayAlbum(String id) {
     final item = _find(id);
     if (item is! AlbumItem || !_canPlay(item)) return;
-    if (_isPlaying(id)) {
+    final playback = ref.read(queuePlayerProvider).playback;
+    if (_isPlaying(id) &&
+        playback.processing != EngineProcessingState.completed) {
       unawaited(ref.read(queuePlayerProvider.notifier).resume());
     } else {
       unawaited(_runner.run((actions) => actions.play(item.scope)));

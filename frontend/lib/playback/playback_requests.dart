@@ -628,7 +628,6 @@ class PlaybackRequests {
         final result = await player.activatePreparedSession(
           sessionId,
           target,
-          autoPlay: true,
           requestRevision: revision,
           followsShuffle: request.followsShuffle,
         );
