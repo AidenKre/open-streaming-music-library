@@ -1,5 +1,18 @@
 part of 'database.dart';
 
+/// What a batch made of the newer versions of its tracks.
+enum BatchBuild {
+  /// A tag may have changed: the person is asked.
+  asks,
+
+  /// It builds on them, and they are to be stored.
+  built,
+
+  /// This device has moved on since they were read: they are not to be stored,
+  /// and the batch is sent or read again.
+  outdated,
+}
+
 /// What becomes of an edit, or of the question it asks, once this device reads
 /// a newer version of what it is about.
 mixin _NewerVersionQueries
@@ -80,13 +93,25 @@ mixin _NewerVersionQueries
 
   /// The batch [entryId] waits to be sent again on [versions] of its tracks,
   /// when [holdsTagsBefore] each of them. Else nothing is written, and the
-  /// answer is false.
-  Future<bool> buildBatchOn(
+  /// person is to be asked.
+  ///
+  /// A sync can have come while they were read. When it deleted one of the
+  /// tracks or brought a newer version of one, the batch only waits to be sent
+  /// again. That ends: a deleted track leaves a batch that is sent anew, and
+  /// another round needs another sync while the versions are read.
+  Future<BatchBuild> buildBatchOn(
     int entryId,
     List<ClientTrackDto> versions,
   ) => transaction(() async {
+    if (versions.isEmpty) return BatchBuild.asks;
     for (final version in versions) {
-      if (!await holdsTagsBefore(entryId, version)) return false;
+      if (await _hasMovedPast(version)) {
+        await keepEditWaiting(entryId, maybeSaved: false);
+        return BatchBuild.outdated;
+      }
+    }
+    for (final version in versions) {
+      if (!await holdsTagsBefore(entryId, version)) return BatchBuild.asks;
     }
     for (final ClientTrackDto(:uuidId, :revision) in versions) {
       await (update(pendingBatchTracks)
@@ -94,8 +119,16 @@ mixin _NewerVersionQueries
           .write(PendingBatchTracksCompanion(baseRevision: Value(revision)));
     }
     await keepEditWaiting(entryId, maybeSaved: false);
-    return versions.isNotEmpty;
+    return BatchBuild.built;
   });
+
+  /// Whether this device has the track of [version] no more, or a newer one.
+  Future<bool> _hasMovedPast(ClientTrackDto version) async {
+    final here = await (select(
+      tracks,
+    )..where((t) => t.uuidId.equals(version.uuidId))).getSingleOrNull();
+    return here == null || here.revision > version.revision;
+  }
 
   /// Looks again at each rename that asks whether to merge two artists: one
   /// whose reason is gone asks no longer.

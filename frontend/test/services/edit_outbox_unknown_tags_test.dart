@@ -12,6 +12,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _leftBatchTests();
   _hiddenChangeTests();
+  _syncWhileReadingTests();
 }
 
 Future<EditOutboxHarness> _offlineApp(EditServer server) async {
@@ -100,5 +101,59 @@ void _hiddenChangeTests() {
     await h.outbox.flush();
     expect(server.valuesOf('artist')['a'], 'Guest');
     expect(await _statuses(h), {'a': PendingEditStatus.conflicted});
+  });
+}
+
+/// Runs [meanwhile] on the first converted track once an album edit has read
+/// the versions of both, and then syncs. The request after that is answered
+/// with a busy server, so what the app has stays as the read left it.
+Future<({EditOutboxHarness h, EditServer server, String uuid})> _whileReading(
+  void Function(EditServer server, String uuid) meanwhile,
+) async {
+  final server = EditServer();
+  final h = await _offlineApp(server);
+  await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+  server
+    ..convert('a')
+    ..convert('b');
+  final read = server.http.onGetTrack;
+  final reads = <String>[];
+  server.http.onGetTrack = (uuid) async {
+    reads.add(uuid);
+    final answer = await read(uuid);
+    if (reads.length == 2) {
+      meanwhile(server, reads.first);
+      await h.sync();
+      server.answerOnce(serverBusy);
+    }
+    return answer;
+  };
+  await _send(h);
+  return (h: h, server: server, uuid: reads.first);
+}
+
+/// A sync that comes while an album edit reads the newer versions.
+void _syncWhileReadingTests() {
+  test('a track that was deleted while its new version was read stays deleted '
+      'and leaves the album edit', () async {
+    final (:h, :server, :uuid) = await _whileReading(
+      (server, uuid) => server.delete(uuid),
+    );
+
+    expect(await h.db.revisionOf(uuid), isNull);
+    expect([
+      for (final track in server.batches.last['tracks'] as List)
+        (track as Map)['uuid_id'],
+    ], isNot(contains(uuid)));
+  });
+
+  test('a version that a sync brought while an older one was read is not '
+      'overwritten by it', () async {
+    final (:h, :server, :uuid) = await _whileReading(
+      (server, uuid) => server.convert(uuid),
+    );
+
+    expect(await h.db.revisionOf(uuid), server.tracks[uuid]!.revision);
+    expect(server.batches.last['tracks'], hasLength(2));
   });
 }

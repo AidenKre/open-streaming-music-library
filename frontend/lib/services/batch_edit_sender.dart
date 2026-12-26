@@ -305,8 +305,8 @@ class BatchEditSender {
   }
 
   /// Reads the tracks [uuids] that batch [entryId] is behind on, up to the
-  /// first with a changed tag. True when none has one, and the batch now builds
-  /// on them.
+  /// first with a changed tag. True when none has one, and the batch goes
+  /// again.
   Future<bool> _buildOnNewVersions(
     int entryId,
     Iterable<String> uuids,
@@ -326,11 +326,13 @@ class BatchEditSender {
     final sync = ref.read(trackSyncProvider.notifier);
     return mutex.run(
       () => binding.runFenced(token, () async {
-        if (!await db.buildBatchOn(entryId, versions)) return false;
-        for (final version in versions) {
-          await sync.storeTrack(token, version);
+        final build = await db.buildBatchOn(entryId, versions);
+        if (build == BatchBuild.built) {
+          for (final version in versions) {
+            await sync.storeTrack(token, version);
+          }
         }
-        return true;
+        return build != BatchBuild.asks;
       }),
     );
   }
