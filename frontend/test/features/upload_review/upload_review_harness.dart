@@ -4,11 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/features/upload_review/upload_review_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
-import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/failure_log.dart';
@@ -31,6 +29,7 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_upload_review.dart';
 import '../../helpers/library_suggestions.dart';
 import '../../helpers/preview_harness.dart';
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/stub_track_sync.dart';
 import '../../helpers/test_container.dart';
@@ -159,10 +158,7 @@ class UploadReviewHarness {
       .read(_tracks.notifier)
       .set({for (final track in tracks) track.uuidId: track});
 
-  List<Destination> get destinations => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case DestinationEffect(:final destination)) destination,
-  ];
+  List<Destination> get destinations => queuedDestinations(container);
 
   /// Opens the page and draws it.
   void open() {
@@ -268,46 +264,5 @@ class UploadReviewHarness {
       expectedSha256: 'ab' * 32,
     );
     _stateChanges!.add([..._states.values]);
-  }
-}
-
-/// A preview that plays at once, and keeps what it was asked for.
-class RecordedPreview extends SettablePreviewPlayer {
-  final asked = <String>[];
-  Completer<void>? _closed;
-
-  /// What is loaded; null while there is no preview.
-  PreviewSource? get shown => state.source;
-
-  /// Completes when the preview is closed next.
-  Future<void> closed() => (_closed = Completer<void>()).future;
-
-  @override
-  Future<void> play(PreviewSource source) async {
-    asked.add(switch (source) {
-      StagedUploadPreview(:final itemUuid) => 'play file $itemUuid',
-      LibraryTrackPreview(:final trackUuid) => 'play track $trackUuid',
-    });
-    show(source, PreviewStatus.playing);
-  }
-
-  @override
-  Future<void> pause() async {
-    asked.add('pause');
-    show(state.source, PreviewStatus.paused);
-  }
-
-  @override
-  Future<void> resume() async {
-    asked.add('resume');
-    show(state.source, PreviewStatus.playing);
-  }
-
-  @override
-  Future<void> close() async {
-    if (!ref.mounted) return;
-    show(null, PreviewStatus.idle);
-    _closed?.complete();
-    _closed = null;
   }
 }
