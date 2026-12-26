@@ -59,13 +59,13 @@ void main() {
   test(
     'offline / capability missing / permanent use their own fixed waits',
     () {
-      for (final reason in [
-        BackoffReason.offline,
-        BackoffReason.capabilityMissing,
-        BackoffReason.permanent,
+      for (final (reason, wait) in [
+        (BackoffReason.offline, BackoffSchedule.offlineWait),
+        (BackoffReason.capabilityMissing, BackoffSchedule.capabilityWait),
+        (BackoffReason.permanent, BackoffSchedule.permanentWait),
       ]) {
         final b = BackoffSchedule(jitter: 0);
-        final wait = b.nextDelay(reason: reason);
+        expect(b.nextDelay(reason: reason), wait);
         expect(b.nextDelay(reason: reason), wait, reason: 'no growth');
         // They do not consume the transient ladder.
         expect(b.attempts, 0);

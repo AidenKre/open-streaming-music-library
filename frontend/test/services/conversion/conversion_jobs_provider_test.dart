@@ -631,6 +631,10 @@ void main() {
         message: 'The conversion failed. The original was kept.',
       ),
     );
+
+    await h.notifier.refreshAll();
+    expect(h.jobs.map((j) => j.jobId), [5]);
+    expect(h.dismissed.ids, isEmpty, reason: 'it does not supersede itself');
     h.close();
   });
 
