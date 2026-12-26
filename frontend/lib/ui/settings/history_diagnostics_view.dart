@@ -1,56 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_controller.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 /// History sync's "Sync & storage" contribution.
 const historyDiagnosticsRow = DiagnosticsRow(
   id: 'history',
-  order: 0,
   buildSummary: _summary,
   buildDetail: _detail,
 );
 
 Widget _summary(BuildContext context) => const _HistorySyncRow();
 Widget _detail(BuildContext context) => const _HistorySyncDetail();
-
-/// The one-line state, most important first.
-String _summaryText(HistoryDiagnostics d) {
-  if (d.serverRegressed) return 'Server history looks restored';
-  if (d.conflicts.isNotEmpty) {
-    return countText(
-      d.conflicts.length,
-      '1 conflict needs your choice',
-      'conflicts need your choice',
-    );
-  }
-  if (d.waitingForServerSupport) return 'Waiting for server history support';
-  if (d.quarantined > 0) {
-    return countText(d.quarantined, '1 event held back', 'events held back');
-  }
-  if (d.pending > 0) {
-    return countText(
-      d.pending,
-      '1 event waiting to upload',
-      'events waiting to upload',
-    );
-  }
-  if (d.lastError != null) return 'Last sync failed';
-  if (d.frozenListens > 0) {
-    return countText(
-      d.frozenListens,
-      '1 listen waiting to be saved',
-      'listens waiting to be saved',
-    );
-  }
-  if (d.listenError != null) return 'A listen could not be saved';
-  return 'Up to date';
-}
 
 class _HistorySyncRow extends ConsumerWidget {
   const _HistorySyncRow();
@@ -61,7 +26,7 @@ class _HistorySyncRow extends ConsumerWidget {
     return ListTile(
       leading: const Icon(Icons.history),
       title: const Text('History sync'),
-      subtitle: diagnostics == null ? null : Text(_summaryText(diagnostics)),
+      subtitle: diagnostics == null ? null : Text(diagnostics.summary),
       onTap: () => openSession(context, SessionDestination.syncDiagnostics),
     );
   }

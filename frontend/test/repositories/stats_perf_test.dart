@@ -336,32 +336,29 @@ void main() {
 
   // The candidate index is not in the schema; created here only
   // and dropped, it must not change what the ranking returns.
-  test(
-    'the spec candidate index changes no ordered 30-day track cursor',
-    () async {
-      final token = await snapshots.capture(
-        StatsRange.last30Days,
-        attribution: true,
-      );
-      List<(String, int, int)> cursors(
-        List<RankedPageEntry<dynamic, String>> es,
-      ) => [
-        for (final e in es)
-          (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
-      ];
-      final before = cursors(await traverse(tracks, token));
-      expect(before, isNotEmpty);
-      await db.customStatement(
-        'CREATE INDEX probe_spec_idx ON history_events '
-        '(kind, entity_type, occurred_at, entity_ref)',
-      );
-      final List<(String, int, int)> after;
-      try {
-        after = cursors(await traverse(tracks, token));
-      } finally {
-        await db.customStatement('DROP INDEX probe_spec_idx');
-      }
-      expect(after, before);
-    },
-  );
+  test('the candidate index changes no ordered 30-day track cursor', () async {
+    final token = await snapshots.capture(
+      StatsRange.last30Days,
+      attribution: true,
+    );
+    List<(String, int, int)> cursors(
+      List<RankedPageEntry<dynamic, String>> es,
+    ) => [
+      for (final e in es)
+        (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+    ];
+    final before = cursors(await traverse(tracks, token));
+    expect(before, isNotEmpty);
+    await db.customStatement(
+      'CREATE INDEX probe_spec_idx ON history_events '
+      '(kind, entity_type, occurred_at, entity_ref)',
+    );
+    final List<(String, int, int)> after;
+    try {
+      after = cursors(await traverse(tracks, token));
+    } finally {
+      await db.customStatement('DROP INDEX probe_spec_idx');
+    }
+    expect(after, before);
+  });
 }

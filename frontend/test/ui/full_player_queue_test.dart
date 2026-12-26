@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +20,7 @@ import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 import 'fake_player_controls.dart';
 
@@ -29,7 +29,7 @@ void main() {
   late QueueRepository repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AppDatabase(memoryExecutor());
     await seedTestBinding(db); // queue/outbox writes are fenced
     repo = QueueRepository(db);
   });
@@ -881,9 +881,7 @@ void main() {
     });
   });
 
-  testWidgets('queue row tap and remove go to PlayerControls (SC-27)', (
-    tester,
-  ) async {
+  testWidgets('queue row tap and remove go to PlayerControls', (tester) async {
     await _seedQueueTracks(db, ['a', 'b', 'c']);
     final sessionId = await repo.createSessionFromExplicitList(
       sourceType: 'search',

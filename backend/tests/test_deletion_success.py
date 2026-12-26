@@ -74,7 +74,7 @@ def _keep_rows(world: World, uuid_id: str) -> None:
     sql(
         world,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-        " created_at, result_ref) VALUES (?, 'up-op', 'upload_commit', ?, 0, 'item-1')",
+        " created_at, result) VALUES (?, 'up-op', 'upload_commit', ?, 0, 'item-1')",
         (world.owner, "f" * 64),
     )
 

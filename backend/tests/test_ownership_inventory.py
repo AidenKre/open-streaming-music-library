@@ -19,7 +19,7 @@ import pytest
 from app.core.storage_limit import StorageLimitKind
 from app.database import ANY_OWNER
 from app.database.database import Database
-from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
+from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo, JournalRow
 from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
@@ -36,13 +36,21 @@ APP_DIR = Path(__file__).resolve().parents[1] / "app"
 OWNED = {
     "add_track",
     "insert_conversion_job",
-    "insert_journal_entry",
+    "insert_journal_entries",
     "insert_history_events",
     "seed_user_setting",
     "get_tracks",
     "get_tracks_count",
     "get_track_by_uuid",
     "apply_track_metadata_edit",
+    "apply_batch_metadata_edit",
+    # The batch edit's receipt and checks, read before any file is copied.
+    "plan_batch_edit",
+    # Its background job and its status.
+    "has_unended_batch_edit",
+    "accept_batch_edit",
+    "get_batch_edit",
+    "unfinished_batch_files",
     "get_track_file_path",
     "get_track_file",
     # Journal recovery: is a path some track's master (ANY_OWNER from recovery).
@@ -78,7 +86,9 @@ OWNED = {
     "bump_track_revision",
     "refresh_track_audio_properties",
     "list_journal_entries",
+    "get_journal_entry",
     "has_journal_entry_for_uuid",
+    "staged_master_copy",
     "delete_journal_entry",
     "get_tracks_missing_cover_art",
     "update_track_cover_art_id",
@@ -220,7 +230,6 @@ USER_ADMIN = {
     "mark_user_deleting",
     "purge_user_rows",
     "list_user_track_uuids_for_delete",
-    "get_cover_art_file_paths",
     "delete_user_row",
 }
 
@@ -267,6 +276,8 @@ IDENTITY_RECONCILE = {
 STORAGE_LEDGER = {
     "reserve_storage",
     "release_storage",
+    # By the ledger's own id, like the release.
+    "lower_storage",
     "storage_totals",
     # The startup reconcile: releases every lease of another (dead) boot id.
     "release_storage_leases_except",
@@ -389,6 +400,15 @@ DELETION_WORKER = {
     "deletion_job_has_pending_items",
 }
 
+# The batch edit worker, server-wide too: it claims any owner's batch and names the owner
+# of the claimed row in every later write. Its start-up step reclaims every owner's.
+BATCH_EDIT_WORKER = {
+    "claim_next_batch_edit",
+    "record_batch_edit_progress",
+    "refuse_batch_edit",
+    "reclaim_batch_edits",
+}
+
 # Deletion startup recovery, job reclaim and the quarantine janitor:
 # server-wide maintenance over every owner's deletion rows; every
 # write names the owner read from the row.
@@ -450,7 +470,7 @@ ANY_OWNER_SITES: set[tuple[str, str]] = {
     ("services/deletion_worker.py", "DeletionExecutor._delete_live"),
     # A tag edit's move and a conversion to another file type
     # never give a track a path that another track's row (of any owner) names.
-    ("services/master_replace.py", "move_to_new_path"),
+    ("services/master_replace.py", "refuse_taken_paths"),
     ("services/conversion.py", "ConversionOrchestrator._named_by_another_track"),
 }
 
@@ -479,6 +499,7 @@ def test_every_public_database_method_is_classified() -> None:
         LASTFM_SENDER,
         DELETION_WORKER,
         DELETION_RECOVERY,
+        BATCH_EDIT_WORKER,
     ]
     assert sum(len(g) for g in groups) == len(set().union(*groups)), "overlapping groups"
     assert _public_methods() == set().union(*groups)
@@ -572,14 +593,16 @@ def _event() -> HistoryEvent:
         lambda db, owner: Database.insert_conversion_job(
             db, "u", "aac", "m4a", 192, owner_id=owner
         ),
-        lambda db, owner: Database.insert_journal_entry(db, "inplace", "u", owner_id=owner),
+        lambda db, owner: Database.insert_journal_entries(
+            db, [JournalRow("inplace", "u")], owner_id=owner
+        ),
         lambda db, owner: Database.insert_history_events(db, [_event()], owner_id=owner),
         lambda db, owner: Database.seed_user_setting(db, owner_id=owner, key="k", value="v"),
     ],
     ids=[
         "add_track",
         "insert_conversion_job",
-        "insert_journal_entry",
+        "insert_journal_entries",
         "insert_history_events",
         "seed_user_setting",
     ],
@@ -623,6 +646,9 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.apply_track_metadata_edit(
             db, "u", {}, 1, owner_id=_ANY_OWNER_AS_ANY, file_size=SIZE_UNCHANGED
         ),
+        lambda db: Database.apply_batch_metadata_edit(
+            db, _ANY_OWNER_AS_ANY, owner_id=_ANY_OWNER_AS_ANY, now=0
+        ),
         lambda db: Database.update_track_cover_art_id(db, "u", 1, owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.mark_cover_art_unusable(db, "u", owner_id=_ANY_OWNER_AS_ANY),
         lambda db: Database.delete_journal_entry(db, 1, owner_id=_ANY_OWNER_AS_ANY),
@@ -651,6 +677,7 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         "settle_swap",
         "bump_revision",
         "edit",
+        "batch_edit",
         "update_cover_art",
         "mark_cover_art_unusable",
         "delete_journal_entry",
@@ -729,8 +756,9 @@ UNBOUND_DATABASE_SITES: set[tuple[str, str]] = {
     # Whether a kept row of the track waits for the next start (its job, by the row's owner).
     ("services/journal_recovery.py", "swap_waits_for_start"),
     # The move of a master: no path another track's row (of any owner) names; the durable points.
-    ("services/master_replace.py", "move_to_new_path"),
-    ("services/master_replace.py", "settle_old_master"),
+    ("services/master_replace.py", "refuse_taken_paths"),
+    ("services/master_replace.py", "move_all_to_new_paths"),
+    ("services/master_replace.py", "settle_old_masters"),
 }
 
 
