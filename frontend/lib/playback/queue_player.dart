@@ -400,7 +400,6 @@ class QueuePlayer extends Notifier<AudioState>
     );
   }
 
-  /// While streams can't play, the current one is left to its buffer.
   Future<void> _rebuildForQuality() async {
     if (state.queue.sessionId == null || _stopped != null) return;
     await _loaded.rebuildStreams(keepCurrent: _streamsUnavailable);
@@ -1107,9 +1106,11 @@ class QueuePlayer extends Notifier<AudioState>
       _recoveryExhausted = true; // until the next seed
       final blocked = _stoppedForServerBlock;
       await _endSound(
-        blocked != null && blocked.itemId == state.queue.currentItemId
+        _queueHasEnded
+            ? Duration.zero
+            : blocked != null && blocked.itemId == state.queue.currentItemId
             ? blocked.position
-            : (_queueHasEnded ? Duration.zero : state.playback.position),
+            : state.playback.position,
         EngineProcessingState.idle,
       );
     });

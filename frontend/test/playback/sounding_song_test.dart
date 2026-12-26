@@ -12,6 +12,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import '../helpers/playlist_audio_plugin.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/running_queue.dart';
+import '../helpers/server_binding.dart';
 
 const _place = Duration(minutes: 1, seconds: 30);
 
@@ -26,6 +27,7 @@ void main() {
   _failedRebuildTests();
   _endTests();
   _playedAgainTests();
+  _endedStopTests();
   _moveTests();
 }
 
@@ -355,6 +357,26 @@ void _playedAgainTests() {
 
       expect(queue.shown.$1, 'a');
       expect(await queue.uuids(), ['b', 'a', 'x']);
+    });
+  });
+}
+
+void _endedStopTests() {
+  group('a Stop of the ended queue', () {
+    test('after another server answered at the address saves the start of the '
+        'track', () async {
+      final queue = await RunningQueue.create(['b', 'a']);
+      await verifyGate(queue.gate, url: 'http://s', instanceId: 'own');
+      await queue.start(['b', 'a'], at: 'a');
+      await queue.playTo(const Duration(minutes: 3));
+      await queue.playToTheEnd();
+
+      final heard = queue.nextTask('media token');
+      await verifyGate(queue.gate, url: 'http://s', instanceId: 'another');
+      await (await heard).settled;
+      await queue.player.stop();
+
+      expect(await queue.storedPlace(), ('a', 0));
     });
   });
 }
