@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path, PurePath
 from types import EllipsisType
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger
@@ -21,7 +21,6 @@ from app.core.permission_refusal import (
     MAKE_FOLDER_IN_IT,
     OPEN_FOR_WRITING,
     permission_refusal,
-    report_permission_refusal,
 )
 from app.core.publish_facts import FoundOnDisk
 from app.core.sqlite_busy import is_sqlite_busy
@@ -30,7 +29,13 @@ from app.database.core import CoverArtGone
 from app.library import library_root
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services import audio_identity, metadata, organizer, upload_placement
+from app.services import (
+    audio_identity,
+    metadata,
+    music_disk,
+    organizer,
+    upload_placement,
+)
 from app.services.audio_identity import ExactAudioHash, identity_from_columns
 from app.services.duplicate_detection import exact_library_matches
 from app.services.identity_wakeup import Notifier
@@ -40,8 +45,6 @@ from app.services.path_sanitize import assert_within
 from app.services.upload_errors import (
     commit_disk_full,
     upload_commit_failed,
-    upload_library_changed,
-    upload_permission_refused,
 )
 from app.services.upload_receipt import (
     ReceiptFiles,
@@ -88,13 +91,7 @@ class SimulatedCrash(BaseException):
     """Test-only: raised by a seam to stop the publisher dead, like a process kill."""
 
 
-class _Refusal(NamedTuple):
-    error: PermissionError
-    path: str | PurePath  # the first name it gives inside the library folder
-    attempt: str = OPEN_FOR_WRITING
-
-
-def _library_refusal(exc: BaseException, root: Path) -> _Refusal | None:
+def _library_refusal(exc: BaseException, root: Path) -> upload_placement.DestinationRefused | None:
     """The system's refusal of access in ``exc`` when a path it names lies
     inside the library folder ``root``, else None."""
     refusal = permission_refusal(exc)
@@ -102,7 +99,7 @@ def _library_refusal(exc: BaseException, root: Path) -> _Refusal | None:
         return None
     for name in (refusal.filename, refusal.filename2):
         if name is not None and PurePath(name).is_relative_to(root):
-            return _Refusal(refusal, name)
+            return upload_placement.DestinationRefused(root, name, OPEN_FOR_WRITING, refusal)
     return None
 
 
@@ -144,6 +141,7 @@ class UploadPublisher:
         self._extract_art = extract_art
         self._seam = seam
         self._copy_floor_bytes = copy_floor_bytes
+        self.unusable_named: set[int] = set()  # the importers share it
         self._fallback_logged = set()  # fallback modes already reported to the operator
         self._fallback_lock = threading.Lock()  # several importers share this publisher
 
@@ -215,6 +213,8 @@ class UploadPublisher:
         if not placed:
             try:
                 placed = self._final_is_placed(prepared)
+            except upload_placement.LibraryChanged:
+                placed = False  # a refused folder proves nothing
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
                 log.warning("upload commit final name not examined: %s", type(e).__name__)
                 return "error"
@@ -234,6 +234,8 @@ class UploadPublisher:
         self, prepared: dict, final: Path | None, work_removed: bool, exc: BaseException
     ) -> str:
         try:
+            if not music_disk.music_disk_there(self._database, self._music_library_dir):
+                return "error"  # kept: tried again once the disk is back
             return self._fail(prepared, final, work_removed, exc)
         except Exception as e:  # recording the failure failed too
             if is_sqlite_busy(e):
@@ -349,8 +351,10 @@ class UploadPublisher:
                 final, **({} if demuxer is None else {"input_format": demuxer})
             )
         except metadata.CoverArtTooLarge:
-            data = None
+            data = b""
         if not data:
+            if data is None:
+                metadata.log_cover_unread("an upload", prepared["owner_id"])
             return None
         try:
             result = self._cover_art.add_album_art_with_status(data, owner_id=prepared["owner_id"])
@@ -451,7 +455,7 @@ class UploadPublisher:
                 else next(
                     (
                         PurePath(name)
-                        for name in (refusal.error.filename, refusal.error.filename2)
+                        for name in (refusal.refusal.filename, refusal.refusal.filename2)
                         if name is not None
                         and PurePath(name) != PurePath(root)
                         and PurePath(name).is_relative_to(root)
@@ -464,7 +468,7 @@ class UploadPublisher:
                 raise _MoveFailed(e) from e
             # The folder-making step of the placement: the line names the folder it was made in.
             error = upload_placement.DestinationRefused(
-                made_folder.parent, MAKE_FOLDER_IN_IT, refusal.error
+                root, made_folder.parent, MAKE_FOLDER_IN_IT, refusal.refusal
             )
             raise _MoveFailed(error) from e
         if placed is None:
@@ -504,20 +508,17 @@ class UploadPublisher:
                     library_root=self._library_root(owner),
                 ):
                     final = Path(prepared["final_path"])
+            except upload_placement.LibraryChanged:
+                pass  # a refused folder proves nothing, and refuses the import below
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
                 log.warning("upload commit final name not examined: %s", type(e).__name__)
                 return "error"
-        disk_full = is_disk_full(exc)
-        library_changed = isinstance(exc, upload_placement.LibraryChanged)
-        refused = self._permission_refusal_of(exc, owner)
-        # A changed library folder refuses every retry the same way: final, and
-        # only the operator can fix it, so the line names what was found.
-        if library_changed:
-            error = upload_library_changed()
-        elif refused is not None:
-            error = upload_permission_refused()
-        else:
-            error = commit_disk_full() if disk_full else upload_commit_failed()
+        cause = self._folder_cause(exc, owner)
+        # What is wrong with the library folder only the operator can fix, so the
+        # line names what was found.
+        error = upload_placement.library_folder_error(cause) or (
+            commit_disk_full() if is_disk_full(exc) else upload_commit_failed()
+        )
         if not self._database.fail_upload_publish(
             owner_id=owner,
             operation_uuid=op,
@@ -528,17 +529,9 @@ class UploadPublisher:
             retryable=error.retryable,
         ):
             return "error"
-        if isinstance(exc, upload_placement.LibraryChanged):
-            upload_placement.log_library_changed(owner, exc)
-        if refused is not None:
-            root, refusal = refused
-            report_permission_refusal(
-                user_id=owner,
-                root=root,
-                path=refusal.path,
-                attempt=refusal.attempt,
-                exc=refusal.error,
-            )
+        upload_placement.report_library_folder(
+            cause, owner_id=owner, get_user=self._database.get_user, named=self.unusable_named
+        )
         self._at("after_failure_journal")
         try:
             if final is not None:
@@ -555,23 +548,17 @@ class UploadPublisher:
         self._release_created_art(prepared)
         return "failed"
 
-    def _permission_refusal_of(
-        self, exc: BaseException, owner: int
-    ) -> tuple[Path, _Refusal] | None:
-        """With the library folder; None when the folder cannot be read (a busy database raises)."""
+    def _folder_cause(self, exc: BaseException, owner: int) -> BaseException:
+        """``exc``, or the refusal of access to the library folder that it holds;
+        ``exc`` when the folder cannot be read (a busy database raises)."""
+        if upload_placement.library_folder_error(exc) is not None:
+            return exc
         try:
-            root = self._library_root(owner)
-            if isinstance(exc, upload_placement.DestinationRefused):
-                refusal = (
-                    None if exc.refusal is None else _Refusal(exc.refusal, exc.path, exc.attempt)
-                )
-            else:
-                refusal = _library_refusal(exc, root)
+            return _library_refusal(exc, self._library_root(owner)) or exc
         except Exception as e:
             if is_sqlite_busy(e):
                 raise
-            return None
-        return None if refusal is None else (root, refusal)
+            return exc
 
     def _final_is_placed(self, prepared: dict) -> bool:
         """The final name is this operation's file (raises ``LinkUnknown``)."""

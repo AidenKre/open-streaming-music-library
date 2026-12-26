@@ -71,6 +71,7 @@ from app.services.identity_reasons import (
 from app.services.matching_helper import MatchingHelper, MatchingUnavailable
 from app.services.media_input import UPLOAD_PROBE_ARGS, demuxer_for
 from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES, build_track_metadata
+from app.services.music_disk import music_disk_there
 from app.services.path_sanitize import assert_within
 
 # Importing upload_receipt also registers the upload_items job table.
@@ -487,23 +488,18 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             idle_poll_s=idle_poll_s,
             kill_registry=registry,
         )
-        # The application's list of waiting work (None: an outcome the database
-        # refused to record is given back, and the item is checked again).
         self.waiting_work = waiting_work
-        # Failures the full database did not let this worker record, by list key:
-        # (claimed, error, path). Only this worker's thread reads or changes it.
+        # (claimed, error, path) by list key; only this worker's thread touches it.
         self._unrecorded = {}
         self._outcome_waits = False  # this step's failure waits on the list
         self._sources = sources
         self._turns = turns
-        # None only for a worker built directly by a test: it then compares
-        # prints in this process. A worker given a helper sends its library
-        # lookup to the helper; its second look, inside the write transaction,
-        # still compares in this process, against the few waiting prints that
-        # finished during this check.
+        # None only in tests. The helper does the library lookup; the second look,
+        # inside the write transaction, compares the few newer prints here.
         self._matching_helper = matching_helper
         self._database = database
         self._uploads_root = uploads_root
+        self._disk_there = partial(music_disk_there, database, settings.music_library_dir)
         self._fast_upload_steps = partial(
             fast_upload_steps,
             database,
@@ -771,6 +767,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
         """The next item at ``level`` (None: any level), users in turn."""
         from app.services import upload_zip  # upload_zip imports this module
 
+        if not self._disk_there():
+            return None  # waiting files stay as they are until the disk is back
         turns = self._turns
         return self._database.claim_upload_validation(
             boot_id=self._boot_id,
@@ -1060,13 +1058,15 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     def _safe_fail(
         self, claimed: dict, error: upload_errors.UploadError, path: Path | None
     ) -> CheckOutcome:
-        """Writes the failure. One the full database refused keeps this boot's
-        lease and waits on the list until the database lets it (the same
-        failure again, never a new check), and so does a late write the busy
-        database refused; the wait ends once it is written or is no longer
-        this boot's to write."""
+        """Writes the failure, or gives the item back while the music disk is away.
+        A write the full database refused (later: or the busy one) keeps this boot's
+        lease and waits on the list; the same failure is written again, never a new
+        check, until it lands or is no longer this boot's to write."""
         key = ("upload check failure", claimed["owner_id"], claimed["item_uuid"])
         late = key in self._unrecorded
+        if not late and not self._disk_there():  # no fault of the file
+            self.give_back(claimed)
+            return CheckOutcome.INTERRUPTED
         try:
             outcome = self._fail(claimed, error, path=path)
         except Exception as e:

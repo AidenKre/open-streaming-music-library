@@ -282,6 +282,11 @@ String? uploadDetailText(
           : storageLimitFileText,
     'upload_digest_mismatch' || 'upload_length_mismatch' =>
       'The server received different bytes than the file you picked.',
+    'upload_stored_file_changed' when fromArchive =>
+      'The file changed on the server after it was uploaded. Add the archive '
+          'again.',
+    'upload_stored_file_changed' =>
+      'The file changed on the server after it was uploaded. Add it again.',
     'upload_write_failed' => 'The server could not store the file.',
     // An archive's file list offers no Retry or Cancel for a file.
     'insufficient_storage' when fromArchive || !retryOffered =>

@@ -252,6 +252,18 @@ UPLOAD_ROWS = [
         None,
     ),
     (
+        "stored_file_changed",
+        "upload_stored_file_changed",
+        upload_errors.upload_stored_file_changed,
+        422,
+        _env(
+            "upload_stored_file_changed",
+            "This file changed on the server after it was received. Add it again to upload it.",
+            False,
+        ),
+        None,
+    ),
+    (
         "disk_full",
         "upload_disk_full",
         upload_errors.upload_disk_full,

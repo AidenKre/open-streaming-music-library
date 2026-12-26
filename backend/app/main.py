@@ -937,7 +937,7 @@ def _start_upload_importers(database: Database) -> None:
     app.state.upload_sources["upload_import"] = import_level
     pool.register_source_level(import_level)
     turns = UserTurns()
-    unusable_named: set[int] = set()  # one operator line per owner per start, for all workers
+    unusable_named = app.state.upload_publisher.unusable_named  # one line per owner per start
     _start_workers(
         app.state,
         "upload_commit_worker",

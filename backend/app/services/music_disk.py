@@ -1,5 +1,5 @@
-"""Whether the disk with the music is there, decided once at the start: the mark file
-at the top of the music folder holds the value that the database knows."""
+"""Whether the disk with the music is there: the mark file at the top of the music
+folder holds the value that the database knows."""
 
 from pathlib import Path
 
@@ -44,7 +44,7 @@ def prepare_music_folder(database: Database, settings: Settings) -> bool:
     folder as it is and marks it."""
     folder = settings.music_library_dir
     mark = database.read_setting(MARK_KEY)
-    if mark is not None and not _has_mark(folder, mark):
+    if not _is_marked(folder, mark):
         operator_logger.error(
             "The music disk is not there: the folder in MUSIC_LIBRARY_DIR has no file %s with "
             "the text %s. Until the next start nothing is imported, edited, converted or deleted, "
@@ -63,6 +63,16 @@ def prepare_music_folder(database: Database, settings: Settings) -> bool:
     if database.read_setting(MARK_KEY) is None:
         _store_mark_of(folder, database)
     return True
+
+
+def music_disk_there(database: Database, folder: Path) -> bool:
+    """Whether the disk with the music is there now."""
+    return _is_marked(folder, database.read_setting(MARK_KEY))
+
+
+def _is_marked(folder: Path, mark: str | None) -> bool:
+    """A database with no mark yet takes the folder as it is."""
+    return mark is None or _has_mark(folder, mark)
 
 
 def _store_mark_of(folder: Path, database: Database) -> None:
