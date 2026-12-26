@@ -311,4 +311,18 @@ void _mergeTests() {
     );
     expect(await h.catalog(), before, reason: 'reading it changes nothing');
   });
+
+  test('reading what a queued merge does rebuilds no search entry', () async {
+    final indexed = CustomStatementCounter(where: (s) => s.contains('fts_'));
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(
+      testDatabase(interceptor: indexed),
+      server,
+    );
+    await h.renameThatAsks(server);
+    final question = (await h.editIssues()).single as MergeQuestion;
+    final before = indexed.count;
+    await readTestProvider(h.container, queuedMergeProvider(question));
+    expect(indexed.count, before);
+  });
 }

@@ -44,7 +44,7 @@ class ArtistMergePreviews {
   /// them; the tags stay renamed. Null when no other artist has the name any
   /// more.
   Future<ArtistMergePreview?> readQueued(MergeQuestion question) =>
-      _db.withRowEditsLifted(
+      _db.readWithRowEditsLifted(
         () => _read(
           question.renamed,
           question.newName,
@@ -57,8 +57,8 @@ final artistMergePreviewsProvider = Provider<ArtistMergePreviews>(
   (ref) => ArtistMergePreviews(ref.watch(databaseProvider)),
 );
 
-/// Reading it writes to the tables of the unsent edits, so what watches those
-/// must not start it again.
+/// Reading it wakes what watches the tables of the library and the unsent
+/// edits, so those must not start it again.
 final queuedMergeProvider = FutureProvider.autoDispose
     .family<ArtistMergePreview?, MergeQuestion>(
       (ref, question) =>
