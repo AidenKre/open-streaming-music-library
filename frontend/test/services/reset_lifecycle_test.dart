@@ -27,12 +27,12 @@ class _Loss implements LossReporter {
   _Loss(this.summary);
   final String? summary;
   @override
-  Future<String?> pendingLossSummary() async => summary;
+  Future<List<String>> pendingLosses() async => [?summary];
 }
 
 class _BrokenLoss implements LossReporter {
   @override
-  Future<String?> pendingLossSummary() async => throw StateError('db locked');
+  Future<List<String>> pendingLosses() async => throw StateError('db locked');
 }
 
 void main() {
