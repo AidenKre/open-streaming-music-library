@@ -12,11 +12,11 @@ anything that may still write is alive:
    folder look, sender, deletion, janitor, commit, validation, identity);
 4. the work pool is closed, so a worker waiting for a slot ends;
 5. the identity registry (shared with imports) is closed;
-6. the watchers are stopped and their running imports drained;
+6. the conversion orchestrator is shut down, and the watchers are stopped and their
+   running imports drained;
 7. every listed worker is joined, in list order (the settle check first: a
    refresh that still writes keeps the instance lock);
-8. the conversion orchestrator is shut down, then the pool's running jobs get what is
-   left of the joins' deadline;
+8. the pool's running jobs get what is left of the joins' deadline;
 9. the Last.fm client is closed, or, while the sender still runs, when it ends;
 10. the database's held connection is closed (after
     everything that was asked to stop, so that its close is the last one and
@@ -120,6 +120,7 @@ NORMAL_SHUTDOWN = [
     "size pass request_stop",
     "work pool close",
     "identity registry close",
+    "conversion stop",
     "watchers stop",
     "settle check join",
     "import folder look join",
@@ -134,7 +135,6 @@ NORMAL_SHUTDOWN = [
     "validation 2 join",
     "identity join",
     "size pass join",
-    "conversion stop",
     "lastfm client close",
     "database connection close",
     "history hook removed",

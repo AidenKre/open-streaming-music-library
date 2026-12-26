@@ -128,3 +128,41 @@ def test_the_jobs_get_what_the_workers_left_of_the_one_stop_deadline(
         monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: now[0], time=time.time))
 
     assert waited == [7.0]
+
+
+def test_a_worker_that_uses_the_whole_stop_time_leaves_a_stopped_conversion_ended(
+    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main = configure_app(env=ONE_SLOT)
+    entered, killed = threading.Event(), threading.Event()
+    left_running: list[object] = []
+
+    def conversion(slot: object) -> None:
+        entered.set()
+        killed.wait(10)
+
+    try:
+        with TestClient(main.app):
+            state = main.app.state
+            state.encoder_coordinator.submit_conversion(conversion)
+            assert entered.wait(5)
+            real_kill, real_join = state.conversion_orchestrator.shutdown, main._join
+            real_wait = state.work_pool.unfinished_jobs
+
+            def slow_join(workers: object, deadline: float) -> None:
+                real_wait(1)  # the time it takes to end once killed
+                real_join(workers, deadline)
+                monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: deadline))
+
+            monkeypatch.setattr(
+                state.conversion_orchestrator, "shutdown", lambda: (real_kill(), killed.set())
+            )
+            monkeypatch.setattr(main, "_join", slow_join)
+            monkeypatch.setattr(
+                state.work_pool,
+                "unfinished_jobs",
+                lambda timeout: left_running.append(jobs := real_wait(timeout)) or jobs,
+            )
+        assert left_running == [set()]
+    finally:
+        killed.set()

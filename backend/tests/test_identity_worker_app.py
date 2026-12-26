@@ -248,7 +248,8 @@ def test_shutdown_stops_the_worker_before_the_orchestrator(
 
     assert worker.events[0] == "start"
     assert worker.events.index("request_stop") < worker.events.index("registry close")
-    assert worker.events.index("join") < worker.events.index("orchestrator shutdown")
+    asked, stopped = worker.events.index("request_stop"), worker.events.index("join")
+    assert asked < worker.events.index("orchestrator shutdown") < stopped
 
 
 def test_the_instance_lock_is_kept_until_a_slow_worker_ends(

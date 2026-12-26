@@ -1339,20 +1339,20 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
             held = getattr(state, name, None)
             if held is not None:
                 step(held.close)
-        leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
-        deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
-        _join(workers, deadline)
         # Closing the conversion registry kills a running conversion's ffmpeg (it
         # runs in its own session and would outlive this process) and kills on
         # arrival one that starts later; the job's own thread then puts that job
         # back to 'queued', and a job that was only queued stays queued for the next
-        # start. A job past its ffmpeg is moving files: the pool's jobs get what the
-        # workers leave of the one deadline. Every job still 'running' is then put
-        # back to 'queued' before the database closes, so the outcome does not depend
-        # on which write comes first.
+        # start. A job past its ffmpeg is moving files and is waited for below.
         orchestrator = getattr(state, "conversion_orchestrator", None)
         if orchestrator:
             step(orchestrator.shutdown)
+        leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
+        deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
+        _join(workers, deadline)
+        # The pool's jobs get what the workers leave of the one deadline. Every
+        # conversion still 'running' is then put back to 'queued' before the database
+        # closes, so the outcome does not depend on which write comes first.
         pool = getattr(state, "work_pool", None)
         if pool is not None:
             unfinished_jobs = step(pool.unfinished_jobs, deadline - time.monotonic()) or set()
