@@ -135,6 +135,7 @@ def test_a_source_that_vanishes_under_the_tag_tool_is_told_as_missing(
     assert _refusal(db, commit)[:2] == ("failed", "upload_source_missing")
 
 
+@pytest.mark.requires_chmod_denial
 def test_a_source_that_cannot_be_read_after_the_tag_tool_failed_keeps_the_tag_failure(
     db: OwnedTestDatabase, music: Path
 ) -> None:
