@@ -1258,16 +1258,18 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   /// A failure held for outstanding index reports, once the plugin has
   /// stopped on it, is the settled source's (as at a stale settle): the
-  /// report may never come.
+  /// report may never come. A seek that waits is over then.
   void _releaseHeldIfStopped() {
     if (_heldFailure == null ||
-        _pendingTransitions > 0 ||
-        _diverged ||
         _player.processingState != ja.ProcessingState.idle) {
       return;
     }
-    _reportHeldFailure();
+    if (_stoppedOnFailure?.isCompleted == false) _stoppedOnFailure!.complete();
+    if (_pendingTransitions == 0 && !_diverged) _reportHeldFailure();
   }
+
+  /// Ends the wait for the newest seek.
+  Completer<void>? _stoppedOnFailure;
 
   /// An uncertain failure waiting for its transition to settle.
   ja.PlayerException? _heldFailure;
@@ -1510,7 +1512,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // An indexed seek moves the plugin to another item (same rule as an edit).
     if (index != null && _live(generation)) _planSeek(index);
     try {
-      await _player.seek(position, index: index);
+      final stopped = _stoppedOnFailure = Completer<void>();
+      // A plugin that stops on a failure never completes the seek.
+      await Future.any([_player.seek(position, index: index), stopped.future]);
       _sound.jumped();
       // Its index reports come before its result: the plugin is proven there,
       // also when a remove reported another index than the planned one.

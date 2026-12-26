@@ -23,6 +23,7 @@ void main() {
   _newPlaceTests();
   _offlineSyncTests();
   _qualityTests();
+  _failedRebuildTests();
   _endTests();
   _playedAgainTests();
   _moveTests();
@@ -245,6 +246,36 @@ void _qualityTests() {
       await pumpEventQueue();
 
       expect(queue.shown.$2, later);
+    });
+  });
+}
+
+void _failedRebuildTests() {
+  group('a new stream that fails while the seek back to it waits', () {
+    test('is told as the failure of that stream', () async {
+      final plugin = _Plugin();
+      final engine = JustAudioEngine(plugin, streamBaseUrl: 'http://server:9');
+      addTearDown(engine.dispose);
+      final failed = <int?>[];
+      engine.sourceFailures
+          .where((failure) => !failure.uncertain)
+          .listen((failure) => failed.add(failure.source?.itemId));
+      await engine.setSeed([
+        playbackEntry(1),
+        playbackEntry(2),
+        playbackEntry(3),
+      ], currentItemId: 2);
+      await pumpEventQueue();
+      // The audio player never ends this seek.
+      plugin.holdsMoves = true;
+      await engine.rebuildStreams();
+      await pumpEventQueue();
+
+      plugin.state = ja.ProcessingState.idle;
+      plugin.fail('unreachable');
+      await pumpEventQueue();
+
+      expect(failed, [2]);
     });
   });
 }
