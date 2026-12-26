@@ -101,7 +101,7 @@ class BrowseRepository {
   /// [downloadedArtFirst] a cover that is on the device is taken before others.
   Stream<AlbumSummary?> watchAlbumSummary(
     AlbumScope album, {
-    bool downloadedArtFirst = false,
+    required bool downloadedArtFirst,
   }) {
     return _db
         .watchAlbumSummary(
@@ -169,7 +169,7 @@ class BrowseRepository {
 
   /// The artist [id], live. Null while the library does not have them; one
   /// without a track is there. [downloadedArtFirst] as in [watchAlbumSummary].
-  Stream<ArtistUI?> watchArtist(int id, {bool downloadedArtFirst = false}) =>
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
       _db
           .watchArtist(id, downloadedArtFirst: downloadedArtFirst)
           .map(

@@ -305,6 +305,8 @@ void _reconnectTests() {
     expect(lookOf(tester, coverOf(3)), {CoverLook.shimmer});
 
     await stage.fail(3);
+    // A load that followed the failure would begin with this frame.
+    await tester.pump();
     expect(stage.covers.loadedIds, [1, 2, 3, 3, 3]);
     expect(lookOf(tester, coverOf(3)), {CoverLook.placeholder});
     await stage.reconnect();

@@ -37,6 +37,12 @@ class _NotingPrinter extends CoverPrinter {
       seed: seed,
     );
   }
+
+  Future<void> untilAsked(WidgetTester tester, int count) => runAsyncUntil(
+    tester,
+    () => asked.length == count,
+    reason: '$count covers to ask for a print',
+  );
 }
 
 Widget _covers(List<int> ids) => Row(
@@ -90,6 +96,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _orderTests();
+  _hiddenFromTheStartTests();
 }
 
 void _orderTests() {
@@ -107,11 +114,6 @@ void _orderTests() {
       );
       final printer = _NotingPrinter(stage.prints.run);
       addTearDown(printer.dispose);
-      Future<void> untilAsked(int count) => runAsyncUntil(
-        tester,
-        () => printer.asked.length == count,
-        reason: '$count covers to ask for a print',
-      );
       final (:pages, :open) = build();
       await stage.show([
         ProviderScope(
@@ -119,11 +121,11 @@ void _orderTests() {
           child: pages,
         ),
       ], size: 400);
-      await untilAsked(3);
+      await printer.untilAsked(tester, 3);
       await stage.untilPrinting(1);
 
       open();
-      await untilAsked(4);
+      await printer.untilAsked(tester, 4);
       for (var print = 2; print <= 4; print++) {
         stage.prints.finish(const Color(0xFF00FF00));
         await stage.untilPrinting(print);
@@ -136,4 +138,40 @@ void _orderTests() {
       await stage.untilLook(coverOf(4), .picture);
     });
   }
+}
+
+void _hiddenFromTheStartTests() {
+  testWidgets('covers that were never in sight are printed after the one that '
+      'is', (tester) async {
+    final picture = stripes();
+    final stage = CoverStage(
+      tester,
+      style: .asciiFullColor,
+      ready: {for (var id = 1; id <= 4; id++) id: picture},
+    );
+    final printer = _NotingPrinter(stage.prints.run);
+    addTearDown(printer.dispose);
+    Future<void> show(List<Widget> covers) => stage.show([
+      ProviderScope(
+        overrides: [coverPrinterProvider.overrideWithValue(printer)],
+        child: Column(children: covers),
+      ),
+    ], size: 400);
+    final hidden = TickerMode(enabled: false, child: _covers(const [1, 2, 3]));
+    await show([hidden]);
+    await printer.untilAsked(tester, 3);
+    await stage.untilPrinting(1);
+
+    await show([
+      hidden,
+      _covers(const [4]),
+    ]);
+    await printer.untilAsked(tester, 4);
+    stage.prints.finish(const Color(0xFF00FF00));
+    await stage.untilPrinting(2);
+
+    expect(stage.prints.seeds, [printer.asked.first, 4]);
+    stage.prints.finish(const Color(0xFF00FF00));
+    await stage.untilLook(coverOf(4), .picture);
+  });
 }

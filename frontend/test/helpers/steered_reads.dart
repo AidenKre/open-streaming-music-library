@@ -131,7 +131,7 @@ class SteeredReads extends BrowseRepository {
   @override
   Stream<AlbumSummary?> watchAlbumSummary(
     AlbumScope album, {
-    bool downloadedArtFirst = false,
+    required bool downloadedArtFirst,
   }) {
     summaryReads++;
     return isSummaryFailing
@@ -143,7 +143,7 @@ class SteeredReads extends BrowseRepository {
   }
 
   @override
-  Stream<ArtistUI?> watchArtist(int id, {bool downloadedArtFirst = false}) =>
+  Stream<ArtistUI?> watchArtist(int id, {required bool downloadedArtFirst}) =>
       isArtistFailing
       ? Stream.error(_diskError())
       : super.watchArtist(id, downloadedArtFirst: downloadedArtFirst);

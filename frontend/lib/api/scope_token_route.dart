@@ -12,10 +12,10 @@ import 'package:riverpod/riverpod.dart';
 /// withheld.
 ///
 /// The cache runs only a few downloads at a time, so one that goes silent would
-/// keep its place for good: a request that gets no byte for [silenceLimit] is
+/// keep its place for good: a request that gets no byte for [_silenceLimit] is
 /// given up.
 class ScopeTokenRoute {
-  static const silenceLimit = Duration(seconds: 60);
+  static const _silenceLimit = Duration(seconds: 60);
 
   AuthenticatedClient? _current;
   late final http.Client _client = _RouteClient(this);
@@ -51,7 +51,7 @@ class _RouteClient extends http.BaseClient {
           )..headers.addAll(request.headers),
         )
         .timeout(
-          ScopeTokenRoute.silenceLimit,
+          ScopeTokenRoute._silenceLimit,
           onTimeout: () {
             givenUp.complete();
             throw _silence;
@@ -59,7 +59,7 @@ class _RouteClient extends http.BaseClient {
         );
     return http.StreamedResponse(
       response.stream.timeout(
-        ScopeTokenRoute.silenceLimit,
+        ScopeTokenRoute._silenceLimit,
         onTimeout: (picture) {
           picture
             ..addError(_silence)
@@ -77,7 +77,7 @@ class _RouteClient extends http.BaseClient {
 
   static final _silence = TimeoutException(
     'The server went silent',
-    ScopeTokenRoute.silenceLimit,
+    ScopeTokenRoute._silenceLimit,
   );
 
   @override

@@ -391,7 +391,7 @@ mixin _BrowseQueries on _$AppDatabase {
   /// a usable download with a cover gives it, if there is one.
   Stream<List<QueryRow>> watchArtist(
     int id, {
-    bool downloadedArtFirst = false,
+    required bool downloadedArtFirst,
   }) => _selectArtists([id], downloadedArtFirst: downloadedArtFirst).watch();
 
   Selectable<QueryRow> _selectArtists(
@@ -624,7 +624,7 @@ mixin _BrowseQueries on _$AppDatabase {
   /// [downloadedArtFirst] as in [watchArtist].
   Stream<List<QueryRow>> watchAlbumSummary(
     int albumId, {
-    bool downloadedArtFirst = false,
+    required bool downloadedArtFirst,
   }) {
     const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
     return customSelect(
