@@ -3,7 +3,7 @@ that is imported under their name takes the place of the lost one."""
 
 import logging
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -124,7 +124,11 @@ def is_gone(library: Library, uuid_id: str, path: str) -> bool:
 
 def gone_tracks(library: Library, uuid_ids: Iterable[str]) -> frozenset[str]:
     """The tracks of ``uuid_ids`` that are ``is_gone``."""
-    paths = {uuid_id: library.get_track_file_path(uuid_id) for uuid_id in uuid_ids}
+    return gone_among(library, {u: library.get_track_file_path(u) for u in uuid_ids})
+
+
+def gone_among(library: Library, paths: Mapping[str, str | None]) -> frozenset[str]:
+    """The tracks of ``paths`` (each track's file path by UUID) that are ``is_gone``."""
     return frozenset(u for u, path in paths.items() if path and is_gone(library, u, path))
 
 
