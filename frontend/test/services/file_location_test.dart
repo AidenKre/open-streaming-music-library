@@ -29,14 +29,14 @@ const _markOnLinux = [
 ];
 
 /// A computer whose disk holds [paths]. It writes down each command and each
-/// question to Finder, the program or the method first.
+/// question to the app's runner, the program or the method first.
 class _Computer {
   _Computer(
     this.platform, {
     this.paths = const {},
     this.exitCodes = const {},
     this.missingPrograms = const {},
-    this.finder = const {},
+    this.runner = const {},
     this.ends = const {},
   }) {
     final messenger =
@@ -45,7 +45,7 @@ class _Computer {
       call,
     ) async {
       asked.add([call.method, call.arguments as String]);
-      return finder[call.method] ??
+      return runner[call.method] ??
           (throw PlatformException(code: 'no', message: '${call.arguments}'));
     });
     addTearDown(
@@ -61,8 +61,8 @@ class _Computer {
   final Map<String, int> exitCodes;
   final Set<String> missingPrograms;
 
-  /// Finder's answer by method; without one it fails.
-  final Map<String, bool> finder;
+  /// The runner's answer by method; without one it fails.
+  final Map<String, bool> runner;
 
   /// When a program ends, by program; at once unless given.
   final Map<String, Future<void>> ends;
@@ -190,71 +190,60 @@ void _openFileManagerTests() {
     await tester.pump(const Duration(seconds: 1));
     expect(answer, ShowFileAnswer.notOpened);
   });
+
+  testWidgets('on Linux a file manager that does not answer is given up after '
+      'three seconds, and the folder opens', (tester) async {
+    final computer = _Computer(
+      TargetPlatform.linux,
+      paths: {_linuxFolder, _linuxFile},
+      ends: {'dbus-send': Completer<void>().future},
+    );
+    ShowFileAnswer? answer;
+    unawaited(computer.show(_linuxFile).then((it) => answer = it));
+
+    await tester.pump(const Duration(milliseconds: 2900));
+    expect(answer, isNull);
+    expect(computer.asked, [_markOnLinux]);
+
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(answer, ShowFileAnswer.folderOpened);
+    expect(computer.asked, [
+      _markOnLinux,
+      ['xdg-open', _linuxFolder],
+    ]);
+  });
 }
 
 void _windowsTests() {
   group('on Windows', () {
-    // Explorer exits with 1 whatever it did.
-    const exitCodes = {'explorer.exe': 1};
-
-    test('Explorer is given the path as an argument of its own', () async {
+    test('the runner is asked to mark a file whose path has a comma and no '
+        'space', () async {
       final computer = _Computer(
         TargetPlatform.windows,
-        paths: {_windowsFolder, _windowsFile},
-        exitCodes: exitCodes,
+        runner: {'markFile': true},
       );
 
-      expect(await computer.show(_windowsFile), ShowFileAnswer.fileMarked);
+      expect(
+        await computer.show(r'C:\a,b\1,2.flac'),
+        ShowFileAnswer.fileMarked,
+      );
       expect(computer.asked, [
-        ['explorer.exe', '/select,', _windowsFile],
+        ['markFile', r'C:\a,b\1,2.flac'],
       ]);
     });
 
-    test('a file that is gone opens its folder', () async {
+    test('a file the runner cannot mark opens its folder', () async {
       final computer = _Computer(
         TargetPlatform.windows,
-        paths: {_windowsFolder},
-        exitCodes: exitCodes,
+        runner: {'markFile': false, 'openFolder': true},
       );
 
       expect(await computer.show(_windowsFile), ShowFileAnswer.folderOpened);
       expect(computer.asked, [
-        ['explorer.exe', _windowsFolder],
+        ['markFile', _windowsFile],
+        ['openFolder', _windowsFolder],
       ]);
     });
-
-    test('a folder that is gone is said, and Explorer, which would open '
-        'another one, is not started', () async {
-      final computer = _Computer(TargetPlatform.windows, exitCodes: exitCodes);
-
-      expect(await computer.show(_windowsFile), ShowFileAnswer.notOpened);
-      expect(computer.asked, isEmpty);
-    });
-
-    test(
-      'a path Explorer would split at its comma is not given to it',
-      () async {
-        final computer = _Computer(
-          TargetPlatform.windows,
-          paths: {
-            r'C:\Music',
-            r'C:\Music\1,2.flac',
-            r'C:\a,b',
-            r'C:\a,b\3.flac',
-          },
-          exitCodes: exitCodes,
-        );
-
-        expect(
-          await computer.show(r'C:\Music\1,2.flac'),
-          ShowFileAnswer.folderOpened,
-        );
-        expect(await computer.show(r'C:\a,b\3.flac'), ShowFileAnswer.notOpened);
-        expect(computer.asked, [
-          ['explorer.exe', r'C:\Music'],
-        ]);
-      },
-    );
   });
 }
 
@@ -264,7 +253,7 @@ void _macTests() {
     test('Finder is asked for a file the app itself cannot see', () async {
       final computer = _Computer(
         TargetPlatform.macOS,
-        finder: {'markFile': true},
+        runner: {'markFile': true},
       );
 
       expect(await computer.show(_macFile), ShowFileAnswer.fileMarked);
@@ -276,7 +265,7 @@ void _macTests() {
     test('a file Finder does not find opens its folder', () async {
       final computer = _Computer(
         TargetPlatform.macOS,
-        finder: {'markFile': false, 'openFolder': true},
+        runner: {'markFile': false, 'openFolder': true},
       );
 
       expect(await computer.show(_macFile), ShowFileAnswer.folderOpened);
@@ -289,7 +278,7 @@ void _macTests() {
     test('a folder Finder does not open is said', () async {
       final computer = _Computer(
         TargetPlatform.macOS,
-        finder: {'markFile': false, 'openFolder': false},
+        runner: {'markFile': false, 'openFolder': false},
       );
 
       expect(await computer.show(_macFile), ShowFileAnswer.notOpened);
@@ -317,7 +306,7 @@ void _privacyTests() {
           final device = _Computer(
             platform,
             paths: {folder, file},
-            missingPrograms: {'dbus-send', 'xdg-open', 'explorer.exe'},
+            missingPrograms: {'dbus-send', 'xdg-open'},
           );
           expect(
             await device.show(file),

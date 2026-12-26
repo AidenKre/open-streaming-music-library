@@ -43,33 +43,25 @@ class _Recorder implements ListenRecorder {
 }
 
 void _inFront() {
-  for (final (name, device, behindWithoutFocus) in [
-    ('a phone', iPhoneDevice, true),
-    ('a computer', macDevice, false),
-  ]) {
-    test('$name: the app is in front until it is told otherwise', () {
-      final container = ProviderContainer(
-        overrides: [
-          capabilitiesProvider.overrideWithValue(device),
-          historySyncTriggersProvider.overrideWithValue(_Triggers()),
-          recoveryServiceProvider.overrideWith(_Recovery.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      bool inFrontAfter(AppLifecycleState state) {
-        container.read(appLifecycleServiceProvider).changed(state);
-        return container.read(appIsInFrontProvider);
-      }
+  test('a window or a half of the screen without focus is still in front, and '
+      'a hidden app is not', () {
+    final container = ProviderContainer.test(
+      overrides: [
+        capabilitiesProvider.overrideWithValue(androidDevice),
+        historySyncTriggersProvider.overrideWithValue(_Triggers()),
+        recoveryServiceProvider.overrideWith(_Recovery.new),
+      ],
+    );
+    bool inFrontAfter(AppLifecycleState state) {
+      container.read(appLifecycleServiceProvider).changed(state);
+      return container.read(appIsInFrontProvider);
+    }
 
-      expect(container.read(appIsInFrontProvider), isTrue);
-      expect(
-        inFrontAfter(AppLifecycleState.inactive),
-        behindWithoutFocus ? isFalse : isTrue,
-      );
-      expect(inFrontAfter(AppLifecycleState.hidden), isFalse);
-      expect(inFrontAfter(AppLifecycleState.resumed), isTrue);
-    });
-  }
+    expect(container.read(appIsInFrontProvider), isTrue);
+    expect(inFrontAfter(AppLifecycleState.inactive), isTrue);
+    expect(inFrontAfter(AppLifecycleState.hidden), isFalse);
+    expect(inFrontAfter(AppLifecycleState.resumed), isTrue);
+  });
 }
 
 void main() {
@@ -129,18 +121,29 @@ void main() {
     expect(recorderBuilds, 0);
   });
 
-  for (final (name, device) in [
-    ('android', androidDevice),
-    ('iOS', iPhoneDevice),
-  ]) {
-    for (final state in AppLifecycleState.values) {
-      test('$name ${state.name}: history polls only when resumed; '
-          'the recorder hears every state', () {
+  test('on every device the history polls while the app can be seen, also '
+      'without focus, recovery runs only on resume and the recorder hears '
+      'every state', () {
+    const polls = {
+      AppLifecycleState.resumed: true,
+      AppLifecycleState.inactive: true,
+      AppLifecycleState.hidden: false,
+      AppLifecycleState.paused: false,
+      AppLifecycleState.detached: false,
+    };
+    for (final device in [
+      androidDevice,
+      iPhoneDevice,
+      macDevice,
+      windowsDevice,
+      linuxDevice,
+    ]) {
+      for (final state in AppLifecycleState.values) {
         final c = scope(device);
         c.read(recoveryServiceProvider);
         c.listen(listenRecorderProvider, (_, _) {});
         c.read(appLifecycleServiceProvider).changed(state);
-        expect(triggers.foreground, [state == AppLifecycleState.resumed]);
+        expect(triggers.foreground, [polls[state]], reason: state.name);
         expect(
           recovery.runs,
           state == AppLifecycleState.resumed
@@ -148,38 +151,7 @@ void main() {
               : <RecoveryTrigger>[],
         );
         expect(recorder.states, [state]);
-      });
+      }
     }
-  }
-
-  // Desktop: `inactive` is a visible window without focus: the history
-  // poll keeps running; only a hidden (or paused/detached) window
-  // counts as background.
-  for (final (name, device) in [
-    ('macOS', macDevice),
-    ('windows', windowsDevice),
-    ('linux', linuxDevice),
-  ]) {
-    for (final state in AppLifecycleState.values) {
-      final polls =
-          state == AppLifecycleState.resumed ||
-          state == AppLifecycleState.inactive;
-      test('$name ${state.name}: history polls '
-          '${polls ? 'while the window is visible' : 'not at all'}', () {
-        final c = scope(device);
-        c.read(recoveryServiceProvider);
-        c.listen(listenRecorderProvider, (_, _) {});
-        c.read(appLifecycleServiceProvider).changed(state);
-        expect(triggers.foreground, [polls]);
-        // Recovery still runs only on a real resume (focus regained).
-        expect(
-          recovery.runs,
-          state == AppLifecycleState.resumed
-              ? [RecoveryTrigger.appResume]
-              : <RecoveryTrigger>[],
-        );
-        expect(recorder.states, [state]);
-      });
-    }
-  }
+  });
 }
