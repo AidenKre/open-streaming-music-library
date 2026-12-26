@@ -126,6 +126,24 @@ void _closeTests() {
   });
 }
 
+void _closeAboveTests() {
+  test('closing all above a page of the shown tab counts for it once, and not '
+      'when it is on top already', () {
+    final lowest = OpenPage(ShellTab.home, 0, albumDestination(1));
+    _commands
+      ..open(albumDestination(1))
+      ..open(albumDestination(2))
+      ..open(albumDestination(3))
+      ..closeAbove(lowest);
+    expect(_state().pages, [albumDestination(1)]);
+    expect(_counts(), {1: 1});
+
+    _commands.closeAbove(lowest);
+    expect(_state().pages, [albumDestination(1)]);
+    expect(_counts(), {1: 1});
+  });
+}
+
 void _sameDestinationTests() {
   test('a destination has one count over all its places and tabs, until the '
       'last of them closes', () {
@@ -228,6 +246,7 @@ void main() {
   _riseTests();
   _noRiseTests();
   _closeTests();
+  _closeAboveTests();
   _sameDestinationTests();
   _manyStepsTests();
 }

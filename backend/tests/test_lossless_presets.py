@@ -89,8 +89,7 @@ def test_a_stream_judges_the_file_by_the_row_it_has_read_and_asks_the_library_no
 def test_files_prepared_ahead_follow_the_same_rule(rig: PresetRig, ahead: str) -> None:
     tracks = rig.add_low()
     if ahead == "prefetch":
-        for track in tracks.values():
-            rig.encoder.enqueue_prefetch(track.uuid_id, "320")
+        rig.encoder.enqueue_prefetch([track.uuid_id for track in tracks.values()], "320")
     else:
         rig.encoder.set_default_quality("320")
 
