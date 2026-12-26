@@ -85,9 +85,10 @@ class BatchEditSender {
 
   /// Sends every batch that may go, each once; one that lost deleted tracks
   /// goes again. A call during a pass runs another one after it, since what may
-  /// go can have changed. A pass ends with a sync when a saved edit, of a batch
-  /// or of single tracks, can have moved tracks that this device has not read
-  /// back. A [ServerInstanceChangedException] is the caller's to report.
+  /// go can have changed. A pass that gets to its end syncs when a saved edit,
+  /// of a batch or of single tracks, can have moved tracks that this device has
+  /// not read back, unless a sync of the pass has failed. A
+  /// [ServerInstanceChangedException] is the caller's to report.
   Future<void> send(String bindingToken) {
     _token = bindingToken;
     return _nextPass ??= _passes.run(() {
