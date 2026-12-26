@@ -266,8 +266,9 @@ def _release_source(
 
 
 def _remove_placed_final(database: Database, row: dict, root: Path, files: ReceiptFiles) -> bool:
-    """``final_path`` is set only when this operation placed it; it goes unless a
-    track of any owner names it. ``root`` is the owner's library root."""
+    """``final_path`` is set when this operation placed it, or may have (a refused
+    library folder); it goes unless a track of any owner names it. ``root`` is the
+    owner's library root."""
     if not row.get("final_path"):
         return True
     final = Path(row["final_path"])
@@ -465,13 +466,14 @@ def advance_if_placed(
     audio cannot be examined."""
     if row["state"] != "prepared" or not row.get("work_path") or not row.get("final_path"):
         return row
-    placed = upload_placement.final_is_placed(
-        row,
-        uploads_root=uploads_root,
-        library_root=upload_placement.owner_library_root(
+    try:
+        root = upload_placement.owner_library_root(
             music_library_dir, database.get_user(row["owner_id"])
-        ),
-        audio=audio,
+        )
+    except upload_placement.LibraryChanged:
+        return row  # nothing is proven; the publisher records the refused folder
+    placed = upload_placement.final_is_placed(
+        row, uploads_root=uploads_root, library_root=root, audio=audio
     )
     if placed and database.mark_upload_commit_moved(
         owner_id=row["owner_id"], operation_uuid=row["operation_uuid"], now=int(time.time())

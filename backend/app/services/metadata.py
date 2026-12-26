@@ -540,6 +540,17 @@ class CoverArtTooLarge(Exception):
     proved unusable, unlike a tool failure or a time-out (which answer None)."""
 
 
+def log_cover_unread(what: str, owner_id: int | None) -> None:
+    """The operator's line for a cover of ``what`` nobody could look at, told before
+    the import is decided."""
+    tell_operator(
+        "The cover of %s of user %s could not be read. If the song is imported, it has no"
+        " cover until that is read again at the next start.",
+        what,
+        owner_id,
+    )
+
+
 def extract_cover_art_bytes(file_path: Path, input_format: str | None = None) -> bytes | None:
     """Extract embedded cover art from an audio file using ffmpeg.
 

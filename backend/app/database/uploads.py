@@ -1999,9 +1999,9 @@ class UploadsPart(DatabaseCore):
         """A commit that failed in steps 3-5 (not a duplicate conflict) ends in
         one transaction guarded on journal state ``prepared`` or ``moved`` (False,
         nothing written, otherwise): journal ``failed`` (``final_path`` NULL unless this
-        operation placed a file there: ``placed``, or a ``moved`` journal), item back to
-        ``review_ready`` with a new review version and the error (retryable unless ``retryable`` is
-        False). Reservations, the source and its quota row are untouched."""
+        operation placed a file there, or may have: ``placed``, or a ``moved`` journal), item
+        back to ``review_ready`` with a new review version and the error (retryable unless
+        ``retryable`` is False). Reservations, the source and its quota row are untouched."""
         owner = _require_owner(owner_id)
         key = str(uuid.UUID(str(operation_uuid)))
         with self._connection(commit=True, immediate=True) as conn:
