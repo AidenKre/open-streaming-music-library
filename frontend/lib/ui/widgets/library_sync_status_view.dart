@@ -45,9 +45,9 @@ class LibrarySyncStatusView extends ConsumerWidget {
             ],
           ),
         );
-      case SyncFailedLine():
-      case SyncRefusedLine():
-      case ServerRestoredLine():
+      case SyncFailedLine(:final message) ||
+          SyncRefusedLine(:final message) ||
+          ServerRestoredLine(:final message):
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
           child: Row(
@@ -60,7 +60,7 @@ class LibrarySyncStatusView extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  line.message!,
+                  message,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.error,
                   ),

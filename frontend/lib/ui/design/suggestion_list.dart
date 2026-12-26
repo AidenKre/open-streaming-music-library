@@ -46,6 +46,8 @@ class SuggestionList extends StatelessWidget {
         liveRegion: true,
         label: '${names.length} suggestion${names.length == 1 ? '' : 's'}',
         child: MenuPaper(
+          // Other names start at the top, and a press does not pass on to them.
+          key: ValueKey(names.join('\n')),
           seed: 91,
           padding: frameMarksReach,
           child: Column(
