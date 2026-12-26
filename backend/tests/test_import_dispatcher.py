@@ -27,6 +27,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.import_stand_ins import ImportProbes, write_import_mp3
 from tests.owned_database import add_test_user
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 _Env = tuple[OwnedTestDatabase, Path, ImportDispatcher, list[tuple[int, Path]], list[int]]
 
@@ -297,9 +298,7 @@ def test_owned_folders_are_the_case_folded_folders_of_the_users(tmp_path: Path) 
 
 
 def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path: Path) -> None:
-    _, dispatcher = _dispatcher_with_failing_lookup(
-        tmp_path, sqlite3.OperationalError("database is locked")
-    )
+    _, dispatcher = _dispatcher_with_failing_lookup(tmp_path, sqlite_error("database is locked"))
 
     assert dispatcher.owned_folders() is None
 
@@ -307,9 +306,7 @@ def test_owned_folders_are_unknown_when_the_lookup_fails(tmp_path: Path) -> None
 def test_a_failed_owner_lookup_waits_on_the_list(tmp_path: Path) -> None:
     """A locked database while looking for the folder's owner is the same
     "tried again later" outcome as the ingest's own database errors."""
-    root, dispatcher = _dispatcher_with_failing_lookup(
-        tmp_path, sqlite3.OperationalError("database is locked")
-    )
+    root, dispatcher = _dispatcher_with_failing_lookup(tmp_path, sqlite_error("database is locked"))
     song = _drop(root, "sam/song.mp3")
     note = AttemptNote()
     token = attempt_note.set(note)

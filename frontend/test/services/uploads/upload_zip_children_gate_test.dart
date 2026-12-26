@@ -629,7 +629,7 @@ void main() {
 
         await h.store.insertAll(h.token, [
           newIntent('u-2', batch: 'u-1'),
-        ], state: 'validating');
+        ], state: .validating);
         h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
           'items': [itemJson('u-2', batchUuid: batch, state: 'validating')],
           'next_after': null,

@@ -1,0 +1,287 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
+import 'package:frontend/ui/common/tag_form.dart';
+import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/switch.dart';
+
+import '../../../helpers/app_fonts.dart';
+import '../../../helpers/text_fields.dart';
+import '../../../ui/common/tag_form_stage.dart' show fieldLabelled;
+import '../../../ui/design/buttons.dart' show buttonNamed;
+import '../fake_get_info_commands.dart';
+import 'get_info_page_stage.dart';
+
+/// What the page says of a track, what it offers, and which command each part
+/// sends.
+void main() {
+  setUpAll(loadAppFonts);
+
+  _factTests();
+  _viewOnlyTests();
+  _editTests();
+  _savingTests();
+  _fileWriteTests();
+  _convertTests();
+  _backTests();
+}
+
+void _factTests() {
+  testWidgets('the file on the server and the download have a row each, with '
+      'its own size', (tester) async {
+    await showInfo(tester, infoState(facts: downloadedFacts));
+    expect(factsOn(tester), const [
+      ('Codec', 'FLAC'),
+      ('Bitrate', '960 kbps'),
+      ('Sample rate', '44.1 kHz'),
+      ('Bit depth', '16 bit'),
+      ('Duration', '4:12'),
+      ('Channels', '2 (stereo)'),
+      ('Size', '30 MB'),
+      ('On this device', 'Downloaded · 192 kbps · 6 MB'),
+      ('Path', '/music/Night Drive.m4a'),
+    ]);
+  });
+
+  testWidgets('a size and a bit depth that are not known have no row, and any '
+      'other unknown value says so', (tester) async {
+    await showInfo(tester, infoState(facts: unknownFacts));
+    expect(factsOn(tester), const [
+      ('Codec', 'Unknown'),
+      ('Bitrate', 'Unknown'),
+      ('Sample rate', 'Unknown'),
+      ('Duration', 'Unknown'),
+      ('Channels', 'Unknown'),
+      ('On this device', 'Streamed, not downloaded'),
+      ('Path', '—'),
+    ]);
+  });
+
+  testWidgets('a damaged download is not called streamed', (tester) async {
+    const facts = GetInfoFacts(
+      codec: null,
+      bitrateKbps: null,
+      sampleRateHz: null,
+      bitDepth: null,
+      length: null,
+      channels: null,
+      serverBytes: null,
+      isOnDevice: false,
+      isDownloadDamaged: true,
+      deviceBytes: 400,
+      deviceQuality: null,
+      path: '/music/a.flac',
+    );
+    await showInfo(tester, infoState(facts: facts));
+    expect(
+      factsOn(tester),
+      containsAllInOrder(const [
+        ('On this device', 'Downloaded, but the file looks damaged'),
+        ('Path', '/music/a.flac'),
+      ]),
+    );
+  });
+
+  testWidgets('a bitrate that is really 0 is shown, and a download of an '
+      'unknown size and quality is only named', (tester) async {
+    const facts = GetInfoFacts(
+      codec: 'FLAC',
+      bitrateKbps: 0,
+      sampleRateHz: 48000,
+      bitDepth: 24,
+      length: Duration(hours: 1, seconds: 5),
+      channels: 6,
+      serverBytes: 0,
+      isOnDevice: true,
+      deviceBytes: null,
+      deviceQuality: null,
+      path: '/music/a.flac',
+    );
+    await showInfo(tester, infoState(facts: facts));
+    expect(factsOn(tester), const [
+      ('Codec', 'FLAC'),
+      ('Bitrate', '0 kbps'),
+      ('Sample rate', '48 kHz'),
+      ('Bit depth', '24 bit'),
+      ('Duration', '1:00:05'),
+      ('Channels', '6'),
+      ('Size', '0 bytes'),
+      ('On this device', 'Downloaded'),
+      ('Path', '/music/a.flac'),
+    ]);
+  });
+}
+
+bool _canPress(WidgetTester tester, String label) {
+  final button = tester.widget<Button>(buttonNamed(label));
+  return button.enabled && !button.isBusy;
+}
+
+TagForm _form(WidgetTester tester) => tester.widget(find.byType(TagForm));
+
+void _viewOnlyTests() {
+  testWidgets('a page that is not edited has its tags in fields that cannot be '
+      'typed in, and offers Edit', (tester) async {
+    final commands = await showInfo(tester, infoState());
+    expect(shownIn(tester, fieldLabelled('Album')), 'Salt and Signal');
+    expect(_form(tester).isReadOnly, isTrue);
+    expect(buttonNamed('Save'), findsNothing);
+    expect(_canPress(tester, 'Cancel'), isFalse);
+
+    await tester.tap(buttonNamed('Edit'));
+    expect(commands.calls, ['edit']);
+  });
+
+  testWidgets('without a tag that can be edited the page has only the facts', (
+    tester,
+  ) async {
+    for (final width in const [390.0, 1280.0]) {
+      await showInfo(tester, infoState(tags: const []), width: width);
+      expect(factsOn(tester), hasLength(9));
+      expect(buttonNamed('Edit'), findsNothing);
+      expect(buttonNamed('Cancel'), findsNothing);
+      expect(find.bySemanticsLabel('Metadata'), findsNothing);
+      expect(find.byType(Switch), findsNothing);
+    }
+  });
+}
+
+void _editTests() {
+  testWidgets('what is typed is sent with its tag, and the suggestions stand '
+      'below that field', (tester) async {
+    final commands = await showInfo(
+      tester,
+      infoState(
+        edit: const {'artist': 'M'},
+        suggestions: (key: 'artist', texts: const ['Mirage']),
+      ),
+    );
+    final artist = fieldLabelled('Artist');
+    expect(shownIn(tester, artist), 'M');
+    await tester.showKeyboard(artist);
+    await tester.pump();
+    await typeIn(tester, artist, 'i');
+    await tester.pumpAndSettle();
+    expect(commands.calls, ['artist: Mi']);
+
+    await tester.tap(find.text('Mirage'));
+    expect(commands.calls, ['artist: Mi', 'artist: Mirage']);
+  });
+
+  testWidgets('Cancel and Save are offered while the page is edited', (
+    tester,
+  ) async {
+    for (final width in const [390.0, 1280.0]) {
+      final commands = await showInfo(
+        tester,
+        infoState(edit: const {}),
+        width: width,
+      );
+      expect(buttonNamed('Edit'), findsNothing);
+      await tester.tap(buttonNamed('Cancel'));
+      await tester.tap(buttonNamed('Save'));
+      expect(commands.calls, ['cancel', 'save'], reason: '$width');
+    }
+  });
+}
+
+void _savingTests() {
+  testWidgets('while a save runs nothing can be typed, turned, cancelled or '
+      'saved again', (tester) async {
+    await showInfo(
+      tester,
+      infoState(edit: const {'title': 'Night'}, isSaving: true),
+    );
+    expect(_form(tester).isReadOnly, isTrue);
+    expect(tester.widget<Button>(buttonNamed('Save')).isBusy, isTrue);
+    expect(_canPress(tester, 'Cancel'), isFalse);
+    expect(tester.widget<Switch>(find.byType(Switch)).enabled, isFalse);
+  });
+}
+
+void _fileWriteTests() {
+  testWidgets('the switch for the file on the server shows what is set, and '
+      'sends the other', (tester) async {
+    for (final isOn in const [false, true]) {
+      final commands = await showInfo(
+        tester,
+        infoState(edit: const {}, writesFile: isOn),
+      );
+      expect(tester.widget<Switch>(find.byType(Switch)).isOn, isOn);
+      await tester.tap(find.byType(Switch));
+      expect(commands.calls, ['writes the file: ${!isOn}']);
+    }
+  });
+
+  testWidgets('a page that is not edited shows the switch on a wide layout '
+      'only, and it cannot be turned', (tester) async {
+    await showInfo(tester, infoState());
+    expect(find.byType(Switch), findsNothing);
+    await showInfo(tester, infoState(), width: 1280);
+    expect(tester.widget<Switch>(find.byType(Switch)).enabled, isFalse);
+  });
+}
+
+void _convertTests() {
+  testWidgets('Convert and its sentence are there only where it is offered', (
+    tester,
+  ) async {
+    const sentence = 'Convert this track to another format.';
+    final commands = await showInfo(tester, infoState());
+    expect(find.text(sentence), findsOneWidget);
+    await tester.tap(buttonNamed('Convert...'));
+    expect(commands.calls, ['convert']);
+
+    await showInfo(tester, infoState(offersConvert: false));
+    expect(find.text(sentence), findsNothing);
+    expect(buttonNamed('Convert...'), findsNothing);
+  });
+}
+
+/// Shows the page in [state] on top of another one.
+Future<FakeGetInfoCommands> _showOnTop(
+  WidgetTester tester,
+  GetInfoState state,
+) async {
+  final commands = await showInfo(
+    tester,
+    state,
+    home: const Text('page below'),
+  );
+  final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+  navigator
+      .push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => infoPage()))
+      .ignore();
+  await tester.pumpAndSettle();
+  return commands;
+}
+
+void _backTests() {
+  for (final (what, state) in [
+    ('changes are not saved', infoState(edit: const {'title': 'Night'})),
+    ('a save runs', infoState(edit: const {}, isSaving: true)),
+  ]) {
+    testWidgets('while $what the page is asked before Back leaves it', (
+      tester,
+    ) async {
+      final commands = await _showOnTop(tester, state);
+      commands.staysOnBack = true;
+      await tester.tap(buttonNamed('Back'));
+      await tester.pumpAndSettle();
+      expect(commands.calls, ['back']);
+      expect(find.byType(GetInfoPage), findsOneWidget);
+    });
+  }
+
+  testWidgets('with nothing to lose the page can be left by a swipe, and Back '
+      'asks nothing', (tester) async {
+    final commands = await _showOnTop(tester, infoState(edit: const {}));
+    final route = ModalRoute.of(tester.element(find.byType(GetInfoPage)))!;
+    expect(route.popDisposition, RoutePopDisposition.pop);
+    await tester.tap(buttonNamed('Back'));
+    await tester.pumpAndSettle();
+    expect(commands.calls, isEmpty);
+    expect(find.byType(GetInfoPage), findsNothing);
+  });
+}

@@ -1,0 +1,167 @@
+import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/design/ink_marks.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
+import 'package:frontend/ui/design/pressable.dart';
+import 'package:frontend/ui/design/pressed_ground.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
+import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/typed_width.dart';
+
+/// A [label] and its [value] at the two ends of a line, with a line of dots
+/// between: 'Room left ........ 12 MB'.
+///
+/// It is as wide as the room it is given. Where the line is too short for both,
+/// the value stands under the label, at the right end and without dots. Both go
+/// on in more lines and are never cut.
+///
+/// One with an [onTap] is at least 48 pixels high where the parent leaves the
+/// room. In a higher place the line stands in the middle, and all of the place
+/// can be pressed.
+///
+/// A screen reader hears one item, '1, Mira Velde, 78 plays', which is a button
+/// where there is an [onTap]. The dots are painted and no text.
+class ValueLine extends StatelessWidget {
+  const ValueLine({
+    super.key,
+    this.number,
+    this.hasBullet = false,
+    required this.label,
+    required this.value,
+    this.onTap,
+  }) : assert(label != '', 'A value needs a label.');
+
+  /// Its place in a list, typed before the [label]; null for none.
+  final int? number;
+
+  /// Whether a dot is typed before the [label], as on a line of a list without
+  /// an order. It is not spoken.
+  final bool hasBullet;
+
+  /// The dot of [hasBullet] and the room after it, also for a line of the same
+  /// list that has no value.
+  static const bullet = '·  ';
+
+  final String label;
+
+  /// As a person reads it. The caller leaves out a line whose value is not
+  /// known.
+  final String value;
+
+  /// Null for a line that cannot be pressed.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = this.onTap;
+    return OsmlTextScaleCap(
+      child: onTap == null
+          ? Semantics(
+              container: true,
+              label: _spokenText,
+              excludeSemantics: true,
+              child: _line(),
+            )
+          : Pressable(
+              onTap: onTap,
+              ringOutside: 4,
+              builder: (_, states) => Semantics(
+                button: true,
+                label: _spokenText,
+                excludeSemantics: true,
+                child: PressedGround(
+                  isPressed: states.contains(WidgetState.pressed),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: _line(),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  String get _spokenText => [?number, label, value].join(', ');
+
+  Widget _line() => Align(
+    alignment: Alignment.centerLeft,
+    heightFactor: 1,
+    child: LayoutBuilder(
+      builder: (context, room) => _typed(context, room.maxWidth),
+    ),
+  );
+
+  /// The room between the dots and the words at both ends of them.
+  static const _besideDots = 8.0;
+
+  /// Less room than this for the dots is too little for a line of them.
+  static const _leastDots = 6.0;
+
+  Widget _typed(BuildContext context, double width) {
+    final osml = context.osml;
+    TextSpan typed(String text, OsmlColor ink) => TextSpan(
+      text: text,
+      style: osml.type(.body).copyWith(color: osml.color(ink)),
+    );
+    final start = typed(
+      '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
+      .textMuted,
+    );
+    final end = typed(value, .text);
+
+    final dotsFrom = typedWidth(context, start) + _besideDots;
+    final dotsTo = width - typedWidth(context, end) - _besideDots;
+    if (dotsTo - dotsFrom < _leastDots) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text.rich(start),
+          Text.rich(end, textAlign: TextAlign.end),
+        ],
+      );
+    }
+    return CustomPaint(
+      painter: _DotsPainter(
+        from: dotsFrom,
+        to: dotsTo,
+        scale: textScaleOf(context),
+        ink: osml.color(.border),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [Text.rich(start), Text.rich(end)],
+      ),
+    );
+  }
+}
+
+/// Types a line of dots at the foot of the letters.
+class _DotsPainter extends CustomPainter {
+  const _DotsPainter({
+    required this.from,
+    required this.to,
+    required this.scale,
+    required this.ink,
+  });
+
+  final double from;
+  final double to;
+  final double scale;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      InkMarks(canvas, weight: FontWeight.w600)
+        ..strikeLine(
+          MarkLine('.', gap: 6 * scale, size: 11 * scale),
+          Offset(from, 12 * scale),
+          Offset(to, 12 * scale),
+          ink: ink,
+          seed: 0,
+        )
+        ..dispose();
+
+  @override
+  bool shouldRepaint(_DotsPainter old) =>
+      from != old.from || to != old.to || scale != old.scale || ink != old.ink;
+}
