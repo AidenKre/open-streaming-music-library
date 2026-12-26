@@ -20,6 +20,14 @@ extension PagedRowsStatus on PagedRows<Object?> {
   /// Whether the first rows are there, or the list is known to have none.
   bool get hasFirstRows => items.isNotEmpty || loadedEmpty;
 
+  /// Whether a page that shows nothing but this list has only a failed read to
+  /// show, also after an earlier answer without rows.
+  bool get hasOnlyFailed => failed && items.isEmpty;
+
+  /// Whether a page that shows nothing but this list may say that it is empty:
+  /// the last read was answered so, and none is repeated after a failure.
+  bool get isSettledEmpty => loadedEmpty && !failed && !hasMore;
+
   /// What stands after the rows: an [ErrorStatus] that says [failure] after a
   /// failed read, a [LoadingStatus] while more may follow, else a
   /// [ReadyStatus].
@@ -32,7 +40,7 @@ extension PagedRowsStatus on PagedRows<Object?> {
 /// Where the window stands on "are there more rows?".
 enum _Extent {
   /// No answer yet for the current window (after a start, a restart or a
-  /// retry). Loading, not empty.
+  /// retry).
   unsettled,
 
   /// The last answer filled the window: more rows may follow.
@@ -87,6 +95,13 @@ class PagedWindow<T> extends ChangeNotifier {
   _Extent _extent = _Extent.unsettled;
   bool _isLoading = false;
   bool _failed = false;
+
+  /// Whether the window has answered since it last started from page 1.
+  bool _hasAnswered = false;
+
+  /// Whether more rows than the open read brings were asked for before its
+  /// answer.
+  bool _wantsMore = false;
   bool _suspended = false;
   bool _disposed = false;
 
@@ -117,13 +132,13 @@ class PagedWindow<T> extends ChangeNotifier {
   /// retry. Cleared by [retry], by a restart and by a later answer.
   bool get failed => _failed;
 
-  /// The window settled with nothing in it. The one "loaded and empty"
-  /// test: a failed read is unknown, never empty.
-  bool get loadedEmpty =>
-      !_failed && _extent == _Extent.settled && _items.isEmpty;
+  /// The last answer had nothing in it. It holds on while a later read fails
+  /// or is repeated, and before the first answer the list is unknown, never
+  /// empty.
+  bool get loadedEmpty => _hasAnswered && _items.isEmpty;
 
-  /// The read failed and there is nothing to show.
-  bool get failedEmpty => _failed && _items.isEmpty;
+  /// The read failed before any answer, so there is nothing to show.
+  bool get failedEmpty => _failed && !_hasAnswered;
 
   /// A list needs a trailing slot: the load-more spinner, or the compact
   /// failure notice after a failure with rows kept.
@@ -167,10 +182,14 @@ class PagedWindow<T> extends ChangeNotifier {
 
   /// Grow the reactive window by one page. The stream re-emits the larger
   /// window (or the same rows if there are no more), clearing [isLoading].
-  /// Nothing before the window has answered, and nothing after a failure: only
-  /// [retry] resubscribes then.
+  /// Nothing before the first answer, and nothing after a failure: only [retry]
+  /// resubscribes then. While a retry has not answered, the growth follows its
+  /// answer, unless that brings more rows itself.
   void loadMore() {
     if (_disposed || _suspended || _isLoading) return;
+    if (_extent == _Extent.unsettled) {
+      _wantsMore = _items.length == _loadedCount;
+    }
     if (_extent != _Extent.more) return;
     _isLoading = true;
     _loadedCount += pageSize;
@@ -209,6 +228,8 @@ class PagedWindow<T> extends ChangeNotifier {
     _extent = _Extent.unsettled;
     _loadedCount = pageSize;
     _isLoading = false;
+    _hasAnswered = false;
+    _wantsMore = false;
     _failed = false; // as _subscribe sets it; listeners see the new state
     notifyListeners();
     _subscribe();
@@ -227,7 +248,7 @@ class PagedWindow<T> extends ChangeNotifier {
   void retry() {
     if (_disposed || _suspended) return;
     _failed = false;
-    _extent = _Extent.unsettled; // loading again: not "empty" until it answers
+    _extent = _Extent.unsettled;
     notifyListeners();
     _subscribe();
   }
@@ -236,6 +257,7 @@ class PagedWindow<T> extends ChangeNotifier {
     // Only the type: an error's text can carry paths or SQL.
     debugPrint('pagination failed: ${error.runtimeType}');
     _failed = true;
+    _wantsMore = false;
     _extent = _Extent.settled;
     _isLoading = false;
     notifyListeners();
@@ -260,10 +282,14 @@ class PagedWindow<T> extends ChangeNotifier {
   }
 
   void _deliver(List<T> items) {
+    final wantsMore = _wantsMore;
+    _wantsMore = false;
     _items = items;
+    _hasAnswered = true;
     _failed = false;
     _extent = items.length == _loadedCount ? _Extent.more : _Extent.settled;
     _isLoading = false;
     notifyListeners();
+    if (wantsMore) loadMore();
   }
 }

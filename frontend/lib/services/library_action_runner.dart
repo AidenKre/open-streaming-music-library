@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -43,7 +45,9 @@ class LibraryActionRunner {
        _onBusy = onBusy,
        _actions = ref().read(libraryActionsProvider),
        _effects = ref().read(effectsCommandsProvider),
-       _log = ref().read(failureLogProvider);
+       _log = ref().read(failureLogProvider),
+       _prompts = ref().read(promptCommandsProvider),
+       _countUnfinished = ref().read(countUnfinishedDownloadsProvider);
 
   final Ref Function() _ref;
   final ValueChanged<bool> _onBusy;
@@ -53,6 +57,8 @@ class LibraryActionRunner {
   final LibraryActionControls _actions;
   final EffectsCommands _effects;
   final FailureLog _log;
+  final PromptCommands _prompts;
+  final Future<int> Function(CollectionScope collection) _countUnfinished;
 
   /// Whether an action is under way.
   bool get busy => _busy;
@@ -129,6 +135,35 @@ class LibraryActionRunner {
     if (isQueued) {
       _effects.showToast(ToastMessage(downloadQueuedMessage(scope)));
     }
+  }
+
+  /// Asks before the [count] downloads of [scope] are deleted from this device,
+  /// and deletes them once that is confirmed. The question of a collection
+  /// names the unfinished downloads that go with them, so it comes once those
+  /// are counted, unless [isWanted] then says that nobody waits for it; that
+  /// they could not be counted is told in its place.
+  Future<void> askToDeleteDownloads(
+    LibraryScope scope, {
+    required int count,
+    bool Function()? isWanted,
+  }) async {
+    var unfinished = 0;
+    if (scope is CollectionScope) {
+      final isCounted = await runOrTell(
+        (_) async => unfinished = await _countUnfinished(scope),
+        failure: deleteDownloadsFailedMessage(scope),
+      );
+      if (!isCounted) return;
+      if (isWanted != null && !isWanted()) return;
+    }
+    _prompts.publish(
+      deleteDownloadsPrompt(
+        count,
+        unfinished: unfinished,
+        onConfirm: () => unawaited(deleteDownloads(scope)),
+        onCancel: () {},
+      ),
+    );
   }
 
   /// Deletes the downloads of [scope] from this device, and tells only of a

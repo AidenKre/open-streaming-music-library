@@ -27,14 +27,15 @@ final class CoverCacheStatus extends ValueEqual {
   List<Object?> get fields => [bytes, isClearing, clearFailed];
 }
 
-/// Reads the size of the cache once somebody asks, and again after a [clear].
+/// Reads the size of the cache once somebody asks, after a [clear], and when it
+/// is told to ([readAgain]).
 /// Its state is null without a disk cache.
 class CoverCacheStatusNotifier extends Notifier<CoverCacheStatus?> {
   @override
   CoverCacheStatus? build() {
     final cache = ref.watch(coverArtDiskCacheProvider);
     if (cache == null) return null;
-    unawaited(_readFirstSize(cache));
+    unawaited(_readSize(cache));
     return const CoverCacheStatus();
   }
 
@@ -58,13 +59,22 @@ class CoverCacheStatusNotifier extends Notifier<CoverCacheStatus?> {
     state = CoverCacheStatus(bytes: bytes, clearFailed: failed);
   }
 
-  Future<void> _readFirstSize(CoverDiskCache cache) async {
+  /// Reads the size again, as covers are stored all the time. Until it is read
+  /// the state stays. Does nothing while a [clear] runs, which reads it itself.
+  void readAgain() {
+    final cache = ref.read(coverArtDiskCacheProvider);
+    if (cache == null || (state?.isClearing ?? false)) return;
+    unawaited(_readSize(cache));
+  }
+
+  Future<void> _readSize(CoverDiskCache cache) async {
     final bytes = await _sizeOf(cache);
     if (!ref.mounted) return;
     // A Clear may have been pressed since.
     state = CoverCacheStatus(
       bytes: bytes,
       isClearing: state?.isClearing ?? false,
+      clearFailed: state?.clearFailed ?? false,
     );
   }
 

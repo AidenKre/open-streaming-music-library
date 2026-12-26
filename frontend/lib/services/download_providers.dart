@@ -179,20 +179,22 @@ final class _DownloadingCollections extends ValueEqual {
   List<Object?> get fields => [albumIds, artistIds];
 }
 
-/// How many downloads wait or run of the tracks that deleting the downloads of
-/// a collection acts on: not those of a guest on an album.
-final unfinishedDownloadsProvider = Provider.autoDispose
-    .family<int, CollectionScope>((ref, collection) {
-      final jobs = ref.watch(downloadManagerListenableProvider).state.jobs;
-      return jobs.where((job) {
-        final track = TrackScope(job.track);
-        return job.isPending &&
-            switch (collection) {
-              AlbumScope() => track.album == collection,
-              ArtistScope() => track.artist == collection,
-            };
-      }).length;
-    });
+/// Counts the downloads that wait or run of the tracks that deleting the
+/// downloads of a collection acts on. Those are read from the library: a job
+/// has its track as it was when the job was made.
+final countUnfinishedDownloadsProvider =
+    Provider<Future<int> Function(CollectionScope collection)>(
+      (ref) => (collection) async {
+        final downloads = ref.read(downloadManagerProvider);
+        final tracks = await ref
+            .read(browseRepositoryProvider)
+            .getTracksForScope(collection, offline: false);
+        final uuids = {for (final track in tracks) track.uuidId};
+        return downloads.state.jobs
+            .where((job) => job.isPending && uuids.contains(job.uuidId))
+            .length;
+      },
+    );
 
 /// True iff any queued/active jobs belong to the given album.
 final albumIsDownloadingProvider = Provider.family<bool, int>(

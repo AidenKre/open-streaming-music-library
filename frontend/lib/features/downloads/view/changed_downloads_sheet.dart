@@ -111,23 +111,27 @@ String _sentenceOf(ChangedDownloadRow row, {required bool isWide}) {
     (AudioChange(), true) => 'Server changed the audio',
     (AudioChange(), false) => 'The server changed the audio',
   };
-  final change = switch (row.change) {
-    final AudioChange change => change,
-    UnknownChange() || TagsOrArtworkChange() => null,
+  final (yours, onServer) = switch (row.change) {
+    AudioChange(
+      :final downloadedCodec,
+      :final downloadedKbps,
+      :final downloadedBytes,
+      :final serverCodec,
+      :final serverKbps,
+    ) =>
+      (
+        [
+          downloadedCodec,
+          if (downloadedKbps != null) '$downloadedKbps kbps',
+          if (downloadedBytes != null) formatBytesBriefly(downloadedBytes),
+        ].join(', '),
+        [serverCodec, if (serverKbps != null) '$serverKbps kbps'].join(', '),
+      ),
+    UnknownChange() || TagsOrArtworkChange() => (row.quality, null),
   };
-  final here = [
-    ?change?.downloadedCodec,
-    if (change?.downloadedKbps case final kbps?) '$kbps kbps',
-    if (change?.downloadedBytes case final bytes?) formatBytesBriefly(bytes),
-  ];
-  final onServer = [
-    ?change?.serverCodec,
-    if (change?.serverKbps case final kbps?) '$kbps kbps',
-  ];
-  final yours = here.isEmpty ? row.quality : here.join(', ');
   final facts = [
     if (yours != null) 'Yours: $yours',
-    if (onServer.isNotEmpty) 'Now: ${onServer.join(', ')}',
+    if (onServer != null) 'Now: $onServer',
   ];
   return facts.isEmpty ? '$whatChanged.' : [whatChanged, ...facts].join('. ');
 }

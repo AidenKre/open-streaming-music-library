@@ -4,12 +4,14 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:riverpod/misc.dart' show Override;
 
 import '../../helpers/activity_fakes.dart';
 import '../../helpers/library_harness.dart';
+import '../../helpers/steered_reads.dart';
 import '../../repositories/catalog_seed.dart';
 
 const air = AlbumScope(artistId: 4, albumId: 9);
@@ -38,12 +40,14 @@ class ItemMenuHarness extends LibraryHarness {
 
   final TargetPlatform _platform;
   final downloads = FakeDownloadManager();
+  late final reads = SteeredReads(db);
 
   /// The codec the server converts from is that of the tracks a1 to a12.
   @override
   List<Override> get overrides => [
     capabilitiesProvider.overrideWithValue(Capabilities(platform: _platform)),
     downloadManagerProvider.overrideWithValue(downloads),
+    browseRepositoryProvider.overrideWithValue(reads),
     conversionAvailableProvider.overrideWith((ref, codec) => codec == 'flac'),
   ];
 
@@ -105,13 +109,8 @@ class ItemMenuHarness extends LibraryHarness {
   }
 
   /// The question that is open after [press].
-  Future<ConfirmPrompt> question(ItemMenuSubject subject) async {
-    await press(subject, ItemActionKind.deleteDownload);
-    // Read into a variable: in the return of an async function Dart reads the
-    // provider as a FutureOr, which Riverpod answers with null.
-    final prompt = container.read(activePromptProvider);
-    return prompt!;
-  }
+  Future<ConfirmPrompt> question(ItemMenuSubject subject) =>
+      questionAfter(() => press(subject, ItemActionKind.deleteDownload));
 
   /// Every call the menu made on the model, whatever piece it was made on.
   List<String> get calls => [
