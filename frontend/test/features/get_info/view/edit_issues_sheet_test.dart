@@ -58,9 +58,8 @@ void _questionTests() {
     expect(find.text(mergeQuestion.question), findsOne);
     expect(
       find.text(
-        'Saving merges the two and moves 2 albums and 1 single to Mira Velde. '
-        'The name changes on 8 tracks, and Mira Velde then has 41. Mira Veld '
-        'is no longer listed.',
+        '2 albums and 1 single move to Mira Velde. The name changes on 8 '
+        'tracks, and Mira Velde then has 41. Mira Veld is no longer listed.',
       ),
       findsOne,
     );

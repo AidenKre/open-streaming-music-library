@@ -135,26 +135,23 @@ void _mergeTests() {
     for (final (merge, text) in [
       (
         _preview(albums: 3, singles: 2),
-        'Saving merges the two and moves 3 albums and 2 singles to Nonet. '
-            'The name changes on 8 tracks, and Nonet then has 1,204. The Band '
-            'is no longer listed.',
+        '3 albums and 2 singles move to Nonet. The name changes on 8 tracks, '
+            'and Nonet then has 1,204. The Band is no longer listed.',
       ),
       (
         _preview(tracks: 1, singles: 1),
-        'Saving merges the two and moves 1 single to Nonet. The name '
-            'changes on 1 track, and Nonet then has 1,204. The Band is no '
-            'longer listed.',
+        '1 single moves to Nonet. The name changes on 1 track, and Nonet '
+            'then has 1,204. The Band is no longer listed.',
       ),
       (
         _preview(albums: 1, singles: 1, afterwards: 1),
-        'Saving merges the two and moves 1 album and 1 single to Nonet. The '
-            'name changes on 8 tracks, and Nonet then has 1. The Band is no '
-            'longer listed.',
+        '1 album and 1 single move to Nonet. The name changes on 8 tracks, '
+            'and Nonet then has 1. The Band is no longer listed.',
       ),
       (
         _preview(),
-        'Saving merges the two. The name changes on 8 tracks, and Nonet then '
-            'has 1,204. The Band is no longer listed.',
+        'The name changes on 8 tracks, and Nonet then has 1,204. The Band is '
+            'no longer listed.',
       ),
     ]) {
       expect(artistMergeText('The Band', merge), text);

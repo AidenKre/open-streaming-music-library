@@ -36,8 +36,8 @@ ConfirmPrompt mergePrompt(
   return ConfirmPrompt(
     title: mergeQuestionTitle,
     body: [
-      'An artist named ${merge.intoName} already exists. '
-          '${artistMergeText(oldName, merge)}',
+      'An artist named ${merge.intoName} already exists. Saving merges the '
+          'two. ${artistMergeText(oldName, merge)}',
       if (merge.renamedAlbums.isNotEmpty)
         [
           renamedAlbumsText,

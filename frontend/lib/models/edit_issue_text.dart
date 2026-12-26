@@ -64,12 +64,11 @@ String artistMergeText(String oldName, ArtistMergePreview merge) {
     if (merge.movedSingles > 0)
       countText(merge.movedSingles, '1 single', 'singles'),
   ];
-  final moves = moved.isEmpty
-      ? ''
-      : ' and moves ${moved.join(' and ')} to $into';
+  final move = merge.movedAlbums + merge.movedSingles == 1 ? 'moves' : 'move';
+  final moves = moved.isEmpty ? '' : '${moved.join(' and ')} $move to $into. ';
   final afterwards = formatCount(merge.tracksAfterwards);
-  return 'Saving merges the two$moves. The name changes on $changed, and $into '
-      'then has $afterwards. $oldName is no longer listed.';
+  return '${moves}The name changes on $changed, and $into then has '
+      '$afterwards. $oldName is no longer listed.';
 }
 
 /// '“Live” becomes “Live (Quintet)”.'
