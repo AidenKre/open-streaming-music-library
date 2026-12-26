@@ -53,6 +53,7 @@ from app.services.path_sanitize import (
     assert_within,
     sanitize_file_name,
 )
+from app.services.read_errors import is_retryable_read_error
 from app.services.storage_ledger import IMPORT_UNPACK, InsufficientStorage, StorageLedger
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import (
@@ -64,7 +65,6 @@ from app.services.upload_zip import (
     copy_declared_member,
     inspect_archive,
     is_other_audio,
-    is_retryable_read_error,
 )
 from app.services.waiting_work import RoomNeeded
 

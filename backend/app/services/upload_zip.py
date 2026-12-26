@@ -3,7 +3,6 @@ member reads, never ``extractall``/``extract``. ``inspect_archive`` vets every
 member before anything is extracted; ``copy_member`` streams one member with
 actual byte counters."""
 
-import errno
 import functools
 import hashlib
 import logging
@@ -33,6 +32,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.database.database import Database
 from app.services import upload_errors as errors
 from app.services.path_sanitize import assert_within
+from app.services.read_errors import is_retryable_read_error
 from app.services.storage_ledger import (
     IMPORT_UNPACK,
     UPLOAD_EXPAND,
@@ -156,22 +156,6 @@ class UnpackSlots:
 
 
 unpack_slots = UnpackSlots()
-
-# libarchive's errnos that can pass (an I/O error, no free file descriptor, no
-# memory): its others describe the archive.
-_TRANSIENT_READ_ERRNOS = (errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN)
-
-
-def is_retryable_read_error(exc: BaseException) -> bool:
-    """True when a failed read says nothing about the archive: any error of the system but EINVAL
-    (zipfile's own seek in a broken one), or libarchive's with one of the errnos above."""
-    return any(
-        e.errno not in (None, errno.EINVAL)
-        if isinstance(e, OSError)
-        else getattr(e, "errno", None) in _TRANSIENT_READ_ERRNOS
-        for e in (exc, exc.__context__)
-        if e is not None
-    )
 
 
 @dataclass(frozen=True)
