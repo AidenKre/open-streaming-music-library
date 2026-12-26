@@ -5,7 +5,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 void main() {
@@ -25,7 +25,7 @@ void main() {
 
   setUp(() async {
     reads = _ReadControl();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    db = AppDatabase(memoryExecutor().interceptWith(reads));
     stats = ListeningStatsRepository(db, BrowseRepository(db));
     seed = CatalogSeed(db);
     await seed.artist(1, 'Ann');
