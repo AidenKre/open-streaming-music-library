@@ -163,21 +163,36 @@ void _unreachableTests() {
     expect(_toasts(h), [unavailableOfflineMessage]);
   });
 
-  test('while the server does not give the track, the edit stays on this '
-      'device and the person is told so, and it is given up later', () async {
-    final (h, server, id) = await _waiting();
-    final answers = server.http.onGetTrack;
-    server.http.onGetTrack = (_) => (500, {'detail': 'broken'});
+  for (final isGone in [false, true]) {
+    test(
+      'while the server does not give the track, the edit stays listed with '
+      'its sentence, and it is given up once the server '
+      '${isGone ? 'says that the track is gone' : 'answers again'}',
+      () async {
+        final (h, server, id) = await _waiting();
+        final answers = server.http.onGetTrack;
+        server.http.onGetTrack = (_) => (500, {'detail': 'broken'});
 
-    await h.outbox.giveUpWaiting(id);
+        await h.outbox.giveUpWaiting(id);
 
-    expect(await h.shown('a', 'title'), 'Mine');
-    expect(_toasts(h), [unavailableUntilServerAnswersMessage]);
-    server.http.onGetTrack = answers;
-    await h.outbox.retryTakeServerResolutions();
-    expect(await h.entries(), isEmpty);
-    expect(await h.shown('a', 'title'), 'Noon');
-  });
+        final [waiting] = await h.outbox.watchWaitingTrackEdits().first;
+        expect((waiting.id, waiting.rejectionReason), (id, _sentence));
+        expect(await h.shown('a', 'title'), 'Mine');
+        expect(_toasts(h), [unavailableUntilServerAnswersMessage]);
+
+        server.http.onGetTrack = isGone
+            ? (_) => (404, {'detail': 'Track not found'})
+            : answers;
+        await h.outbox.giveUpWaiting(id);
+
+        expect(await h.entries(), isEmpty);
+        expect([
+          for (final row in await h.db.getTrackByUuid('a'))
+            row.read<String>('title'),
+        ], isGone ? isEmpty : ['Noon']);
+      },
+    );
+  }
 }
 
 void _whileSentTests() {

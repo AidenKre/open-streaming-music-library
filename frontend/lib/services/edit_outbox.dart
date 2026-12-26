@@ -659,17 +659,24 @@ class EditOutbox implements LossReporter {
 
   /// Gives up the edit of one track that waits with the server's sentence, as
   /// [resolveTakeServer] does a conflict. It may be saved already, so it is
-  /// not only undone here: while the server cannot give the track, the edit
-  /// stays and the person is told so. A sync under way reads it at its end.
+  /// not only undone here, and it is marked only once the server has given the
+  /// track or said that it is gone: else it stays and the person is told so.
   Future<void> giveUpWaiting(int entryId) async {
+    var isGiven = false;
     if (_isConnected) {
-      // Its request can be out, and the answer would write over the mark.
-      if (await _takeServerVersion(entryId, mutex.run, waiting: true)) return;
-      if (!ref.mounted) return;
-      if (ref.read(trackSyncProvider).value?.isSyncing ?? false) return;
       final entry = db.select(db.pendingEdits)
         ..where((t) => t.id.equals(entryId));
-      if (await entry.getSingleOrNull() == null || !ref.mounted) return;
+      final uuid = (await entry.getSingleOrNull())?.uuidId;
+      if (uuid == null || !ref.mounted) return;
+      await _onVerifiedConnection(
+        (_) async => isGiven = await isTrackGiven(api, uuid),
+      );
+    }
+    if (!ref.mounted) return;
+    if (isGiven) {
+      // Its request can be out, and the answer would write over the mark.
+      await _takeServerVersion(entryId, mutex.run, waiting: true);
+      return;
     }
     final why = ref.read(offlineModeProvider)
         ? unavailableOfflineMessage
@@ -677,9 +684,8 @@ class EditOutbox implements LossReporter {
     ref.read(effectsCommandsProvider).showToast(ToastMessage(why));
   }
 
-  /// Marks the entry in the turn [inTurn] gives, and reads its tracks. False
-  /// when a track could not be read.
-  Future<bool> _takeServerVersion(
+  /// Marks the entry in the turn [inTurn] gives, and reads its tracks.
+  Future<void> _takeServerVersion(
     int entryId,
     Future<bool?> Function(Future<bool?> Function() mark) inTurn, {
     bool waiting = false,
@@ -695,11 +701,10 @@ class EditOutbox implements LossReporter {
         () => db.markTakeServer(entryId, waiting: waiting),
       ),
     );
-    if (isFinished == null) return true;
+    if (isFinished == null) return;
     final isRead = isFinished || await _takeServer.finish(entryId: entryId);
     // The edits behind it are free now.
     if (isRead) await flush();
-    return isRead;
   }
 
   /// Finish take-server resolutions whose refetch couldn't run when the user
