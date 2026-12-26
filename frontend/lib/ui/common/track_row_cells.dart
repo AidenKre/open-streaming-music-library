@@ -51,7 +51,7 @@ class TrackRowCells extends MultiChildLayoutDelegate {
   static const _height = 44.0;
 
   /// After the artist and the album.
-  static const _gap = 10.0;
+  static const _gap = 6.0;
 
   /// Before the actions, and after them where they end before the state.
   static const _actionsGap = 6.0;

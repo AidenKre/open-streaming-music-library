@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
-import 'package:frontend/ui/widgets/library_card.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
@@ -105,10 +105,10 @@ void main() {
     final host = await pumpHost(tester);
     openArtistDetail(host, const ArtistUI(id: 1, name: 'Ann'));
     await tester.pumpAndSettle();
-    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     expect(find.byType(FilterBar), findsNothing);
     expect(find.byType(TextField), findsNothing);
-    expect(find.byType(LibraryCard), findsOneWidget);
+    expect(find.text('Air'), findsWidgets);
 
     openAlbumDetail(host, const AlbumUI(id: 2, artistId: 1, name: 'Air'));
     await tester.pumpAndSettle();

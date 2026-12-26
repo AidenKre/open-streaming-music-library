@@ -17,7 +17,6 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
@@ -332,8 +331,7 @@ void main() {
       await search(tester, 'Quasar');
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Quasar'), findsOneWidget);
-      expect(tester.widget<AlbumsPage>(find.byType(AlbumsPage)).artistId, 50);
+      expect(shownArtistId(tester), 50);
       await teardownTree(tester);
     });
 
@@ -514,7 +512,7 @@ void main() {
       expect(artist.dimmed, isTrue);
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();
-      expect(tester.widget<AlbumsPage>(find.byType(AlbumsPage)).artistId, 50);
+      expect(shownArtistId(tester), 50);
       await teardownTree(tester);
     });
 

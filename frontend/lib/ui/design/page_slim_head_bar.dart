@@ -6,8 +6,8 @@ import 'page_spec.dart';
 import 'refresh_button.dart';
 import 'rule.dart';
 import 'select_button.dart';
+import 'small_title.dart';
 import 'spaced_capitals.dart';
-import 'tokens.dart';
 
 /// Draws a [PageSlimHead], with a rule along its lower edge.
 class PageSlimHeadBar extends StatelessWidget {
@@ -40,7 +40,7 @@ class PageSlimHeadBar extends StatelessWidget {
           spacing: 8,
           children: [
             if (exit case final exit?) PageExitButton(exit, onTap: onExit),
-            Expanded(child: _titleAndCover),
+            Expanded(child: _titleAndCover(context)),
             for (final button in slimHead.buttons) InHeadLine(child: button),
           ],
         ),
@@ -69,7 +69,7 @@ class PageSlimHeadBar extends StatelessWidget {
   );
 
   /// The title right after the exit button or, with a cover, against that.
-  Widget get _titleAndCover {
+  Widget _titleAndCover(BuildContext context) {
     final cover = slimHead.cover;
     return Row(
       spacing: 14,
@@ -84,14 +84,16 @@ class PageSlimHeadBar extends StatelessWidget {
               crossAxisAlignment: cover == null ? .start : .end,
               children: [
                 if (slimHead.title case final title?)
-                  _CutLine(
-                    title,
-                    step: .body,
-                    color: .text,
-                    weight: const FontWeight(650),
-                  ),
+                  SmallTitle(title, maxLines: 1),
                 if (slimHead.secondLine case final line?)
-                  _CutLine(line, step: .detail, color: .textMuted),
+                  Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.osml
+                        .type(.detail)
+                        .copyWith(color: context.osml.color(.textMuted)),
+                  ),
               ],
             ),
           ),
@@ -100,29 +102,4 @@ class PageSlimHeadBar extends StatelessWidget {
       ],
     );
   }
-}
-
-/// One line of text, cut where it is too long.
-class _CutLine extends StatelessWidget {
-  const _CutLine(
-    this.line, {
-    required this.step,
-    required this.color,
-    this.weight = FontWeight.w400,
-  });
-
-  final String line;
-  final OsmlType step;
-  final OsmlColor color;
-  final FontWeight weight;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    line,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: context.osml
-        .type(step)
-        .copyWith(color: context.osml.color(color), fontWeight: weight),
-  );
 }

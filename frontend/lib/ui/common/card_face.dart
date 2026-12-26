@@ -7,7 +7,7 @@ import 'package:frontend/ui/design/typed_width.dart';
 import 'card.dart';
 import 'collection_words.dart';
 import 'cover.dart' show CoverShape;
-import 'cover_play_button.dart';
+import 'cover_chip.dart';
 import 'cover_tick_box.dart';
 import 'item_cover.dart';
 import 'row_buttons.dart';
@@ -135,8 +135,8 @@ class CardFace extends StatelessWidget {
           ),
         if (button != null)
           Positioned(
-            left: edge + size - CoverPlayButton.size,
-            top: edge + size - CoverPlayButton.size,
+            left: edge + size - CoverChip.size,
+            top: edge + size - CoverChip.size,
             child: button,
           ),
         if (_hasActions)
@@ -146,17 +146,16 @@ class CardFace extends StatelessWidget {
   }
 
   /// What is heard can be paused, also where nothing of it can be started.
-  CoverPlayButton? _playOrPause() {
+  CoverChip? _playOrPause() {
     if (card.onPause case final onPause?) {
-      return CoverPlayButton(
+      return CoverChip(
         sign: .pause,
         label: 'Pause ${card.title}',
-        enabled: true,
         onTap: () => onPause(card.id),
       );
     }
     if (card.onPlay case final onPlay?) {
-      return CoverPlayButton(
+      return CoverChip(
         sign: .play,
         label: 'Play ${card.title}',
         enabled: card.canPlay,
@@ -186,7 +185,7 @@ class CardFace extends StatelessWidget {
     final isRound = card.kind.coverShape == .round;
     final foot = isRound
         ? coverFoot + height / 2
-        : coverFoot - _belowActions - (hasPlay ? CoverPlayButton.size : 0);
+        : coverFoot - _belowActions - (hasPlay ? CoverChip.size : 0);
     return Positioned(
       left: isRound ? 4 : _places.cover,
       right: 4,

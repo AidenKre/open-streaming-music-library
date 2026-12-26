@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/ui/common/cover_play_button.dart';
+import 'package:frontend/ui/common/cover_chip.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/sign.dart';
@@ -90,8 +90,7 @@ void _expectCovers(WidgetTester tester, Finder card, DrawnCard drawn) {
 
 /// The button on a cover, or Play in the frame of an artist.
 final _play = find.byWidgetPredicate(
-  (part) =>
-      part is CoverPlayButton || (part is Button && part.sign == OsmlSign.play),
+  (part) => part is CoverChip || (part is Button && part.sign == OsmlSign.play),
 );
 
 void _expectPlay(WidgetTester tester, Finder card, DrawnCard drawn) {

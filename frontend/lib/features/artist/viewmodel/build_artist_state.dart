@@ -19,11 +19,17 @@ ArtistState buildArtistState(ArtistReading reading, {required bool isBusy}) {
     syncLine: reading.syncLine,
     header: artist == null
         ? null
-        : ArtistHeader(name: artist.name, facts: reading.facts),
+        : ArtistHeader(
+            name: artist.name,
+            coverArtId: artist.coverArtId,
+            facts: reading.facts,
+          ),
     content: _content(reading),
     isOffline: reading.isOffline,
+    alwaysShowsRowMenu: reading.alwaysShowsRowMenu,
     canPlay: artist != null && reading.canPlay,
     playOffReason: artist == null ? null : reading.playOffReason,
+    isPlaybackOn: reading.isPlaybackOn,
     isBusy: isBusy,
   );
 }

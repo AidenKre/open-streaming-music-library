@@ -4,18 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
+import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/shell/detail_pages.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
@@ -31,6 +31,12 @@ Future<void> openArtistOnHome(WidgetTester tester) async {
     tester.element(find.byType(HomePage)),
     const ArtistUI(id: 1, name: 'Downloaded Artist'),
   );
+  await tester.pumpAndSettle();
+}
+
+/// An old page, with an `AppBar` of its own, on top of the shown tab.
+Future<void> openOldPage(WidgetTester tester) async {
+  navigationOf(tester).open(const OpenRecentlyAdded());
   await tester.pumpAndSettle();
 }
 
@@ -152,11 +158,11 @@ void _backTests() {
     await tester.binding.handlePopRoute(); // Search detail -> Search root
     await tester.pumpAndSettle();
     await tapFrameTab(tester, 'Home');
-    expect(find.byType(ArtistDetailPage), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistDetailPage), findsNothing);
+    expect(find.byType(ArtistPage), findsNothing);
     expect(find.byType(HomePage), findsOneWidget);
     await tester.binding.handlePopRoute(); // at the root
     await tester.pumpAndSettle();
@@ -223,7 +229,7 @@ void _barFrameTests() {
     await tester.pump(); // one frame
     expect(find.byType(SearchPage), findsOneWidget);
     expect(frameTopBar, findsOneWidget);
-    expect(find.byType(AppBar), findsNothing, reason: 'the page left unseen');
+    expect(find.byType(ArtistPage), findsNothing, reason: 'the page left');
     await tester.pumpAndSettle();
     await teardownTree(tester);
   });
@@ -236,31 +242,28 @@ void _barFrameTests() {
         size: size,
         safeArea: const EdgeInsets.only(top: 47),
       );
-      final artist = find.byType(ArtistDetailPage);
+      final page = find.byType(TracksBrowsePage);
       double topOf(Finder part) => tester.getRect(part).top;
       final header = find.byType(FeedHeader);
       final headerTop = topOf(header);
 
-      openArtistDetail(
-        tester.element(find.byType(HomePage)),
-        const ArtistUI(id: 1, name: 'Downloaded Artist'),
-      );
+      navigationOf(tester).open(const OpenRecentlyAdded());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(topOf(artist), 0);
+      expect(topOf(page), 0);
       expect(topOf(header), headerTop);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byType(BackButton));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
-      expect(artist, findsOneWidget);
+      expect(page, findsOneWidget);
       expect(frameTopBar, findsNothing);
-      expect(topOf(artist), 0);
+      expect(topOf(page), 0);
       expect(topOf(header), headerTop);
 
       await tester.pumpAndSettle();
-      expect(artist, findsNothing);
+      expect(page, findsNothing);
       expect(frameTopBar, findsOneWidget);
       expect(topOf(header), headerTop);
       await teardownTree(tester);
@@ -271,14 +274,14 @@ void _barFrameTests() {
       'bar right', (tester) async {
     await _stage.show(tester);
     final navigation = navigationOf(tester);
-    await openArtistOnHome(tester);
+    await openOldPage(tester);
     expect(frameTopBar, findsNothing);
 
     navigation
       ..popToRoot(ShellTab.home)
-      ..open(const OpenArtist(ArtistScope(artistId: 2)));
+      ..open(const OpenRecentlyPlayed());
     await tester.pumpAndSettle();
-    expect(find.byType(ArtistDetailPage), findsOneWidget);
+    expect(find.byType(SeeAllRecentsPage), findsOneWidget);
     expect(frameTopBar, findsNothing);
 
     navigation.popToRoot(ShellTab.home);
@@ -293,7 +296,7 @@ void _barFrameTests() {
     tester,
   ) async {
     await _stage.show(tester);
-    await openArtistOnHome(tester);
+    await openOldPage(tester);
     expect(frameTopBar, findsNothing);
 
     await tester.tap(frameTab('Search'));
@@ -304,7 +307,7 @@ void _barFrameTests() {
     await tester.tap(frameTab('Home'));
     await tester.pump(); // one frame
     expect(frameTopBar, findsNothing);
-    expect(find.widgetWithText(AppBar, 'Downloaded Artist'), findsOneWidget);
+    expect(find.byType(TracksBrowsePage), findsOneWidget);
     await tester.pumpAndSettle();
     await teardownTree(tester);
   });
@@ -338,7 +341,7 @@ void _searchFocusTests() {
     await typeSearch(tester, 'Streaming');
     await tester.tap(find.text('Streaming Artist').first);
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     await tapFrameTab(tester, 'Home');
 
     await tester.tap(
@@ -348,7 +351,7 @@ void _searchFocusTests() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsNothing);
+    expect(find.byType(ArtistPage), findsNothing);
     expect(find.byType(SearchPage), findsOneWidget);
     expect(searchFocused(tester), isTrue);
     expect(
@@ -368,7 +371,7 @@ void _searchFocusTests() {
     await tester.pumpAndSettle();
     await tapFrameTab(tester, 'Home');
     await tapFrameTab(tester, 'Search');
-    expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     expect(searchFocused(tester), isFalse);
     await teardownTree(tester);
   });
@@ -386,7 +389,7 @@ void _pressAgainTests() {
     await tester.tap(find.text('Downloaded Artist').first);
     await tester.pumpAndSettle();
     await tapFrameTab(tester, 'Search');
-    expect(find.widgetWithText(AppBar, 'Downloaded Artist'), findsNothing);
+    expect(find.byType(ArtistPage), findsNothing);
     expect(searchField(tester).controller!.text, 'Downloaded');
     expect(
       tester
@@ -429,7 +432,7 @@ void _pressAgainTests() {
         await tapFrameTab(tester, 'Search');
       }
       expect(find.byType(AlbumPage), findsNothing);
-      expect(find.widgetWithText(AppBar, 'Streaming Artist'), findsNothing);
+      expect(find.byType(ArtistPage), findsNothing);
       expect(find.byType(SearchPage), findsOneWidget);
       expect(frameTopBar, findsOneWidget);
       expect(searchField(tester).controller!.text, 'Streaming');

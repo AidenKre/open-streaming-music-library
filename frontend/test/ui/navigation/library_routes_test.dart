@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -43,6 +43,12 @@ Future<BuildContext> _pumpHost(WidgetTester tester) async {
 /// The title of the page of an album, which is [name].
 Finder _albumTitle(String name) => find.descendant(
   of: find.byType(AlbumPage),
+  matching: find.bySemanticsLabel(name),
+);
+
+/// The title of the page of an artist, which is [name].
+Finder _artistTitle(String name) => find.descendant(
+  of: find.byType(ArtistPage),
   matching: find.bySemanticsLabel(name),
 );
 
@@ -99,12 +105,14 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('artist detail opens that artist\'s albums', (tester) async {
+  testWidgets('artist detail opens the page of that artist', (tester) async {
     final context = await _pumpHost(tester);
     openArtistDetail(context, const ArtistUI(id: 4, name: 'Ann'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Ann'), findsOneWidget);
-    expect(tester.widget<AlbumsPage>(find.byType(AlbumsPage)).artistId, 4);
+    expect(
+      tester.widget<ArtistPage>(find.byType(ArtistPage)).artist.artistId,
+      4,
+    );
     await teardownTree(tester);
   });
 
@@ -146,7 +154,7 @@ void _libraryNow() {
               const ArtistUI(id: 4, name: 'Old name'),
             ),
             'Ann',
-            find.widgetWithText(AppBar, 'Ann'),
+            _artistTitle('Ann'),
           ),
         ]) {
       open(host);
@@ -178,7 +186,7 @@ void _libraryNow() {
             (context) =>
                 openArtistDetail(context, const ArtistUI(id: 5, name: 'Gone')),
             'This artist is no longer in your library.',
-            find.byType(BackButton),
+            buttonNamed('Back'),
           ),
         ]) {
       open(host);
