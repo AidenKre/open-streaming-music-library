@@ -218,16 +218,16 @@ class UploadPublisher:
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
                 log.warning("upload commit final name not examined: %s", type(e).__name__)
                 return "error"
-        # A library changed outside the server is why the file is missing or
-        # invalid: recorded as such, for good, instead of an invalid file.
+        # A broken library folder is why the file is missing or invalid: recorded
+        # as such, for good, instead of an invalid file.
         cause = RuntimeError("recovered file invalid")
         try:
             upload_placement.assert_final_within(final, self._library_root(prepared["owner_id"]))
-        except (upload_placement.LibraryChanged, upload_placement.DestinationRefused) as e:
-            cause = e
         except Exception as e:
             if is_sqlite_busy(e):
                 raise
+            if upload_placement.library_folder_error(e) is not None:
+                cause = e
         return self._fail_safely(prepared, final if placed else None, False, cause)
 
     def _fail_safely(

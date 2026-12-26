@@ -227,6 +227,7 @@ def library_folder_error(exc: BaseException) -> UploadError | None:
     return None
 
 
+# Guards the set of owners already named, which all upload workers share.
 _UNUSABLE_NAMED_LOCK = threading.Lock()
 
 

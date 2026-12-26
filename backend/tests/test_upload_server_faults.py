@@ -2,7 +2,6 @@
 disk, a library folder refused after the preparation, a failure that waited for a
 full disk, and a cover that could not be read."""
 
-import io
 import json
 import logging
 from collections.abc import Callable
@@ -10,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PIL import Image
 
 from app.services import cover_art_manager
 from app.services.metadata import TagWriteError
@@ -38,6 +36,7 @@ from tests.upload_commit_fixtures import (
     ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
+from tests.upload_recovery_fixtures import png
 from tests.upload_validation_fixtures import detected, item_row
 
 STORED_CHANGED = "This file changed on the server after it was received. Add it again to upload it."
@@ -161,6 +160,24 @@ def test_a_start_with_a_refused_library_folder_records_the_prepared_import_as_fa
     assert journal(db, commit)["state"] == "failed"
 
 
+def test_a_start_with_an_unreadable_library_folder_says_the_folder_is_unusable(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    commit = prepared_commit(db, music)
+    library_root(db, music, db.owner_id).symlink_to(music / "gone", target_is_directory=True)
+
+    reconcile_upload_commits(
+        db,
+        publisher=make_publisher(db, music),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+        compute_exact=FakeExact(),
+    )
+
+    assert _refusal(db, commit) == ("review_ready", "library_folder_unusable", UNUSABLE, 0)
+
+
 def test_publishing_answers_a_broken_library_folder_as_importing_does(
     db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -227,12 +244,6 @@ def test_a_record_that_waited_for_a_full_disk_is_written_without_a_slot(
 COVER_LINE = "could not be read: it is imported without it"
 
 
-def _png() -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", (8, 8), (200, 10, 10)).save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
 def test_a_cover_that_cannot_be_read_is_told_and_is_there_after_the_next_start(
     db: OwnedTestDatabase,
     music: Path,
@@ -255,7 +266,7 @@ def test_a_cover_that_cannot_be_read_is_told_and_is_there_after_the_next_start(
         assert worker.process_one() == "imported"
 
     assert len(_lines(caplog, COVER_LINE)) == 1
-    monkeypatch.setattr(cover_art_manager, "extract_cover_art_bytes", lambda path: _png())
+    monkeypatch.setattr(cover_art_manager, "extract_cover_art_bytes", lambda path: png())
     create_manager(tmp_path, db).backfill_cover_art()
     [row] = sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))
     assert row["cover_art_id"] is not None

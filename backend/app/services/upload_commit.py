@@ -162,7 +162,6 @@ class _DigestMismatch(Exception):
     """The staged file's SHA-256 is not the received bytes'."""
 
 
-# Guards the set of owners already named, which all upload workers share.
 def _failure_for(exc: BaseException) -> tuple[UploadError, str]:
     """The item error of a failed step and the item state it ends in."""
     if folder_error := upload_placement.library_folder_error(exc):
