@@ -60,6 +60,8 @@ class WorkerPool {
   int _resetGeneration = 0;
   final Map<String, Future<void> Function()> _activeCancellers = {};
   final Map<String, Future<void>> _activeWorkers = {};
+  // For each worker whose request has no answer yet: gives that request up.
+  final Map<Object, void Function()> _unanswered = {};
   // Per active job: marks it cancelled by the person. Its
   // generation check then fails for that job alone.
   final Map<String, void Function()> _cancelRequests = {};
@@ -139,6 +141,15 @@ class WorkerPool {
           }
         }),
       );
+    }
+  }
+
+  /// Ends every request that still waits for its answer and queues its job
+  /// again: the connection it waits on may be lost without a word. A body that
+  /// is arriving is left alone.
+  void endUnansweredRequests() {
+    for (final giveUp in _unanswered.values.toList()) {
+      giveUp();
     }
   }
 
@@ -312,9 +323,62 @@ class WorkerPool {
     };
   }
 
+  /// Puts the running job of [uuidId] back, without progress or error.
+  void _requeue(String uuidId) => _queue.markJobByUuid(
+    uuidId,
+    (j) => j.withStatus(const Queued()),
+    where: (j) => j.isActive,
+  );
+
+  /// Puts the [outcome] of a download that nobody cancelled or reset on its
+  /// job. [isGivenUp]: the pool ended its request ([endUnansweredRequests]).
+  void _record(
+    String uuidId,
+    DownloadOutcome outcome, {
+    required bool isGivenUp,
+  }) {
+    switch (outcome.kind) {
+      case DownloadOutcomeKind.success:
+        _queue.markJobByUuid(
+          uuidId,
+          (j) => j.withStatus(Completed(sizeBytes: outcome.sizeBytes)),
+          where: (j) => j.isActive,
+        );
+        _onCompleted();
+      case DownloadOutcomeKind.networkFailure:
+        // Transport failure: queued again, so the worker pool retries once
+        // we're back online. The download restarts from zero.
+        _requeue(uuidId);
+      case DownloadOutcomeKind.authRequired:
+        // A 401 (a sign-out, or another server at the address): back to
+        // queued, and stop scheduling so the job can't hot-loop on 401s.
+        _requeue(uuidId);
+        _authPaused = true;
+      case DownloadOutcomeKind.otherFailure:
+        _queue.markJobByUuid(
+          uuidId,
+          (j) => j.withStatus(_failedBy(outcome)),
+          where: (j) => j.isActive,
+        );
+      case DownloadOutcomeKind.cancelled:
+        if (isGivenUp) {
+          _requeue(uuidId);
+        } else {
+          _queue.removeJob(uuidId);
+        }
+      case DownloadOutcomeKind.notVerified:
+        // Nothing was sent: stop scheduling until the next verification,
+        // so the job can't hot-loop.
+        _requeue(uuidId);
+        _verifyPaused = true;
+    }
+  }
+
   Future<void> _runJob(String uuidId, int generation, Object slot) async {
     var cancelRequested = false;
     void requestCancel() => cancelRequested = true;
+    var isAnswered = false;
+    var isGivenUp = false;
     try {
       if (generation != _resetGeneration) return;
       final idx = _queue.state.jobs.indexWhere(
@@ -338,8 +402,16 @@ class WorkerPool {
           if (generation != _resetGeneration) return;
           registered = canceller;
           _activeCancellers[job.uuidId] = canceller;
+          if (isAnswered) return;
+          _unanswered[slot] = () {
+            isGivenUp = true;
+            unawaited(canceller());
+          };
         },
         unregisterCanceller: () {
+          // The first is the request's: what follows reads the answer.
+          isAnswered = true;
+          _unanswered.remove(slot);
           if (registered != null &&
               identical(_activeCancellers[job.uuidId], registered)) {
             _activeCancellers.remove(job.uuidId);
@@ -360,51 +432,7 @@ class WorkerPool {
         }
         return;
       }
-      switch (outcome.kind) {
-        case DownloadOutcomeKind.success:
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(Completed(sizeBytes: outcome.sizeBytes)),
-            where: (j) => j.isActive,
-          );
-          _onCompleted();
-        case DownloadOutcomeKind.networkFailure:
-          // Transport failure — revert to queued so the worker pool retries
-          // once we're back online. The download restarts from zero, so the
-          // status resets to a fresh Queued (no progress, no error).
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(const Queued()),
-            where: (j) => j.isActive,
-          );
-        case DownloadOutcomeKind.authRequired:
-          // A 401 (a sign-out, or another server at the address): back to
-          // queued, and stop scheduling so the job can't hot-loop on 401s.
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(const Queued()),
-            where: (j) => j.isActive,
-          );
-          _authPaused = true;
-        case DownloadOutcomeKind.otherFailure:
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(_failedBy(outcome)),
-            where: (j) => j.isActive,
-          );
-        case DownloadOutcomeKind.cancelled:
-          _queue.removeJob(uuidId);
-          return;
-        case DownloadOutcomeKind.notVerified:
-          // Nothing was sent: back to a fresh Queued and stop scheduling
-          // until the next verification, so the job can't hot-loop.
-          _queue.markJobByUuid(
-            uuidId,
-            (j) => j.withStatus(const Queued()),
-            where: (j) => j.isActive,
-          );
-          _verifyPaused = true;
-      }
+      _record(uuidId, outcome, isGivenUp: isGivenUp);
     } finally {
       // Only this worker's own entry (a newer worker may hold the uuid).
       if (identical(_cancelRequests[uuidId], requestCancel)) {

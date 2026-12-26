@@ -537,7 +537,7 @@ def _build_shared_services(database: Database, uploads_root: Path, staging_dir: 
         uploads_root=uploads_root,
         boot_id=app.state.boot_id,
     )
-    # Old masters kept after a failed durable point; every runtime journal finisher
+    # Old masters the running server has still to delete; every runtime journal finisher
     # (edit, conversion, regular pass) shares this one registry.
     app.state.pending_old_masters = PendingOldMasters()
     app.state.track_editor = TrackEditor(

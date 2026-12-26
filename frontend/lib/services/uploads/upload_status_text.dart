@@ -11,7 +11,9 @@ import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
-import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
+import 'package:frontend/models/dto/upload_dtos.dart'
+    show UploadHoldReason, UploadTally;
+import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/library_permission_text.dart'
     show
         libraryFolderUnusableCode,
@@ -509,4 +511,39 @@ String retryFailedImportsText(int sent, {int kept = 0}) {
       : '${formatCount(kept)} files you started editing were kept for '
             'review.';
   return '$sentText $keptText';
+}
+
+/// The line over one tally: "{n} files", then the groups that are above 0,
+/// joined with " · ", and the run's files left out. A null [total] (the run
+/// has not counted its files yet) leaves "{n} files" out, so the line starts
+/// with its first group; null when nothing is left to show. [needAttention]
+/// counts the run's files that wait on the person (see
+/// `UploadRunSummary.tallyOf`).
+String? tallyText({
+  required int? total,
+  required UploadTally tally,
+  int leftOut = 0,
+  int needAttention = 0,
+}) {
+  return joinKnownFacts([
+    if (total != null) countText(total, '1 file', 'files'),
+    if (tally.imported > 0) '${formatCount(tally.imported)} imported',
+    if (tally.skipped > 0)
+      '${formatCount(tally.skipped)} skipped (already in your library)',
+    if (tally.needReview > 0)
+      '${formatCount(tally.needReview)} '
+          '${tally.needReview == 1 ? 'needs' : 'need'} review',
+    if (tally.failed > 0) '${formatCount(tally.failed)} failed',
+    if (needAttention > 0)
+      '${formatCount(needAttention)} '
+          '${needAttention == 1 ? 'needs' : 'need'} attention',
+    if (tally.waitingToCheck > 0)
+      '${formatCount(tally.waitingToCheck)} waiting to be checked',
+    if (tally.queued > 0) '${formatCount(tally.queued)} queued',
+    if (tally.uploading > 0) '${formatCount(tally.uploading)} uploading',
+    if (tally.importing > 0) '${formatCount(tally.importing)} importing',
+    if (tally.cancelled > 0) '${formatCount(tally.cancelled)} cancelled',
+    if (tally.expired > 0) '${formatCount(tally.expired)} expired',
+    if (leftOut > 0) '${formatCount(leftOut)} left out',
+  ]);
 }

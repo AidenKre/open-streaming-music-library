@@ -212,8 +212,8 @@ final class ClearedQueue extends ValueEqual {
 sealed class QueueAddition extends ValueEqual {
   const QueueAddition({required this.count, required this.title});
 
-  /// How many entries were added. Offline this can be fewer than were asked
-  /// for.
+  /// How many entries were added: fewer than were asked for when some are no
+  /// longer in the library or, offline, not on the device.
   final int count;
 
   /// The title of the one added track; null when it is unknown and when
@@ -380,6 +380,7 @@ class PlaybackRequests {
     try {
       outcome = await _submit(request, (read) => intent = read.intent);
     } catch (error, stack) {
+      if (_rejectionOf(error) case final rejection?) return rejection;
       if (_ref.mounted) {
         _ref.read(failureLogProvider)(
           'Playback request failed',
@@ -519,9 +520,8 @@ class PlaybackRequests {
     final Enqueue request;
     try {
       request = await read();
-    } catch (error) {
+    } catch (_) {
       if (_supersededSince(admittedAt)) return const Superseded();
-      if (_rejectionOf(error) case final rejection?) return rejection;
       rethrow;
     }
     if (_supersededSince(admittedAt)) return const Superseded();
@@ -591,9 +591,8 @@ class PlaybackRequests {
         if (!player.isCurrentRequest(revision)) return const Superseded();
         final AudioState(:shuffle, :queue) = _ref.read(queuePlayerProvider);
         prepared = await _prepare(request, shuffle.shuffleOn, queue.repeatMode);
-      } catch (error) {
+      } catch (_) {
         if (!player.isCurrentRequest(revision)) return const Superseded();
-        if (_rejectionOf(error) case final rejection?) return rejection;
         rethrow;
       }
       final sessionId = prepared;
@@ -648,8 +647,7 @@ class PlaybackRequests {
     }
   }
 
-  /// How a request ends when reading its tracks or preparing its queue threw
-  /// [error]; null when that is a failure.
+  /// How a request ends that threw [error]; null when that is a failure.
   static PlaybackOutcome? _rejectionOf(Object error) => switch (error) {
     NothingToQueue() => const RejectedEmpty(),
     NothingToPlay(:final outcome) => outcome,

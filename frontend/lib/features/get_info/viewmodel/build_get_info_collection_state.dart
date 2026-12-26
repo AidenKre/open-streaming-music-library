@@ -27,7 +27,7 @@ GetInfoCollectionState buildGetInfoCollectionState(
     suggestions: editing.suggestions,
     isEditing: editing.isEditing,
     isSaving: editing.isSaving,
-    hasUnsavedChanges: editing.edit.changesFrom(stored).isNotEmpty,
+    hasUnsavedChanges: editing.edit.submittedOver(stored).isNotEmpty,
     writesFile: editing.writesFile ?? false,
     // A name that no track has any more cannot be renamed.
     offersEdit: tags.isNotEmpty && info!.editedTracks.isNotEmpty,

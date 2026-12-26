@@ -61,7 +61,6 @@ from app.services.metadata import (
     log_cover_unread,
     nfc_text,
     probe_registration,
-    probe_unavailable_raises,
     tool_options,
 )
 from app.services.path_sanitize import (
@@ -272,10 +271,7 @@ class Organizer:
                 )
             return ImportOutcome.MOVE_FAILED
         try:
-            with (
-                probe_unavailable_raises(),
-                tool_options(ToolOptions(registry=self.ctx.probe_registry)),
-            ):
+            with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 trackmetadata = confirmed_probe(
                     lambda: get_track_metadata(file_path=file_path), file_path, source
                 )
@@ -718,10 +714,7 @@ class Organizer:
         except OSError as e:  # Python 3.12 raises the others (EACCES, EIO ...)
             raise self._not_now() from e
         try:
-            with (
-                probe_unavailable_raises(),
-                tool_options(ToolOptions(registry=self.ctx.probe_registry)),
-            ):
+            with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
                 meta = get_track_metadata(file_path=path)
         except ProbeUnavailable as e:
             raise self._not_now() from e
@@ -791,9 +784,10 @@ def _safe_component(value: str | None) -> str | None:
     """Sanitize a folder-name component, collapsing an unusable value (empty,
     ``.``/``..``, all-illegal) to ``None`` so the track simply isn't foldered
     under it rather than raising mid-relocation."""
-    if value is None or not value.strip():
+    name = (value or "").strip()
+    if not name:
         return None
     try:
-        return sanitize_path_component(value)
+        return sanitize_path_component(name)
     except UnsafePathComponent:
         return None

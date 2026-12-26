@@ -34,17 +34,14 @@ BatchEditStatus batchEditStatusFromJson(
     );
   }
   if (status == 'saved') {
-    return _savedFromJson(
-      jsonObject(json['result'], 'result'),
-      filesLeft: jsonInt(json, 'files_pending'),
-    );
+    return _savedFromJson(jsonObject(json['result'], 'result'));
   }
   return BatchEditRunning(
     progress: jsonInt(json, 'tracks_prepared') / jsonInt(json, 'track_count'),
   );
 }
 
-BatchEditSaved _savedFromJson(Map<String, dynamic> json, {int? filesLeft}) {
+BatchEditSaved _savedFromJson(Map<String, dynamic> json) {
   final tracks = _objects(json, 'tracks');
   return BatchEditSaved(
     revisions: {
@@ -55,7 +52,7 @@ BatchEditSaved _savedFromJson(Map<String, dynamic> json, {int? filesLeft}) {
       for (final track in tracks)
         if (!jsonBool(track, 'master_written')) jsonString(track, 'uuid_id'),
     },
-    filesLeft: filesLeft,
+    filesLeft: jsonInt(json, 'files_pending'),
   );
 }
 

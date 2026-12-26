@@ -270,7 +270,7 @@ void main() {
         final e = engine(mediaTokenPermit: permit);
         await e.setSeed([_entry(1), _entry(2)], currentItemId: 1);
         await pumpEventQueue();
-        await e.rebuildCurrentSource('256', Duration.zero);
+        await (e..setStreamQuality('256')).rebuildCurrentSource();
         permit.allow = true;
         permit.pending!.complete();
         await pumpEventQueue();
@@ -356,7 +356,7 @@ void main() {
 
       // The issued and applied sources agree: a quality rebuild of the
       // current item finds its native source (by its plugin source).
-      await e.rebuildCurrentSource('256', Duration.zero);
+      await (e..setStreamQuality('256')).rebuildCurrentSource();
       await pumpEventQueue();
       expect(removed, [0]);
       expect(inserted.single.$1, 0);

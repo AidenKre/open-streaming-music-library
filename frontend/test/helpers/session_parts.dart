@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -9,9 +11,35 @@ import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'server_binding.dart';
 import 'test_database.dart';
+
+/// The server's answer to a log-in, or with [status] 201 to a sign-up. The
+/// session's token is `tok<suffix>`, its media token `med<suffix>`.
+http.Response signedInAnswer({
+  int userId = testUserId,
+  String username = 'tester',
+  String instanceId = testInstanceId,
+  String suffix = '',
+  int status = 200,
+}) => http.Response(
+  jsonEncode({
+    'token': 'tok$suffix',
+    'media_token': 'med$suffix',
+    'server_instance_id': instanceId,
+    'user': {
+      'id': userId,
+      'username': username,
+      'is_admin': false,
+      'is_master_admin': false,
+    },
+  }),
+  status,
+  headers: const {'content-type': 'application/json'},
+);
 
 /// The session's two API clients, both prebuilt by the caller: the signed-in
 /// one and the one a connect or log-in builds for a URL. A scope that must

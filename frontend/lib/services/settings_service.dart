@@ -28,10 +28,9 @@ const settingNotSavedMessage = "Couldn't save this setting.";
 class SettingsNotifier extends AsyncNotifier<AppSettings> {
   static const _streamQualityKey = 'settings.streamQuality';
 
-  /// Hard cap on a single backend-sync attempt. The reconciliation runs
-  /// asynchronously after [build] returns, so this bounds only how long one
-  /// network attempt delays the follow-up state update before we fall back
-  /// to the cached pref.
+  /// How long the server may send nothing during the backend sync, before its
+  /// answer begins and between two parts of it. The sync runs after [build]
+  /// returns, so the cached pref is in use meanwhile.
   @visibleForTesting
   static Duration backendSyncTimeout = const Duration(seconds: 3);
 
@@ -130,15 +129,13 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       final generation = ref.read(localResetServiceProvider).generation;
       await ref.read(serverBindingGateProvider).awaitVerified();
       if (!ref.mounted || ref.read(offlineModeProvider)) return local;
-      // Single-attempt policy bounded by backendSyncTimeout: a slow or
+      // One attempt, given up after backendSyncTimeout of silence: a silent or
       // unreachable backend must not strand the reconcile forever, and
       // exhaustion still goes through the offline hook so a real outage
       // flips the app into offline mode like any other GET would.
       final data = await ref.read(apiClientProvider).getJson(
         ['settings', 'quality'],
-        policy: RetryPolicy.noRetry.copyWith(
-          perAttemptTimeout: backendSyncTimeout,
-        ),
+        policy: RetryPolicy.noRetry.copyWith(silenceLimit: backendSyncTimeout),
       );
       final quality = data['quality'] as String?;
       if (!isValidQuality(quality)) return local;

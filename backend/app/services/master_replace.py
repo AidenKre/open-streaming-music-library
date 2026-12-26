@@ -317,12 +317,14 @@ def settle_old_masters(
     wait: bool = True,
 ) -> None:
     """After the commit that points each track at its ``dest``: delete the old
-    masters and the journal rows once the commit is durable. Otherwise both stay,
-    the old files are remembered, and a later edit, conversion or regular pass
-    settles them. ``wait=False`` (the first point already failed) asks once without waiting."""
+    masters and the journal rows once the commit is durable. Otherwise, or where a
+    deletion is refused for lack of permission, both stay, the old files are
+    remembered, and a later edit, conversion or regular pass settles them.
+    ``wait=False`` (the first point already failed) asks once without waiting."""
     if not entries:
         return
     if reached_durable_point(library.unbound_database, wait=wait):
+        refused: dict[Move, int] = {}
         for move, entry_id in entries.items():
             # A failing step keeps the row (and the old file);
             # the journal finisher or start-up settles both.
@@ -332,8 +334,20 @@ def settle_old_masters(
                     move.source.unlink(missing_ok=True)
                     prune_empty_dirs(move.source.parent, root)
                 library.delete_journal_entry(entry_id)
+            except PermissionError as e:
+                # The operator is told which file: the next edit's answer names only the track.
+                report_permission_refusal(
+                    user_id=library.owner_id,
+                    root=root,
+                    path=move.source,
+                    attempt=OPEN_FOR_WRITING,
+                    exc=e,
+                )
+                refused[move] = entry_id
             except (OSError, DatabaseError) as e:
                 logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
+        if refused:
+            _remember_old_masters(library, refused, pending_old_masters, deletion_refused=True)
         return
     _remember_old_masters(library, entries, pending_old_masters)
     for move, entry_id in entries.items():
@@ -345,14 +359,20 @@ def settle_old_masters(
 
 
 def _remember_old_masters(
-    library: Library, entries: Mapping[Move, int], pending_old_masters: PendingOldMasters
+    library: Library,
+    entries: Mapping[Move, int],
+    pending_old_masters: PendingOldMasters,
+    *,
+    deletion_refused: bool = False,
 ) -> None:
     try:
         rows = {row["id"]: row for row in library.list_journal_entries()}
         for move, entry_id in entries.items():
             if entry_id in rows:
                 pending_old_masters.remember(rows[entry_id], move.source)
-    # Reason: The old files wait for a flush either way; a failed remember is only logged.
+                if deletion_refused:
+                    pending_old_masters.deletion_refused(rows[entry_id])
+    # Reason: The old files stay with their rows either way; a failed remember is only logged.
     except Exception as e:  # noqa: BLE001
         for move in entries:
             logger.warning(

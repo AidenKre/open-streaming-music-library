@@ -11,12 +11,12 @@
   "BatchEditResponse": [
     "batch_id",
     "changed_count",
+    "files_pending",
     "renamed_albums",
     "tracks"
   ],
   "BatchEditStatus": [
     "batch_id",
-    "files_pending",
     "result",
     "status",
     "track_count",
