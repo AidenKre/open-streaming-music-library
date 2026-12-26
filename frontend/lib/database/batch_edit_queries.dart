@@ -121,7 +121,7 @@ mixin _BatchEditQueries
         'AND (earlier.new_artist_name IS NOT NULL '
         'OR (earlier.album_id IS NOT NULL AND EXISTS ('
         'SELECT 1 FROM json_each(earlier.values_json) field '
-        "WHERE field.key IN ('album', 'artist', 'album_artist')))) "
+        "WHERE field.key IN ('${_trackNameColumns.join("', '")}')))) "
         "AND earlier.status <> '${PendingEditStatus.rejected}'))",
   );
 

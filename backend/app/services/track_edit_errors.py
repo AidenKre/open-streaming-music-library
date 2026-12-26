@@ -34,14 +34,14 @@ class NewFolderRefused(Exception):
 
 
 class TrackOutsideLibrary(PathEscapesRoot):
-    """The track's file, or when it ``moves`` the place it would go to, lies outside the
+    """The track's file, or with ``new_place`` the place it would go to, lies outside the
     library folder; nothing was written."""
 
-    def __init__(self, uuid_id: str, title: str | None, *, moves: bool) -> None:
+    def __init__(self, uuid_id: str, title: str | None, *, new_place: bool) -> None:
         super().__init__(f"track {uuid_id} leads out of the library folder")
         self.uuid_id = uuid_id
         self.title = title
-        self.moves = moves
+        self.new_place = new_place
 
 
 def tag_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
@@ -117,7 +117,9 @@ def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
 
 def track_outside_library(err: TrackOutsideLibrary) -> TrackEditError:
     named = _named(err.title)
-    what = f"The place where the file of {named} would go" if err.moves else f"The file of {named}"
+    what = (
+        f"The place where the file of {named} would go" if err.new_place else f"The file of {named}"
+    )
     return TrackEditError(
         422,
         "track_outside_library",

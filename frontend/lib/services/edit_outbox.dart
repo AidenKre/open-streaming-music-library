@@ -663,11 +663,11 @@ class EditOutbox implements LossReporter {
   /// Returns whether a marker was finished. One run at a time: `refreshTrack`
   /// does not read beside another.
   Future<bool> _finishTakeServer({int? entryId}) =>
-      _takingServer.run(() => _readTakeServer(entryId));
+      _takingServer.run(() => _readAndFinishTakeServer(entryId));
 
   final _takingServer = AsyncMutex();
 
-  Future<bool> _readTakeServer(int? entryId) async {
+  Future<bool> _readAndFinishTakeServer(int? entryId) async {
     final open = await db.tracksToTakeFromServer(entryId: entryId);
     // The reap is fenced by the binding the refetches started under; a reset
     // in between makes it a no-op (swallowed: nothing left to reap).
