@@ -45,6 +45,7 @@ part 'query_parameters.dart';
 part 'search_index.dart';
 part 'tables.dart';
 part 'track_edit_queries.dart';
+part 'unchanged_file_notice_queries.dart';
 part 'track_sql.dart';
 
 const _historyContentTrigger = '''
@@ -208,6 +209,7 @@ class AppDatabase extends _$AppDatabase
         _EditOutboxQueries,
         _MovedTrackQueries,
         _BatchEditQueries,
+        _UnchangedFileNoticeQueries,
         _NewerVersionQueries,
         _TrackEditQueries
     implements LocalResettable {

@@ -1705,7 +1705,7 @@ void main() {
       // Tiny server model: attempt 1 COMMITS (revision 5 -> 6) but the
       // response is lost at transport level — the documented Future.timeout
       // caveat: the server may finish although the client saw an error.
-      // ApiClient's retry (patchTrack passes retry: true) then re-sends the
+      // ApiClient's retry (patchTrack retries) then re-sends the
       // identical body with the now-stale base_revision 5 and gets a 409
       // against the client's own already-applied edit.
       var serverRev = 5;

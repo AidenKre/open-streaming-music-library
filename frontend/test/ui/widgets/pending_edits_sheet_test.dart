@@ -5,12 +5,15 @@ import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 
 import '../../helpers/pump_app.dart';
+import '../../helpers/recording_edits.dart';
 
 /// Opens the sheet over these edits.
 Future<void> _openSheet(
   WidgetTester tester, {
   List<String> waitingFor = const [],
   List<EditIssue> conflicts = const [],
+  List<EditIssue> held = const [],
+  EditControls? controls,
 }) async {
   await pumpApp(
     tester,
@@ -27,6 +30,8 @@ Future<void> _openSheet(
       waitingEditSentencesProvider.overrideWith(
         (ref) => Stream.value(waitingFor),
       ),
+      waitingEditIssuesProvider.overrideWith((ref) => held),
+      if (controls != null) editControlsProvider.overrideWithValue(controls),
     ],
   );
   await tester.tap(find.text('Open'));
@@ -60,6 +65,33 @@ void _waitingTests() {
   });
 }
 
+void _heldTests() {
+  testWidgets('a waiting edit of one track is listed by name with its reason, '
+      'which is not listed twice, and can be given up', (tester) async {
+    final calls = <String>[];
+    await _openSheet(
+      tester,
+      waitingFor: const ['The disk is full.', 'Check at next start.'],
+      held: const [
+        EditIssue(
+          entryId: 7,
+          name: 'Naima',
+          rejectionReason: 'Check at next start.',
+        ),
+      ],
+      controls: RecordingEdits(calls),
+    );
+
+    expect(find.widgetWithText(ListTile, 'Naima'), findsOneWidget);
+    expect(find.text('Check at next start.'), findsOneWidget);
+    expect(find.text('The disk is full.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Take server'));
+    expect(calls, ['give up 7']);
+    await teardownTree(tester);
+  });
+}
+
 void main() {
   _waitingTests();
+  _heldTests();
 }

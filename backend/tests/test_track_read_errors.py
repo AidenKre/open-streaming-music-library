@@ -794,7 +794,12 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
 
     assert response.status_code == 500, response.text
     assert response.json() == {
-        "detail": "Master file write failed: the server can't read this track's file"
+        "detail": {
+            "error": "master_write_failed",
+            "message": "This track's file could not be written: the server can't read "
+            "this track's file. Nothing was changed.",
+            "retryable": True,
+        }
     }
     after = world["admin"].get_track_by_uuid(track.uuid_id)
     assert after.revision == track.revision

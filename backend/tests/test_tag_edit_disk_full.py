@@ -517,7 +517,7 @@ def test_another_failure_at_the_same_points_still_answers_500(
     response = _master_patch(app_client, track, EDITS[edit])
 
     assert response.status_code == 500, response.text
-    assert response.json()["detail"].startswith("Master file write failed: ")
+    assert response.json()["detail"]["error"] == "master_write_failed"
     assert _state(app_client, track, tmp_path) == before
 
 

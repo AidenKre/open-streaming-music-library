@@ -23,17 +23,17 @@ class PendingEditsBanner extends ConsumerWidget {
     final total = counts.pending + counts.conflicted + counts.rejected;
     if (total == 0) return const SizedBox.shrink();
 
-    // The server's sentences of edits that wait on its admin: they will not
-    // go away by themselves, so they read in the attention colours.
+    // Edits the server gave a reason for can take the person to clear, so they
+    // read in the attention colours and open the sheet.
     final waiting =
         ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
     final colors = Theme.of(context).colorScheme;
-    final needsAttention = counts.conflicted > 0 || counts.rejected > 0;
-    final attention = needsAttention || waiting.isNotEmpty;
+    final attention =
+        counts.conflicted > 0 || counts.rejected > 0 || waiting.isNotEmpty;
     return Material(
       color: attention ? colors.errorContainer : colors.secondaryContainer,
       child: InkWell(
-        onTap: needsAttention ? () => showEditIssues(context) : null,
+        onTap: attention ? () => showEditIssues(context) : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
@@ -62,7 +62,7 @@ class PendingEditsBanner extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (needsAttention) const Text('Review'),
+              if (attention) const Text('Review'),
             ],
           ),
         ),
@@ -81,8 +81,8 @@ void showEditIssues(BuildContext context) => unawaited(
 );
 
 /// Conflicts (keep-mine / take-server), rejections (reason + dismiss) and the
-/// server's sentences of waiting edits in one sheet, driven by live outbox
-/// streams.
+/// waiting edits with the server's sentences (take-server for one track) in one
+/// sheet, driven by live outbox streams.
 class _OutboxIssuesList extends ConsumerWidget {
   const _OutboxIssuesList();
 
@@ -90,8 +90,13 @@ class _OutboxIssuesList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final conflicts = ref.watch(conflictedEditIssuesProvider).value ?? const [];
     final rejected = ref.watch(rejectedEditIssuesProvider).value ?? const [];
-    final waiting =
-        ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
+    final held = ref.watch(waitingEditIssuesProvider).value ?? const [];
+    // Those of no edit that is listed by name, as of an album's.
+    final waiting = [
+      for (final sentence
+          in ref.watch(waitingEditSentencesProvider).value ?? const <String>[])
+        if (held.every((row) => row.rejectionReason != sentence)) sentence,
+    ];
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -132,9 +137,23 @@ class _OutboxIssuesList extends ConsumerWidget {
                 ),
               ),
           ],
+          for (final row in held)
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: Text(row.name),
+              subtitle: Text(row.rejectionReason!),
+              trailing: TextButton(
+                onPressed: () =>
+                    ref.read(editControlsProvider).giveUpWaiting(row.entryId),
+                child: const Text('Take server'),
+              ),
+            ),
           for (final sentence in waiting)
             ListTile(leading: const Icon(Icons.sync), title: Text(sentence)),
-          if (conflicts.isEmpty && rejected.isEmpty && waiting.isEmpty)
+          if (conflicts.isEmpty &&
+              rejected.isEmpty &&
+              held.isEmpty &&
+              waiting.isEmpty)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text('Nothing to review'),

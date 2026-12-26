@@ -157,7 +157,8 @@ class EditOutboxHarness {
 
   Future<void> sync() => container.read(trackSyncProvider.notifier).sync();
 
-  Future<void> editTrack(
+  /// The id of the entry that has the edit.
+  Future<int?> editTrack(
     String uuid,
     Map<String, Object?> values, {
     EditWriteMode mode = EditWriteMode.dbOnly,

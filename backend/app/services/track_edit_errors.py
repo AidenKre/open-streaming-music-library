@@ -278,5 +278,18 @@ def empty_edit() -> HTTPException:
     )
 
 
+def _not_written(sentence: str) -> TrackEditError:
+    return TrackEditError(500, "master_write_failed", sentence, retryable=True)
+
+
+def earlier_change_waits_for_start() -> TrackEditError:
+    return _not_written(
+        "The server could not finish an earlier change to this track's file. "
+        "It checks this track at its next start. Nothing was changed."
+    )
+
+
 def master_write_failed(reason: Exception) -> HTTPException:
-    return HTTPException(status_code=500, detail=f"Master file write failed: {reason}")
+    return _not_written(
+        f"This track's file could not be written: {reason}. Nothing was changed."
+    ).to_http()

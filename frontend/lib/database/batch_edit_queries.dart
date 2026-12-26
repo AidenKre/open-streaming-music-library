@@ -347,24 +347,6 @@ mixin _BatchEditQueries
     ..where((t) => t.status.equals(PendingEditStatus.sent))
     ..orderBy([(t) => OrderingTerm.asc(t.id)]);
 
-  /// The batches whose unchanged files the person has not been told of.
-  Future<List<({String batchId, Set<String> unwritten, int stillToWrite})>>
-  noticesToTell() async => [
-    for (final notice in await select(unchangedFileNotices).get())
-      (
-        batchId: notice.batchId,
-        unwritten: {
-          for (final uuid in jsonDecode(notice.unwrittenJson) as List)
-            uuid as String,
-        },
-        stillToWrite: notice.stillToWrite,
-      ),
-  ];
-
-  Future<void> dropNotice(String batchId) => (delete(
-    unchangedFileNotices,
-  )..where((t) => t.batchId.equals(batchId))).go();
-
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought at that revision or a newer one shows what the
   /// server has: the names a rename gets there can differ from those worked out
@@ -691,7 +673,8 @@ mixin _BatchEditQueries
     });
   });
 
-  /// "Take server": the entry in conflict is given up, and goes once
+  /// "Take server": the entry in conflict, or the waiting edit of one track
+  /// ([WaitingTrackEdit]), is given up, and goes once
   /// [finishTakeServer] has run for each of its tracks. The rows of its album
   /// or renamed artist stop showing it at once, and so do the tracks of a batch
   /// that the server did not name: what they had before is its version. Returns
@@ -702,10 +685,12 @@ mixin _BatchEditQueries
         await (update(pendingEdits)
               ..where((t) => t.id.equals(entryId))
               ..where(
-                (t) => t.status.isIn(const [
-                  PendingEditStatus.conflicted,
-                  PendingEditStatus.takeServer,
-                ]),
+                (t) =>
+                    t.status.isIn(const [
+                      PendingEditStatus.conflicted,
+                      PendingEditStatus.takeServer,
+                    ]) |
+                    t.isWaitingTrackEdit,
               ))
             .write(
               const PendingEditsCompanion(
@@ -772,11 +757,15 @@ mixin _BatchEditQueries
       });
 
   /// The person took the server's version of [uuid], which is [revision]: the
-  /// edits of it made after the one they gave up build on that version.
+  /// edits of it made after the one they gave up build on that version. Not so
+  /// after a waiting edit, which keeps its sentence: nobody was asked about
+  /// another version, so the server still says when those edits are behind.
   Future<void> buildOnTakenServerVersion(String uuid, int revision) async {
     final taken = await customSelect(
       'SELECT MAX(id) AS id FROM ($_editedTracks) WHERE uuid_id = ? '
-      "AND status = '${PendingEditStatus.takeServer}'",
+      "AND status = '${PendingEditStatus.takeServer}' "
+      'AND id NOT IN (SELECT id FROM pending_edits '
+      'WHERE uuid_id IS NOT NULL AND rejection_reason IS NOT NULL)',
       variables: [Variable.withString(uuid)],
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).getSingle();

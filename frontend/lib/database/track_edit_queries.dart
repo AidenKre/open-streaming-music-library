@@ -60,8 +60,9 @@ mixin _TrackEditQueries
   ///
   /// [baseRevision] is the version the person saw, with the tags [seenTags].
   /// If it is one that their own edits have replaced since, the edit builds on
-  /// the newest of those ([_buildOnSeenTags] for any other).
-  Future<void> saveTrackEdit(
+  /// the newest of those ([_buildOnSeenTags] for any other). Returns the id of
+  /// the entry that has the edit.
+  Future<int> saveTrackEdit(
     String uuid,
     MetadataEdit edit, {
     required EditWriteMode writeMode,
@@ -125,10 +126,10 @@ mixin _TrackEditQueries
         now: {uuid: original},
       );
     }
-    if (isUnseen) {
-      await _askAgain(joined?.id ?? added!.$1, answered.serverRevision);
-    }
+    final entryId = joined?.id ?? added!.$1;
+    if (isUnseen) await _askAgain(entryId, answered.serverRevision);
     await applyOptimisticTrackEdit(uuid, withYearAndDate(edit.toPayload()));
+    return entryId;
   });
 
   /// Whether a field that [edit] writes on the track [uuid] shows another value

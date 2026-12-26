@@ -23,22 +23,22 @@ void _standingTests() {
     final server = EditServer();
     final h = await EditOutboxHarness.onServer(testDatabase(), server);
 
-    await h.editTrack('a', {'title': 'One'});
-    expect(await h.outbox.sendTrackEdit('a'), EditStanding.saved);
+    final aEntry = await h.editTrack('a', {'title': 'One'});
+    expect(await h.outbox.sendTrackEdit(aEntry!), EditStanding.saved);
 
     server.patches.loseAnswerOnce(saved: false);
-    await h.editTrack('b', {'title': 'Two'});
-    expect(await h.outbox.sendTrackEdit('b'), EditStanding.held);
+    final bEntry = await h.editTrack('b', {'title': 'Two'});
+    expect(await h.outbox.sendTrackEdit(bEntry!), EditStanding.held);
 
     server.patches
       ..answerOnce((200, {'uuid_id': 'b', 'revision': 9}))
       ..answerOnce((422, {'detail': 'No.'}));
-    await h.editTrack('c', {'title': 'Three'});
-    expect(await h.outbox.sendTrackEdit('c'), EditStanding.unresolved);
+    final cEntry = await h.editTrack('c', {'title': 'Three'});
+    expect(await h.outbox.sendTrackEdit(cEntry!), EditStanding.unresolved);
 
     server.change('s', {'title': 'Theirs'});
-    await h.editTrack('s', {'title': 'Four'});
-    expect(await h.outbox.sendTrackEdit('s'), EditStanding.unresolved);
+    final sEntry = await h.editTrack('s', {'title': 'Four'});
+    expect(await h.outbox.sendTrackEdit(sEntry!), EditStanding.unresolved);
   });
 
   test('of two edits of a track the newer one counts', () async {
@@ -47,10 +47,10 @@ void _standingTests() {
     server.change('a', {'title': 'Theirs'});
     await h.editTrack('a', {'title': 'Mine'});
     await h.outbox.flush();
-    await h.editTrack('a', {'genre': 'Jazz'});
-    expect(await h.outbox.sendTrackEdit('a'), EditStanding.held);
+    final aEntry2 = await h.editTrack('a', {'genre': 'Jazz'});
+    expect(await h.outbox.sendTrackEdit(aEntry2!), EditStanding.held);
     h.offline = true;
-    expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit(aEntry2), EditStanding.waiting);
   });
 
   test('an edit is told as saved while the edit of an album is still being '
@@ -59,14 +59,14 @@ void _standingTests() {
     final h = await EditOutboxHarness.onServer(testDatabase(), server);
     final album = server.holdOnce();
     await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
-    await h.editTrack('a', {'title': 'One'});
-    expect(await h.outbox.sendTrackEdit('a'), EditStanding.saved);
+    final aEntry3 = await h.editTrack('a', {'title': 'One'});
+    expect(await h.outbox.sendTrackEdit(aEntry3!), EditStanding.saved);
 
     await album.arrived;
-    await h.editTrack('c', {'title': 'Two'});
+    final cEntry2 = await h.editTrack('c', {'title': 'Two'});
     final nextAlbum = server.holdOnce();
     await h.editAll(singles, ['s'], {'genre': 'Jazz'});
-    final behind = h.outbox.sendTrackEdit('c');
+    final behind = h.outbox.sendTrackEdit(cEntry2!);
     album.release();
     expect(await behind, EditStanding.saved);
     expect(server.valuesOf('title')['c'], 'Two');
@@ -93,10 +93,10 @@ void _standingTests() {
         offline: false,
       ),
     );
-    await h.editTrack('a', {'title': 'One'});
-    expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
+    final aEntry4 = await h.editTrack('a', {'title': 'One'});
+    expect(await h.outbox.sendTrackEdit(aEntry4!), EditStanding.waiting);
     h.offline = true;
-    expect(await h.outbox.sendTrackEdit('a'), EditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit(aEntry4), EditStanding.waiting);
     expect(server.patched, isEmpty);
   });
 }

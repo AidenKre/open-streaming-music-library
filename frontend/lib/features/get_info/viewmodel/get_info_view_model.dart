@@ -67,14 +67,14 @@ class GetInfoViewModel extends GetInfoEditor<GetInfoState> {
     }
     // A sync can have removed it since the page was drawn.
     if (await library.getTrack(uuid) == null) return null;
-    await outbox.enqueue(
+    final entryId = await outbox.enqueue(
       uuidId: uuid,
       edit: changes,
       writeMode: mode,
       baseRevision: revision,
       seenTags: _editedTags,
     );
-    return () async => standingMessage(await outbox.sendTrackEdit(uuid));
+    return () async => standingMessage(await outbox.sendTrackEdit(entryId!));
   }
 }
 

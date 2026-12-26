@@ -46,6 +46,7 @@ from app.services.journal_recovery import (  # noqa: F401
     finish_track_journal_rows,
     is_current_master,
     reached_durable_point,
+    swap_waits_for_start,
 )
 from app.services.journal_settle import reconcile_journal  # noqa: F401
 from app.services.master_replace import (
@@ -73,6 +74,10 @@ from app.services.work_pool import Slot
 class MasterWriteError(Exception):
     """A ``db_and_master`` edit could not place the master on disk (staging or
     move failed). The DB is left unchanged so the caller can surface a 5xx."""
+
+
+class SwapWaitsForStart(MasterWriteError):
+    """An earlier file operation that only the server's next start finishes."""
 
 
 class NameInUse(Exception):
@@ -494,7 +499,9 @@ class TrackEditor:
         if library.has_journal_entry_for_uuid(uuid_id):
             if refusal is not None:
                 raise EarlierChangeRefused() from refusal
-            raise MasterWriteError("an earlier file operation on this track could not be finished")
+            waits = swap_waits_for_start(library, uuid_id)
+            kind = SwapWaitsForStart if waits else MasterWriteError
+            raise kind("an earlier file operation on this track could not be finished")
 
     def _plan_copy(self, library: Library, track: Track, fields: dict) -> PlannedCopy | None:
         """The new file ``fields`` make of the track's master, once it is shown that

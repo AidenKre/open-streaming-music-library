@@ -18,8 +18,9 @@ import 'package:riverpod/riverpod.dart';
 /// version. Else the row is in conflict, and the version read here is stored,
 /// so the person sees what they are asked about. Throws when the server cannot
 /// be asked now: the row then stays as it was sent. Returns whether the row is
-/// to be sent once more.
-Future<bool> recordTrackConflict(
+/// to be sent once more, and the server's track when the row is settled with
+/// it.
+Future<({bool sendAgain, ClientTrackDto? saved})> recordTrackConflict(
   PendingEdit row,
   ApiException refusal,
   String bindingToken, {
@@ -51,10 +52,10 @@ Future<bool> recordTrackConflict(
       '409 was our own applied edit — resolved: ${row.uuidId}',
       name: 'EditOutbox',
     );
-    return false;
+    return (sendAgain: false, saved: server);
   }
   final sync = ref.read(trackSyncProvider.notifier);
-  return binding.runFenced(bindingToken, () async {
+  final sendAgain = await binding.runFenced(bindingToken, () async {
     if (server != null && await db.buildEditOn(row, server)) {
       await sync.storeTrack(bindingToken, server);
       return true;
@@ -68,6 +69,7 @@ Future<bool> recordTrackConflict(
     if (server != null) await sync.storeTrack(bindingToken, server);
     return false;
   });
+  return (sendAgain: sendAgain, saved: null);
 }
 
 int? _serverRevisionFrom(ApiException e) {

@@ -29,6 +29,7 @@ void main() {
   _filesLeftTests(() => h, () => server);
   _backgroundTests(() => h, () => server);
   _keptFileTests(() => h, () => server);
+  _lostAnswerTests(() => h, () => server);
 }
 
 typedef _App = EditOutboxHarness Function();
@@ -290,5 +291,28 @@ void _keptFileTests(_App app, _Server on) {
           'only.',
     ]);
     expect(numbers.toSet(), {1});
+  });
+}
+
+void _lostAnswerTests(_App app, _Server on) {
+  test('an edit whose answer is lost is told of a WAV file, which the server '
+      'did not change, and not of a FLAC file', () async {
+    final (h, server) = (app(), on());
+    server.tracks['b']!.codec = 'wav';
+    server.patches.loseAnswerOnce(saved: true);
+    await _editFile(h, 'a', {'title': 'Written'});
+    await h.outbox.flush();
+    await h.outbox.flush();
+    expect(await h.entries(), isEmpty);
+    server.patches.loseAnswerOnce(saved: true);
+    await _editFile(h, 'b', {'title': 'Daybreak'});
+    await h.outbox.flush();
+    await h.outbox.flush();
+
+    expect(await h.entries(), isEmpty);
+    expect(await _toasts(h, 1), [
+      'The file of Daybreak was not changed. The edit is saved in the library '
+          'only.',
+    ]);
   });
 }

@@ -386,9 +386,9 @@ def test_an_edit_of_one_track_keeps_a_file_that_changed_after_its_copy(
         json={"base_revision": track.revision, "write_mode": "db_and_master", **edit},
     )
 
-    assert (response.status_code, response.json()["detail"]) == (
+    assert (response.status_code, response.json()["detail"]["message"]) == (
         500,
-        f"Master file write failed: {EDIT_REASON}",
+        f"This track's file could not be written: {EDIT_REASON}. Nothing was changed.",
     )
     name = Path(track.file_path).relative_to(files.music).as_posix()
     assert files.files() == before | {name: kept[0]}

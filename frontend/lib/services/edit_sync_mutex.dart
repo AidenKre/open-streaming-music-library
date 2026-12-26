@@ -26,8 +26,8 @@ class AsyncMutex {
 /// Gives the requests that send the edits of single tracks and those that read
 /// the server's tracks (the `/changes` pull, the take-server refetch) their
 /// turns, so that what is read never predates an edit whose answer is recorded
-/// by the time it is written here. A batch's request runs outside it. What the
-/// person does never waits for it: a new edit and an answer to a conflict are
-/// written in one transaction, and a pull leaves the open edits on top of what
-/// it writes.
+/// by the time it is written here. A batch's request runs outside it. A new
+/// edit and an answer to a conflict never wait for it: they are written in one
+/// transaction, and a pull leaves the open edits on top of what it writes.
+/// Giving up a waiting edit does, as its request can be out.
 final editSyncMutexProvider = Provider<AsyncMutex>((ref) => AsyncMutex());
