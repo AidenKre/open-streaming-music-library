@@ -306,7 +306,7 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
 ) -> None:
     """A's relocate committed and removed its old master, but the row's delete hit a
     locked database. Track B is relocated to A's old path; between B's move and B's
-    commit, A's row is finished while the server runs (A's next edit, or the idle
+    commit, A's row is finished while the server runs (A's next edit, or the regular
     finisher under A's lock). B's row does not name that path yet, so only startup,
     when nothing else moves, may decide about a file there."""
     library, audio, db, track, _before = _world(tmp_path)

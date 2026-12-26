@@ -1626,7 +1626,7 @@ RUNTIME_PATHS = ("edit", "conversion", "idle")
 
 def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) -> tuple:
     """One runtime recovery path over the rows the writer left: the same track's
-    next edit that writes the file, its next conversion request, or the idle
+    next edit that writes the file, its next conversion request, or the regular
     pass. ``held`` says the rows must wait for the next start: then the edit and
     the request are refused and every row stays. Otherwise the edit and the
     request are accepted with no row left, and the regular pass finishes exactly
