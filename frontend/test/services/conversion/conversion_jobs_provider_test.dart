@@ -10,6 +10,7 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import '../../helpers/conversion_jobs_harness.dart';
 
 const _interval = Duration(seconds: 3);
+const _ms = Duration(milliseconds: 1);
 
 /// Tracks the timers created by code running inside [run] (the notifier's
 /// poll timers are created in the zone of the call that scheduled them, and
@@ -62,7 +63,9 @@ void main() {
       expect(h.jobs.single.isQueued, isTrue);
 
       h.server.setStatus(1, 'running');
-      await tester.pump(_interval);
+      await tester.pump(_interval - _ms);
+      expect(h.server.activeSetGets, 1);
+      await tester.pump(_ms);
       expect(h.jobs.single.isRunning, isTrue);
 
       h.server.setStatus(1, 'done');
@@ -80,7 +83,9 @@ void main() {
     },
   );
 
-  testWidgets('a failed poll keeps the jobs and is logged', (tester) async {
+  testWidgets('a failed poll keeps polling with backoff, then recovers', (
+    tester,
+  ) async {
     final h = jobsHarness();
     h.server.failNextGetsWith.add(500);
     await h.enqueue();
@@ -90,7 +95,9 @@ void main() {
     expect(h.printed.join(), contains('poll failed'));
 
     h.server.setStatus(1, 'done');
-    await tester.pump(_interval);
+    await tester.pump(_interval - _ms);
+    expect(h.server.getRequests, hasLength(1));
+    await tester.pump(_ms);
     expect(h.jobs.single.isDone, isTrue);
     h.close();
   });
@@ -242,7 +249,9 @@ void main() {
     expect(h.sync.freshSyncs, 1, reason: 'job 2 finished');
 
     server.failSettleLookupsFor.clear();
-    await tester.pump(_interval);
+    await tester.pump(_interval - _ms);
+    expect(job(1).isRunning, isTrue, reason: 'asked no faster than normally');
+    await tester.pump(_ms);
     expect(job(1).isDone, isTrue, reason: 'settled once its lookup answers');
     h.close();
   });
@@ -376,7 +385,9 @@ void main() {
       expect(server.activeSetGets, 1);
       expect(h.jobs, isEmpty);
 
-      await tester.pump(_interval);
+      await tester.pump(_interval - _ms);
+      expect(server.activeSetGets, 1);
+      await tester.pump(_ms);
       expect(server.activeSetGets, 2);
       await tester.pump(_interval);
       expect(server.activeSetGets, 3);

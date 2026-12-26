@@ -9,6 +9,7 @@
 //  * queue warm.
 import 'dart:io';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -21,6 +22,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/revoked_session.dart';
 import '../helpers/upload_manager_harness.dart' show ManualTimers;
 
+Override _conversionJobsWith(ManualTimers timers) => conversionJobsProvider
+    .overrideWith(() => ConversionJobsNotifier(timer: timers.call));
+
 void main() {
   late RevokedSession s;
   late Directory dir;
@@ -32,9 +36,7 @@ void main() {
     s = await RevokedSession.create(
       overrides: [
         coverArtDirectoryProvider.overrideWithValue(dir),
-        conversionJobsProvider.overrideWith(
-          () => ConversionJobsNotifier(timer: conversionTimers.call),
-        ),
+        _conversionJobsWith(conversionTimers),
       ],
     );
     // Offline mode is read by most runners: keep it alive (Riverpod 3
