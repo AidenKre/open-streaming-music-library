@@ -2,9 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/display.dart';
+import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/design/text_field.dart';
 import 'package:frontend/ui/design/toast.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../scenarios/scenario_harness.dart';
 import '../../ui/design/buttons.dart';
@@ -66,6 +69,18 @@ void _runTests() {
         'Type 2 to confirm: "2", can delete',
         'Deleting 2 tracks from the server.',
       ]);
+    });
+
+    testWidgets('opens over a page with a title as large as that of a page', (
+      tester,
+    ) async {
+      await _run(tester, 'deletion_one');
+
+      final title = find.descendant(
+        of: find.byType(PageTemplate),
+        matching: find.byType(Display),
+      );
+      expect(tester.widget<Display>(title).step, OsmlType.displayCompact);
     });
   });
 }

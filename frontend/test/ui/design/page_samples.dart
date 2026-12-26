@@ -122,14 +122,13 @@ class SamplePages {
 
   /// The compact album, which draws its cover, its title and the line of its
   /// tracks itself.
-  PageSpec album({PageStart? start}) => PageSpec(
+  PageSpec get album => PageSpec(
     exit: .back,
     tonerPatch: const TonerPatch(),
     refresh: _refresh,
     refreshPlace: .besideSelect,
     headerEnd: _AlbumHead(cover),
     slimHead: _slimHeadWith(select: _select),
-    start: start,
     body: _albumTracks,
   );
 
@@ -159,24 +158,17 @@ class SamplePages {
 
   /// An album with its name in the header, before the toner patch.
   PageSpec largeTitle({Future<void> Function()? onRefresh}) => PageSpec(
-    title: const PageTitle(
-      _albumTitle,
-      kind: .item,
-      lineAbove: 'Library · Album',
-      lineBelow: _albumArtist,
-    ),
+    title: const PageTitle(_albumTitle, lineBelow: _albumArtist),
     tonerPatch: const TonerPatch(),
     exit: .back,
     refresh: onRefresh == null ? null : RefreshButton(onRefresh: onRefresh),
     body: _albumTracks,
   );
 
-  /// An item whose name is one word of 34 letters.
+  /// A page whose title is one word of 34 letters.
   PageSpec get longWord => PageSpec(
     title: const PageTitle(
       'Supercalifragilisticexpialidocious',
-      kind: .item,
-      lineAbove: 'Library · Album',
       lineBelow: _albumArtist,
     ),
     tonerPatch: const TonerPatch(),
@@ -187,12 +179,7 @@ class SamplePages {
 
   /// Every part a page can have.
   PageSpec get everyPart => PageSpec(
-    title: const PageTitle(
-      _albumTitle,
-      kind: .item,
-      lineAbove: 'Library · Album',
-      lineBelow: _albumArtist,
-    ),
+    title: const PageTitle(_albumTitle, lineBelow: _albumArtist),
     tonerPatch: const TonerPatch(),
     exit: .back,
     headerButtons: const [_SettingsSign()],
