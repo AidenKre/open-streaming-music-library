@@ -1,4 +1,6 @@
 // What reads the page again, and what a library sync changes on it.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/app/destination.dart';
@@ -23,9 +25,9 @@ void _refreshTests() {
     await h.goTo('x');
     expect(h.sync.userSyncs, isEmpty);
     expect(h.deletions.unfinishedReads, 1);
-    h.commands
-      ..pressRefresh()
-      ..pressRefresh();
+    var ended = false;
+    unawaited(h.commands.pressRefresh().then((_) => ended = true));
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, hasLength(1));
     expect((h.lists.length, h.summaries), (2, 1));
 
@@ -36,8 +38,11 @@ void _refreshTests() {
     ];
     h.states.clear();
     h.runSync();
+    await pumpEventQueue();
+    expect(ended, isFalse);
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await h.showsSummed('x 4 of 6, 1 dismissed');
+    expect(ended, isTrue);
     expect(h.lists.skip(2), [
       'listDuplicates open null',
       'listDuplicates open m1|m2',
@@ -50,7 +55,7 @@ void _refreshTests() {
       {for (final state in h.states) state.summaryStatus},
       {const ReadyStatus()},
     );
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, hasLength(2));
   });
 
@@ -63,7 +68,7 @@ void _refreshTests() {
       final h = await DuplicatesHarness.opened();
       await h.goTo('f');
       h.server.pairs = [];
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       h.runSync(line: line);
       h.sync.userSyncs.single.complete(line);
       await h.shows((state) => state.syncLine == line);
@@ -80,7 +85,7 @@ void _refreshTests() {
     h.goOffline();
     expect(h.state.canRefresh, isFalse);
     expect(h.state.summed, 'm 1 of 5, 0 dismissed');
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     expect(h.sync.userSyncs, isEmpty);
   });
 
@@ -92,7 +97,7 @@ void _refreshTests() {
       DuplicatesCall.list: apiError(500, 'boom'),
       DuplicatesCall.summary: apiError(500, 'boom'),
     });
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await h.shows((state) => state.moreStatus is ErrorStatus);
     expect(h.state.moreError, "Couldn't load possible duplicates.");
@@ -280,7 +285,7 @@ void _syncTests() {
     await h.goTo('a');
     expect(h.server.limits, everyElement(isNull));
     h.server.limits.clear();
-    h.commands.pressRefresh();
+    unawaited(h.commands.pressRefresh());
     h.runSync();
     h.sync.userSyncs.single.complete(const NoSyncLine());
     await turnsUntil(

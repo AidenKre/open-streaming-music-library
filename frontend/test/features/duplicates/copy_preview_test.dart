@@ -1,4 +1,6 @@
 // Listening to one copy of the pair on screen.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -80,7 +82,7 @@ void _closeTests() {
         'not', () async {
       final h = await DuplicatesHarness.opened();
       h.copyCommands.pressPreview('m1');
-      h.commands.pressRefresh();
+      unawaited(h.commands.pressRefresh());
       h.sync.userSyncs.single.complete(const NoSyncLine());
       await turnsUntil(
         () => h.lists.length == 2,

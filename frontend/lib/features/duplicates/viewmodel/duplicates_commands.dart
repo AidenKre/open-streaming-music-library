@@ -19,8 +19,9 @@ abstract interface class DuplicatesCommands {
   /// Moves a pair of the Dismissed list to Open.
   void pressRestore(String id);
 
-  /// Syncs the library, and then reads the page again.
-  void pressRefresh();
+  /// Syncs the library, and then reads the page again. Completes when the sync
+  /// has ended.
+  Future<void> pressRefresh();
 
   /// Asks again for what could not be read.
   void retry();

@@ -23,7 +23,7 @@ class FakeDuplicatesCommands
   void pressRestore(String id) => calls.add('restore $id');
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async => calls.add('refresh');
 
   @override
   void retry() => calls.add('retry');

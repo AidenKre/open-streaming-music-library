@@ -40,7 +40,7 @@ class DuplicatesHead extends StatelessWidget {
         measures == .wide ? _wideLine(context) : _filter(),
         SyncLineView(
           line: state.syncLine,
-          onTryAgain: () async => commands.pressRefresh(),
+          onTryAgain: commands.pressRefresh,
           onOpenSettings: commands.pressSettings,
         ),
         ..._scanLines(context),
