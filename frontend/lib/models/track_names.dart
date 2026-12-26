@@ -48,3 +48,6 @@ const unknownAlbumName = 'Unknown album';
 
 /// Shown in place of an artist that the library does not have any more.
 const artistGoneMessage = 'This artist is no longer in your library.';
+
+/// Shown in place of an album that the library does not have any more.
+const albumGoneMessage = 'This album is no longer in your library.';

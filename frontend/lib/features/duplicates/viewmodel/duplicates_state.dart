@@ -26,6 +26,7 @@ final class DuplicatesState extends ValueEqual {
     required this.canGoNext,
     required this.moreStatus,
     required this.isOffline,
+    required this.areDeletionsKnown,
   });
 
   final SyncLine syncLine;
@@ -63,6 +64,10 @@ final class DuplicatesState extends ValueEqual {
 
   final bool isOffline;
 
+  /// Whether the server's unfinished deletions were read. Until then a copy may
+  /// be one of them.
+  final bool areDeletionsKnown;
+
   /// The number of pairs on the list on screen; null while it is not known.
   int? get count => switch (filter) {
     DuplicatePairStatus.open => openCount,
@@ -89,6 +94,7 @@ final class DuplicatesState extends ValueEqual {
     canGoNext,
     moreStatus,
     isOffline,
+    areDeletionsKnown,
   ];
 }
 

@@ -12,7 +12,9 @@ import 'printed_box.dart';
 /// plate ink to the lower left, one in the first to the lower right.
 ///
 /// The cover is laid out and pressed as without them. They stand out from it by
-/// their [reach], are not clipped, and take no room and no press.
+/// their [reach], are not clipped, and take no room and no press. They go on a
+/// little way under its sides, so what stands in for a cover and is see-through
+/// needs a ground of its own where [areUnder] says so.
 ///
 /// Each plate is printed once into an image, or into a few of them, at most
 /// eight, for one that moves; a [phase] picks and moves these and prints
@@ -46,6 +48,10 @@ class CoverPlates extends StatelessWidget {
   final Widget child;
 
   static const loop = Duration(seconds: 10);
+
+  /// Whether [context] is in a cover on plates.
+  static bool areUnder(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_OnPlates>() != null;
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +101,7 @@ class CoverPlates extends StatelessWidget {
           bandsAhead: 0,
         ),
       ],
-      child: child,
+      child: _OnPlates(child: child),
     );
   }
 
@@ -172,6 +178,13 @@ class CoverPlates extends StatelessWidget {
       ),
     );
   }
+}
+
+class _OnPlates extends InheritedWidget {
+  const _OnPlates({required super.child});
+
+  @override
+  bool updateShouldNotify(_OnPlates old) => false;
 }
 
 /// How many bands run outward in one loop.

@@ -126,7 +126,9 @@ void _openTests(RowKind kind) {
 
 void _menuTests(RowKind kind) {
   testWidgets('every way to the menu of the ${kind.name} row gives the id and '
-      'where the whole row stands on the screen', (tester) async {
+      'where it was asked for: the pointer, the button or the row', (
+    tester,
+  ) async {
     final reports = RowReports();
     await showRow(tester, sampleRow(kind, reports), top: 300);
 
@@ -135,13 +137,11 @@ void _menuTests(RowKind kind) {
     expect(reports.all, rowMenuReports);
     final place = rowPlace(tester);
     expect((place.left, place.top, place.width), (464, 300, 758));
-    for (final (index, anchor) in reports.anchors.indexed) {
-      expect(
-        anchor,
-        rectMoreOrLessEquals(place, epsilon: 0.1),
-        reason: '$index: ${reports.all[index]}',
-      );
-    }
+    expectMenuAnchors(
+      tester,
+      reports,
+      pressed: placeOf(tester, kind.sampleName).center,
+    );
   });
 
   testWidgets('the ${kind.name} row of a page that wants no menu button has '
