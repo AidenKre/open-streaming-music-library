@@ -105,6 +105,13 @@ def file_signature(path: Path) -> FileSignature | None:
     return FileSignature(st.st_size, st.st_mtime_ns)
 
 
+def is_replaced(path: Path, before: FileSignature | None) -> bool:
+    """Whether another file than ``before`` describes is at ``path``. A file that
+    cannot be read counts as not replaced."""
+    now = file_signature(path)
+    return now is not None and now != before
+
+
 # A song that fails its check is judged broken only once it has not changed for this long.
 _STILL_ARRIVING_S = 60
 

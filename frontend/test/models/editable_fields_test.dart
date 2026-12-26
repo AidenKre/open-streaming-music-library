@@ -36,6 +36,7 @@ void main() {
       uuidId: 'u',
       createdAt: 0,
       lastUpdated: 0,
+      revision: 1,
       title: 'T',
       artist: 'Ar',
       album: 'Al',

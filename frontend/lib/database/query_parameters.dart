@@ -84,27 +84,7 @@ final allowedArtistColumns = {
 };
 const _artistNameColumns = {'name'};
 
-const allowedOperators = {'=', '>=', '<=', '<', '>'};
-
 // ── Parameter classes ───────────────────────────────────────────────────
-
-class SearchParameter {
-  final String column;
-  final String operator;
-  final Object? value;
-
-  SearchParameter({required this.column, required this.operator, this.value}) {
-    if (!allowedOperators.contains(operator)) {
-      throw ArgumentError('operator must be in allowedOperators');
-    }
-    if (!allowedMetadataColumns.contains(column) &&
-        !allowedTrackColumns.contains(column)) {
-      throw ArgumentError(
-        'column must be in allowedMetadataColumns or allowedTrackColumns',
-      );
-    }
-  }
-}
 
 class OrderParameter {
   final String column;
@@ -184,7 +164,7 @@ class ArtistOrderParameter {
 /// Which tracks a track query keeps: those that pass every part given.
 class _TrackFilter {
   const _TrackFilter({
-    this.searchParams = const [],
+    this.uuid,
     this.artistId,
     this.albumId,
     this.filters = const {},
@@ -202,7 +182,7 @@ class _TrackFilter {
         text: query.searchText,
       );
 
-  final List<SearchParameter> searchParams;
+  final String? uuid;
   final int? artistId;
 
   /// Needs an [artistId], which does not count: the album may have got another
@@ -310,13 +290,6 @@ List<Variable> _pageVariables(int? limit, int offset) => [
   Variable.withInt(limit ?? -1),
   Variable.withInt(offset),
 ];
-
-Variable _variableFrom(Object value) {
-  if (value is String) return Variable.withString(value);
-  if (value is int) return Variable.withInt(value);
-  if (value is double) return Variable.withReal(value);
-  throw ArgumentError('Unsupported variable type: ${value.runtimeType}');
-}
 
 /// Maps album column names to table-qualified SQL references.
 /// The get_albums query joins `albums a` with `artists ar`, so "artist"

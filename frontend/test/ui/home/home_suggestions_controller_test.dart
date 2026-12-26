@@ -40,6 +40,7 @@ TrackUI track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: 'Song $uuid',
   artist: 'A',
   duration: 1,

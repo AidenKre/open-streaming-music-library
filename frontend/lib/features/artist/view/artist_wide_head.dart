@@ -5,7 +5,6 @@ import 'package:frontend/features/artist/view/artist_rows.dart';
 import 'package:frontend/features/artist/view/artist_section_heading.dart';
 import 'package:frontend/features/artist/view/artist_wide_measures.dart';
 import 'package:frontend/features/artist/view/artist_words.dart';
-import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/item_cover.dart';
 import 'package:frontend/ui/design/display.dart';
@@ -59,15 +58,14 @@ class ArtistWideHead extends StatelessWidget {
       return Column(
         crossAxisAlignment: .stretch,
         children: [
-          if (state.syncLine is! NoSyncLine)
-            Padding(
-              padding: EdgeInsets.only(
-                left: measures.pictureLeft,
-                top: _exitHeight,
-                right: measures.right,
-              ),
-              child: state.syncLineView(commands),
+          state.syncLineView(
+            commands,
+            padding: EdgeInsets.only(
+              left: measures.pictureLeft,
+              top: _exitHeight,
+              right: measures.right,
             ),
+          ),
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: _leastHeight),
             child: Row(

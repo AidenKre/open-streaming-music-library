@@ -3,11 +3,10 @@
 // Each connection (session activation, networkRecovered, appResume) starts a
 // verification that fetches /app/info DIRECTLY (never the prefs-cached blob).
 // Network participants await `awaitVerified()` before their first request.
-// Outcomes: same instance -> update URL; a row without an instance id (never
-// written: the sign-in stores it) -> never verified, no probe; a server
-// without an instance id -> unverified; different instance -> blocked (no
-// change, awaiters keep waiting); fetch failure -> unverified, retried with
-// BackoffSchedule, never "verified" from a cache.
+// Outcomes: same instance -> update URL; a server without an instance id ->
+// unverified, retried; different instance -> blocked (no change, awaiters keep
+// waiting); fetch failure -> unverified, retried with BackoffSchedule, never
+// "verified" from a cache.
 import 'dart:async';
 import 'dart:convert';
 
@@ -144,7 +143,7 @@ void main() {
       timers = _FakeTimers();
       probes = [];
       offline = false;
-      token = (await repo.ensureProvisional(
+      token = (await repo.ensureBinding(
         'http://a',
         userId: 1,
         instanceId: 'inst-1',
@@ -183,36 +182,9 @@ void main() {
       expect(row.localBindingId, token);
     });
 
-    // A row without an instance id is never written (the sign-in stores
-    // it); if one were found, no server may adopt it: unknown is never "any
-    // server".
-    test(
-      'a row without an instance id never verifies: no probe, no token',
-      () async {
-        await repo.fence();
-        await repo.ensureProvisional('http://a', userId: 1);
-        var released = false;
-        unawaited(
-          gate.awaitVerified().then((_) => released = true, onError: (_) {}),
-        );
-        unawaited(gate.startConnection('http://a'));
-        await settle();
-        expect(gate.state, isA<BindingNoSession>());
-        expect(gate.isVerifiedNow, isFalse);
-        expect(probes, isEmpty);
-        expect(released, isFalse);
-        expect((await repo.current())!.instanceId, isNull);
-      },
-    );
-
     test(
       'same instance at a new URL: verified, only the URL changes',
       () async {
-        await repo.recordVerified(
-          token,
-          instanceId: 'inst-1',
-          baseUrl: 'http://a',
-        );
         unawaited(gate.startConnection('http://alias:9'));
         await settle();
         probes.single.complete(const ServerIdentity('inst-1'));
@@ -226,11 +198,6 @@ void main() {
     test(
       'different instance: blocked, nothing changes, awaiters keep waiting',
       () async {
-        await repo.recordVerified(
-          token,
-          instanceId: 'inst-1',
-          baseUrl: 'http://a',
-        );
         var released = false;
         unawaited(
           gate.awaitVerified().then((_) => released = true, onError: (_) {}),
@@ -351,11 +318,6 @@ void main() {
     // Each connection has its own verdict; an older connection's late answer
     // never overwrites a newer one's.
     test('a late answer from an older connection is ignored', () async {
-      await repo.recordVerified(
-        token,
-        instanceId: 'inst-1',
-        baseUrl: 'http://a',
-      );
       unawaited(gate.startConnection('http://a')); // connection 1
       await settle();
       unawaited(gate.startConnection('http://a')); // connection 2 (an edge)
@@ -387,11 +349,6 @@ void main() {
     test(
       'a bound row and a server without an instance id stay unverified',
       () async {
-        await repo.recordVerified(
-          token,
-          instanceId: 'inst-1',
-          baseUrl: 'http://a',
-        );
         var released = false;
         unawaited(
           gate.awaitVerified().then((_) => released = true, onError: (_) {}),
@@ -519,11 +476,6 @@ void main() {
 
       test('during the first verification it waits, then no on a different '
           'server', () async {
-        await repo.recordVerified(
-          token,
-          instanceId: 'inst-1',
-          baseUrl: 'http://a',
-        );
         unawaited(gate.startConnection('http://a'));
         await settle();
 
@@ -597,11 +549,6 @@ void main() {
       );
 
       test('a different server: no at once', () async {
-        await repo.recordVerified(
-          token,
-          instanceId: 'inst-1',
-          baseUrl: 'http://a',
-        );
         unawaited(gate.startConnection('http://a'));
         await settle();
         probes.single.complete(const ServerIdentity('inst-OTHER'));
@@ -782,11 +729,6 @@ void main() {
       test(
         'a different server, from the probe or from a stamped answer: no',
         () async {
-          await repo.recordVerified(
-            token,
-            instanceId: 'inst-1',
-            baseUrl: 'http://a',
-          );
           await verify();
           gate.reportDifferentInstance(
             gate.verifiedConnection!,
@@ -914,11 +856,6 @@ void main() {
       // of a verified server.
       test('after a stop or a different-instance report, a new probe of the '
           'same URL is not a verified re-probe', () async {
-        await repo.recordVerified(
-          token,
-          instanceId: 'inst-1',
-          baseUrl: 'http://a',
-        );
         await verify();
         gate.stop();
         unawaited(gate.startConnection('http://a'));
@@ -964,7 +901,7 @@ void main() {
       db = testDatabase(closeAtEnd: false);
       await ServerBindingRepository(
         db,
-      ).ensureProvisional('http://srv', userId: 1, instanceId: 'inst-7');
+      ).ensureBinding('http://srv', userId: 1, instanceId: 'inst-7');
       c = testContainer(
         db: db,
         disposeAtEnd: false,

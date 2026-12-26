@@ -69,8 +69,7 @@ class DeletionNotConfirmable implements Exception {
   String toString() => 'DeletionNotConfirmable($message)';
 }
 
-/// [DeleteJobsManager.submit] of a preview naming a track whose earlier
-/// submission is still waiting for the server's answer: nothing was written.
+/// Thrown, with nothing written, for a track of an unanswered deletion.
 class DeletionAwaitingAnswer implements Exception {
   const DeletionAwaitingAnswer();
 
@@ -193,12 +192,9 @@ class DeleteJobsManager {
         DeleteJobsUnavailableReason.notConnected,
       );
     }
-    // An unknown revision (null) goes out as 0, only because
-    // the server requires an integer. The verdict for it is always
-    // revisionUnknown, and a job body never carries it.
     final answer = await _api.preview([
       for (final c in candidates)
-        DeletionTargetDto(uuidId: c.uuid, baseRevision: c.baseRevision ?? 0),
+        DeletionTargetDto(uuidId: c.uuid, baseRevision: c.baseRevision),
     ], abortTrigger: _closing.future);
     final result = DeletionPreview.fromServer(candidates, answer);
     _producedUnder[result] = token;
@@ -206,11 +202,12 @@ class DeleteJobsManager {
   }
 
   /// Freezes and submits the deletion of [preview]'s targets; returns the
-  /// operation UUID. One operation per preview: a second call with the
-  /// same preview returns the same operation and sends nothing new.
+  /// operation UUID, the same for every call with that preview. The server
+  /// deletes only while the track [mustRemain] is in the library.
   Future<String> submit(
     DeletionPreview preview, {
     required int confirmedCount,
+    String? mustRemain,
   }) async {
     if (_closed) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.closed);
@@ -230,7 +227,7 @@ class DeleteJobsManager {
     }
     final existing = _submitting[preview];
     if (existing != null) return existing;
-    final future = _submitNew(preview, confirmedCount);
+    final future = _submitNew(preview, mustRemain);
     _submitting[preview] = future;
     try {
       return await future;
@@ -285,8 +282,8 @@ class DeleteJobsManager {
   /// finished there (pending, running, or a status this app does not know) that
   /// [jobs] does not hold yet: a deletion accepted before a relaunch, or
   /// started on another device. Before that, it loads this device's own that
-  /// the server has not answered. The server lists a track until its deletion
-  /// runs, so only this list says it is on its way out. True when the list
+  /// the server has not answered. The library has a track until its deletion
+  /// runs; these jobs say which ones are on their way out. True when the list
   /// and each such job were read; a read the binding does not allow now
   /// fails at once (false). Sends nothing that changes the server.
   Future<bool> loadUnfinished() async {
@@ -451,26 +448,21 @@ class DeleteJobsManager {
     return _feature();
   }
 
-  Future<String> _submitNew(DeletionPreview preview, int confirmedCount) {
-    final run = _submitChain.then(
-      (_) => _submitNewSerial(preview, confirmedCount),
-    );
+  Future<String> _submitNew(DeletionPreview preview, String? mustRemain) {
+    final run = _submitChain.then((_) => _submitNewSerial(preview, mustRemain));
     _submitChain = run.then<void>((_) {}, onError: (_) {});
     return run;
   }
 
   Future<String> _submitNewSerial(
     DeletionPreview preview,
-    int confirmedCount,
+    String? mustRemain,
   ) async {
     final token = await _requireAvailable();
     if (_producedUnder[preview] != token) {
       throw const DeletionNotConfirmable(
         'the preview was produced under another session',
       );
-    }
-    if (preview.targets.any((t) => t.baseRevision == null)) {
-      throw const DeletionNotConfirmable('a target has no known revision');
     }
     if (_closed) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.closed);
@@ -481,18 +473,18 @@ class DeleteJobsManager {
       for (final row in await _unresolved(token))
         for (final t in frozenDeletionTargets(row.frozenBodyJson)) t.uuidId,
     };
-    if (preview.targets.any((t) => pending.contains(t.uuid))) {
-      throw const DeletionAwaitingAnswer();
-    }
+    final named = [for (final t in preview.targets) t.uuid, ?mustRemain];
+    if (named.any(pending.contains)) throw const DeletionAwaitingAnswer();
     final targets = [
       for (final t in preview.targets)
-        DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision!),
+        DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision),
     ];
     final op = _newUuid();
     final body = DeletionJobRequestDto(
       operationUuid: op,
       targets: targets,
-      confirmedCount: confirmedCount,
+      confirmedCount: targets.length,
+      mustRemain: mustRemain,
     ).toFrozenJson();
     final stored = await _submissions.prepare(
       kind: submissionKind,
