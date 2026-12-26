@@ -580,7 +580,7 @@ void main() {
       // Shrink the per-attempt timeout to 100ms so this test runs in ms,
       // not seconds. The contract under test is unchanged: a per-attempt
       // hang triggers TimeoutException → retry → eventual NetworkException.
-      api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 100));
+      api.setSilenceLimitForTest(const Duration(milliseconds: 100));
 
       var done = false;
       final outcome = expectLater(
@@ -614,7 +614,7 @@ void main() {
             return Response('never', 200);
           }),
         );
-        api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
+        api.setSilenceLimitForTest(const Duration(milliseconds: 50));
 
         var done = false;
         final outcome = expectLater(
@@ -1032,7 +1032,7 @@ void main() {
             return Response('', 200);
           }),
         );
-        api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
+        api.setSilenceLimitForTest(const Duration(milliseconds: 50));
         final outcome = expectLater(
           api.postJson(['tracks', 'warm'], body: {}, retry: true),
           throwsA(

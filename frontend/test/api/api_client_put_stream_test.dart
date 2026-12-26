@@ -158,7 +158,7 @@ void main() {
     test('a long transfer is not cut by the per-attempt timeout', () async {
       // Zero-length timers run in order: with a zero per-attempt timeout any
       // timeout would fire before this transport answers.
-      client.setPerAttemptTimeoutForTest(Duration.zero);
+      client.setSilenceLimitForTest(Duration.zero);
       transport.onChunk = (_) async {
         for (var i = 0; i < 5; i++) {
           await Future<void>(() {});
@@ -303,6 +303,39 @@ void main() {
       );
       await pumpEventQueue();
       answer.add(utf8.encode('{"state":'));
+      await pumpEventQueue();
+      abort.complete();
+
+      await expectLater(result, throwsA(isA<UploadTransferAborted>()));
+      expect(offline, 0);
+      await answer.close();
+    });
+
+    test('an abort that the transport tells in the answer body is the same '
+        'abort', () async {
+      final abort = Completer<void>();
+      late final StreamController<List<int>> answer;
+      transport.respond = (request) async {
+        // As `IOClient`: at once, and from the moment the body is read.
+        answer = StreamController<List<int>>(
+          sync: true,
+          onListen: () => unawaited(
+            (request as http.Abortable).abortTrigger!.then(
+              (_) => answer.addError(http.RequestAbortedException()),
+            ),
+          ),
+        );
+        return http.StreamedResponse(answer.stream, 200);
+      };
+      var offline = 0;
+      client.addNetworkFailureListener(() => offline++);
+
+      final result = client.putStream(
+        ['x'],
+        body: _chunks(1, 10),
+        length: 10,
+        abortTrigger: abort.future,
+      );
       await pumpEventQueue();
       abort.complete();
 

@@ -105,7 +105,7 @@ class ApiClient {
     sibling._delay = _delay;
     sibling._now = _now;
     sibling._random = _random;
-    sibling._perAttemptTimeoutOverride = _perAttemptTimeoutOverride;
+    sibling._silenceLimitOverride = _silenceLimitOverride;
     sibling._logSink = _logSink;
     sibling.addNetworkFailureListener(_fireNetworkFailure);
     return sibling;
@@ -189,15 +189,15 @@ class ApiClient {
   math.Random _random = math.Random();
 
   // Optional instance-level override for the per-attempt timeout. When set,
-  // it takes precedence over `policy.perAttemptTimeout` so tests can shrink
+  // it takes precedence over `policy.silenceLimit` so tests can shrink
   // a long hang into a millisecond-scale assertion without rebuilding every
   // call site to pass a custom policy.
-  Duration? _perAttemptTimeoutOverride;
+  Duration? _silenceLimitOverride;
 
   void _applyTestSeams() {
     _delay = (_) async {};
     _random = math.Random(0);
-    _perAttemptTimeoutOverride = null;
+    _silenceLimitOverride = null;
   }
 
   void Function(String message) _logSink = (m) =>
@@ -221,8 +221,8 @@ class ApiClient {
   }
 
   @visibleForTesting
-  void setPerAttemptTimeoutForTest(Duration timeout) {
-    _perAttemptTimeoutOverride = timeout;
+  void setSilenceLimitForTest(Duration timeout) {
+    _silenceLimitOverride = timeout;
   }
 
   Uri _buildUri(List<String> pathSegments, {Map<String, String>? query}) {
@@ -491,6 +491,12 @@ class ApiClient {
       policy: RetryPolicy.standard,
     );
   }
+
+  Future<http.StreamedResponse> getStream(
+    Uri uri, {
+    RetryPolicy policy = RetryPolicy.standard,
+    Future<void>? abortTrigger,
+  }) => throw UnimplementedError();
 
   /// Streamed PUT of a request body that is never held in memory (the
   /// upload content PUT). [body] is read only as the transport
@@ -830,26 +836,17 @@ class ApiClient {
   /// the attempt and rethrows its failure ([ApiException], [SocketException],
   /// [OSError], [TimeoutException], [http.ClientException], [ArgumentError])
   /// for [_runWithPolicy] to decide what to do with.
-  ///
-  /// `Future.timeout` abandons the wait but does NOT cancel the underlying
-  /// HTTP request — `package:http` has no public abort API, and even with
-  /// one most servers don't honor a mid-handler client disconnect. So when
-  /// a request times out locally the server may still finish the original.
-  /// That's why `postJson`/`putJson` default to `retry: false`: a retried
-  /// non-idempotent mutation could be processed twice. Opt in only when the
-  /// endpoint is idempotent (same call repeated → same state) or advisory
-  /// (failure is acceptable; duplicate execution does no harm).
   Future<T> _runAttempt<T>(
     Future<T> Function() attempt, {
     required String label,
     required int attemptNumber,
     required int totalAttempts,
-    required Duration perAttemptTimeout,
+    required Duration silenceLimit,
     bool noTimeout = false,
   }) async {
     _log('$label (attempt $attemptNumber/$totalAttempts)');
     if (noTimeout) return await attempt();
-    return await attempt().timeout(perAttemptTimeout);
+    return await attempt().timeout(silenceLimit);
   }
 
   /// Runs [attempt] under [policy]. When `policy.maxAttempts == 1` this is
@@ -879,8 +876,7 @@ class ApiClient {
     final transport = _http;
     if (transport is AuthenticatedClient) await transport.verdictSettled();
     final maxAttempts = policy.maxAttempts;
-    final perAttemptTimeout =
-        _perAttemptTimeoutOverride ?? policy.perAttemptTimeout;
+    final silenceLimit = _silenceLimitOverride ?? policy.silenceLimit;
     Object? lastNetworkCause;
     for (var attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
       try {
@@ -889,7 +885,7 @@ class ApiClient {
           label: label,
           attemptNumber: attemptNumber,
           totalAttempts: maxAttempts,
-          perAttemptTimeout: perAttemptTimeout,
+          silenceLimit: silenceLimit,
           noTimeout: noTimeout,
         );
       } on ApiException catch (e) {

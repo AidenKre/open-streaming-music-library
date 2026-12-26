@@ -136,9 +136,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       // flips the app into offline mode like any other GET would.
       final data = await ref.read(apiClientProvider).getJson(
         ['settings', 'quality'],
-        policy: RetryPolicy.noRetry.copyWith(
-          perAttemptTimeout: backendSyncTimeout,
-        ),
+        policy: RetryPolicy.noRetry.copyWith(silenceLimit: backendSyncTimeout),
       );
       final quality = data['quality'] as String?;
       if (!isValidQuality(quality)) return local;

@@ -107,6 +107,9 @@ final hasSessionProvider = Provider<bool>(
 /// built; null means no session.
 final sessionUrlProvider = Provider<String?>((ref) => null);
 
+/// A new transport to the network.
+http.Client newTransport() => throw UnimplementedError();
+
 /// The process-lifetime transport shared by every scope's clients.
 /// FrontendApp overrides it with one client for the app's lifetime, so a
 /// scope's disposal never closes it.

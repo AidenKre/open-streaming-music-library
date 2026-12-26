@@ -362,7 +362,7 @@ void main() {
     test('ApiClient waits for a pending verdict before the attempt, outside '
         'the per-attempt timeout, then decides', () async {
       permit.settle = Completer<void>();
-      api.setPerAttemptTimeoutForTest(Duration.zero);
+      api.setSilenceLimitForTest(Duration.zero);
       Object? error;
       var done = false;
       unawaited(
