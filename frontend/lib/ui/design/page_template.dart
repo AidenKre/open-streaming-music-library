@@ -220,10 +220,13 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
     Widget linesOf(List<Widget> lines) =>
         Column(crossAxisAlignment: .stretch, children: lines);
 
+    final isBesideExit = isWide && spec.headerEndIsBesideExit;
     return {
-      .above: linesOf(above),
+      .above: isBesideExit
+          ? Stack(children: [?spec.headerEnd, linesOf(above)])
+          : linesOf(above),
       if (staying.isNotEmpty) .staying: linesOf(staying),
-      .below: linesOf([...below, ?spec.headerEnd]),
+      .below: linesOf([...below, if (!isBesideExit) ?spec.headerEnd]),
       if (spec.slimHead case final slimHead? when !isWide)
         .slim: ValueListenableBuilder(
           valueListenable: _isSlim,

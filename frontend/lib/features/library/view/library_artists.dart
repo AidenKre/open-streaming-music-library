@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
-import 'package:frontend/features/library/view/library_grid.dart';
 import 'package:frontend/features/library/view/library_row_parts.dart';
 import 'package:frontend/features/library/view/library_words.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/cover.dart';
+import 'package:frontend/ui/common/library_grid.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/told_when_built.dart';
 

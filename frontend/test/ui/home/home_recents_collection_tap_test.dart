@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/features/album/album.dart';
-import 'package:frontend/ui/albums_page.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/ui/home/home_page.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -63,7 +63,7 @@ void main() {
 
   for (final (label, key, page) in [
     ('album', 'album:2', AlbumPage),
-    ('artist', 'artist:1', AlbumsPage),
+    ('artist', 'artist:1', ArtistPage),
   ]) {
     testWidgets('an $label tap opens its page and records nothing', (
       tester,

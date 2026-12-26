@@ -21,9 +21,10 @@ import 'printed_cover.dart';
 /// no press. A screen reader skips all of it.
 ///
 /// A [CoverShape.square] one is turned by less than two degrees and held by a
-/// strip of tape. From a width of 60 pixels on it has crop marks outside its
-/// corners, and a printed [Cover] in it lies on a [PastedPrint]. A
-/// [CoverShape.round] one stands upright in a ring of typed dots.
+/// strip of tape, unless [tapeInk] is null. From a width of 60 pixels on it has
+/// crop marks outside its corners, and a printed [Cover] in it lies on a
+/// [PastedPrint]. A [CoverShape.round] one stands upright in a ring of typed
+/// dots.
 class ItemCover extends StatelessWidget {
   const ItemCover({
     super.key,
@@ -38,11 +39,12 @@ class ItemCover extends StatelessWidget {
   final CoverShape shape;
 
   /// The ink of the tape of a [CoverShape.square] one: the grey of a row or a
-  /// card, or [OsmlColor.secondInk] for the large cover of a page.
-  final OsmlColor tapeInk;
+  /// card, or [OsmlColor.secondInk] for the large cover of a page. Null for one
+  /// without tape.
+  final OsmlColor? tapeInk;
 
   /// Whether something of the item is the current track. The tape or the ring
-  /// is then in the first ink, whatever [tapeInk] says.
+  /// is then in the first ink, whatever ink [tapeInk] names.
   ///
   /// From a width of 90 pixels on, a square cover also has the label 'Playing'
   /// at its left edge, a little tilted: near the bottom, or near the top where
@@ -65,7 +67,7 @@ class ItemCover extends StatelessWidget {
   Widget build(BuildContext context) => ExcludeSemantics(
     child: switch (shape) {
       .square => LayoutBuilder(
-        builder: (context, room) => _taped(context, room.maxWidth),
+        builder: (context, room) => _held(context, room.maxWidth),
       ),
       .round => CustomPaint(
         painter: _RingPainter(
@@ -77,20 +79,24 @@ class ItemCover extends StatelessWidget {
     },
   );
 
-  Widget _taped(BuildContext context, double width) {
+  Widget _held(BuildContext context, double width) {
     final isPasted = width >= _pastedFrom;
     final picture = SizedBox.expand(child: child);
-    final taped = Transform.rotate(
+    final print = isPasted
+        ? CropMarks(outside: 3, child: _Pasted(child: picture))
+        : picture;
+    final held = Transform.rotate(
       angle: (noiseAt(seed, 1, 73) - 0.5) * _widestTurn * math.pi / 180,
-      child: Tape.onCover(
-        ink: isPlaying ? .firstInk : tapeInk,
-        seed: seed,
-        child: isPasted
-            ? CropMarks(outside: 3, child: _Pasted(child: picture))
-            : picture,
-      ),
+      child: switch (tapeInk) {
+        null => print,
+        final ink => Tape.onCover(
+          ink: isPlaying ? .firstInk : ink,
+          seed: seed,
+          child: print,
+        ),
+      },
     );
-    if (width < _labelFrom) return taped;
+    if (width < _labelFrom) return held;
 
     // Also without the label, so that the picture keeps its place in the tree.
     final isAtTop = width < _labelAtFootFrom;
@@ -98,7 +104,7 @@ class ItemCover extends StatelessWidget {
       fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
-        taped,
+        held,
         if (isPlaying && showsLabel)
           Positioned(
             left: -6,

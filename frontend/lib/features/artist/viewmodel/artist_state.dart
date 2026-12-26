@@ -24,7 +24,7 @@ enum ArtistSection {
   /// The singles too.
   tracks(
     MediaKind.tracks,
-    overviewLength: 4,
+    overviewLength: 12,
     sorts: [albumOption, titleOption, yearOption, recentlyAddedOption],
   );
 
@@ -37,6 +37,7 @@ enum ArtistSection {
   final MediaKind kind;
 
   /// How many rows the overview shows at most: the first ones by [firstSort].
+  /// A page with less room shows fewer of them.
   final int overviewLength;
 
   /// The orders the full list offers, as its menu lists them.
@@ -54,8 +55,10 @@ final class ArtistState extends ValueEqual {
     required this.header,
     required this.content,
     required this.isOffline,
+    required this.alwaysShowsRowMenu,
     required this.canPlay,
     required this.playOffReason,
+    required this.isPlaybackOn,
     required this.isBusy,
   }) : assert(!canPlay || playOffReason == null, 'only what is off has one');
 
@@ -80,6 +83,9 @@ final class ArtistState extends ValueEqual {
   /// what is on this device.
   final bool isOffline;
 
+  /// Whether the '...' of a row does not wait for a pointer over the row.
+  final bool alwaysShowsRowMenu;
+
   /// Whether Play and Shuffle are on, for the artist or the full list.
   final bool canPlay;
 
@@ -87,10 +93,16 @@ final class ArtistState extends ValueEqual {
   /// online, or when that is not known yet.
   final String? playOffReason;
 
+  /// Whether the player plays, or will once it has loaded, and is not paused.
+  final bool isPlaybackOn;
+
   /// Whether a command that plays, queues or downloads is under way.
   final bool isBusy;
 
   bool get canRefresh => !isOffline;
+
+  /// Whether a track of [album] plays and is not paused.
+  bool isHeard(LibraryAlbumRow album) => isPlaybackOn && album.isPlaying;
 
   /// How many of the tracks of [album] the page counts. Null while that is not
   /// known.
@@ -105,16 +117,25 @@ final class ArtistState extends ValueEqual {
     header,
     content,
     isOffline,
+    alwaysShowsRowMenu,
     canPlay,
     playOffReason,
+    isPlaybackOn,
     isBusy,
   ];
 }
 
 final class ArtistHeader extends ValueEqual {
-  const ArtistHeader({required this.name, required this.facts});
+  const ArtistHeader({
+    required this.name,
+    required this.coverArtId,
+    required this.facts,
+  });
 
   final String name;
+
+  /// Null for an artist without a picture.
+  final int? coverArtId;
 
   /// Of what the page shows, not only of the rows read so far. Null while not
   /// known.
@@ -131,7 +152,7 @@ final class ArtistHeader extends ValueEqual {
   };
 
   @override
-  List<Object?> get fields => [name, facts];
+  List<Object?> get fields => [name, coverArtId, facts];
 }
 
 /// What stands below the header.
