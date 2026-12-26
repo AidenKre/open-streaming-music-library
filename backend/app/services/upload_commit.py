@@ -747,19 +747,19 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
     def _record_late(self, key: _ListKey) -> None:
         """Handed back by the list, and run holding no slot: the failure is
         written again, or the release it still owes is made."""
-        record = self._failures.get(key)
-        owed = self._releases.get(key) if record is None else None
+        owed = self._failures.get(key) or self._releases.get(key)
+        if owed is None:
+            return
         try:
-            if record is not None:
-                self._record_failure(*record)
-            elif owed is not None:
+            if isinstance(owed, _UnrecordedFailure):
+                self._record_failure(*owed)
+            else:
                 self._give_back(*owed)
         except Exception as e:
             if not is_sqlite_busy(e):
                 raise
             # Only the release raises: tried again shortly, not at the list's next look.
-            state = record.claim_state if record is not None else not_none(owed, "it").claim_state
-            self._give_back_until_done(state)
+            self._give_back_until_done(owed.claim_state)
             self._forget_failure(key)
 
     def _disk_there(self) -> bool:

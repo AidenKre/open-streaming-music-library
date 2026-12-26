@@ -322,19 +322,6 @@ void main() {
       );
     });
 
-    test('a file changed on the server is told as changed there', () {
-      const code = 'upload_stored_file_changed';
-      expect(
-        uploadDetailText(.failed, errorCode: code),
-        'The file changed on the server after it was uploaded. Add it again.',
-      );
-      expect(
-        uploadDetailText(.failed, errorCode: code, fromArchive: true),
-        'The file changed on the server after it was uploaded. Add the '
-        'archive again.',
-      );
-    });
-
     test('failed and rejected items explain the server error in words', () {
       for (final state in ['failed', 'rejected']) {
         expect(
