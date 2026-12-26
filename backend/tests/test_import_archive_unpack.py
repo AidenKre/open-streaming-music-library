@@ -869,7 +869,7 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
 
 # -1 is libarchive's ARCHIVE_ERRNO_MISC; EILSEQ and EINVAL are its numbers for a bad file format
 # and a programmer's error.
-@pytest.mark.parametrize("err", [-1, errno.EILSEQ, errno.EINVAL])
+@pytest.mark.parametrize("err", [-1, errno.EILSEQ, errno.EINVAL], ids=["misc", "format", "use"])
 def test_libarchives_own_errnos_for_a_broken_archive_are_a_refusal(
     db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
