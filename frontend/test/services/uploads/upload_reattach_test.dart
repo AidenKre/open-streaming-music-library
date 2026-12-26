@@ -1,15 +1,12 @@
-// A picked file that waits from an earlier upload joins it only while the
-// server still has that upload's file waiting. It also joins an upload the
-// server was not told of yet.
+// A picked file joins an earlier upload of it that still needs its bytes: one
+// the server still waits for, or was not told of yet.
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/upload_item_state.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
@@ -201,20 +198,11 @@ void _notAskedTests() {
   });
 }
 
-/// 100 files to a batch, and none is sent.
-const _noSending = AdvertisedFeature(
-  UploadsFeature(
-    version: 1,
-    limits: UploadLimits(maxFilesPerBatch: 100, receivesPerDevice: 0),
-  ),
-  fromCache: false,
-);
-
 void _pickedAgainTests() {
   test('600 files picked again join their upload, also those the server was '
       'not told of yet', () async {
     final h = await _harness();
-    h.feature = _noSending;
+    h.feature = noSendingUploads;
     final files = [
       for (var i = 0; i < 600; i++) await h.file('f$i', 'song $i'),
     ];

@@ -11,7 +11,7 @@ import 'package:frontend/services/uploads/upload_item_pages.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
-/// The waiting intents of [_waiting] that the server still waits for as well.
+/// The waiting intents of [_waiting], without those that ended on the server.
 /// Before the first intent of a batch is given out, the server is asked for
 /// that batch once; the intents whose items ended there are written so, and a
 /// file of theirs is a new one. When the server cannot be asked, the batch's
