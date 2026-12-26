@@ -193,14 +193,18 @@ class UploadsStage {
   final sent = testValue(_sent);
   final commands = FakeUploadsCommands();
 
+  /// The places whose row was asked for.
+  final placesRead = <int>{};
+
   late final List<Override> overrides = [
     uploadsStateProvider.overrideWithBuild((ref, _) => ref.watch(state)),
     uploadAddingStateProvider.overrideWithBuild((ref, _) => ref.watch(adding)),
     uploadRunsStateProvider.overrideWithBuild((ref, _) => ref.watch(runs)),
     uploadsNoticeProvider.overrideWithBuild((ref, _) => ref.watch(notice)),
-    uploadRowProvider.overrideWith(
-      (ref, place) => ref.watch(rows.select((rows) => rows[place.index])),
-    ),
+    uploadRowProvider.overrideWith((ref, place) {
+      placesRead.add(place.index);
+      return ref.watch(rows.select((rows) => rows[place.index]));
+    }),
     uploadSentProvider.overrideWith(
       (ref, place) => switch (ref.watch(uploadRowProvider(place))) {
         UploadRowReady(:final name) => ref.watch(

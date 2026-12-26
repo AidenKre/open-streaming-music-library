@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
@@ -10,8 +12,9 @@ import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/shimmer.dart';
 
 /// The [count] files under [filter], as a sliver. Only the rows on the screen
-/// are read.
-class UploadRowsList extends StatelessWidget {
+/// are read. The list ends at a row that could not be read, so that no later
+/// one is asked for.
+class UploadRowsList extends ConsumerStatefulWidget {
   const UploadRowsList({
     super.key,
     required this.filter,
@@ -24,46 +27,85 @@ class UploadRowsList extends StatelessWidget {
   final UploadsMeasures measures;
 
   @override
-  Widget build(BuildContext context) => SliverPadding(
-    padding: EdgeInsets.only(left: measures.left, right: measures.listRight),
-    sliver: SliverList.builder(
-      itemCount: count,
-      itemBuilder: (_, index) =>
-          _Slot((filter: filter, index: index), isWide: measures.isWide),
-    ),
-  );
+  ConsumerState<UploadRowsList> createState() => _UploadRowsListState();
+}
+
+class _UploadRowsListState extends ConsumerState<UploadRowsList> {
+  /// The last row that was found unreadable after one that was not.
+  UploadRowPlace? _failed;
+
+  void _endAt(UploadRowPlace place) {
+    if (mounted && place != _failed) setState(() => _failed = place);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final UploadRowsList(:filter, :count, :measures) = widget;
+    final failed = _failed;
+    final endsAtFailed =
+        failed != null &&
+        failed.filter == filter &&
+        ref.watch(
+          uploadRowProvider(
+            failed,
+          ).select((slot) => slot is UploadRowUnreadable),
+        );
+    return SliverPadding(
+      padding: EdgeInsets.only(left: measures.left, right: measures.listRight),
+      sliver: SliverList.builder(
+        itemCount: endsAtFailed ? math.min(count, failed.index + 1) : count,
+        itemBuilder: (_, index) => _Slot(
+          (filter: filter, index: index),
+          isWide: measures.isWide,
+          onUnreadable: _endAt,
+        ),
+      ),
+    );
+  }
 }
 
 /// What stands at [place] of the list.
 class _Slot extends ConsumerWidget {
-  const _Slot(this.place, {required this.isWide});
+  const _Slot(this.place, {required this.isWide, required this.onUnreadable});
 
   final UploadRowPlace place;
   final bool isWide;
 
+  /// Told after the frame.
+  final ValueChanged<UploadRowPlace> onUnreadable;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      switch (ref.watch(uploadRowProvider(place))) {
-        UploadRowLoading() => SizedBox(
-          height: isWide ? 62.5 : 50.5,
-          child: RowShimmer(seed: place.index),
-        ),
-        UploadRowUnreadable() when _followsUnreadable(ref) =>
-          const SizedBox.shrink(),
-        UploadRowUnreadable() => StatusLine.failed(
-          uploadRowsUnreadableText,
-          action: (
-            label: 'Try again',
-            onTap: ref.watch(uploadsCommandsProvider).pressTryAgain,
-          ),
-        ),
-        // The focus of one file's button must not go to that of the next.
-        final UploadRowReady row => _FileRow(
-          row,
-          place: place,
-          key: ValueKey(row.id),
-        ),
-      };
+  Widget build(BuildContext context, WidgetRef ref) {
+    final height = isWide ? 62.5 : 50.5;
+    return switch (ref.watch(uploadRowProvider(place))) {
+      UploadRowLoading() => SizedBox(
+        height: height,
+        child: RowShimmer(seed: place.index),
+      ),
+      // Not without a height: the list would read on to fill the screen.
+      UploadRowUnreadable() when _followsUnreadable(ref) => SizedBox(
+        height: height,
+      ),
+      UploadRowUnreadable() => _failedLine(ref),
+      // The focus of one file's button must not go to that of the next.
+      final UploadRowReady row => _FileRow(
+        row,
+        place: place,
+        key: ValueKey(row.id),
+      ),
+    };
+  }
+
+  Widget _failedLine(WidgetRef ref) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => onUnreadable(place));
+    return StatusLine.failed(
+      uploadRowsUnreadableText,
+      action: (
+        label: 'Try again',
+        onTap: ref.watch(uploadsCommandsProvider).pressTryAgain,
+      ),
+    );
+  }
 
   /// Rows are read many at once, so one that failed is mostly not alone.
   bool _followsUnreadable(WidgetRef ref) =>

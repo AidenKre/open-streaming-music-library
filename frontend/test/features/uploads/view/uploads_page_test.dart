@@ -25,6 +25,7 @@ void main() {
   _filterTests();
   _rowTests();
   _placeTests();
+  _endTests();
   _progressTests();
   _visibilityTests();
 }
@@ -312,6 +313,30 @@ void _placeTests() {
     stage.commands.calls.clear();
     await tester.tap(buttonNamed('Try again'));
     expect(stage.commands.calls, ['try again']);
+  });
+}
+
+void _endTests() {
+  testWidgets('the list ends at a row that could not be read, and goes on once '
+      'it can be', (tester) async {
+    final stage = UploadsStage(
+      state: uploadsState(counts: const {.all: 1000}),
+      rows: List.filled(1000, const UploadRowUnreadable()),
+    );
+    await stage.show(tester);
+    await tester.pump();
+    ScrollPosition list() =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    expect(stage.placesRead.length, lessThan(100));
+    expect(list().maxScrollExtent, 0);
+
+    await stage.change(
+      tester,
+      stage.rows,
+      List.filled(1000, const UploadRowLoading()),
+    );
+    await tester.pump();
+    expect(list().maxScrollExtent, greaterThan(0));
   });
 }
 
