@@ -503,29 +503,19 @@ void _otherCodecTests() {
 }
 
 void _otherFileTests() {
-  group('a lossless copy whose server file has another bitrate', () {
-    test(
-      'is told as other audio, not as other tags, with both sides',
-      () async {
-        for (final (server, serverKbps) in const [(640.0, 640), (960.0, 960)]) {
-          expect(
-            await _changeBetween('original', ('flac', 900), ('flac', server)),
-            AudioChange(
-              downloadedCodec: 'FLAC',
-              downloadedKbps: 900,
-              downloadedBytes: null,
-              serverCodec: 'FLAC',
-              serverKbps: serverKbps,
-            ),
-            reason: '$server on the server',
-          );
-        }
-        // The downloaded bitrate is the server's with the fraction cut off.
-        expect(
-          await _changeBetween('original', ('flac', 899), ('flac', 899.7)),
-          const TagsOrArtworkChange(),
-        );
-      },
+  test('a lossless copy whose server file has another bitrate is told as '
+      'changed, neither as other tags nor as other audio', () async {
+    for (final server in [640.0, 960.0]) {
+      expect(
+        await _changeBetween('original', ('flac', 900), ('flac', server)),
+        const UnknownChange(),
+        reason: '$server on the server',
+      );
+    }
+    // The downloaded bitrate is the server's with the fraction cut off.
+    expect(
+      await _changeBetween('original', ('flac', 899), ('flac', 899.7)),
+      const TagsOrArtworkChange(),
     );
   });
 }
