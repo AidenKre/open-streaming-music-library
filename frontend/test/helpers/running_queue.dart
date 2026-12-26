@@ -304,12 +304,20 @@ final sixtyTracks = [for (var i = 0; i < 60; i++) 'f$i'];
 /// The real queue player and its requests over an in-memory library, with a
 /// fake engine. The track with the uuid `x` has the title `Track x`.
 class RunningQueue {
-  RunningQueue._(this.db, {required bool offline, Random? random})
-    : _offline = TestOffline(offline),
-      _random = random ?? FixedRandom(0);
+  RunningQueue._(
+    this.db, {
+    required bool offline,
+    Random? random,
+    PlaybackEngine? playedBy,
+  }) : _playedBy = playedBy,
+       _offline = TestOffline(offline),
+       _random = random ?? FixedRandom(0);
 
   final AppDatabase db;
   final engine = QueueEngine();
+
+  /// The engine the player has in place of [engine], if a test brings one.
+  final PlaybackEngine? _playedBy;
   final sync = RecordingTrackSync();
   final server = TrackServer();
   final clock = FakeClock();
@@ -345,11 +353,17 @@ class RunningQueue {
     bool offline = false,
     Random? random,
     ApiClient? api,
+    PlaybackEngine? playedBy,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
     await seedTestBinding(db);
-    final queue = RunningQueue._(db, offline: offline, random: random);
+    final queue = RunningQueue._(
+      db,
+      offline: offline,
+      random: random,
+      playedBy: playedBy,
+    );
     await queue.fixture.insertSingles(library);
     for (final uuid in downloaded) {
       await queue.download(uuid);
@@ -377,7 +391,7 @@ class RunningQueue {
           SessionReadiness()..markReady(),
         ),
         offlineModeProvider.overrideWith(() => _offline),
-        playbackEngineProvider.overrideWithValue(engine),
+        playbackEngineProvider.overrideWithValue(_playedBy ?? engine),
         trackSyncProvider.overrideWith(() => sync),
         tracksApiProvider.overrideWithValue(server),
         failureLogProvider.overrideWithValue(
