@@ -19,6 +19,8 @@ owner. These tests pin the pieces on their own:
   callers get the shared probe bound, never an untimed call.
 """
 
+import errno
+import io
 import json
 from pathlib import Path
 from typing import Any, NoReturn
@@ -463,8 +465,8 @@ def test_unknown_columns_are_stored_as_unknown(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "returncode,stdout",
-    [(-9, "{}"), (-11, ""), (0, "not json")],
-    ids=["killed", "crashed", "garbled"],
+    [(-9, "{}"), (-11, ""), (0, "not json"), (0, "")],
+    ids=["killed", "crashed", "garbled", "empty"],
 )
 def test_a_killed_or_garbled_probe_reads_as_unknown_never_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str
@@ -569,4 +571,73 @@ def test_a_readable_file_ffprobe_refuses_still_reads_as_refused(
     reading = read_audio(path)
 
     assert reading.probe == PROBE_REFUSED
+    assert leftover_verdict(reading, OK_A) == UNREADABLE
+
+
+# --- a refusal counts only for a file read to its end, and only twice -----------------------------
+
+AUDIO_ANSWER = {"streams": [{"codec_type": "audio", "codec_name": "aac"}], "format": {}}
+REFUSAL = CaptureResult(returncode=1, stdout=b"", stderr="")
+NO_AUDIO = CaptureResult(returncode=0, stdout=b'{"streams": []}', stderr="")
+
+
+def _probe_answers(monkeypatch: pytest.MonkeyPatch, *answers: CaptureResult) -> list[bool]:
+    """The probe gives ``answers`` in turn; the list grows by one at each probe."""
+    probes: list[bool] = []
+
+    def fake(cmd: list[str], **kwargs: object) -> CaptureResult:
+        tool_call(run_capture, cmd, **kwargs)
+        probes.append(True)
+        return answers[len(probes) - 1]
+
+    monkeypatch.setattr(metadata_mod, "run_capture", fake)
+    monkeypatch.setattr(audio_identity, "compute_exact", lambda *a, **k: _hash("b"))
+    return probes
+
+
+def test_a_read_error_behind_the_first_bytes_leaves_the_leftover(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FailsBehindTheStart(io.BytesIO):
+        def read(self, size: int | None = -1, /) -> bytes:
+            if self.tell():
+                raise OSError(errno.EIO, "Input/output error")
+            return super().read(size)
+
+    _probe_answers(monkeypatch, REFUSAL, REFUSAL)
+    monkeypatch.setattr(
+        recovery_audio_mod, "open", lambda *a: FailsBehindTheStart(b"abcd"), raising=False
+    )
+
+    reading = read_audio(tmp_path / "a.m4a")
+
+    assert reading.probe == PROBE_UNKNOWN
+    assert leftover_verdict(reading, OK_A) == LEAVE
+
+
+@pytest.mark.parametrize("first", [REFUSAL, NO_AUDIO], ids=["refused", "no-audio"])
+def test_a_file_refused_once_and_then_read_takes_the_second_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: CaptureResult
+) -> None:
+    path = tmp_path / "a.m4a"
+    path.write_bytes(b"audio")
+    answer = CaptureResult(returncode=0, stdout=json.dumps(AUDIO_ANSWER).encode(), stderr="")
+    _probe_answers(monkeypatch, first, answer)
+
+    reading = read_audio(path)
+
+    assert reading.probe == PROBE_OK
+    assert leftover_verdict(reading, OK_A) == MAKE_TRACK
+
+
+def test_a_file_read_to_its_end_and_refused_twice_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "a.m4a"
+    path.write_bytes(b"not audio")
+    probes = _probe_answers(monkeypatch, REFUSAL, REFUSAL)
+
+    reading = read_audio(path)
+
+    assert len(probes) == 2
     assert leftover_verdict(reading, OK_A) == UNREADABLE
