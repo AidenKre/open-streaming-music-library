@@ -64,6 +64,7 @@ class ScenarioDeletions implements DeleteJobsManager {
   Future<String> submit(
     DeletionPreview preview, {
     required int confirmedCount,
+    String? mustRemain,
   }) async {
     final operation = 'operation ${_jobs.value.length + 1}';
     _jobs.value = {
