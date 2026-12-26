@@ -1,5 +1,7 @@
 // An edit of one track that waits with a sentence of the server can be given
 // up, as one in conflict.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -221,7 +223,14 @@ void _whileSentTests() {
     final held = server.patches.holdOnce();
     final sending = h.outbox.flush();
     await held.arrived;
+    final asked = Completer<void>();
+    final answers = server.http.onGetTrack;
+    server.http.onGetTrack = (uuid) {
+      if (!asked.isCompleted) asked.complete();
+      return answers(uuid);
+    };
     final givingUp = h.outbox.giveUpWaiting(id);
+    await asked.future;
     await h.entries();
     await h.entries();
 
