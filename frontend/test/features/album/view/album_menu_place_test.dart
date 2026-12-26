@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
@@ -71,7 +70,9 @@ void _menuPlaceTests() {
     expect(button.left, greaterThan(1100));
 
     await tester.tap(more);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    // Something on the page goes on moving while the mouse is over it.
+    await tester.pump(const Duration(seconds: 1));
 
     final menu = tester.getRect(find.byType(Menu));
     expect(menu.left, lessThanOrEqualTo(button.left));

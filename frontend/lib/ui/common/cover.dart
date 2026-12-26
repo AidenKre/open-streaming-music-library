@@ -3,6 +3,7 @@ import 'dart:ui' show ClipOp;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/design/cover_plates.dart';
 import 'package:frontend/ui/design/cover_print.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -32,7 +33,8 @@ enum CoverShape { square, round }
 /// in every theme. While it loads, a shimmer in the same shape stands in its
 /// place, in one wave with the others of its [ShimmerGroup]. Without a picture,
 /// and after a load that failed, a [CoverPlaceholder] does, whatever the
-/// [shape]. A load that failed is tried again when the connection returns.
+/// [shape]. A load that failed is tried again when the connection returns. On
+/// [CoverPlates] both lie on the colour of the page, which hides the plates.
 ///
 /// A screen reader skips it.
 class Cover extends ConsumerWidget {
@@ -55,11 +57,17 @@ class Cover extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shimmer = CoverShimmer(seed: seed);
+    final ground = CoverPlates.areUnder(context)
+        ? context.osml.color(.background)
+        : null;
+    Widget onGround(Widget standIn) =>
+        ground == null ? standIn : ColoredBox(color: ground, child: standIn);
+
     final loading = switch (shape) {
-      .square => shimmer,
+      .square => onGround(shimmer),
       .round => ClipOval(child: shimmer),
     };
-    final missing = CoverPlaceholder(seed: seed);
+    final missing = onGround(CoverPlaceholder(seed: seed));
 
     Widget picture([CoverPrint? print]) => CoverPicture(
       coverArtId,

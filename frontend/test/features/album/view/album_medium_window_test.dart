@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/album/view/album_head_parts.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -21,6 +22,11 @@ void main() {
   _besideTests();
 }
 
+final _play = find.descendant(
+  of: find.byType(AlbumPage),
+  matching: buttonNamed('Play'),
+);
+
 void _inSightTests() {
   for (final width in [600.0, 800.0, 999.0]) {
     testWidgets('an album opened in a window of $width by 600 has its title, '
@@ -34,13 +40,7 @@ void _inSightTests() {
       await tester.pumpAndSettle();
 
       final player = tester.getRect(find.byType(MiniPlayerSection));
-      for (final part in [
-        find.descendant(
-          of: find.byType(AlbumPage),
-          matching: find.text('KEPT ALBUM').hitTestable(),
-        ),
-        buttonNamed('Play album').hitTestable(),
-      ]) {
+      for (final part in [find.byType(AlbumNames), _play.hitTestable()]) {
         expect(part, findsOneWidget);
         expect(tester.getRect(part).bottom, lessThan(player.top));
       }
@@ -60,14 +60,14 @@ void _besideTests() {
       final window = Size(width, 1400);
       await showAlbum(tester, albumState(), window: window);
       final cover = tester.getRect(find.byType(ItemCover));
-      final title = tester.getRect(find.text('SALT AND SIGNAL').first);
+      final title = tester.getRect(find.byType(AlbumNames));
       expect(title.left > cover.right, isBeside, reason: '$width');
       expect(title.top > cover.bottom, !isBeside, reason: '$width');
-      expect(buttonNamed('Play album'), findsOneWidget);
+      expect(find.byType(AlbumPlayRow), findsOneWidget);
 
       await showAlbum(tester, selectingAlbum({1}), window: window);
       expect(tester.getRect(find.byType(ItemCover)), cover);
-      expect(buttonNamed('Play album'), findsNothing);
+      expect(find.byType(AlbumPlayRow), findsNothing);
     }
   });
 }

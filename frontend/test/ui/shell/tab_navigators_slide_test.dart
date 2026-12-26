@@ -18,7 +18,7 @@ void main() {
 const _below = ColoredBox(color: Color(0x80FF0000), child: SizedBox.expand());
 const _above = ColoredBox(color: Color(0x800000FF), child: SizedBox.expand());
 
-const _step = Duration(milliseconds: 40);
+const _step = Duration(milliseconds: 20);
 
 Future<TabsHarness> _showRoot(WidgetTester tester) async {
   final harness = TabsHarness(
@@ -59,7 +59,7 @@ Future<bool> _showsEachPlaceOnce(WidgetTester tester, String reason) async {
 Future<void> _expectSlide(WidgetTester tester, String reason) async {
   var seenTogether = 0;
   await tester.pump();
-  for (var step = 1; tester.hasRunningAnimations; step++) {
+  for (var step = 1; tester.binding.hasScheduledFrame; step++) {
     await tester.pump(_step);
     if (await _showsEachPlaceOnce(tester, '$reason, step $step')) {
       seenTogether++;
@@ -82,8 +82,7 @@ void _slideTests() {
 
       harness.commands.open(albumDestination(1));
       await tester.pump();
-      await tester.pump(_step);
-      await tester.pump(_step);
+      await tester.pump(const Duration(milliseconds: 200));
       closeTopPage(harness.container);
       await _expectSlide(tester, 'closing while it opens');
     },

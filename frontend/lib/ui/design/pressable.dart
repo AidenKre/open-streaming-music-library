@@ -15,8 +15,8 @@ const _menuKeys = [
   SingleActivator(LogicalKeyboardKey.f10, shift: true),
 ];
 
-/// Is given where in the window the pointer pressed, null for a key and a screen
-/// reader, which press no place.
+/// Is given where in the window the pointer pressed, null for a key and a
+/// screen reader, which press no place.
 typedef PressAtCallback = void Function(Offset? place);
 
 /// Reports what a user does to one part of the screen, each kind of input on
@@ -145,6 +145,8 @@ class _PressableState extends State<Pressable> {
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
       child: RawGestureDetector(
+        // It would give a place for the long press of a screen reader.
+        excludeFromSemantics: true,
         gestures: _gestures,
         child: Focus(
           autofocus: widget.autofocus,
@@ -170,7 +172,10 @@ class _PressableState extends State<Pressable> {
             ..onTapUp = ((_) => _setPressed(false))
             ..onTapCancel = (() => _setPressed(false))
             ..onTap = widget.onTap
-            ..onSecondaryTap = _withoutPlace(widget.onRightClick),
+            ..onSecondaryTapUp = switch (widget.onRightClick) {
+              null => null,
+              final report => (press) => report(press.globalPosition),
+            },
         ),
     if (widget.onLongPress != null)
       _TargetLongPressRecognizer:
@@ -179,7 +184,8 @@ class _PressableState extends State<Pressable> {
             (recognizer) => recognizer
               ..enabled = widget.enabled
               ..isOnTarget = _isOnTarget
-              ..onLongPress = _withoutPlace(widget.onLongPress),
+              ..onLongPressStart = ((press) =>
+                  widget.onLongPress!(press.globalPosition)),
           ),
   };
 

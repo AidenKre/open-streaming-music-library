@@ -89,10 +89,14 @@ class RowPress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void Function(T)? asking<T>(RowMenuCallback? menu) =>
-        menu == null ? null : (_) => menu(id, menuAnchorOf(context));
+    PressAtCallback? asking(RowMenuCallback? menu) => menu == null
+        ? null
+        : (place) => menu(
+            id,
+            place == null ? menuAnchorOf(context) : place & Size.zero,
+          );
 
-    final longPress = asking<Offset?>(onLongPress);
+    final longPress = asking(onLongPress);
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (_, layout) => Pressable(
@@ -122,7 +126,10 @@ class RowPress extends StatelessWidget {
                 isHovered: states.contains(WidgetState.hovered),
                 isFocused: states.contains(WidgetState.focused),
                 isPressed: takesTap && states.contains(WidgetState.pressed),
-                onMore: asking(onMore),
+                onMore: switch (onMore) {
+                  null => null,
+                  final menu => (button) => menu(id, button),
+                },
               ),
             ),
           ),

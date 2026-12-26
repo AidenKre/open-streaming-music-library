@@ -40,16 +40,18 @@ Widget _rows(int count, {double width = double.infinity}) {
   );
 }
 
-void _expectRowsFree(WidgetTester tester, int count) {
+/// Checks that a press on either end and on the middle of each row reaches it.
+void _expectRowsFree(int count) {
   for (var row = 1; row <= count; row++) {
-    final place = tester.getRect(named('row $row'));
-    for (final at in [place.centerLeft, place.center, place.centerRight]) {
-      final point = Offset(at.dx.clamp(place.left + 1, place.right - 1), at.dy);
-      final hit = tester.hitTestOnBinding(point);
+    for (final at in const [
+      Alignment(-0.99, 0),
+      Alignment.center,
+      Alignment(0.99, 0),
+    ]) {
       expect(
-        hit.path.map((entry) => entry.target),
-        contains(tester.renderObject(named('drawing of row $row'))),
-        reason: 'row $row at $point',
+        named('row $row').hitTestable(at: at),
+        findsOneWidget,
+        reason: 'row $row at $at',
       );
     }
   }
@@ -86,7 +88,7 @@ void _sheetTests() {
     await stage.settle();
     final before = tester.getRect(_toast);
     await openMenu();
-    _expectRowsFree(tester, 14);
+    _expectRowsFree(14);
     expect(tester.getRect(_toast).top, closeTo(24 + 10, 0.1));
 
     await goBack(tester);
@@ -95,12 +97,12 @@ void _sheetTests() {
     await openMenu();
     _tell(stage);
     await stage.settle();
-    _expectRowsFree(tester, 14);
+    _expectRowsFree(14);
     await tester.tap(buttonNamed('Undo'));
     await stage.settle();
     expect(stage.heard, contains('undone'));
     expect(stage.toast, isNull);
-    _expectRowsFree(tester, 14);
+    _expectRowsFree(14);
   });
 }
 
@@ -123,11 +125,11 @@ void _anchoredTests() {
     );
     await stage.settle();
     expect(tester.getRect(named('row 3')).overlaps(before), isTrue);
-    _expectRowsFree(tester, 5);
+    _expectRowsFree(5);
 
     stage.effects.showToast(const ToastMessage('Download is done.'));
     await stage.settle();
-    _expectRowsFree(tester, 5);
+    _expectRowsFree(5);
     await letPass(tester, 5000);
 
     await goBack(tester);

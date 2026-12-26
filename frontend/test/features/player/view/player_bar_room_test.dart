@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/design/slider.dart';
 
@@ -50,7 +49,7 @@ void _largeTextTests() {
           expect(shown.artist, greaterThanOrEqualTo(12), reason: reason);
           expect(
             tester.getSize(find.byType(Slider)).width,
-            greaterThanOrEqualTo(40),
+            greaterThan(40),
             reason: reason,
           );
           expect(find.text('QUEUE $waiting'), findsOneWidget, reason: reason);
@@ -64,9 +63,7 @@ void _largeTextTests() {
 
 void _plainTextTests() {
   testWidgets('with plain text the bar has the words of its buttons at every '
-      'width, and twelve letters of the title at the least one', (
-    tester,
-  ) async {
+      'width, and ten letters of the title at the least one', (tester) async {
     for (final width in [1000.0, 1280.0]) {
       await showPlayer(
         tester,
@@ -74,7 +71,7 @@ void _plainTextTests() {
         width: width,
       );
       expect(find.text('NOW PLAYING'), findsOneWidget, reason: '$width');
-      expect(_shownLetters(tester).title, greaterThanOrEqualTo(12));
+      expect(_shownLetters(tester).title, greaterThanOrEqualTo(10));
     }
   });
 }

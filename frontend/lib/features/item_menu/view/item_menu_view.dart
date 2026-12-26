@@ -12,8 +12,8 @@ import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/design/sign.dart';
 
-/// Opens the [ItemMenu] of [subject]: at [anchor], where the row it belongs to
-/// stands in the window, or as a sheet from the bottom, over the mini player,
+/// Opens the [ItemMenu] of [subject]: beside [anchor], the place in the window
+/// that asked for it, or as a sheet from the bottom, over the mini player,
 /// where menus are not anchored.
 ///
 /// The menu closes when its state is no longer open, and then nothing but the
