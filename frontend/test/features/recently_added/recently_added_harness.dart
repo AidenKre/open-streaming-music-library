@@ -60,7 +60,7 @@ const _tracks = [
   ('t1', 'Breeze', 6, 0, 2001, 60),
   ('s1', 'Ash', 2, 0, 1995, 70),
   ('r1', 'Ivy', 7, 1, 1970, 80),
-  // Added at the same time, so the uuid decides.
+  // Added at the same time, so the id of the album decides.
   ('p1', 'Kelp', 2, 0, 1950, 90),
   ('q1', 'Jade', 5, 0, 1960, 90),
   ('o1', 'Loam', 7, 4, 2010, 100),

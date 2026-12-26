@@ -143,4 +143,31 @@ void _orderedPageTests() {
       }
     });
   }
+
+  test('the Tracks list by date added sorts only what was added at one time, '
+      'and reads one artist or a search without the whole library', () async {
+    final repo = BrowseRepository(_db);
+    Future<List<String>> planOf({int? artistId, String text = ''}) async {
+      _recorder.reset();
+      final query = ListQuery(
+        kind: MediaKind.tracks,
+        sort: LibrarySort.dateAdded,
+        artistId: artistId,
+        searchText: text,
+      );
+      await repo.watchTrackRows(query, limit: 100).first;
+      return _planOf('FROM trackmetadata');
+    }
+
+    expect(
+      await planOf(),
+      contains('USE TEMP B-TREE FOR LAST 5 TERMS OF ORDER BY'),
+    );
+    for (final plan in [
+      await planOf(artistId: 1),
+      await planOf(text: 'track'),
+    ]) {
+      expect(plan, everyElement(isNot(contains('idx_tracks_added_order'))));
+    }
+  });
 }

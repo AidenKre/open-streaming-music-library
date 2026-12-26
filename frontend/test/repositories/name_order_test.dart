@@ -212,10 +212,10 @@ void _listTests() {
 
     test('tracks by artist, while it counts in a title', () async {
       for (final (uuid, artist, title) in [
-        ('a', 'Band', 'Zoo'),
-        ('b', 'The Band', 'The End'),
-        ('c', 'Band', 'Sun'),
-        ('d', 'The Band', 'Echo'),
+        ('a', 'Cher', 'Abe'),
+        ('b', 'The Band', 'Zoo'),
+        ('c', 'The Band', 'The End'),
+        ('d', 'The Band', 'Sun'),
         ('e', 'Ace', 'Zulu'),
       ]) {
         await _seed.track(uuid, artistName: artist, title: title);

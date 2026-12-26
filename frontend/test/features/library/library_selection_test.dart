@@ -138,7 +138,7 @@ void _orderTests() {
       await h.pick(MediaKind.tracks, ['Glow', 'Dust']);
       await h.run((commands) => commands.pressPlaySelected());
       h.commands.chooseSort(LibrarySort.dateAdded);
-      await h.showsRows(['Coral', 'Glow', 'Ember', 'Dust', 'Beam', 'Fog']);
+      await h.showsRows(['Coral', 'Glow', 'Dust', 'Ember', 'Beam', 'Fog']);
       await h.run((commands) => commands.pressPlaySelected());
       h.commands.submitSearchText('dust');
       await h.showsRows(['Dust']);
@@ -166,7 +166,7 @@ void _orderTests() {
       await h.shows((state) => state.status == const LoadingStatus());
       await h.run((commands) => commands.pressPlaySelected());
       gate.complete();
-      await h.showsRows(['Coral', 'Glow', 'Ember', 'Dust', 'Beam', 'Fog']);
+      await h.showsRows(['Coral', 'Glow', 'Dust', 'Ember', 'Beam', 'Fog']);
       await h.run((commands) => commands.pressPlaySelected());
       expect(h.actions.calls, ['play tracks(m2,z1)', 'play tracks(z1,m2)']);
     }),

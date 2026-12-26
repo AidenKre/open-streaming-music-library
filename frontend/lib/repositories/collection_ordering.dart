@@ -28,7 +28,8 @@ abstract final class CollectionOrdering {
   ];
 
   /// The whole library (Tracks and Downloaded lists): the artist the track
-  /// names, album (both unknown last), disc, track (both missing first), uuid.
+  /// names, album (both unknown last), disc, track (both missing first), title,
+  /// uuid.
   /// A track that names another artist than its album, such as a guest, stands
   /// with that artist, away from the album. The ids keep apart what is ordered
   /// as one name: the artists "The Band" and "Band", and the albums "The Wall"
@@ -41,6 +42,7 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'album_id', whereKnown: 'album'),
     OrderParameter(column: 'disc_number'),
     OrderParameter(column: 'track_number'),
+    OrderParameter(column: 'title', byOrderText: true),
     OrderParameter(column: 'uuid_id'),
   ];
 
@@ -51,11 +53,13 @@ abstract final class CollectionOrdering {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  /// Tracks by artist (unknown last), then [tracksByTitle]. The artist id
-  /// keeps the tracks of "The Band" and "Band" apart, as in [allAlbums].
+  /// Tracks by the artist they name (unknown last), then [tracksByTitle]. The
+  /// name with its "The" keeps the tracks of "The Band" and "Band" apart. The
+  /// artist id is that of the album's artist, so it would split the tracks of
+  /// one name.
   static final List<OrderParameter> tracksByArtist = [
     OrderParameter(column: 'artist', byOrderText: true, nullsLast: true),
-    OrderParameter(column: 'artist_id'),
+    OrderParameter(column: 'artist', countsThe: true),
     ...tracksByTitle,
   ];
 
@@ -65,11 +69,13 @@ abstract final class CollectionOrdering {
     ...tracksByTitle,
   ];
 
-  /// Tracks by the time they were added, newest first, then uuid. The index
-  /// `idx_tracks_added_order` holds this order.
+  /// Tracks by the time they were added, newest first; those of one time album
+  /// by album, each in [albumTracks] order. The index `idx_tracks_added_order`
+  /// gives the times in order.
   static final List<OrderParameter> tracksByAdded = [
     OrderParameter(column: 'created_at', isAscending: false),
-    OrderParameter(column: 'uuid_id'),
+    OrderParameter(column: 'album_id'),
+    ...albumTracks,
   ];
 
   /// Tracks by their newest listen (never played last), then

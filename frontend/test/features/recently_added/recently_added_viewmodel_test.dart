@@ -326,16 +326,16 @@ void _pagingTests() {
         // One comes while the longer list is asked for.
         h.commands(page).loadMore();
         await h.add(
-          // Of one time, so the later one goes first by its uuid.
-          'new-${9 - added}',
-          title: 'New $added',
+          'new-$added',
+          // Of one time and album, so the later one goes first by its title.
+          title: 'New ${9 - added}',
           artistId: 7,
           albumId: 4,
         );
-        whole.insert(0, 'New $added');
+        whole.insert(0, 'New ${9 - added}');
         await h.shows(
           (state) =>
-              state.names.first == 'New $added' && state.names.length > before,
+              state.names.first == whole.first && state.names.length > before,
           page: page,
         );
         final names = h.state(page).names;
