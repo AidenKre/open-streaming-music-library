@@ -571,7 +571,7 @@ class _Run:
     transcoded_temp: Path
     tagged_temp: Path
     journal_owns_temp: bool = False  # a journal row names tagged_temp: the clean-up leaves it
-    committed: bool = False  # the clean-up evicts the track's caches
+    evict_left: bool = False  # the clean-up still has to evict the track's caches
 
 
 @dataclass(frozen=True)
@@ -1240,8 +1240,8 @@ class ConversionOrchestrator:
             run.journal_owns_temp = False
 
         def after_commit() -> None:
-            run.committed = True
-            self._evict(run.uuid_id)
+            run.evict_left = True
+            self._evict(run)
 
         def commit() -> tuple[int, int | None]:
             stat = audio_identity.stat_snapshot(dest)
@@ -1294,7 +1294,7 @@ class ConversionOrchestrator:
             result=ConversionResult(converted.audio, inplace_journal=(str(source), str(staged))),
             file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(staged)),
         )
-        run.committed = True
+        run.evict_left = True
         run.journal_owns_temp = True
         # Best effort: the replace goes ahead either way.
         if not reached_durable_point(self.database):
@@ -1313,7 +1313,7 @@ class ConversionOrchestrator:
             self._swap_failed(library, run, entry, current, source, root, original, e)
             return
         flush_move(source, staged)
-        self._evict(run.uuid_id)
+        self._evict(run)
         try:
             library.write_conversion_identity(
                 run.uuid_id,
@@ -1383,11 +1383,10 @@ class ConversionOrchestrator:
             run.transcoded_temp.unlink(missing_ok=True)
             if not run.journal_owns_temp:
                 run.tagged_temp.unlink(missing_ok=True)
-            if run.committed:
-                # Covers an exception after the commit; a hard crash there is
-                # covered by start-up evicting every uuid with a convert
-                # journal row (eviction always precedes the row's deletion).
-                self._evict(run.uuid_id)
+            if run.evict_left:
+                # An exception after the commit; start-up covers a hard crash there.
+                # Never twice: the track is free again, and a request would be refused.
+                self._evict(run)
         finally:
             self._release(reservation)
 
@@ -1743,9 +1742,10 @@ class ConversionOrchestrator:
         if self.identity_signal is not None:
             self.identity_signal.notify()
 
-    def _evict(self, uuid_id: str) -> None:
+    def _evict(self, run: _Run) -> None:
         # Lazy re-warm: the next stream re-encodes from the new master.
-        evict_track_caches(uuid_id, self.cache, self.default_cache)
+        evict_track_caches(run.uuid_id, self.cache, self.default_cache)
+        run.evict_left = False
 
     def _raise_if_cancelled(self, library: Library, job_id: int) -> None:
         job = library.get_conversion_job(job_id)
