@@ -30,6 +30,8 @@ import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 
+part 'asked_since.dart';
+
 /// The playback core. Invariants:
 ///  1. It alone writes playback state; each publication is coherent
 ///     (identity, position and duration belong to the same item).
@@ -925,14 +927,15 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  Future<void> resume() {
-    return _serialize(() async {
-      if (state.queue.sessionId == null) return;
-      await _keepShownPlace();
-      _startRebuildRun();
-      await _resumeInLane(user: true);
-    });
-  }
+  Future<void> resume() => resumeIf(() => true);
+
+  /// [resume], unless [isWanted] says no when the lane comes to it.
+  Future<void> resumeIf(bool Function() isWanted) => _serialize(() async {
+    if (!isWanted() || state.queue.sessionId == null) return;
+    await _keepShownPlace();
+    _startRebuildRun();
+    await _resumeInLane(user: true);
+  });
 
   Future<void> pause() => _serialize(() async {
     await _keepShownPlace();
@@ -1977,12 +1980,6 @@ class QueuePlayer extends Notifier<AudioState>
     await _resumeInLane();
     return true;
   }
-
-  /// Whether an advance the engine reported plays when the lane carries it
-  /// out: the newest pause or play run in the lane since the report decides;
-  /// with none, what held at the report ([atReport]).
-  bool _advancePlays({required int commandsAtReport, required bool atReport}) =>
-      _transportCommands == commandsAtReport ? atReport : _newestCommandPlays;
 
   void _scheduleForwardHydration() {
     final sessionId = state.queue.sessionId;

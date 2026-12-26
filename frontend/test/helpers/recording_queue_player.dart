@@ -63,6 +63,10 @@ class RecordingQueuePlayer extends QueuePlayer {
   @override
   Future<void> resume() async => calls.add('resume');
 
+  /// The play of a press that waited for a queue to be shown.
+  @override
+  Future<void> resumeIf(bool Function() isWanted) => resume();
+
   @override
   Future<void> pause() async => calls.add('pause');
 

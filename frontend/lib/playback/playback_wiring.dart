@@ -35,32 +35,23 @@ class PlaybackWiring implements MediaCommands {
   /// How long a press of Play waits for the saved queue to be shown.
   static const _startPressHolds = Duration(seconds: 30);
 
-  /// The presses of play, pause and stop so far: the newest one counts.
-  int _presses = 0;
-
   /// Before the start has shown the saved queue the press waits for that,
-  /// unless it takes too long or another press comes meanwhile.
+  /// unless it takes too long or something else is asked of the player.
   @override
   Future<void> play() async {
     final player = _player;
-    final press = ++_presses;
-    if (_ref.read(queuePlayerProvider).queue.sessionId == null) {
-      final waited = _ref.read(clockProvider).stopwatch();
-      await player.startedUp;
-      if (!_ref.mounted ||
-          press != _presses ||
-          waited.elapsed > _startPressHolds) {
-        return;
-      }
+    if (_ref.read(queuePlayerProvider).queue.sessionId != null) {
+      return player.resume();
     }
-    await player.resume();
+    final waited = _ref.read(clockProvider).stopwatch();
+    final playHeld = player.holdPlay();
+    await player.startedUp;
+    if (!_ref.mounted || waited.elapsed > _startPressHolds) return;
+    await playHeld();
   }
 
   @override
-  Future<void> pause() {
-    _presses++;
-    return _player.pause();
-  }
+  Future<void> pause() => _player.pause();
 
   @override
   Future<void> skipToNext() => _player.skipNext();
@@ -72,10 +63,7 @@ class PlaybackWiring implements MediaCommands {
   Future<void> seek(Duration position) => _player.seek(position);
 
   @override
-  Future<void> stop() {
-    _presses++;
-    return _player.stop();
-  }
+  Future<void> stop() => _player.stop();
 
   /// What `media` toggles is decided from the state of the player, never from
   /// what the OS was last told. With no queue shown it is a press of play.
@@ -86,11 +74,10 @@ class PlaybackWiring implements MediaCommands {
     MediaButton.previous => _player.skipPrevious(),
   };
 
-  Future<void> _toggle() {
-    if (_ref.read(queuePlayerProvider).queue.sessionId == null) return play();
-    _presses++;
-    return _player.togglePlayPause();
-  }
+  Future<void> _toggle() =>
+      _ref.read(queuePlayerProvider).queue.sessionId == null
+      ? play()
+      : _player.togglePlayPause();
 }
 
 final playbackWiringProvider = Provider<PlaybackWiring>((ref) {
