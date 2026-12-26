@@ -25,6 +25,7 @@ from tests.import_startup_fixtures import WATCH, _drain_imports
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.owned_database import add_test_user
+from tests.rows import must, stored_tracks
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
@@ -40,7 +41,7 @@ def no_periodic_look(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _titles(library: Library) -> list[str]:
-    return sorted(t.metadata.title for t in library.get_tracks())
+    return sorted(must(t.metadata.title) for t in stored_tracks(library))
 
 
 def test_startup_creates_an_import_folder_for_every_user(
@@ -219,8 +220,8 @@ def test_admin_tracks_imported_by_the_startup_scan_are_prewarmed(
         _drain_imports(c)
         assert c.app.state.work_pool.wait_idle(10)
         c.app.state.encoder_coordinator.drain()
-        admin_uuids = [t.uuid_id for t in c.app.state.admin_library.get_tracks()]
-        sam_uuids = [t.uuid_id for t in Library(c.app.state.database, sam_id).get_tracks()]
+        admin_uuids = [t.uuid_id for t in stored_tracks(c.app.state.admin_library)]
+        sam_uuids = [t.uuid_id for t in stored_tracks(Library(c.app.state.database, sam_id))]
 
     assert len(admin_uuids) == 1 and len(sam_uuids) == 1
     assert set(warmed) == {(admin_uuids[0], "192")}

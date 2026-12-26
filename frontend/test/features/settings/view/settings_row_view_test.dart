@@ -6,6 +6,7 @@ import 'package:frontend/ui/design/progress_bar.dart';
 import 'package:frontend/ui/design/switch.dart' as design;
 
 import '../../../helpers/app_fonts.dart';
+import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/print_piece.dart' show linesOf;
 import 'fake_settings_commands.dart';
 import 'settings_page_stage.dart';
