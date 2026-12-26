@@ -522,10 +522,10 @@ void main() {
       await pumpEventQueue();
       expect(rescues, [1]);
       verifyNever(() => player.removeAudioSourceAt(any()));
-      // Its metadata changed (no file): an index event onto it is unplayable.
+      // A report that names the current item again asks for no second rescue.
       currentIndexController.add(0);
       await pumpEventQueue();
-      expect(rescues, [1, 1]);
+      expect(rescues, [1]);
       await sub.cancel();
     });
 
@@ -846,9 +846,9 @@ void main() {
       await controller!.rebuildStreams();
       await pumpEventQueue();
       expect(calls, [
-        'remove@0',
-        'insert@0',
-      ], reason: 'the current source is found and rebuilt');
+        'remove@1',
+        'insert@1',
+      ], reason: 'the download is in the issued model, and is left alone');
     });
 
     test(
@@ -2661,14 +2661,19 @@ void main() {
       await positions.close();
     });
 
-    /// Items 1..4 (a, b, c, d) at indices 0..3; [current] is current.
-    Future<void> seeded({int current = 2}) async {
+    /// Items 1..4 (a, b, c, d) at indices 0..3; [current] is current. With
+    /// [downloads] the others play from files, so that only the current one is
+    /// a stream.
+    Future<void> seeded({int current = 2, bool downloads = false}) async {
       await controller!.setSeed(
         [
-          _entry(itemId: 1, playPosition: 0, uuidId: 'a'),
-          _entry(itemId: 2, playPosition: 1, uuidId: 'b'),
-          _entry(itemId: 3, playPosition: 2, uuidId: 'c'),
-          _entry(itemId: 4, playPosition: 3, uuidId: 'd'),
+          for (final (i, uuid) in ['a', 'b', 'c', 'd'].indexed)
+            _entry(
+              itemId: i + 1,
+              playPosition: i,
+              uuidId: uuid,
+              filePath: downloads && i + 1 != current ? '/dl/$uuid' : null,
+            ),
         ],
         currentItemId: current,
         sessionId: 7,
@@ -3042,7 +3047,7 @@ void main() {
         when(
           () => player.seek(any(), index: any(named: 'index')),
         ).thenAnswer((_) async {});
-        await seeded(); // b at 1
+        await seeded(downloads: true); // b at 1
         await controller!.rebuildStreams();
         await pumpEventQueue();
         // The plugin plays c at 1 once b is removed; b' inserted at 1 pushes
@@ -3141,7 +3146,7 @@ void main() {
 
       test('a quality rebuild of the last source, reported late (the '
           'plugin falls back to the item before it, then the seek)', () async {
-        await seeded(current: 4); // d at 3, last
+        await seeded(current: 4, downloads: true); // d at 3, last
         await controller!.rebuildStreams();
         await pumpEventQueue();
         await reportAll([2, 3]);
@@ -3158,7 +3163,7 @@ void main() {
 
       test('a quality rebuild of the last source with only the final '
           'report: certain on the playing item', () async {
-        await seeded(current: 4);
+        await seeded(current: 4, downloads: true);
         await controller!.rebuildStreams();
         await pumpEventQueue();
         await reportAll([3]);
@@ -3170,7 +3175,7 @@ void main() {
 
       test('a quality rebuild of the last source in the Darwin order '
           '(each report before its call returns)', () async {
-        await seeded(current: 4);
+        await seeded(current: 4, downloads: true);
         when(() => player.removeAudioSourceAt(any())).thenAnswer((inv) async {
           final index = inv.positionalArguments[0] as int;
           if (index == currentIndex && index > 0) report(index - 1);
@@ -3210,11 +3215,11 @@ void main() {
       );
 
       test('a quality rebuild of every source while the first item '
-          'plays, reported once: confirmed, ticks certain again', () async {
+          'plays, each step reported late: ticks certain again', () async {
         await seeded(current: 1); // a at 0
         await controller!.rebuildStreams();
         await pumpEventQueue();
-        await reportAll([0]);
+        await reportAll([0, 1, 0]);
         expect(failures, isEmpty);
         expect(items, isEmpty);
         expect(seen.last.uncertain, isFalse);
@@ -3234,7 +3239,7 @@ void main() {
         'platform that coalesces): nothing committed, no failure; the '
         'report is ambiguous (c sat at that index too), so uncertain',
         () async {
-          await seeded(); // b at 1
+          await seeded(downloads: true); // b at 1
           await controller!.rebuildStreams();
           await pumpEventQueue();
           await reportAll([1]);
@@ -3941,8 +3946,9 @@ void main() {
       controller!.setStreamQuality('320');
       await controller!.rebuildStreams();
       await pumpEventQueue();
-      expect(inserted.single.$2.scheme, isNot('file'));
-      expect(inserted.single.$2.queryParameters['quality'], '320');
+      final uri = inserted.first.$2;
+      expect(uri.scheme, isNot('file'));
+      expect(uri.queryParameters['quality'], '320');
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.remote);
     });
 

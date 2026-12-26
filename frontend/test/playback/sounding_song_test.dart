@@ -1,7 +1,5 @@
 // What must not cut off or move the song that sounds: a new place in the
 // queue, a sync, another stream quality, something loaded anew and a move.
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
@@ -112,18 +110,13 @@ void _offlineSyncTests() {
       expect(queue.engine.seedCalls.last.initialPosition, _place);
       expect((await queue.loadedVersions())['b'], 2);
 
-      // The address is refused, and the connection is lost before the answer
-      // about the file is there: nothing sounds that could be kept.
-      final answer = queue.server.heldAnswer = Completer<void>();
+      // The address is refused, and the connection is lost as the server is
+      // asked about the file: nothing sounds that could be kept.
+      queue.server.asAsked = queue.goOffline;
       queue.server.fileVersions['b'] = 3;
-      final asked = queue.nextTask('source failure');
+      final refused = queue.nextTask('source failure');
       queue.engine.emitSourceFailure(sourceId: 1);
-      final refusal = await asked;
-      queue.goOffline();
-      final loaded = queue.nextTask('new files');
-      answer.complete();
-      await refusal.settled;
-      await (await loaded).settled;
+      await (await refused).settled;
       await queue.settled();
       expect(queue.engine.seedCalls, hasLength(loads + 2));
       expect((await queue.loadedVersions())['b'], 3);

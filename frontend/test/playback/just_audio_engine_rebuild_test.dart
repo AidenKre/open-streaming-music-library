@@ -30,7 +30,7 @@ class _StopLosesPosition extends PlaylistAudioPlugin {
   Future<void> stop() async => position = Duration.zero;
 }
 
-/// An engine that loads the tracks 1 and 2 and stands on the first.
+/// An engine that loads the tracks 1, 2 and 3 and stands on the first.
 Future<JustAudioEngine> _seeded(
   PlaylistAudioPlugin plugin, {
   SettablePermit? permit,
@@ -42,7 +42,11 @@ Future<JustAudioEngine> _seeded(
     mediaTokenPermit: permit,
   );
   addTearDown(engine.dispose);
-  await engine.setSeed([playbackEntry(1), playbackEntry(2)], currentItemId: 1);
+  await engine.setSeed([
+    playbackEntry(1),
+    playbackEntry(2),
+    playbackEntry(3),
+  ], currentItemId: 1);
   await pumpEventQueue();
   return engine;
 }

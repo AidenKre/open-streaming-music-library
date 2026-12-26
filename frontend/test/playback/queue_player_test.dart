@@ -159,7 +159,6 @@ void main() {
     Clock? clock,
     bool observers = true,
     bool controllableQuality = false,
-    QualityChangeKind qualityChangeKind = QualityChangeKind.full,
     bool failingReconcile = false,
     _ScriptedSync? sync,
     Random? random,
@@ -187,9 +186,7 @@ void main() {
         clockProvider.overrideWithValue(clock ?? testClock),
         if (controllableQuality) ...[
           streamQualityProvider.overrideWith((ref) => ref.watch(_testQuality)),
-          streamQualityChangeKindProvider.overrideWith(
-            (ref) => qualityChangeKind,
-          ),
+          isStreamQualityChosenProvider.overrideWithValue(true),
         ],
         downloadReconciliationServiceProvider.overrideWith(
           (ref) => failingReconcile

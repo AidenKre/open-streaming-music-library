@@ -275,9 +275,12 @@ void main() {
         permit.pending!.complete();
         await pumpEventQueue();
         expect(seeded, hasLength(1));
-        expect(removed, [0]);
-        expect(inserted.single.$1, 0);
-        expect(_uri(inserted.single.$2).queryParameters['quality'], '256');
+        expect(removed, [0, 1]);
+        expect(inserted.map((i) => i.$1), [0, 1]);
+        expect(inserted.map((i) => _uri(i.$2).queryParameters['quality']), [
+          '256',
+          '256',
+        ]);
       },
     );
 
@@ -358,9 +361,9 @@ void main() {
       // current item finds its native source (by its plugin source).
       await (e..setStreamQuality('256')).rebuildStreams();
       await pumpEventQueue();
-      expect(removed, [0]);
-      expect(inserted.single.$1, 0);
-      expect(_tokened(inserted.single.$2), isTrue);
+      expect(removed, [0, 1]);
+      expect(inserted.map((i) => i.$1), [0, 1]);
+      expect(inserted.map((i) => _tokened(i.$2)), [true, true]);
 
       // ...and a download that finishes for item 2 replaces its native
       // stream by the file.
