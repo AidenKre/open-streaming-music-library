@@ -285,7 +285,7 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final entry = await conflicted();
       final read = server().http.onGetTrack;
       server().http.onGetTrack = (uuid) =>
-          uuid == 'n' ? (500, {'detail': 'broken'}) : read(uuid);
+          uuid == 'n' ? serverBusy : read(uuid);
       await h.outbox.resolveTakeServer(entry.id);
       expect((await h.batchEntry(entry.batchId!)).status, 'take_server');
 
