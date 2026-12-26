@@ -66,8 +66,8 @@ final class DeletionRow extends ValueEqual {
   /// How many tracks it has. Null while not known.
   final String? countText;
 
-  /// The names of its tracks, for one line that is cut at its end. Null while
-  /// none is known, and for a receipt, whose names are read by themselves.
+  /// The names of its tracks, as `trackNamesText` gives them. Null while none
+  /// is known, and for a receipt, whose names are read by themselves.
   final String? namesText;
 
   /// Whether it is over and some track may not have been deleted.

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/manage_library/deletions_viewmodel.dart';
 import 'package:frontend/features/manage_library/manage_library.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/deletion_history_text.dart';
 import 'package:frontend/ui/common/job_row.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -79,6 +80,25 @@ void _rowTests() => group('a deletion', () {
     // One that went wrong has Dismiss only where the state offers it.
     expect(_buttonIn(_row('The server refused'), 'Dismiss'), findsOneWidget);
     expect(_buttonIn(_row('Some tracks'), 'Dismiss'), findsNothing);
+  });
+
+  testWidgets('of 100 tracks has a low closed row on a phone', (tester) async {
+    await showDeletions(
+      tester,
+      deletionsState(
+        unfinished: [
+          deletionRow(
+            'many',
+            count: '100 tracks',
+            names: trackNamesText([
+              for (var i = 1; i <= 100; i++) 'Marble Stairs $i',
+            ]),
+          ),
+        ],
+      ),
+      width: 390,
+    );
+    expect(tester.getSize(find.byType(JobRow)).height, lessThan(150));
   });
 
   testWidgets('that went wrong can be dismissed, by its own id', (
