@@ -9,9 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -25,6 +29,7 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/playback_wiring.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/queue_warm_listener.dart';
@@ -42,15 +47,13 @@ import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/click_recorder.dart';
 import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/services/sync_service.dart' show SyncResult;
-import 'package:frontend/ui/library_actions.dart';
-import 'package:frontend/ui/playback_wiring.dart';
-import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -58,8 +61,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../helpers/fake_audio_focus.dart' show FakeAudioSessionPort;
-import '../helpers/fake_audio_focus.dart' show FakeTimers, RelinquishingOwner;
+import '../helpers/fake_audio_focus.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_playback_engine.dart';
 import '../helpers/fake_preview_engine.dart' show FakePreviewEngine;
@@ -73,6 +75,13 @@ import '../helpers/sync_tombstone.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
+
+const _album = AlbumScope(artistId: 1, albumId: 1);
+final _everyTrack = ListQuery(kind: MediaKind.tracks);
+final _downloads = ListQuery(
+  kind: MediaKind.tracks,
+  filter: LibraryFilter.downloaded,
+);
 
 void main() {
   late AppDatabase db;
@@ -199,9 +208,9 @@ void main() {
             },
             trackKnownLocally: (uuid) async =>
                 (await db.getTrackByUuid(uuid)).isNotEmpty,
-            fetchTrackStatus: (uuid) async {
+            askTrack: (uuid) async {
               await probeGate?.future;
-              return trackStatuses[uuid];
+              return (status: trackStatuses[uuid], file: null);
             },
             isOffline: () => ref.read(offlineModeProvider),
           ),
@@ -241,7 +250,7 @@ void main() {
   Future<List<QueueTrackEntry>> sessionTracksOf(ProviderContainer c) async {
     final sessionId = c.read(queuePlayerProvider).queue.sessionId;
     if (sessionId == null) return const [];
-    return repo.getSessionTracksInPlayOrder(sessionId);
+    return repo.tracksInPlayOrder(sessionId);
   }
 
   Future<void> markDownloaded(String uuid, String path) async {
@@ -258,7 +267,7 @@ void main() {
     existingFiles.remove(path);
   }
 
-  group('5B.0a characterization', () {
+  group('now playing, artwork and queue identity', () {
     Future<ProviderContainer> start(List<String> uuids) async {
       await fixture.insertSingles(uuids.toSet().toList());
       final c = createContainer();
@@ -291,8 +300,8 @@ void main() {
           null,
         ]);
         expect(bridge.mediaItemEvents.last, isNull);
-        expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
-        expect(await repo.getActiveSession(), isNull);
+        final shown = c.read(queuePlayerProvider).queue.sessionId;
+        expect((await repo.getActiveSession())!.id, shown);
       },
     );
 
@@ -301,7 +310,7 @@ void main() {
       () async {
         final c = await start(['a']);
         final id = c.read(queuePlayerProvider).queue.sessionId!;
-        await repo.removeTrackUuidsFromQueues(['a']);
+        await repo.removeTracksAsSyncDoes(['a']);
         await c
             .read(queuePlayerProvider.notifier)
             .reconcileAfterSyncQueueMutation({id});
@@ -406,27 +415,22 @@ void main() {
       },
     );
 
-    test(
-      'review: a same-item republish (measured duration) keeps the art',
-      () async {
-        final art = await withArt(['a']);
-        final c = createContainer();
-        await repo.startupRead.future;
-        final starting = play(c, await fixture.track('a'));
-        await art.entered.future;
-        final uri = Uri.parse('file:///test-art/a.png');
-        art.release.complete(uri);
-        await starting;
-        await pumpEventQueue();
-        fakePlayer.emitObservation(duration: const Duration(seconds: 201));
-        await pumpEventQueue();
-        final published = bridge.mediaItemEvents
-            .whereType<MediaItem>()
-            .toList();
-        expect(published.last.duration, const Duration(seconds: 201));
-        expect(published.last.artUri, uri, reason: 'no blank art on an edit');
-      },
-    );
+    test('a same-item republish (measured duration) keeps the art', () async {
+      final art = await withArt(['a']);
+      final c = createContainer();
+      await repo.startupRead.future;
+      final starting = play(c, await fixture.track('a'));
+      await art.entered.future;
+      final uri = Uri.parse('file:///test-art/a.png');
+      art.release.complete(uri);
+      await starting;
+      await pumpEventQueue();
+      fakePlayer.emitObservation(duration: const Duration(seconds: 201));
+      await pumpEventQueue();
+      final published = bridge.mediaItemEvents.whereType<MediaItem>().toList();
+      expect(published.last.duration, const Duration(seconds: 201));
+      expect(published.last.artUri, uri, reason: 'no blank art on an edit');
+    });
 
     test('artwork that never resolves still publishes the metadata', () async {
       final art = await withArt(['a']);
@@ -496,7 +500,7 @@ void main() {
     },
   );
 
-  group('5B.0d (SC-27 invariant 7): one contiguous engine window', () {
+  group('one contiguous engine window', () {
     void expectContiguous(String why) {
       final positions = fakePlayer.loadedPlayPositions;
       for (var i = 1; i < positions.length; i++) {
@@ -560,9 +564,9 @@ void main() {
         repo.hydrationGate = null;
         // A stop holds the lane; the chunk read finishes meanwhile, so its
         // application queues behind the stop.
-        final stopGate = repo.deactivateGate = Completer<void>();
+        final stopGate = repo.stopGate = Completer<void>();
         final stopping = notifier.stop();
-        await repo.deactivateEntered.future;
+        await repo.stopEntered.future;
         final added = fakePlayer.addedBatches.length;
         read.complete();
         await pumpEventQueue();
@@ -577,7 +581,7 @@ void main() {
         expect(
           fakePlayer.addedBatches,
           hasLength(added),
-          reason: 'no session remains for the queued chunk',
+          reason: 'a stopped engine takes no chunk',
         );
       },
     );
@@ -710,15 +714,14 @@ void main() {
       final before = window.nextForwardHydrationPlayPosition;
       await fixture.insertSingles(['z']);
       fakePlayer.replaceFutureEntriesError = StateError('engine refused');
-      await expectLater(
-        playNext(c, [await fixture.track('z')]),
-        throwsStateError,
-      );
+      final issue = c.read(playbackIssueBusProvider).issues.first;
+      await playNext(c, [await fixture.track('z')]);
+      expect((await issue as PlaybackTaskFailed).error, isStateError);
       expect(window.nextForwardHydrationPlayPosition, before);
     });
   });
 
-  group('5B.0d (SC-27): now-playing and queue warm are observers', () {
+  group('now-playing and queue warm are observers', () {
     test(
       'the playback core itself publishes nothing to the OS or warm',
       () async {
@@ -838,7 +841,7 @@ void main() {
     });
   });
 
-  group('5B.0d (SC-06/SC-27): resolver issues are published by the core', () {
+  group('resolver issues are published by the core', () {
     Future<void> recordedButMissing(String uuid, String path) async {
       await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
         TracksCompanion(filePath: Value(path)),
@@ -884,228 +887,73 @@ void main() {
     });
   });
 
-  group(
-    '5B.0d (SC-27 §2.9): honest failure classification, bounded recovery',
-    () {
-      late List<PlaybackIssue> issues;
+  group('honest failure classification, bounded recovery', () {
+    late List<PlaybackIssue> issues;
 
-      Future<ProviderContainer> playingList(
-        List<String> uuids, {
-        bool offline = false,
-      }) async {
-        final c = createContainer(offline: offline);
-        issues = [];
-        c.read(playbackIssueBusProvider).issues.listen(issues.add);
-        await playFromTrackList(
-          c,
-          uuids,
-          await fixture.track(uuids.first),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        return c;
-      }
+    Future<ProviderContainer> playingList(
+      List<String> uuids, {
+      bool offline = false,
+    }) async {
+      final c = createContainer(offline: offline);
+      issues = [];
+      c.read(playbackIssueBusProvider).issues.listen(issues.add);
+      await playFromTrackList(
+        c,
+        uuids,
+        await fixture.track(uuids.first),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      return c;
+    }
 
-      Future<void> fail({
-        int? itemId,
-        int? sourceId,
-        bool uncertain = false,
-      }) async {
-        fakePlayer.emitSourceFailure(
-          itemId: itemId,
-          sourceId: sourceId,
-          uncertain: uncertain,
-        );
-        await pumpEventQueue();
-      }
+    Future<void> fail({
+      int? itemId,
+      int? sourceId,
+      bool uncertain = false,
+    }) async {
+      fakePlayer.emitSourceFailure(
+        itemId: itemId,
+        sourceId: sourceId,
+        uncertain: uncertain,
+      );
+      await pumpEventQueue();
+    }
 
-      test('online, a missing local file falls back to the stream', () async {
+    test('online, a missing local file falls back to the stream', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+        const TracksCompanion(filePath: Value('/dl/a')),
+      );
+      existingFiles.add('/dl/a'); // present at the start
+      final c = await playingList(const ['a', 'b']);
+      existingFiles.remove('/dl/a'); // then the file vanishes
+      final seeks = fakePlayer.seekedItems.length;
+      await fail();
+      await fail(); // the same source reported again: handled once
+      expect(issues, contains(const LocalFileMissing('a', '/dl/a')));
+      expect(
+        fakePlayer.refreshedSources.single.newHasFile,
+        isFalse,
+        reason: 'the current source is rebuilt as the stream, once',
+      );
+      expect(fakePlayer.seekedItems, hasLength(seeks), reason: 'no skip');
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+    });
+
+    test(
+      'offline, a missing local file skips to the next playable item',
+      () async {
         await fixture.insertSingles(['a', 'b']);
         await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
           const TracksCompanion(filePath: Value('/dl/a')),
         );
-        existingFiles.add('/dl/a'); // present at the start
-        final c = await playingList(const ['a', 'b']);
-        existingFiles.remove('/dl/a'); // then the file vanishes
-        final seeks = fakePlayer.seekedItems.length;
-        await fail();
-        await fail(); // the same source reported again: handled once
-        expect(issues, contains(const LocalFileMissing('a', '/dl/a')));
-        expect(
-          fakePlayer.refreshedSources.single.newHasFile,
-          isFalse,
-          reason: 'the current source is rebuilt as the stream, once',
-        );
-        expect(fakePlayer.seekedItems, hasLength(seeks), reason: 'no skip');
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-      });
-
-      test(
-        'offline, a missing local file skips to the next playable item',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-              .write(const TracksCompanion(filePath: Value('/dl/a')));
-          await markDownloaded('b', '/dl/b');
-          existingFiles.add('/dl/a'); // present when the start was resolved
-          final c = await playingList(const ['a', 'b'], offline: true);
-          existingFiles.remove('/dl/a'); // then deleted behind the app's back
-          await fail();
-          expect(issues, contains(const LocalFileMissing('a', '/dl/a')));
-          expect(c.read(currentTrackProvider)?.uuidId, 'b');
-          // A recovery skip re-seeds at the target (a seek after a failed load
-          // never loads on macOS).
-          expect(
-            (
-              fakePlayer.seedCalls.last.currentItemId,
-              fakePlayer.seedCalls.last.cause,
-            ),
-            (
-              (await sessionTracksOf(c))
-                  .firstWhere(
-                    (e) => e.uuidId == c.read(currentTrackProvider)?.uuidId,
-                  )
-                  .itemId,
-              PlaybackTransitionCause.naturalAdvance,
-            ),
-          );
-        },
-      );
-
-      // A download on disk that fails to play is damaged. It is kept, stops
-      // being claimed as a download, and the undecided play streams online or
-      // skips offline.
-      Future<String?> damagedPathOf(String uuid) async => (await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals(uuid))).getSingle()).damagedFilePath;
-
-      // Marked only with evidence. Online the failing download streams and is
-      // marked once that stream plays; offline it is skipped and never marked.
-      test('online, a damaged download streams and is marked once the stream '
-          'plays', () async {
-        await fixture.insertSingles(['a', 'b']);
-        await markDownloaded('a', '/dl/a');
-        await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
-            .write(const TrackmetadataCompanion(codec: Value('alac')));
-        existingFiles.add('/dl/a');
-        final c = await playingList(const ['a', 'b']);
-        final seeks = fakePlayer.seekedItems.length;
-        await fail();
-        await fail(); // the same source reported again: handled once
-        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.damagedLocalFile,
-        ]);
-        expect(await damagedPathOf('a'), isNull, reason: 'no evidence yet');
-        expect(
-          c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
-          isTrue,
-          reason: 'every rebuild streams it meanwhile',
-        );
-        expect(
-          fakePlayer.refreshedSources.single.newHasFile,
-          isFalse,
-          reason: 'the current source is rebuilt as the stream, once',
-        );
-        expect(
-          fakePlayer.refreshedSources.single.entry?.sourceCodec,
-          'alac',
-          reason:
-              'the stand-in keeps its codecs (an undecodable "original" '
-              'streams transcoded)',
-        );
-        expect(fakePlayer.seekedItems, hasLength(seeks), reason: 'no skip');
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-
-        fakePlayer.emitObservation(playing: true); // the stream plays
-        await pumpEventQueue();
-        expect(await damagedPathOf('a'), '/dl/a');
-        expect(
-          (await fixture.track('a')).filePath,
-          '/dl/a',
-          reason: 'kept with its details; the mark makes it unusable',
-        );
-        expect(existingFiles, contains('/dl/a'), reason: 'never deleted');
-        expect(
-          c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
-          isFalse,
-          reason: 'the mark took over',
-        );
-      });
-
-      test('online, when the stream fails too, nothing is marked', () async {
-        await fixture.insertSingles(['a', 'b']);
-        await markDownloaded('a', '/dl/a');
-        existingFiles.add('/dl/a');
-        trackStatuses['a'] = 200;
-        final c = await playingList(const ['a', 'b']);
-        await fail();
-        await fail(sourceId: 4242); // the stream standing in fails as well
-        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.damagedLocalFile,
-          SourceFailureKind.unknown,
-        ]);
-        expect(
-          c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
-          isFalse,
-          reason: 'no evidence against the file: it is tried again later',
-        );
-        fakePlayer.emitObservation(
-          playing: true,
-        ); // a later play proves nothing
-        await pumpEventQueue();
-        expect(await damagedPathOf('a'), isNull);
-      });
-
-      test('online, moving on before the stream plays marks nothing', () async {
-        await fixture.insertSingles(['a', 'b']);
-        await markDownloaded('a', '/dl/a');
-        existingFiles.add('/dl/a');
-        final c = await playingList(const ['a', 'b']);
-        await fail();
-        await c.read(queuePlayerProvider.notifier).skipNext();
-        await pumpEventQueue();
-        fakePlayer.emitObservation(playing: true); // b plays
-        await pumpEventQueue();
-        expect(await damagedPathOf('a'), isNull);
-        expect(
-          c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
-          isFalse,
-        );
-      });
-
-      test('review: a stream failing after its download committed never marks '
-          'the new download damaged', () async {
-        await fixture.insertSingles(['a', 'b']);
-        trackStatuses['a'] = 200; // the server still has it
-        final c = await playingList(const ['a', 'b']); // a streams
-        await markDownloaded('a', '/dl/a'); // its download commits meanwhile
-        await fail(); // then the (stream) source fails
-        expect(
-          issues.whereType<PlaybackSourceFailed>().map((i) => i.kind),
-          [SourceFailureKind.unknown],
-          reason: 'classified as the stream it was, not the new file',
-        );
-        expect((await fixture.track('a')).filePath, '/dl/a', reason: 'kept');
-        expect(await damagedPathOf('a'), isNull);
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-      });
-
-      test('offline, a damaged download is skipped and never marked', () async {
-        await fixture.insertSingles(['a', 'b']);
-        await markDownloaded('a', '/dl/a');
         await markDownloaded('b', '/dl/b');
-        existingFiles.addAll(['/dl/a', '/dl/b']);
+        existingFiles.add('/dl/a'); // present when the start was resolved
         final c = await playingList(const ['a', 'b'], offline: true);
+        existingFiles.remove('/dl/a'); // then deleted behind the app's back
         await fail();
-        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.damagedLocalFile,
-        ]);
-        expect(await damagedPathOf('a'), isNull);
-        expect(
-          c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
-          isFalse,
-        );
-        expect(existingFiles, contains('/dl/a'));
+        expect(issues, contains(const LocalFileMissing('a', '/dl/a')));
         expect(c.read(currentTrackProvider)?.uuidId, 'b');
         // A recovery skip re-seeds at the target (a seek after a failed load
         // never loads on macOS).
@@ -1123,354 +971,501 @@ void main() {
             PlaybackTransitionCause.naturalAdvance,
           ),
         );
-      });
+      },
+    );
 
-      test('offline, a platform failure of every download marks none and stops '
-          'after one pass (major 1 cascade)', () async {
-        const uuids = ['a', 'b', 'c', 'd'];
-        await fixture.insertSingles(uuids);
-        for (final u in uuids) {
-          await markDownloaded(u, '/dl/$u');
-          existingFiles.add('/dl/$u');
-        }
-        final c = await playingList(uuids, offline: true);
-        for (var i = 0; i < uuids.length + 2; i++) {
-          await fail();
-        }
-        for (final u in uuids) {
-          expect(await damagedPathOf(u), isNull, reason: u);
-        }
-        expect(
-          issues.whereType<PlaybackSourceFailed>(),
-          hasLength(uuids.length),
-          reason: 'the loop guard stops the run after one pass',
-        );
-        expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
-      });
+    // A download on disk that fails to play is damaged. It is kept, stops
+    // being claimed as a download, and the undecided play streams online or
+    // skips offline.
+    Future<String?> damagedPathOf(String uuid) async => (await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals(uuid))).getSingle()).damagedFilePath;
 
-      test('a track deleted on the server (404) is gone and skipped', () async {
+    // Marked only with evidence. Online the failing download streams and is
+    // marked once that stream plays; offline it is skipped and never marked.
+    test('online, a damaged download streams and is marked once the stream '
+        'plays', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await markDownloaded('a', '/dl/a');
+      await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
+          .write(const TrackmetadataCompanion(codec: Value('alac')));
+      existingFiles.add('/dl/a');
+      final c = await playingList(const ['a', 'b']);
+      final seeks = fakePlayer.seekedItems.length;
+      await fail();
+      await fail(); // the same source reported again: handled once
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.damagedLocalFile,
+      ]);
+      expect(await damagedPathOf('a'), isNull, reason: 'no evidence yet');
+      expect(
+        c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
+        isTrue,
+        reason: 'every rebuild streams it meanwhile',
+      );
+      expect(
+        fakePlayer.refreshedSources.single.newHasFile,
+        isFalse,
+        reason: 'the current source is rebuilt as the stream, once',
+      );
+      expect(
+        fakePlayer.refreshedSources.single.entry?.sourceCodec,
+        'alac',
+        reason:
+            'the stand-in keeps its codecs (an undecodable "original" '
+            'streams transcoded)',
+      );
+      expect(fakePlayer.seekedItems, hasLength(seeks), reason: 'no skip');
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+
+      fakePlayer.emitObservation(playing: true); // the stream plays
+      await pumpEventQueue();
+      expect(await damagedPathOf('a'), '/dl/a');
+      expect(
+        (await fixture.track('a')).filePath,
+        '/dl/a',
+        reason: 'kept with its details; the mark makes it unusable',
+      );
+      expect(existingFiles, contains('/dl/a'), reason: 'never deleted');
+      expect(
+        c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
+        isFalse,
+        reason: 'the mark took over',
+      );
+    });
+
+    test('online, when the stream fails too, nothing is marked', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await markDownloaded('a', '/dl/a');
+      existingFiles.add('/dl/a');
+      trackStatuses['a'] = 200;
+      final c = await playingList(const ['a', 'b']);
+      await fail();
+      await fail(sourceId: 4242); // the stream standing in fails as well
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.damagedLocalFile,
+        SourceFailureKind.unknown,
+      ]);
+      expect(
+        c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
+        isFalse,
+        reason: 'no evidence against the file: it is tried again later',
+      );
+      fakePlayer.emitObservation(playing: true); // a later play proves nothing
+      await pumpEventQueue();
+      expect(await damagedPathOf('a'), isNull);
+    });
+
+    test('online, moving on before the stream plays marks nothing', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await markDownloaded('a', '/dl/a');
+      existingFiles.add('/dl/a');
+      final c = await playingList(const ['a', 'b']);
+      await fail();
+      await c.read(queuePlayerProvider.notifier).skipNext();
+      await pumpEventQueue();
+      fakePlayer.emitObservation(playing: true); // b plays
+      await pumpEventQueue();
+      expect(await damagedPathOf('a'), isNull);
+      expect(
+        c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
+        isFalse,
+      );
+    });
+
+    test('a stream failing after its download committed never marks '
+        'the new download damaged', () async {
+      await fixture.insertSingles(['a', 'b']);
+      trackStatuses['a'] = 200; // the server still has it
+      final c = await playingList(const ['a', 'b']); // a streams
+      await markDownloaded('a', '/dl/a'); // its download commits meanwhile
+      await fail(); // then the (stream) source fails
+      expect(
+        issues.whereType<PlaybackSourceFailed>().map((i) => i.kind),
+        [SourceFailureKind.unknown],
+        reason: 'classified as the stream it was, not the new file',
+      );
+      expect((await fixture.track('a')).filePath, '/dl/a', reason: 'kept');
+      expect(await damagedPathOf('a'), isNull);
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+    });
+
+    test('offline, a damaged download is skipped and never marked', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await markDownloaded('a', '/dl/a');
+      await markDownloaded('b', '/dl/b');
+      existingFiles.addAll(['/dl/a', '/dl/b']);
+      final c = await playingList(const ['a', 'b'], offline: true);
+      await fail();
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.damagedLocalFile,
+      ]);
+      expect(await damagedPathOf('a'), isNull);
+      expect(
+        c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'),
+        isFalse,
+      );
+      expect(existingFiles, contains('/dl/a'));
+      expect(c.read(currentTrackProvider)?.uuidId, 'b');
+      // A recovery skip re-seeds at the target (a seek after a failed load
+      // never loads on macOS).
+      expect(
+        (
+          fakePlayer.seedCalls.last.currentItemId,
+          fakePlayer.seedCalls.last.cause,
+        ),
+        (
+          (await sessionTracksOf(c))
+              .firstWhere(
+                (e) => e.uuidId == c.read(currentTrackProvider)?.uuidId,
+              )
+              .itemId,
+          PlaybackTransitionCause.naturalAdvance,
+        ),
+      );
+    });
+
+    test('offline, a platform failure of every download marks none and stops '
+        'after one pass (major 1 cascade)', () async {
+      const uuids = ['a', 'b', 'c', 'd'];
+      await fixture.insertSingles(uuids);
+      for (final u in uuids) {
+        await markDownloaded(u, '/dl/$u');
+        existingFiles.add('/dl/$u');
+      }
+      final c = await playingList(uuids, offline: true);
+      for (var i = 0; i < uuids.length + 2; i++) {
+        await fail();
+      }
+      for (final u in uuids) {
+        expect(await damagedPathOf(u), isNull, reason: u);
+      }
+      expect(
+        issues.whereType<PlaybackSourceFailed>(),
+        hasLength(uuids.length),
+        reason: 'the loop guard stops the run after one pass',
+      );
+      expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
+    });
+
+    test('a track deleted on the server (404) is gone and skipped', () async {
+      await fixture.insertSingles(['a', 'b']);
+      trackStatuses['a'] = 404;
+      final c = await playingList(const ['a', 'b']);
+      await fail();
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.gone,
+      ]);
+      expect(c.read(currentTrackProvider)?.uuidId, 'b');
+    });
+
+    test(
+      'a track tombstoned by sync is gone without a network check',
+      () async {
         await fixture.insertSingles(['a', 'b']);
-        trackStatuses['a'] = 404;
         final c = await playingList(const ['a', 'b']);
+        await db.customStatement("DELETE FROM tracks WHERE uuid_id = 'a'");
         await fail();
         expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
           SourceFailureKind.gone,
         ]);
         expect(c.read(currentTrackProvider)?.uuidId, 'b');
-      });
+      },
+    );
 
-      test(
-        'a track tombstoned by sync is gone without a network check',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          final c = await playingList(const ['a', 'b']);
-          await db.customStatement("DELETE FROM tracks WHERE uuid_id = 'a'");
-          await fail();
-          expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-            SourceFailureKind.gone,
-          ]);
-          expect(c.read(currentTrackProvider)?.uuidId, 'b');
-        },
-      );
-
-      test(
-        'a transient failure never skips; a repeat is not re-checked',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          final c = await playingList(const ['a', 'b']);
-          await fail(); // no answer from the track check
-          await fail(); // the same source reported again
-          expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-            SourceFailureKind.transient,
-          ]);
-          expect(c.read(currentTrackProvider)?.uuidId, 'a');
-          expect(fakePlayer.stopCalls, 0);
-        },
-      );
-
-      // Offline, a failed stream is treated like an unavailable item and
-      // playback moves on to the next downloaded one. Online behaviour is
-      // unchanged.
-      Future<(ProviderContainer, TestOffline)> streamingOnline() async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        await markDownloaded('c', '/dl/c');
-        existingFiles.add('/dl/c');
-        final offline = TestOffline(false);
-        final c = createContainer(offlineNotifier: () => offline);
-        issues = [];
-        c.read(playbackIssueBusProvider).issues.listen(issues.add);
-        await playFromTrackList(
-          c,
-          const ['a', 'b', 'c'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-        return (c, offline);
-      }
-
-      test(
-        'offline, a failed stream skips to the next downloaded item',
-        () async {
-          final (c, offline) = await streamingOnline();
-          offline.set(true); // the network dropped
-          await pumpEventQueue();
-          await fail(); // then the stream errors
-          expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-            SourceFailureKind.transient,
-          ]);
-          expect(
-            c.read(currentTrackProvider)?.uuidId,
-            'c',
-            reason: 'b is not downloaded; c is',
-          );
-          // A recovery skip re-seeds at the target (a seek after a failed load
-          // never loads on macOS).
-          expect(
-            (
-              fakePlayer.seedCalls.last.currentItemId,
-              fakePlayer.seedCalls.last.cause,
-            ),
-            (
-              (await sessionTracksOf(c))
-                  .firstWhere(
-                    (e) => e.uuidId == c.read(currentTrackProvider)?.uuidId,
-                  )
-                  .itemId,
-              PlaybackTransitionCause.naturalAdvance,
-            ),
-          );
-        },
-      );
-
-      test('a stream failing as the network drops is rescued once offline is '
-          'known', () async {
-        final (c, offline) = await streamingOnline();
-        final gate = probeGate = Completer<void>();
-        final failing = fail(); // the track check is waiting for an answer
-        await pumpEventQueue();
-        offline.set(true); // the check's own network failure enters offline
-        gate.complete(); // no answer
-        await failing;
-        await pumpEventQueue();
-        expect(c.read(currentTrackProvider)?.uuidId, 'c');
-      });
-
-      test('a transient stream failure online is rescued when the app goes '
-          'offline later', () async {
-        final (c, offline) = await streamingOnline();
-        await fail(); // no answer, still online: no skip
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-        offline.set(true);
-        await pumpEventQueue();
-        expect(c.read(currentTrackProvider)?.uuidId, 'c');
-      });
-
-      test('going offline rescues nothing once the user moved on', () async {
-        final (c, offline) = await streamingOnline();
-        await fail();
-        final notifier = c.read(queuePlayerProvider.notifier);
-        await notifier.skipToTrack((await sessionTracksOf(c))[1].itemId);
-        await pumpEventQueue();
-        offline.set(true);
-        await pumpEventQueue();
-        expect(
-          c.read(currentTrackProvider)?.uuidId,
-          'b',
-          reason: "b's stream did not fail; it is not skipped",
-        );
-      });
-
-      test(
-        'going offline rescues nothing once the failed stream played',
-        () async {
-          final (c, offline) = await streamingOnline();
-          await fail();
-          fakePlayer.emitObservation(playing: true); // the stream recovered
-          await pumpEventQueue();
-          offline.set(true);
-          await pumpEventQueue();
-          expect(c.read(currentTrackProvider)?.uuidId, 'a');
-        },
-      );
-
-      test(
-        'a failure of a track the server still has is unknown, no skip',
-        () async {
-          await fixture.insertSingles(['a', 'b']);
-          trackStatuses['a'] = 200;
-          final c = await playingList(const ['a', 'b']);
-          await fail();
-          expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-            SourceFailureKind.unknown,
-          ]);
-          expect(c.read(currentTrackProvider)?.uuidId, 'a');
-        },
-      );
-
-      // A stream the server refuses with 503 (a permission or I/O error on the
-      // master, a pruned transcode) fails in the player with no HTTP status;
-      // the track check answers 200, so the track is kept: no skip, no stop, no
-      // source rebuilt, no second check.
-      test('a refused stream of a track the server still has (track check 200) '
-          'is kept: no skip, no stop', () async {
+    test(
+      'a transient failure never skips; a repeat is not re-checked',
+      () async {
         await fixture.insertSingles(['a', 'b']);
-        trackStatuses['a'] = 200;
         final c = await playingList(const ['a', 'b']);
-        final seeks = fakePlayer.seekedItems.length;
-        final seeds = fakePlayer.seedCalls.length;
-        await fail();
+        await fail(); // no answer from the track check
         await fail(); // the same source reported again
         expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.unknown,
+          SourceFailureKind.transient,
         ]);
         expect(c.read(currentTrackProvider)?.uuidId, 'a');
-        expect(fakePlayer.seekedItems, hasLength(seeks));
-        expect(fakePlayer.seedCalls, hasLength(seeds));
-        expect(fakePlayer.refreshedSources, isEmpty);
         expect(fakePlayer.stopCalls, 0);
-      });
+      },
+    );
 
-      test('an uncertain failure is unknown and never skips', () async {
-        await fixture.insertSingles(['a', 'b']);
-        trackStatuses['a'] = 404;
-        final c = await playingList(const ['a', 'b']);
-        await fail(uncertain: true);
+    // Offline, a failed stream is treated like an unavailable item and
+    // playback moves on to the next downloaded one. Online behaviour is
+    // unchanged.
+    Future<(ProviderContainer, TestOffline)> streamingOnline() async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      await markDownloaded('c', '/dl/c');
+      existingFiles.add('/dl/c');
+      final offline = TestOffline(false);
+      final c = createContainer(offlineNotifier: () => offline);
+      issues = [];
+      c.read(playbackIssueBusProvider).issues.listen(issues.add);
+      await playFromTrackList(
+        c,
+        const ['a', 'b', 'c'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+      return (c, offline);
+    }
+
+    test(
+      'offline, a failed stream skips to the next downloaded item',
+      () async {
+        final (c, offline) = await streamingOnline();
+        offline.set(true); // the network dropped
+        await pumpEventQueue();
+        await fail(); // then the stream errors
         expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.unknown,
+          SourceFailureKind.transient,
         ]);
-        expect(c.read(currentTrackProvider)?.uuidId, 'a');
-      });
-
-      test('after a stream fallback, a failure is a stream failure', () async {
-        await fixture.insertSingles(['a', 'b']);
-        await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
-          const TracksCompanion(filePath: Value('/dl/a')),
-        );
-        existingFiles.add('/dl/a'); // present at the start
-        trackStatuses['a'] = 404;
-        final c = await playingList(const ['a', 'b']);
-        existingFiles.remove('/dl/a'); // then the file vanishes
-        await fail(); // the file is missing: fall back to the stream
-        await fail(sourceId: 9999); // the stream source fails too: gone
-        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.missingLocalFile,
-          SourceFailureKind.gone,
-        ]);
-        expect(c.read(currentTrackProvider)?.uuidId, 'b');
-      });
-
-      test('pause never waits behind a failure being classified', () async {
-        await fixture.insertSingles(['a', 'b']);
-        trackStatuses['a'] = 404;
-        final c = await playingList(const ['a', 'b']);
-        final notifier = c.read(queuePlayerProvider.notifier);
-        final gate = probeGate = Completer<void>();
-        fakePlayer.emitSourceFailure();
-        await pumpEventQueue();
-        var paused = false;
-        unawaited(notifier.pause().then((_) => paused = true));
-        await pumpEventQueue();
-        expect(paused, isTrue, reason: 'the probe runs outside the lane');
-        expect(fakePlayer.pauseCalls, 1);
-        gate.complete();
-        await pumpEventQueue();
-        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
-          SourceFailureKind.gone,
-        ]);
-        expect(
-          c.read(currentTrackProvider)?.uuidId,
-          'b',
-          reason: 'the decision still applies when it is current',
-        );
-      });
-
-      test('a recovery decision for a replaced item is not applied', () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        trackStatuses['a'] = 404;
-        final c = await playingList(const ['a', 'b', 'c']);
-        final notifier = c.read(queuePlayerProvider.notifier);
-        final tracks = await sessionTracksOf(c);
-        final gate = probeGate = Completer<void>();
-        fakePlayer.emitSourceFailure();
-        await pumpEventQueue();
-        final skipping = notifier.skipToTrack(
-          tracks[2].itemId,
-        ); // user moves on
-        await pumpEventQueue();
-        gate.complete();
-        await skipping;
-        await pumpEventQueue();
         expect(
           c.read(currentTrackProvider)?.uuidId,
           'c',
-          reason: "a's skip decision no longer applies",
+          reason: 'b is not downloaded; c is',
         );
-        expect(fakePlayer.stopCalls, 0);
-      });
-
-      test('an all-gone repeat-all queue stops after one full cycle', () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        for (final uuid in ['a', 'b', 'c']) {
-          trackStatuses[uuid] = 410;
-        }
-        final c = await playingList(const ['a', 'b', 'c']);
-        await c.read(queuePlayerProvider.notifier).cycleQueueRepeatMode();
-        for (var i = 0; i < 4; i++) {
-          await fail();
-        }
-        expect(fakePlayer.stopCalls, 1);
-        expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
+        // A recovery skip re-seeds at the target (a seek after a failed load
+        // never loads on macOS).
         expect(
-          fakePlayer.seekedItems.length,
-          lessThanOrEqualTo(2),
-          reason: 'a and b are skipped once; c would wrap back to a',
+          (
+            fakePlayer.seedCalls.last.currentItemId,
+            fakePlayer.seedCalls.last.cause,
+          ),
+          (
+            (await sessionTracksOf(c))
+                .firstWhere(
+                  (e) => e.uuidId == c.read(currentTrackProvider)?.uuidId,
+                )
+                .itemId,
+            PlaybackTransitionCause.naturalAdvance,
+          ),
         );
-      });
+      },
+    );
 
-      test('branch audit (5B.0d m2): a user resume after exhaustion starts a '
-          'new failure run', () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        for (final uuid in ['a', 'b', 'c']) {
-          trackStatuses[uuid] = 410;
-        }
-        final c = await playingList(const ['a', 'b', 'c']);
-        await c.read(queuePlayerProvider.notifier).cycleQueueRepeatMode();
-        for (var i = 0; i < 4; i++) {
-          await fail();
-        }
-        expect(fakePlayer.stopCalls, 1, reason: 'the failure run stopped');
-        final before = issues.whereType<PlaybackSourceFailed>().length;
-        await c
-            .read(queuePlayerProvider.notifier)
-            .resume(); // the user taps Play
-        await fail(sourceId: 4242);
-        expect(
-          issues.whereType<PlaybackSourceFailed>().length,
-          before + 1,
-          reason: 'the new failure is classified and published, not silenced',
-        );
-      });
+    test('a stream failing as the network drops is rescued once offline is '
+        'known', () async {
+      final (c, offline) = await streamingOnline();
+      final gate = probeGate = Completer<void>();
+      final failing = fail(); // the track check is waiting for an answer
+      await pumpEventQueue();
+      offline.set(true); // the check's own network failure enters offline
+      gate.complete(); // no answer
+      await failing;
+      await pumpEventQueue();
+      expect(c.read(currentTrackProvider)?.uuidId, 'c');
+    });
 
-      test('the same failure reported twice is handled once', () async {
-        await fixture.insertSingles(['a', 'b', 'c']);
-        trackStatuses['a'] = 404;
-        final c = await playingList(const ['a', 'b', 'c']);
-        final tracks = await sessionTracksOf(c);
-        fakePlayer.emitSourceFailure(itemId: tracks[0].itemId);
-        fakePlayer.emitSourceFailure(itemId: tracks[0].itemId);
+    test('a transient stream failure online is rescued when the app goes '
+        'offline later', () async {
+      final (c, offline) = await streamingOnline();
+      await fail(); // no answer, still online: no skip
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+      offline.set(true);
+      await pumpEventQueue();
+      expect(c.read(currentTrackProvider)?.uuidId, 'c');
+    });
+
+    test('going offline rescues nothing once the user moved on', () async {
+      final (c, offline) = await streamingOnline();
+      await fail();
+      final notifier = c.read(queuePlayerProvider.notifier);
+      await notifier.skipToTrack((await sessionTracksOf(c))[1].itemId);
+      await pumpEventQueue();
+      offline.set(true);
+      await pumpEventQueue();
+      expect(
+        c.read(currentTrackProvider)?.uuidId,
+        'b',
+        reason: "b's stream did not fail; it is not skipped",
+      );
+    });
+
+    test(
+      'going offline rescues nothing once the failed stream played',
+      () async {
+        final (c, offline) = await streamingOnline();
+        await fail();
+        fakePlayer.emitObservation(playing: true); // the stream recovered
         await pumpEventQueue();
-        expect(
-          c.read(currentTrackProvider)?.uuidId,
-          'b',
-          reason: 'one skip, not two',
-        );
-      });
-    },
-  );
+        offline.set(true);
+        await pumpEventQueue();
+        expect(c.read(currentTrackProvider)?.uuidId, 'a');
+      },
+    );
 
-  group('5B.0d (SC-27 invariant 13): error sinks and commit-last', () {
+    test(
+      'a failure of a track the server still has is unknown, no skip',
+      () async {
+        await fixture.insertSingles(['a', 'b']);
+        trackStatuses['a'] = 200;
+        final c = await playingList(const ['a', 'b']);
+        await fail();
+        expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+          SourceFailureKind.unknown,
+        ]);
+        expect(c.read(currentTrackProvider)?.uuidId, 'a');
+      },
+    );
+
+    // A stream the server refuses with 503 (a permission or I/O error on the
+    // master, a pruned transcode) fails in the player with no HTTP status;
+    // the track check answers 200, so the track is kept: no skip, no stop, no
+    // source rebuilt, no second check.
+    test('a refused stream of a track the server still has (track check 200) '
+        'is kept: no skip, no stop', () async {
+      await fixture.insertSingles(['a', 'b']);
+      trackStatuses['a'] = 200;
+      final c = await playingList(const ['a', 'b']);
+      final seeks = fakePlayer.seekedItems.length;
+      final seeds = fakePlayer.seedCalls.length;
+      await fail();
+      await fail(); // the same source reported again
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.unknown,
+      ]);
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+      expect(fakePlayer.seekedItems, hasLength(seeks));
+      expect(fakePlayer.seedCalls, hasLength(seeds));
+      expect(fakePlayer.refreshedSources, isEmpty);
+      expect(fakePlayer.stopCalls, 0);
+    });
+
+    test('an uncertain failure is unknown and never skips', () async {
+      await fixture.insertSingles(['a', 'b']);
+      trackStatuses['a'] = 404;
+      final c = await playingList(const ['a', 'b']);
+      await fail(uncertain: true);
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.unknown,
+      ]);
+      expect(c.read(currentTrackProvider)?.uuidId, 'a');
+    });
+
+    test('after a stream fallback, a failure is a stream failure', () async {
+      await fixture.insertSingles(['a', 'b']);
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+        const TracksCompanion(filePath: Value('/dl/a')),
+      );
+      existingFiles.add('/dl/a'); // present at the start
+      trackStatuses['a'] = 404;
+      final c = await playingList(const ['a', 'b']);
+      existingFiles.remove('/dl/a'); // then the file vanishes
+      await fail(); // the file is missing: fall back to the stream
+      await fail(sourceId: 9999); // the stream source fails too: gone
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.missingLocalFile,
+        SourceFailureKind.gone,
+      ]);
+      expect(c.read(currentTrackProvider)?.uuidId, 'b');
+    });
+
+    test('pause never waits behind a failure being classified', () async {
+      await fixture.insertSingles(['a', 'b']);
+      trackStatuses['a'] = 404;
+      final c = await playingList(const ['a', 'b']);
+      final notifier = c.read(queuePlayerProvider.notifier);
+      final gate = probeGate = Completer<void>();
+      fakePlayer.emitSourceFailure();
+      await pumpEventQueue();
+      var paused = false;
+      unawaited(notifier.pause().then((_) => paused = true));
+      await pumpEventQueue();
+      expect(paused, isTrue, reason: 'the probe runs outside the lane');
+      expect(fakePlayer.pauseCalls, 1);
+      gate.complete();
+      await pumpEventQueue();
+      expect(issues.whereType<PlaybackSourceFailed>().map((i) => i.kind), [
+        SourceFailureKind.gone,
+      ]);
+      expect(
+        c.read(currentTrackProvider)?.uuidId,
+        'b',
+        reason: 'the decision still applies when it is current',
+      );
+    });
+
+    test('a recovery decision for a replaced item is not applied', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      trackStatuses['a'] = 404;
+      final c = await playingList(const ['a', 'b', 'c']);
+      final notifier = c.read(queuePlayerProvider.notifier);
+      final tracks = await sessionTracksOf(c);
+      final gate = probeGate = Completer<void>();
+      fakePlayer.emitSourceFailure();
+      await pumpEventQueue();
+      final skipping = notifier.skipToTrack(tracks[2].itemId); // user moves on
+      await pumpEventQueue();
+      gate.complete();
+      await skipping;
+      await pumpEventQueue();
+      expect(
+        c.read(currentTrackProvider)?.uuidId,
+        'c',
+        reason: "a's skip decision no longer applies",
+      );
+      expect(fakePlayer.stopCalls, 0);
+    });
+
+    test('an all-gone repeat-all queue stops after one full cycle', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      for (final uuid in ['a', 'b', 'c']) {
+        trackStatuses[uuid] = 410;
+      }
+      final c = await playingList(const ['a', 'b', 'c']);
+      await c.read(queuePlayerProvider.notifier).cycleQueueRepeatMode();
+      for (var i = 0; i < 4; i++) {
+        await fail();
+      }
+      expect(fakePlayer.stopCalls, 1);
+      expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
+      expect(
+        fakePlayer.seekedItems.length,
+        lessThanOrEqualTo(2),
+        reason: 'a and b are skipped once; c would wrap back to a',
+      );
+    });
+
+    test('a user resume after exhaustion starts a '
+        'new failure run', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      for (final uuid in ['a', 'b', 'c']) {
+        trackStatuses[uuid] = 410;
+      }
+      final c = await playingList(const ['a', 'b', 'c']);
+      await c.read(queuePlayerProvider.notifier).cycleQueueRepeatMode();
+      for (var i = 0; i < 4; i++) {
+        await fail();
+      }
+      expect(fakePlayer.stopCalls, 1, reason: 'the failure run stopped');
+      final before = issues.whereType<PlaybackSourceFailed>().length;
+      await c.read(queuePlayerProvider.notifier).resume(); // the user taps Play
+      await fail(sourceId: 4242);
+      expect(
+        issues.whereType<PlaybackSourceFailed>().length,
+        before + 1,
+        reason: 'the new failure is classified and published, not silenced',
+      );
+    });
+
+    test('the same failure reported twice is handled once', () async {
+      await fixture.insertSingles(['a', 'b', 'c']);
+      trackStatuses['a'] = 404;
+      final c = await playingList(const ['a', 'b', 'c']);
+      final tracks = await sessionTracksOf(c);
+      fakePlayer.emitSourceFailure(itemId: tracks[0].itemId);
+      fakePlayer.emitSourceFailure(itemId: tracks[0].itemId);
+      await pumpEventQueue();
+      expect(
+        c.read(currentTrackProvider)?.uuidId,
+        'b',
+        reason: 'one skip, not two',
+      );
+    });
+  });
+
+  group('error sinks and commit-last', () {
     test('a failing listener task reports a diagnostic', () async {
       await fixture.insertSingles(['a', 'b']);
       final c = createContainer();
@@ -1807,7 +1802,7 @@ void main() {
     });
   });
 
-  group('5B.1 (SC-05): PlaybackRequests.submit', () {
+  group('PlaybackRequests.submit', () {
     PlaybackRequests requestsOf(ProviderContainer c) =>
         c.read(playbackRequestsProvider);
 
@@ -1894,7 +1889,7 @@ void main() {
       expect(await repo.pruneInactiveSessions(), 0);
     });
 
-    test('U17-FE-PB-CORE-A-04: an empty request does not cancel a valid one '
+    test('an empty request does not cancel a valid one '
         'still in flight', () async {
       await fixture.insertSingles(['a', 'b']);
       final c = createContainer();
@@ -1947,9 +1942,7 @@ void main() {
         );
         final accepted = await replacing as Accepted;
         expect(await enqueue, isA<Accepted>());
-        final tracks = await repo.getSessionTracksInPlayOrder(
-          accepted.sessionId,
-        );
+        final tracks = await repo.tracksInPlayOrder(accepted.sessionId);
         // Add to queue plays right after the current track (manual queue).
         expect(tracks.map((t) => t.track.uuidId), ['a', 'x', 'b']);
       },
@@ -2027,12 +2020,12 @@ void main() {
         final result = await c
             .read(queuePlayerProvider.notifier)
             .enqueue(const ['x'], EnqueuePosition.end, expectedSessionId: -1);
-        expect(result, EnqueueResult.superseded);
+        expect(result, isA<EnqueueSuperseded>());
       },
     );
   });
 
-  group('5B.1 (SC-05, Phase 5 §6): one accepted-intent emit site', () {
+  group('one accepted-intent emit site', () {
     Future<List<HistoryEvent>> clicks() =>
         (db.select(db.historyEvents)
               ..where((e) => e.kind.equals('clicked'))
@@ -2374,27 +2367,29 @@ void main() {
   });
 
   group('quality changes and a sync that empties the queue', () {
-    test('a full quality change rebuilds every source at the position then '
-        '(M1)', () async {
-      await fixture.insertSingles(['a', 'b']);
-      final c = createContainer(controllableQuality: true);
-      c.read(queuePlayerProvider.notifier);
-      await playFromTrackList(
-        c,
-        const ['a', 'b'],
-        await fixture.track('a'),
-        sourceType: 'test',
-      );
-      await pumpEventQueue();
-      fakePlayer.emitPosition(const Duration(seconds: 30));
-      await pumpEventQueue();
-      final current = c.read(queuePlayerProvider).queue.currentItemId;
-      c.read(_testQuality.notifier).set('low');
-      await pumpEventQueue();
-      expect(fakePlayer.rebuilds, [
-        ('all', 'low', const Duration(seconds: 30), current),
-      ]);
-    });
+    test(
+      'a full quality change rebuilds every source at the position then',
+      () async {
+        await fixture.insertSingles(['a', 'b']);
+        final c = createContainer(controllableQuality: true);
+        c.read(queuePlayerProvider.notifier);
+        await playFromTrackList(
+          c,
+          const ['a', 'b'],
+          await fixture.track('a'),
+          sourceType: 'test',
+        );
+        await pumpEventQueue();
+        fakePlayer.emitPosition(const Duration(seconds: 30));
+        await pumpEventQueue();
+        final current = c.read(queuePlayerProvider).queue.currentItemId;
+        c.read(_testQuality.notifier).set('low');
+        await pumpEventQueue();
+        expect(fakePlayer.rebuilds, [
+          ('all', 'low', const Duration(seconds: 30), current),
+        ]);
+      },
+    );
 
     test('a "this session only" quality change rebuilds only the current '
         'source, at the position then', () async {
@@ -2485,7 +2480,7 @@ void main() {
     });
 
     test('a sync that empties the queue stops audio, and the engine\'s late '
-        'transport echo does not resurrect a paused player (M3/M5)', () async {
+        'transport echo does not resurrect a paused player', () async {
       await fixture.insertSingles(['a']);
       final c = createContainer();
       await playFromTrackList(
@@ -2497,7 +2492,7 @@ void main() {
       await pumpEventQueue();
       final id = c.read(queuePlayerProvider).queue.sessionId!;
       final stops = fakePlayer.stopCalls;
-      await repo.removeTrackUuidsFromQueues(['a']);
+      await repo.removeTracksAsSyncDoes(['a']);
       await c
           .read(queuePlayerProvider.notifier)
           .reconcileAfterSyncQueueMutation({id});
@@ -2533,10 +2528,7 @@ void main() {
       );
       await pumpEventQueue();
       final id = c.read(queuePlayerProvider).queue.sessionId!;
-      await repo.removeTrackUuidsFromQueues([
-        'a',
-        'b',
-      ]); // the server deleted them
+      await repo.removeTracksAsSyncDoes(['a', 'b']); // the server deleted them
       sync.push(
         const TrackSyncState(
           queueMutationVersion: 0,
@@ -2627,6 +2619,7 @@ void main() {
             PlaybackTarget(entry, PlaybackSourceKind.remote),
             autoPlay: true,
             requestRevision: stale,
+            followsShuffle: false,
           );
           expect(result, ActivationResult.superseded);
           expect(fakePlayer.seedCalls, hasLength(seeds));
@@ -2647,6 +2640,7 @@ void main() {
             PlaybackTarget(entry, PlaybackSourceKind.remote),
             autoPlay: true,
             requestRevision: notifier.admitReplacement(),
+            followsShuffle: false,
           );
           expect(result, ActivationResult.stale);
           expect(fakePlayer.seedCalls, hasLength(seeds));
@@ -3276,7 +3270,7 @@ void main() {
       await pumpEventQueue();
       await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
           .write(const TrackmetadataCompanion(title: Value('Renamed')));
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await notifier.reconcileAfterSyncQueueMutation({
         c.read(queuePlayerProvider).queue.sessionId!,
       });
@@ -3305,9 +3299,9 @@ void main() {
         sourceType: 'test',
       );
       await pumpEventQueue();
-      final gate = repo.deactivateGate = Completer<void>();
+      final gate = repo.stopGate = Completer<void>();
       final stopping = notifier.stop();
-      await repo.deactivateEntered.future;
+      await repo.stopEntered.future;
       c.read(_testQuality.notifier).set('low');
       await pumpEventQueue();
       expect(
@@ -3321,12 +3315,12 @@ void main() {
       expect(
         fakePlayer.rebuilds,
         isEmpty,
-        reason: 'it ran after the stop, when no session is left',
+        reason: 'it ran after the stop, when nothing is loaded',
       );
     });
   });
 
-  group('5B.0d: cursor saves go through the lane', () {
+  group('cursor saves go through the lane', () {
     test('a position save never interleaves a lane operation', () async {
       await fixture.insertSingles(['a']);
       final c = createContainer(clock: FakeClock());
@@ -3339,9 +3333,9 @@ void main() {
       );
       await pumpEventQueue();
       repo.cursorSaves.clear();
-      final gate = repo.deactivateGate = Completer<void>();
+      final gate = repo.stopGate = Completer<void>();
       final stopping = notifier.stop();
-      await repo.deactivateEntered.future;
+      await repo.stopEntered.future;
       fakePlayer.emitPosition(const Duration(seconds: 30));
       await pumpEventQueue();
       expect(
@@ -3354,13 +3348,13 @@ void main() {
       await pumpEventQueue();
       expect(
         repo.cursorSaves,
-        isEmpty,
-        reason: 'after the stop there is no session to save',
+        [0],
+        reason: 'after the stop only its own save, of where it stopped',
       );
     });
   });
 
-  group('5B.0d (SC-27 invariant 15): unknown duration is nullable', () {
+  group('unknown duration is nullable', () {
     Future<void> unknownDuration(String uuid) =>
         (db.update(db.trackmetadata)..where((t) => t.uuidId.equals(uuid)))
             .write(const TrackmetadataCompanion(duration: Value(null)));
@@ -3378,7 +3372,7 @@ void main() {
           sourceType: 'search',
         );
         expect(c.read(audioDurationProvider), isNull);
-        expect(c.read(queuePlayerProvider).playback.catalogDuration, isNull);
+        expect(c.read(queuePlayerProvider).playback.duration, isNull);
       },
     );
 
@@ -3470,7 +3464,7 @@ void main() {
     });
   });
 
-  group('5B.0d (SC-20): the playback core reads the shared clock', () {
+  group('the playback core reads the shared clock', () {
     test(
       'position saves are throttled by the injected monotonic clock',
       () async {
@@ -3500,9 +3494,9 @@ void main() {
     );
   });
 
-  group('5B.0c (SC-27): the core carries session and cause in-band', () {
+  group('the core carries session and cause in-band', () {
     test(
-      'seeds carry their session; a reconcile seeds as a continuation',
+      'seeds carry their session; a reconcile that keeps the item seeds none',
       () async {
         await fixture.insertSingles(['a', 'b', 'c']);
         final c = createContainer();
@@ -3519,14 +3513,10 @@ void main() {
           fakePlayer.seedCalls.last.cause,
           PlaybackTransitionCause.queueReplacement,
         );
-        await repo.removeTrackUuidsFromQueues(const ['c']);
+        await repo.removeTracksAsSyncDoes(const ['c']);
         await notifier.reconcileAfterSyncQueueMutation({sessionId});
-        expect(fakePlayer.seedCalls, hasLength(2));
-        expect(fakePlayer.seedCalls.last.sessionId, sessionId);
-        expect(
-          fakePlayer.seedCalls.last.cause,
-          PlaybackTransitionCause.reconcileContinuation,
-        );
+        expect(fakePlayer.seedCalls, hasLength(1));
+        expect(fakePlayer.loadedItemIds, hasLength(2));
       },
     );
 
@@ -3543,7 +3533,7 @@ void main() {
           sourceType: 'search',
         );
         final sessionId = c.read(queuePlayerProvider).queue.sessionId!;
-        await repo.removeTrackUuidsFromQueues(const ['b']);
+        await repo.removeTracksAsSyncDoes(const ['b']);
         await notifier.reconcileAfterSyncQueueMutation({sessionId});
         expect(
           fakePlayer.seedCalls.last.cause,
@@ -3583,7 +3573,7 @@ void main() {
     );
   });
 
-  group('5B.0c (SC-27): single-owner audio focus routes OS events', () {
+  group('single-owner audio focus routes OS events', () {
     Future<QueuePlayer> playingQueue(ProviderContainer c) async {
       await fixture.insertSingles(['a', 'b']);
       final notifier = c.read(queuePlayerProvider.notifier);
@@ -3725,7 +3715,7 @@ void main() {
     });
   });
 
-  group('5A.0 (SC-27, SC-15): lifecycle, admission closure, quiesce', () {
+  group('admission closure, quiesce', () {
     Future<QueuePlayer> playing(ProviderContainer c) async {
       await fixture.insertAlbum(
         artist: 'Artist',
@@ -3733,14 +3723,7 @@ void main() {
         uuids: ['a', 'b', 'c'],
       );
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: await fixture.track('a'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('a'));
       await Future<void>.delayed(Duration.zero);
       return notifier;
     }
@@ -3748,39 +3731,29 @@ void main() {
     Future<int> sessionCount() async =>
         (await db.select(db.queueSessions).get()).length;
 
-    test('lifecycle is none until the session is ready, then active', () async {
+    test('requests are taken before and after the session is ready', () async {
       final readiness = SessionReadiness();
-      final c = createContainer(readiness: readiness);
-      final notifier = c.read(queuePlayerProvider.notifier);
-      await Future<void>.delayed(Duration.zero);
-      expect(notifier.lifecycle, PlaybackLifecycle.none);
+      final notifier = await playing(createContainer(readiness: readiness));
+      expect(fakePlayer.seedCalls, hasLength(1));
       readiness.markReady();
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-      expect(notifier.lifecycle, PlaybackLifecycle.active);
+      await pumpEventQueue();
+      await notifier.skipNext();
+      expect(fakePlayer.seekedItems, hasLength(1));
     });
 
     test(
-      'quiesce closes admission synchronously, then reaches quiesced',
+      'quiesce closes admission synchronously, then stops the engine',
       () async {
         final c = createContainer();
         final notifier = await playing(c);
-        expect(notifier.lifecycle, PlaybackLifecycle.active);
         final quiescing = notifier.quiesce();
-        expect(notifier.lifecycle, PlaybackLifecycle.stopping);
+        expect(notifier.isCurrentRequest(notifier.requestRevision), isFalse);
         // A command issued in the same turn, before quiesce settles, is
         // refused.
         final sessionsBefore = await sessionCount();
-        await playFromQueue(
-          c,
-          track: await fixture.track('b'),
-          sourceType: 'album',
-          artistId: 1,
-          albumId: 1,
-          orderParams: [OrderParameter(column: 'track_number')],
-        );
+        await playFromAlbum(c, _album, await fixture.track('b'));
         await quiescing;
-        expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
+        expect(fakePlayer.stopCalls, 1);
         expect(await sessionCount(), sessionsBefore);
       },
     );
@@ -3820,14 +3793,7 @@ void main() {
       await notifier.toggleShuffle();
       await addToQueue(c, [await fixture.track('c')]);
       await playNext(c, [await fixture.track('c')]);
-      await playFromQueue(
-        c,
-        track: await fixture.track('c'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('c'));
       final volumeBefore = fakePlayer.lastVolume;
       await notifier.setVolume(0.13);
       await notifier.quiesce(); // idempotent
@@ -3835,7 +3801,6 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getDouble('audioVolume'), isNot(0.13));
 
-      expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
       expect(c.read(queuePlayerProvider), state);
       expect(fakePlayer.playCalls, plays);
       expect(fakePlayer.pauseCalls, pauses);
@@ -3845,15 +3810,14 @@ void main() {
 
     test('an OS media input after quiesce changes nothing', () async {
       final c = createContainer();
+      c.listen(playbackWiringProvider, (_, _) {});
       final notifier = await playing(c);
       await notifier.quiesce();
       final plays = fakePlayer.playCalls;
-      final controls = c.read(playerControlsProvider);
-      await controls.click(MediaButton.media);
-      await controls.togglePlayPause();
-      await controls.skipNext();
+      await bridge.click(MediaButton.media);
+      await bridge.skipToNext();
       expect(fakePlayer.playCalls, plays);
-      expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
+      expect(fakePlayer.seekedItems, isEmpty);
     });
 
     test('quiesce waits for lane work already admitted', () async {
@@ -3864,14 +3828,7 @@ void main() {
         uuids: ['a', 'b', 'c'],
       );
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: await fixture.track('a'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('a'));
       // A play request prepares outside the lane, so lane work here is a
       // skip on the existing session; a request still preparing is
       // superseded by the closure instead.
@@ -3892,11 +3849,11 @@ void main() {
       final participants = c.read(localQuiescablesProvider);
       expect(participants.first.quiesceName, 'playback');
       await participants.first.quiesce();
-      expect(notifier.lifecycle, PlaybackLifecycle.quiesced);
+      expect(notifier.isCurrentRequest(notifier.requestRevision), isFalse);
     });
   });
 
-  group('4A.0b: transport rules decided in the model', () {
+  group('transport rules decided in the model', () {
     Future<QueuePlayer> playing(ProviderContainer c) async {
       await fixture.insertAlbum(
         artist: 'Artist',
@@ -3904,14 +3861,7 @@ void main() {
         uuids: ['a', 'b', 'c'],
       );
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: await fixture.track('a'),
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, await fixture.track('a'));
       await Future<void>.delayed(Duration.zero);
       return notifier;
     }
@@ -3919,10 +3869,12 @@ void main() {
     test(
       'the playback model does not bind the OS bridge (the wiring does)',
       () async {
-        createContainer();
-        expect(bridge.onPlay, isNull);
-        expect(bridge.onPause, isNull);
-        expect(bridge.onClick, isNull);
+        final notifier = await playing(createContainer());
+        await notifier.pause();
+        final plays = fakePlayer.playCalls;
+        await bridge.play();
+        await bridge.click(MediaButton.media);
+        expect(fakePlayer.playCalls, plays);
       },
     );
 
@@ -4013,11 +3965,6 @@ void main() {
         playback = c.read(queuePlayerProvider).playback;
         expect(playback.playWhenReady, isFalse);
         expect(playback.processing, EngineProcessingState.buffering);
-        expect(
-          c.read(queuePlayerProvider.notifier).lifecycle,
-          PlaybackLifecycle.active,
-          reason: 'lifecycle is a separate axis',
-        );
       },
     );
 
@@ -4105,7 +4052,7 @@ void main() {
     });
   });
 
-  test('playFromQueue seeds only a bounded initial player queue', () async {
+  test('a tap in an album seeds only a bounded initial player queue', () async {
     await fixture.insertAlbum(
       artist: 'Artist',
       album: 'Album',
@@ -4115,14 +4062,7 @@ void main() {
 
     final c = createContainer();
     c.read(queuePlayerProvider.notifier);
-    await playFromQueue(
-      c,
-      track: startTrack,
-      sourceType: 'album',
-      artistId: 1,
-      albumId: 1,
-      orderParams: [OrderParameter(column: 'track_number')],
-    );
+    await playFromAlbum(c, _album, startTrack);
     await Future<void>.delayed(Duration.zero);
 
     final snapshot = await repo.getSessionSnapshot(
@@ -4149,14 +4089,7 @@ void main() {
 
       final c = createContainer();
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: startTrack,
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, startTrack);
       await Future<void>.delayed(Duration.zero);
 
       final currentItemId = c.read(queuePlayerProvider).queue.currentItemId;
@@ -4191,14 +4124,7 @@ void main() {
 
       final c = createContainer(random: Random(1));
       final notifier = c.read(queuePlayerProvider.notifier);
-      await playFromQueue(
-        c,
-        track: startTrack,
-        sourceType: 'album',
-        artistId: 1,
-        albumId: 1,
-        orderParams: [OrderParameter(column: 'track_number')],
-      );
+      await playFromAlbum(c, _album, startTrack);
       await Future<void>.delayed(Duration.zero);
 
       final canonicalOrder = (await sessionTracksOf(
@@ -4258,14 +4184,7 @@ void main() {
 
     final c = createContainer();
     final notifier = c.read(queuePlayerProvider.notifier);
-    await playFromQueue(
-      c,
-      track: startTrack,
-      sourceType: 'album',
-      artistId: 1,
-      albumId: 1,
-      orderParams: [OrderParameter(column: 'track_number')],
-    );
+    await playFromAlbum(c, _album, startTrack);
     await Future<void>.delayed(Duration.zero);
 
     final queueTracks = await sessionTracksOf(c);
@@ -4431,7 +4350,7 @@ void main() {
         trackUuids: const ['a', 'b', 'c', 'd', 'e'],
         currentIndex: 4,
       );
-      final ordered = await repo.getSessionTracksInPlayOrder(sessionId);
+      final ordered = await repo.tracksInPlayOrder(sessionId);
       final idsByUuid = {
         for (final entry in ordered) entry.uuidId: entry.itemId,
       };
@@ -4485,7 +4404,7 @@ void main() {
       trackUuids: const ['a', 'b', 'c', 'd', 'e'],
       currentIndex: 0,
     );
-    final ordered = await repo.getSessionTracksInPlayOrder(sessionId);
+    final ordered = await repo.tracksInPlayOrder(sessionId);
     final idsByUuid = {for (final entry in ordered) entry.uuidId: entry.itemId};
     await repo.replacePlayOrder(sessionId, [
       idsByUuid['a']!,
@@ -4887,7 +4806,7 @@ void main() {
     expect(fakePlayer.lastLoopMode, EngineLoopMode.off);
   });
 
-  test('stop resets state and deactivates session', () async {
+  test('stop is idle and keeps the session active', () async {
     await fixture.insertSingles(['a', 'b']);
     final startTrack = await fixture.track('a');
 
@@ -4903,13 +4822,13 @@ void main() {
 
     await notifier.stop();
 
-    expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
+    final sessionId = c.read(queuePlayerProvider).queue.sessionId;
     expect(c.read(queuePlayerProvider).playback.status, PlayerStatus.idle);
-    expect(c.read(currentTrackProvider), isNull);
+    expect(c.read(currentTrackProvider)?.uuidId, 'a');
     expect(fakePlayer.stopCalls, 1);
 
     final snapshot = await repo.getActiveSessionSnapshot();
-    expect(snapshot, isNull);
+    expect(snapshot!.session.id, sessionId);
   });
 
   test('addToQueue with existing session appends manual items', () async {
@@ -4947,21 +4866,11 @@ void main() {
       c.listen(playbackWiringProvider, (_, _) {});
       c.read(queuePlayerProvider.notifier); // build the queue player
       await repo.startupRead.future;
-      expect(bridge.onPlay, isNotNull);
-
       container?.dispose();
       container = null;
 
-      expect(bridge.onPlay, isNull);
-      expect(bridge.onPause, isNull);
-      expect(bridge.onSkipToNext, isNull);
-      expect(bridge.onSkipToPrevious, isNull);
-      expect(bridge.onSeek, isNull);
-      expect(bridge.onStop, isNull);
-      expect(bridge.onClick, isNull);
-
       // audio_service still routes media button events through the bridge.
-      // After clearCallbacks they must be no-ops, not throws.
+      // After the scope is gone they must be no-ops, not throws.
       await bridge.play();
       await bridge.pause();
       await bridge.skipToNext();
@@ -4976,41 +4885,39 @@ void main() {
     'a newer scope rebinding the bridge survives the old one disposing',
     () async {
       // Two queue players in sequence: scope A binds, scope B binds, then
-      // scope A disposes. Owner-aware clearCallbacks must leave B's
-      // callbacks intact.
+      // scope A disposes. That must leave B's media commands connected.
       await fixture.insertSingles(['a']);
 
       final cA = createContainer();
       cA.listen(playbackWiringProvider, (_, _) {});
       cA.read(queuePlayerProvider.notifier);
       await repo.startupRead.future;
-      final firstOnPlay = bridge.onPlay;
-      expect(firstOnPlay, isNotNull);
 
       // Build a second container against the same bridge — its queue player
-      // rebinds the callbacks.
+      // takes over the media commands.
+      final newer = FakePlaybackEngine();
       final cB = testContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
           coverArtCacheProvider.overrideWithValue(coverArt),
-          playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+          playbackEngineProvider.overrideWithValue(newer),
           audioServiceProvider.overrideWithValue(bridge),
         ],
       );
       cB.listen(playbackWiringProvider, (_, _) {});
-      // Wiring is lazy; proving owner-token isolation does not require
-      // constructing a second engine or starting its restore work.
-      expect(
-        identical(bridge.onPlay, firstOnPlay),
-        isFalse,
-        reason: 'the second scope\'s wiring should have rebound onPlay',
-      );
 
-      // Disposing scope A must NOT clear scope B's callbacks.
       cA.dispose();
       container = null;
-      expect(bridge.onPlay, isNotNull);
-      expect(bridge.onPause, isNotNull);
+      await playFromTrackList(
+        cB,
+        ['a'],
+        await fixture.track('a'),
+        sourceType: 'search',
+      );
+      final (plays, pauses) = (newer.playCalls, newer.pauseCalls);
+      await bridge.pause();
+      await bridge.play();
+      expect((newer.playCalls, newer.pauseCalls), (plays + 1, pauses + 1));
     },
   );
 
@@ -5109,14 +5016,7 @@ void main() {
         final c = createContainer(offline: true);
         final notifier = c.read(queuePlayerProvider.notifier);
         final startTrack = await fixture.track('track-1');
-        await playFromQueue(
-          c,
-          track: startTrack,
-          sourceType: 'album',
-          artistId: 1,
-          albumId: 1,
-          orderParams: [OrderParameter(column: 'track_number')],
-        );
+        await playFromAlbum(c, _album, startTrack);
         await Future<void>.delayed(Duration.zero);
 
         // Confirm the loaded window doesn't already contain track-119 — the
@@ -5479,7 +5379,7 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(audioPositionProvider), const Duration(seconds: 45));
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       final sessionRow = await (db.select(
@@ -5520,7 +5420,7 @@ void main() {
       final sessionId = c.read(queuePlayerProvider).queue.sessionId!;
       expect(c.read(currentTrackProvider)?.uuidId, 'a');
 
-      await repo.removeTrackUuidsFromQueues(const ['a']);
+      await repo.removeTracksAsSyncDoes(const ['a']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
@@ -5558,7 +5458,7 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(queuePlayerProvider).queue.currentPlayPosition, 1);
 
-      await repo.removeTrackUuidsFromQueues(const ['a']);
+      await repo.removeTracksAsSyncDoes(const ['a']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       final sessionRow = await (db.select(
@@ -5569,11 +5469,8 @@ void main() {
       expect(c.read(audioPositionProvider), const Duration(seconds: 45));
       expect(c.read(queuePlayerProvider).queue.currentItemId, currentItemId);
       expect(c.read(queuePlayerProvider).queue.currentPlayPosition, 0);
-      expect(fakePlayer.seedCalls, hasLength(2));
-      expect(
-        fakePlayer.seedCalls.last.initialPosition,
-        const Duration(seconds: 45),
-      );
+      expect(fakePlayer.seedCalls, hasLength(1));
+      expect(fakePlayer.position, const Duration(seconds: 45));
       expect(sessionRow.currentItemId, currentItemId);
       expect(sessionRow.currentPositionMs, 45000);
     },
@@ -5604,14 +5501,14 @@ void main() {
       final sessionId = c.read(queuePlayerProvider).queue.sessionId!;
       final currentItemId = c.read(queuePlayerProvider).queue.currentItemId;
 
-      await repo.removeTrackUuidsFromQueues(const ['c']);
+      await repo.removeTracksAsSyncDoes(const ['c']);
       await notifier.reconcileAfterSyncQueueMutation({sessionId});
 
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(audioPositionProvider), const Duration(seconds: 12));
       expect(c.read(queuePlayerProvider).queue.currentItemId, currentItemId);
-      expect(fakePlayer.seedCalls, hasLength(2));
-      expect(fakePlayer.seedCalls.last.autoPlay, isTrue);
+      expect(fakePlayer.seedCalls, hasLength(1));
+      expect(fakePlayer.wantsPlaying, isTrue);
     },
   );
 
@@ -5624,7 +5521,7 @@ void main() {
   Future<SyncResult> deleteTracksAsSync(List<String> uuids) =>
       applySyncTombstone(db, uuids, queueRepository: repo);
 
-  group('8B.2b: a sync tombstone of queued tracks', () {
+  group('a sync tombstone of queued tracks', () {
     Future<void> tombstone(List<String> uuids) => deleteTracksAsSync(uuids);
 
     test('the playing downloaded track and a future entry: both leave the '
@@ -5715,13 +5612,10 @@ void main() {
         expect((await sessionTracksOf(c)).map((e) => e.uuidId), ['a', 'b']);
         expect(c.read(queuePlayerProvider).queue.currentItemId, item);
         expect(c.read(audioPositionProvider), const Duration(seconds: 40));
+        expect(fakePlayer.seedCalls, hasLength(1));
         expect(
-          fakePlayer.seedCalls.last.cause,
-          PlaybackTransitionCause.reconcileContinuation,
-        );
-        expect(
-          fakePlayer.seedCalls.last.entries.map((e) => e.uuidId),
-          isNot(contains('c')),
+          fakePlayer.loadedItemIds,
+          (await sessionTracksOf(c)).map((e) => e.itemId),
         );
       },
     );
@@ -5807,7 +5701,7 @@ void main() {
     }
 
     test(
-      'OPEN-8-11: interrupted, then the playing last track is deleted: '
+      'interrupted, then the playing last track is deleted: '
       'the end of the interruption does not start the new last track',
       () async {
         final sync = _ScriptedSync();
@@ -5824,14 +5718,14 @@ void main() {
         await interruption(
           const AudioInterruptionEnded(AudioInterruptionKind.pause),
         );
-        expect(fakePlayer.playCalls, plays, reason: 'rests paused (DEV-8-09)');
+        expect(fakePlayer.playCalls, plays, reason: 'rests paused');
         expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
         expect(c.read(currentTrackProvider)?.uuidId, 'b');
       },
     );
 
     test(
-      'OPEN-8-11 (unchanged): interrupted, then the playing middle track '
+      'interrupted, then the playing middle track '
       'is deleted: the next track plays when the interruption ends',
       () async {
         final sync = _ScriptedSync();
@@ -5858,7 +5752,7 @@ void main() {
     );
 
     test(
-      'OPEN-8-11 (unchanged): interrupted, then a track that is not '
+      'interrupted, then a track that is not '
       'playing is deleted: the interruption end resumes the same track',
       () async {
         final sync = _ScriptedSync();
@@ -5928,7 +5822,7 @@ void main() {
 
       focus.handBack(AudioOutput.preview);
       await pumpEventQueue();
-      expect(fakePlayer.playCalls, plays, reason: 'rests paused (DEV-8-09)');
+      expect(fakePlayer.playCalls, plays, reason: 'rests paused');
       expect(c.read(queuePlayerProvider).playback.playWhenReady, isFalse);
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
     });
@@ -5973,7 +5867,7 @@ void main() {
     });
 
     test(
-      'F903-B-03: the playing last track is deleted and the landing\'s '
+      'the playing last track is deleted and the landing\'s '
       'queue read fails: nothing changes, the engine is not paused',
       () async {
         final sync = _ScriptedSync();
@@ -6064,10 +5958,7 @@ void main() {
       expect(c.read(queuePlayerProvider).queue.currentItemId, item);
       expect(c.read(audioPositionProvider), const Duration(seconds: 30));
       expect(c.read(queuePlayerProvider).playback.playWhenReady, isTrue);
-      expect(
-        fakePlayer.seedCalls.last.cause,
-        PlaybackTransitionCause.reconcileContinuation,
-      );
+      expect(fakePlayer.seedCalls, hasLength(1));
     });
 
     // The sync publishes only at the end of its run; a cursor save of the
@@ -6079,7 +5970,7 @@ void main() {
       final c = await playing(sync, const ['a', 'b', 'c'], 'b');
       final id = c.read(queuePlayerProvider).queue.sessionId!;
 
-      final removal = await repo.removeTrackUuidsFromQueues(const ['b']);
+      final removal = await repo.removeTracksAsSyncDoes(const ['b']);
       await c.read(queuePlayerProvider.notifier).pause();
       sync.push(
         TrackSyncState(
@@ -6100,7 +5991,7 @@ void main() {
       final c = await playing(sync, const ['a', 'b', 'c'], 'b');
       final id = c.read(queuePlayerProvider).queue.sessionId!;
       final item = c.read(queuePlayerProvider).queue.currentItemId;
-      await repo.removeTrackUuidsFromQueues(const ['c']);
+      await repo.removeTracksAsSyncDoes(const ['c']);
 
       sync.push(
         TrackSyncState(
@@ -6120,7 +6011,7 @@ void main() {
     // These tests let the fake engine report its desired transport after the
     // reconcile's seed, as the adapter does, and judge what the engine was left
     // wanting.
-    group('with the engine reporting its transport (8-L-02)', () {
+    group('with the engine reporting its transport', () {
       Future<void> enginePlaying() async {
         fakePlayer.emitPlayerState(
           const EngineTransportState(true, EngineProcessingState.ready),
@@ -6195,7 +6086,7 @@ void main() {
     });
   });
 
-  group('6A.1b (SC-27, D3): the queue order uses the injected generator', () {
+  group('the queue order uses the injected generator', () {
     test('toggling shuffle on draws from the overridden generator', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'f']);
       final random = _RecordingRandom(Random(3));
@@ -6248,7 +6139,7 @@ void main() {
     });
   });
 
-  group('6A.1b (SC-05, spec §5 Play): PlayCollection', () {
+  group('PlayCollection', () {
     const albumIntent = HistoryIntent('album', 'inst-1:1');
     const albumScope = AlbumScope(artistId: 1, albumId: 1);
 
@@ -6311,12 +6202,13 @@ void main() {
       expect(session.sourceType, 'album');
       expect(session.sourceArtistId, albumScope.artistId);
       expect(session.sourceAlbumId, albumScope.albumId);
-      expect(
-        (await repo.getSessionTracksInPlayOrder(
-          sessionId,
-        )).map((e) => e.uuidId),
-        ['a', 'b', 'c', 'd', 'e'],
-      );
+      expect((await repo.tracksInPlayOrder(sessionId)).map((e) => e.uuidId), [
+        'a',
+        'b',
+        'c',
+        'd',
+        'e',
+      ]);
       expect(fakePlayer.seedCalls.last.autoPlay, isTrue);
       await pumpEventQueue();
       final rows = await clicks();
@@ -6382,28 +6274,6 @@ void main() {
         );
         expect(c.read(shuffleProvider), isTrue, reason: 'state untouched');
         expect(fakePlayer.seedCalls, hasLength(seeds));
-        await pumpEventQueue();
-        expect(await clicks(), isEmpty);
-      },
-    );
-
-    test(
-      'a scope that is not an album or artist fails without a click',
-      () async {
-        await fixture.insertSingles(['a']);
-        final c = createContainer();
-        final outcome = await c
-            .read(playbackRequestsProvider)
-            .submit(
-              const PlayCollection(
-                TracksScope([]),
-                ['a'],
-                shuffle: ShuffleStart.canonical,
-                intent: albumIntent,
-              ),
-            );
-        expect(outcome, isA<Failed>());
-        expect(fakePlayer.seedCalls, isEmpty);
         await pumpEventQueue();
         expect(await clicks(), isEmpty);
       },
@@ -6521,7 +6391,7 @@ void main() {
     });
   });
 
-  group('6A.1b (spec §5 Shuffle, SC-27): PlayCollection random start', () {
+  group('PlayCollection random start', () {
     const albumIntent = HistoryIntent('album', 'inst-1:1');
 
     Future<AlbumScope> album(List<String> uuids) async {
@@ -6709,7 +6579,7 @@ void main() {
     });
 
     test('ON in the middle of the album shuffles only what is ahead: the '
-        'tracks before the current one stay behind (Phase 5)', () async {
+        'tracks before the current one stay behind', () async {
       final (c, initial) = await shuffledAlbum(3);
       final notifier = c.read(queuePlayerProvider.notifier);
       await notifier.toggleShuffle(); // off: album order
@@ -6922,8 +6792,7 @@ void main() {
       );
     });
 
-    test('with shuffle on the wrap replays the same shuffled order '
-        '(Phase 5)', () async {
+    test('with shuffle on the wrap replays the same shuffled order', () async {
       final (c, shuffled) = await shuffledRepeatAll();
       await skip(c, 4);
       await skip(c, 1); // the wrap
@@ -7029,8 +6898,8 @@ void main() {
       return next;
     }
 
-    test('6-R2-01: after a relaunch, a shuffled repeat-all queue still loops '
-        'natively (Phase 5)', () async {
+    test('after a relaunch, a shuffled repeat-all queue still loops '
+        'natively', () async {
       final (c, _) = await shuffledRepeatAll();
       await skip(c, 2);
       final r = await relaunch(c);
@@ -7038,8 +6907,8 @@ void main() {
       expect(fakePlayer.lastLoopMode, EngineLoopMode.all);
     });
 
-    test('6-R2-01: after a relaunch, a canonical repeat-all queue still loops '
-        'natively (Phase 5)', () async {
+    test('after a relaunch, a canonical repeat-all queue still loops '
+        'natively', () async {
       await fixture.insertAlbum(
         artist: 'Artist',
         album: 'Album',
@@ -7089,7 +6958,7 @@ void main() {
     }
 
     test(
-      '6-R2-03 (review C-2): a completed report repeated after the wrap '
+      'a completed report repeated after the wrap '
       'has moved the engine to the first track does not advance again',
       () async {
         final c = await canonicalAtLast();
@@ -7114,30 +6983,27 @@ void main() {
       },
     );
 
-    test(
-      '6-R2-03: after the wrap, the next genuine end is still handled',
-      () async {
-        final c = await canonicalAtLast();
-        fakePlayer.emitPlayerState(
-          EngineTransportState(false, EngineProcessingState.completed),
-        );
-        await pumpEventQueue();
-        expect(current(c), 'a');
-        fakePlayer.emitPlayerState(
-          EngineTransportState(true, EngineProcessingState.ready),
-        );
-        await pumpEventQueue();
-        await skip(c, 4); // the end of the next cycle
-        expect(current(c), 'e');
-        final seeks = fakePlayer.seekedItems.length;
-        fakePlayer.emitPlayerState(
-          EngineTransportState(false, EngineProcessingState.completed),
-        );
-        await pumpEventQueue();
-        expect(current(c), 'a');
-        expect(fakePlayer.seekedItems.length, seeks + 1);
-      },
-    );
+    test('after the wrap, the next genuine end is still handled', () async {
+      final c = await canonicalAtLast();
+      fakePlayer.emitPlayerState(
+        EngineTransportState(false, EngineProcessingState.completed),
+      );
+      await pumpEventQueue();
+      expect(current(c), 'a');
+      fakePlayer.emitPlayerState(
+        EngineTransportState(true, EngineProcessingState.ready),
+      );
+      await pumpEventQueue();
+      await skip(c, 4); // the end of the next cycle
+      expect(current(c), 'e');
+      final seeks = fakePlayer.seekedItems.length;
+      fakePlayer.emitPlayerState(
+        EngineTransportState(false, EngineProcessingState.completed),
+      );
+      await pumpEventQueue();
+      expect(current(c), 'a');
+      expect(fakePlayer.seekedItems.length, seeks + 1);
+    });
 
     // A queue stored with shuffle off and an order that is not the original
     // one (reachable when the toggle's order write fails after its
@@ -7150,10 +7016,10 @@ void main() {
       final sessionId = await repo.createSessionFromExplicitList(
         sourceType: 'album',
         trackUuids: canonical,
-        repeatMode: 'all',
+        repeatMode: QueueRepeatMode.all,
       );
       final ids = {
-        for (final e in await repo.getSessionTracksInPlayOrder(sessionId))
+        for (final e in await repo.tracksInPlayOrder(sessionId))
           e.uuidId: e.itemId,
       };
       const stored = ['d', 'b', 'e', 'a', 'c'];
@@ -7187,7 +7053,7 @@ void main() {
       expect(current(c), 'd');
     });
 
-    test('6-R2-04: offline, an unavailable advance at the last position '
+    test('offline, an unavailable advance at the last position '
         'wraps to the first local track', () async {
       await fixture.insertAlbum(
         artist: 'Artist',
@@ -7224,7 +7090,7 @@ void main() {
       expect(await orderOf(c), canonical);
     });
 
-    test('6-R2-04: a one-track repeat-all queue wraps onto itself with no '
+    test('a one-track repeat-all queue wraps onto itself with no '
         'rewrite and keeps native looping', () async {
       await fixture.insertSingles(['x']);
       final c = createContainer();
@@ -7349,7 +7215,7 @@ void main() {
       await expectRestingOn(c, 'z', plays: plays);
     });
 
-    test('the engine insert failing after the end (Phase 7 rebuild) rests '
+    test('the engine insert failing after the end (a rebuild) rests '
         'paused on the added track too', () async {
       final c = await ended();
       later();
@@ -7468,7 +7334,7 @@ void main() {
     // The grace window: a track added within it after the queue finishes
     // starts playback.
 
-    test('review #1: an old end of the same track never decides a later '
+    test('an old end of the same track never decides a later '
         'add; an add made before the track ends again continues', () async {
       final c = await ended();
       later();
@@ -7513,7 +7379,7 @@ void main() {
       expect(c.read(queuePlayerProvider).playback.playWhenReady, isTrue);
     });
 
-    test('review #5: after a paused landing, the old end re-reported (no '
+    test('after a paused landing, the old end re-reported (no '
         'ready since) does not advance again', () async {
       final c = await ended();
       later();
@@ -7754,7 +7620,7 @@ void main() {
       expect(fakePlayer.playCalls, plays + 1);
     });
 
-    test('6-R3-03: a user skip taken before the end report\'s task moves on '
+    test('a user skip taken before the end report\'s task moves on '
         'once; the stale end does not advance again', () async {
       final c = await playing100();
       final notifier = c.read(queuePlayerProvider.notifier);
@@ -7775,7 +7641,7 @@ void main() {
     });
   });
 
-  group('6A.1b (O4/DEV-6-03): a prepared session gone before activation', () {
+  group('a prepared session gone before activation', () {
     const albumIntent = HistoryIntent('album', 'inst-1:1');
 
     Future<List<HistoryEvent>> clicks() => (db.select(
@@ -7789,14 +7655,6 @@ void main() {
           ['a', 'b'],
           0,
           ListSource('search'),
-          intent: HistoryIntent.track('a'),
-        ),
-      ),
-      (
-        'PlayQuery',
-        const PlayQuery(
-          source: BrowseSource('library'),
-          currentUuid: 'a',
           intent: HistoryIntent.track('a'),
         ),
       ),
@@ -7903,7 +7761,7 @@ void main() {
     );
   });
 
-  group('6A.1b (spec §5 disappearance, D2): catalog removal between prepare '
+  group('catalog removal between prepare '
       'and activation', () {
     const albumIntent = HistoryIntent('album', 'inst-1:1');
 
@@ -7927,7 +7785,7 @@ void main() {
       return AlbumScope(artistId: first.artistId!, albumId: first.albumId!);
     }
 
-    test('review C-1: the old queue ending while a new queue activates does '
+    test('the old queue ending while a new queue activates does '
         'not advance the new queue', () async {
       final (c, active) = await playingX();
       final scope = await album(['a', 'b', 'c']);
@@ -7961,7 +7819,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['c']);
+        await repo.removeTracksAsSyncDoes(const ['c']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -7988,7 +7846,7 @@ void main() {
         repo.beforeActivation = (sessionId) async {
           if (sessionId == active) return;
           repo.beforeActivation = null;
-          await repo.removeTrackUuidsFromQueues(const ['a']);
+          await repo.removeTracksAsSyncDoes(const ['a']);
         };
         final outcome = await c
             .read(playbackRequestsProvider)
@@ -8027,7 +7885,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['a']);
+        await repo.removeTracksAsSyncDoes(const ['a']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -8050,14 +7908,14 @@ void main() {
       expect(seed.entries.map((e) => e.uuidId), isNot(contains('a')));
     });
 
-    test('review r1 #1: a mid-list target removed re-resolves to its '
+    test('a mid-list target removed re-resolves to its '
         'successor, not the top of the list', () async {
       final (c, active) = await playingX();
       await fixture.insertSingles(['a', 'b', 'c', 'd']);
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['c']);
+        await repo.removeTracksAsSyncDoes(const ['c']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -8074,43 +7932,38 @@ void main() {
       expect((await sessionTracksOf(c)).map((e) => e.uuidId), ['a', 'b', 'd']);
     });
 
-    test(
-      'review r1: a newer request admitted during a stale retry wins',
-      () async {
-        final (c, active) = await playingX();
-        await fixture.insertSingles(['y']);
-        final scope = await album(['a', 'b', 'c']);
-        final requests = c.read(playbackRequestsProvider);
-        Future<PlaybackOutcome>? newer;
-        int? collectionSession;
-        repo.beforeActivation = (sessionId) async {
-          if (sessionId == active || newer != null) return;
-          collectionSession = sessionId;
-          await repo.removeTrackUuidsFromQueues(const ['a']);
-          newer = requests.submit(
-            const PlayList(['y'], 0, ListSource('search')),
-          );
-        };
-        final outcome = await requests.submit(
-          PlayCollection(
-            scope,
-            const ['a', 'b', 'c'],
-            shuffle: ShuffleStart.canonical,
-            intent: albumIntent,
-          ),
-        );
-        expect(outcome, isA<Superseded>());
-        expect(await newer!, isA<Accepted>());
-        expect(c.read(currentTrackProvider)?.uuidId, 'y');
-        expect(
-          await repo.getSessionSnapshot(collectionSession!),
-          isNull,
-          reason: 'the prepared collection session was discarded',
-        );
-        await pumpEventQueue();
-        expect(await clicks(), isEmpty);
-      },
-    );
+    test('a newer request admitted during a stale retry wins', () async {
+      final (c, active) = await playingX();
+      await fixture.insertSingles(['y']);
+      final scope = await album(['a', 'b', 'c']);
+      final requests = c.read(playbackRequestsProvider);
+      Future<PlaybackOutcome>? newer;
+      int? collectionSession;
+      repo.beforeActivation = (sessionId) async {
+        if (sessionId == active || newer != null) return;
+        collectionSession = sessionId;
+        await repo.removeTracksAsSyncDoes(const ['a']);
+        newer = requests.submit(const PlayList(['y'], 0, ListSource('search')));
+      };
+      final outcome = await requests.submit(
+        PlayCollection(
+          scope,
+          const ['a', 'b', 'c'],
+          shuffle: ShuffleStart.canonical,
+          intent: albumIntent,
+        ),
+      );
+      expect(outcome, isA<Superseded>());
+      expect(await newer!, isA<Accepted>());
+      expect(c.read(currentTrackProvider)?.uuidId, 'y');
+      expect(
+        await repo.getSessionSnapshot(collectionSession!),
+        isNull,
+        reason: 'the prepared collection session was discarded',
+      );
+      await pumpEventQueue();
+      expect(await clicks(), isEmpty);
+    });
 
     test('the whole collection removed: RejectedEmpty, queue untouched, no '
         'click, nothing left behind', () async {
@@ -8120,7 +7973,7 @@ void main() {
       repo.beforeActivation = (sessionId) async {
         if (sessionId == active) return;
         repo.beforeActivation = null;
-        await repo.removeTrackUuidsFromQueues(const ['a', 'b', 'c']);
+        await repo.removeTracksAsSyncDoes(const ['a', 'b', 'c']);
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -8159,7 +8012,7 @@ void main() {
             sessionId,
           ))?.currentItem;
           if (current != null) {
-            await repo.removeTrackUuidsFromQueues([current.uuidId]);
+            await repo.removeTracksAsSyncDoes([current.uuidId]);
           }
         };
         final outcome = await c
@@ -8184,7 +8037,7 @@ void main() {
     );
   });
 
-  group('7B.2a (SC-27 inv. 5): the library relinquishes the output', () {
+  group('the library relinquishes the output', () {
     late FakeTimers timers;
     late AudioFocus focus;
     late RelinquishingOwner preview;
@@ -8561,11 +8414,11 @@ void main() {
         focus.handBack(AudioOutput.preview);
         await pumpEventQueue();
         expect(fakePlayer.playCalls, plays);
-        expect(c.read(queuePlayerProvider).queue.sessionId, isNull);
+        expect(c.read(audioPlayWhenReadyProvider), isFalse);
       });
     });
 
-    test('R1-02: a transfer refused at the bound does not pause the library '
+    test('a transfer refused at the bound does not pause the library '
         'later', () async {
       final c = createContainer(focus: focus);
       await libraryHolds(c);
@@ -8597,7 +8450,7 @@ void main() {
       expect(focus.holder, AudioOutput.queue);
     });
 
-    test('R1-04: while the library is still stopping, the relinquish waits '
+    test('while the library is still stopping, the relinquish waits '
         'for the stop', () async {
       final c = createContainer(focus: focus);
       final notifier = await libraryHolds(c);
@@ -8663,7 +8516,7 @@ void main() {
     // acknowledgement. With today's engine that window is the pause's cursor
     // save (the pause itself reports at once); an engine that reports late
     // stands in for it here.
-    test('7-R1-23: preview closed after the library paused but before it '
+    test('preview closed after the library paused but before it '
         'acknowledged: after the user resumes, the next natural end still '
         'plays on', () async {
       fakePlayer = LateReportEngine();
@@ -8705,7 +8558,7 @@ void main() {
     // library's lane is busy, so the pause has not run yet; that is the
     // order here. The rule it guards: a transfer that was superseded gave
     // nothing away.
-    test('7-R1-23: preview closed before the library acknowledged (its lane '
+    test('preview closed before the library acknowledged (its lane '
         'was still busy): the library is not paused, and the next natural '
         'end still plays on', () async {
       final c = createContainer(focus: focus);
@@ -8835,10 +8688,7 @@ void main() {
     test('opening preview pauses the library first; preview sounds only '
         'after that', () async {
       final c = await libraryPlaying();
-      unawaited(c.read(previewControlsProvider).playStaged('i1'));
-      await pumpEventQueue();
-      previews.last.finishLoad(null);
-      await pumpEventQueue();
+      await previewPlaying(c);
       expect(output, ['library on', 'library off', 'preview on']);
       expect(c.read(audioPlayWhenReadyProvider), isFalse);
       _expectNoOverlap(output);
@@ -8847,8 +8697,9 @@ void main() {
     test('an OS play during preview stops preview first, then the library '
         'plays', () async {
       final c = await libraryPlaying();
+      c.listen(playbackWiringProvider, (_, _) {});
       await previewPlaying(c);
-      await c.read(playerControlsProvider).click(MediaButton.media);
+      await bridge.click(MediaButton.media);
       await pumpEventQueue();
       expect(output.sublist(output.length - 2), ['preview off', 'library on']);
       expect(c.read(previewPlayerProvider).status, PreviewStatus.idle);
@@ -9035,7 +8886,7 @@ void main() {
   // asked for, never a natural advance. A failed load is classified by the
   // source the engine built (the load event names it), never by the catalog's
   // recorded path.
-  group('7P.2 m6: a load failure is classified by the source the engine '
+  group('a load failure is classified by the source the engine '
       'built', () {
     test('a streamed seed of a recorded download that fails to load is a '
         'stream failure, not a damaged file', () async {
@@ -9095,7 +8946,7 @@ void main() {
 
   // The resolver's verdict reaches the engine, which never second-guesses it
   // from the recorded download.
-  group('7P.2 exit proof: the target source kind reaches the engine', () {
+  group('the target source kind reaches the engine', () {
     Future<String?> recordedPath(String uuid) async => (await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals(uuid))).getSingle()).filePath;
@@ -9202,7 +9053,7 @@ void main() {
 
   // Every landing the core resolves applies the resolver's kind; a
   // reseed without a new decision keeps the kind the engine applied.
-  group('7P.2 every landing applies its kind', () {
+  group('every landing applies its kind', () {
     /// a (stream), b (recorded, gone from disk; the catalog can't be
     /// corrected), c (stream); playing a.
     Future<(ProviderContainer, QueuePlayer, List<int>)> playingA() async {
@@ -9315,16 +9166,16 @@ void main() {
           c.read(queuePlayerProvider).queue.sessionId!,
         });
         await pumpEventQueue();
-        expect(fakePlayer.seedCalls, hasLength(seeds + 1));
+        expect(fakePlayer.seedCalls, hasLength(seeds));
         expect(
-          fakePlayer.seedCalls.last.currentSourceKind,
+          fakePlayer.sourceKindOf(fakePlayer.currentItemId!),
           PlaybackSourceKind.remote,
         );
       },
     );
   });
 
-  group('7P.1 rebuild from queue data', () {
+  group('rebuild from queue data', () {
     late List<PlaybackIssue> issues;
 
     Future<QueuePlayer> started(
@@ -9661,7 +9512,7 @@ void main() {
   // Rebuilds are bounded. A run of failures that keeps diverging the engine
   // stops honestly; the user's next command starts a new run and reseeds the
   // engine it can no longer trust.
-  group('7P.1 bounded rebuild', () {
+  group('bounded rebuild', () {
     Future<QueuePlayer> started(ProviderContainer c) async {
       await fixture.insertSingles(['a', 'b', 'c']);
       await playFromTrackList(
@@ -9891,7 +9742,7 @@ void main() {
   // A hydration chunk extends the window's coverage only once the engine
   // applied it natively, so native loop-all (which needs the whole queue
   // loaded) is never set over a window that failed to grow.
-  group('7P.1 coverage acknowledged at native application (m5)', () {
+  group('coverage acknowledged at native application', () {
     Future<(ProviderContainer, QueuePlayer, List<QueueTrackEntry>)>
     repeatAll70() async {
       final uuids = List.generate(70, (i) => 't$i');
@@ -9962,7 +9813,7 @@ void main() {
   // On the real JustAudioEngine over a scripted plugin, a dropped seek, a
   // failed insert and a late index event each produce a typed failure and a
   // rebuild from queue data, and nothing is labelled naturalAdvance.
-  group('7P.1 exit proof (real engine, scripted plugin)', () {
+  group('with the real engine and a scripted plugin', () {
     late _ScriptedPlugin plugin;
     late JustAudioEngine engine;
     late List<PlaybackObservation> seen;
@@ -10066,7 +9917,7 @@ void main() {
     // after a remove returns until it reports the new one. Removing an
     // already-played track must not move playback.
     test(
-      '7-R1-05: removing an earlier track with the index reported late '
+      'removing an earlier track with the index reported late '
       'keeps the playing track: no advance, no rebuild, no failure',
       () async {
         final c = await playing(['a', 'b', 'c', 'd']);
@@ -10148,7 +9999,7 @@ void main() {
       );
     }
 
-    test('R1-01: a rebuild onto an item the engine never settled on starts '
+    test('a rebuild onto an item the engine never settled on starts '
         'it from zero, not at the old track\'s position', () async {
       final c = createContainer();
       await started(c);
@@ -10170,7 +10021,7 @@ void main() {
       expect(seed.initialPosition, Duration.zero);
     });
 
-    test('R1-01: a dropped seek on one item, then a skip, starts the next '
+    test('a dropped seek on one item, then a skip, starts the next '
         'item from zero', () async {
       final c = createContainer();
       final notifier = await started(c);
@@ -10191,7 +10042,7 @@ void main() {
       expect(seed.initialPosition, Duration.zero);
     });
 
-    test('R1-01: the same settled item keeps its engine position', () async {
+    test('the same settled item keeps its engine position', () async {
       final c = createContainer();
       await started(c);
       fakePlayer.emitObservation(playing: true);
@@ -10210,7 +10061,7 @@ void main() {
     });
 
     test(
-      'R1-02/R2-01: a failed pause is rebuilt paused without a full stop '
+      'a failed pause is rebuilt paused without a full stop '
       '(the engine resets its plugin at that seed; the listen is not split)',
       () async {
         final c = createContainer();
@@ -10229,7 +10080,7 @@ void main() {
       },
     );
 
-    test('R2-n2: a resume that reseeds an untrusted engine starts an item the '
+    test('a resume that reseeds an untrusted engine starts an item the '
         'engine never settled on from zero', () async {
       final c = createContainer();
       final notifier = await started(c);
@@ -10248,7 +10099,7 @@ void main() {
       expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
     });
 
-    test('R1-04: a rebuild that could not finish leaves the engine untrusted: '
+    test('a rebuild that could not finish leaves the engine untrusted: '
         'the next resume reseeds', () async {
       final c = createContainer();
       final notifier = await started(c);
@@ -10263,7 +10114,7 @@ void main() {
       expect(fakePlayer.seedCalls, hasLength(seeds + 1));
     });
 
-    test('R1-08: a seek after the engine diverged reseeds at the asked '
+    test('a seek after the engine diverged reseeds at the asked '
         'position', () async {
       final c = createContainer();
       final notifier = await started(c);
@@ -10286,7 +10137,7 @@ void main() {
       }
     }
 
-    test('R1-05: after the bound, repeat-one Next reseeds instead of seeking '
+    test('after the bound, repeat-one Next reseeds instead of seeking '
         'the untrusted engine', () async {
       final c = createContainer();
       final notifier = await started(c);
@@ -10300,7 +10151,7 @@ void main() {
       expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
     });
 
-    test('R1-05: after the bound, Previous late in a track reseeds at its '
+    test('after the bound, Previous late in a track reseeds at its '
         'start', () async {
       final c = createContainer();
       final notifier = await started(c);
@@ -10314,7 +10165,7 @@ void main() {
       expect(fakePlayer.seedCalls.last.initialPosition, Duration.zero);
     });
 
-    test('R1-09: an automatic resume (a natural end) does not start a new '
+    test('an automatic resume (a natural end) does not start a new '
         'rebuild run', () async {
       final c = createContainer();
       await started(c);
@@ -10686,7 +10537,7 @@ void main() {
         },
       );
 
-      test('review r1 #3: when the engine already moved to the next track, the '
+      test('when the engine already moved to the next track, the '
           'removal does not show the old track\'s position on it', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd']);
         final c = createContainer();
@@ -10735,8 +10586,8 @@ void main() {
         await pumpEventQueue();
 
         final state = c.read(queuePlayerProvider);
-        expect(state.queue.sessionId, isNull, reason: 'precondition: stopped');
-        expect(state.playback.currentTrack, isNull);
+        expect(fakePlayer.stopCalls, 1, reason: 'precondition: stopped');
+        expect(state.playback.status, PlayerStatus.idle);
         expect(state.playback.volume, 0.3);
         expect(c.read(audioVolumeProvider), 0.3);
         expect(fakePlayer.lastVolume, 0.3);
@@ -10850,7 +10701,7 @@ void main() {
     });
 
     test(
-      'review r1 #1: a resume while a streamed track\'s server check '
+      'a resume while a streamed track\'s server check '
       'waits is not a move: a track gone from the server is still skipped',
       () async {
         await fixture.insertSingles(['a', 'b']);
@@ -10991,14 +10842,7 @@ void main() {
           uuids: album,
         );
         final c = createContainer(random: Random(1));
-        await playFromQueue(
-          c,
-          track: await fixture.track('d'),
-          sourceType: 'album',
-          artistId: 1,
-          albumId: 1,
-          orderParams: [OrderParameter(column: 'track_number')],
-        );
+        await playFromAlbum(c, _album, await fixture.track('d'));
         await pumpEventQueue();
         return (c, c.read(queuePlayerProvider).queue.sessionId!);
       }
@@ -11068,9 +10912,9 @@ void main() {
       );
       fakePlayer.emitPosition(const Duration(seconds: 10));
       await pumpEventQueue();
-      final gate = repo.deactivateGate = Completer<void>();
+      final gate = repo.stopGate = Completer<void>();
       final stopping = notifier.stop();
-      await repo.deactivateEntered.future; // the engine is stopped
+      await repo.stopEntered.future; // the engine is stopped
       fakePlayer.emitPosition(const Duration(seconds: 42));
       await pumpEventQueue();
       expect(
@@ -11082,10 +10926,10 @@ void main() {
         c.read(queuePlayerProvider).playback.position,
         const Duration(seconds: 10),
       );
-      repo.deactivateGate = null;
+      repo.stopGate = null;
       gate.complete();
       await stopping;
-      expect(c.read(queuePlayerProvider).playback.position, Duration.zero);
+      expect(repo.cursorSaves.last, 10000);
     });
 
     test('after a quiesce a position report changes nothing', () async {
@@ -11353,7 +11197,7 @@ void main() {
       await fixture.insertSingles(['d']);
       repo.beforeSetPreparedCurrentItem = (sessionId) async {
         repo.beforeSetPreparedCurrentItem = null;
-        await repo.removeTrackUuidsFromQueues(const ['c']); // a catalog sync
+        await repo.removeTracksAsSyncDoes(const ['c']); // a catalog sync
       };
       final outcome = await c
           .read(playbackRequestsProvider)
@@ -11365,27 +11209,16 @@ void main() {
     test('a real "nothing to queue" is still RejectedEmpty: no track left, or '
         'the tapped track not among them', () async {
       final (c, before) = await playingAB();
-      final requests = c.read(playbackRequestsProvider);
+      final actions = c.read(libraryActionsProvider);
+      final tapped = await fixture.track('c');
       expect(
-        await requests.submit(
-          const PlayQuery(
-            source: BrowseSource('library'),
-            currentUuid: 'c',
-            downloadedOnly: true,
-          ),
-        ),
+        await actions.playFrom(_downloads, tapped),
         isA<RejectedEmpty>(),
         reason: 'nothing downloaded',
       );
       await markDownloaded('b', '/dl/b');
       expect(
-        await requests.submit(
-          const PlayQuery(
-            source: BrowseSource('library'),
-            currentUuid: 'c',
-            downloadedOnly: true,
-          ),
-        ),
+        await actions.playFrom(_downloads, tapped),
         isA<RejectedEmpty>(),
         reason: 'the tapped track is not downloaded',
       );
@@ -11395,7 +11228,7 @@ void main() {
     // The nine pages that show a failed row tap's message
     // (showPlaybackOutcome: Tracks twice, Search, Home recents and
     // suggestions, See all, statistics, ranking, Downloaded) all start it
-    // through LibraryActions.playFromList or playQuery and show
+    // through LibraryActions.playFromList or playFrom and show
     // playbackOutcomeMessage of the outcome unchanged.
     group('the row-tap pages\' message', () {
       for (final (name, error) in [
@@ -11421,7 +11254,7 @@ void main() {
             arm();
             expect(
               playbackOutcomeMessage(
-                await actions.playQuery(track, downloadedOnly: false),
+                await actions.playFrom(_everyTrack, track),
               ),
               "Couldn't start playback.",
             );
@@ -11433,7 +11266,7 @@ void main() {
         final (c, _) = await playingAB();
         final outcome = await c
             .read(libraryActionsProvider)
-            .playQuery(await fixture.track('c'), downloadedOnly: true);
+            .playFrom(_downloads, await fixture.track('c'));
         expect(
           playbackOutcomeMessage(outcome),
           'Nothing to play here right now.',
@@ -11926,7 +11759,7 @@ class _ObservedStartupRepository extends QueueRepository {
     int? sourceAlbumId,
     required List<String> trackUuids,
     int currentIndex = 0,
-    String repeatMode = 'off',
+    QueueRepeatMode repeatMode = QueueRepeatMode.off,
     bool shuffleEnabled = false,
     bool activate = true,
     List<int>? playOrder,
@@ -12044,18 +11877,18 @@ class _ObservedStartupRepository extends QueueRepository {
     return super.getSessionSnapshot(sessionId);
   }
 
-  Completer<void>? deactivateGate;
+  Completer<void>? stopGate;
   Completer<void>? removeGate;
   final removeEntered = Completer<void>();
 
   @override
-  Future<void> removeItem(int sessionId, int itemId) async {
+  Future<T> writeAtomically<T>(Future<T> Function() body) async {
     final gate = removeGate;
     if (gate != null) {
       if (!removeEntered.isCompleted) removeEntered.complete();
       await gate.future;
     }
-    return super.removeItem(sessionId, itemId);
+    return super.writeAtomically(body);
   }
 
   Completer<void>? hydrationGate;
@@ -12093,17 +11926,8 @@ class _ObservedStartupRepository extends QueueRepository {
     );
   }
 
-  final deactivateEntered = Completer<void>();
-
-  @override
-  Future<void> deactivateAll() async {
-    final gate = deactivateGate;
-    if (gate != null) {
-      if (!deactivateEntered.isCompleted) deactivateEntered.complete();
-      await gate.future;
-    }
-    return super.deactivateAll();
-  }
+  /// The cursor save of a Stop waits for [stopGate]: it holds the lane.
+  final stopEntered = Completer<void>();
 
   /// When set, the next cursor save fails with it (a database write that
   /// fails).
@@ -12114,11 +11938,16 @@ class _ObservedStartupRepository extends QueueRepository {
     required int sessionId,
     required int currentItemId,
     required int positionMs,
-  }) {
+  }) async {
+    final gate = stopGate;
+    if (gate != null) {
+      if (!stopEntered.isCompleted) stopEntered.complete();
+      await gate.future;
+    }
     final error = cursorSaveError;
     if (error != null) {
       cursorSaveError = null;
-      return Future.error(error);
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
     cursorSaves.add(positionMs);
     return super.updatePlaybackCursor(
@@ -12171,12 +12000,14 @@ class _ActivationQueuedPlayer extends QueuePlayer {
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
+    required bool followsShuffle,
   }) {
     final activation = super.activatePreparedSession(
       sessionId,
       target,
       autoPlay: autoPlay,
       requestRevision: requestRevision,
+      followsShuffle: followsShuffle,
     );
     final signal = queued;
     queued = null;

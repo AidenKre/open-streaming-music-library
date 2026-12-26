@@ -19,7 +19,7 @@ from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 _Job = tuple[Callable[..., object], tuple[object, ...], Future[Any]]  # (fn, args, future)
-
-T = TypeVar("T")
 type LevelOf = Callable[[], WorkLevel | None]
 type Stop = Callable[[], bool]
 type Between = Callable[[Stop], bool] | None
@@ -76,8 +74,10 @@ class WorkSource(StrEnum):
     WARMUP = "warmup"
     CONVERSION = "conversion"
     TAG_EDIT = "tag_edit"
+    BATCH_EDIT = "batch_edit"
     SETTLE_CHECK = "settle_check"
     COVER_ART = "cover_art"
+    UPLOAD_COVER = "upload_cover"
 
 
 @dataclass(frozen=True)
@@ -106,8 +106,10 @@ WORK_KINDS: dict[WorkSource, WorkKind] = {
     WorkSource.WARMUP: WorkKind(WorkLevel.MAINTENANCE),
     WorkSource.CONVERSION: WorkKind(WorkLevel.INTERACTIVE),
     WorkSource.TAG_EDIT: WorkKind(WorkLevel.INTERACTIVE),
+    WorkSource.BATCH_EDIT: WorkKind(WorkLevel.BULK),
     WorkSource.SETTLE_CHECK: WorkKind(WorkLevel.BULK),
     WorkSource.COVER_ART: WorkKind(WorkLevel.MAINTENANCE),
+    WorkSource.UPLOAD_COVER: WorkKind(WorkLevel.INTERACTIVE),
 }
 
 SOURCES = tuple(kind.value for kind in WORK_KINDS)
@@ -441,7 +443,7 @@ class WorkPool:
             self._evaluate_locked()
             raise
 
-    def submit(
+    def submit[T](
         self, level: WorkLevel, fn: Callable[..., T], *args: object, source: str
     ) -> Future[T]:
         """Run ``fn(slot, *args)`` on a pool-owned thread once one slot is
@@ -453,18 +455,15 @@ class WorkPool:
         level = WorkLevel(level)
         future: Future[T] = Future()
         with self._cond:
-            if not self._closed:
-                self._seq += 1
-                request = _Request(level, None, source, 1, self._seq)
-                request.job = (fn, args, future)
-                self._queues[level][source].append(request)
-                self._evaluate_locked()
-            else:
-                request = None
-        if request is not None:
-            self._start_granted()
-            return future
-        future.cancel()
+            if self._closed:
+                future.cancel()
+                return future
+            self._seq += 1
+            request = _Request(level, None, source, 1, self._seq)
+            request.job = (fn, args, future)
+            self._queues[level][source].append(request)
+            self._evaluate_locked()
+        self._start_granted()
         return future
 
     def _start_granted(self) -> None:
@@ -1009,16 +1008,16 @@ class SourceLevel:
 
 class UserTurns:
     """Which user goes next, kept in memory for one source: the least recently
-    served first; a user never served comes first, in user-ID order."""
+    served first; a user never served comes first, in user-ID order or ``as_given``."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._serves = 0
         self._served: dict[int, int] = {}  # owner id -> serve counter
 
-    def order(self, ids: Iterable[int]) -> list[int]:
+    def order(self, ids: Iterable[int], *, as_given: bool = False) -> list[int]:
         with self._lock:
-            return sorted(ids, key=lambda owner: (self._served.get(owner, 0), owner))
+            return sorted(ids, key=lambda owner: (self._served.get(owner, 0), as_given or owner))
 
     def served(self, owner: int) -> None:
         with self._lock:

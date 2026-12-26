@@ -1,6 +1,5 @@
-// The Uploads page renders only
-// what `UploadsControls` says (counts, per-item bytes, progress, status and
-// error) and forwards every input to it. Widget tests over a fake controller.
+// The Uploads page renders only what `UploadsControls` says (counts, per-item
+// bytes, progress, status and error) and forwards every input to it.
 import 'dart:async';
 import 'dart:io';
 
@@ -8,9 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/uploads/upload_folder_walk.dart'
-    show FolderWalkResult;
+import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentRecord, UploadIntentStore;
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -33,10 +33,9 @@ import '../fake_session_controls.dart';
 import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
-/// The Uploads list's reads, answered by hand: each subscription the page's
-/// controller opens gets a fresh synchronous controller, and each requested
-/// offset and each cancellation is recorded, so a test emits exactly when the
-/// page has asked.
+/// The Uploads list's reads, answered by hand: each subscription gets a fresh
+/// synchronous controller, and each requested offset and each cancellation is
+/// recorded, so a test emits exactly when the page has asked.
 class _ScriptedListReads extends UploadsListReads {
   _ScriptedListReads(super.store, super.binding);
 
@@ -52,7 +51,7 @@ class _ScriptedListReads extends UploadsListReads {
   ];
 
   @override
-  Stream<int> watchRowCount() {
+  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) {
     final c = StreamController<int>(sync: true);
     counts.add(c);
     return c.stream;
@@ -62,6 +61,7 @@ class _ScriptedListReads extends UploadsListReads {
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) {
     expect(limit, uploadsListPageSize);
     requested.add(offset);
@@ -418,7 +418,7 @@ void main() {
       expect(
         find.text(
           '40 files that are queued or uploading will be cancelled. '
-          '60 files that already finished uploading are kept.',
+          '60 files are kept.',
         ),
         findsOneWidget,
       );
@@ -449,7 +449,7 @@ void main() {
       expect(
         find.text(
           '50 files that are queued or uploading will be cancelled. '
-          '10 files that already finished uploading are kept.',
+          '10 files are kept.',
         ),
         findsOneWidget,
       );
@@ -462,7 +462,7 @@ void main() {
       expect(
         find.text(
           '49 files that are queued or uploading will be cancelled. '
-          '11 files that already finished uploading are kept.',
+          '11 files are kept.',
         ),
         findsOneWidget,
       );
@@ -492,7 +492,7 @@ void main() {
       await tester.pump();
       expect(
         find.text(
-          'Every file of this upload has finished uploading. '
+          'No file of this upload is queued or uploading. '
           'Nothing is left to cancel.',
         ),
         findsOneWidget,
@@ -811,7 +811,7 @@ void main() {
   ) async {
     await pumpPage(tester, fakeUploadsOverview(const []));
     fake.set(
-      notice: const UploadsNotice('2 files were left out', [
+      notice: UploadsNotice('2 files were left out', [
         'empty.flac: The file is empty.',
         "locked.flac: The file couldn't be read.",
       ]),

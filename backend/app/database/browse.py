@@ -61,8 +61,8 @@ class SearchResults:
 
 @dataclass(frozen=True)
 class TrackChange:
-    """One ordered entry in the revision-based change stream. ``track`` is the
-    hydrated row for ``type == "upsert"`` and ``None`` for ``type == "delete"``."""
+    """One entry of the change stream at its place in it, ``revision`` (not the
+    track's own). ``track`` is the hydrated row, ``None`` for a ``"delete"``."""
 
     type: Literal["upsert", "delete"]
     revision: int
@@ -517,9 +517,9 @@ class BrowsePart(DatabaseCore):
         after_revision`` (ascending), the current latest revision, and the
         next cursor (the highest revision consumed, or ``None`` once caught up).
 
-        Upserts (live ``tracks``) and deletes (``track_tombstones``) share one
-        revision space and interleave by revision, so a single ordered stream
-        carries both.
+        Upserts (live ``tracks``, by ``change_revision``) and deletes
+        (``track_tombstones``, by ``revision``) take their numbers from one
+        counter and interleave by them, so a single ordered stream carries both.
 
         ``next_cursor`` is derived from the *raw* stream length, not the
         returned ``changes``: an upsert whose track was concurrently deleted
@@ -534,17 +534,17 @@ class BrowsePart(DatabaseCore):
         _require_owner(owner_id)
         with self._connection(timeout=timeout) as conn:
             # Two single-table MAX subqueries, so each is one seek on its
-            # (owner_id, revision) index; a MAX over a UNION ALL reads every
+            # owner-and-number index; a MAX over a UNION ALL reads every
             # one of the owner's rows.
             latest = conn.execute(
                 "SELECT max("
-                "COALESCE((SELECT MAX(revision) FROM tracks WHERE owner_id = ?), 0), "
+                "COALESCE((SELECT MAX(change_revision) FROM tracks WHERE owner_id = ?), 0), "
                 "COALESCE((SELECT MAX(revision) FROM track_tombstones WHERE owner_id = ?), 0))",
                 (owner_id, owner_id),
             ).fetchone()[0]
             stream = conn.execute(
-                "SELECT 'upsert' AS change_type, revision, uuid_id FROM tracks "
-                "WHERE revision > ? AND owner_id = ? "
+                "SELECT 'upsert' AS change_type, change_revision AS revision, uuid_id "
+                "FROM tracks WHERE change_revision > ? AND owner_id = ? "
                 "UNION ALL "
                 "SELECT 'delete' AS change_type, revision, uuid_id "
                 "FROM track_tombstones WHERE revision > ? AND owner_id = ? "

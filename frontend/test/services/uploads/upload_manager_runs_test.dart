@@ -16,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -102,7 +102,7 @@ void _ownHarnessTests() {
           ),
           runId: run.runId,
         ),
-      ], state: UploadIntentState.allocating);
+      ], state: .allocating);
     }
 
     // The app is killed at the write that follows Cancel's first one.
@@ -120,10 +120,10 @@ void _ownHarnessTests() {
     final (runAfter, batchesAfter) = await stored();
     // Nothing of the cancel is stored, or all of it is.
     if (runAfter == UploadRunState.cancelled) {
-      expect(batchesAfter.values.toSet(), {ServerItemState.cancelled});
+      expect(batchesAfter.values.toSet(), {'cancelled'});
     } else {
       expect(runAfter, UploadRunState.sending);
-      expect(batchesAfter.values.toSet(), {UploadIntentState.allocating});
+      expect(batchesAfter.values.toSet(), {'allocating'});
     }
 
     await k.manager.quiesce();
@@ -134,9 +134,9 @@ void _ownHarnessTests() {
 
     final (_, batchesSent) = await stored();
     for (final MapEntry(key: batch, value: state) in batchesAfter.entries) {
-      if (state != ServerItemState.cancelled) continue;
+      if (state != 'cancelled') continue;
       expect(k.api.calls, isNot(contains('allocate $batch')));
-      expect(batchesSent[batch], ServerItemState.cancelled);
+      expect(batchesSent[batch], 'cancelled');
     }
   });
 
@@ -171,7 +171,7 @@ void _ownHarnessTests() {
           ),
           runId: run.runId,
         ),
-      ], state: ServerItemState.allocated);
+      ], state: .allocated);
       await _acceptedAllocation(k, batch);
     }
 
@@ -184,10 +184,10 @@ void _ownHarnessTests() {
     final statesAfter = await k.states();
     // Nothing of the cancel is stored, or all of it is.
     if (runAfter == UploadRunState.cancelled) {
-      expect(statesAfter.values.toSet(), {UploadIntentState.cancelling});
+      expect(statesAfter.values.toSet(), {'cancelling'});
     } else {
       expect(runAfter, UploadRunState.sending);
-      expect(statesAfter.values.toSet(), {ServerItemState.allocated});
+      expect(statesAfter.values.toSet(), {'allocated'});
     }
 
     await k.manager.quiesce();
@@ -198,7 +198,7 @@ void _ownHarnessTests() {
 
     final put = {for (final p in k.api.puts) p.itemUuid};
     for (final MapEntry(key: item, value: state) in statesAfter.entries) {
-      if (state != UploadIntentState.cancelling) continue;
+      if (state != 'cancelling') continue;
       expect(k.api.calls, contains('cancelItem $item'));
       expect(put, isNot(contains(item)));
     }
@@ -235,7 +235,7 @@ void _ownHarnessTests() {
           ),
           runId: run.runId,
         ),
-      ], state: UploadIntentState.allocating);
+      ], state: .allocating);
     }
 
     // The write that follows Cancel's first one fails: nothing is stored.
@@ -246,7 +246,7 @@ void _ownHarnessTests() {
       (await k.runs.find(k.token, run.runId))!.state,
       UploadRunState.sending,
     );
-    expect((await k.states()).values.toSet(), {UploadIntentState.allocating});
+    expect((await k.states()).values.toSet(), {'allocating'});
 
     k.offline = false;
     await k.verify();
@@ -281,7 +281,7 @@ void _ownHarnessTests() {
         ),
         runId: runId,
       ),
-    ], state: ServerItemState.allocated);
+    ], state: .allocated);
     await _acceptedAllocation(k, 'b-1');
 
     final cancelling = k.manager.cancelRun(runId);
@@ -400,10 +400,10 @@ void _ownHarnessTests() {
     await k.store.insertAll(k.token, [
       for (var n = 0; n < 300; n++)
         intent('o-$n', 'ob-${n % 50}', 'r-${n % 5}'),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     await k.store.insertAll(k.token, [
       for (var n = 0; n < 10; n++) intent('i-$n', 'b-$n', run.runId),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     await k.prunePassEnded;
 
     rows.counting = true;
@@ -738,11 +738,11 @@ void _freshManagerTests() {
       await sendOne('a.flac', 'abc', 'u-1');
       expect(await runState(), 'sending');
 
-      listAs('u-2', 'u-1', ServerItemState.imported);
+      listAs('u-2', 'u-1', 'imported');
       visible.value = true;
       await h.pump();
 
-      expect((await h.states())['u-2'], ServerItemState.imported);
+      expect((await h.states())['u-2'], 'imported');
       expect(await runState(), 'done');
     },
   );
@@ -751,11 +751,11 @@ void _freshManagerTests() {
     await h.verify();
     await sendOne('a.flac', 'abc', 'u-1');
 
-    listAs('u-2', 'u-1', ServerItemState.reviewReady);
+    listAs('u-2', 'u-1', 'review_ready');
     visible.value = true;
     await h.pump();
 
-    expect((await h.states())['u-2'], ServerItemState.reviewReady);
+    expect((await h.states())['u-2'], 'review_ready');
     expect(await runState(), 'sending');
   });
 
@@ -766,7 +766,7 @@ void _freshManagerTests() {
         throw apiError(413, 'upload_limit_exceeded', retryable: false);
     await h.manager.addFiles([await h.file('a.flac', 'abc')]);
     await h.pump();
-    expect((await h.states())['u-2'], UploadIntentState.rejected);
+    expect((await h.states())['u-2'], 'rejected');
     expect(await lastRunState(), 'done');
 
     h.api.onAllocate = accept;
@@ -774,11 +774,11 @@ void _freshManagerTests() {
     h.clock.advance(const Duration(seconds: 1));
     await sendOne('b.flac', 'abcd', 'u-3');
     expect(await lastRunState(), 'sending');
-    listAs('u-4', 'u-3', ServerItemState.failed);
+    listAs('u-4', 'u-3', 'failed');
     visible.value = true;
     await h.pump();
 
-    expect((await h.states())['u-4'], ServerItemState.failed);
+    expect((await h.states())['u-4'], 'failed');
     expect(await lastRunState(), 'done');
   });
 
@@ -811,41 +811,20 @@ void _freshManagerTests() {
     });
     addTearDown(puts.cancel);
     await h.manager.quiesce();
-    var n = 0;
-    h.manager = UploadManager(
-      api: h.api,
-      submissions: DurableSubmission(
-        db: h.db,
-        binding: h.binding,
-        clock: h.clock,
+    h.feature = const AdvertisedFeature(
+      UploadsFeature(
+        version: 1,
+        limits: UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 1),
       ),
-      intents: h.store,
-      binding: h.binding,
-      gate: h.gate.gate,
-      clock: h.clock,
-      feature: () async => const AdvertisedFeature(
-        UploadsFeature(
-          version: 1,
-          limits: UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 1),
-        ),
-        fromCache: false,
-      ),
-      isOffline: () => h.offline,
-      runs: h.runs,
-      importWithoutReview: () => false,
-      unfinishedDeletionJobs: () async => null,
-      shortcut: _ScriptedDigests({
-        'a.flac': (sha256: _shaAbc, length: 3),
-        'b.flac': (sha256: 'b2' * 32, length: 4),
-        'c.flac': (sha256: 'c3' * 32, length: 5),
-      }),
-      known: known,
-      newUuid: () => 'u-${++n}',
-      timer: h.timers.call,
-      passBackoff: BackoffSchedule(jitter: 0),
-      transferBackoff: BackoffSchedule(jitter: 0),
-      openSource: h.openSource,
+      fromCache: false,
     );
+    h.shortcut = _ScriptedDigests({
+      'a.flac': (sha256: _shaAbc, length: 3),
+      'b.flac': (sha256: 'b2' * 32, length: 4),
+      'c.flac': (sha256: 'c3' * 32, length: 5),
+    });
+    h.known = known;
+    h.manager = h.build();
     await verifyGate(h.gate, url: 'http://test', instanceId: h.instanceId);
 
     final adding = h.manager.addFiles([
@@ -867,7 +846,7 @@ void _freshManagerTests() {
     third.complete(const {});
     await cancelling;
     await adding;
-    expect((await h.states())['u-2'], UploadIntentState.cancelling);
+    expect((await h.states())['u-2'], 'cancelling');
     final put = h.api.puts.single;
     expect(put.itemUuid, 'u-2');
     expect(put.aborted, isTrue);
@@ -884,10 +863,7 @@ void _freshManagerTests() {
       ['allocate u-1'],
     );
     // The third file was never queued; the stored second one is not sent.
-    expect(await h.states(), {
-      'u-2': ServerItemState.cancelled,
-      'u-5': ServerItemState.cancelled,
-    });
+    expect(await h.states(), {'u-2': 'cancelled', 'u-5': 'cancelled'});
     expect(h.api.calls, contains('cancelItem u-2'));
   });
 
@@ -969,25 +945,22 @@ void _freshManagerTests() {
     await h.store.insertAll(h.token, [
       newIntent('i-1', runId: run.runId),
       newIntent('i-2', index: 1, runId: run.runId),
-    ], state: UploadIntentState.transferring);
+    ], state: .transferring);
     await _acceptedAllocation(h, 'b-1');
     await h.manager.cancel('i-2');
     await h.manager.cancelRun(run.runId);
-    expect((await h.states()).values.toSet(), {UploadIntentState.cancelling});
+    expect((await h.states()).values.toSet(), {'cancelling'});
 
     // Both files' bytes arrived; the answers to their PUTs were lost.
     h.api.onGetItem = (item) async =>
-        UploadItem.fromJson(itemJson(item, state: ServerItemState.validating));
+        UploadItem.fromJson(itemJson(item, state: 'validating'));
     h.offline = false;
     h.manager.request('online', bypassBackoff: true);
     await h.manager.idle(waitForPass: true);
 
     expect(h.api.calls, isNot(contains('cancelItem i-1')));
     expect(h.api.calls, contains('cancelItem i-2'));
-    expect(await h.states(), {
-      'i-1': ServerItemState.validating,
-      'i-2': ServerItemState.cancelled,
-    });
+    expect(await h.states(), {'i-1': 'validating', 'i-2': 'cancelled'});
   });
 
   test(
@@ -1006,19 +979,19 @@ void _freshManagerTests() {
       await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
       await h.store.insertAll(h.token, [
         newIntent('z-1', runId: run.runId),
-      ], state: UploadIntentState.transferring);
+      ], state: .transferring);
       await _acceptedAllocation(h, 'b-1');
       await h.manager.cancelRun(run.runId);
-      expect((await h.states())['z-1'], UploadIntentState.cancelling);
+      expect((await h.states())['z-1'], 'cancelling');
 
       h.api.onGetItem = (item) async =>
-          UploadItem.fromJson(itemJson(item, state: ServerItemState.expanded));
+          UploadItem.fromJson(itemJson(item, state: 'expanded'));
       h.offline = false;
       h.manager.request('online', bypassBackoff: true);
       await h.manager.idle(waitForPass: true);
 
       expect(h.api.calls, isNot(contains('cancelItem z-1')));
-      expect((await h.states())['z-1'], ServerItemState.expanded);
+      expect((await h.states())['z-1'], 'expanded');
     },
   );
 
@@ -1036,7 +1009,7 @@ void _freshManagerTests() {
     await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
     await h.store.insertAll(h.token, [
       newIntent('i-1', runId: run.runId),
-    ], state: ServerItemState.validating);
+    ], state: .validating);
     final before = (await h.runs.find(h.token, run.runId))!;
     h.clock.advance(const Duration(seconds: 1));
 
@@ -1045,7 +1018,7 @@ void _freshManagerTests() {
     final after = (await h.runs.find(h.token, run.runId))!;
     expect(after.state, UploadRunState.sending);
     expect(after.updatedAt, before.updatedAt);
-    expect((await h.states())['i-1'], ServerItemState.validating);
+    expect((await h.states())['i-1'], 'validating');
     expect(h.api.calls, isEmpty);
   });
 
@@ -1085,12 +1058,8 @@ void _freshManagerTests() {
         mtimeMs: null,
       ),
     );
-    await h.store.insertAll(h.token, [
-      intent('i-1'),
-    ], state: ServerItemState.reviewReady);
-    await h.store.insertAll(h.token, [
-      intent('i-2'),
-    ], state: ServerItemState.imported);
+    await h.store.insertAll(h.token, [intent('i-1')], state: .reviewReady);
+    await h.store.insertAll(h.token, [intent('i-2')], state: .imported);
     final before = (await h.runs.find(h.token, run.runId))!;
     final statesBefore = await h.states();
     h.clock.advance(const Duration(seconds: 1));
@@ -1129,22 +1098,17 @@ void _freshManagerTests() {
       ),
       runId: run.runId,
     );
-    await h.store.insertAll(h.token, [
-      intent('i-1'),
-    ], state: ServerItemState.allocated);
+    await h.store.insertAll(h.token, [intent('i-1')], state: .allocated);
     await h.store.insertAll(h.token, [
       for (final n in [2, 3, 4, 5]) intent('i-$n'),
-    ], state: ServerItemState.imported);
+    ], state: .imported);
     final statesBefore = await h.states();
 
     await h.manager.cancelRun(run.runId);
 
     final after = (await h.runs.find(h.token, run.runId))!;
     expect(after.state, UploadRunState.cancelled);
-    expect(await h.states(), {
-      ...statesBefore,
-      'i-1': UploadIntentState.cancelling,
-    });
+    expect(await h.states(), {...statesBefore, 'i-1': 'cancelling'});
     expect(h.api.calls, isEmpty);
   });
 
@@ -1179,10 +1143,8 @@ void _freshManagerTests() {
     await h.store.insertAll(h.token, [
       intent('i-1', 'b-1'),
       intent('i-2', 'b-1'),
-    ], state: UploadIntentState.allocating);
-    await h.store.insertAll(h.token, [
-      intent('i-3', 'b-2'),
-    ], state: UploadIntentState.allocated);
+    ], state: .allocating);
+    await h.store.insertAll(h.token, [intent('i-3', 'b-2')], state: .allocated);
     await DurableSubmission(
       db: h.db,
       binding: h.binding,
@@ -1195,7 +1157,7 @@ void _freshManagerTests() {
     );
     await _acceptedAllocation(h, 'b-2');
     await h.manager.cancel('i-2');
-    expect((await h.states())['i-2'], UploadIntentState.cancelling);
+    expect((await h.states())['i-2'], 'cancelling');
 
     await h.manager.cancelRun(run.runId);
 
@@ -1204,9 +1166,9 @@ void _freshManagerTests() {
       UploadRunState.cancelled,
     );
     expect(await h.states(), {
-      'i-1': ServerItemState.cancelled,
-      'i-2': ServerItemState.cancelled,
-      'i-3': UploadIntentState.cancelling,
+      'i-1': 'cancelled',
+      'i-2': 'cancelled',
+      'i-3': 'cancelling',
     });
     expect([
       for (final s in await h.submissions()) s['operation_uuid'],
@@ -1231,15 +1193,15 @@ void _freshManagerTests() {
     );
     await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
     const rowStates = {
-      'i-1': ServerItemState.allocated,
-      'i-2': UploadIntentState.transferring,
-      'i-3': ServerItemState.receiving,
-      'i-4': UploadIntentState.needsReselect,
-      'i-5': UploadIntentState.sourceChanged,
-      'i-6': ServerItemState.validating,
-      'i-7': ServerItemState.reviewReady,
-      'i-8': ServerItemState.failed,
-      'i-9': ServerItemState.imported,
+      'i-1': UploadItemState.allocated,
+      'i-2': UploadItemState.transferring,
+      'i-3': UploadItemState.receiving,
+      'i-4': UploadItemState.needsReselect,
+      'i-5': UploadItemState.sourceChanged,
+      'i-6': UploadItemState.validating,
+      'i-7': UploadItemState.reviewReady,
+      'i-8': UploadItemState.failed,
+      'i-9': UploadItemState.imported,
     };
     for (final MapEntry(key: item, value: state) in rowStates.entries) {
       await h.store.insertAll(h.token, [
@@ -1258,10 +1220,10 @@ void _freshManagerTests() {
     const kept = ['i-6', 'i-7', 'i-8', 'i-9'];
     final states = await h.states();
     for (final item in moved) {
-      expect(states[item], UploadIntentState.cancelling, reason: item);
+      expect(states[item], 'cancelling', reason: item);
     }
     for (final item in kept) {
-      expect(states[item], rowStates[item], reason: item);
+      expect(states[item], rowStates[item]!.wireName, reason: item);
     }
     expect(h.api.calls, isEmpty);
 
@@ -1276,7 +1238,7 @@ void _freshManagerTests() {
     expect(cancels, [for (final item in moved) 'cancelItem $item']);
     final sent = await h.states();
     for (final item in moved) {
-      expect(sent[item], ServerItemState.cancelled, reason: item);
+      expect(sent[item], 'cancelled', reason: item);
     }
   });
 
@@ -1294,17 +1256,17 @@ void _freshManagerTests() {
     await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
     await h.store.insertAll(h.token, [
       newIntent('i-1', runId: run.runId),
-    ], state: ServerItemState.allocated);
+    ], state: .allocated);
     await h.store.insertAll(h.token, [
       newIntent('i-2', runId: run.runId),
-    ], state: ServerItemState.imported);
+    ], state: .imported);
     await _acceptedAllocation(h, 'b-1');
 
     await h.manager.cancelRun(run.runId);
     await h.manager.idle();
 
     expect(h.api.calls, contains('cancelItem i-1'));
-    expect((await h.states())['i-1'], ServerItemState.cancelled);
+    expect((await h.states())['i-1'], 'cancelled');
     expect([for (final p in h.api.puts) p.itemUuid], isNot(contains('i-1')));
   });
 
@@ -1324,7 +1286,7 @@ void _freshManagerTests() {
       newIntent('i-1', batch: 'b-1', runId: run.runId),
       newIntent('i-2', index: 1, batch: 'b-1', runId: run.runId),
       newIntent('i-3', batch: 'b-2', runId: run.runId),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     await DurableSubmission(
       db: h.db,
       binding: h.binding,
@@ -1343,9 +1305,9 @@ void _freshManagerTests() {
     await h.manager.cancelRun(run.runId);
 
     final states = await h.states();
-    expect(states['i-1'], UploadIntentState.cancelling);
-    expect(states['i-2'], UploadIntentState.cancelling);
-    expect(states['i-3'], ServerItemState.cancelled);
+    expect(states['i-1'], 'cancelling');
+    expect(states['i-2'], 'cancelling');
+    expect(states['i-3'], 'cancelled');
     expect([
       for (final s in await h.submissions()) s['operation_uuid'],
     ], contains('b-1'));
@@ -1377,7 +1339,7 @@ void _freshManagerTests() {
     await h.pump();
 
     expect(allocations(), isEmpty);
-    expect((await h.states()).values.toSet(), {ServerItemState.cancelled});
+    expect((await h.states()).values.toSet(), {'cancelled'});
   });
 
   test('a files run found preparing when the manager starts goes on sending '
@@ -1405,7 +1367,7 @@ void _freshManagerTests() {
         ),
         runId: run.runId,
       ),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     h.manager.start();
     await h.verify();
@@ -1441,7 +1403,7 @@ void _freshManagerTests() {
         ),
         runId: run.runId,
       ),
-    ], state: ServerItemState.imported);
+    ], state: .imported);
 
     h.manager.start();
     await h.verify();

@@ -1,8 +1,8 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The filter key of the tokens the recap captures itself. The
 /// recap reads only a token's boundary and captured now, so it can also be

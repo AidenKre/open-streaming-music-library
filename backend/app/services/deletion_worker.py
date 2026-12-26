@@ -28,6 +28,7 @@ from app.services.journal_recovery import (
     finish_track_journal_rows,
     reached_durable_point,
 )
+from app.services.keyed_locks import LocksBusy
 
 # The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (
@@ -265,14 +266,12 @@ class DeletionExecutor:
             return self._finish(item, "failed", error="not_found")
         if facts["state"] == "tombstone":
             return self._finish(item, "already_deleted", tombstone_revision=facts["revision"])
-        lock = self._track_locks.lock_for(item["uuid_id"])
-        # A short bounded wait, never an unbounded one under another lock.
-        if not lock.acquire(timeout=self._lock_timeout_s):
-            return self._finish(item, "busy", error="busy")
         try:
-            status, cleanup = self._execute_locked(item)
-        finally:
-            lock.release()
+            # A short bounded wait, never an unbounded one under another lock.
+            with self._track_locks.lock_all((item["uuid_id"],), self._lock_timeout_s):
+                status, cleanup = self._execute_locked(item)
+        except LocksBusy:
+            return self._finish(item, "busy", error="busy")
         if cleanup is not None:
             job = (item["owner_id"], item["operation_uuid"])
             self._deferred.append((job, cleanup))

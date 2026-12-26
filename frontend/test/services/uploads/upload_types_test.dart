@@ -3,7 +3,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/upload_types.dart';
 
@@ -32,7 +31,7 @@ void main() {
     final rows = await h.intents();
     expect(
       rows.firstWhere((r) => r['item_uuid'] == 'u-2')['last_state'],
-      UploadIntentState.sourceChanged,
+      'source_changed',
     );
 
     // Selected with 3 bytes, then written to before it is read.

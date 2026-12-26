@@ -8,8 +8,8 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/listening_stats_service.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
 /// What the statistics page shows for the chosen range.
