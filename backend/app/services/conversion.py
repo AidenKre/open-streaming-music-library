@@ -45,6 +45,7 @@ from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
+from app.services.conversion_reservation import art_bytes, reservation_bytes
 from app.services.conversion_texts import (
     ALREADY_IN_FORMAT_ERROR,
     AUDIO_CHECK_STOPPED_ERROR,
@@ -352,76 +353,25 @@ def _probe_intrinsic_fields(
     return target_codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
 
 
-def _cut_short(original: Path, converted: Path) -> bool:
+def _cut_short(original: Path, converted: Path) -> bool | None:
     """Whether the converted file is more than a second shorter than its lossless
     original: a read error can end a transcode early without an error. False when a
     length is not certain: a lossy file may state an estimate, and of several audio
-    streams another one may have been converted."""
+    streams another one may have been converted. None when a probe gave no answer."""
     raw = ffprobe_for_metadata(original)
-    if raw is None or _audio_stream_count(raw) != 1:
+    if raw is None:
+        return None
+    if _audio_stream_count(raw) != 1:
         return False
     stated = build_track_metadata(raw)
     if stated is None or stated.duration is None or not is_lossless(stated.codec or ""):
         return False
-    read_back = build_track_metadata(ffprobe_for_metadata(converted) or {})
+    converted_raw = ffprobe_for_metadata(converted)
+    if converted_raw is None:
+        return None
+    read_back = build_track_metadata(converted_raw)
     length = None if read_back is None else read_back.duration
     return length is not None and length < stated.duration - 1
-
-
-def _estimate_output_bytes(
-    track: Track, source_size: int, target_codec: str, target_bitrate_kbps: int | None
-) -> int:
-    meta = track.metadata
-    duration = meta.duration or 0.0
-    if is_lossy(target_codec) and target_bitrate_kbps and duration > 0:
-        return int(duration * target_bitrate_kbps * 1000 / 8)
-    if meta.codec is not None and is_lossless(meta.codec):
-        return source_size  # lossless -> lossless: roughly the same size
-    if duration > 0 and meta.sample_rate_hz and meta.channels:
-        return int(duration * meta.sample_rate_hz * meta.channels * 2)  # 16-bit PCM bound
-    return source_size * 10
-
-
-# What one temporary file may hold for a cover picture whose size is not known.
-ART_UNKNOWN_BYTES = 16 * 1024 * 1024
-
-
-def _art_bytes(library: Library, track: Track, cover_art_dir: Path) -> int | None:
-    """The size of the track's attached picture, read without a tool: 0 when the
-    track has none; the size on disk of the stored image (the embedded picture's
-    bytes unchanged) when the track has one; None when that is not known."""
-    meta = track.metadata
-    if not meta.has_album_art:
-        return 0
-    cover = None if meta.cover_art_id is None else library.get_owned_cover_art(meta.cover_art_id)
-    if cover is None:
-        return None
-    try:
-        return os.stat(cover_art_dir / cover.file_name).st_size
-    except OSError:
-        return None
-
-
-def _reservation_bytes(
-    track: Track,
-    source: Path,
-    target_codec: str,
-    target_bitrate_kbps: int | None,
-    *,
-    art_bytes: int | None = None,
-) -> int:
-    """Peak usage is the transcoded temp + the tag-baked temp side by side
-    (the final move is a same-filesystem rename, the old master already
-    exists), so reserve ~2x the estimated output plus headroom. The picture is
-    copied into both temporary files, so it counts twice: ``art_bytes`` (None:
-    not known, so ``ART_UNKNOWN_BYTES`` per file)."""
-    try:
-        source_size = source.stat().st_size
-    except OSError:
-        source_size = 0
-    estimate = _estimate_output_bytes(track, source_size, target_codec, target_bitrate_kbps)
-    art = art_bytes if art_bytes is not None else ART_UNKNOWN_BYTES
-    return int(estimate * 2.2) + 16 * 1024 * 1024 + art * 2
 
 
 def _resolve_dest(
@@ -674,12 +624,12 @@ class ConversionOrchestrator:
             self.storage_ledger.check(
                 owner_id=library.owner_id,
                 purpose=CONVERSION,
-                nbytes=_reservation_bytes(
+                nbytes=reservation_bytes(
                     track,
                     source,
                     target_codec,
                     target_bitrate_kbps,
-                    art_bytes=_art_bytes(library, track, self.cover_art_dir),
+                    cover_bytes=art_bytes(library, track, self.cover_art_dir),
                 ),
             )
 
@@ -952,12 +902,12 @@ class ConversionOrchestrator:
         reservation = self.storage_ledger.reserve(
             owner_id=library.owner_id,
             purpose=CONVERSION,
-            nbytes=_reservation_bytes(
+            nbytes=reservation_bytes(
                 track,
                 source,
                 target_codec,
                 target_bitrate,
-                art_bytes=_art_bytes(library, track, self.cover_art_dir),
+                cover_bytes=art_bytes(library, track, self.cover_art_dir),
             ),
             subject_ref=str(job_id),
         )
@@ -984,12 +934,8 @@ class ConversionOrchestrator:
             self._bake_tags(library, run, track)
             converted = self._read_converted(library, run, source_side)
             # A changed original is no measure of the new file: the last check names it.
-            if (
-                not converted.audio_unchanged
-                and file_signature(source) == run.original_signature
-                and _cut_short(source, run.tagged_temp)
-            ):
-                raise ConversionFailed(CUT_SHORT_ERROR)
+            if not converted.audio_unchanged and file_signature(source) == run.original_signature:
+                self._refuse_cut_short(source, run.tagged_temp)
             with self.track_locks.lock(uuid_id):
                 current = self._recheck(library, run, track, converted.source_side)
                 if dest != source:
@@ -998,6 +944,16 @@ class ConversionOrchestrator:
                     self._swap_in_place(library, run, converted, current, source, root)
         finally:
             self._clean_up(run, reservation)
+
+    def _refuse_cut_short(self, original: Path, converted: Path) -> None:
+        short = _cut_short(original, converted)
+        if short is False:
+            return
+        if short:
+            raise ConversionFailed(CUT_SHORT_ERROR)
+        if self._registry.closed:
+            raise _StoppedByShutdown()
+        raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
 
     def _preflight(self, library: Library, job: dict) -> tuple[Track, Path, Path, Path]:
         """Every check ``enqueue`` made, made again: a queued job can sit behind
@@ -1401,28 +1357,24 @@ class ConversionOrchestrator:
         """The same-file swap was refused after its commit: take the commit back.
         The caller holds the track lock; ``before`` is the track as read under
         it just before the commit; ``original_in_place`` says that the file at
-        the master's path is still the very file that was there just before the
-        swap (same file, size and times); ``original_size`` is the size of the
-        file it reads as, written back with the row (None: unknown).
+        the master's path was not replaced by the swap (same file, size and times
+        as just before it); ``original_size`` is the size of the file it reads
+        as, written back with the row (None: unknown).
 
         One transaction (``undo_inplace_conversion``) writes the catalog row back,
-        deletes the journal row and fails the job: with ``SWAP_REFUSED_ERROR``,
-        retryable, or, when ``refused`` (the swap was refused by permission) is
-        not None, with ``PERMISSION_REFUSED_MESSAGE``, not retryable.
-        Then, in this order: the identity worker is woken (the commit's mark
-        stays: the unchanged file is hashed again, no old digest is put back
-        unverified); a durable point; the staged copy goes. Without the durable
-        point the staged copy stays: a power cut could bring its journal row
-        back, which needs it; the next start removes a copy no row names.
+        deletes the journal row and fails the job: with ``SWAP_REFUSED_ERROR``, retryable,
+        or, when ``refused`` (the swap was refused by permission) is not None,
+        with ``PERMISSION_REFUSED_MESSAGE``, not retryable.
+        Then the identity worker is woken (the commit's mark stays: the file is
+        hashed again, no old digest is put back unverified), and after a durable
+        point the staged copy goes. Without that point it stays: a power cut
+        could bring back the journal row, which needs it.
 
-        When the commit cannot be taken back (the transaction is refused; the
-        staged copy is no longer there, so the rename may have happened; or the
-        original is not shown to be in place: a file system that copies instead
-        of renaming can write over it and fail with the staged copy still there)
-        nothing is improvised: the committed conversion, its journal row and
-        whatever is staged stay, as after a crash at this instant, the job says
-        the next start checks the track, and every start reads the row until it
-        is settled."""
+        When the commit cannot be taken back (a refused transaction, a staged
+        copy that is gone, or an original not shown to be in place) nothing is
+        improvised: the conversion, its journal row and the staged copy stay, the
+        job says the next start checks the track, and every start reads the row
+        until it is settled."""
         undone = None
         if original_in_place and is_regular_file(staged):
             meta = before.metadata

@@ -9,6 +9,7 @@ from typing import cast
 import pytest
 
 from app.database.tracks import SIZE_UNCHANGED
+from app.models.track import Track
 from app.services import conversion, track_editor
 from tests.batch_edit_rig import FileRig
 from tests.conftest import AppClient
@@ -31,6 +32,7 @@ CUT_SHORT = (
 FILE_CHANGED = (
     "The track's file changed on the server during the conversion, so it was not converted."
 )
+UNCHECKED = "Conversion stopped before its audio check finished, so the original was kept."
 TRACK_CHANGED = "The track changed after the conversion was asked for. The original was kept."
 EDIT_REASON = "the file changed on the server during the edit"
 
@@ -53,9 +55,25 @@ class _Conversions:
         self.converted_length: str | None = "180.0"
         self.original_codec: str | None = None
         self.original_streams = 1
+        self.unanswered: str | None = None  # the length check's probe that fails
+        self.probed: list[Path] = []
+        self.stopping = False  # whether the server stops as that probe fails
         monkeypatch.setattr(conversion, "ffprobe_for_metadata", self._probe)
 
+    def _fails(self, path: Path) -> bool:
+        """The length check asks last: of the original once the converted file
+        has been read, of the converted file a second time."""
+        self.probed.append(path)
+        converted = [p for p in self.probed if p != self.source]
+        if path == self.source:
+            return self.unanswered == "original" and bool(converted)
+        return self.unanswered == "converted" and converted.count(path) == 2
+
     def _probe(self, path: Path) -> dict | None:
+        if self._fails(path):
+            if self.stopping:
+                self.patch.setattr(self.orch._registry, "_closed", True)
+            return None
         answer = probe_master(path)
         if answer is None:
             return None
@@ -145,6 +163,31 @@ def test_an_uncertain_length_of_the_original_refuses_nothing(
             target = ("alac", None)
 
     assert rig.run(*target)["status"] == "done"
+
+
+@pytest.mark.parametrize("unanswered", ["original", "converted"])
+def test_a_length_check_without_an_answer_keeps_the_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unanswered: str
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac", "flac")
+    original = rig.source.read_bytes()
+    rig.converted_length = "100.0"
+    rig.unanswered = unanswered
+
+    rig.assert_nothing_done(rig.run("mp3", 192), UNCHECKED, original)
+
+
+def test_a_length_check_ended_by_a_stop_of_the_server_leaves_the_job_queued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac", "flac")
+    original = rig.source.read_bytes()
+    rig.unanswered, rig.stopping = "original", True
+
+    job = rig.run("mp3", 192)
+
+    assert (job["status"], job["error_text"]) == ("queued", None)
+    _assert_track_untouched(rig.db, rig.track, rig.source, original)
 
 
 def _touch(path: Path) -> None:
@@ -275,10 +318,7 @@ def _replace_during_copy(
 def test_an_edit_of_many_tracks_keeps_a_file_that_changed_after_its_copy(
     files: FileRig, edit: dict[str, str], change: str
 ) -> None:
-    album = sorted(
-        (files.add_file(name) for name in ("Airbag", "Lucky", "Karma Police")),
-        key=lambda track: track.uuid_id,
-    )
+    album = _album(files)
     changed = album[1]
     before = files.files()
     rows = files.snapshot()
@@ -329,3 +369,10 @@ def test_an_edit_of_one_track_keeps_a_file_that_changed_after_its_copy(
     name = Path(track.file_path).relative_to(files.music).as_posix()
     assert files.files() == before | {name: kept[0]}
     assert files.snapshot() == rows
+
+
+def _album(files: FileRig) -> list[Track]:
+    return sorted(
+        (files.add_file(name) for name in ("Airbag", "Lucky", "Karma Police")),
+        key=lambda track: track.uuid_id,
+    )
