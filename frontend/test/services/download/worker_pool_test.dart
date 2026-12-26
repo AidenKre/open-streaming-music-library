@@ -540,9 +540,10 @@ void main() {
       // While the reset waits, a new download starts.
       queue.addAll([trackJob('b')]);
       pool.pump();
+      // The reset removes the folder: the new download has its file by then.
+      await atRenameB.future;
       timers.fire(WorkerPool.resetWorkerWaitBound);
       await reset;
-      await atRenameB.future;
 
       var deleted = false;
       delete = pool.fenceUuid('b').then((_) => deleted = true);
