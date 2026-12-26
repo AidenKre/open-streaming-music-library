@@ -22,8 +22,8 @@ def keep_typed_tags_in(
     """For an item whose commit failed back to review: write the tags typed for the commit
     into its detected metadata, so that every device reviews and imports them, and answer
     the item's hold reason: ``HoldReason.IMPORT_FAILED`` (offered "Try again", which
-    confirms without a review) for an item of Import without review with no typed tags,
-    else None. Inside the caller's transaction."""
+    confirms without a review) for an item of Import without review that never had typed
+    tags, else None. Inside the caller's transaction."""
     item = conn.execute(
         "SELECT auto_import, detected_metadata FROM upload_items"
         " WHERE owner_id = ? AND item_uuid = ?",
@@ -34,9 +34,11 @@ def keep_typed_tags_in(
         (owner, operation_uuid),
     ).fetchone()
     typed = json.loads(journal["edits"])
-    if not typed:
-        return HoldReason.IMPORT_FAILED.value if item["auto_import"] else None
     detected = json.loads(item["detected_metadata"])
+    if not typed:
+        # "Try again" would import the earlier typed tags, which this commit left out.
+        offers_retry = item["auto_import"] and "typed_tags" not in detected
+        return HoldReason.IMPORT_FAILED.value if offers_retry else None
     detected["tags"] = {**detected["tags"], **reviewed_fields(journal["edits"])}
     # An accepted commit applies these under its own edits.
     detected["typed_tags"] = typed

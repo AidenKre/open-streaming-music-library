@@ -70,6 +70,7 @@ from app.services.upload_journal import (
     commit_journal_fields,
     tag_write_supported,
     validated_extension,
+    with_typed_tags,
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
@@ -122,18 +123,16 @@ def accept(
         detected = (
             None if row["detected_metadata"] is None else json.loads(row["detected_metadata"])
         )
-        extension = validated_extension(detected)
-        if extension is None:
-            raise upload_item_not_committable(row["state"])
-        if request.write_tags and not tag_write_supported(detected):
+        if request.write_tags and tag_write_supported(detected) is False:
             raise tag_write_unsupported()
         ack = request.acknowledged_duplicates
+        edits = request.edits.edit_fields()
         return commit_journal_fields(
             row,
             owner_id=library.owner_id,
             uploads_root=uploads_root,
             operation_uuid=str(request.operation_uuid),
-            edits=request.edits.edit_fields(),
+            edits=edits if request.use_file_tags else with_typed_tags(row, edits),
             write_tags=request.write_tags,
             acknowledged={"library_tracks": ack.library_tracks, "staged_items": ack.staged_items},
             new_uuid=new_uuid(),

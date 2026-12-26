@@ -766,6 +766,7 @@ class CommitBody {
     required this.edits,
     required this.writeTags,
     required this.acknowledged,
+    this.useFileTags = false,
   });
   final int baseReviewVersion;
 
@@ -774,6 +775,9 @@ class CommitBody {
   final bool writeTags;
   final AcknowledgedDuplicates acknowledged;
 
+  /// Import the file's own tags, not those typed for an earlier, failed try.
+  final bool useFileTags;
+
   Map<String, dynamic> toJson() {
     final keys = edits.keys.toList()..sort();
     return {
@@ -781,6 +785,7 @@ class CommitBody {
       'edits': {for (final k in keys) k: edits[k]},
       'write_tags': writeTags,
       'acknowledged_duplicates': acknowledged.toJson(),
+      if (useFileTags) 'use_file_tags': true,
     };
   }
 }

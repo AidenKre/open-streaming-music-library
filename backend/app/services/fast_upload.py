@@ -12,7 +12,11 @@ from app.database.core import tag_match_key
 from app.database.database import Database
 from app.services.duplicate_detection import DuplicateReport, TrackRef
 from app.services.lost_tracks import gone_tracks_of
-from app.services.upload_journal import commit_journal_fields, validated_extension
+from app.services.upload_journal import (
+    commit_journal_fields,
+    validated_extension,
+    with_typed_tags,
+)
 
 Decide = Callable[[Sequence[ExactMatchTags], str], FastDecision]
 _CommitFields = Callable[[dict, str, str], dict]
@@ -93,7 +97,7 @@ def fast_upload_steps(
             owner_id=claimed["owner_id"],
             uploads_root=uploads_root,
             operation_uuid=operation_uuid,
-            edits={},
+            edits=with_typed_tags(row, {}),
             write_tags=False,
             acknowledged={},
             new_uuid=new_uuid,

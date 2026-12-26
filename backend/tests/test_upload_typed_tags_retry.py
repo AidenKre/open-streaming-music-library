@@ -22,7 +22,12 @@ from tests.upload_commit_fixtures import (
 
 
 def _confirm(
-    db: OwnedTestDatabase, music: Path, staged: dict, *, edits: dict | None = None
+    db: OwnedTestDatabase,
+    music: Path,
+    staged: dict,
+    *,
+    edits: dict | None = None,
+    use_file_tags: bool = False,
 ) -> dict:
     """A device that has no draft of its own confirms the item as the server shows it."""
     item = must(db.get_upload_item(staged["item_uuid"], owner_id=db.owner_id))
@@ -35,6 +40,7 @@ def _confirm(
         acknowledged_duplicates=AcknowledgedDuplicates(
             library_tracks=frozenset(), staged_items=frozenset()
         ),
+        use_file_tags=use_file_tags,
     )
     accept_request(
         Library(db, db.owner_id),
@@ -111,3 +117,21 @@ def test_a_year_typed_after_a_failed_import_replaces_the_typed_date(
     assert make_commit_worker(db, music).process_one() == "prepared"
     final = json.loads(journal(db, last)["final_metadata"])
     assert (final["year"], final["date"]) == (2001, "2001")
+
+
+def test_a_skip_imports_the_files_own_tags_and_keeps_the_typed_ones_for_the_review(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    staged = import_without_review(db, ready_item(db, music / ".uploads"))
+    accept(db, staged, edits={"title": "Typed"})
+    _fail_for_no_room(db, music)
+
+    skipped = _confirm(db, music, staged, use_file_tags=True)
+    _fail_for_no_room(db, music)
+    reason, tags = _shown(db, staged)
+    assert (reason, tags["title"]) == (None, "Typed")
+
+    skipped = _confirm(db, music, staged, use_file_tags=True)
+    assert make_commit_worker(db, music).process_one() == "prepared"
+    own = staged["meta"]["tags"]["title"]
+    assert json.loads(journal(db, skipped)["final_metadata"])["title"] == own

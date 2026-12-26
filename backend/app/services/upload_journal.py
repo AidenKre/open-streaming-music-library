@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-from app.core.invariant import not_none
 from app.services.metadata import is_wav
 from app.services.upload_errors import upload_item_not_committable
 from app.services.upload_receipt import _item_dir
@@ -31,6 +30,16 @@ def tag_write_supported(detected: dict | None) -> bool | None:
     return not is_wav(Path("x" + extension))
 
 
+def with_typed_tags(row: dict, edits: dict) -> dict:
+    """``edits`` over the tags typed for an earlier, failed commit of the item; an edit of
+    year or date replaces both."""
+    stored = row["detected_metadata"]
+    typed = {} if stored is None else json.loads(stored).get("typed_tags", {})
+    if edits.keys() & {"year", "date"}:
+        typed = {k: v for k, v in typed.items() if k not in ("year", "date")}
+    return {**typed, **edits}
+
+
 def commit_journal_fields(
     row: dict,
     *,
@@ -45,19 +54,15 @@ def commit_journal_fields(
     """The journal fields an accepted commit freezes, whoever made the commit. ``row`` is the item
     with its private ``source_path`` and ``detected_metadata``; ``acknowledged`` holds the
     ``library_tracks`` and ``staged_items`` UUIDs the commit acknowledged (none when absent);
-    ``new_uuid`` is the track UUID reserved for the result. Tags typed for an earlier, failed
-    commit of the item are kept under ``edits``; an edit of year or date replaces both."""
+    ``new_uuid`` is the track UUID reserved for the result."""
     detected = None if row["detected_metadata"] is None else json.loads(row["detected_metadata"])
     extension = validated_extension(detected)
     if extension is None:
         raise upload_item_not_committable(row["state"])
-    typed = not_none(detected, "the detected metadata").get("typed_tags", {})
-    if edits.keys() & {"year", "date"}:
-        typed = {k: v for k, v in typed.items() if k not in ("year", "date")}
     return {
         "base_review_version": row["review_version"],
         "reserved_track_uuid": new_uuid,
-        "edits": json.dumps({**typed, **edits}),
+        "edits": json.dumps(edits),
         "write_tags": 1 if write_tags else 0,
         "acknowledged_duplicates": json.dumps(
             {

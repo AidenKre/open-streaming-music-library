@@ -317,6 +317,7 @@ void main() {
       expect(body['base_review_version'], 3);
       expect(body['edits'], {'album': null, 'title': 'New'});
       expect(body['write_tags'], isTrue);
+      expect(body, isNot(contains('use_file_tags')));
       expect(body['acknowledged_duplicates'], {
         'library_tracks': <dynamic>[],
         'staged_items': <dynamic>[],
@@ -337,6 +338,7 @@ void main() {
       final body = transport.sent.single.$3;
       expect(body['edits'], <String, Object?>{});
       expect(body['write_tags'], isFalse);
+      expect(body['use_file_tags'], isTrue);
       expect(body['base_review_version'], 3);
     });
 
