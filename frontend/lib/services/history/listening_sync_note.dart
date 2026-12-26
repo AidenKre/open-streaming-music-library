@@ -9,6 +9,7 @@ final class ListeningSyncNote {
   const ListeningSyncNote({
     required this.serverWithoutSync,
     required this.syncProblem,
+    required this.syncFailed,
     this.refusal,
     required this.pendingListens,
     required this.allUploaded,
@@ -21,16 +22,19 @@ final class ListeningSyncNote {
     required int pendingListens,
   }) {
     final serverWithoutSync = diagnostics?.waitingForServerSupport ?? false;
-    final syncProblem =
+    final syncFailed =
         diagnostics != null &&
         !serverWithoutSync &&
-        (diagnostics.lastError != null ||
-            diagnostics.quarantined > 0 ||
-            diagnostics.frozenListens > 0 ||
-            diagnostics.listenError != null);
+        (diagnostics.lastError != null || diagnostics.quarantined > 0);
+    final syncProblem =
+        syncFailed ||
+        diagnostics != null &&
+            !serverWithoutSync &&
+            (diagnostics.frozenListens > 0 || diagnostics.listenError != null);
     return ListeningSyncNote(
       serverWithoutSync: serverWithoutSync,
       syncProblem: syncProblem,
+      syncFailed: syncFailed,
       refusal: syncProblem ? diagnostics.syncRefusal : null,
       pendingListens: pendingListens,
       allUploaded:
@@ -47,6 +51,9 @@ final class ListeningSyncNote {
   /// Sync or listen recording is failing: other devices' listens (or some
   /// of this device's) may be missing.
   final bool syncProblem;
+
+  /// Sync itself is failing, not only the saving of a listen.
+  final bool syncFailed;
 
   /// The server's own sentence when the sync problem is a final refusal.
   final String? refusal;

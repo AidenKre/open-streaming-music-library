@@ -10,7 +10,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
-from typing import Protocol
+from typing import NoReturn, Protocol
 
 from app.database import Database
 from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool, base_budget
@@ -24,6 +24,11 @@ class PoolWorker(Protocol):
     def request_stop(self) -> object: ...
 
     def join(self, timeout: float | None = ..., /) -> object: ...
+
+
+def no_room_question(path: object) -> NoReturn:
+    """The disk reader of a worker's list of waiting work whose waits ask for no room."""
+    raise AssertionError("this wait asks no room question")
 
 
 class SourcePoolRig[W: PoolWorker]:

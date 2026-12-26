@@ -1,6 +1,9 @@
 // Every editable field resolves in Get info's pre-filled values and in the
 // server values the edit outbox compares a 409 against; the fields that
 // offer suggestions are one exported set.
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/track_metadata_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
@@ -20,6 +23,8 @@ const _values = <String, Object>{
 };
 
 void main() {
+  _serverListTests();
+
   test('the fixture names every editable field', () {
     expect({
       for (final f in defaultEditableTrackFields) f.key,
@@ -87,5 +92,20 @@ void main() {
         if (f.valueType == 'text') f.key,
     };
     expect(text.containsAll(suggestedEditableFields), isTrue);
+  });
+}
+
+void _serverListTests() {
+  // The server's tests hold what it lists to the same file.
+  test('the built-in list is the one the server gives', () {
+    final listed = jsonDecode(
+      File(
+        '../backend/tests/contracts/editable_fields.json',
+      ).readAsStringSync(),
+    );
+    expect([
+      for (final field in defaultEditableTrackFields)
+        {'key': field.key, 'label': field.label, 'valueType': field.valueType},
+    ], listed);
   });
 }

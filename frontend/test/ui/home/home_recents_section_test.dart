@@ -5,20 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_home_controls.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/library_seed.dart' show databaseWithAlbum;
 import '../browse_harness.dart';
 
 TrackUI _track(String uuid) => TrackUI(
@@ -52,7 +52,7 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = testDatabase(closeAtEnd: false);
+    db = await databaseWithAlbum(_album, closeAtEnd: false);
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {
@@ -70,7 +70,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      harness.wrap(
+      harness.wrapSignedIn(
         inScaffold ? const Scaffold(body: HomePage()) : const HomePage(),
         overrides: [homeControlsProvider.overrideWithValue(fake)],
       ),
@@ -88,7 +88,7 @@ void main() {
   });
 
   group('states', () {
-    testWidgets('settled empty hides the title; the chip stays (O6)', (
+    testWidgets('settled empty hides the title; the chip stays', (
       tester,
     ) async {
       await pumpHome(
@@ -204,7 +204,7 @@ void main() {
       await pumpHome(tester, fake);
       await tester.tap(find.text('Second'));
       await tester.pumpAndSettle();
-      expect(find.byType(TracksPage), findsOneWidget);
+      expect(find.byType(AlbumPage), findsOneWidget);
       expect(fake.played, isEmpty);
       expect(harness.audio.calls, isEmpty);
       await teardownTree(tester);
@@ -217,14 +217,14 @@ void main() {
       await pumpHome(tester, fake);
       await tester.tap(find.byKey(const ValueKey('artist:1')));
       await tester.pumpAndSettle();
-      expect(find.byType(AlbumsPage), findsOneWidget);
+      expect(find.byType(ArtistPage), findsOneWidget);
       expect(fake.played, isEmpty);
       expect(harness.audio.calls, isEmpty);
       await teardownTree(tester);
     });
   });
 
-  testWidgets('the rail keeps its anchor and offers New activity (O7)', (
+  testWidgets('the rail keeps its anchor and offers New activity', (
     tester,
   ) async {
     final ids = [for (var i = 0; i < 10; i++) 't$i'];

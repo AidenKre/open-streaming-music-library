@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
 

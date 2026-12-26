@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
@@ -8,10 +6,10 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
+import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/snapshot_paging_controller.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/library_actions.dart';
-import 'package:frontend/ui/snapshot_paging_controller.dart';
 
 /// See all's input and presentation state.
 abstract interface class SeeAllRecentsControls implements Listenable {
@@ -64,16 +62,14 @@ final seeAllRecentsControllerFactoryProvider = Provider<SeeAllRecentsFactory>(
           SeeAllRecentsController(ref, initialDownloaded: initialDownloaded),
 );
 
-class SeeAllRecentsController
-    extends SnapshotPagingController<ResolvedRecent, RecentRef>
+class SeeAllRecentsController extends ChangeNotifier
     implements SeeAllRecentsControls {
-  static const _pageSize = 50;
-
   SeeAllRecentsController(this._ref, {required bool initialDownloaded}) {
     _filters = _ref.read(browseFilterControllerFactoryProvider)(
       policy: OfflineFilterPolicy.manual,
       initial: initialDownloaded,
     );
+    _pages.addListener(notifyListeners);
     _filters.addListener(refresh);
     refresh();
   }
@@ -83,10 +79,15 @@ class SeeAllRecentsController
   late final RecentsSnapshotPager _pager = _ref.read(
     recentsSnapshotPagerProvider,
   );
-  StreamSubscription<List<ResolvedRecent>>? _watch;
-
-  List<ResolvedRecent>? _rows;
-  List<FeedEntity>? _entities;
+  late final _pages = SnapshotPagingController<ResolvedRecent, RecentRef>(
+    pageSize: 50,
+    capture: (_) async =>
+        (await _pager.capture(downloadedOnly: filters.downloaded), null),
+    readPage: _pager.page,
+    watchRows: (token, rows) =>
+        _pager.watchLoaded(token, [for (final row in rows) row.ref]),
+    watchFreshness: _pager.watchFreshness,
+  );
 
   @override
   BrowseFilters get filters => _filters.filters;
@@ -95,77 +96,41 @@ class SeeAllRecentsController
   void setDownloaded(bool value) => _filters.setDownloaded(value);
 
   @override
-  List<FeedEntity>? get entities => _entities;
+  List<FeedEntity>? get entities => switch (_pages.rows) {
+    null => null,
+    final rows => [for (final row in rows) ?feedEntityOf(row.entity)],
+  };
+
+  @override
+  bool get hasMore => _pages.hasMore;
+
+  @override
+  bool get failed => _pages.failed;
+
+  @override
+  SnapshotStaleness get notice => _pages.notice;
+
+  @override
+  int get snapshotEpoch => _pages.snapshotEpoch;
+
+  @override
+  void loadMore() => _pages.loadMore();
+
+  @override
+  void retry() => _pages.retry();
+
+  @override
+  void refresh() => _pages.refresh();
 
   @override
   Future<PlaybackOutcome> playTrack(TrackUI track) =>
       _ref.read(libraryActionsProvider).playRecentTrack(track);
 
   @override
-  Future<SnapshotPageResult<ResolvedRecent, RecentRef>> fetchPage(
-    HistorySnapshotToken token,
-    RecentRef? after,
-  ) => _pager.page(token, after, _pageSize);
-
-  @override
-  Future<(HistorySnapshotToken, SnapshotPageResult<ResolvedRecent, RecentRef>?)>
-  captureSnapshot() async =>
-      (await _pager.capture(downloadedOnly: filters.downloaded), null);
-
-  @override
-  Stream<SnapshotStaleness> watchFreshness(HistorySnapshotToken token) =>
-      _pager.watchFreshness(token);
-
-  @override
-  void onPage(
-    List<ResolvedRecent> rows,
-    int generation,
-    HistorySnapshotToken token,
-  ) {
-    _rows = [...?_rows, ...rows];
-    _entities = _toEntities(_rows!);
-    _watchLoaded(generation, token);
-  }
-
-  @override
-  void onExpired() {
-    _rows ??= const [];
-    _entities ??= const [];
-  }
-
-  @override
-  void resetRows() {
-    _rows = null;
-    _entities = null;
-  }
-
-  void _watchLoaded(int generation, HistorySnapshotToken token) {
-    unawaited(_watch?.cancel());
-    late final StreamSubscription<List<ResolvedRecent>> sub;
-    final refs = [for (final r in _rows!) r.ref];
-    sub = _pager.watchLoaded(token, refs).listen((rows) {
-      // Emissions of a replaced watch are ignored even if they arrive.
-      if (isStale(generation) || !identical(_watch, sub)) return;
-      _rows = rows;
-      _entities = _toEntities(rows);
-      notifyListeners();
-    }, onError: (Object _) {});
-    _watch = sub;
-  }
-
-  List<FeedEntity> _toEntities(List<ResolvedRecent> rows) => [
-    for (final r in rows) ?feedEntityOf(r.entity),
-  ];
-
-  @override
-  void cancelLoaded() {
-    unawaited(_watch?.cancel());
-    _watch = null;
-  }
-
-  @override
-  void onDispose() {
+  void dispose() {
     _filters.removeListener(refresh);
     _filters.dispose();
+    _pages.dispose();
+    super.dispose();
   }
 }
