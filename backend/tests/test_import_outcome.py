@@ -27,6 +27,7 @@ from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import stored_tracks
 from tests.schema_fixtures import INIT_SQL
 from tests.sqlite_helpers import sqlite_error
 
@@ -110,7 +111,7 @@ def test_an_imported_file_says_so(env: tuple[OwnedTestDatabase, int, Organizer, 
     db, sam, organizer, tmp = env
     with _tags():
         assert organizer.organize(_source(tmp)) is ImportOutcome.IMPORTED
-    assert len(db.get_tracks(owner_id=sam)) == 1
+    assert len(stored_tracks(db, owner_id=sam)) == 1
 
 
 def test_a_duplicate_destination_is_the_files_own_refusal(
@@ -122,7 +123,7 @@ def test_a_duplicate_destination_is_the_files_own_refusal(
         again = _source(tmp)
         assert organizer.organize(again) is ImportOutcome.ALREADY_IN
     assert again.read_bytes() == b"audio"
-    assert len(db.get_tracks(owner_id=sam)) == 1
+    assert len(stored_tracks(db, owner_id=sam)) == 1
 
 
 def test_a_file_without_metadata_is_the_files_own_refusal(
@@ -131,7 +132,7 @@ def test_a_file_without_metadata_is_the_files_own_refusal(
     db, sam, organizer, tmp = env
     with _tags(title=None):
         assert organizer.organize(_source(tmp)) is ImportOutcome.FAILS_CHECK
-    assert db.get_tracks(owner_id=sam) == []
+    assert stored_tracks(db, owner_id=sam) == []
 
 
 def test_add_track_giving_up_on_a_locked_database_is_environmental(
@@ -156,7 +157,7 @@ def test_add_track_giving_up_on_a_locked_database_is_environmental(
     # Rolled back: the file is where it was and nothing is left in the library.
     assert source.read_bytes() == b"audio"
     assert _library_files(tmp) == []
-    assert db.get_tracks(owner_id=sam) == []
+    assert stored_tracks(db, owner_id=sam) == []
 
 
 def test_a_rename_refused_across_mounts_is_environmental(
@@ -179,7 +180,7 @@ def test_a_rename_refused_across_mounts_is_environmental(
     assert not outcome.belongs_to_file
     assert source.read_bytes() == b"audio"
     assert _library_files(tmp) == []
-    assert db.get_tracks(owner_id=sam) == []
+    assert stored_tracks(db, owner_id=sam) == []
 
 
 def test_a_file_that_changes_after_it_was_read_is_left_untouched(tmp_path: Path) -> None:
@@ -217,5 +218,5 @@ def test_a_file_that_changes_after_it_was_read_is_left_untouched(tmp_path: Path)
     assert outcome is ImportOutcome.CHANGED
     assert source.read_bytes() == b"audio more audio"
     assert _library_files(tmp_path) == []
-    assert db.get_tracks(owner_id=sam) == []
+    assert stored_tracks(db, owner_id=sam) == []
     assert warmed == []

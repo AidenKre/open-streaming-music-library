@@ -20,7 +20,7 @@ from app.services.import_outcome import ImportOutcome
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_rows import _identity
 from tests.recorded_conversion_tools import _RecordedTools
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.test_identity_conversion import _writer_world
 from tests.test_identity_ingest import (
     _flac,
@@ -53,7 +53,7 @@ def test_an_ingest_stores_the_moved_masters_stat(
 
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
-    [track] = db.get_tracks()
+    [track] = stored_tracks(db)
     [row] = _row(db)
     assert row["exact_state"] == "current"
     assert _snapshot(row) == _expected(track.file_path)

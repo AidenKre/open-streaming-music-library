@@ -22,6 +22,16 @@ final wholeLibrary = QueryList(_everyTrack);
 /// How many tracks the library on this device has.
 final libraryTrackCountProvider = listCountProvider(_everyTrack);
 
+/// Whether the library on this device has a track; true when that cannot be
+/// read. Null while it is not known.
+final libraryHasMusicProvider = Provider.autoDispose<bool?>(
+  (ref) => switch (ref.watch(libraryTrackCountProvider)) {
+    AsyncValue(value: final count?) => count > 0,
+    AsyncValue(hasError: true) => true,
+    _ => null,
+  },
+);
+
 /// Every downloaded track of the library.
 final downloadedLibrary = QueryList(_everyDownload);
 

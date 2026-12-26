@@ -37,6 +37,7 @@ from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     zip_of_marker,
 )
 from tests.owned_database import add_test_user
+from tests.rows import stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
@@ -71,8 +72,8 @@ def test_imported_archives_are_deleted_and_the_workspace_is_left_empty(
 
     db, admin_id = _boot_and_drain(configure_app)
 
-    assert [t.metadata.title for t in Library(db, sam_id).get_tracks()] == ["Lucky"]
-    assert [t.metadata.title for t in Library(db, admin_id).get_tracks()] == ["Airbag"]
+    assert [t.metadata.title for t in stored_tracks(Library(db, sam_id))] == ["Lucky"]
+    assert [t.metadata.title for t in stored_tracks(Library(db, admin_id))] == ["Airbag"]
     assert not sam_zip.exists() and not admin_zip.exists()
     assert not (tmp_path / "import-users" / "sam" / ".imported").exists()
     assert not (tmp_path / "import" / ".imported").exists()
@@ -89,13 +90,13 @@ def test_a_restart_neither_re_extracts_nor_duplicates_a_vacated_track(
         sam_id = add_test_user(c.app.state.database, "sam")
     zip_of_marker(tmp_path / "import-users" / "sam" / "album.zip", "Lucky")
     db, _ = _boot_and_drain(configure_app)
-    (track,) = Library(db, sam_id).get_tracks()
+    (track,) = stored_tracks(Library(db, sam_id))
     track.file_path.rename(track.file_path.with_suffix(".m4a"))
 
     for _ in range(2):
         db, _ = _boot_and_drain(configure_app)
 
-        assert len(Library(db, sam_id).get_tracks()) == 1
+        assert len(stored_tracks(Library(db, sam_id))) == 1
         assert [p for p in (tmp_path / "import-users" / "sam").rglob("*") if p.is_file()] == []
         assert [f for f in _workspace_files(tmp_path) if "/" in f] == []
 
@@ -117,7 +118,7 @@ def _sam_zip_kept_then_imported(
     with inject(), caplog.at_level(logging.INFO):
         db, _ = _boot_and_drain(configure_app)
 
-    assert Library(db, sam_id).get_tracks() == []
+    assert stored_tracks(Library(db, sam_id)) == []
     assert sam_zip.read_bytes() == before
     assert not (tmp_path / "import-users" / "sam" / ".imported").exists()
     assert [f for f in _workspace_files(tmp_path) if "/" in f] == []
@@ -129,7 +130,7 @@ def _sam_zip_kept_then_imported(
 
     db, _ = _boot_and_drain(configure_app)
 
-    assert [t.metadata.title for t in Library(db, sam_id).get_tracks()] == ["Lucky"]
+    assert [t.metadata.title for t in stored_tracks(Library(db, sam_id))] == ["Lucky"]
     assert not sam_zip.exists()
     assert not (tmp_path / "import-users" / "sam" / ".imported").exists()  # all imported: deleted
 

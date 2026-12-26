@@ -66,10 +66,13 @@ class ConversionJob extends ValueEqual {
   bool get isCancelled => status is ConversionCancelled;
 
   /// Still occupying a slot in the backend's scheduler.
-  bool get isActive => isQueued || isRunning;
+  bool get isActive => !isTerminal;
 
   /// Reached an end state; polling for this job can stop.
-  bool get isTerminal => isDone || isFailed || isCancelled;
+  bool get isTerminal => switch (status) {
+    ConversionQueued() || ConversionRunning() => false,
+    ConversionDone() || ConversionFailed() || ConversionCancelled() => true,
+  };
 
   ConversionJob withStatus(ConversionStatus status) => ConversionJob(
     jobId: jobId,
