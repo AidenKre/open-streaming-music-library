@@ -29,10 +29,6 @@ def _original(manager: OwnedManager, art_id: int) -> Path:
     return must(manager.get_album_art(art_id))
 
 
-def _thumbnails(original: Path) -> list[Path]:
-    return [thumbnail_path(original, size) for size in THUMBNAIL_SIZES]
-
-
 def _produce_both(manager: OwnedManager, art_id: int) -> list[Path]:
     paths = [must(manager.get_thumbnail(art_id, size)) for size in THUMBNAIL_SIZES]
     assert all(path.is_file() for path in paths)

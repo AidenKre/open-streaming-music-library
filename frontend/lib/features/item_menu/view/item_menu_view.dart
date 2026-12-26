@@ -73,7 +73,7 @@ class ItemMenu extends ConsumerWidget {
 
   CoverShape get _coverShape => switch (subject.scope) {
     ArtistScope() => .round,
-    AlbumScope() || TrackScope() || TracksScope() => .square,
+    AlbumScope() || TrackScope() => .square,
   };
 }
 

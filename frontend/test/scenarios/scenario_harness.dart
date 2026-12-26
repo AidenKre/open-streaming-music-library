@@ -58,15 +58,15 @@ class ScenarioProbe {
           args,
           scenarios: scenarios,
           debug: debug,
-          start: _attach,
+          start: attach,
           painted: painted,
         ).whenComplete(() => finished = true),
       );
     });
   }
 
-  // `runApp` itself refuses to run inside the capturing zone.
-  void _attach(Widget app) {
+  /// Shows [app]. `runApp` itself refuses to run inside the capturing zone.
+  void attach(Widget app) {
     starts++;
     final binding = tester.binding;
     binding.attachRootWidget(binding.wrapWithDefaultView(app));

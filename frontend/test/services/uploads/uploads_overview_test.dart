@@ -1399,7 +1399,6 @@ void main() {
       updatedAt: createdAt,
       itemCount: tally?.total ?? 0,
       stateCounts: const {},
-      itemsPath: '/tracks/uploads/$id/items',
       tally: tally,
       importFailed: importFailed,
     );
