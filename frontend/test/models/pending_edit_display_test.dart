@@ -122,6 +122,28 @@ void main() {
     });
   });
 
+  test('a title, artist or album of only spaces reads as none', () {
+    expect(editTrackName(track: _track(title: '   ')), 'Unknown track');
+    expect(
+      editTrackName(originalValuesJson: '{"title":"  ","artist":"Band"}'),
+      'Unknown track',
+    );
+    expect(
+      editTrackName(
+        track: _track(title: ' ', artist: 'Band'),
+        originalValuesJson: '{"title":"Before","artist":"  "}',
+      ),
+      'Before',
+    );
+    expect(
+      editCollectionName(
+        isAlbum: true,
+        originalValuesJson: '{"album":"  ","artist":"Band"}',
+      ),
+      'Singles — Band',
+    );
+  });
+
   test('an edit of a whole album or artist is named by what it had before', () {
     String album(String? before) =>
         editCollectionName(isAlbum: true, originalValuesJson: before);
