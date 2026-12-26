@@ -13,6 +13,9 @@ enum PageAction {
 /// What a page has to show in place of, or as, its content.
 sealed class LoadStatus extends ValueEqual {
   const LoadStatus();
+
+  /// The buttons that its card offers.
+  List<PageAction> get actions => const [];
 }
 
 final class LoadingStatus extends LoadStatus {
@@ -33,6 +36,7 @@ final class EmptyStatus extends LoadStatus {
 
   /// Null: the page's default empty card.
   final String? message;
+  @override
   final List<PageAction> actions;
 
   @override
@@ -54,6 +58,7 @@ final class ErrorStatus extends LoadStatus {
 
   /// Only where retrying can help.
   final bool canRetry;
+  @override
   final List<PageAction> actions;
 
   @override

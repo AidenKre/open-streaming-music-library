@@ -4,6 +4,8 @@ import 'dart:ui' show Rect;
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/library/viewmodel/build_library_state.dart';
 import 'package:frontend/features/library/viewmodel/library_commands.dart';
+import 'package:frontend/features/library/viewmodel/library_mode.dart';
+import 'package:frontend/features/library/viewmodel/library_picked_actions.dart';
 import 'package:frontend/features/library/viewmodel/library_reading.dart';
 import 'package:frontend/features/library/viewmodel/library_sorts.dart';
 import 'package:frontend/features/library/viewmodel/library_state.dart';
@@ -38,12 +40,20 @@ typedef _ListAction =
       PlayableList list,
     );
 
+typedef _CollectionStart =
+    Future<PlaybackOutcome> Function(ArtistScope artist, {bool downloadedOnly});
+
 /// The Library page. It is the first page of its tab, so it lives as long as
 /// the session: the tab, the orders, the search text, the filter, the picks
 /// and the rows stay while another page is shown.
 class LibraryViewModel extends ViewModel<LibraryState>
     implements LibraryCommands {
   late final _runner = LibraryActionRunner(() => ref, onBusy: _onBusy);
+  late final _picked = LibraryPickedActions(
+    () => ref,
+    _runner,
+    onEnd: () => _setMode(const BrowseMode()),
+  );
   late LibraryReading _reading;
   MediaKind _tab = MediaKind.artists;
 
@@ -53,7 +63,8 @@ class LibraryViewModel extends ViewModel<LibraryState>
   BrowseFilters _filters = const BrowseFilters();
   bool _wasOffline = false;
   bool _isShufflingLibrary = false;
-  bool _isSelecting = false;
+  LibraryMode _mode = const BrowseMode();
+  int _openings = 0;
   late LibrarySelection _selection;
 
   @override
@@ -70,8 +81,9 @@ class LibraryViewModel extends ViewModel<LibraryState>
         kind: _tab,
         sort: _sorts[_tab] ?? _tab.firstSort,
         searchText: ref.watch(librarySearchTextProvider).text,
-        filter: LibraryFilter.ofDownloadedOnly(_filters.downloaded),
+        filter: _filter,
       ),
+      _mode,
     );
     _selection = ref.watch(librarySelectionProvider);
     // Rows that are not read yet leave the picks in the order they had.
@@ -85,11 +97,49 @@ class LibraryViewModel extends ViewModel<LibraryState>
     _reading,
     isBusy: _runner.busy,
     isShufflingLibrary: _isShufflingLibrary && _runner.busy,
-    isSelecting: _isSelecting,
     selection: _selection,
+    openings: _openings,
   );
 
   void _onBusy(bool busy) => state = _currentState();
+
+  LibraryFilter get _filter =>
+      _mode.filterWith(isDownloadedOnly: _filters.downloaded);
+
+  @override
+  void openWith(OpenLibrary library) {
+    final OpenLibrary(:tab, :pick, :downloadedOnly) = library;
+    _tab = tab ?? (pick == null ? MediaKind.artists : MediaKind.albums);
+    if (downloadedOnly) {
+      _filters = _filters.userSetDownloaded(true);
+    } else if (pick == null) {
+      _filters = BrowseFilters.initial(
+        isOffline: ref.read(offlineModeProvider),
+      );
+    }
+    _searchText.clear();
+    _openings++;
+    _setMode(pick == null ? const BrowseMode() : PickMode(pick));
+  }
+
+  @override
+  void pressAction(PageAction action) {
+    if (!state.status.actions.contains(action)) return;
+    switch (action) {
+      case PageAction.uploadFiles:
+        _goTo(const OpenUploads());
+      case PageAction.browseServer:
+        _setDownloaded(false);
+      case PageAction.playOffline:
+        _setDownloaded(true);
+      case PageAction.shuffleDownloaded:
+        unawaited(
+          _runner.run((actions) => actions.shuffleList(downloadedLibrary)),
+        );
+      case PageAction.retrySync:
+        unawaited(pressRefresh());
+    }
+  }
 
   @override
   void pressTab(MediaKind tab) {
@@ -118,8 +168,11 @@ class LibraryViewModel extends ViewModel<LibraryState>
 
   @override
   void pressDownloaded() {
-    final isOn = state.isDownloadedOnly;
-    _filters = _filters.userSetDownloaded(!isOn);
+    if (_mode is! PickMode) _setDownloaded(!_filters.downloaded);
+  }
+
+  void _setDownloaded(bool isOn) {
+    _filters = _filters.userSetDownloaded(isOn);
     ref.invalidateSelf();
   }
 
@@ -150,27 +203,16 @@ class LibraryViewModel extends ViewModel<LibraryState>
   }
 
   @override
-  void pressPlayArtist(String id) => _startArtist(
-    id,
-    (actions, artist, {required downloadedOnly}) =>
-        actions.play(artist, downloadedOnly: downloadedOnly),
-  );
+  void pressPlayArtist(String id) =>
+      _startArtist(id, (actions) => actions.play);
 
   @override
-  void pressShuffleArtist(String id) => _startArtist(
-    id,
-    (actions, artist, {required downloadedOnly}) =>
-        actions.shuffle(artist, downloadedOnly: downloadedOnly),
-  );
+  void pressShuffleArtist(String id) =>
+      _startArtist(id, (actions) => actions.shuffle);
 
   void _startArtist(
     String id,
-    Future<PlaybackOutcome> Function(
-      LibraryActionControls actions,
-      ArtistScope artist, {
-      required bool downloadedOnly,
-    })
-    action,
+    _CollectionStart Function(LibraryActionControls actions) startOf,
   ) {
     final found = _find(id);
     if (found == null || !found.row.canPlay) return;
@@ -180,7 +222,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
     unawaited(
       _runner.run(
         (actions) =>
-            action(actions, item.scope, downloadedOnly: isDownloadedOnly),
+            startOf(actions)(item.scope, downloadedOnly: isDownloadedOnly),
       ),
     );
   }
@@ -216,18 +258,17 @@ class LibraryViewModel extends ViewModel<LibraryState>
     return row == null || item == null ? null : (row: row, item: item);
   }
 
-  @override
-  void pressSelect() => _setSelecting(!_isSelecting);
-
-  void _setSelecting(bool isSelecting) {
-    _isSelecting = isSelecting;
-    _selection.clear();
-    if (ref.mounted) state = _currentState();
+  /// Changes to [mode] with nothing picked.
+  void _setMode(LibraryMode mode) {
+    _mode = mode;
+    _selection.clear(takesDownloaded: mode.takesDownloaded);
+    ref.invalidateSelf();
   }
 
-  /// Ends select mode, unless the user has changed the picks since [revision].
-  void _endSelecting(int revision) {
-    if (revision == _selection.revision) _setSelecting(false);
+  @override
+  void pressSelect() {
+    if (_mode is PickMode) return;
+    _setMode(_mode is SelectMode ? const BrowseMode() : const SelectMode());
   }
 
   @override
@@ -240,40 +281,54 @@ class LibraryViewModel extends ViewModel<LibraryState>
   void pressAddSelectedToQueue() => _startSelected(PickedStart.addToQueue);
 
   void _startSelected(PickedStart start) {
-    if (_selection.isEmpty) return;
-    final revision = _selection.revision;
-    final readTracks = _selection.trackReader(
-      downloadedOnly: state.isDownloadedOnly,
-    );
-    unawaited(
-      _runner.run((actions) async {
-        // Not only the downloaded ones: a track picked before the filter was
-        // turned on counts too.
-        final outcome = await actions.startPicked(start, readTracks);
-        if (outcome is Accepted) _endSelecting(revision);
-        return outcome;
-      }),
-    );
+    if (_mode is SelectMode) _picked.start(start, _filter);
   }
 
   @override
   void pressDeleteSelectedDownloads() {
-    if (state.deleteDownloadsLabel == null) return;
-    final revision = _selection.revision;
-    unawaited(
-      _runner.askToDeletePicked(
-        _selection.trackReader(downloadedOnly: true),
-        isWanted: () => ref.mounted && revision == _selection.revision,
-        onDeleted: () => _endSelecting(revision),
-      ),
-    );
+    if (state.deleteDownloadsLabel != null) _picked.deleteDownloads();
+  }
+
+  @override
+  void pressPickFilter() {
+    if (_mode case final PickMode mode) {
+      _mode = mode.withFilterSwitched();
+      ref.invalidateSelf();
+    }
+  }
+
+  /// Whether the page picks for [purpose], and what is picked now can be handed
+  /// on.
+  bool _canHandOn(PickPurpose purpose) =>
+      _mode.isPickFor(purpose) &&
+      state.offersPickAction &&
+      _selection.summary(filter: _filter).trackCount != 0;
+
+  @override
+  void pressDownloadPicked() {
+    if (_canHandOn(PickPurpose.download)) unawaited(_picked.download(_filter));
+  }
+
+  @override
+  void pressDownloadPickedQuality() {
+    if (_canHandOn(PickPurpose.download)) _picked.downloadInQuality(_filter);
+  }
+
+  @override
+  void pressConvertPicked() {
+    if (_canHandOn(PickPurpose.convert)) _picked.convert(_filter);
+  }
+
+  @override
+  void pressCancelPick() {
+    if (_mode is PickMode) _setMode(const BrowseMode());
   }
 
   @override
   void tapRow(String id) {
     final found = _find(id);
     if (found == null) return;
-    if (_isSelecting) {
+    if (_mode is! BrowseMode) {
       if (!_runner.busy) _selection.toggle(_reading.query.kind, found.item);
       return;
     }

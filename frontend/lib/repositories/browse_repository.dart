@@ -53,11 +53,9 @@ typedef PickedTracks = ({
   /// The same for each album.
   Map<int, List<String>> byAlbum,
 
-  /// Those of the picked tracks that the library has.
-  Set<String> tracks,
-
-  /// Those of all these tracks that have a usable file on this device.
-  Set<String> downloaded,
+  /// All these tracks and the picked ones, each by its uuid. A picked track
+  /// that the library does not have is not in it.
+  Map<String, TrackUI> tracks,
 });
 
 class BrowseRepository {
@@ -410,17 +408,13 @@ class BrowseRepository {
         byAlbum[album.id] = const [];
       }
     }
-    final tracks = {
-      for (final track in await getTracksByUuids([...uuids])) track.uuidId,
-    };
-    final downloaded = await getDownloadedUuids([
-      ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...tracks},
+    final tracks = await getTracksByUuids([
+      ...{...byArtist.values.flattened, ...byAlbum.values.flattened, ...uuids},
     ]);
     return (
       byArtist: byArtist,
       byAlbum: byAlbum,
-      tracks: tracks,
-      downloaded: downloaded,
+      tracks: {for (final track in tracks) track.uuidId: track},
     );
   }
 

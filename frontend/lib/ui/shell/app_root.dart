@@ -57,8 +57,9 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// safe area there, and is at most 754 pixels wide. On a wide layout it stands
 /// 30 pixels above and 58 from the right side, over the list of a page with two
 /// columns. It lies above all that is on the root navigator, also above a
-/// question or a sheet that opens after it. The Tab key reaches its button as
-/// if it were a part of [child].
+/// question or a sheet that opens after it, but never over a menu, as
+/// [ShownToast] has it. The Tab key reaches its button as if it were a part of
+/// [child].
 ///
 /// The active prompt is a route of the root navigator, in the
 /// [FrameRegistration.area]. It closes when the prompt is no longer the active
@@ -105,6 +106,11 @@ class _AppRootState extends ConsumerState<AppRoot> {
   final _themedKey = GlobalKey();
 
   FrameRegistration? get _frame => _frames.lastOrNull?.widget;
+
+  /// For the panels that open while there is no frame.
+  final _areaWithoutFrame = PanelArea();
+
+  PanelArea get _area => _frame?.area ?? _areaWithoutFrame;
 
   /// Work on the navigator waits for a microtask, which never runs in the
   /// middle of a build. The effects and the questions have one each, so that
@@ -228,7 +234,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
     final commands = ref.read(promptCommandsProvider);
     final route = ConfirmPromptRoute(
-      area: _frame?.area ?? PanelArea(),
+      area: _area,
       prompt: prompt,
       onConfirm: () => commands.confirm(prompt),
       onCancel: () => commands.cancel(prompt),
@@ -251,7 +257,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
     final commands = ref.read(downloadQualityCommandsProvider);
     final panel = _qualityPanel = PanelRoute<void>(
-      area: _frame?.area ?? PanelArea(),
+      area: _area,
       builder: (_) => const DownloadQualityDialog(),
     )..takeThemesFrom(_themedKey.currentContext!);
     unawaited(
@@ -277,6 +283,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
           child: ShownToast(
             id: id,
             message: message,
+            area: _area,
             frameHeight: _frame?.bottomHeight ?? 0,
             // Its time runs until the next frame, also when another toast has
             // taken its place by then.
@@ -302,6 +309,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
   void dispose() {
     _removeToast();
     _focus.dispose();
+    _areaWithoutFrame.dispose();
     super.dispose();
   }
 

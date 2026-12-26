@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/page_slide.dart';
 
 /// The shown tab: its root and the pages above it, as [navigationProvider] has
 /// them. Each page is what [destinationSwitchProvider] answers to its
@@ -26,6 +27,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// Only the top one of the shown tab is in view, also under a menu or a sheet
 /// and as soon as the page above it is closed.
 ///
+/// Pages move as [PageSlide] has it, also those that an old page opens itself.
 /// A page that closes slides out, and [onPageGone] is told when it has. In a
 /// tab that was hidden until now nobody saw the page, so it goes at once. Nor
 /// does a page slide in that was in front on the tab shown before as well.
@@ -131,23 +133,28 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
           child: _InView(
             tab: shown,
             page: page,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final tab in ShellTab.values)
-                  if (tab == shown || widget.mountedTabs.contains(tab))
-                    Visibility(
-                      key: ValueKey(tab),
-                      visible: tab == shown,
-                      maintainState: true,
-                      child: _buildNavigator(
-                        tab,
-                        transitions: tab == shown && wasShown
-                            ? const DefaultTransitionDelegate<void>()
-                            : _FromHiddenTab(slidesIn: !keepsFront),
+            child: Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(pageTransitionsTheme: const PageSlide()),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final tab in ShellTab.values)
+                    if (tab == shown || widget.mountedTabs.contains(tab))
+                      Visibility(
+                        key: ValueKey(tab),
+                        visible: tab == shown,
+                        maintainState: true,
+                        child: _buildNavigator(
+                          tab,
+                          transitions: tab == shown && wasShown
+                              ? const DefaultTransitionDelegate<void>()
+                              : _FromHiddenTab(slidesIn: !keepsFront),
+                        ),
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
