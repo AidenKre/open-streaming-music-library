@@ -12,16 +12,22 @@ CoverPrintJob _job({
   int pixel = 0,
   int ink = 0,
   int width = 36,
+  (int, int) pictureShape = (2, 1),
+  (int, int) maskShape = (2, 1),
   int seed = 1,
   Color text = const Color(0xFF000001),
 }) => CoverPrintJob(
-  picture: (rgba: Uint8List.fromList([pixel, 0, 0, 255]), width: 1, height: 1),
+  picture: (
+    rgba: Uint8List.fromList([pixel, 0, 0, 255, pixel, 0, 0, 255]),
+    width: pictureShape.$1,
+    height: pictureShape.$2,
+  ),
   size: (width: width, columns: 12),
   masks: CharacterMasks(
     characters: const [('a', 400)],
-    width: 1,
-    height: 1,
-    ink: Uint8List.fromList([ink]),
+    width: maskShape.$1,
+    height: maskShape.$2,
+    ink: Uint8List.fromList([ink, ink]),
   ),
   inks: (
     text: text,
@@ -50,6 +56,8 @@ void _printHereTests() {
     expect(await printHere(first, _job(seed: 2)), [1, 5]);
     expect(await printHere(first, _job(text: const Color(0xFF000009))), [1, 6]);
     expect(await printHere(second, _job()), [2, 7]);
+    expect(await printHere(first, _job(pictureShape: (1, 2))), [1, 8]);
+    expect(await printHere(first, _job(maskShape: (1, 2))), [1, 9]);
     // Those made before are still there.
     expect(await printHere(first, _job(pixel: 9)), [1, 2]);
   });

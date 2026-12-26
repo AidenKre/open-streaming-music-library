@@ -34,11 +34,21 @@ Set<CoverLook> lookOf(WidgetTester tester, [Finder? cover]) => {
 };
 
 /// The picture that [cover] shows, null when it shows none.
-ui.Image? pictureIn(WidgetTester tester, [Finder? cover]) => tester
-    .widgetList<RawImage>(_in(cover, RawImage))
-    .map((shown) => shown.image)
-    .nonNulls
-    .firstOrNull;
+ui.Image? pictureIn(WidgetTester tester, [Finder? cover]) =>
+    (cover ?? find.byType(Cover))
+        .evaluate()
+        .map(_pictureUnder)
+        .nonNulls
+        .firstOrNull;
+
+ui.Image? _pictureUnder(Element element) {
+  if (element.widget case RawImage(:final image?)) return image;
+  ui.Image? picture;
+  element.debugVisitOnstageChildren(
+    (child) => picture ??= _pictureUnder(child),
+  );
+  return picture;
+}
 
 bool _isIn(Finder? cover, Type part) => _in(cover, part).evaluate().isNotEmpty;
 
@@ -74,7 +84,7 @@ Future<void> untilEveryPicture(
     var missing = 0;
     for (final element in find.byType(Cover).evaluate()) {
       if ((element.widget as Cover).coverArtId == null) continue;
-      _hasPicture(element) ? there++ : missing++;
+      _pictureUnder(element) != null ? there++ : missing++;
     }
     return (there: there, missing: missing);
   }
@@ -86,15 +96,6 @@ Future<void> untilEveryPicture(
     progress: count,
     clock: clock,
   );
-}
-
-bool _hasPicture(Element element) {
-  if (element.widget case RawImage(image: _?)) return true;
-  var found = false;
-  element.debugVisitOnstageChildren(
-    (child) => found = found || _hasPicture(child),
-  );
-  return found;
 }
 
 /// What covers find above them in the app: [covers] as their cache, whether the
@@ -130,6 +131,12 @@ class CoverScope extends StatelessWidget {
       offlineModeProvider.overrideWith(() => offline),
       if (style case final style?) coverStyleProvider.overrideWithValue(style),
       coverPrintRunnerProvider.overrideWithValue(prints),
+      // Under another scope the outer one's printer and runner would be used.
+      coverPrinterProvider.overrideWith((ref) {
+        final printer = CoverPrinter(ref.watch(coverPrintRunnerProvider));
+        ref.onDispose(printer.dispose);
+        return printer;
+      }),
       allowedMotionProvider.overrideWithValue(
         AllowedMotion(
           rain: rains,

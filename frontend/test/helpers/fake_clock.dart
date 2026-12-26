@@ -31,13 +31,13 @@ class _FakeStopwatch implements MonotonicStopwatch {
   Duration get elapsed => _clock._monotonic - _start;
 }
 
-/// A clock for a wait that asks its stopwatch once before each turn: each time
-/// [step] passes, and [onReading] is told how often it was asked. A wait that
-/// asks a hundred times does not give up, and the test fails.
+/// A clock that moves on by [step] each time a stopwatch of it is read, and
+/// tells [onReading] how many readings there have been. The hundredth and one
+/// fails the test: a wait that reads it does not give up.
 class SteppingClock extends FakeClock {
-  SteppingClock(this.step, {this.onReading});
+  SteppingClock({this.onReading});
 
-  final Duration step;
+  static const step = Duration(seconds: 4);
   final void Function(int reading)? onReading;
   int readings = 0;
 
@@ -54,7 +54,7 @@ class _SteppingStopwatch implements MonotonicStopwatch {
   Duration get elapsed {
     if (++_clock.readings > 100) fail('the wait does not give up');
     _clock
-      ..advance(_clock.step)
+      ..advance(SteppingClock.step)
       ..onReading?.call(_clock.readings);
     return _elapsed.elapsed;
   }

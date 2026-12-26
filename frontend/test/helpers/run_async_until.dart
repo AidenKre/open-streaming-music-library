@@ -52,6 +52,10 @@ Future<void> runAsyncUntil(
   fail('Waited ${limit.inSeconds} s for: $reason$missing');
 }
 
+/// Matches the failure of a wait, or of a test, that says [message].
+Matcher failsWith(String message) =>
+    throwsA(isA<TestFailure>().having((f) => f.message, 'message', message));
+
 /// For a plain test (inside `testWidgets` real delays do not run): event-loop
 /// turns until [done] holds; fails with [reason] if it does not within
 /// [limit] of wall-clock time, instead of hanging until the test's timeout.

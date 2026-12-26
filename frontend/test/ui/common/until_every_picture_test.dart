@@ -2,10 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/common/cover.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/run_async_until.dart';
 import 'cover_stage.dart';
-
-/// Each turn of a wait takes four of the ten seconds it has.
-const _turn = Duration(seconds: 4);
 
 void main() {
   _arrivingTests();
@@ -26,7 +24,6 @@ void _arrivingTests() {
     final picture = stripes();
     // One every eight seconds.
     final clock = SteppingClock(
-      _turn,
       onReading: (reading) {
         if (reading.isEven) stage.covers.arrive(reading ~/ 2, picture);
       },
@@ -48,7 +45,6 @@ void _missingTests() {
     final stage = await _covers(tester);
     final picture = stripes();
     final clock = SteppingClock(
-      _turn,
       onReading: (reading) {
         if (reading == 2) stage.covers.arrive(1, picture);
       },
@@ -56,13 +52,7 @@ void _missingTests() {
 
     await expectLater(
       untilEveryPicture(tester, clock: clock),
-      throwsA(
-        isA<TestFailure>().having(
-          (failure) => failure.message,
-          'message',
-          'Waited 10 s for: every cover to have its picture; 3 missing',
-        ),
-      ),
+      failsWith('Waited 10 s for: every cover to have its picture; 3 missing'),
     );
 
     // Two readings up to the arrival, three until ten seconds have passed.

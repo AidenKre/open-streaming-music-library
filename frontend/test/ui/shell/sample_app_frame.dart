@@ -8,7 +8,6 @@ import 'package:frontend/features/top_bar/top_bar.dart';
 import 'package:frontend/models/app/navigation.dart' show ShellTab;
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/services/settings_service.dart' show CoverStyle;
-import 'package:frontend/ui/common/cover_printer.dart';
 import 'package:frontend/ui/design/panel_area.dart';
 import 'package:frontend/ui/shell/app_frame.dart';
 import 'package:frontend/ui/shell/shown_toast.dart';
@@ -16,7 +15,6 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 import '../../features/player/view/player_stage.dart'
     show playerOverrides, playerWith;
 import '../../features/top_bar/fake_top_bar.dart';
-import '../../helpers/held_prints.dart';
 import '../../helpers/osml_app.dart';
 import '../../helpers/osml_themes.dart';
 import '../../helpers/render_capture.dart';
@@ -74,8 +72,6 @@ Future<void> drawInSampleFrame(
       builder: (_) => ProviderScope(
         overrides: [
           ...overrides,
-          // Here, as the printer does not see an override further in.
-          coverPrintRunnerProvider.overrideWithValue(printHere),
           ...playerOverrides(player ?? _nightDrive),
           ...topBarFakes(topBarSamples[isOffline ? 'offline' : 'online']!),
         ],
