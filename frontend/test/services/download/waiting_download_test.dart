@@ -2,16 +2,23 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/download/download_queue.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:http/http.dart' as http;
 
+import '../../helpers/download_job.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/held_timers.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/pool_downloads.dart';
 import '../../helpers/query_probes.dart';
+import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 typedef _Request = ({
@@ -91,6 +98,7 @@ void main() {
 
   _longWaitTests();
   _cancelTests();
+  _offlineTests();
 }
 
 void _longWaitTests() {
@@ -133,6 +141,25 @@ void _longWaitTests() {
 
       expect(server.uuids, ['a', 'b', 'b', 'b']);
       expect(downloads.statusOf('a'), isA<Active>());
+    }),
+  );
+
+  test(
+    'a preset that the file is not above is sent as it is, so it is given up '
+    'as soon as an original',
+    timers.during(() async {
+      final downloads = _downloads();
+      downloads.queue.addAll([trackJob('a', masterKbps: 128)]);
+      downloads.pool.pump();
+      final server = downloads.server;
+      await downloads.until(() => server.asked.length == 1);
+
+      for (final count in [2, 3]) {
+        await timers.elapse(const Duration(seconds: 10));
+        await downloads.until(() => server.asked.length == count);
+      }
+      await timers.elapse(const Duration(seconds: 10));
+      await downloads.until(() => downloads.isOffline);
     }),
   );
 
@@ -227,4 +254,93 @@ void _cancelTests() {
     },
     timeout: _soon,
   );
+}
+
+void _offlineTests() {
+  test('four converted downloads still waiting when the app goes offline are '
+      'asked again as soon as it is back', () async {
+    await seedTestBinding(_db);
+    var asked = Completer<void>();
+    var wanted = 4;
+    late final _SilentServer server;
+    server = _SilentServer(() {
+      if (server.asked.length == wanted) asked.complete();
+    });
+    final api = testApiClient('http://test:8080', server);
+    final container = testContainer(
+      db: _db,
+      api: api,
+      overrides: [
+        localCoverArtStoreProvider.overrideWithValue(
+          LocalCoverArtStore(_files, api),
+        ),
+        downloadDirectoryProvider.overrideWithValue(() async => _files),
+      ],
+    );
+    final manager = container.read(downloadManagerProvider);
+    addTearDown(manager.resetAndDeleteFiles);
+    final offline = container.read(offlineModeProvider.notifier);
+    await manager.enqueueTracks([
+      for (final uuid in ['a', 'b', 'c', 'd', 'e']) trackJob(uuid).track,
+    ], quality: '320');
+    await asked.future;
+    final queuedAgain = Completer<void>();
+    manager.addListener(() {
+      if (manager.state.active.isEmpty && !queuedAgain.isCompleted) {
+        queuedAgain.complete();
+      }
+    });
+
+    offline
+      ..enterOffline()
+      ..cancelOfflinePolling();
+    await queuedAgain.future;
+
+    expect(server.aborted, unorderedEquals(['a', 'b', 'c', 'd']));
+    expect(manager.state.jobs.map((job) => job.status), [
+      for (var i = 0; i < 5; i++) isA<Queued>(),
+    ]);
+
+    asked = Completer<void>();
+    wanted = 8;
+    offline.exitOffline();
+    manager.resumeIfPaused();
+    await asked.future;
+
+    expect(server.uuids.skip(4), unorderedEquals(['a', 'b', 'c', 'd']));
+  }, timeout: _soon);
+
+  test('a download whose body is arriving goes on when the requests without '
+      'an answer are ended', () async {
+    final downloads = _downloads()..start(['a', 'b']);
+    final server = downloads.server;
+    await downloads.until(() => server.asked.length == 2);
+    final body = StreamController<List<int>>();
+    final first = server.uuids.first;
+    server.answerWithTrack(0, body: body.stream);
+    body.add([1, 2]);
+    await downloads.until(() => downloads.isAt(first, 0.5));
+    downloads.isOffline = true;
+
+    downloads.pool.endUnansweredRequests();
+    body.add([3, 4]);
+    await body.close();
+    await downloads.until(() => downloads.statusOf(first) is Completed);
+    await downloads.until(() => downloads.queue.state.active.isEmpty);
+
+    expect(server.aborted, [server.uuids.last]);
+    expect(downloads.statusOf(server.uuids.last), isA<Queued>());
+  }, timeout: _soon);
+
+  test('a cancel by the person removes a download whose request was just '
+      'ended', () async {
+    final downloads = _downloads()..start(['a']);
+    await downloads.until(() => downloads.server.asked.length == 1);
+    downloads.isOffline = true;
+
+    downloads.pool.endUnansweredRequests();
+    await downloads.pool.cancelActive('a');
+
+    expect(downloads.statusOf('a'), isNull);
+  }, timeout: _soon);
 }

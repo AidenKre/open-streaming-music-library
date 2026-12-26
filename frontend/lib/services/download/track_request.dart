@@ -26,7 +26,12 @@ Future<http.StreamedResponse> askForTrack(
   try {
     return await api.getStream(
       buildTrackStreamUri(api.baseUrl, job.uuidId, quality: job.quality),
-      policy: job.quality == originalQuality
+      policy:
+          sendsMasterFile(
+            quality: job.quality,
+            masterCodec: job.track.codec,
+            masterBitrateKbps: job.track.bitrateKbps,
+          )
           ? RetryPolicy.standard
           : _preparedTrack,
       abortTrigger: cancelled.future,
