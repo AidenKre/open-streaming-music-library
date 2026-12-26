@@ -157,7 +157,7 @@ abstract class GetInfoEditor<S extends GetInfoEditState> extends ViewModel<S>
   Future<void> _save() async {
     final effects = ref.read(effectsCommandsProvider);
     final log = ref.read(failureLogProvider);
-    final changes = _edit.changesFrom(state.stored);
+    final changes = _edit.changesFrom(state.stored).submitted;
     final mode = state.writesFile
         ? EditWriteMode.dbAndMaster
         : EditWriteMode.dbOnly;

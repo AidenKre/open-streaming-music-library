@@ -342,6 +342,7 @@ class EditServer {
     if (!target.containsAll(listed.keys)) return _notUnderTarget;
     if (_unexpectedMerge(body) case final refusal?) return refusal;
     final newName = body[_newArtistName];
+    final namesBefore = _albumNames();
     _edit({
       for (final uuid in target)
         uuid: newName == null
@@ -355,6 +356,12 @@ class EditServer {
       200,
       {
         'batch_id': id,
+        'changed_count': target.length,
+        'renamed_albums': [
+          for (final MapEntry(key: album, value: name) in _albumNames().entries)
+            if (namesBefore[album] case final old? when name != old)
+              {'album_id': album, 'old_name': old, 'new_name': name},
+        ],
         'tracks': [
           for (final (i, uuid) in target.indexed)
             {
@@ -371,6 +378,12 @@ class EditServer {
     _receipts[id] = (request, answer);
     return answer;
   }
+
+  /// The name of each album by its id; singles have none.
+  Map<int, String> _albumNames() => {
+    for (final track in tracks.values)
+      track.albumId: ?track.fields['album'] as String?,
+  };
 
   static const _notUnderTarget = (
     422,

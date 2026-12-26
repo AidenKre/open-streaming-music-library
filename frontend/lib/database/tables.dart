@@ -120,28 +120,15 @@ class Tracks extends Table {
   Set<Column> get primaryKey => {uuidId};
 }
 
-@TableIndex(name: 'idx_title', columns: {#title})
 @TableIndex(name: 'idx_artist', columns: {#artist})
-@TableIndex(name: 'idx_album', columns: {#album})
 @TableIndex(name: 'idx_album_artist', columns: {#albumArtist})
 @TableIndex(name: 'idx_tm_artist_id', columns: {#artistId})
 @TableIndex(name: 'idx_tm_album_id', columns: {#albumId})
-@TableIndex(name: 'idx_year', columns: {#year})
-@TableIndex(name: 'idx_date', columns: {#date})
-@TableIndex(name: 'idx_genre', columns: {#genre})
-// NOCASE companion to idx_genre (which is BINARY) so the autocomplete prefix
-// scan `genre LIKE ?` stays index-backed and case-insensitive.
+@TableIndex(name: 'idx_tm_cover_art_id', columns: {#coverArtId})
+// NOCASE, as the autocomplete prefix scan `genre LIKE ?` compares.
 @TableIndex.sql(
   'CREATE INDEX idx_genre_nocase ON trackmetadata (genre COLLATE NOCASE)',
 )
-@TableIndex(name: 'idx_track_number', columns: {#trackNumber})
-@TableIndex(name: 'idx_disc_number', columns: {#discNumber})
-@TableIndex(name: 'idx_codec', columns: {#codec})
-@TableIndex(name: 'idx_duration', columns: {#duration})
-@TableIndex(name: 'idx_bitrate_kbps', columns: {#bitrateKbps})
-@TableIndex(name: 'idx_sample_rate_hz', columns: {#sampleRateHz})
-@TableIndex(name: 'idx_channels', columns: {#channels})
-@TableIndex(name: 'idx_has_album_art', columns: {#hasAlbumArt})
 // This index and the next serve only an ORDER BY of these same expressions, as
 // [_trackOrderClause] writes them for the whole library and for the titles: a
 // change of either is one of both.
@@ -210,10 +197,6 @@ class QueueSessions extends Table {
 }
 
 @TableIndex(
-  name: 'idx_queue_session_items_session_position',
-  columns: {#sessionId, #queueType, #position},
-)
-@TableIndex(
   name: 'idx_queue_session_items_session_uuid',
   columns: {#sessionId, #uuidId},
 )
@@ -231,14 +214,6 @@ class QueueSessionItems extends Table {
   ];
 }
 
-@TableIndex(
-  name: 'idx_queue_session_play_order_session_position',
-  columns: {#sessionId, #playPosition},
-)
-@TableIndex(
-  name: 'idx_queue_session_play_order_session_item',
-  columns: {#sessionId, #itemId},
-)
 class QueueSessionPlayOrder extends Table {
   IntColumn get sessionId =>
       integer().references(QueueSessions, #id, onDelete: KeyAction.cascade)();

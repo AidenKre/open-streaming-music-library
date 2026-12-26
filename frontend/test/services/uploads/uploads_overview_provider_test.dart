@@ -555,7 +555,6 @@ void main() {
           updatedAt: 1,
           itemCount: tally.total,
           stateCounts: const {},
-          itemsPath: '/tracks/uploads/$id/items',
           tally: tally,
           importFailed: importFailed,
         );
@@ -626,7 +625,6 @@ void main() {
         updatedAt: 1,
         itemCount: 0,
         stateCounts: const {},
-        itemsPath: '/tracks/uploads/elsewhere/items',
       ),
     };
     final reads = await c.read(uploadTallyReadsProvider.future);

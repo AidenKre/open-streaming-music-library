@@ -62,9 +62,12 @@ String? reviewRefusalText(String? code) => switch (code) {
   'tag_write_failed' =>
     "The tags couldn't be written to the file. Try again, or import "
         'without writing tags.',
-  'insufficient_storage' || 'free_space_unknown' =>
+  'insufficient_storage' =>
     "The server doesn't have enough free space to import this file "
         'right now.',
+  'free_space_unknown' =>
+    "The server can't check its free space right now, so this file was "
+        'not imported.',
   'probe_timeout' || 'probe_unavailable' =>
     "The server couldn't check this file right now. Try again.",
   'upload_item_not_committable' =>
@@ -194,10 +197,12 @@ String uploadStatusText(
   bool paused = false,
   UploadHoldReason? holdReason,
 }) => switch ((state, errorCode)) {
-  (UploadItemState.allocated, 'upload_slots_busy' || 'upload_write_failed') =>
+  (
+    UploadItemState.allocated,
+    'upload_slots_busy' || 'upload_write_failed' || 'free_space_unknown',
+  ) =>
     'Waiting for the server',
-  (UploadItemState.allocated, 'insufficient_storage' || 'free_space_unknown') =>
-    'Waiting for space',
+  (UploadItemState.allocated, 'insufficient_storage') => 'Waiting for space',
   (UploadItemState.allocating || UploadItemState.allocated, _) => 'Queued',
   (UploadItemState.transferring || UploadItemState.receiving, _) =>
     paused ? 'Paused' : 'Uploading',
@@ -425,6 +430,11 @@ String? notUploadedText(UploadRunSummary run) {
   return 'Not uploaded, over your storage limit: '
       '${countText(files, '1 file', 'files')}';
 }
+
+/// What can be done about the files that [notUploadedText] counts; null when it
+/// says nothing.
+String? overLimitAdviceText(UploadRunSummary run) =>
+    notUploadedText(run) == null ? null : storageLimitFileText;
 
 /// The line of a run, or null for none. "Paused" is read from the
 /// connection, never stored. A run waiting for its folder counts the files

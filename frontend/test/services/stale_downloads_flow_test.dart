@@ -144,9 +144,7 @@ void main() {
           sawPending = true;
           return false;
         }
-        return sawPending &&
-            u1.isNotEmpty &&
-            u1.every((j) => j.isCompleted || j.isFailed);
+        return sawPending && u1.isNotEmpty && u1.every((j) => j.isFinished);
       },
       trigger: enqueue,
     );

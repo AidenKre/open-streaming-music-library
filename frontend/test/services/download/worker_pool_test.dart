@@ -678,7 +678,7 @@ void main() {
         queue.state.jobs.map((j) => j.uuidId),
         unorderedEquals(['u1', 'u2', 'u3', 'u4']),
       );
-      expect(queue.state.jobs.every((j) => j.isCompleted), isTrue);
+      expect(queue.state.jobs.every((j) => j.status is Completed), isTrue);
       expect(await recordedPath('u0'), isNull);
       expect(trackFiles().where((f) => f.startsWith('u0.')), isEmpty);
     });
@@ -767,7 +767,7 @@ void main() {
       pool.pump();
       expect((await dl.finished.future).kind, DownloadOutcomeKind.success);
       await cancel;
-      expect(queue.state.jobs.single.isCompleted, isTrue);
+      expect(queue.state.jobs.single.status, isA<Completed>());
       final path = await recordedPath('a');
       expect(path, isNotNull);
       expect(path, isNot(old.path));
@@ -806,7 +806,7 @@ void main() {
       final cancel = pool.cancelActive('a');
       dl.release.complete();
       await cancel;
-      expect(queue.state.jobs.single.isCompleted, isTrue);
+      expect(queue.state.jobs.single.status, isA<Completed>());
       final path = await recordedPath('a');
       expect(path, isNotNull);
       expect(File(path!).existsSync(), isTrue);
