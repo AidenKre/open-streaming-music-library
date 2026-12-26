@@ -13,6 +13,7 @@ final _uri = Uri.parse('http://s/x');
 
 void main() {
   _refusedAnswerTests();
+  _retryPauseTests();
 }
 
 void _refusedAnswerTests() {
@@ -63,4 +64,41 @@ void _refusedAnswerTests() {
     expect((requests, closed), (3, 3));
     expect(error, isA<NetworkException>());
   });
+}
+
+void _retryPauseTests() {
+  test('an abort in the pause between two attempts ends the call at once, and '
+      'no other request is sent', () async {
+    var requests = 0;
+    final pausing = Completer<void>();
+    final pause = Completer<void>();
+    addTearDown(pause.complete);
+    final api =
+        testApiClient(
+          'http://s',
+          MockClient.streaming((_, _) async {
+            requests++;
+            return http.StreamedResponse(
+              const Stream.empty(),
+              503,
+              headers: {'retry-after': '5'},
+            );
+          }),
+        )..setDelayFnForTest((_) {
+          pausing.complete();
+          return pause.future;
+        });
+    final abort = Completer<void>();
+    final answer = api.getStream(_uri, abortTrigger: abort.future);
+    final ended = expectLater(
+      answer,
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    await pausing.future;
+
+    abort.complete();
+    await ended;
+
+    expect(requests, 1);
+  }, timeout: const Timeout(Duration(seconds: 10)));
 }

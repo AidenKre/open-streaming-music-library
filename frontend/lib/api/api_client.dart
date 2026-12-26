@@ -494,6 +494,7 @@ class ApiClient {
       attempt,
       label: 'GET(stream) ${uri.path}',
       policy: policy,
+      abortTrigger: abortTrigger,
     );
   }
 
@@ -788,6 +789,16 @@ class ApiClient {
     return _buildUri(['cover_art', '$coverArtId'], query: query).toString();
   }
 
+  /// The pause before the next attempt. [abortTrigger] ends it with an
+  /// [http.RequestAbortedException].
+  Future<void> _pause(Duration delay, Future<void>? abortTrigger) =>
+      abortTrigger == null
+      ? _delay(delay)
+      : Future.any([
+          abortTrigger.then((_) => throw http.RequestAbortedException()),
+          _delay(delay),
+        ]);
+
   /// Runs [attempt] under [policy]. When `policy.maxAttempts == 1` this is
   /// effectively a single shot that converts failures to typed exceptions;
   /// otherwise it retries on transient signals with full-jitter exponential
@@ -814,6 +825,7 @@ class ApiClient {
     Future<T> Function() attempt, {
     required String label,
     required RetryPolicy policy,
+    Future<void>? abortTrigger,
   }) async {
     // Waits once, outside any silence limit, for a verdict that is
     // already pending; the token decision itself is made at send time.
@@ -832,7 +844,7 @@ class ApiClient {
           '$label HTTP ${e.statusCode} — retrying in '
           '${delay.inMilliseconds}ms',
         );
-        await _delay(delay);
+        await _pause(delay, abortTrigger);
         continue;
       } catch (e) {
         final kind = _transportFailureKind(e);
@@ -841,7 +853,7 @@ class ApiClient {
         if (attemptNumber >= maxAttempts) break;
         final delay = _backoff(attemptNumber, policy);
         _log('$label $kind — retrying in ${delay.inMilliseconds}ms');
-        await _delay(delay);
+        await _pause(delay, abortTrigger);
         continue;
       }
     }
