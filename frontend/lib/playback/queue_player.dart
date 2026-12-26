@@ -407,7 +407,7 @@ class QueuePlayer extends Notifier<AudioState>
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
     if (!all && kindOfItem == PlaybackSourceKind.local) return;
-    await _loaded.rebuildSources(quality, all: all);
+    await _loaded.rebuildSources(quality, all: all, shown: state);
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------

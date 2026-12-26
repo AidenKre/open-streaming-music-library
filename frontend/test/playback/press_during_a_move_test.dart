@@ -13,6 +13,7 @@ void main() {
   group('Next', _nextTwiceTest);
   group('another press', _otherPressTests);
   group('a later move', _laterMoveTests);
+  group('a change of quality', _qualityTests);
 }
 
 /// The queue a, b, c at a, streamed. From then on the seeks and loads of the
@@ -98,5 +99,43 @@ void _laterMoveTests() {
     await pumpEventQueue();
     await _press(queue, (queue) => queue.player.skipNext());
     expect(plugin.loads, ['a', 'b']);
+  });
+}
+
+/// Changes the quality while seeks and loads are held, then ends [moves] of
+/// them, the rebuild's own seek last.
+Future<void> _changeQualityAndEnd(
+  RunningQueue queue,
+  PlaylistAudioPlugin plugin, {
+  required int moves,
+}) async {
+  queue.container
+      .read(settingsProvider.notifier)
+      .setStreamQualityTemporary('320');
+  await pumpEventQueue();
+  for (var i = 0; i < moves; i++) {
+    await plugin.endMove();
+  }
+}
+
+void _qualityTests() {
+  test('a change of quality while a seek waits goes on at the place of that '
+      'seek', () async {
+    final (queue, plugin) = await _playingA();
+    await queue.player.seek(const Duration(seconds: 110));
+    await _changeQualityAndEnd(queue, plugin, moves: 3);
+    expect(plugin.places.last, 110);
+  });
+
+  test('a change of quality during a seek in the first load of a song goes on '
+      'at the place of that seek', () async {
+    final plugin = PlaylistAudioPlugin()..holdsMoves = true;
+    final engine = JustAudioEngine(plugin, streamBaseUrl: 'http://server:9');
+    addTearDown(engine.dispose);
+    final queue = await RunningQueue.create(['a'], playedBy: engine);
+    await queue.start(['a'], at: 'a');
+    await queue.player.seek(const Duration(seconds: 100));
+    await _changeQualityAndEnd(queue, plugin, moves: 3);
+    expect(plugin.places.last, 100);
   });
 }
