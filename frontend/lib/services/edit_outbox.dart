@@ -251,12 +251,14 @@ class EditOutbox implements LossReporter {
   /// queues that as one batch. [mergeWith] is the artist who has the name
   /// already, when the person agreed to merge the two. If it belongs to any
   /// other artist by the time it is to be sent, the edit asks them first.
+  /// [seenRevisions] are those the edit started from, by track.
   /// Returns what [enqueueBatch] does; null for a blank name too.
   Future<String?> enqueueArtistRename(
     ArtistScope artist,
     String newName, {
     required ArtistScope? mergeWith,
     required EditWriteMode writeMode,
+    Map<String, int?> seenRevisions = const {},
   }) async {
     final name = savedName(newName);
     if (name == null) return null;
@@ -266,7 +268,10 @@ class EditOutbox implements LossReporter {
         target: artist,
         newName: name,
         mergeWith: mergeWith,
-        tracks: await db.tracksNamingArtist(artist.artistId),
+        tracks: [
+          for (final track in await db.tracksNamingArtist(artist.artistId))
+            track.asSeen(seenRevisions),
+        ],
         writeMode: writeMode,
       ),
     );

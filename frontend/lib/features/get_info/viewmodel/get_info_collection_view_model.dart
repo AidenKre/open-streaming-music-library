@@ -98,10 +98,8 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
       for (final track in album.editedTracks)
         BatchEditTrack(
           uuidId: track.uuidId,
-          baseRevision: _editedRevisions.containsKey(track.uuidId)
-              ? _editedRevisions[track.uuidId]
-              : track.revision,
-        ),
+          baseRevision: track.revision,
+        ).asSeen(_editedRevisions),
     ];
     if (!await _mayWriteFiles(prompts, album, mode)) return null;
     return outbox.enqueueBatch(
@@ -139,6 +137,7 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
       name,
       mergeWith: merge?.into,
       writeMode: mode,
+      seenRevisions: _editedRevisions,
     );
   }
 

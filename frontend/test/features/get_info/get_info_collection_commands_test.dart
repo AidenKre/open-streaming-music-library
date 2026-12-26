@@ -100,6 +100,22 @@ void _albumTests() {
       expect(await _queuedTracks(h), {'a': 1, 'b': 1, 'n': 3});
     }),
   );
+  test(
+    'a new name of an artist sends a track that a sync changed since Edit was '
+    'pressed with the version from before, and one that it added with its own',
+    withoutShortWaits(() async {
+      final h = await GetInfoCollectionHarness.create(theBand);
+      await h.edit({'artist': 'Trio'});
+      h.server
+        ..change('a', {'title': 'Theirs'}) // revision 2
+        ..add(placedTrack('n', (7, 'The Band'), (3, 'Morning'))); // revision 3
+      await h.syncFromServer();
+      await h.shows((state) => state.facts?.trackCount == 5);
+      h.goOffline();
+      await h.save();
+      expect(await _queuedTracks(h), {'a': 1, 'b': 1, 'c': 1, 's': 1, 'n': 3});
+    }),
+  );
 }
 
 void _fileWriteTests() {
