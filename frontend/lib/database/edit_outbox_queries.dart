@@ -239,13 +239,15 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   }
 
   /// What an album's or artist's own row says now, by the names of the
-  /// editable fields. An album's artist is the one its row has now.
+  /// editable fields. An album's artist is the one its row has now; an album
+  /// without a row names nothing.
   Future<Map<String, Object?>> _rowOf(CollectionScope target) async {
     final album = target is AlbumScope
         ? await (select(
             albums,
           )..where((t) => t.id.equals(target.albumId))).getSingleOrNull()
         : null;
+    if (target is AlbumScope && album == null) return const {};
     final artistId = album?.artistId ?? target.artistId;
     final artist = await (select(
       artists,

@@ -424,7 +424,7 @@ mixin _MovedTrackQueries
     final ofAlbum = batch.entry.albumId != null;
     bool isThere(Map<String, Object?> tags) =>
         _isAbout(batch.entry, tags) ||
-        _placeOf(tags, ofAlbum: ofAlbum) == present;
+        (present.artist != null && _placeOf(tags, ofAlbum: ofAlbum) == present);
     return !batch.listed.contains(uuid) &&
         isThere(tagsIfSaved) &&
         !isThere(tags);

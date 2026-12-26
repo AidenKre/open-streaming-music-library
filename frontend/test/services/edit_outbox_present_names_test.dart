@@ -58,13 +58,15 @@ void _mergeTests() {
     final h = await _app();
     await h.editTrack('a', {'album': 'Elsewhere'});
     await h.editTrack('c', {'album': 'Morning'});
+    // Under another artist by its tags, and still on the row of the album.
+    await h.editTrack('s', {'album': 'Morning', 'album_artist': 'Nonet'});
     await h.rename(theBand, 'Quintet');
 
     expect(await h.shownOnAll('album'), {
       'a': 'Elsewhere',
       'b': 'Morning (The Band)',
       'c': 'Morning (The Band)',
-      's': null,
+      's': 'Morning',
     });
     expect(await h.foundTracks('Elsewhere'), {'a'});
   });
@@ -121,9 +123,24 @@ void _presentArtistTests() {
     ], revision: 20);
     await h.editTrack('c', {'album': 'Morning', 'album_artist': 'Nonet'});
 
+    await h.editTrack('s', {'album': 'Morning', 'album_artist': 'Nonet'});
+
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
 
+    expect(
+      (await h.revisionsOf(id)).keys,
+      unorderedEquals(['a', 'b', 'c', 's']),
+    );
+
+    // The album goes: a single without a year is not in what is left of it.
+    await h.syncTracks([
+      placedTrack('a', (8, 'Nonet'), (10, 'Yard'), 1970),
+      placedTrack('b', (8, 'Nonet'), (10, 'Yard'), 1970),
+    ], revision: 30);
+    await h.db.rejectEdit((await h.entries())[1].id, 'Refused.');
+
     expect((await h.revisionsOf(id)).keys, unorderedEquals(['a', 'b', 'c']));
+    expect(await h.shown('s', 'genre'), isNull);
   });
 }
 
