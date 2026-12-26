@@ -11,6 +11,7 @@ import 'player_stage.dart';
 void main() {
   setUpAll(loadAppFonts);
   _largeTextTests();
+  _longQueueTests();
   _plainTextTests();
 }
 
@@ -59,6 +60,32 @@ void _largeTextTests() {
       }
     });
   }
+}
+
+void _longQueueTests() {
+  testWidgets('with a long queue and a track of over an hour the narrowest bar '
+      'shows twelve letters of the title, also with nearly plain text', (
+    tester,
+  ) async {
+    for (final scale in [1.0, 1.05]) {
+      setTextScale(tester, scale);
+      await showPlayer(
+        tester,
+        playerWith(
+          title: longTitle,
+          artist: longArtist,
+          length: const Duration(hours: 1, minutes: 2, seconds: 3),
+        ),
+        width: 1000,
+        queueCount: 48000,
+      );
+      expect(
+        _shownLetters(tester).title,
+        greaterThanOrEqualTo(12),
+        reason: '$scale',
+      );
+    }
+  });
 }
 
 void _plainTextTests() {

@@ -27,7 +27,7 @@ final class ItemMenuState extends ValueEqual {
   final ItemMenuHead? head;
   final List<ItemAction> actions;
 
-  /// Whether the menu stands at the row it was opened from; else it is a sheet.
+  /// Whether the menu stands beside what asked for it; else it is a sheet.
   final bool isAnchored;
 
   /// False once an action was pressed, the menu was dismissed, or the item has

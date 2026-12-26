@@ -146,9 +146,6 @@ class PlayerBarSection extends ConsumerWidget {
     );
   }
 
-  static double _barsRoom(BuildContext context) =>
-      _beforeBars + PlayingBars.widthAt(context);
-
   /// The cover, and in [room] the names with the bars at their right. The names
   /// leave the room of the bars also while those are away; the bars are away
   /// where the names would have too little room.
@@ -158,7 +155,7 @@ class PlayerBarSection extends ConsumerWidget {
     double room, {
     required bool isPlaying,
   }) {
-    final besideBars = room - _barsRoom(context);
+    final besideBars = room - _beforeBars - PlayingBars.widthAt(context);
     final hasBars = besideBars >= PlayerNames.leastWidthAt(context);
     return Row(
       children: [
