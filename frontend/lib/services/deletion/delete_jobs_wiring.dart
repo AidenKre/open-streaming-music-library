@@ -131,3 +131,11 @@ class DeleteJobsLossReporter implements LossReporter {
     );
   }
 }
+
+/// Stops the jobs of [deleteJobsManagerProvider] if there are any; never
+/// builds it for that.
+Future<void> stopDeleteJobs(Ref ref) async {
+  if (ref.exists(deleteJobsManagerProvider)) {
+    await ref.read(deleteJobsManagerProvider).quiesce();
+  }
+}

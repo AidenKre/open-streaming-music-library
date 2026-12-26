@@ -457,7 +457,7 @@ final localQuiescablesProvider = Provider<List<Quiescable>>((ref) {
     ),
     _QuiesceStep('history', () => _stopHistory(ref)),
     ifBuilt('uploads', uploadManagerProvider, (s) => s.quiesce()),
-    ifBuilt('delete-jobs', deleteJobsManagerProvider, (s) => s.quiesce()),
+    _QuiesceStep('delete-jobs', () => stopDeleteJobs(ref)),
     ifBuilt(
       'owned-file-cleanup',
       ownedFileCleanupRunnerProvider,
