@@ -385,6 +385,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     if (_reading.isOffline) return;
     if (_summary.error != null) unawaited(_readSummary());
     if (_listError != null) unawaited(_readList(again: _isReadingAgain));
+    if (!_areDeletionsKnown) unawaited(_readUnfinished());
     _show();
   }
 }

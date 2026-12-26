@@ -139,6 +139,19 @@ void _offerTests() {
     expect(h.copies.canDelete, isTrue);
   });
 
+  test('Retry asks again for the unfinished deletions that could not be '
+      'read', () async {
+    final h = DuplicatesHarness()..deletions.readsUnfinished = false;
+    await h.open();
+    await h.offers((state) => state.offersDelete);
+    await pumpEventQueue();
+    _expectOff(h);
+
+    h.deletions.readsUnfinished = true;
+    h.commands.retry();
+    await h.offers((state) => state.canDelete);
+  });
+
   test('a deletion that was handed over since the page was drawn stops a press '
       'of Delete', () async {
     final h = await DuplicatesHarness.opened();
