@@ -57,3 +57,27 @@ LoadStatus statusOfFailedLibrary({
     ],
   );
 }
+
+/// What stands in place of a list that was read and has no row. [hasMusic] is
+/// what `libraryHasMusicProvider` gives, [message] says what is missing in a
+/// library that has music. It is said only after a whole sync, as until then
+/// the row may still come; the rest is as for [statusOfEmptyLibrary].
+LoadStatus statusOfEmptyList({
+  required String message,
+  required bool? hasMusic,
+  required bool? hasSynced,
+  required SyncLine syncLine,
+  List<PageAction> actions = const [],
+  List<PageAction> emptyLibraryActions = const [],
+}) => switch (hasMusic) {
+  null => const LoadingStatus(),
+  true when hasSynced ?? false => EmptyStatus(
+    message: message,
+    actions: actions,
+  ),
+  _ => statusOfEmptyLibrary(
+    hasSynced: hasSynced,
+    syncLine: syncLine,
+    actions: emptyLibraryActions,
+  ),
+};

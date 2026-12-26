@@ -8,7 +8,10 @@ import '../../helpers/short_timers.dart';
 import 'library_page_harness.dart';
 
 const _empty = EmptyStatus(actions: [PageAction.uploadFiles]);
-const _hidden = EmptyStatus(actions: [PageAction.browseServer]);
+const _hidden = EmptyStatus(
+  message: 'No downloaded singles',
+  actions: [PageAction.browseServer],
+);
 
 void main() {
   _emptyTests();

@@ -318,10 +318,6 @@ Finder libraryRowOf(String id) => find.byKey(libraryRowKey(id));
 Finder inLibraryRow(String id, Finder part) =>
     find.descendant(of: libraryRowOf(id), matching: part);
 
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
-
 ScrollPosition libraryScroll(WidgetTester tester) => tester
     .stateList<ScrollableState>(find.byType(Scrollable))
     .map((scrollable) => scrollable.position)

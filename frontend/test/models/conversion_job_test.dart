@@ -2,6 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/conversion_job.dart';
 
 void main() {
+  _parsingTests();
+  _equalityTests();
+}
+
+void _parsingTests() {
   group('ConversionJob.fromJson', () {
     Map<String, dynamic> baseJson({
       String status = 'queued',
@@ -65,6 +70,7 @@ void main() {
       expect(job.status, isA<ConversionCancelled>());
       expect(job.isCancelled, isTrue);
       expect(job.isTerminal, isTrue);
+      expect(job.isActive, isFalse);
     });
 
     test('status "failed" carries error_text as message', () {
@@ -75,6 +81,7 @@ void main() {
       expect((job.status as ConversionFailed).message, 'ffmpeg exploded');
       expect(job.isFailed, isTrue);
       expect(job.isTerminal, isTrue);
+      expect(job.isActive, isFalse);
     });
 
     test('status "failed" with null error_text carries no message', () {
@@ -113,7 +120,9 @@ void main() {
       );
     });
   });
+}
 
+void _equalityTests() {
   group('ConversionJob equality', () {
     Map<String, dynamic> json({String status = 'failed', String? error}) => {
       'job_id': 1,

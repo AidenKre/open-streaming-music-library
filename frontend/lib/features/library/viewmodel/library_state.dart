@@ -71,9 +71,9 @@ final class LibraryState extends ValueEqual {
 
   /// Loading until the first rows of the list are there, then ready, whatever a
   /// later read or sync brings. An [EmptyStatus] when the list was read and has
-  /// no row, with a message when that is for the search text or because the
-  /// library has not synced yet. An [ErrorStatus] says
-  /// `libraryLoadFailedMessage` and can be retried.
+  /// no row: without a message when the library is known to have no music, else
+  /// with a sentence. An [ErrorStatus] says `libraryLoadFailedMessage` and can
+  /// be retried.
   final LoadStatus status;
 
   /// The rows read so far, in the order of the list: of one type, that of the

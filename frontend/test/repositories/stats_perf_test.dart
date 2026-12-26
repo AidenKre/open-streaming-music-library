@@ -6,7 +6,7 @@
 // does not grow with history and the candidate index changes no result.
 // EXPLAIN plans are printed as evidence only; no test asserts a wall-clock
 // time. The fixtures are generated from their seed (no committed binary).
-import 'package:drift/drift.dart' show Value, Variable;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -271,17 +271,6 @@ void main() {
     return List.of(recorder.statements);
   }
 
-  Future<List<String>> planOf(({String sql, List<Object?> args}) s) async => [
-    for (final r
-        in await db
-            .customSelect(
-              'EXPLAIN QUERY PLAN ${s.sql}',
-              variables: [for (final a in s.args) Variable(a)],
-            )
-            .get())
-      r.read<String>('detail'),
-  ];
-
   test('every statistics and page statement searches history_events through '
       'its index; none scans it; statement counts are fixed', () async {
     final token = await snapshots.capture(
@@ -302,7 +291,7 @@ void main() {
       for (final s in statements.where(
         (s) => s.sql.contains('history_events'),
       )) {
-        final plan = await planOf(s);
+        final plan = await db.planTextsOf(s);
         // Reason: plans and statement counts are the evidence this test
         // reports.
         // ignore: avoid_print

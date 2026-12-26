@@ -7,7 +7,6 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
-import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -17,6 +16,7 @@ import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 import '../settings/settings_harness.dart' show HeldSettings;
@@ -44,31 +44,32 @@ class LibraryPageHarness extends SteeredLibraryHarness {
     required super.offline,
     required Set<String> onDevice,
     required bool isEmpty,
-    required bool hasMany,
     required bool hasSynced,
+    required bool hasMany,
     required super.codecs,
   }) : _onDevice = onDevice,
        _isEmpty = isEmpty,
-       _hasMany = hasMany,
-       _hasSynced = hasSynced;
+       _hasSynced = hasSynced,
+       _hasMany = hasMany;
 
   /// Not listened to yet. The tracks [onDevice] are downloaded. With [hasMany]
   /// there are [manyCount] more artists, 'Many 001' and so on, each with one
-  /// downloaded single. Without [hasSynced] no complete sync has ended.
+  /// downloaded single. Without [hasSynced] no complete sync has ended on the
+  /// device.
   static Future<LibraryPageHarness> create({
     bool offline = false,
     Set<String> onDevice = const {'m2'},
     bool isEmpty = false,
-    bool hasMany = false,
     bool hasSynced = true,
+    bool hasMany = false,
     CodecSupport codecs = const CodecSupport.unknown(),
   }) async {
     final harness = LibraryPageHarness._(
       offline: offline,
       onDevice: onDevice,
       isEmpty: isEmpty,
-      hasMany: hasMany,
       hasSynced: hasSynced,
+      hasMany: hasMany,
       codecs: codecs,
     );
     await harness.start();
@@ -77,8 +78,8 @@ class LibraryPageHarness extends SteeredLibraryHarness {
 
   final Set<String> _onDevice;
   final bool _isEmpty;
-  final bool _hasMany;
   final bool _hasSynced;
+  final bool _hasMany;
   final _offersConvert = testValue(true);
   final settings = HeldSettings(
     const AppSettings().withValue(Setting.downloadQuality, '192'),
@@ -91,7 +92,6 @@ class LibraryPageHarness extends SteeredLibraryHarness {
   @override
   List<Override> get overrides => [
     ...super.overrides,
-    libraryCatalogSyncedProvider.overrideWith((_) => _hasSynced),
     settingsProvider.overrideWith(() => settings),
     conversionAvailableProvider.overrideWith(
       (ref, _) => ref.watch(_offersConvert),
@@ -112,6 +112,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
 
   @override
   Future<void> seed(CatalogSeed seed) async {
+    if (_hasSynced) await seedTestBinding(db, reconciled: true);
     if (_isEmpty) return;
     for (final (id, name) in [(4, 'Ann'), (3, 'Bo'), (2, 'Cy'), (1, 'Di')]) {
       await seed.artist(id, name);

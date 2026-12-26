@@ -14,6 +14,10 @@ String archivesNotIncludedText(int n) => n == 1
     ? '1 archive is not included.'
     : '${formatCount(n)} archives are not included.';
 
+/// How many files that are no audio files were left alone.
+String otherFilesIgnoredText(int n) =>
+    countText(n, '1 other file ignored', 'other files ignored');
+
 /// The line while the folder [name] is read. [found]: the audio files so far,
 /// null while unknown.
 String folderReadText(String name, {required int? found}) => (found ?? 0) == 0
@@ -69,8 +73,7 @@ enum FolderLeftOut {
             ? '1 linked folder or file is not included.'
             : '$count linked folders or files are not included.',
       archives => archivesNotIncludedText(n),
-      otherFiles =>
-        n == 1 ? '1 other file ignored' : '$count other files ignored',
+      otherFiles => otherFilesIgnoredText(n),
     };
   }
 }

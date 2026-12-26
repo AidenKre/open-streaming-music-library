@@ -42,6 +42,14 @@ typedef LibraryReading = ({
   /// How many rows the list of each tab has; what is not known is not in it.
   Map<MediaKind, int> counts,
 
+  /// Whether the library has a track, whatever the list; true when that cannot
+  /// be read. Null while it is not known.
+  bool? hasMusic,
+
+  /// Whether a whole library sync has ended on this device. Null while that is
+  /// not known.
+  bool? hasSynced,
+
   /// Whether anything in the shown list can play. Null while that is not known.
   bool? canPlay,
 
@@ -55,14 +63,6 @@ typedef LibraryReading = ({
   bool alwaysShowsRowMenu,
   LibraryShuffle? shuffle,
   SyncLine syncLine,
-
-  /// Whether the library on this device has no track. Null while that is not
-  /// known.
-  bool? isLibraryEmpty,
-
-  /// What `libraryCatalogSyncedProvider` gives; null also while the library is
-  /// not empty.
-  bool? hasSynced,
 
   /// Whether the Downloaded filter leaves out every row of the shown list.
   /// Null while that is not known.
@@ -103,10 +103,6 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query, LibraryMode mode) {
     for (final MapEntry(key: kind, value: list) in counted.entries)
       kind: ?ref.watch(listCountProvider(list)).value,
   };
-  final isLibraryEmpty = _whether(
-    ref.watch(libraryTrackCountProvider),
-    (count) => count == 0,
-  );
   return (
     mode: mode,
     query: query,
@@ -117,6 +113,8 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query, LibraryMode mode) {
         : const {},
     tracks: watchTrackMarks(ref, tracksAmong(rows.items)),
     counts: counts,
+    hasMusic: ref.watch(libraryHasMusicProvider),
+    hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
     canPlay: ref.watch(canPlayListProvider(QueryList(counted[query.kind]!))),
     isOffline: ref.watch(offlineModeProvider),
     onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
@@ -125,10 +123,6 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query, LibraryMode mode) {
         .showsRowMenuButtonAlways,
     shuffle: ref.watch(libraryShuffleProvider),
     syncLine: ref.watch(syncLineProvider),
-    isLibraryEmpty: isLibraryEmpty,
-    hasSynced: isLibraryEmpty ?? false
-        ? ref.watch(libraryCatalogSyncedProvider).value
-        : null,
     isHiddenByFilter: rows.isSettledEmpty ? _watchIsHidden(ref, query) : false,
     downloadedCount: rows.hasOnlyFailed
         ? ref.watch(downloadedTrackCountProvider).value

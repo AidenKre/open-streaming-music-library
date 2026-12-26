@@ -89,30 +89,28 @@ LoadStatus _status(LibraryReading reading) {
           reading.mode is! PickMode && query.filter != LibraryFilter.downloaded,
     );
   }
-  final isLibraryEmpty = reading.isLibraryEmpty;
-  if (!rows.isSettledEmpty ||
-      isLibraryEmpty == null ||
-      isHiddenByFilter == null) {
+  if (!rows.isSettledEmpty || isHiddenByFilter == null) {
     return const LoadingStatus();
   }
-  if (isLibraryEmpty) {
-    return statusOfEmptyLibrary(
-      hasSynced: reading.hasSynced,
-      syncLine: reading.syncLine,
-      actions: const [PageAction.uploadFiles],
-    );
-  }
-  return EmptyStatus(
+  return statusOfEmptyList(
     message: query.searchText.isEmpty
-        ? _nothingPassesMessage(query.filter)
+        ? _nothingPassesMessage(query)
         : noResultsMessage(query.searchText),
+    hasMusic: reading.hasMusic,
+    hasSynced: reading.hasSynced,
+    syncLine: reading.syncLine,
     actions: [if (isHiddenByFilter) PageAction.browseServer],
+    emptyLibraryActions: const [PageAction.uploadFiles],
   );
 }
 
 /// What an empty list says of a library with music, without a search text.
-String? _nothingPassesMessage(LibraryFilter filter) => switch (filter) {
-  LibraryFilter.all || LibraryFilter.downloaded => null,
+String _nothingPassesMessage(ListQuery query) => switch (query.filter) {
+  LibraryFilter.all => emptyListMessage(query.kind, downloadedOnly: false),
+  LibraryFilter.downloaded => emptyListMessage(
+    query.kind,
+    downloadedOnly: true,
+  ),
   LibraryFilter.notOnDevice => 'Everything here is already on this device.',
   LibraryFilter.flacOnly => 'There are no FLAC files here.',
 };

@@ -1,5 +1,5 @@
 """A background batch edit that writes files, on a server with one work slot: it takes
-the slot and one track's lock for each file, and every lock only for its save."""
+the slot and one track's lock for each file, and every lock for its save."""
 
 import random
 import threading

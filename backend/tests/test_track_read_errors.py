@@ -32,6 +32,7 @@ from app.services import track_source as track_source_module
 from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.encoder_coordinator import EncodeResult
 from tests.auth_helpers import flac_track
+from tests.chmod_denial import without_access
 from tests.conftest import AppClient
 from tests.conversion_fixtures import (
     _add_track,
@@ -360,6 +361,12 @@ REFUSED_TRACK = {
     "message": PERMISSION_SENTENCE,
     "retryable": False,
 }
+REFUSED_NEW_FOLDER = {
+    "error": "track_folder_not_writable",
+    "message": "The server doesn't have permission to write to the folder where this track's file"
+    " would go. The server's admin needs to fix it. Nothing was changed.",
+    "retryable": False,
+}
 REFUSED_FOLDER = {
     "error": "library_folder_unusable",
     "message": PERMISSION_SENTENCE,
@@ -371,19 +378,6 @@ REFUSED_FOLDER = {
 def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
-
-
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
 
 
 @pytest.fixture
@@ -434,7 +428,7 @@ def test_a_stream_of_a_file_under_a_folder_at_mode_000_answers_503(
 ) -> None:
     client = _quiet_client(world["client"])
 
-    with _mode_000(album_track["folder"]):
+    with without_access(album_track["folder"]):
         response = client.get(f"/tracks/{album_track['track'].uuid_id}/stream?quality={quality}")
 
     assert response.status_code == 503, response.text
@@ -447,7 +441,7 @@ def test_a_master_edit_of_a_file_under_a_folder_at_mode_000_is_refused_and_write
     client = _quiet_client(world["client"])
     track = album_track["track"]
 
-    with _mode_000(album_track["folder"]):
+    with without_access(album_track["folder"]):
         response = _edit(client, track)
 
     assert response.status_code == 500, response.text
@@ -559,7 +553,7 @@ def test_a_stream_of_a_file_the_server_may_not_open_answers_503_before_any_tool(
     monkeypatch.setattr(coordinator, "transcode_fn", transcode)
     track = album_track["track"]
 
-    with _mode_000(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         response = client.get(f"/tracks/{track.uuid_id}/stream?quality=256")
 
     assert response.status_code == 503, response.text
@@ -590,7 +584,7 @@ def test_a_master_edit_of_a_file_the_server_may_not_open_is_refused_before_any_t
 
     monkeypatch.setattr(track_editor_module, "write_metadata_tags", write_tags)
 
-    with _mode_000(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(track.file_path), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         response = _edit(client, track)
 
     assert response.status_code == 500, response.text
@@ -615,7 +609,7 @@ def test_a_wav_master_edit_in_a_folder_at_mode_000_is_a_database_edit(
     assert admin.add_track(added)
     track = admin.get_track_by_uuid(added.uuid_id)
 
-    with _mode_000(album):
+    with without_access(album):
         response = _edit(client, track)
 
     assert response.status_code == 200, response.text
@@ -661,7 +655,7 @@ def test_refused_streams_of_one_file_write_one_line(
     client = _quiet_client(world["client"])
     url = f"/tracks/{album_track['track'].uuid_id}/stream?quality=original"
 
-    with caplog.at_level(logging.WARNING), _mode_000(album_track["folder"]):
+    with caplog.at_level(logging.WARNING), without_access(album_track["folder"]):
         answers = [client.get(url), client.get(url)]
 
     assert [a.status_code for a in answers] == [503, 503]
@@ -807,7 +801,7 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
     assert after.metadata.title == "Song"
 
 
-def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sentence(
+def test_a_master_edit_whose_move_the_system_refuses_names_the_folder(
     world: _World,
     album_track: _AlbumTrack,
     tmp_path: Path,
@@ -845,7 +839,7 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
 
     assert len(refused) == 1
     assert response.status_code == 500, response.text
-    assert response.json() == {"detail": REFUSED_TRACK}
+    assert response.json() == {"detail": REFUSED_NEW_FOLDER}
     lines = _refused_lines(caplog)
     # The line names the album folder's path, never the staged copy.
     shown = refused[0].relative_to(tmp_path / "music").as_posix()
