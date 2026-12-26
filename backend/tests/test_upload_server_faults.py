@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from app.services import cover_art_manager
+from app.services.import_outcome import ImportOutcome
 from app.services.metadata import TagWriteError
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_recovery import clean_finished_journal, reconcile_upload_commits
@@ -343,7 +344,7 @@ def test_a_record_that_waited_for_a_full_disk_is_written_without_a_slot(
     assert waiting._entries == {}
 
 
-COVER_LINE = "could not be read: it is imported without it"
+COVER_LINE = "could not be read. If the song is imported"
 
 
 def test_a_cover_that_cannot_be_read_is_told_and_is_there_after_the_next_start(
@@ -408,3 +409,20 @@ def test_a_dropped_song_whose_cover_cannot_be_read_is_told(
 
     [line] = _lines(caplog, COVER_LINE)
     assert '"song.flac"' in line
+
+
+def test_a_dropped_song_that_is_not_imported_is_not_told_as_imported(
+    import_rig: Callable[[], ImportRig], caplog: pytest.LogCaptureFixture
+) -> None:
+    rig = import_rig()
+    meta = META.model_copy(update={"has_album_art": True})
+    rig.organize(rig.source("a", "song.flac", b"one|t"), meta)
+    caplog.clear()
+
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        outcome = rig.organize(rig.source("b", "song.flac", b"one|t"), meta)
+
+    assert outcome is ImportOutcome.ALREADY_IN
+    [line] = _lines(caplog, "could not be read")
+    assert "If the song is imported" in line
+    assert "it is imported without it" not in line

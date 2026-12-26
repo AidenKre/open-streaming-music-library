@@ -543,10 +543,11 @@ class CoverArtTooLarge(Exception):
 
 
 def log_cover_unread(what: str, owner_id: int | None) -> None:
-    """The operator's line for ``what`` imported without a cover nobody could look at."""
+    """The operator's line for a cover of ``what`` nobody could look at, told before
+    the import is decided."""
     tell_operator(
-        "The cover of %s of user %s could not be read: it is imported without it and the"
-        " cover is read again at the next start.",
+        "The cover of %s of user %s could not be read. If the song is imported, it has no"
+        " cover until that is read again at the next start.",
         what,
         owner_id,
     )
