@@ -349,7 +349,11 @@ void _drop() {}
 void _questionTests() {
   for (final (name, prompt, isSaving) in [
     ('discard', discardChangesPrompt(onConfirm: _drop), false),
-    ('file_write', fileWritePrompt(onConfirm: _drop, onCancel: _drop), true),
+    (
+      'file_write',
+      fileWritePrompt(files: 1, onConfirm: _drop, onCancel: _drop),
+      true,
+    ),
   ]) {
     testWidgets('the question $name over the page', (tester) async {
       await _draw(

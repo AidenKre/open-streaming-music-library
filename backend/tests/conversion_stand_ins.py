@@ -261,6 +261,7 @@ def _write_tags(
     tags: Mapping[str, str | None],
     *,
     unedited: Collection[str] = (),
+    check_audio: bool = False,
     options: ToolOptions | None = None,
 ) -> None:
     marker = _read_marker(source)
@@ -356,8 +357,16 @@ def install_real_tag_writer(monkeypatch: pytest.MonkeyPatch) -> None:
     run = bound_to(ffmpeg_runner.run_ffmpeg)(_run_tag_write)
     monkeypatch.setattr(metadata, "run_ffmpeg", run)
     monkeypatch.setattr(metadata, "ffprobe_for_metadata", _probe)
+    monkeypatch.setattr(audio_identity, "hash_audio", bound_to(audio_identity.hash_audio)(_packets))
     for module in (conversion, track_editor):
         monkeypatch.setattr(module, "write_metadata_tags", metadata.write_metadata_tags)
+
+
+def _packets(path: Path, ffmpeg_codec: str, *, options: ToolOptions) -> str:
+    """The stream hash of a marker: its audio ID."""
+    marker = _read_marker(path)
+    assert marker is not None
+    return marker[0]
 
 
 def install_conversion_tools(monkeypatch: pytest.MonkeyPatch, orch: ConversionOrchestrator) -> None:

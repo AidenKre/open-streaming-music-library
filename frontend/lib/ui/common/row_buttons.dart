@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/layout.dart';
+import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
@@ -68,7 +69,9 @@ class RowMoreButton extends StatelessWidget {
   const RowMoreButton({super.key, required this.look, required this.onTap});
 
   final RowMoreLook look;
-  final VoidCallback onTap;
+
+  /// Is given where the button stands on the screen.
+  final ValueChanged<Rect> onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +87,7 @@ class RowMoreButton extends StatelessWidget {
       width: look._frame == null ? width * scale : width,
       height: height,
       child: Pressable(
-        onTap: onTap,
+        onTap: () => onTap(menuAnchorOf(context)),
         builder: (_, states) {
           final isPressed = states.contains(WidgetState.pressed);
           return Semantics(
@@ -169,7 +172,7 @@ class RowMoreSlot extends StatelessWidget {
   final RowMoreLook look;
   final double gap;
   final bool isShown;
-  final VoidCallback onTap;
+  final ValueChanged<Rect> onTap;
 
   @override
   Widget build(BuildContext context) => Visibility(

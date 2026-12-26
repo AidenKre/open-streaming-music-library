@@ -157,6 +157,9 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
 
     monkeypatch.setattr(metadata, "run_ffmpeg", run_ffmpeg)
     monkeypatch.setattr(metadata, "ffprobe_for_metadata", ffprobe_readback)
+    monkeypatch.setattr(
+        audio_identity, "hash_audio", lambda path, *_, **__: read_master(path)["audio"]
+    )
     worker = make_commit_worker(
         db,
         music,

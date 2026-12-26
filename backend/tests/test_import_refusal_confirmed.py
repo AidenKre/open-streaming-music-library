@@ -94,6 +94,7 @@ def test_a_broken_song_is_probed_twice_and_set_aside(
     song = tmp_path / "import" / "song.mp3"
     song.parent.mkdir()
     song.write_bytes(BROKEN)
+    os.utime(song, (0, 0))  # one that changed just now may still be arriving
 
     assert _import(tmp_path, song) is ImportOutcome.FAILS_CHECK
     assert [site for site, _cmd, _args in mp3_import_probes.calls] == ["ingestion", "ingestion"]

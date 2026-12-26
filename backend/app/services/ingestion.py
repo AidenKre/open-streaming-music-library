@@ -7,6 +7,7 @@ import signal
 import stat
 import tarfile
 import threading
+import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from typing import BinaryIO
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
+from app.services.archive_tally import ArchiveTally
 from app.services.ffmpeg_runner import (
     NOT_FOUND,
     CaptureOverflow,
@@ -49,6 +51,7 @@ from app.services.import_outcome import (
     file_signature,
     importing_archive_members,
     open_regular_file,
+    outcome_of_refused_song,
     tell_operator,
 )
 from app.services.metadata import (
@@ -82,7 +85,9 @@ _NAME_MAX_BYTES = 255
 
 # A loose file left behind by these: under the watcher (its list tries it again by
 # itself) one line says so; the attempt's other callers write none.
-_LOOSE_TRIED_AGAIN = frozenset({ImportOutcome.DATABASE_ERROR, ImportOutcome.MOVE_FAILED})
+_LOOSE_TRIED_AGAIN = frozenset(
+    {ImportOutcome.DATABASE_ERROR, ImportOutcome.MOVE_FAILED, ImportOutcome.STILL_ARRIVING}
+)
 
 # A loose file refused for these reasons of its own is set aside in .imported, as a
 # refused archive is: the folder then holds only what is still pending.
@@ -121,21 +126,6 @@ def _never_stop() -> bool:
     return False
 
 
-@dataclass
-class _ArchiveTally:
-    """What an archive's import counted, from its unpack to its verdict."""
-
-    planned: int = 0
-    other_audio: int = 0
-    imported: int = 0  # audio files imported from this archive
-    already_in: int = 0  # audio files already in the library, byte for byte
-    kept: ImportOutcome | None = None
-
-    @property
-    def in_library(self) -> int:
-        return self.imported + self.already_in
-
-
 def _outcome_for_unopenable_folder(e: OSError) -> ImportOutcome:
     if e.errno in (errno.ELOOP, errno.ENOTDIR):
         return ImportOutcome.NOT_AUDIO
@@ -167,6 +157,7 @@ class IngestorContext:
     probe_registry: FfmpegProcessRegistry | None = None
     # An archive's job runs under one bulk slot of this pool; None: no slot.
     pool: WorkPool | None = None
+    wall_clock: Callable[[], float] = time.time  # compared with a file's mtime
 
 
 class _AlreadyRefused(Exception):
@@ -189,6 +180,8 @@ class Ingestor:
         # archive path -> (identity, imported, other_audio, planned): its members are in, only its
         # set-aside failed, for a reason that may pass.
         self._set_aside_due: dict = {}
+        # A kept archive's songs that have a final answer (by their place): not offered again.
+        self._answered: dict[_Identity, dict[Path, ImportOutcome]] = {}
 
     def ingest(self, file_path: Path, *, imported_dir: Path) -> ImportOutcome:
         """Why a path was or was not imported. Every attempt that is not
@@ -316,7 +309,7 @@ class Ingestor:
             )  # None for a symlink: never deleted
         except OSError as e:
             return _outcome_for_unopenable_folder(e)
-        tally = _ArchiveTally()
+        tally = ArchiveTally()
         try:
             early = self._copy_and_import(file_path, before, identity, tally)
         except (
@@ -344,7 +337,7 @@ class Ingestor:
         return None
 
     def _copy_and_import(
-        self, file_path: Path, before: _Sig, identity: _Identity, tally: _ArchiveTally
+        self, file_path: Path, before: _Sig, identity: _Identity, tally: ArchiveTally
     ) -> ImportOutcome | None:
         """Copies the archive's audio files out under an unpack slot, then imports
         them into ``tally`` under the job's pool slot; an outcome when it ends early."""
@@ -383,7 +376,7 @@ class Ingestor:
                     tally.planned, tally.other_audio = len(unpacked.files), unpacked.other_audio
                     if file_signature(file_path) != before:
                         return ImportOutcome.CHANGED
-                    if self._import_members(unpacked, slot, tally):
+                    if self._import_members(unpacked, identity, slot, tally):
                         stopped = True
                         return ImportOutcome.STOPPED
             except ArchiveStopped:
@@ -396,8 +389,11 @@ class Ingestor:
                     slot.release(finished=not stopped)
         return None
 
-    def _import_members(self, unpacked: Unpacked, slot: Slot | None, tally: _ArchiveTally) -> bool:
+    def _import_members(
+        self, unpacked: Unpacked, identity: _Identity, slot: Slot | None, tally: ArchiveTally
+    ) -> bool:
         """Imports each copied audio file, counted in ``tally``; True when a stop ended it."""
+        answered = self._answered.setdefault(identity, {}) if identity is not None else {}
         with ExitStack() as members:
             if slot is not None:
                 # The members' probes and hashes run under the job's slot.
@@ -406,16 +402,15 @@ class Ingestor:
             for member in unpacked.files:
                 if self.ctx.should_stop():
                     return True
-                if not member.is_file():
-                    tally.kept = tally.kept or ImportOutcome.CHANGED
-                    continue
-                outcome = self._ingest_member(member, in_archive=True)
-                if outcome is ImportOutcome.IMPORTED:
-                    tally.imported += 1
-                elif outcome is ImportOutcome.ALREADY_IN:
-                    tally.already_in += 1
-                elif not outcome.belongs_to_file:
-                    tally.kept = tally.kept or outcome
+                place = member.relative_to(unpacked.folder)
+                outcome = answered.get(place)
+                if outcome is None:
+                    outcome = ImportOutcome.CHANGED  # when it is missing from the unpack
+                    if member.is_file():
+                        outcome = self._ingest_member(member, in_archive=True)
+                tally.count(outcome)
+                if outcome.is_final:
+                    answered[place] = outcome
         return False
 
     def _archive_error_outcome(self, e: Exception) -> ImportOutcome:
@@ -454,7 +449,7 @@ class Ingestor:
         imported_dir: Path,
         before: _Sig,
         identity: _Identity,
-        tally: _ArchiveTally,
+        tally: ArchiveTally,
     ) -> ImportOutcome:
         if tally.kept is not None:
             tell_operator(
@@ -463,6 +458,7 @@ class Ingestor:
                 tally.planned,
             )
             return tally.kept
+        self._answered.pop(identity, None)
         if file_signature(file_path) != before:
             return ImportOutcome.CHANGED
         # Delete when every audio file is in the library; otherwise set aside.
@@ -491,8 +487,6 @@ class Ingestor:
         other_audio: int,
         planned: int,
     ) -> ImportOutcome:
-        # ``in_library`` counts the members imported now or already in the library
-        # byte for byte from an earlier attempt.
         owner = self._archives.owner_id
         try:
             target = move_to_imported(file_path, imported_dir, identity)
@@ -607,6 +601,11 @@ class Ingestor:
         )
         return ImportOutcome.IMPORTED
 
+    def _refused_song(self, path: Path, in_archive: bool) -> ImportOutcome:
+        if in_archive:
+            return ImportOutcome.FAILS_CHECK
+        return outcome_of_refused_song(path, self.ctx.wall_clock())
+
     def _ingest_member(
         self, path: Path, *, in_archive: bool = False, source: OpenedSource | None = None
     ) -> ImportOutcome:
@@ -617,10 +616,10 @@ class Ingestor:
             # This member's environmental outcome: an archive's later members are still tried.
             return ImportOutcome.TOOL_UNAVAILABLE
         if not passed:
-            # Left its path during the check: an attempt to redo, not a refusal of its content.
-            return (
-                ImportOutcome.CHANGED if left_its_path(path, source) else ImportOutcome.FAILS_CHECK
-            )
+            # A file that left its path during the check is tried again, not refused.
+            if left_its_path(path, source):
+                return ImportOutcome.CHANGED
+            return self._refused_song(path, in_archive)
         if self.ctx.should_stop():
             return ImportOutcome.STOPPED
         opened = opened_source.set(source)
@@ -629,6 +628,8 @@ class Ingestor:
             # Only an archive counts a byte-identical copy as in; a loose file is a duplicate.
             if outcome is ImportOutcome.ALREADY_IN and not in_archive:
                 return ImportOutcome.DUPLICATE
+            if outcome is ImportOutcome.FAILS_CHECK:
+                return self._refused_song(path, in_archive)
             return outcome
         except Exception as exc:
             # One member's error is its own outcome: an archive's later members
@@ -837,8 +838,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
             n += 1
         if file_identity(name, dir_fd=source) != expected:
             raise SetAsideChanged()
-        # EXDEV (the folder is on another filesystem) included: the archive is
-        # not moved, and never copied by its name.
+        # EXDEV (another filesystem) included: the archive is never copied by its name.
         rename_into(name, candidate, from_folder=source, folder=folder)
     except OSError as e:
         if e.errno == errno.ENOENT:  # removed or moved away since the look

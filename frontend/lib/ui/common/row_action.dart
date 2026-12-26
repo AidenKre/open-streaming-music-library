@@ -27,6 +27,7 @@ class RowAction {
   final VoidCallback onTap;
 }
 
-/// Asks for the menu of the item [id]. [anchor] is where the whole row stands
-/// on the screen.
+/// Asks for the menu of the item [id]. [anchor] is what the menu opens beside,
+/// on the screen: the '...' that was pressed, or the point that was pressed on
+/// the row, without a size. It is the whole row for a key and a screen reader.
 typedef RowMenuCallback = void Function(String id, Rect anchor);
