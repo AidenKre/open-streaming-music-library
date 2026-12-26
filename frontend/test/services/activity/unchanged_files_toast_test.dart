@@ -235,10 +235,9 @@ void _backgroundTests(_App app, _Server on) {
   });
 }
 
-/// Every number of files still to be written that the app holds from now on;
-/// null for a batch whose number it does not know.
-List<int?> _numbersHeld(EditOutboxHarness h) {
-  final numbers = <int?>[];
+/// Every number of files still to be written that the app holds from now on.
+List<Object?> _numbersHeld(EditOutboxHarness h) {
+  final numbers = <Object?>[];
   h.container.listen(
     followedBatchEditsProvider,
     (_, told) => numbers.addAll(told.filesLeft.values),

@@ -513,7 +513,11 @@ void _newNameTests(_App app, _Server server) {
 
   test('behind a merge the person agreed to, only an edit that moves a track '
       'to the new name waits', () async {
-    final h = app()..offline = true;
+    final h = app();
+    server().add(placedTrack('p', (4, 'Quintet'), (1, 'Yard')));
+    await h.sync();
+    await h.outbox.sendBatches(); // the sync leaves its own running
+    h.offline = true;
     await h.rename(theBand, 'Quintet');
     await h.editTrack('z', {
       'artist': 'Quintet',
@@ -521,6 +525,8 @@ void _newNameTests(_App app, _Server server) {
       'album': 'Morning',
     }, baseRevision: 3);
     await h.editTrack('q', {'year': 1999}, baseRevision: 2);
+    // Already by Quintet, but into an album the merge brings along.
+    await h.editTrack('p', {'album': 'Morning'}, baseRevision: 5);
     h.offline = false;
     final running = server().acceptOnce();
 
@@ -533,6 +539,7 @@ void _newNameTests(_App app, _Server server) {
     expect(server().http.requestsMatching('PATCH'), [
       'PATCH /tracks/q',
       'PATCH /tracks/z',
+      'PATCH /tracks/p',
     ]);
     expect(await h.entries(), isEmpty);
     expect(server().conflicts, 0);
