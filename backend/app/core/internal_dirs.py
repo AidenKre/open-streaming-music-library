@@ -37,6 +37,40 @@ def is_or_inside(a: Path, b: Path) -> bool:
     return False
 
 
+def refuse_overlapping_dirs(
+    import_dir: Path,
+    user_import_dir: Path,
+    library_dir: Path,
+    app_data_dir: Path,
+) -> None:
+    """Fail startup if any two of import_dir, user_import_dir and
+    music_library_dir are the same or one is nested in the other — otherwise
+    edit staging (under the library) or another tree's files could be
+    re-ingested by an import watcher — or if app_data_dir is, or is inside,
+    one of them (its caches would be ingested, or adopted as a user folder).
+    Other trees inside the data dir are allowed."""
+    trees = [
+        ("import_dir", import_dir),
+        ("user_import_dir", user_import_dir),
+        ("music_library_dir", library_dir),
+    ]
+    pairs = [
+        (name_a, a, name_b, b)
+        for i, (name_a, a) in enumerate(trees)
+        for name_b, b in trees[i + 1 :]
+        if is_or_inside(a, b) or is_or_inside(b, a)
+    ]
+    pairs += [
+        ("app_data_dir", app_data_dir, name, tree)
+        for name, tree in trees
+        if is_or_inside(app_data_dir, tree)
+    ]
+    for name_a, a, name_b, b in pairs:
+        raise RuntimeError(
+            f"{name_a} ({a.resolve()}) and {name_b} ({b.resolve()}) must not overlap"
+        )
+
+
 def is_internal_path(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> bool:
     """True when ``path`` is inside ``root`` and any component of its path
     relative to ``root`` names an internal dir. Components above ``root``

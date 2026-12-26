@@ -466,7 +466,7 @@ void main() {
             mtimeMs: null,
           ),
         ),
-      ], state: 'transferring');
+      ], state: .transferring);
       expect(await rows('upload_runs'), 1);
 
       await scope().read(sessionServiceProvider).logout();
@@ -681,9 +681,9 @@ void main() {
           "device's storage. The next time the app starts, it may find it and "
           'sign you in again; if it does, log out again.',
         );
-        final nextProcess = CredentialStore(
-          secure: secure,
-          directory: Directory('${dir.path}/not-a-directory'),
+        final nextProcess = FakeKeychainStore(
+          secure,
+          Directory('${dir.path}/not-a-directory'),
         );
         expect(
           await nextProcess.read(),

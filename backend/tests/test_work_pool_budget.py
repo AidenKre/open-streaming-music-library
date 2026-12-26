@@ -10,7 +10,7 @@ from typing import NoReturn
 
 import pytest
 
-from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
+from app.services.encoder_coordinator import EncoderCoordinator, SourceAudio, TranscodeFn
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.load_probe import LoadProbe
 from app.services.work_pool import Slot, WorkLevel, WorkPool, base_budget, budget_from
@@ -408,6 +408,7 @@ def _pool_and_coordinator(
     coordinator = _make_coordinator(tmp_path, transcode_fn=_recording_transcode(pool, seen))
     coordinator.pool = pool
     coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
+    coordinator.stored_audio_lookup = lambda uuid_id: SourceAudio(None, 1000)
     return pool, coordinator
 
 
@@ -435,7 +436,7 @@ def test_a_prefetch_is_counted_as_playback_while_it_runs(tmp_path: Path, hard_ma
     seen = []
     pool, coordinator = _pool_and_coordinator(tmp_path, seen, hard_maximum)
     try:
-        coordinator._prefetch_one("prefetch-uuid", "320", 1000)
+        coordinator._prefetch_one("prefetch-uuid", "320")
         assert seen == [(1, hard_maximum - 1)]
         assert pool.playback == 0
     finally:

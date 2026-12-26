@@ -27,12 +27,16 @@ from tests.upload_publish_fixtures import RecordingSeam, make_publisher
 from tests.upload_validation_fixtures import FakeProbe, detected
 
 
-def png(color: str = "red") -> bytes:
+def picture(image_format: str, color: str = "red") -> bytes:
     from PIL import Image
 
     out = BytesIO()
-    Image.new("RGB", (16, 16), color).save(out, "PNG")
+    Image.new("RGB", (16, 16), color).save(out, image_format)
     return out.getvalue()
+
+
+def png(color: str = "red") -> bytes:
+    return picture("PNG", color)
 
 
 def art_manager(db: Database, art_dir: Path) -> CoverArtManager:

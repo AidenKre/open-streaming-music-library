@@ -54,7 +54,7 @@ class CollectionPlayer extends QueuePlayer {
     MonotonicStopwatch? sinceSubmitted,
   }) async {
     enqueued.add(uuids);
-    return EnqueueResult.applied;
+    return const EnqueueApplied();
   }
 
   @override
@@ -63,6 +63,7 @@ class CollectionPlayer extends QueuePlayer {
     PlaybackTarget target, {
     required bool autoPlay,
     required int requestRevision,
+    required bool followsShuffle,
   }) async {
     activated.add(sessionId);
     return ActivationResult.accepted;
@@ -83,7 +84,6 @@ Widget collectionPlaybackScope({
   required Directory dir,
   required CollectionPlayer player,
   required Widget child,
-  bool offline = false,
   List<Override> overrides = const [],
 }) {
   return ProviderScope(
@@ -99,7 +99,7 @@ Widget collectionPlaybackScope({
           apiClient: noServerApi(),
         ),
       ),
-      offlineModeProvider.overrideWith(() => TestOffline(offline)),
+      offlineModeProvider.overrideWith(() => TestOffline(false)),
       trackSyncProvider.overrideWith(StubTrackSync.new),
       appInfoProvider.overrideWith((ref) async => const AppInfo()),
       conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
@@ -113,28 +113,19 @@ Widget collectionPlaybackScope({
 }
 
 /// The clicked history rows, oldest first, as (entity type, entity ref).
-/// With [settle] it first lets pending writes run; a caller that has joined
-/// [SpyClickRecorder.writes] already passes `settle: false`.
 Future<List<(String, String)>> recordedClicks(
   WidgetTester tester,
-  AppDatabase db, {
-  bool settle = true,
-}) async {
-  final rows = await tester.runAsync(() async {
-    if (settle) await pumpEventQueue();
-    return (db.select(db.historyEvents)
-          ..where((e) => e.kind.equals('clicked'))
-          ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
-        .get();
-  });
+  AppDatabase db,
+) async {
+  final rows = await tester.runAsync(
+    () =>
+        (db.select(db.historyEvents)
+              ..where((e) => e.kind.equals('clicked'))
+              ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
+            .get(),
+  );
   return [for (final r in rows!) (r.entityType, r.entityRef)];
 }
-
-/// Whether a click row has been written. Reads the database directly, so it
-/// runs in real async (inside `runAsyncUntil`'s condition).
-Future<bool> clickRecorded(AppDatabase db) async => (await (db.select(
-  db.historyEvents,
-)..where((e) => e.kind.equals('clicked'))).get()).isNotEmpty;
 
 /// The app's click recorder, also counting each click at the moment it is
 /// submitted. The write itself is not awaited by playback, so a check that

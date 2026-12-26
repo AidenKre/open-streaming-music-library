@@ -2,6 +2,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.models.change_stream import ChangeStreamAnswer
+
 
 class HistoryEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -44,7 +46,7 @@ class HistoryEventResponse(HistoryEvent):
     received_at: int
 
 
-class GetHistoryChangesResponse(BaseModel):
+class GetHistoryChangesResponse(ChangeStreamAnswer):
     events: list[HistoryEventResponse]
     nextCursor: int | None
     latestRevision: int
