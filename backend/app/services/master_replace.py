@@ -366,7 +366,7 @@ def _remember_old_masters(
         for move, entry_id in entries.items():
             if entry_id in rows:
                 pending_old_masters.remember(rows[entry_id], move.source)
-    # Reason: The old files wait for a flush either way; a failed remember is only logged.
+    # Reason: The old files stay with their rows either way; a failed remember is only logged.
     except Exception as e:  # noqa: BLE001
         for move in entries:
             logger.warning(

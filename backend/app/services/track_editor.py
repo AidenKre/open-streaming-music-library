@@ -242,7 +242,7 @@ class TrackEditor:
         # Anything with notify() (the app passes the identity worker's wake-up); None = no wake-up.
         self._identity_signal = identity_signal
         self._staging = Path(staging_dir)
-        # Old masters kept after a failed durable point (shared with conversion).
+        # Old masters still to be deleted (shared with conversion).
         self._pending = (
             pending_old_masters if pending_old_masters is not None else PendingOldMasters()
         )
