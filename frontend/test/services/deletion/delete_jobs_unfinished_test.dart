@@ -1,7 +1,13 @@
-// The deletion manager reads only the unfinished jobs of the server's job
-// list (open item 202): a few thousand finished jobs are never listed.
+// What the deletion manager loads as unfinished: this device's deletions that
+// the server has not answered, and of the server's job list only the unfinished
+// ones, as thousands may be finished.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_exception.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/services/deletion/delete_job.dart';
+import 'package:frontend/services/operations/durable_submission.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 
@@ -29,6 +35,33 @@ class _FilteringApi extends FakeLibraryToolsApi {
       abortTrigger: abortTrigger,
       waitForBinding: waitForBinding,
     );
+  }
+}
+
+/// Stored submissions whose first list of unanswered rows arrives when the test
+/// says so.
+class _SlowFirstRead extends DurableSubmission {
+  _SlowFirstRead({
+    required super.db,
+    required super.binding,
+    required super.clock,
+  });
+
+  final wasRead = Completer<void>();
+  final arrives = Completer<void>();
+
+  @override
+  Future<List<SubmissionRecord>> unresolved({
+    required String bindingToken,
+    String? kind,
+  }) async {
+    final isFirst = !wasRead.isCompleted;
+    final rows = await super.unresolved(bindingToken: bindingToken, kind: kind);
+    if (isFirst) {
+      wasRead.complete();
+      await arrives.future;
+    }
+    return rows;
   }
 }
 
@@ -127,5 +160,61 @@ void main() {
 
     expect(await h.manager.loadUnfinished(), isFalse);
     expect(api.listRequests.map((r) => r.after), [null, 'same']);
+  });
+
+  _unansweredTests(() => h);
+}
+
+/// [harness] gives the one of the test that runs.
+void _unansweredTests(DeleteJobsHarness Function() harness) {
+  test(
+    'it holds the deletions of this device that the server has not answered, '
+    'before a pass asks about them',
+    () async {
+      final h = harness();
+      h.api.onCreateJob = (_) async =>
+          throw NetworkException('timeout', attemptsMade: 1);
+      await h.submitAll([('t1', 3)]);
+      await h.settlePass();
+      await h.manager.quiesce();
+      h.manager = h.build();
+
+      expect(await h.manager.loadUnfinished(), isTrue);
+
+      final job = h.job('op-1')!;
+      expect(job.phase, DeleteJobPhase.unconfirmed);
+      expect(job.targets.single.uuidId, 't1');
+      expect(h.api.callsOf('createJob'), hasLength(1));
+    },
+  );
+
+  test('a deletion of this device that is answered meanwhile keeps its '
+      'answer', () async {
+    final h = harness();
+    h.api.onCreateJob = (_) async =>
+        throw NetworkException('timeout', attemptsMade: 1);
+    await h.submitAll([('t1', 3)]);
+    await h.settlePass();
+    await h.manager.quiesce();
+    final submissions = _SlowFirstRead(
+      db: h.db,
+      binding: h.binding,
+      clock: h.clock,
+    );
+    h.manager = h.build(submissions: submissions);
+
+    final loaded = h.manager.loadUnfinished();
+    await Future.any([loaded, submissions.wasRead.future]);
+    expect(submissions.wasRead.isCompleted, isTrue);
+    h.api.serverJobs['op-1'] = deletionJobJson('op-1', [
+      deletionItemJson('t1', status: 'deleted'),
+    ], status: 'succeeded');
+    h.manager.request('test');
+    await h.settlePass();
+    expect(h.job('op-1')!.phase, DeleteJobPhase.completed);
+    submissions.arrives.complete();
+
+    expect(await loaded, isTrue);
+    expect(h.job('op-1')!.phase, DeleteJobPhase.completed);
   });
 }

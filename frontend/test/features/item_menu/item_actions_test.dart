@@ -366,7 +366,7 @@ final _unknownCases = <_Case>[
 
 void main() {
   _listTests();
-  _pickedListTests();
+  _subjectTests();
   _hoverTests();
 }
 
@@ -388,10 +388,31 @@ void _listTests() {
   });
 }
 
-void _pickedListTests() {
-  test('a picked list has no menu', () {
-    final picked = LibraryItemSubject(TracksScope([_track()]));
-    expect(() => buildRowActions(picked, _facts(0)), throwsArgumentError);
+/// Names all that can have a menu. It compiles only while a list of picks is
+/// not among them.
+String _nameOf(ItemScope scope) => switch (scope) {
+  AlbumScope() => 'album',
+  ArtistScope() => 'artist',
+  TrackScope() => 'track',
+};
+
+void _subjectTests() {
+  test('one album, artist or track has a menu, a track in the queue too', () {
+    String lastRow(ItemMenuSubject subject) =>
+        buildRowActions(subject, _facts(1, total: 12)).last.label;
+
+    expect(
+      [
+        for (final subject in [_album, _artist, _song, _entry])
+          (_nameOf(subject.scope), lastRow(subject)),
+      ],
+      [
+        ('album', 'Go to artist'),
+        ('artist', 'Delete downloads'),
+        ('track', 'Convert'),
+        ('track', 'Remove from queue'),
+      ],
+    );
   });
 }
 

@@ -97,6 +97,24 @@ final List<_Case> _connectionCases = [
     ),
   ),
   (
+    name: 'restored listens',
+    hold: (fakes, _) => fakes.conditions.sync(const ListensRestoredLine()),
+    end: (fakes, _) => fakes.conditions.sync(const NoSyncLine()),
+    item: const ActivityItem(
+      id: 'history:restored',
+      kind: ActivityKind.librarySync,
+      severity: ActivitySeverity.error,
+      title: "Couldn't sync your listening history.",
+      detail:
+          "The server's listening history looks restored from an older "
+          "backup. This device can't load new listens from it until it is "
+          'reset.',
+      destination: OpenSettings(),
+      endedTitle: 'Your listening history syncs again',
+      isWork: false,
+    ),
+  ),
+  (
     name: 'a refused library sync',
     hold: (fakes, _) => fakes.conditions.sync(SyncRefusedLine(_refusal)),
     end: (fakes, _) => fakes.conditions.sync(const NoSyncLine()),

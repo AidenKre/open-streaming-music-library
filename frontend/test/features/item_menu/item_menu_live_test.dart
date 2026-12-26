@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/sheet.dart';
 
+import '../../helpers/queued_destinations.dart';
 import '../../helpers/test_container.dart';
 import '../../ui/design/buttons.dart' show buttonNamed;
 import '../../ui/design/panel_stage.dart';
@@ -53,7 +53,7 @@ class _LiveMenu extends ItemMenuApp {
 
   final ScenarioItems library;
 
-  Future<void> open(LibraryScope scope) async {
+  Future<void> open(ItemScope scope) async {
     await openMenuOf(LibraryItemSubject(scope));
     await tester.pumpAndSettle();
   }
@@ -63,10 +63,7 @@ class _LiveMenu extends ItemMenuApp {
     await tester.pumpAndSettle();
   }
 
-  List<Destination> get destinations => [
-    for (final queued in container.read(effectsQueueProvider))
-      if (queued.effect case DestinationEffect(:final destination)) destination,
-  ];
+  List<Destination> get destinations => queuedDestinations(container);
 
   /// How many tracks of [_paperHearts] are on the device.
   int? get downloads => container

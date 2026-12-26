@@ -50,6 +50,7 @@ from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
+from app.services.identity_reasons import is_content_failure
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -420,20 +421,18 @@ def _estimate_output_bytes(
 ART_UNKNOWN_BYTES = 16 * 1024 * 1024
 
 
-def _art_bytes(library: Library, track: Track) -> int | None:
+def _art_bytes(library: Library, track: Track, cover_art_dir: Path) -> int | None:
     """The size of the track's attached picture, read without a tool: 0 when the
     track has none; the size on disk of the stored image (the embedded picture's
     bytes unchanged) when the track has one; None when that is not known."""
     meta = track.metadata
     if not meta.has_album_art:
         return 0
-    if meta.cover_art_id is None:
-        return None
-    cover = library.get_owned_cover_art(meta.cover_art_id)
+    cover = None if meta.cover_art_id is None else library.get_owned_cover_art(meta.cover_art_id)
     if cover is None:
         return None
     try:
-        return os.stat(cover.file_path).st_size
+        return os.stat(cover_art_dir / cover.file_name).st_size
     except OSError:
         return None
 
@@ -591,6 +590,7 @@ class ConversionOrchestrator:
     database: Database
     music_library_dir: Path
     staging_dir: Path
+    cover_art_dir: Path
     track_locks: TrackLocks
     encoder_coordinator: EncoderCoordinator
     cache: EncodedCache
@@ -713,7 +713,7 @@ class ConversionOrchestrator:
                     source,
                     target_codec,
                     target_bitrate_kbps,
-                    art_bytes=_art_bytes(library, track),
+                    art_bytes=_art_bytes(library, track, self.cover_art_dir),
                 ),
             )
 
@@ -991,7 +991,7 @@ class ConversionOrchestrator:
                 source,
                 target_codec,
                 target_bitrate,
-                art_bytes=_art_bytes(library, track),
+                art_bytes=_art_bytes(library, track, self.cover_art_dir),
             ),
             subject_ref=str(job_id),
         )
@@ -1183,6 +1183,7 @@ class ConversionOrchestrator:
             run.tagged_temp, run.target_codec, options=self._tool_options(run)
         )
         self._raise_if_cancelled(library, run.job_id)
+        self._require_readable(library, run.job_id, identity.exact)
         audio_unchanged, source_side = self._verify_lossless(
             library, run.uuid_id, run.job_id, source_side, identity, run.slot
         )
@@ -1244,16 +1245,15 @@ class ConversionOrchestrator:
             self._evict(run.uuid_id)
 
         def commit() -> tuple[int, int | None]:
-            stat = audio_identity.stat_snapshot(dest)
+            file_size = audio_identity.snapshot_size(audio_identity.stat_snapshot(dest))
             result = ConversionResult(
                 converted.audio,
                 file_path=str(dest),
                 identity=converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=stat,
             )
             return library.complete_conversion_job(
-                run.job_id, run.uuid_id, result=result, file_size=audio_identity.snapshot_size(stat)
+                run.job_id, run.uuid_id, result=result, file_size=file_size
             )
 
         try:
@@ -1319,12 +1319,12 @@ class ConversionOrchestrator:
                 run.uuid_id,
                 converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=audio_identity.stat_snapshot(source),
+                file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(source)),
             )
         # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
         except Exception as e:  # noqa: BLE001
-            # The job stays done; the kept journal row lets the identity worker
-            # (when idle) or start-up recovery mark the identity stale.
+            # The job stays done; the kept journal row lets the journal finisher
+            # or start-up recovery mark the identity stale.
             logger.warning(
                 "conversion identity write failed for %s: %s",
                 run.uuid_id,
@@ -1607,14 +1607,27 @@ class ConversionOrchestrator:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
+        self._stop_if_killed(library, job_id, reason)
+        logger.warning(
+            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
+        )
+
+    def _stop_if_killed(self, library: Library, job_id: int, reason: str | None) -> None:
+        """A killed check stops the job: it says nothing about the file."""
         if reason == audio_identity.REASON_KILLED:
             self._raise_if_cancelled(library, job_id)
             if self._registry.closed:
                 raise _StoppedByShutdown()
             raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        logger.warning(
-            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
-        )
+
+    def _require_readable(
+        self, library: Library, job_id: int, exact: ExactAudioHash | ExactUnavailable
+    ) -> None:
+        """Refuse a new file whose audio cannot be read, whatever its format."""
+        if isinstance(exact, ExactUnavailable):
+            self._stop_if_killed(library, job_id, exact.reason)
+            if is_content_failure(exact.reason):
+                raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
     def _verify_lossless(
         self,
@@ -1628,7 +1641,7 @@ class ConversionOrchestrator:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
         check does not apply or cannot run. Raises ``ConversionFailed`` on a
-        killed check, a source change or a digest mismatch.
+        killed source check, a source change or a digest mismatch.
 
         A stored source hash that disagrees with the converted audio in any way
         (digest or sample rate/channels) is not trusted yet: the source is hashed
@@ -1647,21 +1660,8 @@ class ConversionOrchestrator:
             return False, None
         source_hash, generation = source_side.exact, source_side.generation
         temp_hash = identity.exact
-        for exact in (source_hash, temp_hash):
-            if not isinstance(exact, ExactAudioHash):
-                reason = "unsupported" if exact.state == "unsupported" else exact.reason
-                if reason == audio_identity.REASON_KILLED:
-                    self._raise_if_cancelled(library, job_id)
-                    if self._registry.closed:
-                        raise _StoppedByShutdown()
-                    raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        if not isinstance(temp_hash, ExactAudioHash) and getattr(temp_hash, "reason", None) in (
-            audio_identity.REASON_DECODE_ERROR,
-            audio_identity.REASON_PROBE_ERROR,
-            audio_identity.REASON_OUTPUT_ERROR,
-        ):
-            raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
         if not isinstance(source_hash, ExactAudioHash):
+            self._stop_if_killed(library, job_id, source_hash.reason)
             return self._check_unavailable(uuid_id, source_hash, source_side)
         if not isinstance(temp_hash, ExactAudioHash):
             return self._check_unavailable(uuid_id, temp_hash, source_side)
@@ -1686,11 +1686,7 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            if getattr(fresh, "reason", None) == audio_identity.REASON_KILLED:
-                self._raise_if_cancelled(library, job_id)
-                if self._registry.closed:
-                    raise _StoppedByShutdown()
-                raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
+            self._stop_if_killed(library, job_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.

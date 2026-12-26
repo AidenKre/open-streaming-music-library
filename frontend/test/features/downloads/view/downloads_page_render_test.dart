@@ -45,7 +45,8 @@ void _approvedTests() {
               _reworded[line] ?? line: at,
           });
           expectButtonsAt(tester, {
-            for (final (:label, isMain: _, :at) in job.buttons) label: at,
+            for (final (:label, isMain: _, :at) in job.buttons)
+              '$label ${job.title}': at,
           });
         }
         window == compactWindow

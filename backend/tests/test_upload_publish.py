@@ -113,22 +113,16 @@ def test_happy_path_publishes_the_track(db: OwnedTestDatabase, music: Path) -> N
     assert sql(db, "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH 'New'") != []
 
 
-def test_the_identity_row_carries_the_digest_and_the_final_stat(
+def test_the_identity_row_carries_the_digest_and_the_track_the_final_size(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     commit, outcome = _publish(db, music)
 
     assert outcome == "imported"
     row = identity_of(db, commit["track"])
-    stat = os.stat(_final_path(db, commit))
     assert row["exact_state"] == "current"
     assert row["exact_digest"] == exact_for(b"audio-A").digest
-    assert (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"]) == (
-        stat.st_size,
-        stat.st_mtime_ns,
-        stat.st_ino,
-    )
-    assert None not in (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"])
+    assert must(track_row(db, commit["track"]))["file_size"] == len(b"audio-A")
 
 
 def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(

@@ -9,6 +9,7 @@ import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/shell/destination_answer.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
+import 'package:frontend/ui/shell/page_slide.dart';
 
 /// The shown tab: its root and the pages above it, as [navigationProvider] has
 /// them. Each page is what [destinationSwitchProvider] answers to its
@@ -25,6 +26,7 @@ import 'package:frontend/ui/shell/destination_switch.dart';
 /// Only the top one of the shown tab is in view, also under a menu or a sheet
 /// and as soon as the page above it is closed.
 ///
+/// Pages move as [PageSlide] has it, also those that an old page opens itself.
 /// A page that closes slides out, and [onPageGone] is told when it has. In a
 /// tab that was hidden until now nobody saw the page, so it goes at once.
 ///
@@ -64,9 +66,9 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
   ShellTab? _shownBefore;
 
   /// Does what a press on [tab] in the bar does. Another tab than the shown
-  /// one is shown as it was left. The shown one goes to its root, without
-  /// asking its pages; at its root already, the [PageFrameScope.toTopCount] of
-  /// the root rises.
+  /// one is shown as it was left. The shown one goes to its root by
+  /// [showTabRoot], which only unsaved changes hold back; at its root already,
+  /// the [PageFrameScope.toTopCount] of the root rises.
   void pressTab(ShellTab tab) {
     final commands = ref.read(navigationCommandsProvider);
     final state = ref.read(navigationProvider);
@@ -80,7 +82,7 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
       setState(() => _toTopCounts.update(tab, (count) => count + 1));
       return;
     }
-    commands.popToRoot(tab);
+    if (!showTabRoot(ref, tab)) return;
     // An open menu, and what an old page has pushed itself, is on no stack.
     navigator?.popUntil((route) => route.isFirst);
   }
@@ -122,21 +124,26 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
           child: _InView(
             tab: shown,
             page: ref.read(navigationProvider).openPagesOf(shown).lastOrNull,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final tab in ShellTab.values)
-                  if (tab == shown || widget.mountedTabs.contains(tab))
-                    Visibility(
-                      key: ValueKey(tab),
-                      visible: tab == shown,
-                      maintainState: true,
-                      child: _buildNavigator(
-                        tab,
-                        pagesSlideOut: tab == shown && wasShown,
+            child: Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(pageTransitionsTheme: const PageSlide()),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final tab in ShellTab.values)
+                    if (tab == shown || widget.mountedTabs.contains(tab))
+                      Visibility(
+                        key: ValueKey(tab),
+                        visible: tab == shown,
+                        maintainState: true,
+                        child: _buildNavigator(
+                          tab,
+                          pagesSlideOut: tab == shown && wasShown,
+                        ),
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

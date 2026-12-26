@@ -21,6 +21,7 @@ JobRow redownloadRow(
     if (!isRedownloading)
       Button(
         label: 'Re-download',
+        spokenLabel: 'Re-download ${row.title}',
         size: .low,
         enabled: offersRedownload,
         onTap: onRedownload,

@@ -226,19 +226,14 @@ void _startTests() {
   ) async {
     // Of 40 rows some are out of sight, of 3 none.
     for (final (rows, isScrolled) in [(40, true), (3, false)]) {
-      for (final start in const [
-        StartAtOffset(90000),
-        StartAtRow(900, rowHeight: rowHeight),
-      ]) {
-        final stage = PageStage(tester);
-        await tester.pumpWidget(const SizedBox());
-        await stage.show(_list(start: start, rows: rows));
-        await tester.pumpAndSettle();
+      final stage = PageStage(tester);
+      await tester.pumpWidget(const SizedBox());
+      await stage.show(_list(start: const StartAtOffset(90000), rows: rows));
+      await tester.pumpAndSettle();
 
-        final reason = '$rows rows, $start';
-        expect(stage.offset, stage.position.maxScrollExtent, reason: reason);
-        expect(stage.offset > 0, isScrolled, reason: reason);
-      }
+      final reason = '$rows rows';
+      expect(stage.offset, stage.position.maxScrollExtent, reason: reason);
+      expect(stage.offset > 0, isScrolled, reason: reason);
     }
   });
 
@@ -254,20 +249,23 @@ void _startTests() {
     testWidgets('a page that starts at a row has it right below what stays: '
         '$stays', (tester) async {
       final stage = PageStage(tester);
-      await stage.show(
+      Future<void> open({PageStart? start}) => stage.show(
         PageSpec(
           title: _title,
           exit: .back,
           tools: tools(stays: toolsSeen),
           slimHead: slim,
-          start: const StartAtRow(40, rowHeight: rowHeight, before: 30),
-          body: [
-            const SliverToBoxAdapter(child: SizedBox(height: 30)),
-            pageRows(200),
-          ],
+          start: start,
+          body: [pageRows(200)],
         ),
-        frame: (page) => PageFrameScope(startOffset: 1200, child: page),
       );
+      await open();
+      final offsetOfRow = tester.getTopLeft(rowAt(0)).dy + 40 * rowHeight;
+      await stage.scrollTo(offsetOfRow);
+      final stayingHeight = stage.firstRowSeen.top;
+      await stage.showOtherTab();
+
+      await open(start: StartAtOffset(offsetOfRow - stayingHeight));
       await tester.pumpAndSettle();
 
       final (:row, :top) = stage.firstRowSeen;
