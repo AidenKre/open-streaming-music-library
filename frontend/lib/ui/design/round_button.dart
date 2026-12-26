@@ -12,6 +12,9 @@ import 'tokens.dart';
 
 // The measures here are from the approved drawing: see tokens.dart.
 
+/// A ring below this radius has fine marks.
+const _regularRadius = 14.0;
+
 enum RoundButtonSize {
   /// In the mini player.
   miniPlayer(
@@ -51,6 +54,9 @@ enum RoundButtonSize {
 /// [OsmlSign.pause], the main ones, have a larger sign and a ring in
 /// [OsmlColor.text] that is a pixel larger. The ring grows with the text, as
 /// the sign does, up to [largestRingScale].
+///
+/// [OsmlSign.speaker] is no larger in a [RoundButtonSize.large] button than in
+/// a regular one, and its ring has the fine marks of a small one.
 ///
 /// Pressed, disabled and busy it looks and is spoken as a framed `Button`, and
 /// [OsmlSign.pending] stands in the place of the sign while it is busy. A
@@ -135,6 +141,7 @@ class RoundButton extends StatelessWidget {
         ink: ringInk,
         secondInk: enabled ? osml.color(.firstInkPlate) : null,
         radius: radius,
+        hasFineMarks: sign == .speaker || radius < _regularRadius * scale,
         scale: scale,
         seed: sign.index,
       ),
@@ -144,7 +151,11 @@ class RoundButton extends StatelessWidget {
           child: Sign(
             isBusy ? .pending : sign,
             label: label,
-            size: isMain ? size._mainSign : size._sign,
+            size: switch (sign) {
+              _ when isMain => size._mainSign,
+              .speaker when size == .large => RoundButtonSize.regular._sign,
+              _ => size._sign,
+            },
             ink: signInk,
             isPrintedTwice: enabled,
           ),
@@ -159,6 +170,7 @@ class _RingPainter extends CustomPainter {
     required this.ink,
     required this.secondInk,
     required this.radius,
+    required this.hasFineMarks,
     required this.scale,
     required this.seed,
   });
@@ -169,15 +181,15 @@ class _RingPainter extends CustomPainter {
   final Color? secondInk;
   final double radius;
 
+  /// Whether the marks are smaller and closer together.
+  final bool hasFineMarks;
+
   /// How large the marks are, 1 at the text scale 1.
   final double scale;
   final int seed;
 
   /// Where the second print lies, from the first.
   static const _secondPrintShift = Offset(1.4, 1.05);
-
-  /// A ring below this radius has smaller marks, closer together.
-  static const _regularRadius = 14.0;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -207,9 +219,7 @@ class _RingPainter extends CustomPainter {
     required Color ink,
     required int seed,
   }) {
-    final (gap, size) = radius < _regularRadius * scale
-        ? (3.3, 5.6)
-        : (3.7, 6.4);
+    final (gap, size) = hasFineMarks ? (3.3, 5.6) : (3.7, 6.4);
     marks
       ..strikeRing(
         characters,
@@ -228,6 +238,7 @@ class _RingPainter extends CustomPainter {
       ink != old.ink ||
       secondInk != old.secondInk ||
       radius != old.radius ||
+      hasFineMarks != old.hasFineMarks ||
       scale != old.scale ||
       seed != old.seed;
 }

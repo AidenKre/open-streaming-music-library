@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -75,6 +77,33 @@ void _pointerTests() {
     await tester.pump();
     expect(volumeStrip, findsOneWidget);
   });
+
+  testWidgets(
+    'on wide a click on the sign under the mouse keeps the strip open '
+    'when the mouse leaves, and a second click closes it',
+    (tester) async {
+      await showVolume(tester, width: wideWidth);
+      final sign = tester.getCenter(volumeSign);
+      final mouse = await mouseAt(tester, sign);
+      addTearDown(mouse.removePointer);
+      Future<void> click() async {
+        await mouse.down(sign);
+        await mouse.up();
+        await tester.pump();
+      }
+
+      await tester.pump();
+      await click();
+      await mouse.moveTo(tester.getCenter(playerButton('Next track')));
+      await tester.pump();
+      expect(volumeStrip, findsOneWidget);
+
+      await mouse.moveTo(sign);
+      await tester.pump();
+      await click();
+      expect(volumeStrip, findsNothing);
+    },
+  );
 }
 
 void _pressElsewhereTests() {
@@ -227,6 +256,43 @@ void _escapeTests() {
     expect(player.calls, isEmpty);
     await pressKey(tester, LogicalKeyboardKey.escape);
     expect(escapes, 1);
+  });
+
+  testWidgets('Escape closes a dialog over the player before the strip', (
+    tester,
+  ) async {
+    await showVolume(tester, width: wideWidth);
+    await tester.tap(volumeSign);
+    await tester.pump();
+    final dialog = RawDialogRoute<void>(
+      barrierLabel: 'Close',
+      transitionDuration: Duration.zero,
+      pageBuilder: (_, _, _) =>
+          const Focus(autofocus: true, child: SizedBox.expand()),
+    );
+    unawaited(Navigator.of(tester.element(volumeSign)).push(dialog));
+    await tester.pumpAndSettle();
+    expect(dialog.isCurrent, isTrue);
+
+    await pressKey(tester, LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(dialog.isActive, isFalse);
+    expect(volumeStrip, findsOneWidget);
+
+    await pressKey(tester, LogicalKeyboardKey.escape);
+    expect(volumeStrip, findsNothing);
+  });
+
+  testWidgets('Escape does nothing once the player has gone with its strip '
+      'open', (tester) async {
+    await showVolume(tester, width: phoneWidth);
+    await tester.tap(volumeSign);
+    await tester.pump();
+    expect(volumeStrip, findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await pressKey(tester, LogicalKeyboardKey.escape);
+    expect(tester.takeException(), isNull);
   });
 }
 
