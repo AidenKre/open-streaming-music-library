@@ -121,14 +121,16 @@ class DeleteJobsLossReporter implements LossReporter {
   }
 
   @override
-  Future<String?> pendingLossSummary() async {
+  Future<List<String>> pendingLosses() async {
     final count = await pendingCount();
-    if (count == 0) return null;
-    return countText(
-      count,
-      '1 deletion not yet confirmed',
-      'deletions not yet confirmed',
-    );
+    if (count == 0) return const [];
+    return [
+      countText(
+        count,
+        '1 deletion not yet confirmed',
+        'deletions not yet confirmed',
+      ),
+    ];
   }
 }
 

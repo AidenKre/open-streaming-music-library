@@ -162,7 +162,6 @@ def test_the_status_goes_from_waiting_through_its_progress_to_the_result(jobs: J
     unsaved = {
         "batch_id": body["batch_id"],
         "track_count": 3,
-        "files_pending": None,
         "result": None,
     }
 
@@ -175,6 +174,7 @@ def test_the_status_goes_from_waiting_through_its_progress_to_the_result(jobs: J
     result = {
         "batch_id": body["batch_id"],
         "changed_count": 3,
+        "files_pending": 0,
         "renamed_albums": [],
         "tracks": [
             {
@@ -190,7 +190,6 @@ def test_the_status_goes_from_waiting_through_its_progress_to_the_result(jobs: J
         "status": "saved",
         "track_count": 3,
         "tracks_prepared": 3,
-        "files_pending": 0,
         "result": result,
     }
     assert jobs.genres(tracks) == ["Rock"] * 3
@@ -240,7 +239,7 @@ def test_a_batch_is_saved_while_its_files_are_still_swapped_in(jobs: JobRig) -> 
 
     def followed(*args: object) -> bool:
         status = jobs.status(body)
-        seen.append((status["status"], status["files_pending"]))
+        seen.append((status["status"], status["result"]["files_pending"]))
         return swap(*args)
 
     jobs.patch.setattr(TrackEditor, "_swap_in", staticmethod(followed))
@@ -249,7 +248,7 @@ def test_a_batch_is_saved_while_its_files_are_still_swapped_in(jobs: JobRig) -> 
     jobs.worker.process_one()
 
     assert seen == [("saved", 3), ("saved", 2), ("saved", 1)]
-    assert jobs.status(body)["files_pending"] == 0
+    assert jobs.status(body)["result"]["files_pending"] == 0
 
 
 @pytest.mark.parametrize("limit", [2, 3], ids=["background", "inline"])
@@ -275,7 +274,7 @@ def test_the_status_counts_the_files_the_server_has_still_to_swap_in(
     )[0]
 
     status = jobs.status(body)
-    assert (status["status"], status["files_pending"]) == ("saved", 2)
+    assert (status["status"], status["result"]["files_pending"]) == ("saved", 2)
     assert {t["uuid_id"]: t["master_written"] for t in status["result"]["tracks"]} == {
         done.uuid_id: True,
         late[0].uuid_id: False,
@@ -286,7 +285,7 @@ def test_the_status_counts_the_files_the_server_has_still_to_swap_in(
     jobs.patch.setattr(os, "replace", replace)
     jobs.recover()
 
-    assert jobs.status(body)["files_pending"] == 0
+    assert jobs.status(body)["result"]["files_pending"] == 0
     assert all(t["master_written"] for t in jobs.status(body)["result"]["tracks"])
 
 
@@ -543,7 +542,7 @@ def test_a_restart_after_the_save_changes_nothing_twice(
             stopped.setattr(TrackEditor, "_swap_in", staticmethod(crash))
             with pytest.raises(SimulatedCrash):
                 jobs.worker.process_one()
-        assert jobs.status(body)["files_pending"] == 3
+        assert jobs.status(body)["result"]["files_pending"] == 3
         saved = jobs.now(album)
 
     with open_app_client() as client:
@@ -551,7 +550,7 @@ def test_a_restart_after_the_save_changes_nothing_twice(
         assert jobs.worker.process_one() == "idle"
 
         status = jobs.status(body)
-        assert (status["status"], status["files_pending"]) == ("saved", 0)
+        assert (status["status"], status["result"]["files_pending"]) == ("saved", 0)
         assert [(t["revision"], t["master_written"]) for t in status["result"]["tracks"]] == [
             (t.revision, True) for t in saved
         ]

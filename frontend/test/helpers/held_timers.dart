@@ -4,16 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_clock.dart';
 
-/// The timers of a minute or longer, which fire as [clock] is moved with
+/// The timers of [shortest] or longer, which fire as [clock] is moved with
 /// [elapse] and take no real time. Every shorter one is left as it is.
 ///
 /// For code that starts its timers itself and goes by the clock, such as one
 /// that looks again every minute. Code that is handed its timers takes the
 /// `ManualTimers` of `upload_manager_harness.dart`, which a test fires by hand.
 class HeldTimers {
-  HeldTimers(this.clock);
+  HeldTimers(this.clock, {this.shortest = const Duration(minutes: 1)});
 
   final FakeClock clock;
+  final Duration shortest;
   final _timers = <_HeldTimer>[];
 
   /// The [body] of a test whose long timers are held.
@@ -35,7 +36,7 @@ class HeldTimers {
         ),
       );
 
-  static bool _isLong(Duration wait) => wait >= const Duration(minutes: 1);
+  bool _isLong(Duration wait) => wait >= shortest;
 
   Timer _hold(
     Duration wait,

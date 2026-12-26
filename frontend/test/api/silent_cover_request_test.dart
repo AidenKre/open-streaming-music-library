@@ -33,8 +33,8 @@ class _Server extends http.BaseClient {
   }
 
   /// Answers the request for cover [id]; its picture comes through the result.
-  StreamController<List<int>> answer(int id) {
-    final picture = StreamController<List<int>>();
+  StreamController<List<int>> answer(int id, {void Function()? onCancel}) {
+    final picture = StreamController<List<int>>(onCancel: onCancel);
     _answers[id]!.complete(http.StreamedResponse(picture.stream, 200));
     return picture;
   }
@@ -93,6 +93,7 @@ Future<void> _forASecond(WidgetTester tester) =>
 void main() {
   _silentTests();
   _slowTests();
+  _lateTests();
 }
 
 void _silentTests() {
@@ -168,5 +169,35 @@ void _slowTests() {
     });
     expect(server.aborted, [2]);
     await _untilAtRest(tester);
+  });
+}
+
+void _lateTests() {
+  testWidgets('an answer that comes after its cover request was given up is '
+      'closed', (tester) async {
+    final server = _Server();
+    final route = ScopeTokenRoute()
+      ..attach(
+        AuthenticatedClient(
+          server,
+          testCredentials,
+          permit: const FixedPermit(),
+        ),
+      );
+    Object? error;
+    unawaited(
+      route.client
+          .send(http.Request('GET', Uri.parse('http://s/cover_art/1')))
+          .then<void>((_) {}, onError: (Object e) => error = e),
+    );
+    await tester.pump(const Duration(seconds: 60));
+    expect(error, isA<TimeoutException>());
+
+    var isClosed = false;
+    final picture = server.answer(1, onCancel: () => isClosed = true);
+    addTearDown(() => picture.close().ignore());
+    await tester.pump();
+
+    expect(isClosed, isTrue);
   });
 }

@@ -204,13 +204,13 @@ void main() {
     test('counts this binding\'s files not yet on the server, singular and '
         'plural; null when none', () async {
       final reporter = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await reporter.pendingLossSummary(), isNull);
+      expect(await reporter.pendingLosses(), isEmpty);
 
       await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-      expect(await reporter.pendingLossSummary(), '1 upload not yet sent');
+      expect(await reporter.pendingLosses(), ['1 upload not yet sent']);
 
       await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
-      expect(await reporter.pendingLossSummary(), '2 uploads not yet sent');
+      expect(await reporter.pendingLosses(), ['2 uploads not yet sent']);
 
       // States whose bytes the server has, or that ended, don't count.
       // A failed file stays on the server (Retry needs nothing from here).
@@ -225,11 +225,9 @@ void main() {
         await h.db.customStatement(
           "UPDATE upload_intents SET last_state = '$s' WHERE item_uuid = 'u-2'",
         );
-        expect(
-          await reporter.pendingLossSummary(),
+        expect(await reporter.pendingLosses(), [
           '1 upload not yet sent',
-          reason: s,
-        );
+        ], reason: s);
       }
       // Those that still need sending do; so does a part-received one.
       for (final s in [
@@ -242,16 +240,14 @@ void main() {
         await h.db.customStatement(
           "UPDATE upload_intents SET last_state = '$s' WHERE item_uuid = 'u-2'",
         );
-        expect(
-          await reporter.pendingLossSummary(),
+        expect(await reporter.pendingLosses(), [
           '2 uploads not yet sent',
-          reason: s,
-        );
+        ], reason: s);
       }
 
       // Kept from an ended sign-in: a reset removes them, so they count.
       await h.binding.rotate();
-      expect(await reporter.pendingLossSummary(), '2 uploads not yet sent');
+      expect(await reporter.pendingLosses(), ['2 uploads not yet sent']);
     });
   });
 

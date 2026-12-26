@@ -115,7 +115,7 @@ class EditOutbox implements LossReporter {
     ref: ref,
     sendTrackEdits: _flushTrackEdits,
     onSaving: () => _follower.wake(),
-    onFilesLeft: (batchId) => _follower.askForFiles(batchId),
+    onFilesSaved: (batchId, saved) => _follower.followFiles(batchId, saved),
   );
 
   late final BatchEditFollower _follower = BatchEditFollower(
@@ -137,11 +137,11 @@ class EditOutbox implements LossReporter {
   /// pending-edits surface (pending + conflicted + rejected: a rejected edit
   /// still holds the user's values).
   @override
-  Future<String?> pendingLossSummary() async {
+  Future<List<String>> pendingLosses() async {
     final counts = await db.pendingEditCounts();
     final n = counts.pending + counts.conflicted + counts.rejected;
-    if (n == 0) return null;
-    return countText(n, '1 unsent metadata edit', 'unsent metadata edits');
+    if (n == 0) return const [];
+    return [countText(n, '1 unsent metadata edit', 'unsent metadata edits')];
   }
 
   /// What a Get info save must do first. A DB-only save with no edited

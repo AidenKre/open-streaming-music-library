@@ -8,7 +8,7 @@ void main() {
       expect(p.maxAttempts, 3);
       expect(p.baseDelay, const Duration(milliseconds: 250));
       expect(p.maxRetryAfter, const Duration(seconds: 10));
-      expect(p.perAttemptTimeout, const Duration(seconds: 10));
+      expect(p.silenceLimit, const Duration(seconds: 10));
       expect(p.retryableStatusCodes, {408, 429, 502, 503, 504});
       expect(p.triggerOfflineHook, isTrue);
     });
@@ -21,7 +21,7 @@ void main() {
       const p = RetryPolicy.noRetry;
       expect(p.maxAttempts, 1);
       expect(p.triggerOfflineHook, isTrue);
-      expect(p.perAttemptTimeout, const Duration(seconds: 10));
+      expect(p.silenceLimit, const Duration(seconds: 10));
     });
 
     test('assertion: maxAttempts must be >= 1', () {
@@ -88,7 +88,7 @@ void main() {
       // Everything else unchanged.
       expect(modified.baseDelay, original.baseDelay);
       expect(modified.maxRetryAfter, original.maxRetryAfter);
-      expect(modified.perAttemptTimeout, original.perAttemptTimeout);
+      expect(modified.silenceLimit, original.silenceLimit);
       expect(modified.retryableStatusCodes, original.retryableStatusCodes);
       expect(modified.triggerOfflineHook, original.triggerOfflineHook);
     });

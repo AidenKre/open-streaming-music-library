@@ -27,6 +27,7 @@ from app.models.write_mode import WriteMode
 from app.services import metadata as metadata_mod
 from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_editor import (
+    EarlierChangeRefused,
     MasterSwapPending,
     MasterWriteError,
     reconcile_journal,
@@ -233,7 +234,7 @@ def test_an_edit_is_refused_while_the_kept_rows_replace_still_fails(
         raise PermissionError("still refused")
 
     monkeypatch.setattr(os, "replace", refused)
-    with pytest.raises(MasterWriteError):
+    with pytest.raises(EarlierChangeRefused):
         _editor(library).apply_edit(
             _lib(db), track.uuid_id, {"title": "Newer"}, rev, WriteMode.db_and_master
         )

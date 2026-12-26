@@ -37,7 +37,13 @@ from app.services.conversion import (
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.track_edit_errors import NewFolderRefused
-from app.services.track_editor import MasterSwapPending, MasterWriteError, NameInUse, TrackEditor
+from app.services.track_editor import (
+    EarlierChangeRefused,
+    MasterSwapPending,
+    MasterWriteError,
+    NameInUse,
+    TrackEditor,
+)
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
@@ -495,6 +501,18 @@ def test_get_track_ok(client: AppClient) -> None:
                 }
             },
         ),
+        (
+            EarlierChangeRefused(),
+            500,
+            {
+                "detail": {
+                    "error": "track_folder_not_writable",
+                    "message": "The server doesn't have permission to finish an earlier change to"
+                    " this track's file. The server's admin needs to fix it. Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
@@ -505,6 +523,7 @@ def test_get_track_ok(client: AppClient) -> None:
         "tag-write-final",
         "master-write",
         "new-folder-refused",
+        "earlier-change-refused",
         "busy",
     ],
 )

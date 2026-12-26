@@ -20,6 +20,7 @@ in-place conversion takes a best-effort durable point before its destructive
 replace.
 """
 
+import errno
 import logging
 import os
 import sqlite3
@@ -224,6 +225,32 @@ def test_an_old_master_that_vanished_meanwhile_lets_the_row_go(
     finish_kept_journal_rows(db, library, TrackLocks(), pending_old_masters=pending)
 
     assert dest.exists()
+    assert db.list_journal_entries() == []
+
+
+def test_an_old_master_whose_deletion_is_then_refused_goes_once_the_rights_are_repaired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library, audio, _original, _dest, db, _track, pending, _, _ = _flush_failed_edit(
+        tmp_path, monkeypatch
+    )
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path == audio:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        unlink(path, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    _durable(monkeypatch, db, [True])
+    finish_kept_journal_rows(db, library, TrackLocks(), pending_old_masters=pending)
+    assert audio.exists()
+
+    os.chmod(audio, 0o640)  # changes ctime, as the repair of the rights does
+    monkeypatch.setattr(Path, "unlink", unlink)
+    finish_kept_journal_rows(db, library, TrackLocks(), pending_old_masters=pending)
+
+    assert not audio.exists()
     assert db.list_journal_entries() == []
 
 
