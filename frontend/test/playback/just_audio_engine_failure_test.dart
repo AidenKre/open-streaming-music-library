@@ -79,6 +79,12 @@ class _Plugin extends RestingAudioPlugin {
 
   @override
   Future<void> setLoopMode(ja.LoopMode mode) async {}
+
+  @override
+  Future<void> dispose() async {
+    await errors.close();
+    await states.close();
+  }
 }
 
 (JustAudioEngine, _Plugin) _engine() {
