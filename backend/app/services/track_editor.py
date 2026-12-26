@@ -26,7 +26,6 @@ from app.database.batch_edits import BatchPlanChanged, PreparedCopy, SavedBatch,
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
-    EDITABLE_METADATA_COLUMNS,
     SIZE_UNCHANGED,
     RevisionConflict,
     normalize_edit_fields,
@@ -125,7 +124,8 @@ class _PlannedCopy:
     title: str | None  # before the edit
     source: Path
     dest: Path  # ``source`` itself when the edit keeps the path
-    tag_fields: dict
+    tags: dict[str, str | None]
+    unedited_tags: frozenset[str]
     size: int
 
     @property
@@ -264,7 +264,7 @@ class TrackEditor:
         degrade to DB-only with ``master_written=False``. Raises
         ``TrackPendingDeletion`` (writing nothing) for a track whose deletion
         is pending. ``slot`` is the pool slot the caller took for the file write;
-        it goes to the tag write and its re-probe."""
+        it goes to the tag write and its probes."""
         # The caller holds the track lock, and the deletion worker writes its
         # journal row only under that same lock, so this check holds for the
         # whole edit.
@@ -549,8 +549,8 @@ class TrackEditor:
         # resolves on both kinds of disk, so the next edit takes this branch).
         if _another_spelling_of(dest, source):
             dest = source
-        tag_fields = _reconcile_fields(merged, fields)
-        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, tag_fields, size)
+        tags = _tags_of_edit(merged, fields)
+        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, size)
 
     def _apply_with_master(
         self,
@@ -584,7 +584,8 @@ class TrackEditor:
             write_metadata_tags(
                 copy.source,
                 temp,
-                build_ffmpeg_tags(copy.tag_fields),
+                copy.tags,
+                unedited=copy.unedited_tags,
                 options=ToolOptions(held=slot),
             )
         except TagWriteError as e:
@@ -771,16 +772,15 @@ class TrackEditor:
         return MasterWriteError("could not place the master at its new location")
 
 
-def _reconcile_fields(merged: TrackMetaData, fields: dict) -> dict:
-    """What the file's tags are written from: every edited field (None clears
-    it) and every field the database holds. An untouched empty column is left
-    out: the database cannot tell "cleared" from "never read", so the file's
-    tag is kept."""
-    return {
-        col: getattr(merged, col)
-        for col in EDITABLE_METADATA_COLUMNS
-        if col in fields or getattr(merged, col) is not None
-    }
+def _tags_of_edit(
+    merged: TrackMetaData, fields: dict
+) -> tuple[dict[str, str | None], frozenset[str]]:
+    """The tags of every edited field (None clears it) and of every field the library
+    holds, and which of them were not edited. An untouched empty field may be "never
+    read": it is left out, so the file's tag stays."""
+    edited = build_ffmpeg_tags(fields)
+    held = build_ffmpeg_tags(merged.model_dump(exclude_none=True))
+    return held | edited, frozenset(held.keys() - edited.keys())
 
 
 def _another_spelling_of(dest: Path, source: Path) -> bool:

@@ -834,6 +834,7 @@ def _a_conversion_start(
         database=db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
+        cover_art_dir=tmp_path / "cover_art",
         track_locks=TrackLocks(),
         encoder_coordinator=conv._FakeCoordinator(),
         cache=None,

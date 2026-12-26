@@ -35,14 +35,17 @@ void main() {
     }
   });
 
-  testWidgets('a frame that is never reported is waited for five seconds', (
-    tester,
-  ) async {
+  testWidgets('a frame that is never reported is waited for until the wait is '
+      'called off', (tester) async {
+    final calledOff = Completer<void>();
     var isOver = false;
-    unawaited(framePainted(7).then((_) => isOver = true));
-    await tester.pump(const Duration(milliseconds: 4999));
+    unawaited(
+      framePainted(7, calledOff: calledOff.future).then((_) => isOver = true),
+    );
+    await tester.pump(const Duration(minutes: 1));
     expect(isOver, isFalse);
-    await tester.pump(const Duration(milliseconds: 1));
+    calledOff.complete();
+    await tester.pump();
     expect(isOver, isTrue);
   });
 }

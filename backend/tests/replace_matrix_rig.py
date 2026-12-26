@@ -1027,8 +1027,7 @@ class World:
         self.boots += 1
         if self.db is not None:
             self.db._real.close()  # the previous process's held connection
-        # A new process has its own folder locks: a writer frozen inside a move
-        # still holds the old ones.
+        # A new process has its own folder locks; a writer frozen in a move holds the old ones.
         self.patch.setattr(file_ops, "_directory_locks", KeyedLocks())
         self.db = RecordingDatabase(
             Database(DatabaseContext(database_path=self.database_path, init_sql_path=INIT_SQL)),
@@ -1057,6 +1056,7 @@ class World:
             database=self.db,
             music_library_dir=self.music,
             staging_dir=self.staging,
+            cover_art_dir=self.music / "cover_art",
             track_locks=self.locks,
             encoder_coordinator=self.coordinator,
             cache=self.cache,

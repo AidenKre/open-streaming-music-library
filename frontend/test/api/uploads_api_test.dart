@@ -252,8 +252,7 @@ void main() {
       expect(request.method, 'POST');
       expect(request.url.path, '/tracks/uploads');
       expect(jsonDecode(utf8.decode(request.body)), jsonDecode(frozen()));
-      expect(result.items.single.itemUuid, _item);
-      expect(result.limits.maxFilesPerBatch, 100);
+      expect(result.batch.batchUuid, _batch);
     });
 
     test('an exact replay (200) answers the same allocation', () async {

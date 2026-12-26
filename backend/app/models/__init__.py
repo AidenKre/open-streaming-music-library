@@ -1,4 +1,3 @@
-from .album import Album
 from .api_return_models import (
     AppInfoResponse,
     ChangeEntry,
@@ -7,12 +6,8 @@ from .api_return_models import (
     DeleteJobResponse,
     EntityInfo,
     FieldDescriptor,
-    GetAlbumsResponse,
-    GetArtistsResponse,
     GetChangesResponse,
     GetJobsResponse,
-    GetSearchResponse,
-    GetTracksResponse,
     JobResponse,
     PatchTrackResponse,
     QualitySettingResponse,
@@ -21,16 +16,13 @@ from .api_return_models import (
     WarmRequest,
     WarmResponse,
 )
-from .artist import Artist
 from .client_track import ClientTrack
 from .cover_art import CoverArt
 from .track import Track
 from .track_meta_data import TrackMetaData
 
 __all__ = [
-    "Album",
     "AppInfoResponse",
-    "Artist",
     "ChangeEntry",
     "ClientTrack",
     "ConversionCapabilities",
@@ -39,12 +31,8 @@ __all__ = [
     "DeleteJobResponse",
     "EntityInfo",
     "FieldDescriptor",
-    "GetAlbumsResponse",
-    "GetArtistsResponse",
     "GetChangesResponse",
     "GetJobsResponse",
-    "GetSearchResponse",
-    "GetTracksResponse",
     "JobResponse",
     "PatchTrackResponse",
     "QualitySettingResponse",

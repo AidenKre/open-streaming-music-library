@@ -73,11 +73,11 @@ def test_each_caller_browses_only_their_own_tracks(app_client: AppClient, tmp_pa
     assert app_client.app.state.admin_library.add_track(mine)
     assert Library(db, sam).add_track(theirs)
 
-    as_sam = app_client.get("/tracks", headers=bearer(body["token"])).json()
-    as_admin = app_client.get("/tracks").json()
+    as_sam = app_client.get("/changes", headers=bearer(body["token"])).json()
+    as_admin = app_client.get("/changes").json()
 
-    assert [t["uuid_id"] for t in as_sam["data"]] == [theirs.uuid_id]
-    assert [t["uuid_id"] for t in as_admin["data"]] == [mine.uuid_id]
+    assert [t["uuid_id"] for t in as_sam["changes"]] == [theirs.uuid_id]
+    assert [t["uuid_id"] for t in as_admin["changes"]] == [mine.uuid_id]
 
 
 # ── One read of the user row per request. The sign-in query already joins ``users``; the

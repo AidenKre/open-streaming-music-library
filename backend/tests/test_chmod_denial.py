@@ -1,13 +1,15 @@
 """Tests whose fault is a permission chmod takes away are skipped, never run,
-where chmod does not deny (``tests/conftest.py``)."""
+where chmod does not deny (``tests/chmod_denial.py``)."""
 
 import ast
+import stat
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from tests import conftest
+from tests import chmod_denial, conftest
+from tests.chmod_denial import CHMOD_SKIP_REASON, probe_chmod_denial, without_access
 
 
 class _Marker:
@@ -37,7 +39,7 @@ def _skip_reason(item: _Item) -> str | None:
 def test_the_probe_gives_the_cached_answer_every_time_it_runs() -> None:
     """The cached answer is the machine's: probing again in this process, in
     fresh folders, gives it again."""
-    assert conftest.probe_chmod_denial() == conftest.probe_chmod_denial() == conftest.chmod_denies()
+    assert probe_chmod_denial() == probe_chmod_denial() == chmod_denial.chmod_denies()
 
 
 def test_a_marked_test_is_skipped_where_chmod_does_not_deny(
@@ -48,7 +50,7 @@ def test_a_marked_test_is_skipped_where_chmod_does_not_deny(
 
     conftest.pytest_collection_modifyitems(None, [marked, plain])
 
-    assert _skip_reason(marked) == conftest.CHMOD_SKIP_REASON
+    assert _skip_reason(marked) == CHMOD_SKIP_REASON
     assert _skip_reason(plain) is None
 
 
@@ -71,6 +73,71 @@ def test_where_a_marked_test_runs_chmod_really_denies(tmp_path: Path) -> None:
             (folder / "new").write_bytes(b"x")
     finally:
         folder.chmod(0o755)
+
+
+def test_the_shared_helper_skips_and_changes_no_mode_where_chmod_does_not_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chmod_denial, "chmod_denies", lambda: False)
+    before = _mode(tmp_path)
+
+    with (
+        pytest.raises(pytest.skip.Exception, match="chmod does not deny access here"),
+        without_access(tmp_path),
+    ):
+        pytest.fail("the test went on without the permission taken away")
+
+    assert _mode(tmp_path) == before
+
+
+@pytest.mark.requires_chmod_denial
+def test_the_shared_helper_gives_back_the_mode_also_after_a_failure(tmp_path: Path) -> None:
+    tmp_path.chmod(0o711)
+
+    with pytest.raises(LookupError), without_access(tmp_path):
+        assert _mode(tmp_path) == 0
+        raise LookupError
+
+    assert _mode(tmp_path) == 0o711
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def _files_reading_the_user_id(folder: Path) -> list[str]:
+    names = {"getuid", "geteuid", "getresuid"}
+
+    def reads_it(node: ast.AST) -> bool:
+        return (isinstance(node, ast.Attribute) and node.attr in names) or (
+            isinstance(node, ast.ImportFrom) and any(alias.name in names for alias in node.names)
+        )
+
+    return [
+        str(path.relative_to(folder))
+        for path in sorted(folder.rglob("*.py"))
+        if any(reads_it(node) for node in ast.walk(ast.parse(path.read_text())))
+    ]
+
+
+def test_no_test_file_skips_by_the_user_id(tmp_path: Path) -> None:
+    """Another user than root may not be denied either, where the file system
+    ignores mode bits."""
+    (tmp_path / "rigs").mkdir()
+    for name, source in {
+        "test_body.py": "import os\ndef test_a():\n    if os.geteuid() == 0:\n        skip()\n",
+        "test_mark.py": "import os\n@skipif(os.getuid() == 0)\ndef test_a(): ...\n",
+        "rigs/closed.py": "from os import geteuid as user\n",
+        "test_text.py": "import os\nos.getpid()\nNAME = 'os.geteuid()'\n",
+    }.items():
+        (tmp_path / name).write_text(source)
+
+    assert _files_reading_the_user_id(tmp_path) == [
+        "rigs/closed.py",
+        "test_body.py",
+        "test_mark.py",
+    ]
+    assert _files_reading_the_user_id(Path(__file__).parent) == []
 
 
 def _takes_away_owner_access(node: ast.AST) -> bool:
@@ -96,7 +163,8 @@ def test_a_test_that_takes_a_permission_away_itself_carries_the_marker() -> None
     root or in a container whose volume ignores mode bits. What this sees: a
     ``.chmod`` call with a whole-number mode written in the test's own body.
     A mode built from ``stat`` flags, passed by keyword, or set inside a helper
-    or fixture is not seen; such a test needs the marker by hand."""
+    or fixture is not seen; such a test needs the marker by hand, or takes the
+    permission away with ``without_access``."""
 
     def marked(decorators: list[ast.expr]) -> bool:
         return any("requires_chmod_denial" in ast.unparse(d) for d in decorators)
