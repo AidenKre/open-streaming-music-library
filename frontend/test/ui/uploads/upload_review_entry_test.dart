@@ -28,6 +28,21 @@ import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
 
+UploadChildRow childRow(String uuid, {bool review = false}) => uploadChildRow(
+  uuid,
+  statusText: review ? 'Ready for review' : 'Checking',
+  offersReviewTags: review,
+);
+
+ZipChildren zip(List<UploadChildRow> rows) => ZipChildren(
+  children: rows,
+  valid: 1,
+  failed: 0,
+  checking: 1,
+  cancelled: 0,
+  skipped: null,
+);
+
 void main() {
   test('a ready file of an archive, or one that needs a duplicate decision, '
       'offers Review tags; others do not', () async {
@@ -108,22 +123,6 @@ void main() {
         ]);
         await teardownTree(tester);
       },
-    );
-
-    UploadChildRow childRow(String uuid, {bool review = false}) =>
-        uploadChildRow(
-          uuid,
-          statusText: review ? 'Ready for review' : 'Checking',
-          offersReviewTags: review,
-        );
-
-    ZipChildren zip(List<UploadChildRow> rows) => ZipChildren(
-      children: rows,
-      valid: 1,
-      failed: 0,
-      checking: 1,
-      cancelled: 0,
-      skipped: null,
     );
 
     Future<void> openFiles(

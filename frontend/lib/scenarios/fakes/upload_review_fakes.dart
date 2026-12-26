@@ -7,6 +7,10 @@ import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
+import 'package:frontend/playback/audio_focus.dart';
+import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -40,7 +44,9 @@ class ScenarioUploadReview implements UploadReview {
     offlineModeProvider.overrideWithBuild((_, _) => false),
     syncLineProvider.overrideWithValue(const NoSyncLine()),
     libraryTrackProvider.overrideWith((ref, uuid) => Stream.value(null)),
-    previewPlayerProvider.overrideWith(_SilentPreview.new),
+    audioSessionPortProvider.overrideWithValue(_SilentSession()),
+    previewSourceUrisProvider.overrideWithValue(_MadeUpUris()),
+    previewEngineFactoryProvider.overrideWithValue(_SilentEngine.new),
   ];
 
   static const _overview = UploadsOverview(
@@ -204,24 +210,41 @@ const _checked = {
   'library_not_comparable': 0,
 };
 
-/// A preview that plays at once and makes no sound.
-class _SilentPreview extends PreviewPlayer {
+class _SilentSession implements AudioSessionPort {
   @override
-  PreviewState build() => const PreviewState();
+  Stream<AudioSessionEvent> get events => const Stream.empty();
+}
+
+/// Every file can be asked for, at an address that is never read.
+class _MadeUpUris implements PreviewSourceUris {
+  @override
+  Future<PreviewUriResolution> resolve(PreviewSource source) async =>
+      PreviewUriResolution.playable(Uri(scheme: 'scenario'));
+}
+
+/// Loads at once and makes no sound.
+class _SilentEngine implements PreviewEngine {
+  @override
+  Future<Duration?> load(Uri uri) async => null;
 
   @override
-  Future<void> play(PreviewSource source) async =>
-      state = PreviewState(source: source, status: PreviewStatus.playing);
+  Future<void> play() async {}
 
   @override
-  Future<void> pause() async =>
-      state = PreviewState(source: state.source, status: PreviewStatus.paused);
+  Future<void> pause() async {}
 
   @override
-  Future<void> resume() => play(state.source!);
+  Future<void> seek(Duration position) async {}
 
   @override
-  Future<void> close() async {
-    if (ref.mounted) state = const PreviewState();
-  }
+  Future<void> stop() async {}
+
+  @override
+  Stream<EngineTransportState> get transportStates => const Stream.empty();
+
+  @override
+  Stream<Duration> get positions => const Stream.empty();
+
+  @override
+  void dispose() {}
 }
