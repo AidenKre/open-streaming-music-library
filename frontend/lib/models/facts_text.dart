@@ -7,3 +7,6 @@ String? joinKnownFacts(List<String?> facts, {String separator = ' · '}) {
   ];
   return known.isEmpty ? null : known.join(separator);
 }
+
+/// '16 bit'.
+String formatBitDepth(int bits) => '$bits bit';

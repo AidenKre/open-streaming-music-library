@@ -51,6 +51,7 @@ class CatalogSeed {
     double? duration = 180.0,
     String? codec,
     int? sampleRate = 44100,
+    int? bitDepth,
     bool downloaded = false,
     bool damaged = false,
     int? fileSize,
@@ -64,6 +65,7 @@ class CatalogSeed {
       'last_updated': 1700000100,
       'revision': 1,
       'master_size': masterSize,
+      'bits_per_sample': bitDepth,
       'metadata': {
         'title': title ?? 'Track $uuid',
         'artist': artistName ?? 'artist-$artistId',

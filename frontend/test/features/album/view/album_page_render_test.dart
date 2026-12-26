@@ -84,6 +84,7 @@ void _expectCompactPlaces(WidgetTester tester) {
     'More actions': Rect.fromLTWH(324, 506, 50, 44),
     'Download album': Rect.fromLTWH(18, 560, 153.2, 44),
     'Select': Rect.fromLTWH(274, 614, 100, 44),
+    'Get info': Rect.fromLTWH(20, 412, 354, 38),
   });
   expectTextsAt(tester, const {
     '2019 · 11 tracks · 41 min · FLAC': Offset(20, 422),
@@ -106,6 +107,7 @@ void _expectWidePlaces(WidgetTester tester) {
   expectButtonsAt(tester, const {
     'Back': Rect.fromLTWH(40, 72, 103.6, 44),
     'Go to artist': Rect.fromLTWH(62, 572, 155.2, 44),
+    'Get info': Rect.fromLTWH(62, 498, 362, 57),
     'Play album': Rect.fromLTWH(470, 216, 132, 44),
     'Shuffle album': Rect.fromLTWH(616, 216, 150, 44),
     'Play next': Rect.fromLTWH(780, 216, 136, 44),

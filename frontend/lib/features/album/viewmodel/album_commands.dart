@@ -31,6 +31,9 @@ abstract interface class AlbumCommands {
   /// Opens the album's artist.
   void pressArtist();
 
+  /// Opens Get info of the album.
+  void pressGetInfo();
+
   /// Opens the item menu of the album at [anchor].
   void pressMore(Rect anchor);
 

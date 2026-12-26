@@ -80,6 +80,7 @@ GetInfoState infoState({
   bool isSaving = false,
   bool writesFile = false,
   bool offersConvert = true,
+  bool isSingle = false,
 }) {
   var changes = const MetadataEdit.empty();
   edit?.forEach((key, value) => changes = changes.set(key, value));
@@ -87,6 +88,7 @@ GetInfoState infoState({
     status: status,
     tabName: 'Library',
     title: trackTitleOrUnknown(stored['title'] as String?),
+    isSingle: isSingle,
     facts: facts,
     tags: tags,
     stored: stored,

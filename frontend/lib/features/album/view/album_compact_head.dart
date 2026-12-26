@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/features/album/view/album_facts.dart';
-import 'package:frontend/features/album/view/album_facts_line.dart';
 import 'package:frontend/features/album/view/album_head_parts.dart';
+import 'package:frontend/features/album/view/album_info_button.dart';
 import 'package:frontend/features/album/view/album_wide_measures.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -59,7 +59,6 @@ class AlbumCompactHead extends StatelessWidget {
         padding: const EdgeInsets.only(right: _rightOfCover),
         child: AlbumCover(header.coverArtId),
       ),
-      const SizedBox(height: 10),
       ..._about(context),
     ],
   );
@@ -85,13 +84,13 @@ class AlbumCompactHead extends StatelessWidget {
   List<Widget> _about(BuildContext context) => [
     Padding(
       padding: EdgeInsets.only(left: context.osml.space(.xxs)),
-      child: Column(
-        crossAxisAlignment: .stretch,
-        spacing: 4,
-        children: [
-          AlbumFactsLine([...header.collectionFacts, ...header.fileFacts]),
-          const AlbumFactsEnd(height: 4),
+      child: AlbumInfoButton(
+        lines: [
+          [...header.collectionFacts, ...header.fileFacts],
         ],
+        below: const AlbumFactsEnd(height: 4),
+        roomAtRight: 4,
+        onTap: commands.pressGetInfo,
       ),
     ),
     AlbumNames(header, step: .displaySmall, artistStep: .body, overlap: 3.5),

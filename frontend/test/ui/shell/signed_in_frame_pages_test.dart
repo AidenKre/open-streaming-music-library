@@ -56,6 +56,7 @@ void _oneTopBarTests() {
           AlbumPage,
           ArtistPage,
           DownloadsPage,
+          GetInfoCollectionPage,
           GetInfoPage,
           SyncStoragePage,
         ];
