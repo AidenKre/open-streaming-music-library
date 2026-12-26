@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
@@ -31,8 +32,8 @@ class TrackCard extends ConsumerWidget {
         (m) => m.state.isPending(track.uuidId),
       ),
     );
-    final title = track.title ?? 'Unknown Title';
-    final artist = track.artist ?? 'Unknown Artist';
+    final title = trackTitleOrUnknown(track.title);
+    final artist = track.artist ?? unknownArtistName;
     return LibraryCard(
       cover: CoverArtImage(
         hasAlbumArt: track.hasAlbumArt,

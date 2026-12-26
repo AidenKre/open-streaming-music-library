@@ -3,6 +3,7 @@
 /// nothing from `ui/`.
 library;
 
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/browse_filters.dart';
 
 /// A Rediscover track's last qualified play is at least this old.
@@ -22,7 +23,7 @@ const int artistCap = 10;
 const int perArtistCap = 2;
 
 /// A resolvable catalog track as the snapshot saw it.
-class SuggestionCandidate {
+class SuggestionCandidate extends ValueEqual {
   const SuggestionCandidate({
     required this.uuid,
     this.artistId,
@@ -42,15 +43,7 @@ class SuggestionCandidate {
   final bool isDownloaded;
 
   @override
-  bool operator ==(Object other) =>
-      other is SuggestionCandidate &&
-      other.uuid == uuid &&
-      other.artistId == artistId &&
-      other.title == title &&
-      other.isDownloaded == isDownloaded;
-
-  @override
-  int get hashCode => Object.hash(uuid, artistId, title, isDownloaded);
+  List<Object?> get fields => [uuid, artistId, title, isDownloaded];
 
   @override
   String toString() => 'SuggestionCandidate($uuid)';
