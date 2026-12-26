@@ -19,7 +19,6 @@
 //     failed.
 // Places 4 and 5 (the StartupGate's log line and its dialog) are pinned in
 // test/ui/startup_gate_reset_result_test.dart.
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -138,20 +137,7 @@ void main() {
       '${auth == null ? '' : ' [$auth]'}',
     );
     if (req.url.path == '/auth/login') {
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-bob',
-          'media_token': 'med-bob',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': 8,
-            'username': 'bob',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
-      );
+      return signedInAnswer(userId: 8, username: 'bob', suffix: '-bob');
     }
     if (req.url.path == '/auth/logout') return http.Response('', 204);
     return http.Response('{"message":"Healthy"}', 200);

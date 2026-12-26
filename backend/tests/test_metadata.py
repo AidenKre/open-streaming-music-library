@@ -114,13 +114,15 @@ class TestGetTrackMetadata:
 
 
 class TestFfprobeForMetadata:
-    def test_ffprobe_for_metadata__ffprobe_missing__returns_none(self) -> None:
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError):
-            assert metadata.ffprobe_for_metadata(Path("song.mp3")) is None
+    def test_ffprobe_for_metadata__ffprobe_missing__is_unavailable(self) -> None:
+        broken = patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError)
+        with broken, pytest.raises(metadata.ProbeUnavailable):
+            metadata.ffprobe_for_metadata(Path("song.mp3"))
 
-    def test_ffprobe_for_metadata__oserror__returns_none(self) -> None:
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=OSError):
-            assert metadata.ffprobe_for_metadata(Path("song.mp3")) is None
+    def test_ffprobe_for_metadata__oserror__is_unavailable(self) -> None:
+        broken = patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=OSError)
+        with broken, pytest.raises(metadata.ProbeUnavailable):
+            metadata.ffprobe_for_metadata(Path("song.mp3"))
 
     def test_ffprobe_for_metadata__nonzero_exit_code__returns_none(self, tmp_path: Path) -> None:
         with patch("app.services.metadata.run_capture", autospec=True) as subprocess_run:
@@ -155,7 +157,7 @@ class TestFfprobeForMetadata:
             assert json_data is not None
             assert json_data == fake_output_json
 
-    def test_ffprobe_for_metadata__invalid_json__returns_none(self) -> None:
+    def test_ffprobe_for_metadata__invalid_json__is_unavailable(self) -> None:
         with patch("app.services.metadata.run_capture", autospec=True) as subprocess_run:
             subprocess_run.return_value = _completed(
                 args=["ffprobe"],
@@ -163,10 +165,10 @@ class TestFfprobeForMetadata:
                 stdout="invalid json",
                 stderr="",
             )
-            json_data = metadata.ffprobe_for_metadata(Path("test.mp3"))
-            assert json_data is None
+            with pytest.raises(metadata.ProbeUnavailable):
+                metadata.ffprobe_for_metadata(Path("test.mp3"))
 
-    def test_ffprobe_for_metadata__empty_stdout__returns_none(self) -> None:
+    def test_ffprobe_for_metadata__empty_stdout__is_unavailable(self) -> None:
         with patch("app.services.metadata.run_capture", autospec=True) as subprocess_run:
             subprocess_run.return_value = _completed(
                 args=["ffprobe"],
@@ -174,7 +176,8 @@ class TestFfprobeForMetadata:
                 stdout="",
                 stderr="",
             )
-            assert metadata.ffprobe_for_metadata(Path("test.mp3")) is None
+            with pytest.raises(metadata.ProbeUnavailable):
+                metadata.ffprobe_for_metadata(Path("test.mp3"))
 
 
 class TestTheMetadataProbesReadExitsLikeTheSharedRule:
@@ -182,42 +185,39 @@ class TestTheMetadataProbesReadExitsLikeTheSharedRule:
     "unreadable for now" (startup recovery); the import quick check keeps the
     SIGKILL-only rule (test_ingestion)."""
 
-    def test_a_sigkill_is_unavailable_for_now_when_asked(self) -> None:
+    def test_a_sigkill_is_unavailable_for_now(self) -> None:
         import signal
 
-        with patch(
+        killed = patch(
             "app.services.metadata.run_capture",
             autospec=True,
             return_value=_completed([], -signal.SIGKILL, "", ""),
-        ):
-            assert metadata.ffprobe_for_metadata(Path("a.flac")) is None
-            with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable):
-                metadata.ffprobe_for_metadata(Path("a.flac"))
+        )
+        with killed, pytest.raises(metadata.ProbeUnavailable):
+            metadata.ffprobe_for_metadata(Path("a.flac"))
 
     @pytest.mark.parametrize("sig", ["SIGSEGV", "SIGABRT", "SIGTERM"])
     def test_another_signal_is_unavailable_for_now_too(self, sig: str) -> None:
         """Startup recovery's content rule deletes a leftover
         only when ffprobe refuses it, so a probe killed by any signal reads as
-        unknown here (test_recovery_audio "crashed"); outside the block None."""
+        unknown here (test_recovery_audio "crashed")."""
         import signal
 
-        with patch(
+        killed = patch(
             "app.services.metadata.run_capture",
             autospec=True,
             return_value=_completed([], -getattr(signal, sig), "", ""),
-        ):
-            assert metadata.ffprobe_for_metadata(Path("a.flac")) is None
-            with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable):
-                metadata.ffprobe_for_metadata(Path("a.flac"))
+        )
+        with killed, pytest.raises(metadata.ProbeUnavailable):
+            metadata.ffprobe_for_metadata(Path("a.flac"))
 
     def test_an_oserror_while_starting_is_unavailable_for_now(self) -> None:
         import errno
 
         error = OSError(errno.EMFILE, "Too many open files")
         with patch("app.services.metadata.run_capture", autospec=True, side_effect=error):
-            assert metadata.ffprobe_for_metadata(Path("a.flac")) is None
             assert metadata.get_audio_bitrate_kbps(Path("a.flac")) is None
-            with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable):
+            with pytest.raises(metadata.ProbeUnavailable):
                 metadata.ffprobe_for_metadata(Path("a.flac"))
 
 
@@ -686,17 +686,8 @@ class TestProbesAreBounded:
         assert cmd[0] == "ffprobe" and cmd[-1] == str(self.audio)
         assert bound["timeout_s"] == audio_identity.PROBE_TIMEOUT_S == 0.123
 
-    def test_a_hung_metadata_probe_answers_none_within_the_bound(self) -> None:
-        result = metadata.ffprobe_for_metadata(self.audio)
-
-        assert result is None
-        self._assert_bounded()
-
-    def test_a_hung_metadata_probe_is_unavailable_for_now_when_asked(self) -> None:
-        with (
-            metadata.probe_unavailable_raises(),
-            pytest.raises(metadata.ProbeUnavailable) as raised,
-        ):
+    def test_a_hung_metadata_probe_is_unavailable_for_now(self) -> None:
+        with pytest.raises(metadata.ProbeUnavailable) as raised:
             metadata.get_track_metadata(self.audio)
 
         assert "not found" not in str(raised.value)

@@ -60,12 +60,12 @@ class FakePlaybackEngine implements PlaybackEngine {
   }
 
   @override
-  Future<void> rebuildCurrentSource(String quality, Duration seekTo) async =>
-      rebuilds.add(('current', quality, seekTo, _committedCurrentItemId));
+  Future<void> rebuildCurrentSource() async =>
+      rebuilds.add(('current', lastStreamQuality!, _position, currentItemId));
 
   @override
-  Future<void> rebuildAllSources(String quality, Duration seekTo) async =>
-      rebuilds.add(('all', quality, seekTo, _committedCurrentItemId));
+  Future<void> rebuildAllSources() async =>
+      rebuilds.add(('all', lastStreamQuality!, _position, currentItemId));
 
   final rebuilds = <(String, String, Duration, int?)>[];
 
