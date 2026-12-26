@@ -9,13 +9,14 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The refresh button of a page, for its view model: one library sync at a
-/// time, after which the page reads again what a sync does not bring by itself.
+/// The refresh button of a page, for its view model: it syncs the library, one
+/// press at a time, after which the page reads again what a sync does not bring
+/// by itself.
 class LibraryRefresh {
   /// [ref] gives the view model's current ref: each `build` has a new one.
-  /// [onEnd] is called after every sync, until the view model ends, with how it
-  /// ended: null when none did. [withHistory] syncs the listening history too,
-  /// which alone brings the listens of other devices.
+  /// [onEnd] is called after every sync, until the view model ends, with how
+  /// that of the library ended: null when none did. [withHistory] syncs the
+  /// listening history too, which alone brings the listens of other devices.
   LibraryRefresh(
     Ref Function() ref, {
     required void Function(SyncLine? end) onEnd,
@@ -50,7 +51,7 @@ class LibraryRefresh {
     return end;
   }
 
-  /// How the sync ended: null when none did.
+  /// How the library sync ended: null when none did.
   Future<SyncLine?> _syncLibrary() async {
     final effects = _ref().read(effectsCommandsProvider);
     SyncLine? end;

@@ -43,6 +43,8 @@ void _firstHistoryTests() {
   test('a list that was opened amid the first history has the newest plays '
       'once that has ended', () async {
     final h = await RecentlyPlayedHarness.create(hasHistory: false);
+    // That no sync has ended is known before the list is opened.
+    await h.container.read(lastSyncsProvider.future);
     // The server sends the oldest first.
     await h.seedLongHistory();
     final early = await h.open(allTracks);

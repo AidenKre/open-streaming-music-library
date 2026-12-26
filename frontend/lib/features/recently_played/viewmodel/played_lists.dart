@@ -36,7 +36,7 @@ class PlayedLists {
       <MediaKind, SnapshotPagingController<ResolvedRecent, RecentRef>>{};
   BrowseFilters _filters;
 
-  /// The last one heard of; null until there is one.
+  /// What [setLastSyncs] was given last; null before the first time.
   LastSyncs? _syncs;
 
   static BrowseFilters _firstFilters(RecentlyPlayedPlace place) =>
@@ -103,9 +103,8 @@ class PlayedLists {
       _setFilters(isOffline ? _filters.wentOffline() : _filters.cameOnline());
 
   /// Takes new snapshots after a sync that can have brought the first rows:
-  /// when nothing is shown, and at the first good end on this device, as the
-  /// history comes from its oldest listen on and a list can have been read amid
-  /// that.
+  /// one that ended while nothing is shown, and the first one on this device.
+  /// The oldest listens come first, so a list read during that has only those.
   void setLastSyncs(LastSyncs now) {
     final before = _syncs;
     _syncs = now;

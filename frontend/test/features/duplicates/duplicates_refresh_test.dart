@@ -183,6 +183,16 @@ void _lostConnectionTests() {
       h.server.errors.clear();
       h.goOnline();
       await h.showsSummed('m 1 of 5, 0 dismissed');
+
+      // A sign-out while it waits for the server ends the wait too.
+      final asked = h.server.calls.length;
+      h.server.bindingVerified = false;
+      h.commands.setFilter(DuplicatePairStatus.dismissed);
+      await pumpEventQueue();
+      h.container.dispose();
+      h.server.bindingVerified = true;
+      await pumpEventQueue();
+      expect(h.server.calls, hasLength(asked));
     });
   }
 }
