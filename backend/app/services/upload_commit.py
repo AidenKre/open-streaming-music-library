@@ -38,7 +38,6 @@ from app.services import (
 )
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, identity_to_columns
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.identity_reasons import is_content_failure
 from app.services.media_input import demuxer_for
 from app.services.path_sanitize import (
     PathEscapesRoot,
@@ -1190,9 +1189,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             low_priority=True,
             input_format=self._input_format(claimed),
         )
-        broken = not isinstance(work_hash, ExactAudioHash) and is_content_failure(work_hash.reason)
-        if broken and writes_tags(claimed):
-            raise metadata.TagWriteError("the tagged copy does not decode")
         if staged is None:
             computed = AudioIdentity(
                 exact=work_hash, tool_versions=None, computed_at=int(self._clock())
