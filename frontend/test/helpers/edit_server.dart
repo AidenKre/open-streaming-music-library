@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:frontend/api/api_client.dart' show databaseBusyCode;
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:http/http.dart' as http;
 
@@ -207,7 +208,7 @@ class EditServer {
       final track = tracks[uuid]!;
       final before = track._place;
       track
-        ..fields.addAll(_withYearAndDate(fields))
+        ..fields.addAll(withYearAndDate(fields))
         ..revision = ++_latest;
       if (track._place != before) placeBefore[track] = before;
     }
@@ -240,14 +241,6 @@ class EditServer {
       }
     }
   }
-
-  static Map<String, Object?> _withYearAndDate(Map<String, Object?> fields) => {
-    ...fields,
-    if (fields.containsKey('date'))
-      'year': int.tryParse('${fields['date']}'.split('-').first)
-    else if (fields.containsKey('year'))
-      'date': fields['year']?.toString().padLeft(4, '0'),
-  };
 
   void add(SeedTrack seed) =>
       tracks[seed.uuid] = ServerTrack(seed)..revision = ++_latest;

@@ -22,6 +22,8 @@ class TagInputFormatter extends TextInputFormatter {
   /// What is looked for in a number, the best first; none for a text.
   final List<RegExp> _runs;
 
+  bool get isNumber => _runs.isNotEmpty;
+
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
@@ -35,7 +37,7 @@ class TagInputFormatter extends TextInputFormatter {
     if (inserted.isEmpty) return newValue;
 
     var taken = inserted;
-    if (_runs.isNotEmpty) {
+    if (isNumber) {
       final found = _runs.map((run) => run.firstMatch(inserted)).nonNulls;
       if (found.isEmpty) return oldValue;
       taken = found.first[0]!;

@@ -168,5 +168,8 @@ void _shortYearTests() {
       expect(once, saved, reason: '$year');
       expect(withYearAndDate(once), saved, reason: '$year');
     }
+
+    final emptied = const MetadataEdit.empty().set('year', 0).set('date', null);
+    expect(emptied.submitted.toPayload(), {'year': 0, 'date': null});
   });
 }

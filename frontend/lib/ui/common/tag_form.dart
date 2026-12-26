@@ -61,8 +61,8 @@ class TagForm extends StatefulWidget {
   final List<FieldDescriptor> fields;
 
   /// The value before the edit, by [FieldDescriptor.key]; null or none for a
-  /// tag that is not known. A number may be a text such as '2 of 11' where
-  /// [isReadOnly]: elsewhere it would be typed into and no longer be a number.
+  /// tag that is not known. A number may be a text such as '2 of 11' only where
+  /// [isReadOnly]: typed into, it would be no number.
   final Map<String, Object?> stored;
 
   final MetadataEdit edit;
@@ -209,13 +209,13 @@ class _TagFieldState extends State<_TagField> {
   /// The last text the user made, for a number that is typed as '007'.
   String? _typed;
 
-  bool get _isNumber => const {'year', 'int'}.contains(widget.field.valueType);
-
   TagInputFormatter get _formatter => switch (widget.field.valueType) {
     'year' => .year(),
     'int' => .number(_mostDigitsOfNumber),
     _ => .text(_mostCharacters),
   };
+
+  bool get _isNumber => _formatter.isNumber;
 
   Object? _valueOf(String text) {
     if (text.isEmpty) return null;

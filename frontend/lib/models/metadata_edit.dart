@@ -105,7 +105,10 @@ class MetadataEdit extends ValueEqual {
   /// that year: left empty, it would empty the year too.
   MetadataEdit get submitted {
     final year = values['year'];
-    return year != null && isTouched('date') && values['date'] == null
+    return year != null &&
+            year != 0 &&
+            isTouched('date') &&
+            values['date'] == null
         ? set('date', _dateOf(year))
         : this;
   }
