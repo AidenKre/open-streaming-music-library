@@ -5,24 +5,84 @@ from __future__ import annotations
 import argparse
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from tools.check_git import changed, inside, present
 from tools.check_session import Session
+from tools.floor_guard import closing, scan
 
 PART_OF = re.compile(r"^part\s+of\b", re.M)
 
 
 # --- coverage ----------------------------------------------------------------------
 
-# A coverage run records nothing for these, even when a test loaded them
-DECLARATION_ONLY = (
-    "frontend/lib/api/token_permit.dart",
-    "frontend/lib/models/library_permission_text.dart",
-    "frontend/lib/models/server_blocked_reason.dart",
-    "frontend/lib/services/local_resettable.dart",
-    "frontend/lib/ui/shell/shell_tab.dart",
+# What a coverage run records nothing for. All else, known or not, counts as code that
+# can run.
+NOTHING_TO_RUN = re.compile(r"(?:import|export|library|part|typedef|const)\b")
+TYPE = re.compile(
+    r"(?:(?:abstract|base|final|interface|sealed)\s+)*(?:mixin|class|enum|extension)\b"
 )
+EXTENSION_TYPE = re.compile(r"extension\s+type\b")
+TYPE_NAME = re.compile(r"\b(?:class|enum)\s+(\w+)")
+ANNOTATIONS = re.compile(r"^(?:@[\w.]+(?:\(\))?\s*)+")
+
+
+def _declarations(code: str) -> Iterator[tuple[str, str | None]]:
+    """Each declaration in a file or in the braces of a type, the code being without
+    comments and texts: its words, with nothing left between brackets, and what is in the
+    braces it ends with, None without them."""
+    words, at = "", 0
+    while at < len(code):
+        char = code[at]
+        end = closing(code, at) if char in "([{" else at
+        if char == ";" or (char == "{" and "=" not in words):
+            yield ANNOTATIONS.sub("", words.strip()), code[at + 1 : end] if char == "{" else None
+            words = ""
+        elif char in "([":
+            words += "()" if char == "(" else "[]"
+        elif char != "{":
+            words += char
+        at = end + 1
+    if words.strip():
+        yield ANNOTATIONS.sub("", words.strip()), None
+
+
+def _is_declared_only(words: str, body: str | None) -> bool:
+    """Whether a declaration at the top of a file holds nothing that can run."""
+    if NOTHING_TO_RUN.match(words):
+        return True
+    if not TYPE.match(words) or EXTENSION_TYPE.match(words):
+        return False
+    if body is None:  # `class A = B with C;`
+        return True
+    name = TYPE_NAME.search(words)
+    is_enum = re.match(r"enum\b", words) is not None
+    members = list(_declarations(body))
+    # an enum begins with its values, which are constants
+    return all(
+        _is_member_declared_only(member, inner, name.group(1) if name else "", is_enum)
+        for member, inner in (members[1:] if is_enum else members)
+    )
+
+
+def _is_member_declared_only(words: str, body: str | None, type_name: str, is_enum: bool) -> bool:
+    if body is not None:
+        return False
+    # only the compiler runs the constructor of an enum
+    if re.match(r"static\s+const\b", words) or (is_enum and re.match(r"const\b", words)):
+        return True
+    constructor = rf"(?:const\s+)?{type_name}\s*(?:\.\s*\w+\s*)?\("
+    if type_name and re.match(constructor, words):
+        return False
+    return "=" not in words and "external" not in words.split()
+
+
+def holds_only_declarations(text: str) -> bool:
+    """Whether a Dart file holds no code that can run, so that a coverage run records
+    nothing for it, even when a test loaded it."""
+    code = "\n".join(scan(text, "dart").bare)
+    return all(_is_declared_only(words, body) for words, body in _declarations(code))
 
 
 def library_files(front: Path) -> list[str]:
@@ -91,7 +151,7 @@ def cmd_coverage_assert(session: Session, args: argparse.Namespace) -> None:
         and f.endswith(".dart")
         and not f.endswith(".g.dart")
         and f not in recorded
-        and f not in DECLARATION_ONLY
+        and not holds_only_declarations((root / f).read_text(errors="replace"))
     ]
     if unrecorded:
         session.problem("these changed files have no record in coverage/lcov.info:", unrecorded)

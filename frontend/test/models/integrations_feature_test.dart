@@ -13,7 +13,7 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 
 void main() {
-  test('the 9D.2a block parses: available true', () {
+  test('the block parses: available true', () {
     final f = FeatureBlocks.fromJson({
       'integrations': {
         'version': 1,

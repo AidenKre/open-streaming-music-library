@@ -1,9 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
-
-export 'package:frontend/services/uploads/upload_duplicate_banners.dart'
-    show DuplicateGroup;
+import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The one place a per-item duplicate decision lives.
 class UploadDuplicateDecisions {

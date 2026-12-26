@@ -9,8 +9,8 @@ import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/test_offline.dart';
-import '../fake_library_actions.dart';
 
 Widget _harness({required Widget child, bool offline = false}) {
   return ProviderScope(

@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 /// A plain database stamped [version] with one table and one row: the shape
 /// of an app database written by another build.
@@ -55,8 +56,8 @@ void main() {
   tearDown(() => dir.delete(recursive: true));
 
   for (final (name, QueryExecutor Function(File) open) in [
-    ('the background isolate (as the app)', NativeDatabase.createInBackground),
-    ('this isolate', NativeDatabase.new),
+    ('the background isolate (as the app)', backgroundExecutor),
+    ('this isolate', fileExecutor),
   ]) {
     group('on $name', () {
       AppDatabase appDb() =>
