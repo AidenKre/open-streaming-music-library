@@ -1,9 +1,10 @@
 // Safety net: what SQLite's FTS5 does when a contentless search
 // table is told to delete a row with values other than the ones it indexed,
 // and what state a transaction is in after FTS5 refuses such a delete. The
-// search update of a write relies on both (applySearchDelta): a refusal is SQLITE_CORRUPT_VTAB, recognised by
-// isSearchIndexMismatch, and is repaired by a full rebuild in the same
-// transaction; a mismatch FTS5 accepts silently leaves wrong terms behind.
+// search update of a write (applySearchDelta) relies on both: a refusal is
+// SQLITE_CORRUPT_VTAB, recognised by isSearchIndexMismatch, and is repaired by
+// a full rebuild in the same transaction; a mismatch FTS5 accepts silently
+// leaves wrong terms behind.
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
