@@ -8,6 +8,7 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/scenarios/painted_frame.dart';
 import 'package:frontend/scenarios/scenario.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/app_theme.dart';
@@ -53,6 +54,8 @@ Scenario scenarioNamed(List<Scenario> scenarios, String name) {
 Widget scenarioApp(ScenarioScreen screen) => ProviderScope(
   overrides: [
     ...screen.overrides,
+    // Its sources read the database and the server.
+    activitySourcesProvider.overrideWithValue(const []),
     allowedMotionProvider.overrideWith((ref) {
       final asSet = allowedMotionBy(
         ref.watch(settingsProvider),
@@ -155,10 +158,10 @@ class _NoOpener implements DestinationOpener {
 }
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
-/// steps in order. For each step: await `run`, wait until the result is
-/// [painted] and its animations have ended, `print` the shot line, then wait
+/// steps in order. For each step: await `run`, wait until the result is painted
+/// and its animations have ended, `print` the shot line, then wait
 /// [scenarioHold]. The run ends with exactly one of [scenarioDoneLine] or one
-/// failed line, and nothing after it.
+/// failed line, and nothing after it. [painted] stands in for [framePainted].
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
 /// step that throws, a destination without an opener, a step or a frame that
@@ -171,7 +174,7 @@ Future<void> runScenario(
   List<String> args, {
   required List<Scenario> scenarios,
   void Function(Widget app) start = runApp,
-  Future<void> Function(int frame) painted = framePainted,
+  Future<void> Function(int frame)? painted,
   bool debug = kDebugMode,
 }) async {
   final waits = _Waits();
@@ -205,7 +208,7 @@ Future<void> runScenario(
 Future<void> _play(
   Scenario scenario,
   void Function(Widget app) start,
-  Future<void> Function(int frame) painted,
+  Future<void> Function(int frame)? painted,
   _Waits waits,
 ) async {
   final screen = scenario.open();
@@ -234,22 +237,25 @@ Future<void> _act(ScenarioStep step) async {
 }
 
 Future<void> _drawn(
-  Future<void> Function(int frame) painted,
+  Future<void> Function(int frame)? painted,
   _Waits waits,
 ) async {
   final binding = WidgetsBinding.instance;
   var capped = false;
   final cap = Timer(_settleCap, () => capped = true);
+  final waited = Completer<void>();
   try {
     do {
       await waits.until(binding.endOfFrame, ifLate: 'No frame was drawn');
     } while (binding.hasScheduledFrame && !capped);
+    final frame = binding.platformDispatcher.frameData.frameNumber;
     await waits.until(
-      painted(binding.platformDispatcher.frameData.frameNumber),
+      painted?.call(frame) ?? framePainted(frame, calledOff: waited.future),
       ifLate: 'No frame was painted',
     );
   } finally {
     cap.cancel();
+    waited.complete();
   }
 }
 

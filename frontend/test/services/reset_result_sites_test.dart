@@ -196,11 +196,7 @@ void main() {
   group('confirmPendingSignIn (a confirmed user switch)', () {
     Future<LocalResetException?> confirm(_Result result) async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await repo().ensureProvisional(
-        'http://s',
-        userId: 7,
-        instanceId: 'inst-1',
-      );
+      await repo().ensureBinding('http://s', userId: 7, instanceId: 'inst-1');
       final c = await scope(result);
       final service = c.read(sessionServiceProvider);
       expect(
@@ -348,7 +344,7 @@ void main() {
       final c = await scope(_Result.quiesceOnly, log: log);
       await c.read(sessionServiceProvider).resetLocalData();
       expect(log, [
-        'Reset step failed: step=_FailingQuiesce kind=stop error=StateError',
+        'Reset step failed: step=history kind=stop error=StateError',
       ]);
     });
 
@@ -399,11 +395,7 @@ void main() {
 
     test('confirmPendingSignIn', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await repo().ensureProvisional(
-        'http://s',
-        userId: 7,
-        instanceId: 'inst-1',
-      );
+      await repo().ensureBinding('http://s', userId: 7, instanceId: 'inst-1');
       final c = await scope(_Result.aborted);
       final service = c.read(sessionServiceProvider);
       expect(
@@ -417,11 +409,10 @@ void main() {
 
   // Place 3.
   group('SignInNotSavedFailure.noticeFor', () {
-    LocalResetFailure quiesce() => LocalResetFailure(
-      int,
+    LocalResetFailure quiesce() => LocalResetFailure.quiesce(
+      'history',
       StateError('in flight'),
       StackTrace.empty,
-      quiesce: true,
     );
     LocalResetFailure wipe() =>
         LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty);

@@ -3,6 +3,7 @@
 import time
 from collections.abc import AsyncIterator
 from contextlib import AbstractContextManager
+from functools import partial
 from uuid import UUID
 
 import anyio.to_thread
@@ -15,7 +16,7 @@ from app.auth.principal import current_principal
 from app.core.api_errors import answer_errors, api_error, cover_art_not_found
 from app.core.bounded_body import bounded_body, json_body
 from app.core.byte_range import ranged_file_response
-from app.library import Library, current_library
+from app.library import Library, current_library, writable_library
 from app.models.uploads import (
     AllocationRequest,
     CommitRequest,
@@ -31,6 +32,7 @@ from app.models.uploads import (
 )
 from app.routers.request_slot import request_slot
 from app.services import uploads as upload_rules
+from app.services.lost_tracks import has_lost_file
 from app.services.upload_cover import UPLOAD_COVER_WAIT_S, has_no_cover, read_upload_cover
 from app.services.upload_errors import UploadError, range_not_satisfiable
 from app.services.upload_limits import effective_upload_limits
@@ -86,7 +88,7 @@ async def _allocation_body(request: Request) -> AllocationRequest:
 @router.post("")
 def post_allocation(
     request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     body: AllocationRequest = Depends(_allocation_body),
     now: int = Depends(upload_clock),
 ) -> JSONResponse:
@@ -110,7 +112,8 @@ def post_known_files(
     """Which of the listed files the caller's library already has, or is waiting on."""
     return KnownFilesOut(
         known=library.known_uploaded_files(
-            [(entry.sha256, entry.byte_length) for entry in body.files]
+            [(entry.sha256, entry.byte_length) for entry in body.files],
+            is_gone=partial(has_lost_file, library),
         )
     )
 
@@ -119,7 +122,7 @@ def post_known_files(
 def retry_upload_item(
     item_uuid: UUID,
     request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     body: RetryRequest = Depends(json_body(RetryRequest, 256 * 1024)),
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
@@ -140,7 +143,7 @@ def retry_upload_item(
 def commit_upload_item(
     item_uuid: UUID,
     request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     body: CommitRequest = Depends(json_body(CommitRequest, 256 * 1024)),
     now: int = Depends(upload_clock),
 ) -> JSONResponse:
@@ -161,7 +164,7 @@ def commit_upload_item(
 def resolve_upload_duplicate(
     item_uuid: UUID,
     request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     body: ResolveDuplicateRequest = Depends(json_body(ResolveDuplicateRequest, 256 * 1024)),
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
@@ -272,7 +275,7 @@ def list_upload_items(
 def cancel_upload_item(
     item_uuid: UUID,
     request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
     janitor = getattr(request.app.state, "upload_janitor_thread", None)
@@ -300,7 +303,7 @@ async def _body(request: Request) -> AsyncIterator[bytes]:
 async def put_upload_content(
     item_uuid: UUID,
     request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     now: int = Depends(upload_clock),
 ) -> UploadItemOut:
     """The raw body is read here, as a stream, never through a body parameter."""

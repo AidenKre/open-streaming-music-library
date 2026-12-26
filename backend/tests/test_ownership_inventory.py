@@ -31,16 +31,14 @@ from tests.rows import track_of
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 
-# Owned data: tracks, edits, delete, changes, tombstones, artists, albums,
-# search, counts, history, jobs, journal, user settings.
+# Owned data: tracks, edits, delete, changes, tombstones, history, jobs,
+# journal, user settings.
 OWNED = {
     "add_track",
     "insert_conversion_job",
     "insert_journal_entries",
     "insert_history_events",
     "seed_user_setting",
-    "get_tracks",
-    "get_tracks_count",
     "get_track_by_uuid",
     "apply_track_metadata_edit",
     "apply_batch_metadata_edit",
@@ -65,11 +63,6 @@ OWNED = {
     "live_track_paths",
     "get_all_track_uuids",
     "get_changes",
-    "get_artists",
-    "get_artists_count",
-    "get_albums",
-    "get_albums_count",
-    "get_search_results",
     "get_history_changes",
     "get_conversion_job",
     "list_conversion_jobs_with_status",
@@ -85,6 +78,7 @@ OWNED = {
     "settle_swapped_conversion_job",
     "bump_track_revision",
     "refresh_track_audio_properties",
+    "refresh_same_audio_file",
     "list_journal_entries",
     "get_journal_entry",
     "has_journal_entry_for_uuid",
@@ -431,7 +425,7 @@ ANY_OWNER_SITES: set[tuple[str, str]] = {
     # The stop puts every job still running back to queued (each by the row's owner).
     ("services/conversion.py", "ConversionOrchestrator.requeue_running"),
     ("services/journal_settle.py", "reconcile_journal"),
-    # The idle identity worker finishing journal rows kept after a failed mark.
+    # The journal finisher finishing journal rows kept after a failed mark.
     ("services/journal_recovery.py", "finish_kept_journal_rows"),
     # Journal recovery: a master of any owner at new_path is not the row's own copy.
     ("services/journal_recovery.py", "_reconcile_relocate"),
@@ -657,6 +651,9 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.set_storage_limit(
             db, StorageLimitKind.NONE, owner_id=_ANY_OWNER_AS_ANY
         ),
+        lambda db: Database.refresh_same_audio_file(
+            db, "u", AudioColumns("flac", 1.0, 1, 1), owner_id=_ANY_OWNER_AS_ANY, file_size=None
+        ),
         lambda db: Database.refresh_track_audio_properties(
             db,
             "u",
@@ -684,6 +681,7 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         "delete_journal_entry",
         "set_user_setting",
         "set_storage_limit",
+        "refresh_same_audio",
         "refresh_audio",
     ],
 )
@@ -818,7 +816,7 @@ def test_no_route_reaches_the_database_directly(configure_app: ConfigureApp) -> 
         if getattr(route, "endpoint", None) is not None
         and getattr(route.endpoint, "__module__", "").startswith("app.")
     }
-    assert {"get_tracks", "post_history", "get_jobs"} <= set(endpoints)
+    assert {"get_changes", "post_history", "get_jobs"} <= set(endpoints)
 
     reaching = {
         name

@@ -21,6 +21,7 @@ void main() {
   _factTests();
   _viewOnlyTests();
   _editTests();
+  _turnTests();
   _savingTests();
   _fileWriteTests();
   _convertTests();
@@ -39,7 +40,7 @@ void _factTests() {
       ('Duration', '4:12'),
       ('Channels', '2 (stereo)'),
       ('Size', '30 MB'),
-      ('On this device', 'Downloaded · 192 kbps · 6 MB'),
+      ('On this device', 'Downloaded · 192 kbps · 6.0 MB'),
       ('Path', '/music/Night Drive.m4a'),
     ]);
   });
@@ -182,6 +183,43 @@ void _editTests() {
       await tester.tap(buttonNamed('Cancel'));
       await tester.tap(buttonNamed('Save'));
       expect(commands.calls, ['cancel', 'save'], reason: '$width');
+    }
+  });
+}
+
+void _turnTests() {
+  testWidgets('a window that gets wide and narrow again while a tag is typed '
+      'leaves the caret, the focus and the keyboard in its field', (
+    tester,
+  ) async {
+    final commands = await showInfo(
+      tester,
+      infoState(stored: const {'artist': 'Mira Velde'}, edit: const {}),
+    );
+    final artist = fieldLabelled('Artist');
+    await tester.showKeyboard(artist);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'Mira Velde',
+        selection: TextSelection.collapsed(offset: 4),
+      ),
+    );
+    await tester.pump();
+
+    for (final (width, letter, text, caret) in const [
+      (1280.0, 'n', 'Miran Velde', 5),
+      (390.0, 'd', 'Mirand Velde', 6),
+      (1000.0, 'a', 'Miranda Velde', 7),
+    ]) {
+      tester.view.physicalSize = Size(width, 2400);
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue, reason: '$width');
+
+      await typeIn(tester, artist, letter);
+      expect(commands.calls.last, 'artist: $text');
+      await changeInfo(tester, infoState(edit: {'artist': text}));
+      expect(shownIn(tester, artist), text);
+      expect(caretIn(tester, artist), caret);
     }
   });
 }

@@ -336,7 +336,7 @@ void main() {
 
       final body = transport.sent.single.$3;
       expect(body['edits'], <String, Object?>{});
-      expect(body['write_tags'], isFalse);
+      expect([body['write_tags'], body['use_file_tags']], [false, true]);
       expect(body['base_review_version'], 3);
     });
 

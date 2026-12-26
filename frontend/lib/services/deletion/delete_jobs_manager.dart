@@ -69,8 +69,7 @@ class DeletionNotConfirmable implements Exception {
   String toString() => 'DeletionNotConfirmable($message)';
 }
 
-/// [DeleteJobsManager.submit] of a preview naming a track whose earlier
-/// submission is still waiting for the server's answer: nothing was written.
+/// Thrown, with nothing written, for a track of an unanswered deletion.
 class DeletionAwaitingAnswer implements Exception {
   const DeletionAwaitingAnswer();
 
@@ -193,12 +192,9 @@ class DeleteJobsManager {
         DeleteJobsUnavailableReason.notConnected,
       );
     }
-    // An unknown revision (null) goes out as 0, only because
-    // the server requires an integer. The verdict for it is always
-    // revisionUnknown, and a job body never carries it.
     final answer = await _api.preview([
       for (final c in candidates)
-        DeletionTargetDto(uuidId: c.uuid, baseRevision: c.baseRevision ?? 0),
+        DeletionTargetDto(uuidId: c.uuid, baseRevision: c.baseRevision),
     ], abortTrigger: _closing.future);
     final result = DeletionPreview.fromServer(candidates, answer);
     _producedUnder[result] = token;
@@ -206,11 +202,12 @@ class DeleteJobsManager {
   }
 
   /// Freezes and submits the deletion of [preview]'s targets; returns the
-  /// operation UUID. One operation per preview: a second call with the
-  /// same preview returns the same operation and sends nothing new.
+  /// operation UUID, the same for every call with that preview. The server
+  /// deletes only while the track [mustRemain] is in the library.
   Future<String> submit(
     DeletionPreview preview, {
     required int confirmedCount,
+    String? mustRemain,
   }) async {
     if (_closed) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.closed);
@@ -230,7 +227,7 @@ class DeleteJobsManager {
     }
     final existing = _submitting[preview];
     if (existing != null) return existing;
-    final future = _submitNew(preview, confirmedCount);
+    final future = _submitNew(preview, mustRemain);
     _submitting[preview] = future;
     try {
       return await future;
@@ -284,8 +281,9 @@ class DeleteJobsManager {
   /// Reads the server's list of unfinished jobs and loads every job not
   /// finished there (pending, running, or a status this app does not know) that
   /// [jobs] does not hold yet: a deletion accepted before a relaunch, or
-  /// started on another device. The server lists a track until its deletion
-  /// runs, so only this list says it is on its way out. True when the list
+  /// started on another device. Before that, it loads this device's own that
+  /// the server has not answered. The library has a track until its deletion
+  /// runs; these jobs say which ones are on their way out. True when the list
   /// and each such job were read; a read the binding does not allow now
   /// fails at once (false). Sends nothing that changes the server.
   Future<bool> loadUnfinished() async {
@@ -293,6 +291,9 @@ class DeleteJobsManager {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return false;
     try {
+      for (final row in await _unresolved(token)) {
+        await _holdUnanswered(token, row);
+      }
       final listed = await _listUnfinished();
       if (listed == null) return false;
       final unfinished = [
@@ -447,26 +448,21 @@ class DeleteJobsManager {
     return _feature();
   }
 
-  Future<String> _submitNew(DeletionPreview preview, int confirmedCount) {
-    final run = _submitChain.then(
-      (_) => _submitNewSerial(preview, confirmedCount),
-    );
+  Future<String> _submitNew(DeletionPreview preview, String? mustRemain) {
+    final run = _submitChain.then((_) => _submitNewSerial(preview, mustRemain));
     _submitChain = run.then<void>((_) {}, onError: (_) {});
     return run;
   }
 
   Future<String> _submitNewSerial(
     DeletionPreview preview,
-    int confirmedCount,
+    String? mustRemain,
   ) async {
     final token = await _requireAvailable();
     if (_producedUnder[preview] != token) {
       throw const DeletionNotConfirmable(
         'the preview was produced under another session',
       );
-    }
-    if (preview.targets.any((t) => t.baseRevision == null)) {
-      throw const DeletionNotConfirmable('a target has no known revision');
     }
     if (_closed) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.closed);
@@ -477,18 +473,18 @@ class DeleteJobsManager {
       for (final row in await _unresolved(token))
         for (final t in frozenDeletionTargets(row.frozenBodyJson)) t.uuidId,
     };
-    if (preview.targets.any((t) => pending.contains(t.uuid))) {
-      throw const DeletionAwaitingAnswer();
-    }
+    final named = [for (final t in preview.targets) t.uuid, ?mustRemain];
+    if (named.any(pending.contains)) throw const DeletionAwaitingAnswer();
     final targets = [
       for (final t in preview.targets)
-        DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision!),
+        DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision),
     ];
     final op = _newUuid();
     final body = DeletionJobRequestDto(
       operationUuid: op,
       targets: targets,
-      confirmedCount: confirmedCount,
+      confirmedCount: targets.length,
+      mustRemain: mustRemain,
     ).toFrozenJson();
     final stored = await _submissions.prepare(
       kind: submissionKind,
@@ -510,6 +506,14 @@ class DeleteJobsManager {
 
   Future<List<SubmissionRecord>> _unresolved(String token) =>
       _submissions.unresolved(bindingToken: token, kind: submissionKind);
+
+  /// Puts the deletion of [row] in [jobs], unless it is there: a pass may have
+  /// got the answer to it meanwhile.
+  Future<void> _holdUnanswered(String token, SubmissionRecord row) =>
+      _apply(token, () {
+        final isHeld = _jobs.value.containsKey(row.operationUuid);
+        if (!isHeld) _putJob(unansweredDeletion(row));
+      });
 
   /// Adds the ends kept from before a restart to [jobs]; every pass does so.
   Future<void> restoreEnds() => _ends.restore((ended) {
@@ -542,21 +546,7 @@ class DeleteJobsManager {
       final handled = <String>{};
       for (final row in await _unresolved(token)) {
         final op = row.operationUuid;
-        if (!_jobs.value.containsKey(op)) {
-          await _apply(
-            token,
-            () => _putJob(
-              DeleteJob(
-                operationUuid: op,
-                phase: row.state == SubmissionState.ambiguous
-                    ? DeleteJobPhase.unconfirmed
-                    : DeleteJobPhase.submitting,
-                targets: knownDeletionTargets(row.frozenBodyJson),
-                submittedAtMs: row.createdAtMs,
-              ),
-            ),
-          );
-        }
+        await _holdUnanswered(token, row);
         final SubmissionOutcome outcome;
         try {
           outcome = await _sendOne(op);

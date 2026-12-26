@@ -3,7 +3,7 @@ import hashlib
 import os
 import shutil
 from collections.abc import Callable
-from concurrent.futures import Future, wait
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path, PurePath
@@ -20,6 +20,7 @@ from app.core.media_types import COVER_ART_TYPES, PictureType
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, DatabaseRefused
 from app.database.database import Database
+from app.models.cover_art import CoverArt
 from app.models.track import Track
 from app.services.cover_art_thumbnails import ThumbnailMaker, remove_with_thumbnails
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
@@ -111,32 +112,6 @@ class _Waiting:
     registry: FfmpegProcessRegistry | None = None
 
 
-class _RunningPass:
-    """The live pass as the teardown sees a listed worker: it is joined, and
-    the instance lock is kept while it runs. The import stop flag, set before
-    any worker is asked to stop, is what stops it."""
-
-    def __init__(self, manager: "CoverArtManager") -> None:
-        self._manager = manager
-
-    @property
-    def done(self) -> Future | None:
-        return self._manager._running_pass
-
-    def request_stop(self) -> None:
-        pass
-
-    def join(self, timeout: float | None = None) -> bool:
-        future = self._manager._running_pass
-        if future is not None:
-            wait([future], timeout=timeout)
-        return not self.is_alive()
-
-    def is_alive(self) -> bool:
-        future = self._manager._running_pass
-        return future is not None and not future.done()
-
-
 # The folder, inside the cover art folder, that holds only images being written.
 _PARTIAL_DIR = ".partial"
 
@@ -214,8 +189,6 @@ class CoverArtManager:
         self._owed: _Owed | None = None
         # The tracks owed when the backfill began to wait: all a live pass works on.
         self._owed_ids: frozenset[str] = frozenset()
-        # The pass last handed to the pool (None before the first).
-        self._running_pass: Future | None = None
 
     def add_album_art(self, image_bytes: bytes, *, owner_id: int) -> int:
         return self.add_album_art_with_status(image_bytes, owner_id=owner_id).cover_art_id
@@ -237,7 +210,7 @@ class CoverArtManager:
         with self._lock:
             existing = self.ctx.database.get_cover_art_by_sha256(sha256)
             if existing is not None:
-                self._restore_missing_file(existing.file_path, image_bytes)
+                self._restore_missing_file(self.path_of(existing), image_bytes)
                 return CoverArtAddResult(cover_art_id=existing.id, was_created=False)
 
             file_path = self.ctx.cover_art_dir / f"{sha256}{kind.extension}"
@@ -281,7 +254,7 @@ class CoverArtManager:
     def _restore_missing_file(file_path: Path, image_bytes: bytes) -> None:
         """A row found by the hash of these very bytes is reused only with its
         file: when the file is gone, or not whole (a killed run's), these
-        bytes are written to the row's own path again, whole."""
+        bytes are written to its path again, whole."""
         if file_path.exists():
             if not _is_whole(file_path, image_bytes):
                 _write_whole(file_path, image_bytes)
@@ -289,12 +262,15 @@ class CoverArtManager:
         file_path.parent.mkdir(parents=True, exist_ok=True)
         _write_whole(file_path, image_bytes, unless_made_meanwhile=True)
 
+    def path_of(self, art: CoverArt) -> Path:
+        return self.ctx.cover_art_dir / art.file_name
+
     def get_album_art(self, cover_art_id: int) -> Path | None:
         """Return the file path for a cover art ID, or None if not found."""
         row = self.ctx.database.get_cover_art_by_id(cover_art_id)
         if row is None:
             return None
-        return row.file_path
+        return self.path_of(row)
 
     def get_thumbnail(self, cover_art_id: int, size: int) -> Path | None:
         """A thumbnail of this cover art at ``size`` on its longer side, made on the
@@ -321,7 +297,7 @@ class CoverArtManager:
             return self.ctx.database.delete_cover_art(
                 cover_art_id,
                 owner_id=ANY_OWNER,
-                remove_file=lambda: remove_with_thumbnails(row.file_path),
+                remove_file=lambda: remove_with_thumbnails(self.path_of(row)),
                 keep_if_journaled="any" if keep_journaled else None,
             )
 
@@ -338,7 +314,7 @@ class CoverArtManager:
             return self.ctx.database.delete_cover_art(
                 cover_art_id,
                 owner_id=ANY_OWNER,
-                remove_file=lambda: remove_with_thumbnails(row.file_path),
+                remove_file=lambda: remove_with_thumbnails(self.path_of(row)),
                 keep_if_journaled=(owner_id, operation_uuid),
             )
 
@@ -384,17 +360,15 @@ class CoverArtManager:
         should_stop: Callable[[], bool],
         floor: int,
         registry: FfmpegProcessRegistry | None = None,
-    ) -> _RunningPass:
+    ) -> None:
         """From now on a pass that leaves art owed waits in ``waiting_work`` and
         is run again on ``pool`` when it is handed back, its extractions under
         ``registry`` (closing it kills a running one). Art a pass before this
-        left owed waits now; that pass already wrote its line. Answers the
-        pass run again, for the teardown to join."""
+        left owed waits now; that pass already wrote its line."""
         self._waiting = _Waiting(waiting_work, pool, should_stop, floor, registry)
         owed, self._owed = self._owed, None
         if owed is not None:
             self._wait(owed, announced=True)
-        return _RunningPass(self)
 
     def _backfill_guarded(
         self,
@@ -677,24 +651,14 @@ class CoverArtManager:
 
     def _hand_back(self) -> None:
         waiting = not_none(self._waiting, "the list of waiting work")
-        # The pool may start the job before its submit returns: the pass counts as
-        # running for the teardown from here, and ends when the job has ended.
-        running = self._running_pass = Future()
-        try:
-            future = submit_for(waiting.pool, WorkSource.COVER_ART, self._pass_on_pool)
-        except BaseException:
-            running.set_result(None)
-            raise
+        future = submit_for(waiting.pool, WorkSource.COVER_ART, self._pass_on_pool)
 
         def refused(job: Future[None]) -> None:
             # A pool that refused the job (closed) cancels it, and one whose thread could
             # not start fails it: the art waits on, as it was. Cancelled is asked first,
             # because a cancelled job's exception() raises.
-            try:
-                if job.cancelled() or job.exception() is not None:
-                    waiting.work.again(BACKFILL_WAIT_KEY, None)
-            finally:
-                running.set_result(None)
+            if job.cancelled() or job.exception() is not None:
+                waiting.work.again(BACKFILL_WAIT_KEY, None)
 
         future.add_done_callback(refused)
 

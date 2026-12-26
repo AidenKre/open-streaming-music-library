@@ -7,6 +7,7 @@ import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/card.dart';
 import 'package:frontend/ui/common/row_action.dart';
+import 'package:frontend/ui/common/row_buttons.dart';
 import 'package:frontend/ui/common/track_row.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/motion.dart';
@@ -66,6 +67,33 @@ class RowReports {
         enabled: enabled,
         onTap: () => all.add(label),
       );
+}
+
+/// Checks the places that a row gave for a long press and a right click at
+/// [pressed], for its '...', and for a screen reader, the menu key and
+/// Shift+F10, which press no place on it.
+void expectMenuAnchors(
+  WidgetTester tester,
+  RowReports reports, {
+  required Offset pressed,
+}) {
+  final row = rowPlace(tester);
+  final expected = [
+    pressed & Size.zero,
+    pressed & Size.zero,
+    tester.getRect(find.byType(RowMoreButton)),
+    row,
+    row,
+    row,
+  ];
+  expect(reports.anchors, hasLength(expected.length));
+  for (final (index, place) in expected.indexed) {
+    expect(
+      reports.anchors[index],
+      rectMoreOrLessEquals(place, epsilon: 0.1),
+      reason: '$index: ${reports.all[index]}',
+    );
+  }
 }
 
 /// The row or the card of a track, an album or an artist.

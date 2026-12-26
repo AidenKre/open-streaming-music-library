@@ -1,6 +1,8 @@
 import 'dart:ui' show Rect;
 
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
 
@@ -10,6 +12,14 @@ import 'package:frontend/models/media_kind.dart';
 ///
 /// The id of a row is its `LibraryRow.id` on the tab that is shown.
 abstract interface class LibraryCommands {
+  /// Shows what [library] asks for from its top, whatever was shown: without a
+  /// tab the albums for a pick and the artists otherwise. The search text and
+  /// the picks are gone; each tab keeps its order.
+  ///
+  /// A Downloaded filter that is asked for is the user's own choice; without
+  /// one it is on only while offline. A pick leaves it as it is for later.
+  void openWith(OpenLibrary library);
+
   /// Shows [tab] from its top, in the order it had, with the same search text
   /// and filter. Does nothing for the tab that is shown.
   void pressTab(MediaKind tab);
@@ -27,7 +37,7 @@ abstract interface class LibraryCommands {
   /// Ends the search at once.
   void clearSearchText();
 
-  /// Turns the Downloaded filter on or off.
+  /// Turns the Downloaded filter on or off. A pick does not offer it.
   void pressDownloaded();
 
   /// Plays every track of the shown list in its order, those not read yet too.
@@ -47,11 +57,15 @@ abstract interface class LibraryCommands {
   /// Plays the tracks of [pressPlayArtist] in a random order.
   void pressShuffleArtist(String id);
 
-  /// Syncs the library.
-  void pressRefresh();
+  /// Syncs the library. Completes when that sync is over.
+  Future<void> pressRefresh();
 
   /// Opens the settings.
   void pressSettings();
+
+  /// Presses the button for [action] on the card that stands in place of the
+  /// rows.
+  void pressAction(PageAction action);
 
   /// Reads the shown list again after a failed read. Its rows stay meanwhile.
   void retry();
@@ -62,7 +76,8 @@ abstract interface class LibraryCommands {
   void loadMore();
 
   /// Starts select mode, or ends it with nothing picked. The answer of an
-  /// action that is under way then no longer matters to the selection.
+  /// action that is under way then no longer matters to the selection. Does
+  /// nothing in a pick.
   void pressSelect();
 
   /// Plays what is picked, each track once: the artists, the albums, the
@@ -82,9 +97,29 @@ abstract interface class LibraryCommands {
   /// are deleted.
   void pressDeleteSelectedDownloads();
 
+  /// Turns the filter of the pick on or off. The picks stay; with it on an
+  /// artist or album is only those of its tracks that pass it.
+  void pressPickFilter();
+
+  /// Downloads what is picked in the default quality. The pick ends once the
+  /// downloads are queued, with the Downloaded filter as it was before.
+  void pressDownloadPicked();
+
+  /// Asks for a quality and downloads what is picked in that one. The pick ends
+  /// as with [pressDownloadPicked], and stays when no quality is chosen.
+  void pressDownloadPickedQuality();
+
+  /// Opens the conversion of the picked tracks, and ends the pick.
+  void pressConvertPicked();
+
+  /// Ends the pick with nothing picked. The answer of an action that is under
+  /// way then no longer matters to it.
+  void pressCancelPick();
+
   /// Opens the page of the artist or album [id], or plays the shown list from
-  /// the track or single [id]. In select mode it picks the row [id] or takes
-  /// the pick back, but not while an action is under way.
+  /// the track or single [id]. In select mode and in a pick it picks the row
+  /// [id] or takes the pick back, but not while an action is under way, and
+  /// never one of `LibraryState.onDeviceIds`.
   void tapRow(String id);
 
   /// Opens the item menu of the row [id] at [anchor].

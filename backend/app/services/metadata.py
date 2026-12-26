@@ -1,12 +1,15 @@
+import functools
 import json
 import logging
 import math
 import os
-from collections.abc import Iterator
+import unicodedata
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
 from pathlib import Path
+from typing import Any
 
 from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
@@ -21,11 +24,14 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
     ToolOptions,
     describe_tool_error,
+    exit_category,
     run_capture,
     run_ffmpeg,
     scaled_timeout,
     thread_args,
 )
+from app.services.file_ops import COPY_BLOCK_BYTES, OpenedSource, left_its_path
+from app.services.identity_reasons import CaptureFailed
 from app.services.import_outcome import tell_operator
 from app.services.media_input import ffmpeg_input_args
 
@@ -38,6 +44,9 @@ SHORT_PROBE_MAX_STDOUT_BYTES = 64 * 1024
 # One embedded picture; more than this is not a cover.
 COVER_ART_MAX_BYTES = 16 * 1024 * 1024
 COVER_ART_MAX_PIXELS = 36_000_000
+
+# The tags that may hold a total after the number.
+_NUMBER_TAGS = frozenset(spec.file_tag for spec in EDIT_FIELD_SPECS if spec.value_type == "int")
 
 
 class TagWriteError(Exception):
@@ -62,11 +71,9 @@ class TagReadbackError(TagWriteError):
 def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
     """Map DB columns to ffmpeg metadata keys for the columns present in
     ``fields``: a present ``None`` clears the tag, an absent column leaves the
-    file's tag untouched (the caller decides which columns to reconcile).
+    file's tag untouched (the caller decides which columns to give).
     ``year``/``date`` both target the file's ``date`` tag — an explicit
-    ``date`` wins, else ``year``. Shared by the PATCH tag-reconcile path and
-    the conversion tag-baking (which reconciles every editable column,
-    not just the ones a PATCH touched)."""
+    ``date`` wins, else ``year``."""
     tags: dict[str, str | None] = {}
     for spec in EDIT_FIELD_SPECS:
         if spec.key not in fields or (spec.key == "year" and "date" in fields):
@@ -93,26 +100,99 @@ def is_wav(file_path: Path) -> bool:
     return file_path.suffix.lower() == ".wav"
 
 
+def _probe_for_write(path: Path, options: ToolOptions) -> dict | None:
+    """ffprobe's answer under the options of a tag write. Raises ProbeUnavailable."""
+    with tool_options(options), probe_unavailable_raises():
+        return ffprobe_for_metadata(path, options.input_format)
+
+
+def _with_total(number: str, in_file: object) -> str:
+    """``number`` with the total that follows the number in the file's tag."""
+    total = _parse_track_number(str(in_file).partition("/")[2])
+    return f"{number}/{total}" if total else number
+
+
+def _tags_to_write(
+    source: Path, tags: dict[str, str | None], unedited: Collection[str], options: ToolOptions
+) -> dict[str, str | None]:
+    """``tags`` without the ``unedited`` ones ``source`` has already, the numbers with
+    the totals it has. The file is read only when that can change something."""
+    if not unedited and not any(tags.get(tag) for tag in _NUMBER_TAGS):
+        return tags
+    try:
+        # A file ffprobe refuses has no tags to keep: ffmpeg refuses it with its own reason.
+        probed = _probe_for_write(source, options) or {}
+    except ProbeUnavailable as e:
+        raise TagWriteError("the file's tags could not be read") from e
+    metadata = build_track_metadata(probed)
+    as_read = {} if metadata is None else build_ffmpeg_tags(metadata.model_dump())
+    in_file = _format_tags(probed)
+    return {
+        tag: _with_total(value, in_file.get(tag)) if value and tag in _NUMBER_TAGS else value
+        for tag, value in tags.items()
+        if tag not in unedited or nfc_text(value) != nfc_text(as_read.get(tag))
+    }
+
+
+def nfc_text[T](value: T) -> T | str:
+    """``value`` NFC-normalised when it is a string; anything else unchanged."""
+    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
+
+
+def _blames_the_file(returncode: int | None) -> bool:
+    """Whether a hash that failed did so by the file's content: a tool that ended
+    well and named no audio, or an exit a tag write takes as such."""
+    return returncode == 0 or (
+        returncode is not None and exit_category(returncode) in CONTENT_FAILURES
+    )
+
+
+def _require_same_audio(source: Path, dest: Path, options: ToolOptions) -> None:
+    """Raises ``TagWriteError``, ``dest`` removed, unless its audio packets are
+    those of ``source``; neither is decoded. A check that did not come to its end
+    proves nothing about either file: that error is not final."""
+    try:
+        written = audio_identity.hash_audio(dest, "copy", options=options)
+        if written == audio_identity.hash_audio(source, "copy", options=options):
+            return
+        broken = True
+    except CaptureFailed as e:
+        broken = _blames_the_file(e.returncode)
+    except (FfmpegError, OSError):
+        broken = False
+    dest.unlink(missing_ok=True)
+    if not broken:
+        raise TagWriteError("the written copy's audio could not be checked")
+    raise TagWriteError(
+        "the written copy does not hold the file's audio", is_final=_are_in_reach(source, dest)
+    )
+
+
 def write_metadata_tags(
     source: Path,
     dest: Path,
     tags: dict[str, str | None],
     *,
+    unedited: Collection[str] = (),
+    check_audio: bool = False,
     options: ToolOptions = NO_OPTIONS,
 ) -> None:
     """Copy ``source`` to ``dest`` with ``tags`` applied, audio bytes untouched.
 
     ``tags`` maps ffmpeg metadata keys to values; ``None`` (or "") clears the
     tag. Uses ``-map 0 -c copy -map_metadata 0`` so every stream — including the
-    attached-pic cover-art stream — and all unedited tags are preserved; only
-    the named tags are overwritten. Because the audio bytes are unchanged, the
+    attached-pic cover-art stream — and every tag not named is preserved. The tags
+    of ``unedited`` are the library's values of fields nobody edited: each is written
+    only where the file says something else. A number keeps the total the file has
+    after it ("5/12"). Because the audio bytes are unchanged, the
     ``(uuid, quality)``-keyed encoded cache stays valid across an edit. Verifies
-    by re-probing ``dest`` and raises ``TagWriteError`` on any failure; ``dest``
-    is removed then, so a failed write leaves nothing behind.
+    by re-probing ``dest`` and, with ``check_audio``, by comparing both files' audio packets.
+    Raises ``TagWriteError`` on any failure; ``dest`` is removed, so nothing is left behind.
     ``options.registry``/``options.job_id`` (both required together) allow a
     conversion job's tag-baking pass to be cancelled — see
     ``FfmpegProcessRegistry``; ``options.input_format`` forces an upload's demuxer.
     """
+    tags = _tags_to_write(source, tags, unedited, options)
     cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -157,8 +237,7 @@ def write_metadata_tags(
     # corrupt remux). Field-level verification is intentionally light — ffmpeg
     # normalizes some tag spellings, so we confirm probe-ability, not equality.
     try:
-        with tool_options(options), probe_unavailable_raises():
-            reprobed = ffprobe_for_metadata(dest, options.input_format)
+        reprobed = _probe_for_write(dest, options)
     except ProbeUnavailable as e:
         dest.unlink(missing_ok=True)
         raise TagReadbackError("re-probe of written file failed") from e
@@ -167,6 +246,8 @@ def write_metadata_tags(
         raise TagReadbackError(
             "re-probe of written file failed", is_final=_are_in_reach(source, dest)
         )
+    if check_audio:
+        _require_same_audio(source, dest, options)
 
 
 # TODO: Handle non printable characters in metadata (remember the
@@ -255,6 +336,33 @@ def _probe_unavailable(message: str, cause: BaseException | None = None) -> None
     return
 
 
+def confirmed_probe[T](
+    probe: Callable[[], T], file_path: Path, source: OpenedSource | None = None
+) -> T:
+    """``probe()``, asked again after a refusal (a false answer): ffprobe answers the same way
+    when a read fails, so only a file that reads to its end, through the opened folder of
+    ``source`` if given, and is refused again is refused. A file that left its path keeps the
+    first answer, for the caller to see. Raises ``ProbeUnavailable`` when it cannot be read."""
+    answer = probe()
+    if answer:
+        return answer
+    opener = None if source is None else functools.partial(_open_in, source)
+    try:
+        with open(file_path, "rb", opener=opener) as f:
+            while f.read(COPY_BLOCK_BYTES):
+                pass
+    except FileNotFoundError:
+        return answer
+    except OSError as e:
+        raise ProbeUnavailable("the file could not be read") from e
+    return answer if left_its_path(file_path, source) else probe()
+
+
+def _open_in(source: OpenedSource, _path: str, flags: int) -> int:
+    """An ``opener`` for ``open()``: the file by its name in its opened folder."""
+    return os.open(source.name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source.folder)
+
+
 def get_track_metadata(file_path: Path, timeout: float | None = None) -> TrackMetaData | None:
     json_data = ffprobe_for_metadata(file_path, timeout=timeout)
     if json_data is None:
@@ -315,7 +423,7 @@ def ffprobe_for_metadata(
 ) -> dict | None:
     """ffprobe's JSON for ``file_path``, or None. Bounded by ``timeout``
     (default the shared probe bound). A tool that cannot start, a time-out, a
-    kill by any signal, an overflowing or garbled answer is unreadable for now
+    kill by any signal, an overflowing, empty or garbled answer is unreadable for now
     (ProbeUnavailable inside probe_unavailable_raises, else None): startup
     recovery treats only a refusal as the file's own answer, so nothing it
     cannot prove reads as one. Any other non-zero exit is the file's own
@@ -359,14 +467,18 @@ def ffprobe_for_metadata(
         return None
 
     try:
-        return json.loads(completed_process.stdout.decode("utf-8", errors="replace") or "{}")
+        return json.loads(completed_process.stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError as e:
         return _probe_unavailable("ffprobe answered garbage", e)
 
 
+def _format_tags(json_data: dict) -> dict[str, Any]:
+    """The file's tags in ffprobe's answer, their names in lower case."""
+    return {k.lower(): v for k, v in json_data.get("format", {}).get("tags", {}).items()}
+
+
 def build_track_metadata(json_data: dict) -> TrackMetaData | None:
-    raw_format_tags = json_data.get("format", {}).get("tags", {})
-    format_tags = {k.lower(): v for k, v in raw_format_tags.items()}
+    format_tags = _format_tags(json_data)
     streams = json_data.get("streams", {})
 
     audio_stream = None

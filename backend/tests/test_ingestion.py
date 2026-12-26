@@ -34,7 +34,7 @@ from tests.archive_builders import rar5 as _rar5
 from tests.archive_builders import rar_vint as _rar_vint
 from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 from tests.tool_stand_ins import CaptureRunner
@@ -2126,7 +2126,7 @@ class TestTheIngestProbesAreBounded:
         assert [call["timeout_s"] for _, call in runner.calls] == [self.SHARED_BOUND_S]
         assert outcome is ImportOutcome.TOOL_UNAVAILABLE
         assert self.song.read_bytes() == b"audio"
-        assert db.get_tracks(owner_id=db.owner_id) == []
+        assert stored_tracks(db) == []
 
     def test_a_closed_registry_ends_the_quick_check_without_waiting_out_the_bound(
         self, tmp_path: Path, db: OwnedTestDatabase
@@ -2158,7 +2158,7 @@ class TestTheIngestProbesAreBounded:
         assert len(runner.calls) == 1
         assert outcome is ImportOutcome.TOOL_UNAVAILABLE
         assert self.song.read_bytes() == b"audio"
-        assert db.get_tracks(owner_id=db.owner_id) == []
+        assert stored_tracks(db) == []
 
 
 # --- an archive takes an unpack slot first, then one pool slot -----------------
@@ -2421,7 +2421,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         assert again is ImportOutcome.IMPORTED
         assert len(inspected) == 2
         assert [Path(c.args[0]).name for c in organize.call_args_list] == [
-            "a.mp3",
             "a.mp3",
             "b.mp3",
         ]
@@ -3387,9 +3386,8 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
 
 
 class TestARefusedLooseFileIsSetAside:
-    """A loose file refused for a reason of its own (a duplicate, or audio that
-    fails the check) moves to .imported in its import folder, so the folder shows
-    only what is still pending and no start hands it in again."""
+    """A refused loose file (a duplicate, or audio at rest that fails the check) moves to
+    .imported, so the folder shows only what is still pending and no start hands it in again."""
 
     OWNER = 7
 
@@ -3432,6 +3430,7 @@ class TestARefusedLooseFileIsSetAside:
         expected: ImportOutcome,
     ) -> None:
         folder, song = self._song(tmp_path)
+        os.utime(song, (0, 0))  # long at rest: no copy that pauses
         imported_dir = folder / ".imported"
         svc = self._ingestor(tmp_path, MagicMock(return_value=organized))
 

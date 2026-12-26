@@ -152,3 +152,28 @@ def test_a_tag_write_keeps_the_digest_matchable(db: OwnedTestDatabase, music: Pa
     assert len(_open_exact_pairs(db)) == 1
     row = must(identity(db, edited))
     assert (row["exact_state"], row["exact_digest"]) == ("pending", DIGEST_A)
+
+
+def test_a_lossy_conversion_ends_the_exact_pair_but_no_dismissed_one(
+    db: OwnedTestDatabase, tmp_path: Path
+) -> None:
+    converted, _ = _twins(db, tmp_path)
+    third = add_track(db, tmp_path / "third.flac", identity=dict(CURRENT))
+    a, b = sorted((converted, third))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
+        " sort_score, matcher_version, detected_at, status)"
+        " VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0, 'dismissed')",
+        (db.owner_id, a, b),
+    )
+    mp3 = AudioIdentity(
+        exact=ExactAudioHash("pcm_sha256", "f" * 64, 44100, 2, None),
+        tool_versions="ffmpeg 8.1",
+        computed_at=1,
+    )
+
+    assert db.write_conversion_identity(converted, mp3, owner_id=db.owner_id)
+
+    pairs = sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
+    assert [(p["uuid_a"], p["uuid_b"], p["status"]) for p in pairs] == [(a, b, "dismissed")]

@@ -20,6 +20,7 @@ ItemErrorCode = Literal[
     "recovery_required",
     "internal_error",
     "permission_refused",
+    "other_copy_gone",
 ]
 ItemDetailCode = Literal["master_missing", "storage_cleanup_pending"]
 ITEM_ERROR_CODES: tuple[ItemErrorCode, ...] = get_args(ItemErrorCode)

@@ -53,7 +53,7 @@ void main() {
     db = testDatabase();
     await ServerBindingRepository(
       db,
-    ).ensureProvisional('http://a', userId: 1, instanceId: 'inst-1');
+    ).ensureBinding('http://a', userId: 1, instanceId: 'inst-1');
     probes = [];
     log = [];
     gate = ServerBindingGate(
@@ -162,13 +162,6 @@ void main() {
   test(
     'a different server blocks network members; local ones still run',
     () async {
-      final repo = ServerBindingRepository(db);
-      final token = (await repo.current())!.localBindingId;
-      await repo.recordVerified(
-        token,
-        instanceId: 'inst-1',
-        baseUrl: 'http://a',
-      );
       unawaited(recovery().runFor(RecoveryTrigger.appResume));
       await pumpEventQueue();
       probes.single.complete(const ServerIdentity('inst-2'));
@@ -181,9 +174,6 @@ void main() {
   // A run waiting on the gate must not swallow later edges.
   test('every edge re-verifies and runs local members, even while an earlier '
       'run still waits on the gate', () async {
-    final repo = ServerBindingRepository(db);
-    final token = (await repo.current())!.localBindingId;
-    await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
     final first = recovery().runFor(RecoveryTrigger.appResume);
     await pumpEventQueue();
     probes.single.complete(const ServerIdentity('inst-2')); // blocked

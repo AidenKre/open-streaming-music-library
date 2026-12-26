@@ -18,6 +18,12 @@ const _loadFailed = ErrorStatus(
   message: "Couldn't load your library.",
   canRetry: true,
 );
+const _loadFailedWithDownloads = ErrorStatus(
+  message: "Couldn't load your library.",
+  canRetry: true,
+  actions: [PageAction.playOffline, PageAction.shuffleDownloaded],
+);
+const _emptyLibrary = EmptyStatus(actions: [PageAction.uploadFiles]);
 const _rowsFailed = ErrorStatus(
   message: "Couldn't load more of your library.",
   canRetry: true,
@@ -471,7 +477,9 @@ void _failureTests() {
       final h = await LibraryPageHarness.create();
       h.reads.areListsFailing = true;
       h.listen();
-      final failed = await h.shows((state) => state.status == _loadFailed);
+      final failed = await h.shows(
+        (state) => state.status == _loadFailedWithDownloads,
+      );
       expect(failed.rows, isEmpty);
 
       h.reads.areListsFailing = false;
@@ -486,7 +494,7 @@ void _failureTests() {
     withoutShortWaits(() async {
       final h = await LibraryPageHarness.create(isEmpty: true);
       h.listen();
-      await h.shows((state) => state.status == const EmptyStatus());
+      await h.shows((state) => state.status == _emptyLibrary);
       h.reads.areListsFailing = true;
       await h.addEve();
       await h.shows((state) => state.status == _loadFailed);
@@ -497,7 +505,7 @@ void _failureTests() {
       await h.showsRows(['Eve']);
       expect([
         for (final state in h.states) state.status,
-      ], isNot(contains(const EmptyStatus())));
+      ], everyElement(isNot(isA<EmptyStatus>())));
     }),
   );
 
@@ -536,15 +544,28 @@ void _syncTests() {
     final h = await LibraryPageHarness.create();
     expect((await h.open()).canRefresh, isTrue);
     expect(h.session.syncs, 0);
-    h.commands.pressRefresh();
-    await turnsUntil(() => h.session.syncs > 0, reason: 'the sync');
+    await h.commands.pressRefresh();
 
     h.goOffline();
     await h.shows((state) => !state.canRefresh);
-    h.commands.pressRefresh();
-    await h.container.pump();
+    await h.commands.pressRefresh();
     expect(h.session.syncs, 1);
     expect((h.sync.syncs, h.sync.freshSyncs), (0, 0));
+  });
+
+  test('Refresh is over when the sync it asked for is', () async {
+    final h = await LibraryPageHarness.create();
+    await h.open();
+    final gate = h.session.syncGate = Completer();
+    var isOver = false;
+    final refresh = h.commands.pressRefresh().then((_) => isOver = true);
+    await turnsUntil(() => h.session.syncs > 0, reason: 'the sync');
+    await h.container.pump();
+    expect(isOver, isFalse);
+
+    gate.complete();
+    await refresh;
+    expect(isOver, isTrue);
   });
 
   test('each line about the sync stands beside the rows, which stay', () async {

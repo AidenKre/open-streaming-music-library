@@ -26,6 +26,7 @@ TrackScope _track(String uuid) => TrackScope(
     uuidId: uuid,
     createdAt: 1,
     lastUpdated: 1,
+    revision: 1,
     duration: null,
     bitrateKbps: null,
     sampleRateHz: null,
@@ -39,12 +40,12 @@ AlbumScope _album({int artistId = 1, int albumId = 2}) =>
 
 DeletionRequest _deletion({
   String uuid = 'a',
-  int? revision = 3,
+  int revision = 3,
   String line = 'flac',
 }) => DeletionRequest(
   [
     SelectedTrack(uuid: uuid, baseRevision: revision),
-    SelectedTrack(uuid: 'z', baseRevision: null),
+    SelectedTrack(uuid: 'z', baseRevision: 8),
   ],
   details: {
     'z': [line],
@@ -158,7 +159,7 @@ final List<_Case> _cases = [
     make: () => OpenDeletionReview(_deletion()),
     others: [
       OpenDeletionReview(_deletion(uuid: 'b')),
-      OpenDeletionReview(_deletion(revision: null)),
+      OpenDeletionReview(_deletion(revision: 4)),
       OpenDeletionReview(_deletion(line: 'mp3')),
     ],
   ),
@@ -223,8 +224,16 @@ void _rankingTests() {
   });
 }
 
+void _unnamedTabTests() {
+  test('a Library without a named tab is not one on the artists', () {
+    expect(OpenLibrary().tab, isNull);
+    expect(OpenLibrary() == OpenLibrary(tab: MediaKind.artists), isFalse);
+  });
+}
+
 void main() {
   _rankingTests();
+  _unnamedTabTests();
 
   test('every destination type is plain value-equal data', () {
     final sampled = {for (final c in _cases) '${c.make().runtimeType}'};
@@ -285,7 +294,7 @@ void main() {
   });
 
   test('a deletion request keeps its own copy of what it was given', () {
-    final tracks = [SelectedTrack(uuid: 'a', baseRevision: null)];
+    final tracks = [SelectedTrack(uuid: 'a', baseRevision: 3)];
     final details = {
       'a': ['flac'],
     };
@@ -295,7 +304,7 @@ void main() {
     details.clear();
 
     expect(request.tracks.single.uuid, 'a');
-    expect(request.tracks.single.baseRevision, isNull);
+    expect(request.tracks.single.baseRevision, 3);
     expect(request.details['a'], ['flac']);
     expect(request.tracks.clear, throwsUnsupportedError);
   });

@@ -13,9 +13,8 @@ import httpx
 import pytest
 
 from app.models.track import Track
-from app.services import conversion
-from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
-from tests.batch_edit_rig import FileRig
+from app.services import conversion, track_source
+from tests.batch_edit_rig import FileRig, fake_encode
 from tests.conftest import AppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
@@ -33,8 +32,7 @@ class SwapRig(FileRig):
         super().__init__(client, tmp_path, patch)
         self.jobs = _hold_worker(client)
         install_lossy_conversion_tools(patch, client.app.state.conversion_orchestrator)
-        patch.setattr(client.app.state.encoder_coordinator, "transcode_fn", _encode)
-        self.waits: list[float] = []
+        patch.setattr(client.app.state.encoder_coordinator, "transcode_fn", fake_encode)
         track = track_of(
             self.folder / "Radiohead" / "OK Computer" / "Airbag.m4a",
             codec="alac",
@@ -51,30 +49,11 @@ class SwapRig(FileRig):
             params={name: value for name, value in asked.items() if value is not None},
         )
 
-    @contextmanager
-    def held_swap(self) -> Iterator[Callable[[], None]]:
-        """The conversion runs in its own thread and is saved, and its new file is
-        held back until the function this gives is called, or the block ends."""
-        saved, go = threading.Event(), threading.Event()
-        replace = os.replace
-
-        def held(source: str | Path, dest: str | Path) -> None:
-            if Path(dest) == self.path(self.before):
-                saved.set()
-                assert go.wait(30)
-            replace(source, dest)
-
-        self.patch.setattr(os, "replace", held)
+    def held_swap(self) -> AbstractContextManager[Callable[[], None]]:
+        """The conversion is saved, and its new file is held back (``held_replace``)."""
         posted = _post_job(self.client, self.before.uuid_id, "aac", self.before.revision, 192)
         assert posted.status_code in (200, 202), posted.text
-        worker = threading.Thread(target=self.jobs.run_last)
-        worker.start()
-        try:
-            assert saved.wait(30)
-            yield go.set
-        finally:
-            go.set()
-            worker.join(30)
+        return self.held_replace(self.before, self.jobs.run_last)
 
     def leave_swap_undone(self) -> None:
         """The conversion is saved, its new file cannot be put in place, and the
@@ -97,24 +76,6 @@ class SwapRig(FileRig):
             self.jobs.run_last()
         assert self.path(self.before).read_bytes() == OLD
         assert self.db.has_journal_entry_for_uuid(self.before.uuid_id, owner_id=self.owner)
-
-    def on_wait(self, action: Callable[[], None], *, for_real_s: float) -> None:
-        """At a request's wait for the track, note its limit and do ``action``; the
-        wait then ends after ``for_real_s`` at the latest."""
-        locks = self.client.app.state.track_locks
-        lock_all = locks.lock_all
-
-        def noted(keys: tuple[str, ...], timeout_s: float) -> AbstractContextManager[None]:
-            self.waits.append(timeout_s)
-            action()
-            return lock_all(keys, for_real_s)
-
-        self.patch.setattr(locks, "lock_all", noted)
-
-
-def _encode(source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dest.write_bytes(b"encoded:" + source.read_bytes())
-    return True
 
 
 @pytest.fixture
@@ -147,6 +108,34 @@ def test_a_request_during_the_swap_waits_for_the_converted_file(
     assert rig.waits == [2.0]
 
 
+def test_a_request_that_starts_again_after_the_swap_is_not_refused_by_the_clean_up(
+    rig: SwapRig,
+) -> None:
+    orchestrator = rig.client.app.state.conversion_orchestrator
+    clean_up = orchestrator._clean_up
+    go, cleaned, tries = threading.Event(), threading.Event(), list[int]()
+
+    def held(run: object, reservation: int) -> None:
+        assert go.wait(30)
+        clean_up(run, reservation)
+        cleaned.set()
+
+    def clean_up_during_the_second_try(track: Track) -> None:
+        tries.append(track.revision)
+        if len(tries) == 2:
+            go.set()
+            assert cleaned.wait(30)
+
+    rig.patch.setattr(orchestrator, "_clean_up", held)
+    rig.patch.setattr(track_source, "_after_row_read", clean_up_during_the_second_try)
+    with rig.held_swap() as finish:
+        rig.on_wait(finish, for_real_s=30)
+        response = rig.stream()
+
+    assert (response.status_code, response.content) == (200, NEW)
+    assert len(tries) == 2
+
+
 @pytest.mark.parametrize("version", [None, 2], ids=["download", "stream"])
 def test_a_swap_that_takes_longer_than_the_wait_is_answered_with_try_again(
     rig: SwapRig, version: int | None
@@ -170,9 +159,12 @@ def test_a_converted_stream_of_the_new_version_never_gets_the_old_sound(rig: Swa
     old_sound = b"encoded:" + OLD
     assert rig.stream(1, quality="128").content == old_sound
 
+    rig.on_wait(lambda: None, for_real_s=0)
     with rig.held_swap():
         _assert_told_to_try_again(rig.stream(2, quality="128"))
+        assert rig.waits == [2.0]
         unnamed = rig.stream(quality="128")
+        assert rig.waits == [2.0]
     saved = rig.track(rig.before.uuid_id).revision
 
     # A download names no version: it is told that what it got is from before.
@@ -240,14 +232,18 @@ def test_a_converted_file_that_nobody_is_about_to_put_in_place_is_sent_from_wher
     assert response.headers["X-Track-Revision"] == str(row.revision)
 
 
-def test_a_converted_stream_gets_the_new_sound_when_the_swap_ends_while_it_is_looked_at(
-    rig: SwapRig,
+@pytest.mark.parametrize("played_before", [True, False], ids=["encode kept", "no encode yet"])
+def test_a_converted_stream_waits_for_the_swap_and_gets_the_new_sound(
+    rig: SwapRig, played_before: bool
 ) -> None:
+    if played_before:
+        assert rig.stream(1, quality="128").content == b"encoded:" + OLD
     with rig.held_swap() as finish:
         rig.on_wait(finish, for_real_s=30)
         response = rig.stream(2, quality="128")
 
     assert (response.status_code, response.content) == (200, b"encoded:" + NEW)
+    assert rig.waits == [2.0]
 
 
 def test_while_the_track_is_busy_its_waiting_converted_file_is_not_sent(rig: SwapRig) -> None:

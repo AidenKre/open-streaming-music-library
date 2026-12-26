@@ -142,7 +142,7 @@ LibraryState libraryState({
   sorts: tab.sorts,
   sort: sort ?? tab.firstSort,
   searchText: searchText,
-  isDownloadedOnly: isDownloadedOnly,
+  filter: .ofDownloadedOnly(isDownloadedOnly),
   counts: counts,
   status: status,
   rows:
@@ -160,10 +160,15 @@ LibraryState libraryState({
   shuffleLibrary: shuffleLibrary,
   syncLine: syncLine,
   canRefresh: canRefresh,
-  isSelecting: false,
+  mode: const BrowseMode(),
   selectedIds: const {},
   picked: PickedItems(counts: const {}, trackCount: 0, downloadedCount: 0),
   deleteDownloadsLabel: null,
+  offersPickAction: false,
+  pickedSize: null,
+  badges: const {},
+  onDeviceIds: const {},
+  openings: 0,
 );
 
 /// The Play and Shuffle of the page. The cards of the artists have a smaller
@@ -312,10 +317,6 @@ Finder libraryRowOf(String id) => find.byKey(libraryRowKey(id));
 /// What of [part] is in the row or card of the item [id].
 Finder inLibraryRow(String id, Finder part) =>
     find.descendant(of: libraryRowOf(id), matching: part);
-
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
 
 ScrollPosition libraryScroll(WidgetTester tester) => tester
     .stateList<ScrollableState>(find.byType(Scrollable))

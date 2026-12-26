@@ -49,12 +49,12 @@ class IdentityWrites:
     @staticmethod
     def _record_worker_facts_in(conn: Connection, uuid_id: str, values: Mapping[str, Any]) -> None:
         """Record on the track what a worker step's identity ``values`` say of its
-        file. An exact step carries the bit depth it found and a fresh stat of the
-        file it read: its size heals a writer that missed one. A step without a
-        stat heals nothing."""
+        file. An exact step carries the bit depth it found and the ``file_size`` of
+        the file it read, which heals a writer that missed it. A step without a
+        size heals nothing."""
         facts: FileFacts = {}
-        if values.get("stat_size") is not None:
-            facts["file_size"] = values["stat_size"]
+        if "file_size" in values:
+            facts["file_size"] = values["file_size"]
         if "bits_per_sample" in values:
             facts["bits_per_sample"] = values["bits_per_sample"]
         Revisions._record_file_facts_in(conn, uuid_id, facts)
@@ -73,22 +73,12 @@ class IdentityWrites:
         )
 
     @staticmethod
-    def _stat_columns(exact_state: str, stat: tuple[int, int, int] | None) -> dict[str, Any]:
-        """The stat columns to store with an identity: the snapshot only when an
-        identity value is written (exact state not 'pending'), else all NULL."""
-        columns = ("stat_size", "stat_mtime_ns", "stat_inode")
-        if stat is None or exact_state == "pending":
-            return dict.fromkeys(columns)
-        return dict(zip(columns, stat, strict=False))
-
-    @staticmethod
     def _insert_audio_identity_in(
         conn: Connection,
         uuid_id: str,
         identity: "AudioIdentity | None",
         *,
         fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None = None,
     ) -> None:
         """Transaction primitive: (re)write a track's audio-identity row on the caller's
         connection (never opens, commits or closes one). A computed ``failed`` hash
@@ -99,10 +89,7 @@ class IdentityWrites:
         ``_write_fingerprint_in``; otherwise fp_state is 'pending' with a
         fingerprinter, else 'unavailable'. match_state is 'pending' either way.
         A track written as exact 'unsupported' loses its open exact pairs in the
-        same transaction (it can no longer be compared; dismissed pairs stay).
-        ``stat`` (size, mtime_ns, inode of the master the identity describes) is
-        stored only when an identity value is written; otherwise, or when None,
-        the stat columns are NULL (unknown)."""
+        same transaction (it can no longer be compared; dismissed pairs stay)."""
         # app.services imports this module
         from app.services.audio_identity import FingerprintIdentity, fingerprint_to_columns
 
@@ -110,7 +97,6 @@ class IdentityWrites:
         values["fp_state"] = "pending" if fingerprinter_present else "unavailable"
         values["fp_algorithm"] = None
         values.update(match_state="pending", priority=0, attempts=0, next_attempt_at=None)
-        values.update(IdentityWrites._stat_columns(values["exact_state"], stat))
         names = list(values)
         conn.execute(
             # Reason: Column names are the keys of the identity column dict built in code; values
@@ -167,7 +153,7 @@ class IdentityWrites:
         identity: "AudioIdentity | None",
         *,
         audio_unchanged: bool,
-        stat: tuple[int, int, int] | None = None,
+        file_size: int | None = None,
     ) -> bool:
         """Transaction primitive: store the identity a conversion computed. UPDATE only
         (False if there is no row). Bumps ``generation``, keeps the fingerprint
@@ -175,24 +161,21 @@ class IdentityWrites:
         hash, which is re-pended), else re-pends it unless 'unavailable'; and
         sends the match back to pending. A fingerprint carried by ``identity`` is
         ignored (``_identity_column_values`` returns identity columns only). When
-        the stored exact state is 'unsupported' the track's open exact pairs are
-        removed in the same transaction (dismissed pairs stay). The old stat
-        snapshot described the old master: it is replaced by ``stat`` (the new
-        master's, stored only when an identity value is written), else NULL.
-        The track's ``file_size`` is written from ``stat`` too (NULL without one),
-        and its bit depth from ``identity``: those of the placed file, never the
-        old master's."""
+        the audio changed the track's open exact pairs are removed in the same
+        transaction (dismissed pairs stay).
+        The track's ``file_size`` is written too (None: unknown), and its bit
+        depth from ``identity``: those of the placed file, never the old
+        master's."""
         values = IdentityWrites._identity_column_values(identity)
         Revisions._record_file_facts_in(
             conn,
             uuid_id,
             {
-                "file_size": None if stat is None else stat[0],
+                "file_size": file_size,
                 "bits_per_sample": values["bits_per_sample"],
             },
         )
         values.update(match_state="pending", priority=0, attempts=0, next_attempt_at=None)
-        values.update(IdentityWrites._stat_columns(values["exact_state"], stat))
         sets = [f"{n} = ?" for n in values]
         if not audio_unchanged:
             sets.append(
@@ -215,7 +198,7 @@ class IdentityWrites:
             "WHERE uuid_id = ?",
             (*values.values(), uuid_id),
         )
-        if cursor.rowcount > 0 and values["exact_state"] in EXACT_NOT_COMPARABLE_STATES:
+        if cursor.rowcount > 0 and not audio_unchanged:
             IdentityWrites._drop_open_pairs_in(conn, uuid_id, "exact")
         return cursor.rowcount > 0
 

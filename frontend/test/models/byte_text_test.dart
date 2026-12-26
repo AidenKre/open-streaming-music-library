@@ -23,6 +23,38 @@ void main() {
   });
 
   _briefTests();
+  _briefMegabyteTests();
+}
+
+void _briefMegabyteTests() {
+  test('a size below 10 MB told briefly has one place after the point, also '
+      'when that is 0, and no other unit has a 0 there', () {
+    expect(
+      [
+        for (final bytes in const [
+          7000000,
+          7400000,
+          7049999,
+          999500,
+          9949999,
+          9950000,
+          7000,
+          7000000000,
+        ])
+          formatBytesBriefly(bytes),
+      ],
+      [
+        '7.0 MB',
+        '7.4 MB',
+        '7.0 MB',
+        '1.0 MB',
+        '9.9 MB',
+        '10 MB',
+        '7 KB',
+        '7 GB',
+      ],
+    );
+  });
 }
 
 void _briefTests() {

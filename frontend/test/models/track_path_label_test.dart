@@ -6,6 +6,7 @@ TrackUI _track({String? filePath}) => TrackUI(
   filePath: filePath,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: null,
   bitrateKbps: null,
   sampleRateHz: null,

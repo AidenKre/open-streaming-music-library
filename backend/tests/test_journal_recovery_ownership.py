@@ -4,8 +4,8 @@ A relocate or convert row is reverted when the database never moved to its
 ``new_path``. A row can be kept (its delete failed) after its move was refused
 because another file already sat at the destination, or after the in-process
 revert already removed its copy; the file found there later is then someone
-else's, possibly another track's master. Recovery (at startup, and the idle
-identity worker's finisher) deletes ``new_path`` only when the row shows the
+else's, possibly another track's master. Recovery (at startup, and the
+journal finisher) deletes ``new_path`` only when the row shows the
 file is its own output: the staged temp it recorded was consumed by the move,
 and no track's master is that path. A temp still present means the move never
 happened (or was undone): the destination is left alone. When ownership cannot
@@ -28,8 +28,9 @@ from app.models import TrackMetaData
 from app.models.track import Track
 from app.services.audio_identity import AudioIdentity
 from app.services.conversion import ConversionOrchestrator
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.recovery_audio import PROBE_OK, AudioReading
-from app.services.track_editor import finish_kept_journal_rows, reconcile_journal
+from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.conversion_fixtures import _FakeCoordinator
 from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
@@ -833,6 +834,7 @@ def _a_conversion_start(
         database=db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
+        cover_art_dir=tmp_path / "cover_art",
         track_locks=TrackLocks(),
         encoder_coordinator=conv._FakeCoordinator(),
         cache=None,

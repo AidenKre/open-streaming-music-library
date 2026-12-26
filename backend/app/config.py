@@ -147,6 +147,10 @@ class Settings(BaseSettings):
     # Server-internal free-disk floor for the storage ledger; not advertised.
     storage_free_space_floor_bytes: int = Field(default=256 * 1024**2, ge=0)
 
+    # On top of that floor: what pre-encoding leaves free, so that uploads still fit once
+    # it has stopped.
+    pre_encode_free_space_reserve_bytes: int = Field(default=5 * 1024**3, ge=1024**3)
+
     # Each user's storage limit unless they have their own: bytes, 200G, 1.5T, or none for
     # no limit (core/byte_sizes.parse_size; zero or nonsense stops the start). A change
     # needs a restart.
@@ -154,7 +158,7 @@ class Settings(BaseSettings):
 
     # Work pool. None means the default: the usable cores for the hard maximum,
     # the hard maximum minus one (at least 1) for the base budget. A value above
-    # the hard maximum is clamped at start, with a warning (services/work_pool).
+    # the hard maximum is clamped at start, with a warning (services/work_budget).
     work_pool_max_slots: int | None = Field(default=None, ge=1)
     work_pool_slots: int | None = Field(default=None, ge=1)
     # The budget follows playback and the machine's load (services/work_pool);
@@ -169,6 +173,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", validate_default=True
     )
+
+    @property
+    def pre_encode_free_space_floor_bytes(self) -> int:
+        return self.storage_free_space_floor_bytes + self.pre_encode_free_space_reserve_bytes
 
     @model_validator(mode="after")
     def _fingerprint_thresholds_consistent(self) -> Self:

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
@@ -12,6 +14,7 @@ import '../../../helpers/app_fonts.dart';
 import '../../../helpers/mouse.dart';
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/print_piece.dart' show targetsOf;
+import '../fake_artist_commands.dart';
 import 'artist_page_stage.dart';
 
 void main() {
@@ -19,6 +22,7 @@ void main() {
 
   _headButtonTests();
   _syncTests();
+  _runningSyncTests();
   _sectionTests();
   _emptyTests();
   _nothingTests();
@@ -93,6 +97,37 @@ void _syncTests() {
       }
     });
   }
+}
+
+void _runningSyncTests() {
+  testWidgets('a sync that runs moves no row, and Refresh takes no second '
+      'press until the one it asked for is over', (tester) async {
+    for (final (window, content) in [
+      for (final window in _windows)
+        for (final content in _contents.values) (window, content),
+    ]) {
+      Future<(FakeArtistCommands, Rect)> show(SyncLine line) async => (
+        await showArtist(
+          tester,
+          artistState(content: content, syncLine: line),
+          window: window,
+        ),
+        tester.getRect(artistRowOf(.tracks, 't2')),
+      );
+      final (_, atRest) = await show(const NoSyncLine());
+      final (commands, whileRunning) = await show(const SyncingLine());
+      expect(whileRunning, atRest);
+
+      final gate = commands.refreshGate = Completer();
+      await pressOnPage(tester, 'Refresh');
+      await pressOnPage(tester, 'Refresh');
+      expect(_sent(commands.calls), ['refresh']);
+      gate.complete();
+      await tester.pumpAndSettle();
+      await pressOnPage(tester, 'Refresh');
+      expect(_sent(commands.calls), ['refresh', 'refresh']);
+    }
+  });
 }
 
 void _sectionTests() {

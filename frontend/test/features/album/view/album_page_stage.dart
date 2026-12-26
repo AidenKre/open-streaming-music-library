@@ -7,6 +7,7 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/row_download.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
@@ -303,10 +304,6 @@ Finder approvedRowOf(int number) => albumRowOf(approvedRows[number - 1].id);
 
 /// The row of the track [id].
 Finder albumRowOf(String id) => find.byKey(AlbumPage.rowKey(id));
-
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
 
 ScrollPosition albumScroll(WidgetTester tester) => tester
     .state<ScrollableState>(

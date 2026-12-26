@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
@@ -564,9 +565,7 @@ void main() {
         db: testDatabase(),
         preferences: refusing,
       );
-      await c
-          .read(serverBindingRepositoryProvider)
-          .ensureProvisional('http://a');
+      await c.read(serverBindingRepositoryProvider).bind('http://a');
 
       await expectLater(
         c.read(localResetServiceProvider).reset(),
@@ -606,9 +605,7 @@ void main() {
         db: testDatabase(),
       );
       await markerPrefs.setBool('resetPending', true);
-      await c
-          .read(serverBindingRepositoryProvider)
-          .ensureProvisional('http://a');
+      await c.read(serverBindingRepositoryProvider).bind('http://a');
       await c.read(localResetServiceProvider).completePendingReset();
       expect(log, ['wipe']);
       expect(quiesceLog, isEmpty);
@@ -837,12 +834,8 @@ void main() {
   });
 
   group('LocalResetException', () {
-    LocalResetFailure q() => LocalResetFailure(
-      String,
-      StateError('x'),
-      StackTrace.empty,
-      quiesce: true,
-    );
+    LocalResetFailure q() =>
+        LocalResetFailure.quiesce('uploads', StateError('x'), StackTrace.empty);
     LocalResetFailure w([Object? participant]) => LocalResetFailure(
       String,
       StateError('x'),

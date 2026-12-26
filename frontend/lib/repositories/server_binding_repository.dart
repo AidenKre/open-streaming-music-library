@@ -6,11 +6,8 @@ import 'package:uuid/uuid.dart';
 
 export 'package:frontend/models/binding_errors.dart';
 
-/// The local binding to one server: the `server_binding` row.
-///
-/// [instanceId] is null for a provisional binding (not yet verified against
-/// `/app/info`) or a legacy server that reports none. [userId] is the bound
-/// user; null means unknown user, so the next login resets.
+/// The local binding to one server and one of its users: the
+/// `server_binding` row.
 class ServerBindingRecord {
   const ServerBindingRecord({
     required this.instanceId,
@@ -21,12 +18,12 @@ class ServerBindingRecord {
     required this.userId,
   });
 
-  final String? instanceId;
+  final String instanceId;
   final String localBindingId;
   final String lastBaseUrl;
   final int boundAtMs;
   final bool catalogReconciled;
-  final int? userId;
+  final int userId;
 }
 
 /// Owns the single `server_binding` row and the durable write fence.
@@ -54,14 +51,12 @@ class ServerBindingRepository {
       _toRecord(await _select().getSingleOrNull());
 
   /// Returns the binding row, creating one (fresh token) for [baseUrl] if
-  /// none exists. Its one caller, the sign-in, passes both [userId] and
-  /// [instanceId]; a NULL one would be unknown (tests seed such rows).
-  /// An existing row is returned unchanged: its user and instance are never
-  /// overwritten.
-  Future<ServerBindingRecord> ensureProvisional(
+  /// none exists. An existing row is returned unchanged: its user and
+  /// instance are never overwritten.
+  Future<ServerBindingRecord> ensureBinding(
     String baseUrl, {
-    int? userId,
-    String? instanceId,
+    required int userId,
+    required String instanceId,
   }) {
     return _db.transaction(() async {
       final existing = await _select().getSingleOrNull();
@@ -73,48 +68,21 @@ class ServerBindingRepository {
               localBindingId: _newBindingId(),
               lastBaseUrl: baseUrl,
               boundAt: _nowMs(),
-              userId: Value(userId),
-              instanceId: Value(instanceId),
+              userId: userId,
+              instanceId: instanceId,
             ),
           );
       return _toRecord(await _select().getSingle())!;
     });
   }
 
-  /// Records a successful verification against the bound server: fills a
-  /// NULL instance id in place (keeping the token) and updates
-  /// `last_base_url`. Never overwrites identity: a different known instance
-  /// id throws [StateError] (that server goes through the reset flow), and a
-  /// null [instanceId] leaves the stored one as is.
-  Future<void> recordVerified(
-    String token, {
-    required String? instanceId,
-    required String baseUrl,
-  }) {
-    return runFenced(token, () async {
-      final row = await _select().getSingle();
-      // Exact on purpose: this refuses a rebind, and both ids come
-      // from the server's own answers. Only the header stamp is lenient.
-      if (row.instanceId != null &&
-          instanceId != null &&
-          row.instanceId != instanceId) {
-        throw StateError(
-          'server_binding holds instance ${row.instanceId}; '
-          'refusing to rebind to $instanceId',
-        );
-      }
-      await _db
-          .update(_db.serverBinding)
-          .write(
-            ServerBindingCompanion(
-              lastBaseUrl: Value(baseUrl),
-              instanceId: instanceId == null
-                  ? const Value.absent()
-                  : Value(instanceId),
-            ),
-          );
-    });
-  }
+  /// Records that the bound server answers at [baseUrl].
+  Future<void> recordVerified(String token, {required String baseUrl}) =>
+      runFenced(token, () async {
+        await _db
+            .update(_db.serverBinding)
+            .write(ServerBindingCompanion(lastBaseUrl: Value(baseUrl)));
+      });
 
   /// Sets `catalog_reconciled_at_binding`. Unfenced: must run inside the
   /// caller's [runFenced] body (catalog sync marks it with its final page).
@@ -168,8 +136,8 @@ class ServerBindingRepository {
   /// With [servedBy] (the response's instance stamp) the same
   /// transaction then compares it with the bound instance id and throws
   /// [ServerInstanceChangedException] without running [body] on a mismatch.
-  /// No check when [servedBy] is null (no stamp) or the row is unbound (null
-  /// instance id); a stamp never fills or rebinds the row.
+  /// No check when [servedBy] is null (no stamp); a stamp never rebinds the
+  /// row.
   Future<T> runFenced<T>(
     String token,
     Future<T> Function() body, {
@@ -180,27 +148,24 @@ class ServerBindingRepository {
       if (row == null || row.localBindingId != token) {
         throw BindingFencedException(token);
       }
-      final bound = row.instanceId;
-      _assertServedBy(bound, servedBy);
+      _assertServedBy(row.instanceId, servedBy);
       return body();
     });
   }
 
   /// The instance-stamp check for `ApiClient.withInstanceCheck`: throws
   /// [ServerInstanceChangedException] when [servedBy] names another server
-  /// than the bound one. No row or an unbound row: no check.
+  /// than the bound one. No row: no check.
   Future<void> checkServedBy(String servedBy) async {
     final row = await _select().getSingleOrNull();
-    _assertServedBy(row?.instanceId, servedBy);
+    if (row != null) _assertServedBy(row.instanceId, servedBy);
   }
 
   /// The header stamp's rule: lenient ([sameServerInstance]), since a proxy
-  /// may reformat a header; no bound id or no stamp means no check. The
-  /// identity checks of [recordVerified], the gate and the session are exact.
-  static void _assertServedBy(String? bound, String? servedBy) {
-    if (servedBy != null &&
-        bound != null &&
-        !sameServerInstance(servedBy, bound)) {
+  /// may reformat a header; no stamp means no check. The identity checks of
+  /// the gate and the session are exact.
+  static void _assertServedBy(String bound, String? servedBy) {
+    if (servedBy != null && !sameServerInstance(servedBy, bound)) {
       throw ServerInstanceChangedException(
         boundInstanceId: bound,
         servedBy: servedBy,

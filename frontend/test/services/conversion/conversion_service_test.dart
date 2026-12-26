@@ -126,6 +126,7 @@ TrackUI _loaded(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   codec: 'flac',
   duration: 60,
   bitrateKbps: 900,

@@ -23,8 +23,7 @@ from pathlib import Path
 import pytest
 
 from app.models.track import Track
-from app.services.journal_recovery import reconcile_one
-from app.services.track_editor import finish_kept_journal_rows
+from app.services.journal_recovery import finish_kept_journal_rows, reconcile_one
 from app.services.track_editor import reconcile_journal as _reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.owned_database import OwnedTestDatabase

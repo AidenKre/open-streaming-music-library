@@ -2,26 +2,13 @@ import sqlite3
 import threading
 import unicodedata
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, NoReturn, Self
+from typing import Any, NoReturn
 from unittest.mock import patch
 
 import pytest
 
 from app.database import ANY_OWNER
-from app.database.browse import (
-    ALLOWED_METADATA_COLUMNS,
-    AlbumOrderParameter,
-    AlbumRowFilterParameter,
-    ArtistOrderParameter,
-    ArtistRowFilterParameter,
-    OrderParameter,
-    RowFilterParameter,
-    SearchEntityType,
-    SearchParameter,
-    prepare_fts_query,
-)
 from app.database.core import TrackNotFound
 from app.database.database import (
     Database,
@@ -41,7 +28,7 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from tests.database_fixtures import make_db
 from tests.owned_database import OwnedTestDatabase
-from tests.rows import must
+from tests.rows import must, stored_albums, stored_artists, stored_tracks
 from tests.track_removal import tombstone_uuids
 
 # The audio columns a conversion commits in the conversion job tests.
@@ -86,9 +73,7 @@ def create_track(
 
 def get_artist_id(database: OwnedTestDatabase, name: str) -> int | None:
     """Look up an artist_id by name (case-insensitive) from the artists table."""
-    artists = database.get_artists(limit=1000)
-    if artists is None:
-        return None
+    artists = stored_artists(database)
     for a in artists:
         if a.name.lower() == name.lower():
             return a.id
@@ -96,13 +81,22 @@ def get_artist_id(database: OwnedTestDatabase, name: str) -> int | None:
 
 
 def get_album_id(database: OwnedTestDatabase, album_name: str, artist_id: int | None) -> int | None:
-    albums = database.get_albums(artist_id=artist_id, limit=1000)
-    if albums is None:
-        return None
+    albums = stored_albums(database, artist_id=artist_id)
     for a in albums:
         if a.name is not None and a.name.lower() == album_name.lower():
             return a.id
     return None
+
+
+def _tracks_under(
+    database: OwnedTestDatabase, artist_id: int | None, album_id: int | None = None
+) -> list[Track]:
+    """The tracks filed under the artist row, or under one of its album rows."""
+    return [
+        t
+        for t in stored_tracks(database)
+        if t.metadata.artist_id == artist_id and album_id in (None, t.metadata.album_id)
+    ]
 
 
 class TestDatabaseInitialize:
@@ -414,8 +408,7 @@ class TestDatabaseAddTrack:
         track = create_track(tmp_path / "t.mp3", "song", "feat_artist", "MainArtist")
         assert database.add_track(track=track)
 
-        artists = database.get_artists(limit=1000)
-        assert artists is not None
+        artists = stored_artists(database)
         artist_names = [a.name for a in artists]
         assert "MainArtist" in artist_names
         assert "feat_artist" not in artist_names
@@ -431,8 +424,7 @@ class TestDatabaseAddTrack:
 
         artist_id = get_artist_id(database, "artist")
         assert artist_id is not None
-        albums = database.get_albums(artist_id=artist_id)
-        assert albums is not None
+        albums = stored_albums(database, artist_id=artist_id)
         regular = [a for a in albums if not a.is_single_grouping]
         assert len(regular) == 1
         assert regular[0].name == "TheAlbum"
@@ -447,8 +439,7 @@ class TestDatabaseAddTrack:
 
         artist_id = get_artist_id(database, "artist")
         assert artist_id is not None
-        albums = database.get_albums(artist_id=artist_id)
-        assert albums is not None
+        albums = stored_albums(database, artist_id=artist_id)
         assert len(albums) == 1
         assert albums[0].is_single_grouping is True
         assert albums[0].name is None
@@ -464,7 +455,7 @@ class TestDatabaseAddTrack:
 
         artist_id = get_artist_id(database, "artist")
         assert artist_id is not None
-        albums = must(database.get_albums(artist_id=artist_id))
+        albums = stored_albums(database, artist_id=artist_id)
         regular = [a for a in albums if not a.is_single_grouping]
         assert regular[0].year == 2015
 
@@ -473,7 +464,7 @@ class TestDatabaseAddTrack:
         track2.metadata.year = 2020
         assert database.add_track(track=track2)
 
-        albums = must(database.get_albums(artist_id=artist_id))
+        albums = stored_albums(database, artist_id=artist_id)
         regular = [a for a in albums if not a.is_single_grouping]
         assert len(regular) == 1
         assert regular[0].year == 2020
@@ -548,14 +539,12 @@ class TestDatabaseDeleteTrack:
         track.uuid_id = "lonely_uuid"
         assert database.add_track(track=track)
 
-        artists = database.get_artists(limit=1000)
-        assert artists is not None
+        artists = stored_artists(database)
         assert len(artists) == 1
 
         assert database.delete_track(uuid_id="lonely_uuid")
 
-        artists = database.get_artists(limit=1000)
-        assert artists is not None
+        artists = stored_artists(database)
         assert len(artists) == 0
 
     def test_delete_track__last_track_for_album__removes_orphaned_album(
@@ -571,15 +560,13 @@ class TestDatabaseDeleteTrack:
 
         artist_id = get_artist_id(database, "artist")
         assert artist_id is not None
-        albums = database.get_albums(artist_id=artist_id)
-        assert albums is not None
+        albums = stored_albums(database, artist_id=artist_id)
         assert len(albums) == 1
 
         assert database.delete_track(uuid_id="lonely_album_uuid")
 
         # Artist should also be gone (orphan cleanup)
-        artists = database.get_artists(limit=1000)
-        assert artists is not None
+        artists = stored_artists(database)
         assert len(artists) == 0
 
         conn = sqlite3.connect(tmp_path / "database.db")
@@ -666,342 +653,6 @@ class TestDatabaseTombstones:
 
 
 class TestDatabaseGetTracks:
-    def test_get_tracks__db_not_initialized__raises(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        search_parameters = [SearchParameter(column="title", operator="=", value="test")]
-
-        # Never initialized, so no owner was seeded: pass one explicitly. The
-        # missing table is a database fault, so it reaches the caller.
-        with pytest.raises(sqlite3.OperationalError):
-            database.get_tracks(search_parameters=search_parameters, owner_id=1)
-
-    def test_get_tracks__empty_db__returns_empty_list(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        search_parameters = [SearchParameter(column="title", operator="=", value="test")]
-
-        returned_tracks = database.get_tracks(search_parameters=search_parameters)
-        assert len(returned_tracks) == 0
-
-    def test_get_tracks__invalid_columns__throws_error(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        with pytest.raises(ValueError):
-            search_parameters = [
-                SearchParameter(column="invalid_column", operator="=", value="test")
-            ]
-            database.get_tracks(search_parameters=search_parameters)
-
-        with pytest.raises(ValueError):
-            order_parameters = [OrderParameter(column="invalid_column")]
-            database.get_tracks(order_parameters=order_parameters)
-
-    def test_get_tracks__valid_search__returns_results(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        track_1_path = tmp_path / "track_1.mp3"
-        track_2_path = tmp_path / "track_2.mp3"
-        track_3_path = tmp_path / "track_3.mp3"
-        track_4_path = tmp_path / "track_4.mp3"
-        track_5_path = tmp_path / "track_5.mp3"
-
-        track_1 = create_track(track_1_path, "title_1", "artist")
-        track_2 = create_track(track_2_path, "title_2", "artist")
-        track_3 = create_track(track_3_path, "title_3", "artist")
-        track_4 = create_track(track_4_path, "title_4", "artist")
-        track_5 = create_track(track_5_path, "title_5", "different_artist")
-
-        assert database.add_track(track=track_1, timeout=1)
-        assert database.add_track(track=track_2, timeout=1)
-        assert database.add_track(track=track_3, timeout=1)
-        assert database.add_track(track=track_4, timeout=1)
-        assert database.add_track(track=track_5, timeout=1)
-
-        # Searching by artist returns only the specified artists
-        search_parameters = [SearchParameter(column="artist", operator="=", value="artist")]
-
-        returned_tracks = database.get_tracks(search_parameters=search_parameters)
-
-        assert len(returned_tracks) == 4
-
-        titles = []
-        for track in returned_tracks:
-            assert track.metadata.artist == "artist"
-            titles.append(track.metadata.title)
-
-        assert len(titles) == 4
-
-        # Artist + title search returns just the specific track
-        search_parameters = [
-            SearchParameter(column="artist", operator="=", value="artist"),
-            SearchParameter(column="title", operator="=", value="title_1"),
-        ]
-        returned_tracks = database.get_tracks(search_parameters=search_parameters)
-
-        assert len(returned_tracks) == 1
-
-        assert returned_tracks[0].metadata.title == "title_1"
-
-        # Empty search returns all tracks
-        search_parameters = []
-        returned_tracks = database.get_tracks(search_parameters=search_parameters)
-
-        titles = []
-        for track in returned_tracks:
-            titles.append(track.metadata.title)
-
-        assert len(titles) == 5
-
-        artists = set()
-        for track in returned_tracks:
-            artists.add(track.metadata.artist)
-
-        assert len(artists) == 2
-        assert "artist" in artists
-        assert "different_artist" in artists
-
-    def test_get_tracks__order_by__returns_ordered_results(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        for i in range(5):
-            track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
-            assert database.add_track(track=track, timeout=1)
-
-        order_by_asc = [OrderParameter(column="title", isAscending=True)]
-
-        returned_tracks = database.get_tracks(order_parameters=order_by_asc)
-        assert returned_tracks
-        assert len(returned_tracks) == 5
-
-        returned_titles = [t.metadata.title for t in returned_tracks if t.metadata.title]
-        assert sorted(returned_titles) == returned_titles
-
-        order_by_desc = [OrderParameter(column="title", isAscending=False)]
-
-        returned_tracks = database.get_tracks(order_parameters=order_by_desc)
-        assert returned_tracks
-        assert len(returned_tracks) == 5
-
-        returned_titles = [t.metadata.title for t in returned_tracks if t.metadata.title]
-        assert sorted(returned_titles, reverse=True) == returned_titles
-
-    def test_get_tracks__limit_offset__works(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        expected_tracks: list[Track] = []
-        for i in range(5):
-            track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
-            assert database.add_track(track=track, timeout=1)
-            expected_tracks.append(track)
-
-        returned_tracks: list[Track] = []
-        for i in range(5):
-            returned_track = database.get_tracks(limit=1, offset=i)
-            assert len(returned_track) == 1
-            returned_tracks.append(returned_track[0])
-
-        assert len(returned_tracks) == len(expected_tracks)
-        returned_uuids = {t.uuid_id for t in returned_tracks}
-        for track in expected_tracks:
-            assert track.uuid_id in returned_uuids
-
-    def test_get_artists__bad_limit_offset__fails(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        for i in range(5):
-            artist = f"artist_{i}"
-            title = f"song_{i}"
-            file_path = tmp_path / title
-            track = create_track(file_path, title, artist)
-
-            track_added = database.add_track(track=track)
-            assert track_added
-
-        with pytest.raises(ValueError):
-            database.get_tracks(limit=0)
-
-        with pytest.raises(ValueError):
-            database.get_tracks(limit=-1)
-
-        with pytest.raises(ValueError):
-            database.get_tracks(limit=2000)
-
-        with pytest.raises(ValueError):
-            database.get_tracks(offset=-1)
-
-        returned_artists = database.get_tracks(offset=1000)
-        assert returned_artists is not None
-        assert len(returned_artists) == 0
-
-    def test_get_tracks__track_search_parameters__work(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        now = int(datetime.now(UTC).timestamp())
-        expected_tracks: list[Track] = []
-        for i in range(5):
-            track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
-            track.created_at = now
-            assert database.add_track(track=track, timeout=1)
-            expected_tracks.append(track)
-
-        search_parameter = [SearchParameter(column="created_at", operator=">", value=str(now - 1))]
-
-        returned_tracks = database.get_tracks(search_parameters=search_parameter)
-        assert len(returned_tracks) == 5
-
-        search_parameter = [SearchParameter(column="created_at", operator=">", value=str(now + 1))]
-
-        returned_tracks = database.get_tracks(search_parameters=search_parameter)
-        assert len(returned_tracks) == 0
-
-    def test_get_tracks__row_filter_parameters__work(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        for i in range(2):
-            artist = f"artist_{i}"
-            for j in range(2):
-                album = f"album_{i}"
-                for k in range(3):
-                    title = f"song_{i}_{j}_{k}"
-                    file_path = tmp_path / (title + ".mp3")
-                    track = create_track(path=file_path, title=title, artist=artist)
-                    track.metadata.album = album
-                    assert database.add_track(track=track)
-
-        columns: list[str] = [
-            "artist",
-            "album",
-            "disc_number",
-            "track_number",
-            "uuid_id",
-        ]
-
-        order_parameters = [OrderParameter(column=column, isAscending=True) for column in columns]
-
-        returned_tracks = database.get_tracks(order_parameters=order_parameters, limit=4)
-
-        all_returned_uuids = set()
-        all_returned_uuids.update([track.uuid_id for track in returned_tracks])
-
-        last_track = returned_tracks[-1]
-        row_filter_parameters: list[RowFilterParameter] = []
-        for column in columns:
-            if column in ALLOWED_METADATA_COLUMNS:
-                raw = getattr(last_track.metadata, column)
-            else:
-                raw = getattr(last_track, column)
-            # An unknown disc or track number is a NULL cursor value, not "None".
-            value = None if raw is None else str(raw)
-            row_filter_parameters.append(RowFilterParameter(column=column, value=value))
-
-        returned_tracks = database.get_tracks(
-            order_parameters=order_parameters,
-            row_filter_parameters=row_filter_parameters,
-        )
-
-        returned_uuids = [track.uuid_id for track in returned_tracks]
-        assert not set(returned_uuids) & all_returned_uuids
-        # The second page holds every remaining track, each once.
-        assert len(returned_uuids) == len(set(returned_uuids)) == 12 - 4
-        everything = database.get_tracks(order_parameters=order_parameters)
-        assert all_returned_uuids | set(returned_uuids) == {t.uuid_id for t in everything}
-
-    def test_get_tracks__artist_filter__returns_matching_tracks(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-        database.initialize()
-
-        track_a = create_track(tmp_path / "a.mp3", "song_a", "ArtistA")
-        track_b = create_track(tmp_path / "b.mp3", "song_b", "ArtistB")
-        assert database.add_track(track=track_a)
-        assert database.add_track(track=track_b)
-
-        artist_a_id = get_artist_id(database, "ArtistA")
-        assert artist_a_id is not None
-        results = database.get_tracks(artist_id=artist_a_id)
-        assert len(results) == 1
-        assert results[0].metadata.title == "song_a"
-
-    def test_get_tracks__artist_and_album_filter__returns_matching_tracks(
-        self, tmp_path: Path
-    ) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-        database.initialize()
-
-        track_a = create_track(tmp_path / "a.mp3", "song_a", "Artist")
-        track_a.metadata.album = "Album1"
-        track_b = create_track(tmp_path / "b.mp3", "song_b", "Artist")
-        track_b.metadata.album = "Album2"
-        track_c = create_track(tmp_path / "c.mp3", "song_c", "Other")
-        track_c.metadata.album = "Album1"
-        assert database.add_track(track=track_a)
-        assert database.add_track(track=track_b)
-        assert database.add_track(track=track_c)
-
-        artist_id = get_artist_id(database, "Artist")
-        album_id = get_album_id(database, "Album1", artist_id)
-        assert artist_id is not None
-        assert album_id is not None
-        results = database.get_tracks(artist_id=artist_id, album_id=album_id)
-        assert len(results) == 1
-        assert results[0].metadata.title == "song_a"
-
-    def test_get_tracks__artist_with_null_album__returns_tracks_without_album(
-        self, tmp_path: Path
-    ) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-        database.initialize()
-
-        track_with_album = create_track(tmp_path / "a.mp3", "song_a", "Artist")
-        track_with_album.metadata.album = "SomeAlbum"
-        track_no_album = create_track(tmp_path / "b.mp3", "song_b", "Artist")
-        assert database.add_track(track=track_with_album)
-        assert database.add_track(track=track_no_album)
-
-        # Use search parameter to filter for null album
-        artist_id = get_artist_id(database, "Artist")
-        assert artist_id is not None
-        results = database.get_tracks(
-            artist_id=artist_id,
-            search_parameters=[SearchParameter(column="album", operator="=", value=None)],
-        )
-        assert len(results) == 1
-        assert results[0].metadata.title == "song_b"
-
-    def test_get_tracks__album_without_artist__raises_value_error(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-        database.initialize()
-
-        with pytest.raises(ValueError):
-            database.get_tracks(album_id=1)
-
     def test_get_tracks__album_artist_filter__uses_album_artist(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path)
@@ -1021,7 +672,7 @@ class TestDatabaseGetTracks:
         album_id = get_album_id(database, "TheAlbum", artist_id)
         assert artist_id is not None
         assert album_id is not None
-        results = database.get_tracks(artist_id=artist_id, album_id=album_id)
+        results = _tracks_under(database, artist_id, album_id)
         assert len(results) == 2
         titles = {r.metadata.title for r in results}
         assert titles == {"song_a", "song_b"}
@@ -1039,70 +690,13 @@ class TestDatabaseGetTracks:
         feat_id = get_artist_id(database, "feat_artist")
         assert feat_id is None
 
-        # Even with search parameter on raw artist field, the artist_id filter should work correctly
         main_id = get_artist_id(database, "MainArtist")
         assert main_id is not None
-        results = database.get_tracks(artist_id=main_id)
+        results = _tracks_under(database, main_id)
         assert len(results) == 1
 
 
-class TestGetTracksCount:
-    def test_get_tracks_count__empty_db__returns_0(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-        assert database.get_tracks_count() == 0
-
-    def test_get_tracks_count__non_empty_db__returns_count(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        for i in range(5):
-            track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
-            assert database.add_track(track=track, timeout=1)
-
-        assert database.get_tracks_count() == 5
-
-    def test_get_tracks_count__search_parameters__filter_count(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        for i in range(5):
-            track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist_1")
-            assert database.add_track(track=track, timeout=1)
-
-        for i in range(5):
-            track = create_track(tmp_path / f"other_{i}.mp3", f"title_{i}", "artist_2")
-            assert database.add_track(track=track, timeout=1)
-
-        expected_count = 5
-        search_parameters: list[SearchParameter] = [
-            SearchParameter(column="artist", operator="=", value="artist_1")
-        ]
-
-        returned_count = database.get_tracks_count(search_parameters=search_parameters)
-        assert returned_count == expected_count
-
-        search_parameters = [SearchParameter(column="artist", operator="=", value="artist_2")]
-
-        returned_count = database.get_tracks_count(search_parameters=search_parameters)
-        assert returned_count == expected_count
-
-
 class TestGetArtists:
-    def test_get_artists__empty_db__returns_empty(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        returned_artists = database.get_artists()
-        assert returned_artists is not None
-        assert len(returned_artists) == 0
-
     def test_get_artists__no_artists__returns_empty(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
         assert database.initialize()
@@ -1111,8 +705,7 @@ class TestGetArtists:
             track_added = database.add_track(track=track)
             assert track_added
 
-        returned_artists = database.get_artists()
-        assert returned_artists is not None
+        returned_artists = stored_artists(database)
         assert len(returned_artists) == 0
 
     def test_get_artists__artists_exist__returns_artists(self, tmp_path: Path) -> None:
@@ -1129,8 +722,7 @@ class TestGetArtists:
                 track_added = database.add_track(track=track)
                 assert track_added
 
-        returned_artists = database.get_artists()
-        assert returned_artists is not None
+        returned_artists = stored_artists(database)
         returned_names = sorted([a.name for a in returned_artists])
         assert returned_names == sorted(expected_artists)
 
@@ -1154,8 +746,7 @@ class TestGetArtists:
                 track_added = database.add_track(track=track)
                 assert track_added
 
-        returned_artists = database.get_artists()
-        assert returned_artists is not None
+        returned_artists = stored_artists(database)
         returned_names = sorted([a.name for a in returned_artists])
         assert returned_names == sorted(expected_album_artists)
 
@@ -1186,8 +777,7 @@ class TestGetArtists:
                     track_added = database.add_track(track=track)
                     assert track_added
 
-        returned_artists = database.get_artists()
-        assert returned_artists is not None
+        returned_artists = stored_artists(database)
         returned_names = sorted([a.name for a in returned_artists])
         assert returned_names == sorted(expected_artists)
 
@@ -1204,7 +794,7 @@ class TestGetArtists:
         assert database.add_track(track=track_1)
         assert database.add_track(track=track_2)
 
-        returned_artist = database.get_artists()
+        returned_artist = stored_artists(database)
         assert returned_artist
         assert len(returned_artist) == 1
         assert returned_artist[0].name == "artist"
@@ -1222,234 +812,12 @@ class TestGetArtists:
             track = create_track(file_path, title, duplicate_artist)
             assert database.add_track(track=track)
 
-        result = database.get_artists()
-        assert result is not None
+        result = stored_artists(database)
         assert len(result) == 1
         assert result[0].name == artist  # first inserted wins
 
-    def test_get_artists__limit_offset__works(self, tmp_path: Path) -> None:
-        database = make_db(tmp_path, name="database.db")
-        expected_artists = set()
-
-        for i in range(4):
-            if i % 2 == 0:
-                album_artist = f"album_artist_{i}"
-                expected_artists.add(album_artist)
-                for j in range(3):
-                    artist = f"artist_{j * 4}"
-                    title = f"song_{j}"
-                    file_path = f"song_{i}_{j}.mp3"
-                    track = create_track(file_path, title, artist, album_artist)
-                    track_added = database.add_track(track=track)
-                    assert track_added
-            else:
-                artist = f"artist_{i}"
-                expected_artists.add(artist)
-                for j in range(3):
-                    title = f"song_{j}"
-                    file_path = tmp_path / f"song_{i}_{j}.mp3"
-                    track = create_track(file_path, title, artist)
-                    track_added = database.add_track(track=track)
-                    assert track_added
-
-        returned_artists = []
-        for i in range(len(expected_artists)):
-            artist_list = database.get_artists(limit=1, offset=i)
-            assert artist_list
-            assert len(artist_list) == 1
-            returned_artists.append(artist_list[0].name)
-
-        returned_names = sorted(returned_artists)
-        expected_sorted = sorted(expected_artists)
-        assert len(expected_artists) == len(returned_artists)
-        assert len(returned_artists) == len(set(returned_artists))
-        assert expected_sorted == returned_names
-
-    def test_get_artists__bad_limit_offset__fails(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        for i in range(5):
-            artist = f"artist_{i}"
-            title = f"song_{i}"
-            file_path = tmp_path / title
-            track = create_track(file_path, title, artist)
-
-            track_added = database.add_track(track=track)
-            assert track_added
-
-        with pytest.raises(ValueError):
-            database.get_artists(limit=0)
-
-        with pytest.raises(ValueError):
-            database.get_artists(limit=-1)
-
-        with pytest.raises(ValueError):
-            database.get_artists(limit=2000)
-
-        with pytest.raises(ValueError):
-            database.get_artists(offset=-1)
-
-        returned_artists = database.get_artists(offset=1000)
-        assert returned_artists is not None
-        assert len(returned_artists) == 0
-
-    def test_get_artists__cursor_pagination__skips_before_cursor(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        for name in ["Alice", "Bob", "Charlie"]:
-            track = create_track(tmp_path / f"{name}.mp3", f"song_{name}", name)
-            assert database.add_track(track=track)
-
-        order_params = [ArtistOrderParameter(column="name", isAscending=True)]
-        row_filters = [ArtistRowFilterParameter(column="name", value="Bob")]
-
-        result = database.get_artists(
-            order_parameters=order_params,
-            row_filter_parameters=row_filters,
-        )
-        assert result is not None
-        assert len(result) == 1
-        assert result[0].name == "Charlie"
-
-    def test_get_artists__cursor_pagination__across_pages(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        names = ["Alice", "Bob", "Charlie", "Dave", "Eve"]
-        for name in names:
-            track = create_track(tmp_path / f"{name}.mp3", f"song_{name}", name)
-            assert database.add_track(track=track)
-
-        order_params = [ArtistOrderParameter(column="name", isAscending=True)]
-        all_artists = []
-
-        # First page
-        result = database.get_artists(order_parameters=order_params, limit=2)
-        assert result is not None
-        all_artists.extend([a.name for a in result])
-
-        # Pages via cursor
-        while len(result) == 2:
-            row_filters = [ArtistRowFilterParameter(column="name", value=result[-1].name)]
-            result = database.get_artists(
-                order_parameters=order_params,
-                row_filter_parameters=row_filters,
-                limit=2,
-            )
-            assert result is not None
-            all_artists.extend([a.name for a in result])
-
-        assert sorted(all_artists) == sorted(names)
-        assert len(all_artists) == len(names)
-
-
-class TestGetArtistsCount:
-    def test_get_artists_count__empty_db__returns_0(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-        assert database.get_artists_count() == 0
-
-    def test_get_artists_count__non_empty_db__returns_count(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path)
-
-        assert database.initialize()
-
-        unique_artists = set()
-        unique_artists.add("artist")
-        for i in range(5):
-            track = create_track(tmp_path / f"track_{i}.mp3", f"title_{i}", "artist")
-            assert database.add_track(track=track, timeout=1)
-
-        assert database.get_artists_count() == len(unique_artists)
-
-        for i in range(5):
-            artist = f"artist_{i}"
-            unique_artists.add(artist)
-            path = tmp_path / f"new_track_{i}.mp3"
-            title = f"title_{i}"
-
-            track = create_track(path, title, artist)
-            assert database.add_track(track=track)
-
-        assert database.get_artists_count() == len(unique_artists)
-
-        album_artist = "album_artist"
-        unique_artists.add(album_artist)
-
-        for i in range(5):
-            artist = f"new_artist_{i}"
-            path = f"new_new_track_{i}.mp3"
-            title = f"title_{i}"
-
-            track = create_track(path, title, artist, album_artist)
-            assert database.add_track(track=track)
-
-        assert database.get_artists_count() == len(unique_artists)
-
-    def test_get_artists_count__duplicate_artists__returns_1(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        album_artist = "artist"
-        artist = "artist"
-
-        track_1 = create_track(tmp_path / "track_1.mp3", "track_1", artist)
-        track_2 = create_track(tmp_path / "track_2.mp3", "track_2", artist, album_artist)
-
-        assert database.add_track(track=track_1)
-        assert database.add_track(track=track_2)
-        assert database.get_artists_count() == 1
-
-    def test_get_artists_count__different_casing__returns_1(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        artist = "ArTiSt"
-        duplicate_artists = [artist, artist.lower(), artist.upper()]
-
-        for i, duplicate_artist in enumerate(duplicate_artists):
-            title = f"song_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            track = create_track(file_path, title, duplicate_artist)
-            assert database.add_track(track=track)
-
-        assert database.get_artists_count() == 1
-
-    def test_get_artists_count__with_cursor__counts_remaining(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        for name in ["Alice", "Bob", "Charlie"]:
-            track = create_track(tmp_path / f"{name}.mp3", f"song_{name}", name)
-            assert database.add_track(track=track)
-
-        order_params = [ArtistOrderParameter(column="name", isAscending=True)]
-        # Cursor at Bob: count rows after Bob = Charlie = 1
-        row_filters = [ArtistRowFilterParameter(column="name", value="Bob")]
-
-        count = database.get_artists_count(
-            order_parameters=order_params,
-            row_filter_parameters=row_filters,
-        )
-        assert count == 1
-
 
 class TestGetAlbums:
-    def test_get_albums__empty_db__returns_empty(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path=database_path)
-        database.initialize()
-
-        # Use a non-existent artist_id
-        returned_albums = database.get_albums(artist_id=99999)
-        assert returned_albums is not None
-        assert len(returned_albums) == 0
-
     def test_get_albums__no_albums__returns_singles(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
@@ -1464,8 +832,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database, artist_id=artist_id)
         # 5 tracks with no album from same artist, same year (None)
         # -> 1 single grouping (artist, None)
         assert len(returned_albums) == 1
@@ -1490,7 +857,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
+        returned_albums = stored_albums(database, artist_id=artist_id)
         assert returned_albums
         regular = [a for a in returned_albums if not a.is_single_grouping]
         returned_album_names = [a.name for a in regular]
@@ -1515,7 +882,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, album_artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
+        returned_albums = stored_albums(database, artist_id=artist_id)
         assert returned_albums
         regular = [a for a in returned_albums if not a.is_single_grouping]
         returned_album_names = [a.name for a in regular]
@@ -1564,88 +931,11 @@ class TestGetAlbums:
         # All casings should resolve to the same artist_id
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
+        returned_albums = stored_albums(database, artist_id=artist_id)
         assert returned_albums
         regular = [a for a in returned_albums if not a.is_single_grouping]
         returned_album_names = [a.name for a in regular]
         assert sorted(albums) == sorted(a for a in returned_album_names if a is not None)
-
-    def test_get_albums__bad_limit_offset__fails(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        artist = "artist"
-        for i in range(5):
-            album = f"album_{i}"
-            title = f"song_{i}"
-            file_path = tmp_path / title
-            track = create_track(file_path, title, artist)
-            track.metadata.album = album
-
-            assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-
-        with pytest.raises(ValueError):
-            database.get_albums(artist_id=artist_id, limit=0)
-
-        with pytest.raises(ValueError):
-            database.get_albums(artist_id=artist_id, limit=-1)
-
-        with pytest.raises(ValueError):
-            database.get_albums(artist_id=artist_id, limit=2000)
-
-        with pytest.raises(ValueError):
-            database.get_albums(artist_id=artist_id, offset=-1)
-
-        returned_albums = database.get_albums(artist_id=artist_id, offset=1000)
-        assert returned_albums is not None
-        assert len(returned_albums) == 0
-
-    def test_get_albums__limit_offset__works(self, tmp_path: Path) -> None:
-        database = make_db(tmp_path, name="database.db")
-
-        artist = "artist"
-        album_artist = "album_artist"
-        expected_albums = set()
-        for i in range(6):
-            if i % 2 == 0:
-                for j in range(3):
-                    title = f"song_{i}_{j}"
-                    file_path = tmp_path / (title + ".mp3")
-                    album = f"album_{i}_{j}"
-                    expected_albums.add(album)
-                    track = create_track(file_path, title, artist)
-                    track.metadata.album = album
-                    assert database.add_track(track=track)
-            else:
-                # These albums should not be returned from "artist" since
-                # they have an album artist
-                for j in range(3):
-                    title = f"song_{i}_{j}"
-                    file_path = tmp_path / (title + ".mp3")
-                    album = f"album_{i}_{j}"
-                    track = create_track(file_path, title, artist, album_artist)
-                    track.metadata.album = album
-                    assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-
-        total_returned_album_names = []
-        for offset in range(len(expected_albums)):
-            returned_albums = database.get_albums(artist_id=artist_id, limit=1, offset=offset)
-            assert returned_albums
-            assert len(returned_albums) == 1
-            total_returned_album_names.append(returned_albums[0].name)
-
-        # One page past the last album is empty.
-        assert not database.get_albums(artist_id=artist_id, limit=1, offset=len(expected_albums))
-
-        # Filter out single groupings (None album names) for comparison
-        regular_names = [n for n in total_returned_album_names if n is not None]
-        assert sorted(expected_albums) == sorted(regular_names)
 
     def test_get_albums__no_artist__returns_all_albums(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
@@ -1673,92 +963,10 @@ class TestGetAlbums:
             track.metadata.album = album
             assert database.add_track(track=track)
 
-        returned_albums = database.get_albums(artist_id=None)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database)
         regular = [a for a in returned_albums if not a.is_single_grouping]
         returned_album_names = [a.name for a in regular]
         assert sorted(all_albums) == sorted(a for a in returned_album_names if a is not None)
-
-    def test_get_albums__no_artist__pagination_works(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        all_albums = set()
-        for i in range(5):
-            title = f"song_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            album = f"album_{i}"
-            all_albums.add(album)
-            track = create_track(file_path, title, f"artist_{i}")
-            track.metadata.album = album
-            assert database.add_track(track=track)
-
-        total_returned_names = []
-        offset = 0
-        while True:
-            returned = database.get_albums(artist_id=None, limit=2, offset=offset)
-            assert returned is not None
-            if not returned:
-                break
-            total_returned_names.extend([a.name for a in returned])
-            offset += 2
-
-        regular_names = [n for n in total_returned_names if n is not None]
-        assert sorted(all_albums) == sorted(regular_names)
-
-    def test_get_albums__order_by_alphabetical__returns_sorted(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        albums_to_insert = ["Zebra", "apple", "Mango", "banana", "Cherry"]
-        for i, album in enumerate(albums_to_insert):
-            title = f"song_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            track = create_track(file_path, title, f"artist_{i}")
-            track.metadata.album = album
-            assert database.add_track(track=track)
-
-        returned_albums = database.get_albums(
-            artist_id=None,
-            order_parameters=[
-                AlbumOrderParameter("is_single_grouping", True),
-                AlbumOrderParameter("name", True, nullsLast=True),
-            ],
-        )
-        assert returned_albums is not None
-        regular = [a for a in returned_albums if not a.is_single_grouping]
-        returned_album_names = [a.name for a in regular]
-        expected_order = sorted(albums_to_insert, key=str.lower)
-        assert returned_album_names == expected_order
-
-    def test_get_albums__order_by_year__returns_year_sorted(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        artist = "artist"
-        # Insert in non-chronological order
-        album_years = [("Late Album", 2022), ("Early Album", 2018), ("Mid Album", 2020)]
-        for i, (album, year) in enumerate(album_years):
-            title = f"song_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            track = create_track(file_path, title, artist)
-            track.metadata.album = album
-            track.metadata.year = year
-            assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-        returned_albums = database.get_albums(
-            artist_id=artist_id,
-            order_parameters=[
-                AlbumOrderParameter("is_single_grouping", True),
-                AlbumOrderParameter("year", True, nullsLast=True),
-            ],
-        )
-        assert returned_albums is not None
-        regular = [a for a in returned_albums if not a.is_single_grouping]
-        returned_album_names = [a.name for a in regular]
-        assert returned_album_names == ["Early Album", "Mid Album", "Late Album"]
 
     def test_get_albums__no_artist__returns_correct_artists(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
@@ -1774,8 +982,7 @@ class TestGetAlbums:
         track2.metadata.album = "Album Y"
         assert database.add_track(track=track2)
 
-        returned_albums = database.get_albums(artist_id=None)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database)
         regular = [a for a in returned_albums if not a.is_single_grouping]
         assert len(regular) == 2
 
@@ -1795,8 +1002,7 @@ class TestGetAlbums:
         track2.metadata.album = "Greatest Hits"
         assert database.add_track(track=track2)
 
-        returned_albums = database.get_albums(artist_id=None)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database)
         regular = [a for a in returned_albums if not a.is_single_grouping]
         assert len(regular) == 2
 
@@ -1815,8 +1021,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database, artist_id=artist_id)
         regular = [a for a in returned_albums if not a.is_single_grouping]
         assert len(regular) == 1
         assert regular[0].name == "My Album"
@@ -1840,8 +1045,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database, artist_id=artist_id)
         singles = [a for a in returned_albums if a.is_single_grouping]
         assert len(singles) == 1
         assert singles[0].name is None
@@ -1858,43 +1062,11 @@ class TestGetAlbums:
             track = create_track(file_path, title, f"artist_{i}")
             assert database.add_track(track=track)
 
-        returned_albums = database.get_albums(artist_id=None)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database)
         singles = [a for a in returned_albums if a.is_single_grouping]
         # 3 different artists, each with no album, same year (None)
         # -> 3 single groupings
         assert len(singles) == 3
-
-    def test_get_albums__singles_sort_last(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        artist = "artist"
-        # Insert a regular album
-        track1 = create_track(tmp_path / "s1.mp3", "album_song", artist)
-        track1.metadata.album = "Real Album"
-        track1.metadata.year = 2020
-        assert database.add_track(track=track1)
-
-        # Insert a single (no album)
-        track2 = create_track(tmp_path / "s2.mp3", "single_song", artist)
-        assert database.add_track(track=track2)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-        returned_albums = database.get_albums(
-            artist_id=artist_id,
-            order_parameters=[
-                AlbumOrderParameter("is_single_grouping", True),
-                AlbumOrderParameter("year", True, nullsLast=True),
-            ],
-        )
-        assert returned_albums is not None
-        assert len(returned_albums) == 2
-        # Regular album first, single last
-        assert returned_albums[0].is_single_grouping is False
-        assert returned_albums[0].name == "Real Album"
-        assert returned_albums[1].is_single_grouping is True
 
     def test_get_albums__singles_grouped_by_artist_year(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
@@ -1912,8 +1084,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database, artist_id=artist_id)
         singles = [a for a in returned_albums if a.is_single_grouping]
         assert len(singles) == 2
         years = {s.year for s in singles}
@@ -1939,8 +1110,7 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database, artist_id=artist_id)
         regular = [a for a in returned_albums if not a.is_single_grouping]
         assert len(regular) == 1
         assert regular[0].year == 2020
@@ -1959,275 +1129,14 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        returned_albums = database.get_albums(artist_id=artist_id)
-        assert returned_albums is not None
+        returned_albums = stored_albums(database, artist_id=artist_id)
         regular = [a for a in returned_albums if not a.is_single_grouping]
         assert len(regular) == 1
         assert regular[0].name == "Greatest Hits"
         assert regular[0].year == 2020
 
-    def test_get_albums__null_year_sorts_last(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        artist = "artist"
-        # Album with year
-        track1 = create_track(tmp_path / "s1.mp3", "song_1", artist)
-        track1.metadata.album = "Album With Year"
-        track1.metadata.year = 2020
-        assert database.add_track(track=track1)
-
-        # Album without year
-        track2 = create_track(tmp_path / "s2.mp3", "song_2", artist)
-        track2.metadata.album = "Album No Year"
-        assert database.add_track(track=track2)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-        returned_albums = database.get_albums(
-            artist_id=artist_id,
-            order_parameters=[
-                AlbumOrderParameter("is_single_grouping", True),
-                AlbumOrderParameter("year", True, nullsLast=True),
-            ],
-        )
-        assert returned_albums is not None
-        regular = [a for a in returned_albums if not a.is_single_grouping]
-        assert len(regular) == 2
-        assert regular[0].name == "Album With Year"
-        assert regular[0].year == 2020
-        assert regular[1].name == "Album No Year"
-        assert regular[1].year is None
-
-    def test_get_albums__ordered_by_artist_ignoring_case(self, tmp_path: Path) -> None:
-        # An album always has an artist (albums join their artist), so this
-        # checks the artist order the nulls-last option keeps.
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        # One artist in lower case: the order is by artist name, ignoring case.
-        track2 = create_track(tmp_path / "s2.mp3", "song_2", "Artist B")
-        track2.metadata.album = "Album A"
-        assert database.add_track(track=track2)
-        track1 = create_track(tmp_path / "s1.mp3", "song_1", "artist a")
-        track1.metadata.album = "Album B"
-        assert database.add_track(track=track1)
-
-        def artists(ascending: bool) -> list[str | None]:
-            returned_albums = must(
-                database.get_albums(
-                    artist_id=None,
-                    order_parameters=[
-                        AlbumOrderParameter("is_single_grouping", True),
-                        AlbumOrderParameter("artist", ascending, nullsLast=True),
-                    ],
-                )
-            )
-            return [a.artist for a in returned_albums if not a.is_single_grouping]
-
-        assert artists(True) == ["artist a", "Artist B"]
-        assert artists(False) == ["Artist B", "artist a"]
-
-    def test_get_albums__cursor_pagination(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        artist = "artist"
-        # Insert albums with distinct years for deterministic ordering
-        album_data = [
-            ("Album A", 2018),
-            ("Album B", 2019),
-            ("Album C", 2020),
-        ]
-        for i, (album, year) in enumerate(album_data):
-            track = create_track(tmp_path / f"s{i}.mp3", f"song_{i}", artist)
-            track.metadata.album = album
-            track.metadata.year = year
-            assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-
-        order_params = [
-            AlbumOrderParameter("is_single_grouping", True),
-            AlbumOrderParameter("year", True, nullsLast=True),
-            AlbumOrderParameter("name", True, nullsLast=True),
-        ]
-
-        # Get first page
-        all_results = []
-        page = database.get_albums(artist_id=artist_id, order_parameters=order_params, limit=1)
-        assert page is not None
-        assert len(page) == 1
-        all_results.extend(page)
-
-        # Paginate one-at-a-time using cursor
-        while page:
-            last = page[-1]
-            row_filters = [
-                AlbumRowFilterParameter(
-                    "is_single_grouping",
-                    str(int(last.is_single_grouping)),
-                ),
-                AlbumRowFilterParameter(
-                    "year",
-                    str(last.year) if last.year is not None else None,
-                ),
-                AlbumRowFilterParameter(
-                    "name",
-                    last.name,
-                ),
-            ]
-            page = database.get_albums(
-                artist_id=artist_id,
-                order_parameters=order_params,
-                row_filter_parameters=row_filters,
-                limit=1,
-            )
-            assert page is not None
-            if page:
-                all_results.extend(page)
-
-        regular = [a for a in all_results if not a.is_single_grouping]
-        assert [a.name for a in regular] == ["Album A", "Album B", "Album C"]
-
-    def test_get_albums__cursor_pagination_across_singles(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        artist = "artist"
-        # Regular album
-        track1 = create_track(tmp_path / "s1.mp3", "album_song", artist)
-        track1.metadata.album = "Real Album"
-        track1.metadata.year = 2020
-        assert database.add_track(track=track1)
-
-        # Single (no album)
-        track2 = create_track(tmp_path / "s2.mp3", "single_song", artist)
-        track2.metadata.year = 2021
-        assert database.add_track(track=track2)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-
-        order_params = [
-            AlbumOrderParameter("is_single_grouping", True),
-            AlbumOrderParameter("year", True, nullsLast=True),
-            AlbumOrderParameter("name", True, nullsLast=True),
-        ]
-
-        # First page: should get the regular album
-        all_results = []
-        page = database.get_albums(artist_id=artist_id, order_parameters=order_params, limit=1)
-        assert page is not None
-        assert len(page) == 1
-        all_results.extend(page)
-
-        # Second page via cursor: should get the single
-        last = page[-1]
-        row_filters = [
-            AlbumRowFilterParameter(
-                "is_single_grouping",
-                str(int(last.is_single_grouping)),
-            ),
-            AlbumRowFilterParameter(
-                "year",
-                str(last.year) if last.year is not None else None,
-            ),
-            AlbumRowFilterParameter(
-                "name",
-                last.name,
-            ),
-        ]
-        page = database.get_albums(
-            artist_id=artist_id,
-            order_parameters=order_params,
-            row_filter_parameters=row_filters,
-            limit=1,
-        )
-        assert page is not None
-        assert len(page) == 1
-        all_results.extend(page)
-
-        assert len(all_results) == 2
-        assert all_results[0].is_single_grouping is False
-        assert all_results[0].name == "Real Album"
-        assert all_results[1].is_single_grouping is True
-
 
 class TestGetAlbumsCount:
-    def test_get_albums_count__missing_artist__returns_0(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path=database_path)
-        database.initialize()
-
-        album_count = database.get_albums_count(artist_id=99999)
-        assert album_count == 0
-
-    def test_get_albums_count__no_albums__returns_1_single(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path=database_path)
-        database.initialize()
-
-        artist = "artist"
-        for i in range(3):
-            title = f"song_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            track = create_track(file_path, title, artist)
-            assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-        album_count = database.get_albums_count(artist_id=artist_id)
-        # 3 tracks with no album, same artist, same year (None)
-        # -> 1 single grouping
-        assert album_count == 1
-
-    def test_get_albums_count__albums__returns_count(self, tmp_path: Path) -> None:
-        database_path = tmp_path / "database.db"
-        database = set_up_database(database_path=database_path)
-        database.initialize()
-
-        expected_albums = set()
-        artist = "artist"
-        for i in range(3):
-            title = f"song_{i}"
-            album = f"album_{i}"
-            expected_albums.add(album)
-            file_path = tmp_path / (title + ".mp3")
-            track = create_track(file_path, title, artist)
-            track.metadata.album = album
-            assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-        album_count = database.get_albums_count(artist_id=artist_id)
-        assert album_count == len(expected_albums)
-
-    def test_get_albums_count__different_casing__excludes_none(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        artist = "ArTiSt"
-        duplicate_artists = [artist, artist.lower(), artist.upper()]
-
-        albums = set()
-        for i, duplicate_artist in enumerate(duplicate_artists):
-            title = f"song_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            track = create_track(file_path, title, duplicate_artist)
-            album = f"album_{i}"
-            track.metadata.album = album
-            albums.add(album)
-            assert database.add_track(track=track)
-
-        # All casings resolve to same artist_id
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-        album_count = database.get_albums_count(artist_id=artist_id)
-        assert album_count
-        assert len(albums) == album_count
-
     def test_get_albums_count__artist_albums__returns_count(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
         database = set_up_database(database_path=database_path)
@@ -2249,7 +1158,7 @@ class TestGetAlbumsCount:
 
         album_artist_id = get_artist_id(database, album_artist)
         assert album_artist_id is not None
-        album_count = database.get_albums_count(artist_id=album_artist_id)
+        album_count = len(stored_albums(database, artist_id=album_artist_id))
         assert album_count == len(expected_artist_albums)
 
         # Check that the individual artists do not have any albums
@@ -2273,73 +1182,8 @@ class TestGetAlbumsCount:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        album_count = database.get_albums_count(artist_id=artist_id)
+        album_count = len(stored_albums(database, artist_id=artist_id))
         assert album_count == len(expected_albums)
-
-    def test_get_albums_count__no_artist__returns_total_count(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        all_albums = set()
-
-        # Albums with artist
-        for i in range(3):
-            title = f"song_a_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            album = f"artist_album_{i}"
-            all_albums.add(album)
-            track = create_track(file_path, title, f"artist_{i}")
-            track.metadata.album = album
-            assert database.add_track(track=track)
-
-        # Albums with album_artist
-        for i in range(2):
-            title = f"song_aa_{i}"
-            file_path = tmp_path / (title + ".mp3")
-            album = f"album_artist_album_{i}"
-            all_albums.add(album)
-            track = create_track(file_path, title, f"feat_{i}", "album_artist")
-            track.metadata.album = album
-            assert database.add_track(track=track)
-
-        album_count = database.get_albums_count(artist_id=None)
-        assert album_count == len(all_albums)
-
-    def test_get_albums_count__with_cursor__counts_remaining(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        database.initialize()
-
-        artist = "artist"
-        album_data = [
-            ("Album A", 2018),
-            ("Album B", 2019),
-            ("Album C", 2020),
-        ]
-        for i, (album, year) in enumerate(album_data):
-            track = create_track(tmp_path / f"s{i}.mp3", f"song_{i}", artist)
-            track.metadata.album = album
-            track.metadata.year = year
-            assert database.add_track(track=track)
-
-        artist_id = get_artist_id(database, artist)
-        assert artist_id is not None
-
-        order_params = [
-            AlbumOrderParameter("is_single_grouping", True),
-            AlbumOrderParameter("year", True, nullsLast=True),
-        ]
-
-        # Count with cursor past first album (year=2018)
-        row_filters = [
-            AlbumRowFilterParameter("is_single_grouping", "0"),
-            AlbumRowFilterParameter("year", "2018"),
-        ]
-        count = database.get_albums_count(
-            artist_id=artist_id,
-            order_parameters=order_params,
-            row_filter_parameters=row_filters,
-        )
-        assert count == 2  # Album B (2019) and Album C (2020)
 
     def test_get_albums_count__includes_singles(self, tmp_path: Path) -> None:
         database = set_up_database(database_path=tmp_path / "database.db")
@@ -2358,336 +1202,24 @@ class TestGetAlbumsCount:
 
         artist_id = get_artist_id(database, artist)
         assert artist_id is not None
-        album_count = database.get_albums_count(artist_id=artist_id)
+        album_count = len(stored_albums(database, artist_id=artist_id))
         # 1 regular album + 1 single grouping = 2
         assert album_count == 2
 
 
-class TestGetSearchResults:
-    def test_search_by_track_title__returns_matching_tracks(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Bohemian Rhapsody", "Queen")
-        track.metadata.album = "A Night at the Opera"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Bohemian", return_types=SearchEntityType.TRACKS)
-        assert len(results.tracks) == 1
-        assert results.tracks[0].metadata.title == "Bohemian Rhapsody"
-        assert len(results.artists) == 0
-        assert len(results.albums) == 0
-
-    def test_search_by_artist_name__returns_matching_artists(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Some Song", "Radiohead")
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Radiohead", return_types=SearchEntityType.ARTISTS)
-        assert len(results.artists) == 1
-        assert results.artists[0].name == "Radiohead"
-        assert len(results.tracks) == 0
-        assert len(results.albums) == 0
-
-    def test_search_by_album_name__returns_matching_albums(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Song", "Artist")
-        track.metadata.album = "Dark Side of the Moon"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Dark Side", return_types=SearchEntityType.ALBUMS)
-        assert len(results.albums) == 1
-        assert results.albums[0].name == "Dark Side of the Moon"
-        assert len(results.tracks) == 0
-        assert len(results.artists) == 0
-
-    def test_search_title_and_artist__matches_track(self, tmp_path: Path) -> None:
-        """Searching 'title artist' should match the track via multi-field FTS."""
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Creep", "Radiohead")
-        assert database.add_track(track=track)
-
-        # Other track that should not match
-        other = create_track(tmp_path / "o.mp3", "OtherSong", "OtherArtist")
-        assert database.add_track(track=other)
-
-        results = database.get_search_results(
-            "Creep Radiohead", return_types=SearchEntityType.TRACKS
-        )
-        assert len(results.tracks) >= 1
-        titles = {t.metadata.title for t in results.tracks}
-        assert "Creep" in titles
-
-    def test_search_album_and_artist__matches_album(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Song", "PinkFloyd")
-        track.metadata.album = "TheWall"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results(
-            "TheWall PinkFloyd", return_types=SearchEntityType.ALBUMS
-        )
-        assert len(results.albums) >= 1
-        album_names = {a.name for a in results.albums}
-        assert "TheWall" in album_names
-
-    def test_get_search_results__prefix_query__matches_prefix(self, tmp_path: Path) -> None:
-        """Prefix matching: 'art' should match 'artist'."""
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Song", "ArtistName")
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Art", return_types=SearchEntityType.ARTISTS)
-        assert len(results.artists) >= 1
-        assert any(a.name == "ArtistName" for a in results.artists)
-
-    def test_get_search_results__type_tracks_only__returns_only_tracks(
-        self, tmp_path: Path
-    ) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "TestSong", "TestArtist")
-        track.metadata.album = "TestAlbum"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Test", return_types=SearchEntityType.TRACKS)
-        assert len(results.tracks) >= 1
-        assert len(results.artists) == 0
-        assert len(results.albums) == 0
-
-    def test_get_search_results__type_artists_only__returns_only_artists(
-        self, tmp_path: Path
-    ) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "TestSong", "TestArtist")
-        track.metadata.album = "TestAlbum"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Test", return_types=SearchEntityType.ARTISTS)
-        assert len(results.tracks) == 0
-        assert len(results.artists) >= 1
-        assert len(results.albums) == 0
-
-    def test_get_search_results__type_albums_only__returns_only_albums(
-        self, tmp_path: Path
-    ) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "TestSong", "TestArtist")
-        track.metadata.album = "TestAlbum"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("Test", return_types=SearchEntityType.ALBUMS)
-        assert len(results.tracks) == 0
-        assert len(results.artists) == 0
-        assert len(results.albums) >= 1
-
-    def test_get_search_results__type_combination__returns_matching_types(
-        self, tmp_path: Path
-    ) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "TestSong", "TestArtist")
-        track.metadata.album = "TestAlbum"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results(
-            "Test",
-            return_types=SearchEntityType.TRACKS | SearchEntityType.ARTISTS,
-        )
-        assert len(results.tracks) >= 1
-        assert len(results.artists) >= 1
-        assert len(results.albums) == 0
-
-    def test_get_search_results__all_types__returns_all(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "TestSong", "TestArtist")
-        track.metadata.album = "TestAlbum"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results(
-            "Test",
-            return_types=SearchEntityType.TRACKS
-            | SearchEntityType.ARTISTS
-            | SearchEntityType.ALBUMS,
-        )
-        assert len(results.tracks) >= 1
-        assert len(results.artists) >= 1
-        assert len(results.albums) >= 1
-
-    def test_search_empty_query__returns_empty(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Song", "Artist")
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("")
-        assert len(results.tracks) == 0
-        assert len(results.artists) == 0
-        assert len(results.albums) == 0
-
-    def test_search_no_matches__returns_empty(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Song", "Artist")
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("zzzznonexistent")
-        assert len(results.tracks) == 0
-        assert len(results.artists) == 0
-        assert len(results.albums) == 0
-
-    def test_search_after_delete__no_longer_returns_track(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "UniqueTitle", "UniqueArtist")
-        track.uuid_id = "search_delete_uuid"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("UniqueTitle")
-        assert len(results.tracks) == 1
-
-        assert database.delete_track(uuid_id="search_delete_uuid")
-
-        results = database.get_search_results("UniqueTitle")
-        assert len(results.tracks) == 0
-
-    def test_search_after_delete_all_tracks__no_longer_returns_artist(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Song", "OrphanArtist")
-        track.uuid_id = "orphan_uuid"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("OrphanArtist", return_types=SearchEntityType.ARTISTS)
-        assert len(results.artists) == 1
-
-        assert database.delete_track(uuid_id="orphan_uuid")
-
-        results = database.get_search_results("OrphanArtist", return_types=SearchEntityType.ARTISTS)
-        assert len(results.artists) == 0
-
-    def test_search_special_characters__does_not_crash(self, tmp_path: Path) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "Normal Song", "Normal Artist")
-        assert database.add_track(track=track)
-        quoted = create_track(tmp_path / "q.mp3", 'Don\'t "Stop" (Live)', "Quoted Artist")
-        assert database.add_track(track=quoted)
-        operators = create_track(tmp_path / "o.mp3", "test:value a*b", "Operator Artist")
-        assert database.add_track(track=operators)
-
-        special_queries = [
-            '"quotes"',
-            "it's",
-            "test & test",
-            "hello (world)",
-            'a"b',
-            "a*b",
-            "a OR b",
-            "test:value",
-            "---",
-            "   ",
-        ]
-
-        for query in special_queries:
-            # A query the full-text engine rejects raises, so a failure here
-            # shows a query was not escaped.
-            database.get_search_results(query)
-        assert [t.metadata.title for t in database.get_search_results("Normal").tracks] == [
-            "Normal Song"
-        ]
-        # Quotes, apostrophes and brackets in a query still find the track.
-        for query in ['"Stop', '"stop"', "don't", "(live)"]:
-            found = database.get_search_results(query).tracks
-            assert [t.metadata.title for t in found] == ['Don\'t "Stop" (Live)'], query
-        # So do the engine's own operators: a column filter and a prefix star.
-        for query in ["test:value", "a*b"]:
-            found = database.get_search_results(query).tracks
-            assert [t.metadata.title for t in found] == ["test:value a*b"], query
-
-    def test_get_search_results__after_album_orphan_cleanup__album_not_in_results(
-        self, tmp_path: Path
-    ) -> None:
-        database = set_up_database(database_path=tmp_path / "database.db")
-        assert database.initialize()
-
-        track = create_track(tmp_path / "t.mp3", "song", "CleanupArtist")
-        track.metadata.album = "CleanupAlbum"
-        track.uuid_id = "cleanup_uuid"
-        assert database.add_track(track=track)
-
-        results = database.get_search_results("CleanupAlbum", return_types=SearchEntityType.ALBUMS)
-        assert len(results.albums) == 1
-
-        assert database.delete_track(uuid_id="cleanup_uuid")
-
-        results = database.get_search_results("CleanupAlbum", return_types=SearchEntityType.ALBUMS)
-        assert len(results.albums) == 0
-
-
 class _LockedQueryConnection:
     """A connection whose every query fails the way a locked database does."""
-
-    def cursor(self) -> Self:
-        return self
 
     def execute(self, *args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
 
 class TestCatalogReadsRaiseDatabaseErrors:
-    """The seven reads behind the browse routes let a database error reach the
-    caller; an empty answer would read as "nothing in the library"."""
+    """The change stream lets a database error reach the caller; an empty answer
+    would read as "nothing has changed"."""
 
-    @pytest.mark.parametrize(
-        "call",
-        [
-            lambda db: db.get_tracks(),
-            lambda db: db.get_tracks_count(),
-            lambda db: db.get_artists(),
-            lambda db: db.get_artists_count(),
-            lambda db: db.get_albums(),
-            lambda db: db.get_albums_count(),
-            lambda db: db.get_search_results("song"),
-        ],
-        ids=[
-            "get_tracks",
-            "get_tracks_count",
-            "get_artists",
-            "get_artists_count",
-            "get_albums",
-            "get_albums_count",
-            "get_search_results",
-        ],
-    )
     def test_read__query_fails__raises_the_database_error(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        call: Callable[[OwnedTestDatabase], object],
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from contextlib import contextmanager
 
@@ -2701,24 +1233,7 @@ class TestCatalogReadsRaiseDatabaseErrors:
         monkeypatch.setattr(database, "_connection", locked_connection)
 
         with pytest.raises(sqlite3.OperationalError, match="locked"):
-            call(database)
-
-
-class TestPrepareFtsQuery:
-    def test_prepare_fts_query__empty_string__returns_empty(self) -> None:
-        assert prepare_fts_query("") == ""
-
-    def test_prepare_fts_query__whitespace_only__returns_empty(self) -> None:
-        assert prepare_fts_query("   ") == ""
-
-    def test_prepare_fts_query__single_word__returns_quoted_prefix(self) -> None:
-        assert prepare_fts_query("hello") == '"hello"*'
-
-    def test_prepare_fts_query__multiple_words__returns_space_joined(self) -> None:
-        assert prepare_fts_query("hello world") == '"hello"* "world"*'
-
-    def test_prepare_fts_query__double_quotes__escapes_correctly(self) -> None:
-        assert prepare_fts_query('say "hi"') == '"say"* """hi"""*'
+            database.get_changes(after_revision=0, limit=1)
 
 
 class TestRevisionAllocation:
@@ -2758,10 +1273,7 @@ class TestRevisionAllocation:
         assert rev_b > rev_a
         assert self._counter(database_path) == rev_b
 
-        hydrated = database.get_tracks(
-            search_parameters=[SearchParameter(column="uuid_id", operator="=", value=a.uuid_id)]
-        )
-        assert hydrated[0].revision == rev_a
+        assert must(database.get_track_by_uuid(a.uuid_id)).revision == rev_a
 
     def test_update_cover_art__bumps_revision(self, tmp_path: Path) -> None:
         database_path = tmp_path / "database.db"
@@ -3018,7 +1530,7 @@ class TestUpdateTrackMetadata:
         assert get_artist_id(database, "ArtistA") is not None  # t2 still holds it
         b_id = get_artist_id(database, "ArtistB")
         assert b_id is not None
-        assert {t.uuid_id for t in database.get_tracks(artist_id=b_id)} == {t1.uuid_id}
+        assert {t.uuid_id for t in _tracks_under(database, b_id)} == {t1.uuid_id}
 
     def test_edit_artist__into_existing_artist__reuses_row_and_orphans_old(
         self, tmp_path: Path
@@ -3033,7 +1545,7 @@ class TestUpdateTrackMetadata:
 
         assert get_artist_id(database, "ArtA") is None  # was t1's only artist
         b_id = get_artist_id(database, "ArtB")
-        assert {t.uuid_id for t in database.get_tracks(artist_id=b_id)} == {
+        assert {t.uuid_id for t in _tracks_under(database, b_id)} == {
             t1.uuid_id,
             t2.uuid_id,
         }
@@ -3047,7 +1559,7 @@ class TestUpdateTrackMetadata:
         )
 
         art_id = get_artist_id(database, "Art")
-        names = {a.name for a in must(database.get_albums(artist_id=art_id))}
+        names = {a.name for a in stored_albums(database, artist_id=art_id)}
         assert "AlbumX" not in names
         assert "AlbumY" in names
 
@@ -3073,7 +1585,7 @@ class TestUpdateTrackMetadata:
             t1.uuid_id, {"year": 2001}, t1.revision, file_size=SIZE_UNCHANGED
         )
 
-        albums = must(database.get_albums(artist_id=art_id))
+        albums = stored_albums(database, artist_id=art_id)
         assert len(albums) == 1
         assert albums[0].is_single_grouping
         assert albums[0].year == 2001
@@ -3090,9 +1602,7 @@ class TestUpdateTrackMetadata:
         )
 
         cafe = [
-            a
-            for a in must(database.get_artists(limit=1000))
-            if unicodedata.normalize("NFC", a.name) == composed
+            a for a in stored_artists(database) if unicodedata.normalize("NFC", a.name) == composed
         ]
         assert len(cafe) == 1  # both tracks collapsed onto one artist row
 
@@ -3107,7 +1617,7 @@ class TestUpdateTrackMetadata:
             t1.uuid_id, {"year": 2020}, t1.revision, file_size=SIZE_UNCHANGED
         )
 
-        meta = database.get_tracks()[0].metadata
+        meta = stored_tracks(database)[0].metadata
         assert meta.year == 2020
         assert meta.date == "2020"
 

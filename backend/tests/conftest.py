@@ -65,6 +65,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.chmod_denial import CHMOD_SKIP_REASON, chmod_denies
+
 if TYPE_CHECKING:
     from _typeshed import FileDescriptorLike
     from fastapi import FastAPI
@@ -1068,14 +1070,14 @@ def _data_version(observer: sqlite3.Connection) -> int:
 
 
 def _stop_background_writers(client: AppClient) -> None:
-    """Stop a started app's work monitor, after taking its one measurement in
-    line (so the ``work_status`` setting is stored), and its size pass: nothing
-    then writes or opens a connection behind a test. The app's shutdown asks
-    them to stop again, which does nothing to an ended thread."""
+    """Stop a started app's work monitor, after taking its one measurement in line
+    (so the ``work_status`` setting is stored), its size pass and its journal finisher:
+    nothing then works behind a test. The app's shutdown may ask them again."""
     monitor = client.app.state.work_monitor
     assert monitor.stop()
     monitor.measure()
     assert client.app.state.size_pass.stop()
+    assert client.app.state.journal_finisher.stop()
 
 
 @pytest.fixture(scope="module")
@@ -1089,9 +1091,9 @@ def _module_app(
     before the first test runs. Yields the client and a read-only connection
     to its database that observes commits; the client's block shuts the app
     down at the module's end, also after a failed test. The module app runs
-    without its work monitor's and its size pass's threads (the monitor's one
-    measurement is taken here, so nothing writes later); a test of the monitor
-    or of the size pass asks for ``app_client``."""
+    without the threads of ``_stop_background_writers`` (the monitor's one
+    measurement is taken here, so nothing writes later); a test of one of them
+    asks for ``app_client``."""
     root = tmp_path_factory.mktemp("module-app")
     with contextlib.ExitStack() as stack:
         with pytest.MonkeyPatch.context() as patch:
@@ -1265,58 +1267,12 @@ def recording_scan_watcher() -> Iterator[MakeScanWatcher]:
         executor.shutdown(wait=True)
 
 
-# A test whose fault is a permission that ``chmod`` takes
-# away carries ``requires_chmod_denial``. Where chmod does not deny (the tests
-# run as root, or the file system ignores mode bits) such a test is skipped,
-# never run to a false pass or a false failure. The check is a probe of what
-# chmod does here, not a user-id test.
-CHMOD_SKIP_REASON = "chmod does not deny access here (root, or mode bits not enforced)"
-
-
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
         "requires_chmod_denial: the test's fault is a permission chmod takes away; "
-        "skipped where chmod does not deny (tests/conftest.py)",
+        "skipped where chmod does not deny (tests/chmod_denial.py)",
     )
-
-
-def probe_chmod_denial() -> bool:
-    """Whether chmod takes access away here: a folder made read-only refuses a
-    new file and a file made unreadable refuses a read. Runs the probe again on
-    every call, in a fresh temporary folder."""
-    with tempfile.TemporaryDirectory(prefix="osml-chmod-probe-") as tmp:
-        folder = os.path.join(tmp, "folder")
-        os.mkdir(folder)
-        probe = os.path.join(folder, "probe")
-        with open(probe, "wb") as f:
-            f.write(b"x")
-        os.chmod(probe, 0)
-        os.chmod(folder, 0o555)
-        try:
-            try:
-                with open(os.path.join(folder, "new"), "wb"):
-                    pass
-                write_refused = False
-            except PermissionError:
-                write_refused = True
-            try:
-                with open(probe, "rb"):
-                    pass
-                read_refused = False
-            except PermissionError:
-                read_refused = True
-            return write_refused and read_refused
-        finally:
-            os.chmod(folder, 0o755)
-            os.chmod(probe, 0o644)
-
-
-@functools.cache
-def chmod_denies() -> bool:
-    """``probe_chmod_denial`` once per test process (the answer is the machine's,
-    the same for every test)."""
-    return probe_chmod_denial()
 
 
 # Registered markers for process-backed tests. A test

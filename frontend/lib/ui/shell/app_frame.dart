@@ -19,6 +19,7 @@ import 'package:frontend/ui/shell/frame_page_area.dart';
 import 'package:frontend/ui/shell/frame_rain.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
+import 'package:frontend/ui/shell/page_keyboard.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
@@ -41,7 +42,8 @@ typedef PlayerPartBuilder =
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs. The shown
-/// tab is marked, but none while the page of [OpenSettings] is open on it.
+/// tab is marked, but none while the page of [OpenSettings] is open on it, or
+/// while the page on top is that of [OpenGetInfo].
 ///
 /// From the wide class on, from the top:
 ///
@@ -62,8 +64,10 @@ typedef PlayerPartBuilder =
 /// [OpenSettings] is open on that tab, also below another page. A press on
 /// Settings opens that page through the effects queue, and does nothing while
 /// it is the page on top. There is no tab for the queue: whenever a wide frame
-/// is given that one as [tab], it closes the open panels, selects Home in the
-/// shared navigation, also when a panel stays, and then calls [onAskForQueue].
+/// is given that one as [tab], it closes the open panels and selects Home in
+/// the shared navigation, also when a panel stays. The pages on that tab move
+/// on top of those of Home, so the one in front stays on screen. Where there is
+/// none the queue itself was shown, and it calls [onAskForQueue].
 ///
 /// At every width, [child] keeps its state when the width changes. It finds in
 /// its [PageFrameScope] a place for a page bar and, without a top bar, the
@@ -82,7 +86,8 @@ typedef PlayerPartBuilder =
 /// would leave no room for a line of input below it. The banners take at most
 /// 30% of the height of the frame, and in a low one only what is left beside a
 /// line of input in the page; when they need more they scroll, and a line above
-/// them says how many there are.
+/// them says how many there are. The keyboard of a panel changes none of this,
+/// as [PageKeyboard] says.
 ///
 /// While a panel is open, all but the bars at the bottom is covered. A press on
 /// a tab, on 'Now playing' or on 'Queue' and a tap that opens the player first
@@ -175,8 +180,9 @@ class AppFrame extends ConsumerStatefulWidget {
   /// [PageFrameScope], as every part does.
   final Widget dockedQueue;
 
-  /// Asks for [isQueueOpen], in place of the queue's tab that a wide frame does
-  /// not have. It is called once for each time, after [onQueuePlaceChanged].
+  /// Asks for [isQueueOpen], in place of the root of the queue's tab, which a
+  /// wide frame does not have. It is called once for each time, after
+  /// [onQueuePlaceChanged].
   final VoidCallback onAskForQueue;
 
   /// Is told where there is a place for the queue: at first and after each
@@ -262,7 +268,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     _leaveQueueTab();
   }
 
-  /// A wide frame has no tab for the queue: Home is selected in its place, even
+  /// A wide frame has no tab for the queue: Home is shown in its place, even
   /// when a panel stays open, as the frame cannot stay on that tab.
   void _leaveQueueTab() {
     final leavesQueueTab = _isWide && widget.tab == .queue;
@@ -270,7 +276,12 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     _hasLeftQueueTab = leavesQueueTab;
     if (!leavesQueueTab) return;
     _area.close();
-    ref.read(navigationCommandsProvider).selectTab(.home);
+    final navigation = ref.read(navigationCommandsProvider);
+    if (ref.read(navigationProvider).stackOf(.queue).isNotEmpty) {
+      navigation.movePages(from: .queue, to: .home);
+      return;
+    }
+    navigation.selectTab(.home);
     widget.onAskForQueue();
   }
 
@@ -290,22 +301,25 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       allowedMotionProvider.select((allowed) => allowed.rain),
     );
     return ShimmerGroup(
-      child: LayoutBuilder(
-        builder: (_, constraints) => OsmlLayoutBuilder(
-          builder: (context, layout) {
-            _place = QueuePlace.of(
-              constraints.maxWidth,
-              isWide: layout.atLeast(.wide),
-              leftInset: MediaQuery.paddingOf(context).left,
-            );
-            SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
-            final height = constraints.maxHeight;
-            return _buildInRain(
-              height,
-              isRaining: isRaining,
-              parts: _buildParts(context, height),
-            );
-          },
+      child: PageKeyboard(
+        area: _area,
+        child: LayoutBuilder(
+          builder: (_, constraints) => OsmlLayoutBuilder(
+            builder: (context, layout) {
+              _place = QueuePlace.of(
+                constraints.maxWidth,
+                isWide: layout.atLeast(.wide),
+                leftInset: MediaQuery.paddingOf(context).left,
+              );
+              SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
+              final height = constraints.maxHeight;
+              return _buildInRain(
+                height,
+                isRaining: isRaining,
+                parts: _buildParts(context, height),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -377,13 +391,16 @@ class _AppFrameState extends ConsumerState<AppFrame> {
                         insets: sidesAndBottom,
                         child: Consumer(
                           builder: (_, ref, _) {
-                            final isInSettings = ref.watch(
+                            final marksNone = ref.watch(
                               navigationProvider.select(
-                                (now) => now.isInSettings(widget.tab),
+                                (now) =>
+                                    now.isInSettings(widget.tab) ||
+                                    now.stackOf(widget.tab).lastOrNull
+                                        is OpenGetInfo,
                               ),
                             );
                             return FrameTabs(
-                              shown: isInSettings ? null : widget.tab,
+                              shown: marksNone ? null : widget.tab,
                               queueCount: widget.queueCount,
                               onPress: _selectTab,
                             );

@@ -12,11 +12,13 @@ mixin _BrowseQueries on _$AppDatabase {
   /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
   /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
   /// search text its match is `found` (see [_foundJoin]). [joins] are
-  /// further joins, without variables.
+  /// further joins, without variables. [byAddedIndex] reads every track from
+  /// the newest added to the oldest.
   (String, List<Variable>) _trackRows(
     _TrackFilter filter, {
     bool withAlbums = false,
     String joins = '',
+    bool byAddedIndex = false,
   }) {
     final _TrackFilter(:artistId, :albumId, :singlesOnly) = filter;
     if (albumId != null && artistId == null) {
@@ -25,7 +27,9 @@ mixin _BrowseQueries on _$AppDatabase {
 
     var from =
         'FROM trackmetadata AS tm '
-        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id$joins';
+        'INNER JOIN tracks AS t '
+        '${byAddedIndex ? 'INDEXED BY idx_tracks_added_order ' : ''}'
+        'ON tm.uuid_id = t.uuid_id$joins';
     final vars = <Variable>[];
     final whereClauses = <String>[];
 
@@ -38,14 +42,9 @@ mixin _BrowseQueries on _$AppDatabase {
       vars.add(text);
     }
 
-    for (final param in filter.searchParams) {
-      final alias = aliasMap(param.column);
-      if (param.value == null) {
-        whereClauses.add('$alias."${param.column}" IS NULL');
-      } else {
-        whereClauses.add('$alias."${param.column}" ${param.operator} ?');
-        vars.add(_variableFrom(param.value!));
-      }
+    if (filter.uuid case final uuid?) {
+      whereClauses.add('t."uuid_id" = ?');
+      vars.add(Variable.withString(uuid));
     }
 
     if (albumId != null) {
@@ -83,6 +82,12 @@ mixin _BrowseQueries on _$AppDatabase {
       joins: [
         for (final join in joins) join.sql('uuid_id', 'tm.uuid_id'),
       ].join(),
+      // Left to choose, SQLite sorts the whole library. The tracks of one
+      // artist or of a search are few, and found by their own index.
+      byAddedIndex:
+          orderBy.firstOrNull?.column == 'created_at' &&
+          filter.artistId == null &&
+          _SearchTable.tracks.matches(filter.text) == null,
     );
     var sql = 'SELECT $columns $rows';
 
@@ -110,7 +115,6 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   Future<List<QueryRow>> getTracks({
-    List<SearchParameter> searchParams = const [],
     List<AlbumOrderParameter> albumOrder = const [],
     List<OrderParameter> orderBy = const [],
     int? artistId,
@@ -119,7 +123,6 @@ mixin _BrowseQueries on _$AppDatabase {
     bool downloadedOnly = false,
   }) {
     final filter = _TrackFilter(
-      searchParams: searchParams,
       artistId: artistId,
       albumId: albumId,
       filters: {LibraryFilter.ofDownloadedOnly(downloadedOnly)},
@@ -149,25 +152,16 @@ mixin _BrowseQueries on _$AppDatabase {
     return _selectTracks(filter, orderBy: orderBy, limit: limit).watch();
   }
 
-  Future<List<QueryRow>> getTrackByUuid(String uuid) {
-    return getTracks(
-      searchParams: [
-        SearchParameter(column: 'uuid_id', operator: '=', value: uuid),
-      ],
-      limit: 1,
-    );
-  }
+  Future<List<QueryRow>> getTrackByUuid(String uuid) =>
+      _trackByUuid(uuid).get();
 
   /// Live form of [getTrackByUuid]: re-emits when the track's rows change
   /// (e.g. a `/changes` pull lands a not-yet-synced track).
-  Stream<List<QueryRow>> watchTrackByUuid(String uuid) {
-    final filter = _TrackFilter(
-      searchParams: [
-        SearchParameter(column: 'uuid_id', operator: '=', value: uuid),
-      ],
-    );
-    return _selectTracks(filter, limit: 1).watch();
-  }
+  Stream<List<QueryRow>> watchTrackByUuid(String uuid) =>
+      _trackByUuid(uuid).watch();
+
+  Selectable<QueryRow> _trackByUuid(String uuid) =>
+      _selectTracks(_TrackFilter(uuid: uuid), limit: 1);
 
   // ── Library lists ─────────────────────────────────────────────────────
 
@@ -387,17 +381,25 @@ mixin _BrowseQueries on _$AppDatabase {
     ];
   }
 
-  /// Live form of [getArtistsByIds] for one artist.
-  Stream<List<QueryRow>> watchArtist(int id) =>
-      _selectArtists([id], downloadedArtOnly: false).watch();
+  /// Live form of [getArtistsByIds] for one artist. With [downloadedArtFirst]
+  /// a usable download with a cover gives it, if there is one.
+  Stream<List<QueryRow>> watchArtist(
+    int id, {
+    required bool downloadedArtFirst,
+  }) => _selectArtists([id], downloadedArtFirst: downloadedArtFirst).watch();
 
   Selectable<QueryRow> _selectArtists(
     List<int> ids, {
-    required bool downloadedArtOnly,
+    bool downloadedArtOnly = false,
+    bool downloadedArtFirst = false,
   }) {
     final placeholders = List.filled(ids.length, '?').join(', ');
+    final projection = _artistProjection(
+      downloadedOnly: downloadedArtOnly,
+      downloadedArtFirst: downloadedArtFirst,
+    );
     return customSelect(
-      '${_artistProjection(downloadedOnly: downloadedArtOnly)} '
+      '$projection '
       'WHERE id IN ($placeholders)',
       variables: ids.map(Variable.withInt).toList(),
       readsFrom: {artists, trackmetadata, tracks},
@@ -613,11 +615,16 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// Reactive row of one album with the facts of its tracks, for
   /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
-  Stream<List<QueryRow>> watchAlbumSummary(int albumId) {
+  /// [downloadedArtFirst] as in [watchArtist].
+  Stream<List<QueryRow>> watchAlbumSummary(
+    int albumId, {
+    required bool downloadedArtFirst,
+  }) {
     const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
     return customSelect(
       'SELECT listed.*, facts.* FROM ('
-      '${_albumProjection(downloadedOnly: false)} WHERE a.id = ?) AS listed '
+      '${_albumProjection(downloadedArtFirst: downloadedArtFirst)} '
+      'WHERE a.id = ?) AS listed '
       'INNER JOIN (SELECT COUNT(*) AS track_count, '
       '${_completeSum('tm.duration')} AS duration, '
       '${_sharedValue('tm.codec')} AS codec, '

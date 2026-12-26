@@ -49,6 +49,36 @@ void _openTests() => group('an open deletion', () {
     expect(h.state.row('old').details, isNull);
   });
 
+  test(
+    'a track that was kept because its other copy does not stay says so',
+    () async {
+      final h = await DeletionsHarness.create();
+      h.api.serverJobs['old'] =
+          deletionJobJson('old', status: 'failed', createdAt: 100, [
+            deletionItemJson(
+              'a',
+              status: 'failed',
+              error: 'other_copy_gone',
+              title: 'Amber',
+            ),
+          ]);
+      await h.showsPage();
+
+      h.commands.openReceipt('old');
+      final state = await h.shows(
+        (state) => state.row('old').details?.status == const ReadyStatus(),
+      );
+
+      expect(outcomesOf(state.row('old')), [
+        (
+          'Amber',
+          'Not deleted: the other copy is gone or is being deleted, so this '
+              'one was kept',
+        ),
+      ]);
+    },
+  );
+
   test('an opened deletion of the first part lists its tracks, and stays open '
       'as a receipt', () async {
     final h = await DeletionsHarness.create();
@@ -75,6 +105,32 @@ void _openTests() => group('an open deletion', () {
       ('Birch', 'Not deleted: the server was working on it'),
       ('Amber', 'Not deleted: the server was working on it'),
     ]);
+  });
+});
+
+void _failedTitleTests() => group('titles that the library could not give', () {
+  test('stay open and are asked for again the next time the page has '
+      'something new', () async {
+    final h = await DeletionsHarness.create();
+    final id = await h.delete(['b', 'a']);
+    h.reads.areTracksByIdFailing = true;
+    await h.showsPage();
+    h.commands.openUnfinished(id);
+    await h.container.pump();
+    final failed = h.reads.tracksByIdReads.length;
+    await h.container.pump();
+    expect(h.reads.tracksByIdReads, hasLength(failed));
+    List<String?> titles() => [
+      for (final (title, _) in outcomesOf(h.state.row(id))) title,
+    ];
+    expect(titles(), [null, null]);
+
+    h.reads.areTracksByIdFailing = false;
+    h.commands
+      ..closeDetails(id)
+      ..openUnfinished(id);
+    await h.shows((state) => state.row(id).details?.tracks.first.title != null);
+    expect(titles(), ['Birch', 'Amber']);
   });
 });
 
@@ -286,6 +342,7 @@ void _namesTests() => group('the names on a receipt', () {
 
 void main() {
   _openTests();
+  _failedTitleTests();
   _unreadableTests();
   _namesTests();
 }

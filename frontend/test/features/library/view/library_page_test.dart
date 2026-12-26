@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/library/library.dart';
@@ -10,6 +12,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/ui/common/artist_card.dart';
 import 'package:frontend/ui/common/artist_row.dart';
 import 'package:frontend/ui/common/card.dart';
+import 'package:frontend/ui/common/row_buttons.dart';
 import 'package:frontend/ui/design/select_button.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -17,6 +20,7 @@ import '../../../helpers/mouse.dart';
 import '../../../helpers/text_fields.dart' show shownIn;
 import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/print_piece.dart' show linesOf;
+import '../fake_library_commands.dart';
 import 'library_page_stage.dart';
 
 void main() {
@@ -26,10 +30,12 @@ void main() {
   _compactHeadTests();
   _countTests();
   _refreshTests();
+  _runningSyncTests();
   _rowTests();
   _hoverTests();
   _playRowTests();
   _statusTests();
+  _cardTests();
   _otherTabTests();
   _syncLineTests();
   _listEndTests();
@@ -203,6 +209,31 @@ void _refreshTests() {
   });
 }
 
+void _runningSyncTests() {
+  testWidgets('a sync that runs moves no row, and Refresh takes no second '
+      'press until the one it asked for is over', (tester) async {
+    for (final window in _windows) {
+      Future<(FakeLibraryCommands, Rect)> show(SyncLine line) async => (
+        await showLibrary(tester, libraryState(syncLine: line), window: window),
+        tester.getRect(libraryRowOf('b')),
+      );
+      final (_, atRest) = await show(const NoSyncLine());
+      final (commands, whileRunning) = await show(const SyncingLine());
+      expect(whileRunning, atRest);
+
+      final gate = commands.refreshGate = Completer();
+      await _pressAnyway(tester, 'Refresh');
+      await _pressAnyway(tester, 'Refresh');
+      expect(commands.calls, ['refresh']);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      await _pressAnyway(tester, 'Refresh');
+      expect(commands.calls, ['refresh', 'refresh']);
+    }
+  });
+}
+
 /// In the row or card of the item 'b' of [tab], where it has no button.
 Offset _onRow(WidgetTester tester, MediaKind tab) =>
     tester.getTopLeft(libraryRowOf('b')) +
@@ -220,7 +251,6 @@ void _rowTests() {
         libraryState(tab: tab),
         window: window,
       );
-      final place = tester.getRect(libraryRowOf('b'));
 
       for (final (sends, touch) in <(String, Future<void> Function())>[
         ('tap row b', () => tester.tapAt(_onRow(tester, tab))),
@@ -244,8 +274,10 @@ void _rowTests() {
         expect(sentBy(commands), [sends]);
         expect(commands.anchors, hasLength(sends == 'tap row b' ? 0 : 1));
         for (final anchor in commands.anchors) {
-          expect(anchor.center.dx, closeTo(place.center.dx, 12));
-          expect(anchor.center.dy, closeTo(place.center.dy, 12));
+          final pressed = sends == 'row more b'
+              ? tester.getCenter(inLibraryRow('b', find.byType(RowMoreButton)))
+              : _onRow(tester, tab);
+          expect(anchor.center, offsetMoreOrLessEquals(pressed, epsilon: 0.1));
         }
       }
     });
@@ -389,6 +421,49 @@ void _statusTests() {
       }
     });
   }
+}
+
+void _cardTests() {
+  testWidgets('each button of the card in place of the rows sends its own '
+      'action', (tester) async {
+    for (final (status, buttons) in const [
+      (
+        EmptyStatus(actions: [PageAction.uploadFiles]),
+        {'Upload files': PageAction.uploadFiles},
+      ),
+      (
+        EmptyStatus(actions: [PageAction.browseServer]),
+        {'Browse server': PageAction.browseServer},
+      ),
+      (
+        ErrorStatus(
+          message: "Couldn't load your library.",
+          canRetry: true,
+          actions: [PageAction.playOffline, PageAction.shuffleDownloaded],
+        ),
+        {
+          'Play offline': PageAction.playOffline,
+          'Shuffle downloaded': PageAction.shuffleDownloaded,
+        },
+      ),
+    ]) {
+      for (final window in _windows) {
+        final commands = await showLibrary(
+          tester,
+          withoutRows(status),
+          window: window,
+        );
+        for (final label in buttons.keys) {
+          await tester.ensureVisible(find.bySemanticsLabel(label).first);
+          await tester.pump();
+          await _press(tester, label);
+        }
+        expect(commands.calls, [
+          for (final action in buttons.values) 'action ${action.name}',
+        ]);
+      }
+    }
+  });
 }
 
 void _otherTabTests() {

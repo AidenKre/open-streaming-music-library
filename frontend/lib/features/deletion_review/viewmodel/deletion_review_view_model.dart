@@ -101,8 +101,9 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   @override
   void pressRemove(String id) {
     if (!_isOpen || _isSending || !_selection.contains(id)) return;
-    _selection = _selection.without(id);
-    if (_selection.isEmpty) return pressCancel();
+    final rest = _selection.without(id);
+    if (rest.isEmpty) return pressCancel();
+    _selection = rest;
     _reviewAnew();
   }
 
@@ -259,7 +260,11 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     EffectsCommands effects,
   ) async {
     try {
-      await _manager.submit(preview, confirmedCount: preview.count);
+      await _manager.submit(
+        preview,
+        confirmedCount: preview.count,
+        mustRemain: request.mustRemain?.uuid,
+      );
       if (!ref.mounted) return;
       _isOpen = false;
       effects.showToast(
@@ -272,7 +277,9 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
         ),
       );
     } on DeletionAwaitingAnswer {
-      _refusal = awaitingAnswerText();
+      _refusal = request.mustRemain == null
+          ? awaitingAnswerText()
+          : pairChangedText;
     } on DeletionNotConfirmable {
       _dropPreview(why: reviewOutOfDateText());
     } on DeleteJobsUnavailable catch (error) {
@@ -302,12 +309,7 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     if (preview == null) return null;
     if (_otherCopy.whyBlocks(preview, _library) case final why?) return why;
     if (!preview.confirmable) {
-      return notConfirmableText(
-        needsRefresh: preview.targets.any(
-          (it) => it.verdict == .revisionUnknown,
-        ),
-        offersRefresh: request.mustRemain == null,
-      );
+      return notConfirmableText(offersRefresh: request.mustRemain == null);
     }
     final uuids = preview.targets.map((it) => it.uuid);
     return _manager.awaitingAnswer(uuids) ? awaitingAnswerText() : null;

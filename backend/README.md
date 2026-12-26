@@ -118,7 +118,7 @@ backend/
 │   │   └── database.db-shm
 │   ├── cover_art/
 │   ├── encoded_cache/       transcoded streams (ENCODED_CACHE_SIZE_GB)
-│   ├── default_cache/       the admin's pre-encoded tracks
+│   ├── default_cache/       the admin's pre-encoded tracks (no size limit)
 │   └── osml.lock
 ├── music/                   MUSIC_LIBRARY_DIR: one folder per user, music/<folder>/
 ├── import/                  IMPORT_DIR: the master admin's import folder
@@ -130,6 +130,16 @@ backend/
 - At start the server creates `import-users/` and an import folder for every user, the admin included. A folder made in advance as `import-users/<name>/` is used by the user with that folder name when they sign up (letter case ignored).
 - `.staging/`, `.uploads/`, `.deleting/` and `.import-unpack/` at the top of `music/` are the server's working folders. `.import-unpack/` holds archives from import folders while they are unpacked and is emptied at each start.
 
+### When the music disk is not there
+
+At its first start the server writes one random value into the file `.server-mark` at the top of `music/` and of `import-users/`. Every later start looks for that value in `music/`. Without it, the server takes the disk for not mounted:
+
+- The log says so at ERROR.
+- The server answers and the library can be browsed, but it does not touch `music/`: uploads, edits, conversions and new accounts are refused, and imports and deletions wait.
+- To go on, mount the disk and start the server again. Waiting uploads and half-finished imports then continue.
+
+If you emptied or replaced `music/` on purpose, write the value back and start the server again. The log line has the whole command, `printf %s VALUE > .server-mark`; run it in `music/` (the file must have no line break). Tracks and uploads whose files are not there are then taken as gone. Copy the file along when you move the library to another disk.
+
 ### Backups and the database files
 
 Every database change is flushed to disk before the server confirms it (SQLite `synchronous=FULL`, with `F_FULLFSYNC` on macOS). A drive that reports a flush it has not done can still lose changes.
@@ -138,7 +148,7 @@ Every database change is flushed to disk before the server confirms it (SQLite `
 - Copy the database only while the server is stopped and no admin command is running.
 - After a clean stop, `database.db` holds everything and the `-wal` file is gone or empty.
 - A `-wal` file that is not empty after a stop holds changes `database.db` does not. Copy all three files together, or start and stop the server first.
-- After an older copy is put back, a device that has read changes made since that copy says that the server was restored, and syncs again only once it is reset (**Settings → Disconnect**).
+- After an older copy is put back, a device that has read changes made since that copy says that the server was restored, and syncs again only once it is reset (**Settings → Disconnect**). Before the reset, let it finish sending its listens again (**Settings → History sync → Details**): the server no longer has those made since the copy.
 
 ## Import folders
 
@@ -161,14 +171,17 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 | Outcome | Where the file goes | Log line |
 | --- | --- | --- |
 | Imported | Moved into the library. An archive is deleted once every audio file in it is imported. | |
+| The same audio, artist, album and file name as a track whose own file is gone from the library | Takes the place of the lost file, once the track's audio hash is stored; the track keeps its edits, plays and lists | |
 | Refused for its content (a duplicate, a failed audio check) | `.imported/` in its import folder | `<file> of user <id> was not imported (<reason>) and was moved to .imported/.` |
 | An archive with a refused track, with no audio, or with audio the server does not import | `.imported/` | a WARNING for audio the server does not import |
+| An audio file that fails the check less than a minute after its last change (its copy may be paused) | Stays; tried again when it changes, after 10 minutes, or at the next start | `import failed: <file> of user <id> (still_arriving)` |
 | Could not be moved to `.imported/` | Stays; tried again at the next start | `import failed: <file> of user <id> (<reason>)` |
-| A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
+| A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move, or, for a track whose file is lost, a missing library folder or an unfinished edit) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
 
 - Moving a file back out of `.imported/` imports it again.
 - The "stays" lines are logged when the file first waits and when it changes, not at every try.
-- An archive still being copied waits until it is complete. A finished archive is unpacked once.
+- An archive still being copied waits until it is complete.
+- A finished archive is unpacked once, unless one of its songs has to wait. It is then unpacked again at each try, but its other songs are not imported a second time, even if they were edited or deleted in the app. The server forgets this when it restarts: the archive is then read anew.
 - A RAR written without its end block (RAR before 3.0, or `-en`) is never imported.
 - The audio check trusts the `.flac` extension: a text file named `.flac` is imported as a track with empty tags that cannot play.
 
@@ -273,6 +286,7 @@ Each path is made absolute at start. See [Where things live on disk](#where-thin
 | --- | --- | --- | --- |
 | `STORAGE_LIMIT_DEFAULT_BYTES` | `107374182400` (100 GiB) | a size of at least 1 byte (`200G`, `1.5T`) or `none` | The storage limit of each user without one of their own. See [Storage limit](#storage-limit). |
 | `STORAGE_FREE_SPACE_FLOOR_BYTES` | `268435456` (256 MiB) | at least 0 | Free disk space the server keeps back |
+| `PRE_ENCODE_FREE_SPACE_RESERVE_BYTES` | `5368709120` (5 GiB) | at least 1073741824 (1 GiB) | Free disk space that pre-encoding leaves on top of `STORAGE_FREE_SPACE_FLOOR_BYTES` |
 | `UPLOAD_MAX_FILES_PER_BATCH` | `100` | at least 1 | Most files in one upload batch |
 | `UPLOAD_MAX_FILE_BYTES` | unset: no limit | at least 1 | Largest file accepted |
 | `UPLOAD_MAX_BATCH_BYTES` | `2147483648` (2 GiB) | at least 1 | Most bytes in one upload batch |
@@ -296,6 +310,8 @@ Archives have no limit on unpacked size or number of audio files.
 | `PREFETCH_LOOKAHEAD` | `20` | whole number | How many tracks ahead playback prefetches |
 
 The admin's tracks are pre-encoded at the admin's streaming quality as they are imported; with `original` nothing is pre-encoded. Other users' tracks are never pre-encoded.
+
+`default_cache/` has no size limit and grows with the admin's library. Pre-encoding stops while the data folder's disk has less free than `STORAGE_FREE_SPACE_FLOOR_BYTES` and `PRE_ENCODE_FREE_SPACE_RESERVE_BYTES` together, and one log line says so. Tracks still play: they are encoded when asked for, into `encoded_cache/`. Once there is room, newly imported tracks are pre-encoded again; the skipped ones follow at the next start or change of quality.
 
 ### Deleting tracks
 

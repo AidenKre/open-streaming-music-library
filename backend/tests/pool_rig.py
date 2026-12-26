@@ -13,7 +13,8 @@ from types import TracebackType
 from typing import NoReturn, Protocol
 
 from app.database import Database
-from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool, base_budget
+from app.services.work_budget import base_budget
+from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
 
 BOOT = "boot-current"
 

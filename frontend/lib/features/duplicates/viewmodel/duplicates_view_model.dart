@@ -14,10 +14,10 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/duplicate_pair_status.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/duplicates/duplicates_decisions.dart';
-import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:riverpod/riverpod.dart';
@@ -66,7 +66,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   /// Whether the answer to a decision was lost, and the list not read since.
   bool _isUnsure = false;
 
-  bool _isUnfinishedKnown = false;
+  bool _areDeletionsKnown = false;
 
   /// The tracks that syncs deleted while the page was open.
   final _deletedTracks = <String>{};
@@ -93,24 +93,23 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   /// Everything but the library, which only a sync brings. What is on screen
   /// stays until the answers are there.
-  void _readAgain() {
+  void _readAgain({bool fromFirstPage = true}) {
     if (_reading.isOffline) return;
     _isUnsure = false;
     unawaited(_readSummary());
     unawaited(_readUnfinished());
-    unawaited(_readList(again: true));
+    unawaited(_readList(again: fromFirstPage));
   }
 
   void _onReconnect() {
     final owesPage = _listError != null && !_isReadingAgain;
-    if (_isUnsure || !owesPage) return _readAgain();
-    unawaited(_readSummary());
-    unawaited(_readUnfinished());
-    unawaited(_readList(again: false));
+    _readAgain(fromFirstPage: _isUnsure || !owesPage);
   }
 
   void _onVerified() {
-    if (!ref.mounted || _reading.isOffline) return;
+    // [_reading] stands still while another page covers this one, and the
+    // server stays verified offline: asking then would never end.
+    if (!ref.mounted || ref.read(offlineModeProvider)) return;
     if (_isUnsure) {
       _readAgain();
     } else {
@@ -118,7 +117,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       if (_listError is BindingNotVerified) {
         unawaited(_readList(again: _isReadingAgain));
       }
-      if (!_isUnfinishedKnown) unawaited(_readUnfinished());
+      if (!_areDeletionsKnown) unawaited(_readUnfinished());
     }
     _show();
   }
@@ -168,8 +167,10 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   Future<void> _readUnfinished() async {
-    final isKnown = await ref.read(deleteJobsManagerProvider).loadUnfinished();
-    _isUnfinishedKnown = _isUnfinishedKnown || isKnown;
+    final isRead = await ref.read(deleteJobsManagerProvider).loadUnfinished();
+    if (!isRead || !ref.mounted) return;
+    _areDeletionsKnown = true;
+    _show();
   }
 
   Future<void> _readSummary() async {
@@ -242,11 +243,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   /// Makes the pair on screen the one that a list read again is searched for.
-  void _keepShownPair() {
-    final shown = _shownOf(_listing);
-    final place = _placeIn(shown);
-    if (place != null) _at = shown[place];
-  }
+  void _keepShownPair() => _at = shownPair ?? _at;
 
   void _land(DuplicatesListing next) {
     _listing = next;
@@ -263,6 +260,13 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   bool _hasPairToShow(DuplicatesListing listing) =>
       placeFrom(_shownOf(listing), _at, isPast: _goesOn) != null;
+
+  /// The pair on screen as the server listed it last.
+  DuplicatePairDto? get shownPair {
+    final shown = _shownOf(_listing);
+    final place = _placeIn(shown);
+    return place == null ? null : shown[place];
+  }
 
   /// The place of the pair on screen in [shown], the pairs of [_listing]. The
   /// last one stands in where none comes after [_at], unless one is on its way.
@@ -297,7 +301,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
       isReading: _isReading,
       isReadingAgain: _isReadingAgain,
       error: _listError,
-    ));
+    ), areDeletionsKnown: _areDeletionsKnown);
   }
 
   void _show() => state = _stateNow();
@@ -366,7 +370,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     required DuplicatePairStatus on,
   }) {
     if (_filter != on || !state.canDecide || state.pair?.id != id) return;
-    final pair = _shownOf(_listing).firstWhere((pair) => pair.key == id);
+    final pair = shownPair!;
     _goTo(pair);
     decide(pair);
   }
@@ -381,6 +385,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     if (_reading.isOffline) return;
     if (_summary.error != null) unawaited(_readSummary());
     if (_listError != null) unawaited(_readList(again: _isReadingAgain));
+    if (!_areDeletionsKnown) unawaited(_readUnfinished());
     _show();
   }
 }

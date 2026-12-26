@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:ui' show Rect;
 
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/media_kind.dart';
 
@@ -10,6 +13,9 @@ import 'package:frontend/models/media_kind.dart';
 class FakeLibraryCommands implements LibraryCommands {
   final calls = <String>[];
 
+  /// When set, [pressRefresh] waits for it.
+  Completer<void>? refreshGate;
+
   /// The place given with each command that opens a menu, in order.
   final anchors = <Rect>[];
 
@@ -17,6 +23,28 @@ class FakeLibraryCommands implements LibraryCommands {
     anchors.add(anchor);
     calls.add('$call $anchor');
   }
+
+  @override
+  void openWith(OpenLibrary library) =>
+      calls.add('open with ${library.fields}');
+
+  @override
+  void pressAction(PageAction action) => calls.add('action ${action.name}');
+
+  @override
+  void pressPickFilter() => calls.add('pick filter');
+
+  @override
+  void pressDownloadPicked() => calls.add('download picked');
+
+  @override
+  void pressDownloadPickedQuality() => calls.add('download picked quality');
+
+  @override
+  void pressConvertPicked() => calls.add('convert picked');
+
+  @override
+  void pressCancelPick() => calls.add('cancel pick');
 
   @override
   void pressTab(MediaKind tab) => calls.add('tab ${tab.name}');
@@ -52,7 +80,10 @@ class FakeLibraryCommands implements LibraryCommands {
   void pressShuffleArtist(String id) => calls.add('shuffle artist $id');
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async {
+    calls.add('refresh');
+    await refreshGate?.future;
+  }
 
   @override
   void pressSettings() => calls.add('settings');

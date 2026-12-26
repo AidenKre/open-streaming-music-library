@@ -31,8 +31,10 @@ class FieldSuggestions extends ChangeNotifier {
     if (!_given.contains(_marked)) _marked = null;
   }
 
+  /// Marks none: the one marked before was for another text.
   void openAfterTyping() {
     _isWanted = true;
+    _marked = null;
     notifyListeners();
   }
 

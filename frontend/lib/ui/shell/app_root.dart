@@ -9,6 +9,7 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/activity/playback_problem_toasts.dart';
 import 'package:frontend/services/allowed_motion.dart';
 import 'package:frontend/services/settings_service.dart';
@@ -36,7 +37,9 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// it too. It changes in place as well.
 ///
 /// While a [FrameRegistration] is below this, problems of the playback are told
-/// in toasts, as [playbackProblemToastsProvider] does while it is watched.
+/// in toasts, as [playbackProblemToastsProvider] does while it is watched, and
+/// the activity feed hears of all that begins and ends, also what does so while
+/// something covers the frame. The feed begins anew with the next frame.
 ///
 /// The effects are taken in order, also those that came before this was in the
 /// tree. Each is acknowledged once, when it is done, and only then is the next
@@ -54,8 +57,9 @@ import 'package:frontend/ui/shell/shown_toast.dart';
 /// safe area there, and is at most 754 pixels wide. On a wide layout it stands
 /// 30 pixels above and 58 from the right side, over the list of a page with two
 /// columns. It lies above all that is on the root navigator, also above a
-/// question or a sheet that opens after it. The Tab key reaches its button as
-/// if it were a part of [child].
+/// question or a sheet that opens after it, but never over a menu, as
+/// [ShownToast] has it. The Tab key reaches its button as if it were a part of
+/// [child].
 ///
 /// The active prompt is a route of the root navigator, in the
 /// [FrameRegistration.area]. It closes when the prompt is no longer the active
@@ -96,12 +100,17 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
   /// Open while there is a frame, so nobody hears of a problem after signing
   /// out.
-  ProviderSubscription<void>? _playbackProblems;
+  final _heldForFrame = <ProviderSubscription<void>>[];
 
   /// Below the [OsmlTheme], for what goes on the root navigator.
   final _themedKey = GlobalKey();
 
   FrameRegistration? get _frame => _frames.lastOrNull?.widget;
+
+  /// For the panels that open while there is no frame.
+  final _areaWithoutFrame = PanelArea();
+
+  PanelArea get _area => _frame?.area ?? _areaWithoutFrame;
 
   /// Work on the navigator waits for a microtask, which never runs in the
   /// middle of a build. The effects and the questions have one each, so that
@@ -142,16 +151,24 @@ class _AppRootState extends ConsumerState<AppRoot> {
     if (!mounted) return;
     _toast?.markNeedsBuild();
     if (_frame == null) {
-      _playbackProblems?.close();
-      _playbackProblems = null;
-    } else {
-      _playbackProblems ??= ref.listenManual(
-        playbackProblemToastsProvider,
-        (_, _) {},
-      );
+      _letGo();
+    } else if (_heldForFrame.isEmpty) {
+      _heldForFrame
+        ..add(ref.listenManual(playbackProblemToastsProvider, (_, _) {}))
+        ..add(ref.listenManual(activityFeedProvider, (_, _) {}));
     }
     _takeEffect();
   });
+
+  void _letGo() {
+    if (_heldForFrame.isEmpty) return;
+    for (final held in _heldForFrame) {
+      held.close();
+    }
+    _heldForFrame.clear();
+    // Else the next one who signs in reads what ended before.
+    ref.invalidate(activityFeedProvider);
+  }
 
   /// Takes one effect. Its acknowledgement changes the queue, which brings the
   /// next one in a microtask of its own.
@@ -217,7 +234,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
     final commands = ref.read(promptCommandsProvider);
     final route = ConfirmPromptRoute(
-      area: _frame?.area ?? PanelArea(),
+      area: _area,
       prompt: prompt,
       onConfirm: () => commands.confirm(prompt),
       onCancel: () => commands.cancel(prompt),
@@ -240,7 +257,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
 
     final commands = ref.read(downloadQualityCommandsProvider);
     final panel = _qualityPanel = PanelRoute<void>(
-      area: _frame?.area ?? PanelArea(),
+      area: _area,
       builder: (_) => const DownloadQualityDialog(),
     )..takeThemesFrom(_themedKey.currentContext!);
     unawaited(
@@ -266,6 +283,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
           child: ShownToast(
             id: id,
             message: message,
+            area: _area,
             frameHeight: _frame?.bottomHeight ?? 0,
             // Its time runs until the next frame, also when another toast has
             // taken its place by then.
@@ -291,6 +309,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
   void dispose() {
     _removeToast();
     _focus.dispose();
+    _areaWithoutFrame.dispose();
     super.dispose();
   }
 
