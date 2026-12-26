@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from app.core.invariant import not_none
 from app.database import DatabaseError
+from app.database.track_writes import AudioColumns
 from app.library import Library
 from app.models.track import Track
 from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
@@ -88,13 +89,15 @@ class LostTracks:
         False when the database did not take them."""
         meta = track.metadata
         try:
-            revision = self._library.refresh_track_audio_properties(
+            revision = self._library.refresh_same_audio_file(
                 track.uuid_id,
-                codec=meta.codec,
-                bitrate_kbps=meta.bitrate_kbps,
-                sample_rate_hz=meta.sample_rate_hz,
-                channels=meta.channels,
-                duration=meta.duration,
+                AudioColumns(
+                    meta.codec,
+                    meta.bitrate_kbps,
+                    meta.sample_rate_hz,
+                    meta.channels,
+                    meta.duration,
+                ),
                 file_size=snapshot_size(stat_snapshot(track.file_path)),
             )
         except DatabaseError as e:

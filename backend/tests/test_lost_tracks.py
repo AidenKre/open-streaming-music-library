@@ -22,6 +22,7 @@ from app.services.pipeline import make_pipeline
 from app.services.track_locks import TrackLocks
 from tests import name_clash_rig
 from tests.conftest import ConfigureApp
+from tests.identity_worker_fixtures import set_identity, sql
 from tests.name_clash_rig import META, Rig
 from tests.observer_stand_in import InertObserver
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
@@ -129,6 +130,29 @@ def test_the_same_song_takes_the_place_of_the_lost_file(rig: LostRig) -> None:
     assert (meta.codec, meta.duration, meta.bitrate_kbps) == ("alac", 2.5, 900)
     assert (meta.sample_rate_hz, meta.channels) == (48000, 1)
     rig.identity_signal.notify.assert_called_once_with()
+
+
+def test_putting_the_file_back_keeps_what_is_known_about_its_audio(rig: LostRig) -> None:
+    rig.seed_track("other.flac", b"one|tags")
+    lost = rig.lose("song.flac", b"one|tags")
+    set_identity(rig.db, lost.uuid_id, fp_state="current")
+    a, b = sorted(t.uuid_id for t in rig.tracks())
+    sql(
+        rig.db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
+        " sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)",
+        (rig.db.owner_id, a, b),
+    )
+    known = (
+        "SELECT exact_digest, fp_state FROM track_audio_identity WHERE uuid_id = ?",
+        (lost.uuid_id,),
+    )
+    pairs = ("SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates",)
+    before = sql(rig.db, *known), sql(rig.db, *pairs)
+
+    assert rig.drop("song.flac", b"one|tags") is ImportOutcome.IMPORTED
+
+    assert (sql(rig.db, *known), sql(rig.db, *pairs)) == before
 
 
 def test_a_lost_numbered_file_is_put_back_and_other_audio_goes_beside_it(rig: LostRig) -> None:
@@ -263,7 +287,7 @@ def test_a_file_the_database_does_not_take_goes_back_to_the_import_folder(
 ) -> None:
     lost = rig.lose("song.flac", b"one|tags")
     monkeypatch.setattr(
-        rig.db, "refresh_track_audio_properties", Mock(side_effect=DatabaseRefused("locked"))
+        rig.db, "refresh_same_audio_file", Mock(side_effect=DatabaseRefused("locked"))
     )
 
     assert rig.drop("song.flac", b"one|tags") is ImportOutcome.DATABASE_ERROR

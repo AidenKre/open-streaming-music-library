@@ -751,26 +751,28 @@ class TracksPart(DatabaseCore):
         The audio identity is marked stale ('settle') in the same transaction.
         Returns the new revision, or None when the owner has no such track."""
         _require_owner(owner_id)
+        audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
         with self._connection(commit=True) as conn:
-            owned = conn.execute(
-                "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner_id),
-            ).fetchone()
-            if owned is None:
-                return None
-            audio = AudioColumns(codec, bitrate_kbps, sample_rate_hz, channels, duration)
-            revision = self._apply_conversion_result(
-                conn, uuid_id, audio, file_path=file_path, file_size=file_size
+            return self._refresh_file_in(
+                conn,
+                uuid_id,
+                audio,
+                "settle",
+                owner_id=owner_id,
+                file_path=file_path,
+                file_size=file_size,
             )
-            # The file changed after import: every identity layer is stale.
-            self._mark_audio_identity_stale_in(conn, uuid_id, "settle")
-            # The mark says the old file's art was unusable; the new file's is unread.
-            conn.execute(
-                "UPDATE trackmetadata SET cover_art_unusable = 0 "
-                "WHERE uuid_id = ? AND cover_art_unusable = 1",
-                (uuid_id,),
+
+    def refresh_same_audio_file(
+        self, uuid_id: str, audio: AudioColumns, *, owner_id: int, file_size: int | None
+    ) -> int | None:
+        """``refresh_track_audio_properties`` for a new file that holds the track's
+        audio: the hash, the fingerprint and the duplicate pairs are kept."""
+        _require_owner(owner_id)
+        with self._connection(commit=True) as conn:
+            return self._refresh_file_in(
+                conn, uuid_id, audio, "tag_write", owner_id=owner_id, file_size=file_size
             )
-            return revision
 
     def filter_owned_track_uuids(self, uuid_ids: list[str], *, owner_id: int) -> list[str]:
         """The given uuids that are the owner's tracks, in input order

@@ -85,6 +85,7 @@ OWNED = {
     "settle_swapped_conversion_job",
     "bump_track_revision",
     "refresh_track_audio_properties",
+    "refresh_same_audio_file",
     "list_journal_entries",
     "get_journal_entry",
     "has_journal_entry_for_uuid",
@@ -657,6 +658,9 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         lambda db: Database.set_storage_limit(
             db, StorageLimitKind.NONE, owner_id=_ANY_OWNER_AS_ANY
         ),
+        lambda db: Database.refresh_same_audio_file(
+            db, "u", AudioColumns("flac", 1.0, 1, 1), owner_id=_ANY_OWNER_AS_ANY, file_size=None
+        ),
         lambda db: Database.refresh_track_audio_properties(
             db,
             "u",
@@ -684,6 +688,7 @@ _ANY_OWNER_AS_ANY: Any = ANY_OWNER
         "delete_journal_entry",
         "set_user_setting",
         "set_storage_limit",
+        "refresh_same_audio",
         "refresh_audio",
     ],
 )
