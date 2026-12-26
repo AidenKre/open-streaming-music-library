@@ -877,7 +877,6 @@ class UploadsOverview {
     // Its run waits for the folder pick, which covers this file.
     final forFolder =
         waitsForFolder && UploadStateGroup.needsBytesHere.contains(state);
-    // An adopted row whose bytes another device is sending.
     final fromOtherDevice = sentFromOtherDevice(
       state,
       bytesHere: i.bytesOnThisDevice,
