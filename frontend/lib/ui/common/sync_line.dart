@@ -29,7 +29,7 @@ class SyncLineView extends StatelessWidget {
       SyncFailedLine.sentence,
       action: (label: 'Try again', onTap: onTryAgain),
     ),
-    SyncRefusedLine(:final message) => StatusLine.failed(message!),
+    SyncRefusedLine(:final message) => StatusLine.failed(message),
     ServerRestoredLine() => StatusLine.failed(
       ServerRestoredLine.sentence,
       action: (label: 'Settings', onTap: onOpenSettings),

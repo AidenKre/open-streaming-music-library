@@ -97,15 +97,15 @@ def test_auth_refusals_are_stamped(app_client: AppClient) -> None:
     instance_id = _instance_id(app_client)
     app_client.headers.pop("Authorization")
 
-    missing = app_client.get("/tracks")
+    missing = app_client.get("/changes")
     assert missing.status_code == 401
     _assert_stamped(missing, instance_id)
 
-    bad = app_client.get("/tracks", headers={"Authorization": "Bearer not-a-real-token"})
+    bad = app_client.get("/changes", headers={"Authorization": "Bearer not-a-real-token"})
     assert bad.status_code == 401
     _assert_stamped(bad, instance_id)
 
-    malformed = app_client.get("/tracks", headers={"Authorization": "Basic abc"})
+    malformed = app_client.get("/changes", headers={"Authorization": "Basic abc"})
     assert malformed.status_code == 401
     _assert_stamped(malformed, instance_id)
 
@@ -122,15 +122,15 @@ def test_authenticated_answers_are_stamped(app_client: AppClient) -> None:
     track = _add_track(app_client)
 
     cases = [
-        (app_client.get("/tracks"), 200),
+        (app_client.get("/changes"), 200),
         (app_client.get(f"/tracks/{track}"), 200),
         (app_client.get(f"/tracks/{UNKNOWN}"), 404),  # handler 404
         (app_client.get("/tracks/nope"), 404),  # router 404
         (app_client.get("/no-such-prefix"), 404),
         (app_client.get("/tracks/warm"), 405),  # router 405
-        (app_client.options("/tracks"), 405),
+        (app_client.options("/changes"), 405),
         (app_client.patch(f"/tracks/{track}", json={"bogus": 1}), 422),
-        (app_client.get("/tracks/", follow_redirects=False), 307),  # slash redirect
+        (app_client.get("/changes/", follow_redirects=False), 307),  # slash redirect
     ]
     for response, status in cases:
         assert response.status_code == status, (status, response.text)
@@ -207,7 +207,7 @@ def test_the_stamp_is_read_once_at_startup(
 
     monkeypatch.setattr(app_client.app.state.database, "get_server_instance_id", unavailable)
 
-    response = app_client.get("/tracks")
+    response = app_client.get("/changes")
     assert response.status_code == 200
     _assert_stamped(response, instance_id)
     app_client.headers.pop("Authorization")

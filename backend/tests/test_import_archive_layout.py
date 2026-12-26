@@ -26,6 +26,7 @@ from app.services.ingestion import Ingestor
 from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import stored_tracks
 from tests.schema_fixtures import INIT_SQL
 
 # Tags per file name (an untagged member has none).
@@ -139,7 +140,7 @@ def test_an_archive_imports_by_tags_and_file_names_only(tmp_path: Path) -> None:
     assert sorted(seen) == ["01 Song.flac", "01 Song.flac", "x.mp3"]  # audio only, by name
     # One album folder from the tags; the second disc's taken name is numbered;
     # covers, cue and lyrics files are never imported.
-    tracks = db.get_tracks(owner_id=sam)
+    tracks = stored_tracks(db, owner_id=sam)
     assert len(tracks) == 2
     assert {Path(t.file_path).parent.name for t in tracks} == {"OK Computer"}
     assert sorted(Path(t.file_path).name for t in tracks) == ["01 Song (2).flac", "01 Song.flac"]

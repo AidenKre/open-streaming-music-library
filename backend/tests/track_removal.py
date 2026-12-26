@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from tests.owned_database import OwnedTestDatabase
 
 
-def _database_and_owner(
+def database_and_owner(
     target: "Library | OwnedTestDatabase", owner_id: int | None
 ) -> "tuple[Database, int]":
     """``target`` is a ``Library`` (its owner) or a ``Database`` (``owner_id``,
@@ -39,7 +39,7 @@ def tombstone_uuids(
     """The ids of the tracks the owner holds a tombstone for, read with plain
     SQL (clients learn of a deletion through ``get_changes``; the product has
     no other reader). ``target`` as for ``delete_track``."""
-    database, owner_id = _database_and_owner(target, owner_id)
+    database, owner_id = database_and_owner(target, owner_id)
     conn = sqlite3.connect(database.context.database_path)
     try:
         return [
@@ -68,7 +68,7 @@ def delete_track(
     track (unknown, another user's, already deleted), or the database is busy
     (locked by another connection past ``timeout``). Anything else raises, a
     broken statement included."""
-    database, owner_id = _database_and_owner(target, owner_id)
+    database, owner_id = database_and_owner(target, owner_id)
     try:
         with database._connection(commit=True, timeout=timeout, immediate=True) as conn:
             database._delete_track_in(conn, uuid_id, owner_id=owner_id)
