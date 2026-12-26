@@ -203,7 +203,11 @@ void _everyRowTests() {
       await _draw(
         tester,
         UploadsStage(
-          state: uploadsState(counts: {.all: rows.length}, isUploading: true),
+          state: uploadsState(
+            counts: {.all: rows.length},
+            // Only the first part has files that this device sends.
+            isUploading: part == 0,
+          ),
           rows: rows,
         ),
         name: 'every_state_${part + 1}',

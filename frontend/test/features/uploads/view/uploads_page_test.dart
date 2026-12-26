@@ -330,8 +330,14 @@ void _progressTests() {
     expect(sending().progress, (part: 0.3));
 
     await stage.change(tester, stage.sent, const {
-      0: UploadSent(sizeText: '9.0 MB of 18.0 MB', fraction: 0.5),
-      1: UploadSent(sizeText: '19.0 MB of 24.0 MB', fraction: 0.78),
+      'Still Air.flac': UploadSent(
+        sizeText: '9.0 MB of 18.0 MB',
+        fraction: 0.5,
+      ),
+      'Open Light.flac': UploadSent(
+        sizeText: '19.0 MB of 24.0 MB',
+        fraction: 0.78,
+      ),
     });
     expect(sending().progress, (part: 0.5));
     expect(sending().details, ['Uploading', '9.0 MB of 18.0 MB']);
