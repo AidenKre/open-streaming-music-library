@@ -225,7 +225,7 @@ class SyncService {
     }
     await _binding.runFenced(_bindingToken, () async {
       if (dto != null) {
-        await _store(dto, effects, rebuildParentFts: rebuildParentFts);
+        await _store([dto], effects, rebuildParentFts: rebuildParentFts);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
         return;
       }
@@ -249,25 +249,32 @@ class SyncService {
 
   /// Writes [track] as the server has it now, as a page of changes would. It
   /// takes no turn: the caller holds the edit mutex.
-  Future<void> storeTrack(ClientTrackDto track) =>
-      _binding.runFenced(_bindingToken, () => _store(track, _SyncEffects()));
+  Future<void> storeTrack(ClientTrackDto track) => storeTracks([track]);
+
+  /// [storeTrack] for all of [tracks] in one write, with one update of the
+  /// search.
+  Future<void> storeTracks(List<ClientTrackDto> tracks) =>
+      _binding.runFenced(_bindingToken, () => _store(tracks, _SyncEffects()));
 
   Future<void> _store(
-    ClientTrackDto track,
+    List<ClientTrackDto> tracks,
     _SyncEffects effects, {
     bool rebuildParentFts = true,
   }) async {
     final before = await _readSearchBefore(
-      {track.uuidId},
-      upserted: [if (rebuildParentFts) track],
+      {for (final track in tracks) track.uuidId},
+      upserted: [if (rebuildParentFts) ...tracks],
     );
     // A version this device has read already may spell its artist or album as
     // they were before a later change of another track.
-    final isKnown = await _db.revisionOf(track.uuidId) == track.revision;
+    final known = {
+      for (final track in tracks)
+        if (await _db.revisionOf(track.uuidId) == track.revision) track.uuidId,
+    };
     effects.parentRowsPruned += await _upsertTracks(
-      [track],
+      tracks,
       rebuildParentFts: rebuildParentFts,
-      keepsParentRows: isKnown,
+      keepingParentRows: known,
     );
     await _db.applySearchDelta(
       before,
@@ -321,11 +328,12 @@ class SyncService {
   }
 
   /// Returns how many artist and album rows the orphan prune removed. With
-  /// [keepsParentRows], an artist or album that is here keeps its row.
+  /// the tracks in [keepingParentRows], an artist or album that is here keeps
+  /// its row.
   Future<int> _upsertTracks(
     List<ClientTrackDto> tracks, {
     bool rebuildParentFts = true,
-    bool keepsParentRows = false,
+    Set<String> keepingParentRows = const {},
   }) async {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
@@ -348,7 +356,7 @@ class SyncService {
             batch.insert(
               _db.artists,
               artistRow,
-              mode: keepsParentRows
+              mode: keepingParentRows.contains(dto.uuidId)
                   ? InsertMode.insertOrIgnore
                   : InsertMode.insertOrReplace,
             );
@@ -371,7 +379,7 @@ class SyncService {
             batch.insert(
               _db.albums,
               albumRow,
-              mode: keepsParentRows
+              mode: keepingParentRows.contains(dto.uuidId)
                   ? InsertMode.insertOrIgnore
                   : InsertMode.insertOrReplace,
             );

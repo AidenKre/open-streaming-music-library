@@ -5,6 +5,7 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
+import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -24,7 +25,8 @@ enum RefusedBatch {
   /// It stays in the queue, and in the way of the edits behind it.
   waits,
 
-  /// It can be sent again at once, without the tracks that were deleted.
+  /// It can be sent again at once: on newer versions of its tracks, or
+  /// without those that were deleted.
   goesAgain,
 
   /// It is rejected, and the edits behind it may go.
@@ -240,8 +242,8 @@ class BatchEditSender {
       _record(token, () => db.settleSavedBatch(entryId, saved.revisions));
 
   /// The server refused [batch] with [e]. [maybeSaved]: a request for it was
-  /// sent whose outcome is not known. Throws a [FormatException], with nothing
-  /// recorded, when this app cannot read [e].
+  /// sent whose outcome is not known. Throws, with nothing recorded, when this
+  /// app cannot read [e] or the server does not give a track in conflict.
   Future<RefusedBatch> recordRefusal(
     SentBatch batch,
     ApiException e,
@@ -278,6 +280,9 @@ class BatchEditSender {
         return RefusedBatch.rejected;
       case EditInConflict():
         final conflicts = batchEditConflictsFromJson(e.details!);
+        if (await _buildOnNewVersions(batch.entryId, conflicts.keys, token)) {
+          return RefusedBatch.goesAgain;
+        }
         await _record(
           token,
           () => db.setBatchInConflict(batch.entryId, conflicts),
@@ -297,5 +302,36 @@ class BatchEditSender {
         );
     }
     return RefusedBatch.waits;
+  }
+
+  /// Reads the tracks [uuids] that batch [entryId] is behind on, up to the
+  /// first with a changed tag. True when none has one, and the batch goes
+  /// again.
+  Future<bool> _buildOnNewVersions(
+    int entryId,
+    Iterable<String> uuids,
+    String token,
+  ) async {
+    final versions = <ClientTrackDto>[];
+    try {
+      for (final uuid in uuids) {
+        final version = await api.getTrack(uuid);
+        if (!await db.holdsTagsBefore(entryId, version)) return false;
+        versions.add(version);
+      }
+    } on ApiException catch (e) {
+      if (editRefusalOf(e) is EditWaits) rethrow;
+      return false;
+    }
+    final sync = ref.read(trackSyncProvider.notifier);
+    return mutex.run(
+      () => binding.runFenced(token, () async {
+        final build = await db.buildBatchOn(entryId, versions);
+        if (build == BatchBuild.built) {
+          await sync.storeTracks(token, versions);
+        }
+        return build != BatchBuild.asks;
+      }),
+    );
   }
 }

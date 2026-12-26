@@ -274,7 +274,8 @@ class PendingEdits extends Table {
   TextColumn get writeMode => text()();
 
   /// The track revision this edit builds on: the one the person saw, or the
-  /// newest that their own earlier edits have made since. Nullable = "unknown
+  /// newest that their own earlier edits have made since, or one on the server
+  /// that changed no tag. Nullable = "unknown
   /// base" → forces the conflict path on flush. A batch has one per track
   /// ([PendingBatchTracks.baseRevision]).
   IntColumn get baseRevision => integer().nullable()();
@@ -292,6 +293,11 @@ class PendingEdits extends Table {
   /// resolution can rebase onto it. A batch has one per track
   /// ([PendingBatchTracks.serverRevision]).
   IntColumn get serverRevision => integer().nullable()();
+
+  /// A tag of the track may differ from what it was at [baseRevision]: the
+  /// person is asked about a newer version, whatever tags it has. A batch has
+  /// one per track ([PendingBatchTracks.tagsChanged]).
+  BoolColumn get tagsChanged => boolean().withDefault(const Constant(false))();
 
   /// The track's editable columns without this edit (JSON): as they were at the
   /// first edit joined here, or as a sync brought them since. Lets "take
@@ -343,6 +349,9 @@ class PendingBatchTracks extends Table {
   /// The server's current revision of the track, when the last answer named it
   /// in a conflict.
   IntColumn get serverRevision => integer().nullable()();
+
+  /// [PendingEdits.tagsChanged] for this track.
+  BoolColumn get tagsChanged => boolean().withDefault(const Constant(false))();
 
   /// The track's editable columns before the edit (JSON); null for a track the
   /// batch was not made with and this device does not show the edit on.

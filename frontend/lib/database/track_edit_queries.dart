@@ -55,20 +55,28 @@ mixin _TrackEditQueries
   /// ones as one of its own. One that replaces every field of the edit in
   /// conflict answers that question, and builds on the version it was about; a
   /// year or a date replaces both. A rejected edit was undone and is not shown
-  /// any more.
+  /// any more. An answer from a form that shows a field it writes with another
+  /// value than the track has now was opened before that: it asks again.
   ///
-  /// [baseRevision] is the version the person saw. If it is one that their own
-  /// edits have replaced since, the edit builds on the newest of those.
+  /// [baseRevision] is the version the person saw, with the tags [seenTags].
+  /// If it is one that their own edits have replaced since, the edit builds on
+  /// the newest of those ([_buildOnSeenTags] for any other).
   Future<void> saveTrackEdit(
     String uuid,
     MetadataEdit edit, {
     required EditWriteMode writeMode,
     required int? baseRevision,
     required int now,
+    Map<String, Object?>? seenTags,
   }) => transaction(() async {
     final taken = await _takenInBy(uuid, edit);
     final (:answered, :rejected, joined: _) = taken;
     var joined = taken.joined;
+    // Read before anything is undone: a form opened now shows these.
+    final isUnseen =
+        answered != null &&
+        seenTags != null &&
+        await _showsOther(uuid, edit, seenTags);
     final mode = Value(_modeWith(writeMode, [joined, answered]).wire);
     if (answered != null) await _undoEdit(answered);
     for (final over in [?answered, ?rejected]) {
@@ -76,6 +84,7 @@ mixin _TrackEditQueries
     }
     // A later rename can have got the track back, and the edit goes behind it.
     if (joined != null) joined = (await _takenInBy(uuid, edit)).joined;
+    (int, Map<String, Object?>)? added;
     if (joined != null) {
       await _writeEntry(
         joined.id,
@@ -88,27 +97,62 @@ mixin _TrackEditQueries
         ),
       );
     } else {
+      final original = await readEditableColumns(uuid);
       final id = await into(pendingEdits).insert(
         PendingEditsCompanion(
           uuidId: Value(uuid),
           valuesJson: Value(jsonEncode(edit.toPayload())),
           writeMode: mode,
           baseRevision: Value(baseRevision),
-          originalValuesJson: Value(
-            jsonEncode(await readEditableColumns(uuid)),
-          ),
+          originalValuesJson: Value(jsonEncode(original)),
           updatedAt: Value(now),
         ),
       );
       await _buildOnOwnEdits(pendingEdits, pendingEdits.id, id);
+      added = (id, original);
     }
     if (answered?.serverRevision case final revision?) {
       await _buildLaterEditsOn([
         (uuid: uuid, from: null, to: revision),
       ], after: answered!.id);
     }
+    if (added case (final id, final original)) {
+      await _buildOnSeenTags(
+        pendingEdits,
+        pendingEdits.id,
+        id,
+        seen: {uuid: ?seenTags},
+        now: {uuid: original},
+      );
+    }
+    if (isUnseen) {
+      await _askAgain(joined?.id ?? added!.$1, answered.serverRevision);
+    }
     await applyOptimisticTrackEdit(uuid, withYearAndDate(edit.toPayload()));
   });
+
+  /// Whether a field that [edit] writes on the track [uuid] shows another value
+  /// now than [seen], on the form it was made on.
+  Future<bool> _showsOther(
+    String uuid,
+    MetadataEdit edit,
+    Map<String, Object?> seen,
+  ) async {
+    final shown = await readEditableColumns(uuid);
+    return withYearAndDate(
+      edit.toPayload(),
+    ).keys.any((field) => seen[field] != shown[field]);
+  }
+
+  /// The edit [entryId] answers a question from a form that did not show what
+  /// it writes over: it asks in turn.
+  Future<void> _askAgain(int entryId, int? serverRevision) async {
+    await setTrackEditInConflict(entryId, serverRevision);
+    await _writeEntry(
+      entryId,
+      const PendingEditsCompanion(tagsChanged: Value(true)),
+    );
+  }
 
   /// The write mode [edit] of the track [uuid] is queued with when the person
   /// asks for [requested].
@@ -284,8 +328,16 @@ mixin _TrackEditQueries
                 status: const Constant(PendingEditStatus.pending),
                 baseRevision: pendingEdits.serverRevision,
                 serverRevision: const Constant(null),
+                tagsChanged: CustomExpression(
+                  _tagsChangedAfterAnswer(
+                    'pending_edits.uuid_id',
+                    'pending_edits.server_revision',
+                  ),
+                ),
               ),
             );
-    return waiting > 0 || await rebaseBatch(entryId);
+    final isKept = waiting > 0 || await rebaseBatch(entryId);
+    if (isKept) await _buildRenamesBehind(entryId);
+    return isKept;
   });
 }

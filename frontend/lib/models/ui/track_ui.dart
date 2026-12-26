@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:frontend/models/duration_text.dart';
+import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/known_total.dart';
 import 'package:frontend/models/track_names.dart';
 
@@ -99,6 +100,11 @@ class TrackUI {
     'track_number' => trackNumber,
     'disc_number' => discNumber,
     _ => null,
+  };
+
+  /// [editableValue] of every editable field, by its key.
+  Map<String, Object?> get editableTags => {
+    for (final key in editableMetadataColumns) key: editableValue(key),
   };
 
   String get subtitle =>

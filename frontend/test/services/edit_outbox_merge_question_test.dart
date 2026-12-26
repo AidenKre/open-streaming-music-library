@@ -332,6 +332,7 @@ void _propertyTests() {
       final run = _RandomRun(server, await _offlineApp(server), Random(seed));
       for (var step = 0; step < 25; step++) {
         await run.step();
+        await run.noteQuestions();
         run.expectOnlyAgreed('step $step');
       }
 
@@ -341,7 +342,7 @@ void _propertyTests() {
         await run.answerAll(agrees: () => true);
       }
       run.expectOnlyAgreed('the end');
-      expect(run.asked, isPositive);
+      expect(run.hasAsked, isTrue);
       expect(await h.entries(), isEmpty);
     });
   }
@@ -359,8 +360,13 @@ class _RandomRun {
   /// The artist the person last agreed to merge with, per batch.
   final _agreed = <String, int?>{};
 
-  /// How often the person agreed to a merge they were asked about.
-  int asked = 0;
+  /// Whether a rename asked at all. Another device can make the merge before
+  /// the person answers, and the question goes.
+  bool hasAsked = false;
+
+  Future<void> noteQuestions() async => hasAsked |= (await h.entries()).any(
+    (entry) => entry.askedMergeArtistId != null,
+  );
 
   T _pick<T>(Iterable<T> from) => from.elementAt(random.nextInt(from.length));
 
@@ -421,7 +427,7 @@ class _RandomRun {
           final asked = entry.askedMergeArtistId;
           if (asked != null) {
             _agreed[entry.batchId!] = asked;
-            this.asked++;
+            hasAsked = true;
           }
           await h.outbox.resolveKeepMine(entry.id);
         case PendingEditStatus.conflicted:

@@ -26,10 +26,11 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
 
   GetInfoCollectionReading? _lastReading;
 
-  /// The album or artist when Edit was pressed, and the revision of each of its
-  /// tracks then.
+  /// The album or artist when Edit was pressed, and the revision and the tags
+  /// of each of its tracks then.
   CollectionScope? _editedScope;
   Map<String, int?> _editedRevisions = const {};
+  Map<String, Map<String, Object?>> _editedTags = const {};
 
   GetInfoCollectionReading get _reading => _lastReading!;
 
@@ -54,6 +55,9 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
     _editedScope = info.scope;
     _editedRevisions = {
       for (final track in info.editedTracks) track.uuidId: track.revision,
+    };
+    _editedTags = {
+      for (final track in info.editedTracks) track.uuidId: track.editableTags,
     };
   }
 
@@ -107,6 +111,7 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
       tracks: tracks,
       edit: changes,
       writeMode: mode,
+      seenTags: _editedTags,
     );
   }
 
@@ -138,6 +143,7 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
       mergeWith: merge?.into,
       writeMode: mode,
       seenRevisions: _editedRevisions,
+      seenTags: _editedTags,
     );
   }
 

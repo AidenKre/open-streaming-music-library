@@ -419,6 +419,7 @@ PendingEdit sentBatch(
   writeMode: 'db_only',
   status: 'sent',
   originalValuesJson: jsonEncode({'album': ?album, 'artist': artist}),
+  tagsChanged: false,
   sent: true,
   onOwnRow: false,
   updatedAt: 0,

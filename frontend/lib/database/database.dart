@@ -40,6 +40,7 @@ part 'download_state_queries.dart';
 part 'edit_outbox_queries.dart';
 part 'list_track_queries.dart';
 part 'moved_track_queries.dart';
+part 'newer_version_queries.dart';
 part 'query_parameters.dart';
 part 'search_index.dart';
 part 'tables.dart';
@@ -206,6 +207,7 @@ class AppDatabase extends _$AppDatabase
         _EditOutboxQueries,
         _MovedTrackQueries,
         _BatchEditQueries,
+        _NewerVersionQueries,
         _TrackEditQueries
     implements LocalResettable {
   AppDatabase(super.e);

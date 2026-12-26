@@ -152,6 +152,10 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     if (isGood && ref.mounted) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
+    // Before the batches are sent: a rename may have nothing left to ask.
+    if (isGood && ref.mounted) {
+      await ref.read(editOutboxProvider).closeMootMergeQuestions();
+    }
     // Not awaited: a batch can take minutes.
     if (sendsBatches && ref.mounted) {
       unawaited(ref.read(editOutboxProvider).sendBatches());
@@ -188,6 +192,10 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// mutex. So it claims no run.
   Future<void> storeTrack(String bindingToken, ClientTrackDto track) =>
       _service(bindingToken).storeTrack(track);
+
+  /// [storeTrack] for all of [tracks] in one write.
+  Future<void> storeTracks(String bindingToken, List<ClientTrackDto> tracks) =>
+      _service(bindingToken).storeTracks(tracks);
 
   SyncService _service(String bindingToken) => SyncService(
     db: ref.read(databaseProvider),

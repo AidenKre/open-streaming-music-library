@@ -437,6 +437,7 @@ Future<int> _rebuildsOfTakeServer(int count) async {
     server.change(uuid, {'title': 'Theirs'});
   }
   await h.outbox.flush();
+  server.http.requests.clear(); // what the conflict read is not counted
   server.answerOnce(diskFull);
   log.statements.clear();
 
@@ -541,6 +542,7 @@ Future<String> _longAlbumConflict(
     server.change(uuid, theirs);
   }
   await h.outbox.flush();
+  server.http.requests.clear(); // what the conflict read is not counted
   return edit;
 }
 
