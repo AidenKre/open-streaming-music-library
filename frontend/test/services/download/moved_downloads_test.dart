@@ -8,12 +8,14 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:path/path.dart' as p;
 
 import '../../helpers/library_seed.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 late AppDatabase _db;
@@ -69,6 +71,7 @@ void main() {
   _downloadTests();
   _cleanupTests();
   _startTests();
+  _failedLookTests();
 }
 
 void _downloadTests() {
@@ -182,5 +185,60 @@ void _startTests() {
     addTearDown(refused.close);
 
     await expectLater(findMovedDownloads(refused, () async => _new), completes);
+  });
+}
+
+/// The check for lost files as the app wires it, in the moved folder.
+DownloadReconciliationService _appCheck() => testContainer(
+  db: _db,
+  offline: true,
+  overrides: [
+    coverArtDirectoryProvider.overrideWithValue(Directory('/covers')),
+    downloadDirectoryProvider.overrideWithValue(() async => _new),
+  ],
+).read(downloadReconciliationServiceProvider);
+
+/// Refuses the new path of track b, as a full disk may. Clearing a row still
+/// works.
+Future<void> _refuseNewPathOfB() => _db.customStatement(
+  'CREATE TRIGGER no_room BEFORE UPDATE ON tracks '
+  "WHEN NEW.uuid_id = 'b' AND NEW.file_path IS NOT NULL "
+  "BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+);
+
+void _failedLookTests() {
+  group('a new path that cannot be stored', () {
+    late Map<String, (String?, String?)> before;
+
+    setUp(() async {
+      for (final uuid in ['a', 'b']) {
+        await _write(_in(_old, '$uuid.m4a'));
+        await _record(uuid, _in(_old, '$uuid.m4a'));
+      }
+      await _old.rename(_new.path);
+      await _refuseNewPathOfB();
+      before = await _storedPaths();
+    });
+
+    test('ends the check with every download kept, and the next check finds '
+        'them', () async {
+      await _start();
+      final check = _appCheck();
+
+      await expectLater(check.reconcile(), throwsA(anything));
+      expect(await _storedPaths(), before);
+
+      await _db.customStatement('DROP TRIGGER no_room');
+      expect(await check.reconcile(), isFalse);
+      expect(await _storedPaths(), {
+        for (final uuid in ['a', 'b']) uuid: (_in(_new, '$uuid.m4a'), null),
+      });
+    });
+
+    test('keeps the download whose file playback did not find', () async {
+      await expectLater(_appCheck().reconcileTrack('a'), throwsA(anything));
+
+      expect(await _storedPaths(), before);
+    });
   });
 }

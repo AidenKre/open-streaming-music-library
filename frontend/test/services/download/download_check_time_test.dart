@@ -36,6 +36,9 @@ void main() {
       offline: true,
       overrides: [
         coverArtDirectoryProvider.overrideWithValue(Directory('/covers')),
+        downloadDirectoryProvider.overrideWithValue(
+          () async => Directory('/downloads'),
+        ),
       ],
     );
     _exists = (_) => true;
