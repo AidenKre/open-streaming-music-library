@@ -19,6 +19,7 @@ import 'package:frontend/ui/shell/frame_page_area.dart';
 import 'package:frontend/ui/shell/frame_rain.dart';
 import 'package:frontend/ui/shell/frame_tabs.dart';
 import 'package:frontend/ui/shell/frame_top_bar.dart';
+import 'package:frontend/ui/shell/page_keyboard.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
@@ -84,7 +85,8 @@ typedef PlayerPartBuilder =
 /// would leave no room for a line of input below it. The banners take at most
 /// 30% of the height of the frame, and in a low one only what is left beside a
 /// line of input in the page; when they need more they scroll, and a line above
-/// them says how many there are.
+/// them says how many there are. The keyboard of a panel changes none of this,
+/// as [PageKeyboard] says.
 ///
 /// While a panel is open, all but the bars at the bottom is covered. A press on
 /// a tab, on 'Now playing' or on 'Queue' and a tap that opens the player first
@@ -298,22 +300,25 @@ class _AppFrameState extends ConsumerState<AppFrame> {
       allowedMotionProvider.select((allowed) => allowed.rain),
     );
     return ShimmerGroup(
-      child: LayoutBuilder(
-        builder: (_, constraints) => OsmlLayoutBuilder(
-          builder: (context, layout) {
-            _place = QueuePlace.of(
-              constraints.maxWidth,
-              isWide: layout.atLeast(.wide),
-              leftInset: MediaQuery.paddingOf(context).left,
-            );
-            SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
-            final height = constraints.maxHeight;
-            return _buildInRain(
-              height,
-              isRaining: isRaining,
-              parts: _buildParts(context, height),
-            );
-          },
+      child: PageKeyboard(
+        area: _area,
+        child: LayoutBuilder(
+          builder: (_, constraints) => OsmlLayoutBuilder(
+            builder: (context, layout) {
+              _place = QueuePlace.of(
+                constraints.maxWidth,
+                isWide: layout.atLeast(.wide),
+                leftInset: MediaQuery.paddingOf(context).left,
+              );
+              SchedulerBinding.instance.addPostFrameCallback(_tellPlace);
+              final height = constraints.maxHeight;
+              return _buildInRain(
+                height,
+                isRaining: isRaining,
+                parts: _buildParts(context, height),
+              );
+            },
+          ),
         ),
       ),
     );

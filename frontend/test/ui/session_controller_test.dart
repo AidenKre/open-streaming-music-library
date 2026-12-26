@@ -416,11 +416,10 @@ void main() {
         expect(
           await after(
             LocalResetException([
-              LocalResetFailure(
-                int,
+              LocalResetFailure.quiesce(
+                'history',
                 StateError('in flight'),
                 StackTrace.empty,
-                quiesce: true,
               ),
               notSaved(),
             ]),
@@ -568,11 +567,10 @@ void main() {
       fake.set(
         SessionPhase.resetComplete,
         failure: LocalResetException([
-          LocalResetFailure(
-            int,
+          LocalResetFailure.quiesce(
+            'history',
             TimeoutException('history pass in flight'),
             StackTrace.empty,
-            quiesce: true,
           ),
         ]),
       );

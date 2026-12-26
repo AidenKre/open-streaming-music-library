@@ -338,7 +338,6 @@ CREATE TABLE IF NOT EXISTS track_audio_identity (
   attempts        INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER,
   priority        INTEGER NOT NULL DEFAULT 1,
-  stat_size       INTEGER, stat_mtime_ns INTEGER, stat_inode INTEGER,
   computed_at     INTEGER,
   tool_versions   TEXT
 );
@@ -650,9 +649,10 @@ CREATE TABLE IF NOT EXISTS deletion_job_items (
 CREATE INDEX IF NOT EXISTS idx_deletion_job_items_pending ON deletion_job_items(owner_id, operation_uuid, position) WHERE status = 'pending';
 -- Journal: the deletion's file journal; its existence is the
 -- pending-deletion marker read by live_tracks. It outlives the track row until
--- storage cleanup, so it has no FK to tracks. Identity (dev, ino, size) and the
--- quarantine path are required unless the master was already missing; cover_art_id
--- has no FK (shared art may be released).
+-- storage cleanup, so it has no FK to tracks. The master's size and time of change,
+-- which a rename and another mount keep, and the quarantine path are required
+-- unless the master was already missing; cover_art_id has no FK (shared art may
+-- be released).
 CREATE TABLE IF NOT EXISTS deletion_journal (
   owner_id        INTEGER NOT NULL REFERENCES users(id),
   operation_uuid  TEXT NOT NULL,
@@ -660,9 +660,8 @@ CREATE TABLE IF NOT EXISTS deletion_journal (
   original_path   TEXT NOT NULL,
   quarantine_path TEXT,
   base_revision   INTEGER NOT NULL,
-  src_dev         INTEGER,
-  src_ino         INTEGER,
   src_size        INTEGER,
+  src_mtime_ns    INTEGER,
   cover_art_id    INTEGER,
   master_missing  INTEGER NOT NULL CHECK (master_missing IN (0,1)),
   stage           TEXT NOT NULL CHECK (stage IN ('intent','moved','committed')),
@@ -670,7 +669,7 @@ CREATE TABLE IF NOT EXISTS deletion_journal (
   updated_at      INTEGER NOT NULL,
   PRIMARY KEY (owner_id, operation_uuid, uuid_id),
   FOREIGN KEY (owner_id, operation_uuid, uuid_id) REFERENCES deletion_job_items(owner_id, operation_uuid, uuid_id),
-  CHECK (master_missing = 1 OR (quarantine_path IS NOT NULL AND src_dev IS NOT NULL AND src_ino IS NOT NULL AND src_size IS NOT NULL)),
+  CHECK (master_missing = 1 OR (quarantine_path IS NOT NULL AND src_size IS NOT NULL AND src_mtime_ns IS NOT NULL)),
   CHECK (master_missing = 0 OR quarantine_path IS NULL)
 );
 -- The journal is written under the track lock before the catalog delete, so at

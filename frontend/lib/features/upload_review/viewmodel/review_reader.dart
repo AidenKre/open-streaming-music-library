@@ -84,10 +84,9 @@ class ReviewReader {
   /// they stay as they were.
   Future<String?> readAll(UploadsOverview? overview) async {
     final read = _lastReadAll = files.beginRead();
-    if (!files.isRead) {
-      failure = null;
-      _onRead();
-    }
+    if (!files.isRead) failure = null;
+    // Another review can have changed the edits since this one was shown.
+    _onRead();
     final batches = files.batchesIn(overview);
     final keep = files.uuids;
     final list = <UploadItem>[];

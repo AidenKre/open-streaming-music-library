@@ -40,7 +40,7 @@ from app.database.core import TrackNotFound
 from app.database.database import Database
 from app.database.errors import TrackPendingDeletion
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
-from app.database.tracks import EDITABLE_METADATA_COLUMNS, RevisionConflict
+from app.database.tracks import RevisionConflict
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
@@ -420,20 +420,18 @@ def _estimate_output_bytes(
 ART_UNKNOWN_BYTES = 16 * 1024 * 1024
 
 
-def _art_bytes(library: Library, track: Track) -> int | None:
+def _art_bytes(library: Library, track: Track, cover_art_dir: Path) -> int | None:
     """The size of the track's attached picture, read without a tool: 0 when the
     track has none; the size on disk of the stored image (the embedded picture's
     bytes unchanged) when the track has one; None when that is not known."""
     meta = track.metadata
     if not meta.has_album_art:
         return 0
-    if meta.cover_art_id is None:
-        return None
-    cover = library.get_owned_cover_art(meta.cover_art_id)
+    cover = None if meta.cover_art_id is None else library.get_owned_cover_art(meta.cover_art_id)
     if cover is None:
         return None
     try:
-        return os.stat(cover.file_path).st_size
+        return os.stat(cover_art_dir / cover.file_name).st_size
     except OSError:
         return None
 
@@ -591,6 +589,7 @@ class ConversionOrchestrator:
     database: Database
     music_library_dir: Path
     staging_dir: Path
+    cover_art_dir: Path
     track_locks: TrackLocks
     encoder_coordinator: EncoderCoordinator
     cache: EncodedCache
@@ -713,7 +712,7 @@ class ConversionOrchestrator:
                     source,
                     target_codec,
                     target_bitrate_kbps,
-                    art_bytes=_art_bytes(library, track),
+                    art_bytes=_art_bytes(library, track, self.cover_art_dir),
                 ),
             )
 
@@ -991,7 +990,7 @@ class ConversionOrchestrator:
                 source,
                 target_codec,
                 target_bitrate,
-                art_bytes=_art_bytes(library, track),
+                art_bytes=_art_bytes(library, track, self.cover_art_dir),
             ),
             subject_ref=str(job_id),
         )
@@ -1144,20 +1143,16 @@ class ConversionOrchestrator:
         return source_side
 
     def _bake_tags(self, library: Library, run: _Run, track: Track) -> None:
-        """Write every editable tag the database holds into ``run.tagged_temp``:
-        the transcode carried over only what was in the source file, which a
-        database-only edit leaves stale. An empty column is left out, not
-        cleared: the database cannot tell "cleared" from "never read"."""
-        fields = {
-            col: value
-            for col in EDITABLE_METADATA_COLUMNS
-            if (value := getattr(track.metadata, col)) is not None
-        }
+        """Write the tags a database-only edit left stale in the source file, whose
+        tags the transcode carried over, into ``run.tagged_temp``. An empty column
+        is left out: the database cannot tell "cleared" from "never read"."""
+        tags = build_ffmpeg_tags(track.metadata.model_dump(exclude_none=True))
         try:
             write_metadata_tags(
                 run.transcoded_temp,
                 run.tagged_temp,
-                build_ffmpeg_tags(fields),
+                tags,
+                unedited=tags.keys(),
                 options=self._tool_options(run),
             )
         except TagWriteError as e:
@@ -1248,16 +1243,15 @@ class ConversionOrchestrator:
             self._evict(run.uuid_id)
 
         def commit() -> tuple[int, int | None]:
-            stat = audio_identity.stat_snapshot(dest)
+            file_size = audio_identity.snapshot_size(audio_identity.stat_snapshot(dest))
             result = ConversionResult(
                 converted.audio,
                 file_path=str(dest),
                 identity=converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=stat,
             )
             return library.complete_conversion_job(
-                run.job_id, run.uuid_id, result=result, file_size=audio_identity.snapshot_size(stat)
+                run.job_id, run.uuid_id, result=result, file_size=file_size
             )
 
         try:
@@ -1323,7 +1317,7 @@ class ConversionOrchestrator:
                 run.uuid_id,
                 converted.identity,
                 audio_unchanged=converted.audio_unchanged,
-                stat=audio_identity.stat_snapshot(source),
+                file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(source)),
             )
         # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
         except Exception as e:  # noqa: BLE001

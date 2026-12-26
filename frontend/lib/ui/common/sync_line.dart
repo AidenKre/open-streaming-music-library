@@ -4,12 +4,12 @@ import 'package:frontend/ui/design/refresh_button.dart';
 
 import 'status_line.dart';
 
-/// What [line] says about the library sync, for the place above a list. It is a
-/// box as wide as its room; a long message goes on in more lines.
+/// What [line] says about the sync with the server, for the place above a list.
+/// It is a box as wide as its room; a long message goes on in more lines.
 ///
-/// A [SyncFailedLine] has the button 'Try again', and a [ServerRestoredLine]
-/// has 'Settings', where this device can be reset. No other line has a button,
-/// and a [NoSyncLine] takes no room.
+/// A [SyncFailedLine] has the button 'Try again'. A [ServerRestoredLine] and a
+/// [ListensRestoredLine] have 'Settings', where this device can be reset. No
+/// other line has a button, and a [NoSyncLine] takes no room.
 ///
 /// Most syncs start by themselves, so a [SyncingLine] moves nothing below this:
 /// until that sync has ended, what the one before it said stays.
@@ -66,9 +66,13 @@ class _SyncLineViewState extends State<SyncLineView> {
         onTap: () => RefreshScope.run(context, widget.onTryAgain),
       ),
     ),
-    SyncRefusedLine(:final message) => _failed(message!),
+    SyncRefusedLine(:final message) => _failed(message),
     ServerRestoredLine() => _failed(
       ServerRestoredLine.sentence,
+      action: (label: 'Settings', onTap: widget.onOpenSettings),
+    ),
+    ListensRestoredLine() => _failed(
+      ListensRestoredLine.sentence,
       action: (label: 'Settings', onTap: widget.onOpenSettings),
     ),
   };

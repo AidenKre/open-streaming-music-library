@@ -29,13 +29,13 @@ from app.database.batch_edits import (
     saved_batch,
 )
 from app.database.core import (
+    TRACK_SELECT_COLUMNS,
     CoverArtGone,
     DatabaseCore,
     TrackNotFound,
     TrackPathTaken,
     _fold_path,
     _row_to_track,
-    _track_select_columns,
 )
 from app.database.operation_receipts import Replay
 from app.database.track_writes import (
@@ -119,8 +119,9 @@ class RevisionConflict(Exception):
         )
 
 
-# Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019").
-_YEAR_PREFIX = re.compile(r"^\s*(\d{4})")
+# Leading 4-digit year prefix of a `date` string (e.g. "2019-05-01" -> "2019"). Only the
+# digits 0-9, which are all the app reads.
+_YEAR_PREFIX = re.compile(r"^\s*([0-9]{4})")
 
 
 def year_from_date(date_val: object) -> int | None:
@@ -148,7 +149,7 @@ def normalize_edit_fields(fields: dict) -> dict:
     - Keeps ``year``/``date`` consistent, with ``date`` canonical: editing
       ``date`` re-derives ``year`` from its leading 4 digits (unparseable /
       cleared -> ``year`` cleared); editing only ``year`` sets ``date`` to the
-      bare year.
+      year in four digits. Year 0 is no year.
 
     Applied by the database layer, so every edit gets the invariants without its
     caller knowing about them."""
@@ -158,15 +159,16 @@ def normalize_edit_fields(fields: dict) -> dict:
     if "date" in out:
         out["year"] = year_from_date(out["date"])
     elif "year" in out:
-        y = out["year"]
-        out["date"] = str(y) if y is not None else None
+        y = out["year"] or None
+        out["year"] = y
+        out["date"] = None if y is None else f"{y:04d}"
     return out
 
 
 class TracksPart(DatabaseCore):
     """A track's rows: add, the tag-edit spine, the edit journal, conversion jobs,
-    the file-derived fields, delete; and the reads by uuid and by path. The list,
-    count, change-stream and search reads are in ``browse.py``."""
+    the file-derived fields, delete; and the reads by uuid and by path. The
+    change stream is in ``browse.py``."""
 
     def add_track(
         self,
@@ -186,18 +188,17 @@ class TracksPart(DatabaseCore):
 
         try:
             # app.services imports this module
-            from app.services.audio_identity import stat_snapshot
+            from app.services.audio_identity import snapshot_size, stat_snapshot
 
-            # Stat before taking the write lock.
-            stat = stat_snapshot(track.file_path)
+            # Look at the file before taking the write lock.
+            file_size = snapshot_size(stat_snapshot(track.file_path))
             with self._connection(commit=True, timeout=timeout) as conn:
                 self._insert_track_in(
                     conn,
                     track,
                     owner_id=owner_id,
                     fingerprinter_present=fingerprinter_present,
-                    stat=stat,
-                    file_size=None if stat is None else stat[0],
+                    file_size=file_size,
                 )
 
             return True
@@ -598,7 +599,7 @@ class TracksPart(DatabaseCore):
         with self._connection(timeout=5) as conn:
             row = conn.execute(
                 # Reason: spliced text is a module constant and the owner clause; values are bound.
-                f"SELECT {_track_select_columns()} "  # noqa: S608
+                f"SELECT {TRACK_SELECT_COLUMNS} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 f"WHERE t.uuid_id = ?{owner_clause}",

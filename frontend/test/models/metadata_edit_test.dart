@@ -4,6 +4,7 @@ import 'package:frontend/models/metadata_edit.dart';
 void main() {
   _changesFromTests();
   _yearAndDateTests();
+  _shortYearTests();
   group('MetadataEdit', () {
     test('empty has no touched fields', () {
       const e = MetadataEdit.empty();
@@ -109,5 +110,66 @@ void _yearAndDateTests() {
     for (final MapEntry(key: fields, value: expected) in saved.entries) {
       expect(withYearAndDate(fields), expected, reason: '$fields');
     }
+  });
+
+  test('a submitted edit gives an emptied date the typed year, which is then '
+      'saved; every other date stays as it was typed', () {
+    final cases = [
+      (
+        typed: {'year': 2001, 'date': null},
+        submitted: {'year': 2001, 'date': '2001'},
+        savedYear: 2001,
+      ),
+      (
+        typed: {'date': null, 'year': 800},
+        submitted: {'date': '0800', 'year': 800},
+        savedYear: 800,
+      ),
+      (
+        typed: {'year': null, 'date': null},
+        submitted: {'year': null, 'date': null},
+        savedYear: null,
+      ),
+      (typed: {'date': null}, submitted: {'date': null}, savedYear: null),
+      (
+        typed: {'date': '1999-05-01'},
+        submitted: {'date': '1999-05-01'},
+        savedYear: 1999,
+      ),
+      (
+        typed: {'year': 2001, 'date': '1999-05-01'},
+        submitted: {'year': 2001, 'date': '1999-05-01'},
+        savedYear: 1999,
+      ),
+      (typed: {'year': 2001}, submitted: {'year': 2001}, savedYear: 2001),
+    ];
+    for (final (:typed, :submitted, :savedYear) in cases) {
+      final edit = typed.entries.fold(
+        const MetadataEdit.empty(),
+        (edit, field) => edit.set(field.key, field.value),
+      );
+      final payload = edit.submitted.toPayload();
+      expect(payload, submitted, reason: '$typed');
+      expect(withYearAndDate(payload)['year'], savedYear, reason: '$typed');
+    }
+  });
+}
+
+void _shortYearTests() {
+  test('a year before 1000 becomes a date of four digits and stays the same '
+      'year when that date is read again; year 0 is no year', () {
+    for (final (year, saved) in [
+      (850, {'year': 850, 'date': '0850'}),
+      (999, {'year': 999, 'date': '0999'}),
+      (5, {'year': 5, 'date': '0005'}),
+      (0, {'year': null, 'date': null}),
+    ]) {
+      final once = withYearAndDate({'year': year});
+      expect(once, saved, reason: '$year');
+      expect(withYearAndDate(once), saved, reason: '$year');
+    }
+
+    final emptied = const MetadataEdit.empty().set('year', 0).set('date', null);
+    expect(emptied.submitted.toPayload(), {'year': 0, 'date': null});
   });
 }

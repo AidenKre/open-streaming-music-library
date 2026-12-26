@@ -69,11 +69,11 @@ class UploadReviewViewModel extends ViewModel<UploadReviewState>
   FieldSuggester get _suggester =>
       ref.read(fieldSuggesterProvider(opened).notifier);
 
-  /// It watches nothing, so it is built once.
+  /// What it watches never changes, so it is built once.
   @override
   UploadReviewState build() {
     _files = ReviewFiles(opened);
-    _edits = ReviewEdits(ref);
+    _edits = ref.watch(reviewEditsProvider);
     _reader = ReviewReader(
       ref,
       _files,

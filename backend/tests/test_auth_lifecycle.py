@@ -69,11 +69,14 @@ def test_a_flagged_user_is_refused_on_the_next_request(
         f"/tracks/{track.uuid_id}/stream",
         {"quality": "original", "access_token": sam["media_token"]},
     )
-    assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(sam["token"])).status_code == 200
 
     sql_exec(app_client, f"UPDATE users SET {column} = 1 WHERE id = ?", (sam["user"]["id"],))
 
-    assert _error(app_client.get("/tracks", headers=bearer(sam["token"]))) == (401, "invalid_token")
+    assert _error(app_client.get("/changes", headers=bearer(sam["token"]))) == (
+        401,
+        "invalid_token",
+    )
     app_client.headers.pop("Authorization")
     assert _error(app_client.get(stream[0], params=stream[1])) == (401, "invalid_token")
 
@@ -84,18 +87,18 @@ def test_flagging_one_user_leaves_the_others_signed_in(app_client: AppClient) ->
 
     sql_exec(app_client, "UPDATE users SET disabled_at = 1 WHERE id = ?", (sam["user"]["id"],))
 
-    assert app_client.get("/tracks", headers=bearer(alex["token"])).status_code == 200
-    assert app_client.get("/tracks").status_code == 200  # the admin
+    assert app_client.get("/changes", headers=bearer(alex["token"])).status_code == 200
+    assert app_client.get("/changes").status_code == 200  # the admin
 
 
 def test_an_env_password_change_signs_the_admin_out(open_app_client: OpenAppClient) -> None:
     with open_app_client() as client:
         old = log_in(client)
-        assert client.get("/tracks", headers=bearer(old["token"])).status_code == 200
+        assert client.get("/changes", headers=bearer(old["token"])).status_code == 200
 
     new_password = "a-brand-new-admin-password"
     with open_app_client(env={"OSML_ADMIN_PASSWORD": new_password}) as client:
-        refused = client.get("/tracks", headers=bearer(old["token"]))
+        refused = client.get("/changes", headers=bearer(old["token"]))
         assert _error(refused) == (401, "invalid_token")
         client.headers.pop("Authorization")
         media = client.get(
@@ -127,19 +130,25 @@ def test_cli_disable_and_enable_take_effect_on_the_next_request(
     app_client: AppClient, tmp_path: Path
 ) -> None:
     sam = app_client.post("/auth/register", json={"username": "Sam", "password": PASSWORD}).json()
-    assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(sam["token"])).status_code == 200
 
     assert _cli(tmp_path, "users", "disable", "Sam").code == 0
 
-    assert _error(app_client.get("/tracks", headers=bearer(sam["token"]))) == (401, "invalid_token")
+    assert _error(app_client.get("/changes", headers=bearer(sam["token"]))) == (
+        401,
+        "invalid_token",
+    )
     refused = app_client.post("/auth/login", json={"username": "Sam", "password": PASSWORD})
     assert refused.status_code == 401
 
     assert _cli(tmp_path, "users", "enable", "Sam").code == 0
 
-    assert _error(app_client.get("/tracks", headers=bearer(sam["token"]))) == (401, "invalid_token")
+    assert _error(app_client.get("/changes", headers=bearer(sam["token"]))) == (
+        401,
+        "invalid_token",
+    )
     fresh = log_in(app_client, "Sam", PASSWORD)
-    assert app_client.get("/tracks", headers=bearer(fresh["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(fresh["token"])).status_code == 200
 
 
 def test_cli_reset_password_signs_the_user_out_and_the_new_password_works(
@@ -152,7 +161,10 @@ def test_cli_reset_password_signs_the_user_out_and_the_new_password_works(
     result = _cli(tmp_path, "users", "reset-password", "Sam", prompt=lambda _: next(answers))
 
     assert result.code == 0, result.err
-    assert _error(app_client.get("/tracks", headers=bearer(sam["token"]))) == (401, "invalid_token")
+    assert _error(app_client.get("/changes", headers=bearer(sam["token"]))) == (
+        401,
+        "invalid_token",
+    )
     stale = app_client.post("/auth/login", json={"username": "Sam", "password": PASSWORD})
     assert stale.status_code == 401
     log_in(app_client, "Sam", new_password)

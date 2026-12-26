@@ -44,11 +44,10 @@ typedef ScrollPlace = ({double offset, Object? listValue});
 /// A tab's root is no destination: an empty stack means the tab shows its
 /// root. Offsets are in logical pixels, and a page never scrolled is at 0.
 ///
-/// What is in front is the top page of the shown tab, or its root. It comes to
-/// the front when the page above it is closed, when all pages above a root are,
-/// and when its tab is shown in place of another, also for the first time. A
-/// page that is opened does not count as coming to the front, and nor does what
-/// changes on a hidden tab.
+/// In front is the top page of the shown tab, if it has one. A page comes to
+/// the front when the page above it is closed, and when its tab is shown in
+/// place of another, also for the first time. A page that is opened does not
+/// count as coming to the front, and nor does what changes on a hidden tab.
 @immutable
 final class NavigationState {
   const NavigationState({
@@ -57,7 +56,6 @@ final class NavigationState {
     this.places = const {},
     this.rootPlaces = const {},
     this.frontCounts = const {},
-    this.rootFrontCounts = const {},
   });
 
   final ShellTab tab;
@@ -71,8 +69,6 @@ final class NavigationState {
 
   /// One count for each destination that is open, however often it is.
   final Map<Destination, int> frontCounts;
-
-  final Map<ShellTab, int> rootFrontCounts;
 
   /// The pages above [tab]'s root, bottom first. The list cannot be changed,
   /// and is the same instance until that stack changes.
@@ -109,9 +105,6 @@ final class NavigationState {
   /// and at any place. It is 0 again once it is open on none, so a listener
   /// acts only when this rises.
   int frontCountOf(Destination destination) => frontCounts[destination] ?? 0;
-
-  /// How often the root of [tab] came to the front.
-  int rootFrontCountOf(ShellTab tab) => rootFrontCounts[tab] ?? 0;
 }
 
 abstract interface class NavigationCommands {
@@ -133,6 +126,10 @@ abstract interface class NavigationCommands {
   /// Puts the pages of [from] on top of those of [to], each where it is
   /// scrolled to, and shows [to]. None of them comes to the front by that.
   void movePages({required ShellTab from, required ShellTab to});
+
+  /// Removes every page that lies above [page] on its tab, with their scroll
+  /// offsets. The shown tab stays. Ignored unless [page] is open.
+  void closeAbove(OpenPage page);
 
   /// Ignored unless [page] is open, so one that reports while it closes leaves
   /// nothing behind.
@@ -169,6 +166,13 @@ class Navigation extends Notifier<NavigationState>
   @override
   void popToRoot(ShellTab tab) {
     if (state.stackOf(tab).isNotEmpty) _closeFrom(0, tab);
+  }
+
+  @override
+  void closeAbove(OpenPage page) {
+    final pages = state.openPagesOf(page.tab);
+    if (!pages.contains(page) || pages.last == page) return;
+    _closeFrom(page.place + 1, page.tab);
   }
 
   @override
@@ -231,8 +235,8 @@ class Navigation extends Notifier<NavigationState>
     tab: List<Destination>.unmodifiable(stack),
   });
 
-  /// Changes what is given. With [reveals], what is then in front has come to
-  /// the front.
+  /// Changes what is given. With [reveals], the page that is then in front has
+  /// come to the front.
   void _replace({
     ShellTab? tab,
     Map<ShellTab, List<Destination>>? stacks,
@@ -256,12 +260,6 @@ class Navigation extends Notifier<NavigationState>
           if (next.isOpen(destination)) destination: count,
         if (reveals && front != null) front: state.frontCountOf(front) + 1,
       }),
-      rootFrontCounts: reveals && front == null
-          ? Map<ShellTab, int>.unmodifiable({
-              ...state.rootFrontCounts,
-              next.tab: state.rootFrontCountOf(next.tab) + 1,
-            })
-          : state.rootFrontCounts,
     );
   }
 }

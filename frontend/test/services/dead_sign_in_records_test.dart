@@ -85,8 +85,11 @@ void main() {
     }
   }
 
-  Future<void> keepThenTakeOver(Map<String, Object> kept) async {
-    SharedPreferences.setMockInitialValues(kept);
+  test('the records of an earlier kept sign-in and of the one logging out '
+      'are both taken over, though no row could move at log-out', () async {
+    SharedPreferences.setMockInitialValues({
+      'keptSignInTokens': ['K1'],
+    });
     final current = await seedTestBinding(db);
     await recordsOf('K1');
     await recordsOf(current);
@@ -116,21 +119,7 @@ void main() {
     expect(keepError, isNull, reason: 'a log-out moves no rows');
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getKeys(), isEmpty, reason: 'nothing is kept any more');
-  }
-
-  test('the records of an earlier kept sign-in and of the one logging out '
-      'are both taken over, though no row could move at log-out', () async {
-    await keepThenTakeOver({
-      'keptSignInTokens': ['K1'],
-    });
   });
-
-  test(
-    'a token kept under the earlier single preference is taken over too',
-    () async {
-      await keepThenTakeOver({'keptSignInToken': 'K1'});
-    },
-  );
 
   test('two kept sign-ins that remembered the same path leave one row, and '
       'the take-over succeeds', () async {

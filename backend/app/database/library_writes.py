@@ -49,14 +49,14 @@ class LibraryWrites(IdentityWrites, Revisions):
     ``DatabaseCore``."""
 
     @staticmethod
-    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> Path | None:
-        """The stored path of the row deleted; None when a track still uses it or it is gone."""
+    def _delete_cover_art_if_unreferenced_in(conn: Connection, cover_art_id: int) -> str | None:
+        """The file name of the row deleted; None when a track still uses it or it is gone."""
         rows = conn.execute(
             "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
             "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?) RETURNING file_path",
             (cover_art_id, cover_art_id),
         ).fetchall()
-        return Path(rows[0]["file_path"]) if rows else None
+        return Path(rows[0]["file_path"]).name if rows else None
 
     def _insert_track_in(
         self,
@@ -65,7 +65,6 @@ class LibraryWrites(IdentityWrites, Revisions):
         *,
         owner_id: int,
         fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None,
         file_size: int | None,
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
@@ -132,7 +131,6 @@ class LibraryWrites(IdentityWrites, Revisions):
             track.uuid_id,
             track.audio_identity,
             fingerprinter_present=fingerprinter_present,
-            stat=stat,
         )
         return revision
 

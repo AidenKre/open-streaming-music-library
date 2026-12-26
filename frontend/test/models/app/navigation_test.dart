@@ -283,6 +283,40 @@ void _popToRootTests() {
   });
 }
 
+void _closeAboveTests() {
+  test('it closes all that lies above one page of a hidden tab, with the '
+      'offsets, and keeps the rest', () {
+    final kept = _onLibrary(1, _artist(4));
+    _commands
+      ..open(albumDestination(1), tab: ShellTab.library)
+      ..open(_artist(4))
+      ..open(albumDestination(2))
+      ..open(_artist(4))
+      ..setScrollOffset(kept, 240)
+      ..setScrollOffset(_onLibrary(3, _artist(4)), 360)
+      ..open(albumDestination(3), tab: ShellTab.home)
+      ..closeAbove(kept);
+
+    expect(_state().tab, ShellTab.home);
+    expect(_state().pages, [albumDestination(3)]);
+    expect(_state().stackOf(ShellTab.library), [
+      albumDestination(1),
+      _artist(4),
+    ]);
+    expect(_state().places, {kept: (offset: 240.0, listValue: null)});
+  });
+
+  test('a page that is not open closes nothing', () {
+    _commands
+      ..open(albumDestination(1))
+      ..open(albumDestination(2))
+      ..closeAbove(_onHome(0, albumDestination(2)))
+      ..closeAbove(_onLibrary(0, albumDestination(1)));
+
+    expect(_state().pages, [albumDestination(1), albumDestination(2)]);
+  });
+}
+
 void main() {
   setUp(() {
     _container = ProviderContainer.test();
@@ -293,4 +327,5 @@ void main() {
   group('close', _closeTests);
   group('scroll offsets', _offsetTests);
   group('pop to the root', _popToRootTests);
+  group('close above a page', _closeAboveTests);
 }

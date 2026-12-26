@@ -59,12 +59,10 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
   final _isSlim = ValueNotifier(false);
 
   /// Where the page last was, or was to be, with each list value.
-  final _places = <Object?, PageStart>{};
+  final _offsets = <Object?, double>{};
 
   /// Whether the page has just done a step of its own way back.
   bool _hasSteppedBack = false;
-
-  static const _top = StartAtOffset(0);
 
   @override
   void didChangeDependencies() {
@@ -74,16 +72,16 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
     final kept = PageFrameScope.startOffsetOf(context);
     final isSameList = PageFrameScope.startListValueOf(context) == listValue;
     _scroll = PageScrollController(
-      start: start ?? (isSameList ? StartAtOffset(kept ?? 0) : _top),
+      start: start ?? StartAtOffset(isSameList ? kept ?? 0 : 0),
       awaitsList: awaitsList,
     );
   }
 
   @override
-  void scrollToTop() => _land(_top);
+  void scrollToTop() => _land(0);
 
-  void _land(PageStart place) {
-    _scroll!.land(place);
+  void _land(double offset) {
+    _scroll!.land(offset);
     // Nothing may move for it while the list is still to come.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _reportOffset();
@@ -103,12 +101,12 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
     final value = widget.spec.listValue;
     final before = oldWidget.spec.listValue;
     if (value == before) return;
-    _places[before] = _scroll!.place;
+    _offsets[before] = _scroll!.wantedOffset;
     final earlier = _hasSteppedBack || widget.spec.returnsToPlace
-        ? _places[value]
+        ? _offsets[value]
         : null;
     _hasSteppedBack = false;
-    _land(earlier ?? _top);
+    _land(earlier ?? 0);
   }
 
   @override

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:frontend/api/api_client.dart' show databaseBusyCode;
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:http/http.dart' as http;
 
@@ -207,7 +208,7 @@ class EditServer {
       final track = tracks[uuid]!;
       final before = track._place;
       track
-        ..fields.addAll(_withYearAndDate(fields))
+        ..fields.addAll(withYearAndDate(fields))
         ..revision = ++_latest;
       if (track._place != before) placeBefore[track] = before;
     }
@@ -240,14 +241,6 @@ class EditServer {
       }
     }
   }
-
-  static Map<String, Object?> _withYearAndDate(Map<String, Object?> fields) => {
-    ...fields,
-    if (fields.containsKey('date'))
-      'year': int.tryParse('${fields['date']}'.split('-').first)
-    else if (fields.containsKey('year'))
-      'date': fields['year']?.toString(),
-  };
 
   void add(SeedTrack seed) =>
       tracks[seed.uuid] = ServerTrack(seed)..revision = ++_latest;
@@ -342,6 +335,7 @@ class EditServer {
     if (!target.containsAll(listed.keys)) return _notUnderTarget;
     if (_unexpectedMerge(body) case final refusal?) return refusal;
     final newName = body[_newArtistName];
+    final namesBefore = _albumNames();
     _edit({
       for (final uuid in target)
         uuid: newName == null
@@ -355,6 +349,12 @@ class EditServer {
       200,
       {
         'batch_id': id,
+        'changed_count': target.length,
+        'renamed_albums': [
+          for (final MapEntry(key: album, value: name) in _albumNames().entries)
+            if (namesBefore[album] case final old? when name != old)
+              {'album_id': album, 'old_name': old, 'new_name': name},
+        ],
         'tracks': [
           for (final (i, uuid) in target.indexed)
             {
@@ -371,6 +371,12 @@ class EditServer {
     _receipts[id] = (request, answer);
     return answer;
   }
+
+  /// The name of each album by its id; singles have none.
+  Map<int, String> _albumNames() => {
+    for (final track in tracks.values)
+      track.albumId: ?track.fields['album'] as String?,
+  };
 
   static const _notUnderTarget = (
     422,

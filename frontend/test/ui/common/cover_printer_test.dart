@@ -17,6 +17,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _queueTests();
+  _sightTests();
   _runnerTests();
 }
 
@@ -64,6 +65,9 @@ class _Queue {
   final _prints = HeldPrints();
   late final _printer = CoverPrinter(_prints.run);
   final List<int> shown;
+
+  /// How many of the widgets that show each cover are in sight.
+  late final inSight = List.filled(shown.length, 0);
   final ends = <int, String>{};
   late final Future<void> done;
 
@@ -104,6 +108,20 @@ class _Queue {
     shown[cover]--;
     _printer.leave(_Name(cover));
   }
+
+  /// Has a widget of some cover, of which up to two show it, come into sight or
+  /// go out of it.
+  void changeSight(Random chance) {
+    final cover = chance.nextInt(shown.length);
+    if (inSight[cover] > 0 && chance.nextInt(3) > 0) {
+      inSight[cover]--;
+      _printer.goOutOfSight(_Name(cover));
+    } else if (inSight[cover] < 2) {
+      if (inSight[cover] == shown[cover]) show(cover);
+      inSight[cover]++;
+      _printer.comeIntoSight(_Name(cover));
+    }
+  }
 }
 
 void _queueTests() {
@@ -138,6 +156,38 @@ void _queueTests() {
       expect(queue.ends, expected, reason: 'run $run');
     }
   });
+}
+
+void _sightTests() {
+  test(
+    'covers in sight are printed before the others, each of the two in the '
+    'order they were asked for, whatever comes into sight and goes',
+    () async {
+      const count = 12;
+      for (var run = 0; run < 8; run++) {
+        final chance = Random(run);
+        final queue = _Queue(count);
+        final waiting = [for (var cover = 1; cover < count; cover++) cover];
+
+        for (int? turn = 0; turn != null;) {
+          expect(
+            await queue.begunAfter(count - 1 - waiting.length),
+            turn,
+            reason: 'run $run',
+          );
+          for (var change = 0; change < 6; change++) {
+            queue.changeSight(chance);
+          }
+
+          final seen = waiting.where((cover) => queue.inSight[cover] > 0);
+          turn = seen.firstOrNull ?? waiting.firstOrNull;
+          waiting.remove(turn);
+          queue.finish(well: chance.nextInt(4) > 0);
+        }
+        await queue.done;
+      }
+    },
+  );
 }
 
 /// Whether [_noteHere] ran in this isolate.

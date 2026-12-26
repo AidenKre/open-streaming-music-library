@@ -23,6 +23,7 @@ const _lines = <(SyncLine, bool, String?)>[
   (SyncFailedLine(), true, 'Try again'),
   (SyncRefusedLine(_refusal), true, null),
   (ServerRestoredLine(), true, 'Settings'),
+  (ListensRestoredLine(), true, 'Settings'),
 ];
 
 final _view = find.byType(SyncLineView);
