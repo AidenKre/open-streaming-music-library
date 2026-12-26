@@ -51,7 +51,15 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
           id: _actionsOf(id, track, canStream: reading.canStream),
       },
       offersDelete: reading.offersDelete,
-      canDelete: pair != null && _canDelete(pair, reading),
+      canDelete:
+          pair != null &&
+          reading.offersDelete &&
+          !duplicateDeleteBlocked(
+            pair,
+            jobs: reading.jobs,
+            submitted: const [],
+            unfinishedKnown: reading.areDeletionsKnown,
+          ),
       deleteStatus: pair == null
           ? null
           : duplicateDeleteStatus(pair, reading.jobs.values),
@@ -70,15 +78,6 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
       canPreview: canStream || previewIsActive(preview.status),
     );
   }
-
-  bool _canDelete(DuplicatePairDto pair, CopyActionsReading reading) =>
-      reading.offersDelete &&
-      !duplicateDeleteBlocked(
-        pair,
-        jobs: reading.jobs,
-        submitted: const [],
-        unfinishedKnown: reading.areDeletionsKnown,
-      );
 
   @override
   void pressPreview(String id) {
@@ -101,10 +100,11 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
 
   @override
   void pressDelete(String id) {
-    // Read anew: a deletion may have been handed over since the last state.
-    final reading = ref.read(copyActionsReadingProvider);
+    // Reading the state brings it up to date: a deletion may have been handed
+    // over since it was drawn.
+    if (!state.canDelete) return;
     final pair = _pair;
-    if (pair == null || !_canDelete(pair, reading)) return;
+    if (pair == null) return;
     final DuplicatePairDto(:trackA, :trackB) = pair;
     if (id == pair.uuidA) _reviewDeletion(trackA, mustRemain: trackB);
     if (id == pair.uuidB) _reviewDeletion(trackB, mustRemain: trackA);
