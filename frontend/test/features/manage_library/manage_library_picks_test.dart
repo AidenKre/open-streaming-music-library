@@ -7,6 +7,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 
+import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
 import 'manage_library_harness.dart';
 
@@ -229,6 +230,10 @@ void _pageTests() => group('while the page', () {
       h.hidePage();
       h.container.read(navigationCommandsProvider).popToRoot(ShellTab.home);
       await h.container.pump();
+      await turnsUntil(
+        () => h.reads.openUuidWatches == 0,
+        reason: 'the end of the watch',
+      );
       expect((await h.open()).pickedIds, isEmpty);
     }),
   );
