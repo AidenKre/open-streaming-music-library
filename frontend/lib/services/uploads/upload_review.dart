@@ -100,10 +100,9 @@ class UploadReview {
     return item;
   }
 
-  static const _checkingStates = {
-    UploadItemState.receiving,
-    UploadItemState.validating,
-  };
+  /// Those that the server moves on by itself, before a review.
+  static final _checkingStates = UploadStateGroup.serverDriven.states
+      .difference(UploadStateGroup.reviewInFlight.states);
 
   /// The state of each of [intents] that the server still takes or checks.
   Map<String, UploadItemState> _checkingAmong(
