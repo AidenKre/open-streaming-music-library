@@ -6,19 +6,15 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/models/count_text.dart' show formatCount;
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadItemPage;
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show
-        ServerItemState,
-        archiveChildValidStates,
-        isServerRefusedReview,
-        needsUserAttention,
-        offersReview;
+    show isServerRefusedReview, needsUserAttention, offersReview;
 import 'package:frontend/services/uploads/upload_status_text.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One file inside the archive.
 class UploadChildRow {
@@ -76,8 +72,7 @@ class ZipChildren {
     '${formatCount(valid)} valid',
     '${formatCount(failed)} failed',
     if (skipped != null)
-      '${formatCount(skipped!)} '
-          '${skipped == 1 ? 'other file' : 'other files'} ignored',
+      countText(skipped!, '1 other file ignored', 'other files ignored'),
     if (checking > 0) '${formatCount(checking)} still checking',
     if (cancelled > 0) '${formatCount(cancelled)} cancelled',
   ].join(' · ');
@@ -421,7 +416,7 @@ class UploadZipChildren {
         into.skipped = item.skippedMembers;
       }
       if (item.parentItemUuid != parentItemUuid) continue;
-      final state = item.rawState;
+      final state = item.state;
       final code = item.error?.code;
       into.rows.add(
         UploadChildRow(
@@ -443,13 +438,13 @@ class UploadZipChildren {
       );
       if (isServerRefusedReview(state, code)) {
         into.failed++;
-      } else if (archiveChildValidStates.contains(state)) {
+      } else if (UploadStateGroup.archiveChildValid.contains(state)) {
         into.valid++;
-        if (state == ServerItemState.committing) into.importing++;
-      } else if (state == ServerItemState.failed) {
+        if (state == UploadItemState.committing) into.importing++;
+      } else if (state == UploadItemState.failed) {
         into.failed++;
-      } else if (state == ServerItemState.cancelled ||
-          state == ServerItemState.expired) {
+      } else if (state == UploadItemState.cancelled ||
+          state == UploadItemState.expired) {
         into.cancelled++;
       } else {
         into.checking++;
