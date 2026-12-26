@@ -46,7 +46,7 @@ from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.owned_database import add_test_user
 from tests.replace_matrix_rig import master
 from tests.rows import must
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.track_removal import delete_track
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ class _BusyOn[C: sqlite3.Connection | sqlite3.Cursor]:
         self, sql: str, *args: "SupportsLenAndGetItem[object] | Mapping[str, object]"
     ) -> sqlite3.Cursor:
         if self._fragment in sql:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return self._conn.execute(sql, *args)
 
     def cursor(self: "_BusyOn[sqlite3.Connection]") -> "_BusyOn[sqlite3.Cursor]":
@@ -358,6 +358,12 @@ PERMISSION_SENTENCE = (
 REFUSED_TRACK = {
     "error": "track_file_unreadable",
     "message": PERMISSION_SENTENCE,
+    "retryable": False,
+}
+REFUSED_NEW_FOLDER = {
+    "error": "track_folder_not_writable",
+    "message": "The server doesn't have permission to write to the folder where this track's file"
+    " would go. The server's admin needs to fix it. Nothing was changed.",
     "retryable": False,
 }
 REFUSED_FOLDER = {
@@ -807,7 +813,7 @@ def test_a_master_edit_of_a_file_unexaminable_for_another_reason_answers_as_befo
     assert after.metadata.title == "Song"
 
 
-def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sentence(
+def test_a_master_edit_whose_move_the_system_refuses_names_the_folder(
     world: _World,
     album_track: _AlbumTrack,
     tmp_path: Path,
@@ -845,7 +851,7 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
 
     assert len(refused) == 1
     assert response.status_code == 500, response.text
-    assert response.json() == {"detail": REFUSED_TRACK}
+    assert response.json() == {"detail": REFUSED_NEW_FOLDER}
     lines = _refused_lines(caplog)
     # The line names the album folder's path, never the staged copy.
     shown = refused[0].relative_to(tmp_path / "music").as_posix()
@@ -866,7 +872,12 @@ def test_a_master_edit_whose_move_the_system_refuses_answers_the_permission_sent
 
 def _swap_pending_answer(track: Track, revision: int) -> dict[str, object]:
     """The edit is saved: the answer is its revision, with the file not written yet."""
-    return {"uuid_id": track.uuid_id, "revision": revision, "master_written": False}
+    return {
+        "uuid_id": track.uuid_id,
+        "revision": revision,
+        "master_written": False,
+        "master_pending": True,
+    }
 
 
 def _placed_track(admin: Library, tmp_path: Path) -> Track:

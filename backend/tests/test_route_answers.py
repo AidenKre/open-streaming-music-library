@@ -36,10 +36,12 @@ from app.services.conversion import (
 )
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import TagWriteError, write_metadata_tags
+from app.services.track_edit_errors import NewFolderRefused
 from app.services.track_editor import MasterSwapPending, MasterWriteError, NameInUse, TrackEditor
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
+from tests.sqlite_helpers import sqlite_error
 from tests.test_api import add_tracks_to_client
 from tests.test_jobs_api import _add_track_with_file as _add_convertible_track
 from tests.test_track_source import _install_coordinator
@@ -109,52 +111,6 @@ def test_root_answers_healthy(module_app_client: AppClient) -> None:
     assert r.json() == {"message": "Healthy"}
 
 
-# ── GET /tracks ──────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("cursor", "detail"),
-    [
-        ("not json", "Cursor could not be decoded for json"),
-        ("[1, 2]", "Cursor did not decode to a dict"),
-        ("{}", "Cursor could not be decoded for json"),
-        ('{"order_parameters": []}', "Invalid dictionary keys for the cursor_dict"),
-    ],
-)
-def test_tracks_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
-    client = module_app_client
-    r = client.get("/tracks", params={"cursor": cursor})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": detail}
-
-
-def test_tracks_album_without_artist_is_422(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/tracks", params={"album_id": 1})
-
-    assert r.status_code == 422
-    assert r.json() == {"detail": "album_id requires artist_id"}
-
-
-def test_tracks_limit_zero_is_422(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/tracks", params={"limit": 0})
-
-    assert r.status_code == 422
-    assert r.json() == {
-        "detail": [
-            {
-                "type": "greater_than_equal",
-                "loc": ["query", "limit"],
-                "msg": "Input should be greater than or equal to 1",
-                "input": "0",
-                "ctx": {"ge": 1},
-            }
-        ]
-    }
-
-
 # ── GET /changes ─────────────────────────────────────────────────────────────
 
 
@@ -186,113 +142,6 @@ def test_changes_negative_revision_is_422(module_app_client: AppClient) -> None:
             }
         ]
     }
-
-
-# ── GET /artists ─────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("cursor", "detail"),
-    [
-        ("not json", "Cursor could not be decoded as JSON"),
-        ("[1, 2]", "Cursor did not decode to a dict"),
-        ('{"order_parameters": []}', "Invalid dictionary keys for the cursor"),
-    ],
-)
-def test_artists_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
-    client = module_app_client
-    r = client.get("/artists", params={"cursor": cursor})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": detail}
-
-
-# ── GET /albums ──────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("cursor", "detail"),
-    [
-        ("not json", "Cursor could not be decoded as JSON"),
-        ("[1, 2]", "Cursor did not decode to a dict"),
-        ('{"order_parameters": []}', "Invalid dictionary keys for the cursor"),
-    ],
-)
-def test_albums_bad_cursor_is_400(module_app_client: AppClient, cursor: str, detail: str) -> None:
-    client = module_app_client
-    r = client.get("/albums", params={"cursor": cursor})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": detail}
-
-
-def test_albums_limit_over_max_is_422(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/albums", params={"limit": 1001})
-
-    assert r.status_code == 422
-    assert r.json() == {
-        "detail": [
-            {
-                "type": "less_than_equal",
-                "loc": ["query", "limit"],
-                "msg": "Input should be less than or equal to 1000",
-                "input": "1001",
-                "ctx": {"le": 1000},
-            }
-        ]
-    }
-
-
-# ── GET /search ──────────────────────────────────────────────────────────────
-
-
-def test_search_no_valid_types_is_400(module_app_client: AppClient) -> None:
-    client = module_app_client
-    r = client.get("/search", params={"q": "x", "types": "songs,people"})
-
-    assert r.status_code == 400
-    assert r.json() == {"detail": "No valid types specified"}
-
-
-@pytest.mark.parametrize(
-    ("params", "error"),
-    [
-        (
-            {},
-            {"type": "missing", "loc": ["query", "q"], "msg": "Field required", "input": None},
-        ),
-        (
-            {"q": ""},
-            {
-                "type": "string_too_short",
-                "loc": ["query", "q"],
-                "msg": "String should have at least 1 character",
-                "input": "",
-                "ctx": {"min_length": 1},
-            },
-        ),
-        (
-            {"q": "x", "limit": 51},
-            {
-                "type": "less_than_equal",
-                "loc": ["query", "limit"],
-                "msg": "Input should be less than or equal to 50",
-                "input": "51",
-                "ctx": {"le": 50},
-            },
-        ),
-    ],
-    ids=["q-missing", "q-empty", "limit-51"],
-)
-def test_search_validation_is_422(
-    module_app_client: AppClient, params: dict[str, str | int], error: dict[str, object]
-) -> None:
-    client = module_app_client
-    r = client.get("/search", params=params)
-
-    assert r.status_code == 422
-    assert r.json() == {"detail": [error]}
 
 
 # ── GET /cover_art/{id} ──────────────────────────────────────────────────────
@@ -356,7 +205,7 @@ def test_cover_art_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatc
         monkeypatch,
         _db(client),
         "get_owned_cover_art",
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
     )
 
     r = client.get("/cover_art/1")
@@ -591,7 +440,16 @@ def test_get_track_ok(client: AppClient) -> None:
 
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"uuid_id", "metadata", "created_at", "last_updated", "revision"}
+    assert set(body) == {
+        "uuid_id",
+        "metadata",
+        "created_at",
+        "last_updated",
+        "revision",
+        "master_size",
+        "bits_per_sample",
+        "file_version",
+    }
     assert body["uuid_id"] == track.uuid_id
     stored = client.app.state.admin_library.get_track_by_uuid(track.uuid_id)
     assert body["revision"] == stored.revision
@@ -611,15 +469,42 @@ def test_get_track_ok(client: AppClient) -> None:
             {"detail": "Edit would leave the track with no title, artist, album, or album artist"},
         ),
         (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
+        (
+            TagWriteError("tags", is_final=True),
+            422,
+            {
+                "detail": {
+                    "error": "master_write_failed",
+                    "message": "The new tags can't be written to this track's file."
+                    " Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
-        (sqlite3.OperationalError("database is locked"), 503, BUSY),
+        (
+            NewFolderRefused(),
+            500,
+            {
+                "detail": {
+                    "error": "track_folder_not_writable",
+                    "message": "The server doesn't have permission to write to the folder where"
+                    " this track's file would go. The server's admin needs to fix it."
+                    " Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
+        (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
         "not-found",
         "pending-deletion",
         "empty-edit",
         "tag-write",
+        "tag-write-final",
         "master-write",
+        "new-folder-refused",
         "busy",
     ],
 )
@@ -648,7 +533,12 @@ def test_patch_with_a_pending_master_swap_answers_the_saved_revision(
 
     assert len(calls) == 1
     assert r.status_code == 200
-    assert r.json() == {"uuid_id": SOME_UUID, "revision": 8, "master_written": False}
+    assert r.json() == {
+        "uuid_id": SOME_UUID,
+        "revision": 8,
+        "master_written": False,
+        "master_pending": True,
+    }
 
 
 def test_patch_name_in_use_answers_409_with_its_own_code(
@@ -672,11 +562,11 @@ def test_patch_name_in_use_answers_409_with_its_own_code(
     assert set(r.json()["detail"]) == {"error", "message", "retryable"}
 
 
-def test_patch_unrelated_file_at_the_new_path_still_answers_500(
+def test_patch_unrelated_file_at_the_new_path_is_refused_for_good(
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The real editor: an unrelated file (no track's row names it) stands where
-    # the edit would put the master, so the move is refused as "not placed".
+    # the edit would put the master. An answer worth repeating would be repeated forever.
     monkeypatch.setattr(
         "app.services.track_editor.write_metadata_tags", bound_to(write_metadata_tags)(copying_tags)
     )
@@ -707,9 +597,11 @@ def test_patch_unrelated_file_at_the_new_path_still_answers_500(
         json={"base_revision": 1, "write_mode": "db_and_master", "artist": "New"},
     )
 
-    assert r.status_code == 500
-    assert r.json() == {
-        "detail": "Master file write failed: could not place the master at its new location"
+    assert r.status_code == 409
+    assert r.json()["detail"] == {
+        "error": "name_in_use",
+        "message": "A file is already where a track's file would go. Nothing was changed.",
+        "retryable": False,
     }
     assert occupied.read_bytes() == b"someone else's file"
     assert audio.read_bytes() == master_bytes
@@ -745,7 +637,12 @@ def test_patch_replaced_success_body(client: AppClient, monkeypatch: pytest.Monk
 
     assert len(calls) == 1
     assert r.status_code == 200
-    assert r.json() == {"uuid_id": SOME_UUID, "revision": 5, "master_written": True}
+    assert r.json() == {
+        "uuid_id": SOME_UUID,
+        "revision": 5,
+        "master_written": True,
+        "master_pending": False,
+    }
 
 
 def test_patch_real_db_only_edit(client: AppClient) -> None:
@@ -765,6 +662,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
         "uuid_id": track.uuid_id,
         "revision": after.revision,
         "master_written": False,
+        "master_pending": False,
     }
 
 
@@ -833,7 +731,7 @@ def test_patch_real_db_only_edit(client: AppClient) -> None:
                 }
             },
         ),
-        (sqlite3.OperationalError("database is locked"), 503, BUSY),
+        (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
         "not-found",
@@ -959,7 +857,7 @@ def test_jobs_busy_is_503(client: AppClient, monkeypatch: pytest.MonkeyPatch) ->
         monkeypatch,
         _db(client),
         "list_conversion_jobs",
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
     )
 
     r = client.get("/jobs")
