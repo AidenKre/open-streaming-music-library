@@ -3,7 +3,6 @@
 /// selection, and hydration. Model: no `ui/` import, no HTTP.
 library;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/suggestions.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The two Home suggestion rails.
 enum SuggestionRail { rediscover, moreFromArtists }

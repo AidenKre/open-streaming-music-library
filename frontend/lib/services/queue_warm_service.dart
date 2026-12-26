@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Warms the server's encode cache via `POST /tracks/warm` so upcoming tracks
 /// are pre-transcoded before the user needs them.

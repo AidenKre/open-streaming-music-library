@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 
-from app.database import OrderParameter, SearchParameter, TrackNotFound
+from app.database import ANY_OWNER, OrderParameter, SearchParameter, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
-from app.database.track_writes import AudioColumns, ConversionResult
+from app.database.track_writes import AudioColumns, ConversionResult, JournalRow
 from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 from app.library import Library, library_root
 from app.models.history import HistoryEvent
@@ -467,8 +467,10 @@ def test_resume_resubmits_every_owners_queued_job(users: Users, tmp_path: Path) 
 
 
 def _journal(users: Users) -> tuple[int, int]:
-    sam_entry = users.sam.insert_journal_entry("inplace", users.tracks["sam"][0])
-    alex_entry = users.alex.insert_journal_entry("inplace", users.tracks["alex"][0])
+    sam_entry = users.sam.insert_journal_entries([JournalRow("inplace", users.tracks["sam"][0])])[0]
+    alex_entry = users.alex.insert_journal_entries(
+        [JournalRow("inplace", users.tracks["alex"][0])]
+    )[0]
     return sam_entry, alex_entry
 
 
@@ -484,12 +486,29 @@ def test_journal_reads_are_per_owner(users: Users) -> None:
     assert users.alex.has_journal_entry_for_uuid(users.tracks["alex"][0]) is True
 
 
+def test_one_journal_entry_is_read_by_its_owner_only(users: Users) -> None:
+    sam_entry, alex_entry = _journal(users)
+
+    assert users.sam.get_journal_entry(sam_entry) == users.sam.list_journal_entries()[0]
+    assert users.sam.get_journal_entry(alex_entry) is None
+    assert must(users.db.get_journal_entry(alex_entry, owner_id=ANY_OWNER))["id"] == alex_entry
+
+
+def test_a_staged_file_is_told_to_its_owner_only(users: Users) -> None:
+    track = users.tracks["alex"][0]
+    users.alex.insert_journal_entries([JournalRow("inplace", track, temp_path="/staged/a.flac")])
+
+    assert users.alex.staged_master_copy(track) == ("/staged/a.flac", False)
+    assert users.sam.staged_master_copy(track) is None
+
+
 def test_deleting_another_owners_journal_entry_changes_nothing(users: Users) -> None:
     sam_entry, alex_entry = _journal(users)
 
-    users.sam.delete_journal_entry(alex_entry)
+    users.sam.delete_journal_entry(alex_entry, late_file=True)
 
     assert _journal_ids(users) == sorted([sam_entry, alex_entry])
+    assert must(users.alex.get_track_by_uuid(users.tracks["alex"][0])).file_version == 1
 
 
 def test_startup_reconcile_finishes_every_owners_journal_rows(users: Users, tmp_path: Path) -> None:
@@ -666,7 +685,9 @@ def test_reconcile_keeps_another_users_committed_relocated_master(
     moved = _track("Moved")
     moved.file_path = new  # the relocate's DB commit landed
     users.add("alex", moved)
-    users.alex.insert_journal_entry(intent, moved.uuid_id, old_path=str(old), new_path=str(new))
+    users.alex.insert_journal_entries(
+        [JournalRow(intent, moved.uuid_id, old_path=str(old), new_path=str(new))]
+    )
 
     reconcile_journal(users.db, tmp_path)
 
