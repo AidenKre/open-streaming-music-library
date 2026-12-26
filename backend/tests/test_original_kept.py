@@ -60,7 +60,7 @@ class _Conversions:
         if answer is None:
             return None
         stream = next(s for s in answer["streams"] if s["codec_type"] == "audio")
-        converted = ".staging" in Path(path).parts
+        converted = Path(path) != self.source
         length = self.converted_length if converted else self.original_length
         if length is None:
             del stream["duration"]
@@ -202,6 +202,22 @@ def test_a_longer_copy_put_there_meanwhile_is_a_changed_file_not_a_short_convers
 
     rig.once_during(moment, better_copy)
     job = rig.run("mp3", 192)
+
+    rig.assert_nothing_done(job, FILE_CHANGED, rig.source.read_bytes())
+
+
+def test_a_file_replaced_before_the_transcoder_reads_it_is_not_called_other_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _Conversions(tmp_path, monkeypatch, "flac_24_96", "flac")
+    transcode = conversion.transcode
+
+    def replaced_first(*args: object, **kwargs: object) -> object:
+        write_master(rig.source, "flac")
+        return cast("Callable[..., object]", transcode)(*args, **kwargs)
+
+    monkeypatch.setattr(conversion, "transcode", replaced_first)
+    job = rig.run("alac", None)
 
     rig.assert_nothing_done(job, FILE_CHANGED, rig.source.read_bytes())
 

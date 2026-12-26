@@ -48,6 +48,7 @@ from app.services.journal_recovery import (  # noqa: F401
     JournalRecoveryDeferred,
     PendingOldMasters,
     finish_track_journal_rows,
+    is_current_master,
     reached_durable_point,
 )
 from app.services.journal_settle import reconcile_journal  # noqa: F401
@@ -126,7 +127,7 @@ class _PlannedCopy:
     dest: Path  # ``source`` itself when the edit keeps the path
     tags: dict[str, str | None]
     unedited_tags: frozenset[str]
-    original: FileSignature  # the file the copy is made of
+    original_signature: FileSignature  # of the file the copy is made of
 
     @property
     def moves(self) -> bool:
@@ -135,12 +136,11 @@ class _PlannedCopy:
 
 def _refuse_changed_file(copy: _PlannedCopy) -> None:
     """A file put in the master's place since the copy was planned is kept."""
-    if file_signature(copy.source) == copy.original:
+    if file_signature(copy.source) == copy.original_signature:
         return
     # A move onto another spelling of the master has put the copy there already.
-    with contextlib.suppress(OSError):
-        if copy.moves and os.path.samefile(copy.source, copy.dest):
-            return
+    if copy.moves and is_current_master(str(copy.source), str(copy.dest)):
+        return
     raise MasterWriteError("the file changed on the server during the edit")
 
 
@@ -358,7 +358,7 @@ class TrackEditor:
                         ):
                             plan.unchanged_track(copy.uuid_id)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
-                        self._give_back(reservation, copy.original.size)
+                        self._give_back(reservation, copy.original_signature.size)
                         on_prepared(without_copy + len(staged))
                     save_turn.enter_context(turns.saving())
                     # Before a copy is placed where a changed track's file may be by now.
@@ -562,8 +562,8 @@ class TrackEditor:
         if is_another_spelling_of(dest, source):
             dest = source
         tags = _tags_of_edit(merged, fields)
-        original = FileSignature(st.st_size, st.st_mtime_ns)
-        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, original)
+        signature = FileSignature(st.st_size, st.st_mtime_ns)
+        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, signature)
 
     def _apply_with_master(
         self,
@@ -637,7 +637,7 @@ class TrackEditor:
         return self._ledger.reserve(
             owner_id=library.owner_id,
             purpose=TAG_WRITE,
-            nbytes=sum(copy.original.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
+            nbytes=sum(copy.original_signature.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
             subject_ref=subject_ref,
         )
 

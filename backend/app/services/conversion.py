@@ -532,7 +532,7 @@ class _Run:
     target_codec: str
     target_bitrate: int | None
     slot: Slot
-    original: FileSignature | None  # the track's file as the job began to read it
+    original_signature: FileSignature | None  # of the track's file before the job read it
     transcoded_temp: Path
     tagged_temp: Path
     journal_owns_temp: bool = False  # a journal row names tagged_temp: the clean-up leaves it
@@ -970,7 +970,7 @@ class ConversionOrchestrator:
             target_codec=target_codec,
             target_bitrate=target_bitrate,
             slot=slot,
-            original=file_signature(source),
+            original_signature=file_signature(source),
             transcoded_temp=self.staging_dir
             / staged_name(uuid_id, job_id, StagedKind.CONVERTED, ext),
             tagged_temp=self.staging_dir / staged_name(uuid_id, job_id, StagedKind.TAGGED, ext),
@@ -986,7 +986,7 @@ class ConversionOrchestrator:
             # A changed original is no measure of the new file: the last check names it.
             if (
                 not converted.audio_unchanged
-                and file_signature(source) == run.original
+                and file_signature(source) == run.original_signature
                 and _cut_short(source, run.tagged_temp)
             ):
                 raise ConversionFailed(CUT_SHORT_ERROR)
@@ -1115,7 +1115,7 @@ class ConversionOrchestrator:
                 "conversion job %s: transcode to %s failed", run.job_id, run.target_codec
             )
             raise ConversionFailed(CONVERSION_FAILED_ERROR)
-        # Now too: the hash and the length are not judged against another file.
+        # Before the hash and the length: against a replaced file they blame the conversion.
         self._recheck(library, run, track, source_side)
         return source_side
 
@@ -1195,7 +1195,7 @@ class ConversionOrchestrator:
         ):
             raise ConversionFailed(TRACK_CHANGED_ERROR)
         self._raise_if_cancelled(library, run.job_id)
-        if file_signature(Path(track.file_path)) != run.original:
+        if file_signature(Path(track.file_path)) != run.original_signature:
             raise ConversionFailed(FILE_CHANGED_ERROR)
         return current
 
