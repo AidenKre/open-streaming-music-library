@@ -171,10 +171,15 @@ class HistoryPage {
   final String? servedBy;
 }
 
-/// One upload batch: the events and the exact UTF-8 request body.
+/// The events of one POST /history.
 class HistoryUploadBatch {
-  HistoryUploadBatch(this.events, this.body);
+  HistoryUploadBatch(List<HistoryEventPayload> events)
+    : events = List.unmodifiable(events);
   final List<HistoryEventPayload> events;
-  final Uint8List body;
   List<String> get eventUuids => [for (final e in events) e.eventUuid];
+
+  /// The request body.
+  Map<String, Object?> toJson() => {
+    'events': [for (final event in events) event.toJson()],
+  };
 }

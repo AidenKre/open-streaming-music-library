@@ -14,7 +14,6 @@ import 'package:frontend/scenarios/push_opener.dart';
 import 'package:frontend/scenarios/scenario.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 import 'package:frontend/ui/shell/destination_switch.dart';
 
@@ -88,7 +87,6 @@ ScenarioScreen _manageScreen(
       ...deletions.jobOverrides,
       ...deletions.serverOverrides,
       ...ScenarioItems(playing: sampleLibrary.playing).overrides,
-      libraryCatalogSyncedProvider.overrideWith((_) async => true),
       libraryToolsFeatureProvider.overrideWith(
         (_) async => AdvertisedFeature(
           LibraryToolsFeature(

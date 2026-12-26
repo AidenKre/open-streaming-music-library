@@ -76,9 +76,9 @@ from app.database.track_paths import (
 )
 from app.database.track_rows import (
     CONVERSION_JOB_COLUMNS,
+    TRACK_SELECT_COLUMNS,
     _row_to_track,
     _track_search_text,
-    _track_select_columns,
     effective_artist,
     tag_match_key,
 )
@@ -92,6 +92,7 @@ __all__ = [
     "FINGERPRINT_NOT_COMPARABLE_STATES",
     "IDENTITY_COLUMNS",
     "STALE_REASONS",
+    "TRACK_SELECT_COLUMNS",
     "AllocationTotals",
     "CoverArtGone",
     "DatabaseConstraintError",
@@ -107,7 +108,6 @@ __all__ = [
     "_is_taken_path",
     "_row_to_track",
     "_track_search_text",
-    "_track_select_columns",
     "effective_artist",
     "tag_match_key",
     "track_path_values",

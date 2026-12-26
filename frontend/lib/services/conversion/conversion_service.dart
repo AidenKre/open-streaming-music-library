@@ -89,13 +89,9 @@ class ConversionService {
   static ConversionRefused? _refusalBySync(SyncLine? end) => switch (end) {
     NoSyncLine() => null,
     // Another try cannot help.
-    SyncRefusedLine(message: final sentence?) ||
-    ServerRestoredLine(message: final sentence?) => ConversionRefused(sentence),
-    null ||
-    SyncingLine() ||
-    SyncFailedLine() ||
-    SyncRefusedLine() ||
-    ServerRestoredLine() => const ConversionRefused(
+    SyncRefusedLine(:final message) ||
+    ServerRestoredLine(:final message) => ConversionRefused(message),
+    null || SyncingLine() || SyncFailedLine() => const ConversionRefused(
       "Couldn't sync with the server. Try again.",
     ),
   };

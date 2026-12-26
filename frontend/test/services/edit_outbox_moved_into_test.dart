@@ -2,7 +2,6 @@
 // tracks that this device does not list there yet.
 import 'dart:math';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -218,13 +217,7 @@ void _lookupTests() {
     recorder.reset();
     expect(await db.tracksMovedInto(otherAlbum, syncedTo: 0), isEmpty);
     final lookup = recorder.statements.last;
-    final plan = await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${lookup.sql}',
-          variables: [for (final a in lookup.args) Variable(a)],
-        )
-        .get();
-    final steps = [for (final row in plan) row.read<String>('detail')];
+    final steps = await db.planTextsOf(lookup);
     expect(steps, contains(startsWith('SEARCH t USING INDEX')));
     expect(steps, contains(startsWith('SEARCH tm USING INDEX')));
   });

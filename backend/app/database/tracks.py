@@ -29,13 +29,13 @@ from app.database.batch_edits import (
     saved_batch,
 )
 from app.database.core import (
+    TRACK_SELECT_COLUMNS,
     CoverArtGone,
     DatabaseCore,
     TrackNotFound,
     TrackPathTaken,
     _fold_path,
     _row_to_track,
-    _track_select_columns,
 )
 from app.database.operation_receipts import Replay
 from app.database.track_writes import (
@@ -165,8 +165,8 @@ def normalize_edit_fields(fields: dict) -> dict:
 
 class TracksPart(DatabaseCore):
     """A track's rows: add, the tag-edit spine, the edit journal, conversion jobs,
-    the file-derived fields, delete; and the reads by uuid and by path. The list,
-    count, change-stream and search reads are in ``browse.py``."""
+    the file-derived fields, delete; and the reads by uuid and by path. The
+    change stream is in ``browse.py``."""
 
     def add_track(
         self,
@@ -598,7 +598,7 @@ class TracksPart(DatabaseCore):
         with self._connection(timeout=5) as conn:
             row = conn.execute(
                 # Reason: spliced text is a module constant and the owner clause; values are bound.
-                f"SELECT {_track_select_columns()} "  # noqa: S608
+                f"SELECT {TRACK_SELECT_COLUMNS} "  # noqa: S608
                 "FROM trackmetadata AS tm "
                 "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
                 f"WHERE t.uuid_id = ?{owner_clause}",

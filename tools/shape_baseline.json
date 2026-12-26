@@ -5,23 +5,8 @@
   }
  },
  "backend/app/database/browse.py": {
-  "<file>": {
-   "file-lines": 987
-  },
   "BrowsePart.get_changes": {
    "function-lines": 95
-  },
-  "BrowsePart.get_search_results": {
-   "function-lines": 106
-  },
-  "BrowsePart.get_tracks": {
-   "C901": 18,
-   "PLR0913": 9,
-   "PLR0915": 62,
-   "function-lines": 114
-  },
-  "filter_for_album_cursor": {
-   "function-lines": 81
   }
  },
  "backend/app/database/deletion.py": {
@@ -136,14 +121,6 @@
   },
   "_teardown": {
    "function-lines": 88
-  }
- },
- "backend/app/routers/catalog.py": {
-  "get_albums": {
-   "function-lines": 93
-  },
-  "get_tracks": {
-   "function-lines": 125
   }
  },
  "backend/app/services/audio_identity.py": {
@@ -470,7 +447,7 @@
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3647
+   "file-lines": 2154
   }
  },
  "backend/tests/test_file_watcher.py": {
