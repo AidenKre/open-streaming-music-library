@@ -55,8 +55,9 @@ class ReviewedTrackRow extends StatelessWidget {
   /// Puts the title on the line of the word 'Remove', whose middle is 20 pixels
   /// below the top of its button.
   static double _aboveTitle(BuildContext context) {
-    final TextStyle(:fontSize, :height) = context.osml.type(.body);
-    final line = MediaQuery.textScalerOf(context).scale(fontSize!) * height!;
+    final title = context.osml.type(.body);
+    final size = MediaQuery.textScalerOf(context).scale(title.fontSize!);
+    final line = size * title.height!;
     return 20 - line / 2;
   }
 

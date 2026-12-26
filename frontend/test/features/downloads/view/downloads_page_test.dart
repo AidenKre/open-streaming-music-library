@@ -225,8 +225,8 @@ void _rowTests() {
       [
         'Late Moon, Lantern Coast, 4.4 MB, 192 kbps (this device can’t play '
             'ALAC)',
-        'Second Sky, Done, Mira Velde, 7.0 MB, 192 kbps (this device can’t play '
-            'ALAC)',
+        'Second Sky, Done, Mira Velde, 7.0 MB, 192 kbps (this device can’t '
+            'play ALAC)',
         'Orchard Rain, In progress, Lantern Coast, 6.3 MB',
       ],
     ),
@@ -296,7 +296,8 @@ void _ownQualityTests() {
         'Late Moon, Lantern Coast, 4.4 MB',
         'Moth, Album, 2 tracks, 9.0 MB, Original',
         'Air, Album, 2 tracks, 9.0 MB',
-        'Trees, Album, 2 tracks, 9.0 MB, 192 kbps (this device can’t play ALAC)',
+        'Trees, Album, 2 tracks, 9.0 MB, 192 kbps '
+            '(this device can’t play ALAC)',
         'Rivers, Album, 2 tracks, 9.0 MB, Different qualities '
             '(this device can’t play ALAC or APE)',
         'Stones, Album, 2 tracks, 9.0 MB, Different qualities',

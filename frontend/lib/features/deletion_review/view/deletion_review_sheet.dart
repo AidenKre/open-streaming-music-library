@@ -71,7 +71,9 @@ class DeletionReviewSheet extends ConsumerWidget {
                     onRemove: () => commands.pressRemove(track.id),
                   ),
                 ),
-                SliverToBoxAdapter(child: _below(review, commands, layout)),
+                SliverToBoxAdapter(
+                  child: _below(context, review, commands, layout),
+                ),
               ],
             ),
           ),
@@ -119,11 +121,12 @@ class DeletionReviewSheet extends ConsumerWidget {
 
   /// What stands below the tracks.
   static Widget _below(
+    BuildContext context,
     DeletionReviewState review,
     DeletionReviewCommands commands,
     OsmlLayout layout,
   ) => Padding(
-    padding: const EdgeInsets.only(top: 12),
+    padding: EdgeInsets.only(top: context.osml.space(.md)),
     child: Column(
       crossAxisAlignment: .stretch,
       children: switch (review.status) {
