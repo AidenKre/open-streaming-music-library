@@ -12,16 +12,17 @@ anything that may still write is alive:
    folder look, sender, deletion, janitor, commit, validation, identity);
 4. the work pool is closed, so a worker waiting for a slot ends;
 5. the identity registry (shared with imports) is closed;
-6. the watchers are stopped and their running imports drained;
+6. the conversion orchestrator is shut down, and the watchers are stopped and their
+   running imports drained;
 7. every listed worker is joined, in list order (the settle check first: a
    refresh that still writes keeps the instance lock);
-8. the conversion orchestrator is shut down;
+8. the pool's running jobs get what is left of the joins' deadline;
 9. the Last.fm client is closed, or, while the sender still runs, when it ends;
 10. the database's held connection is closed (after
     everything that was asked to stop, so that its close is the last one and
     checkpoints; a worker that outlived its join only makes a later close the last);
 11. the history hook is removed;
-12. the instance lock is released, or kept until the last worker or import ends.
+12. the instance lock is released, or kept until the last worker, job or import ends.
 
 Every worker is a recording fake; everything else is the real object with a
 recording wrapper installed after start-up. Nothing contacts Last.fm: the
@@ -122,6 +123,7 @@ NORMAL_SHUTDOWN = [
     "size pass request_stop",
     "work pool close",
     "identity registry close",
+    "conversion stop",
     "watchers stop",
     "settle check join",
     "import folder look join",
@@ -137,7 +139,6 @@ NORMAL_SHUTDOWN = [
     "validation 2 join",
     "identity join",
     "size pass join",
-    "conversion stop",
     "lastfm client close",
     "database connection close",
     "history hook removed",
@@ -1427,16 +1428,12 @@ def test_the_instance_lock_is_kept_while_a_cover_art_pass_on_the_pool_still_runs
             state.waiting_work.pass_due(time.monotonic() + 10 * LOOK_INTERVAL_S)
             assert entered.wait(5), "the pass never reached the extraction"
             monkeypatch.setattr(main, "IDENTITY_JOIN_TIMEOUT_S", 0)
-        live_pass = must(getattr(state, "cover_art_pass", None))
         for worker, _ in main._background_workers(state):
-            if worker is not live_pass:
-                assert worker.join(timeout=5)
+            assert worker.join(timeout=5)
         assert _lock_is_held(data_dir), "released while the cover art pass still runs"
-        assert live_pass.is_alive()
         assert registries == [state.identity_registry]
 
         release.set()
-        assert live_pass.join(timeout=5)
         assert lock_released.wait(5), "the lock was never released"
         assert not _lock_is_held(data_dir)
     finally:
