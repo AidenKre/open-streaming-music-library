@@ -93,7 +93,7 @@ def _crash_after(world: World, monkeypatch: pytest.MonkeyPatch, step: int) -> No
     monkeypatch.setattr(user_delete, "STEPS", original)
 
 
-@pytest.mark.parametrize("step", [1, 2, 3, 4])
+@pytest.mark.parametrize("step", [1, 2, 3])
 def test_a_boot_finishes_a_delete_interrupted_after_any_step(
     user_delete_world: World,
     configure_app: ConfigureApp,

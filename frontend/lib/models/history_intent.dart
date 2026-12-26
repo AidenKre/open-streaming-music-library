@@ -1,10 +1,11 @@
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/collection_ref.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 /// The entity a user explicitly asked to play. Null intent on a request
 /// means no clicked entity (automations, shuffle-all).
-class HistoryIntent {
+class HistoryIntent extends ValueEqual {
   const HistoryIntent(this.entityType, this.entityRef);
   const HistoryIntent.track(String trackUuid) : this('track', trackUuid);
 
@@ -38,13 +39,7 @@ class HistoryIntent {
   final String entityRef;
 
   @override
-  bool operator ==(Object other) =>
-      other is HistoryIntent &&
-      other.entityType == entityType &&
-      other.entityRef == entityRef;
-
-  @override
-  int get hashCode => Object.hash(entityType, entityRef);
+  List<Object?> get fields => [entityType, entityRef];
 
   @override
   String toString() => 'HistoryIntent($entityType, $entityRef)';

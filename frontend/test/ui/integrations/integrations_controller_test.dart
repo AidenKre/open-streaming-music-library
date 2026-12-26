@@ -397,7 +397,7 @@ void main() {
 
     // Finish and Connect share the server's cooldown answer; each says its
     // own words.
-    test('finish refused as too soon (OPEN-9-03) says it is waiting on '
+    test('finish refused as too soon says it is waiting on '
         'Last.fm', () async {
       final rig = _rig(state: 'awaiting_authorization');
       rig.api.onComplete = () async =>
@@ -518,7 +518,7 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('failed re-reads and pending approvals', () {
     // A status re-read that fails after an action must not leave the old
     // state on screen with its old buttons.
     test('a failed re-read after an action is shown, with Retry', () async {
@@ -571,7 +571,7 @@ void main() {
     });
   });
 
-  group('fix r1', () {
+  group('what is shown while re-reads fail and settle', () {
     // The action's own words survive a failing re-read; both are shown, and
     // Retry clears the action's words.
     test(
@@ -683,7 +683,7 @@ void main() {
     }
   });
 
-  group('fix r1 review', () {
+  group('refused for no connection', () {
     // An action refused because the binding is not verified says that
     // nothing was changed, in words other than the load error's (never the
     // same text twice), and that survives the page recovering by itself:

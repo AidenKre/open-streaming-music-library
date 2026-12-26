@@ -5,7 +5,6 @@ import io
 import json
 import logging
 import os
-import sqlite3
 import tarfile
 import threading
 import zipfile
@@ -36,6 +35,7 @@ from tests.archive_builders import rar_vint as _rar_vint
 from tests.conftest import acquire_on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 from tests.tool_stand_ins import CaptureRunner
 from tests.upload_zip_fixtures import tiny_limits
@@ -345,7 +345,7 @@ class TestIngestionServiceIngestFile:
     @pytest.mark.parametrize(
         "error, expected",
         [
-            (sqlite3.OperationalError("database is locked"), ImportOutcome.DATABASE_ERROR),
+            (sqlite_error("database is locked"), ImportOutcome.DATABASE_ERROR),
             (OSError("disk full"), ImportOutcome.MOVE_FAILED),
         ],
     )
@@ -386,7 +386,7 @@ class TestIngestionServiceIngestFile:
     @pytest.mark.parametrize(
         "error, expected",
         [
-            (sqlite3.OperationalError("database is locked"), ImportOutcome.DATABASE_ERROR),
+            (sqlite_error("database is locked"), ImportOutcome.DATABASE_ERROR),
             (OSError("disk full"), ImportOutcome.MOVE_FAILED),
         ],
     )
@@ -1903,7 +1903,7 @@ class TestAFolderSwappedForALinkBeforeTheMoveBack:
             calls.append(track)
             if len(calls) == 1:
                 self._swap(folder, other)
-                raise TrackPathTaken()
+                raise TrackPathTaken(track.uuid_id)
             return True
 
         folder, other, _library, org = self._arrange(
@@ -2705,7 +2705,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
     @pytest.mark.parametrize(
         "error, expected",
         [
-            (sqlite3.OperationalError("database is locked"), ImportOutcome.DATABASE_ERROR),
+            (sqlite_error("database is locked"), ImportOutcome.DATABASE_ERROR),
             (OSError("disk full"), ImportOutcome.MOVE_FAILED),
         ],
     )
@@ -2742,9 +2742,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         folder.mkdir()
         music_path = folder / "song.mp3"
         music_path.write_bytes(b"fake")
-        svc = self._ingestor(
-            tmp_path, MagicMock(side_effect=sqlite3.OperationalError("database is locked"))
-        )
+        svc = self._ingestor(tmp_path, MagicMock(side_effect=sqlite_error("database is locked")))
 
         with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
             _outcome, note = self._under_a_note(svc, music_path, folder / ".imported")
@@ -3539,9 +3537,7 @@ class TestARefusedLooseFileIsSetAside:
 
     def test_a_loose_file_left_for_a_passing_reason_is_not_moved(self, tmp_path: Path) -> None:
         folder, song = self._song(tmp_path)
-        svc = self._ingestor(
-            tmp_path, MagicMock(side_effect=sqlite3.OperationalError("database is locked"))
-        )
+        svc = self._ingestor(tmp_path, MagicMock(side_effect=sqlite_error("database is locked")))
 
         with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
             outcome = svc.ingest(song, imported_dir=folder / ".imported")
