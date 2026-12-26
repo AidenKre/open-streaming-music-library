@@ -331,7 +331,6 @@ class DuplicatePairDto {
     required this.band,
     required this.score,
     required this.status,
-    required this.detectedAt,
     required this.trackA,
     required this.trackB,
   });
@@ -341,7 +340,6 @@ class DuplicatePairDto {
   final String band;
   final double? score;
   final String status;
-  final int detectedAt;
   final DuplicatePairTrackDto trackA;
   final DuplicatePairTrackDto trackB;
 
@@ -354,7 +352,6 @@ class DuplicatePairDto {
       band: jsonString(m, 'band'),
       score: jsonDoubleOrNull(m, 'score'),
       status: jsonString(m, 'status'),
-      detectedAt: jsonInt(m, 'detected_at'),
       trackA: DuplicatePairTrackDto.fromJson(m['track_a']),
       trackB: DuplicatePairTrackDto.fromJson(m['track_b']),
     );

@@ -561,18 +561,7 @@ class UploadRunSummary {
     Set<String> unseenBatches = const {},
     int skippedUnsent = 0,
   }) {
-    var sum = const UploadTally(
-      imported: 0,
-      skipped: 0,
-      needReview: 0,
-      failed: 0,
-      waitingToCheck: 0,
-      queued: 0,
-      uploading: 0,
-      importing: 0,
-      cancelled: 0,
-      expired: 0,
-    );
+    var sum = UploadTally.none;
     int? importFailed;
     final toReview = <UploadBatch>[];
     var tallyKnown = true;
