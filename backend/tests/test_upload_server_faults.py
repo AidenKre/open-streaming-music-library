@@ -119,6 +119,56 @@ def test_a_tag_tool_that_fails_on_an_unchanged_file_is_still_a_tag_write_failure
     assert _refusal(db, changed)[:2] == ("failed", "upload_stored_file_changed")
 
 
+def test_a_source_that_vanishes_under_the_tag_tool_is_told_as_missing(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    commit = _accepted_with_tags(db, music)
+
+    class RemovingWriter(FakeTagWriter):
+        def __call__(self, source: Path, *args: object, **kwargs: object) -> None:
+            Path(source).unlink()
+            raise TagWriteError("tag write failed")
+
+    assert make_commit_worker(db, music, tag_writer=RemovingWriter()).process_one() == "failed"
+
+    assert _refusal(db, commit)[:2] == ("failed", "upload_source_missing")
+
+
+def test_a_source_that_cannot_be_read_after_the_tag_tool_failed_keeps_the_tag_failure(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    commit = _accepted_with_tags(db, music)
+
+    class LockingWriter(FakeTagWriter):
+        def __call__(self, source: Path, *args: object, **kwargs: object) -> None:
+            Path(source).chmod(0)
+            raise TagWriteError("tag write failed")
+
+    assert make_commit_worker(db, music, tag_writer=LockingWriter()).process_one() == "failed"
+
+    assert _refusal(db, commit)[:2] == ("review_ready", "tag_write_failed")
+
+
+def test_a_stop_while_the_tag_tool_runs_reads_the_source_no_more(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _accepted_with_tags(db, music)
+
+    class StoppedWriter(FakeTagWriter):
+        def __call__(self, source: Path, *args: object, **kwargs: object) -> None:
+            worker.request_stop()
+            Path(source).unlink()  # a second read would now say the source is missing
+            raise TagWriteError("tag write failed")
+
+    worker = make_commit_worker(db, music, tag_writer=StoppedWriter())
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        assert worker.process_one() == "error"  # nothing recorded: given back
+
+    [line] = _lines(caplog, "stopped by the shutdown")
+    assert line.endswith("TagWriteError")
+
+
 def _link_library_out(db: OwnedTestDatabase, music: Path, outside: Path) -> None:
     outside.mkdir()
     library_root(db, music, db.owner_id).symlink_to(outside, target_is_directory=True)

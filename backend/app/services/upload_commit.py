@@ -240,6 +240,19 @@ def _require_received(claimed: dict, digest: str) -> None:
         raise _DigestMismatch()
 
 
+def _require_still_received(claimed: dict, source: Path, failure: Exception) -> None:
+    """After the tag tool failed: ``source`` may have changed or gone under it. A
+    source that cannot be read now tells nothing, and ``failure`` stands."""
+    try:
+        with open(source, "rb") as src:
+            found = hashlib.file_digest(src, "sha256").hexdigest()
+    except FileNotFoundError:
+        raise _SourceMissing() from None
+    except OSError:
+        raise failure from None
+    _require_received(claimed, found)
+
+
 _ImportKey = tuple[int, str]  # (owner, operation)
 _ListKey = tuple[str, int, str]  # (kind, owner, operation) on the list of waiting work
 _Job = tuple[str, int, int]
@@ -912,9 +925,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                     job_id=job_id,
                     input_format=self._input_format(claimed),
                 )
-            except metadata.TagWriteError:
-                with open(source, "rb") as src:  # it may have changed under the tool
-                    _require_received(claimed, hashlib.file_digest(src, "sha256").hexdigest())
+            except metadata.TagWriteError as failure:
+                if not self._interrupted():
+                    _require_still_received(claimed, source, failure)
                 raise
             fsync_file(work)
             if os.path.getsize(work) > reserve:
