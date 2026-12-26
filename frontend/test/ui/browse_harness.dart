@@ -19,6 +19,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -233,6 +234,9 @@ class BrowseHarness {
         offlineModeProvider.overrideWith(() => this.offline),
         trackSyncProvider.overrideWith(StubTrackSync.new),
         appInfoProvider.overrideWith((ref) async => appInfo),
+        appLifecycleAtStartProvider.overrideWithValue(
+          AppLifecycleState.resumed,
+        ),
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
         queuePlayerProvider.overrideWith(() => audio),
         playbackRequestsProvider.overrideWith(

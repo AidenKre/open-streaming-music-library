@@ -206,6 +206,11 @@ class Playback:
         self.coordinator = _make_coordinator(tmp_path, transcode_fn=transcode)
         self.coordinator.pool = rig.pool
         self.coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
+        # A prefetch starts no probe; a warm-up does.
+        known = encoder_coordinator.SourceAudio(None, 1000)
+        self.coordinator.stored_audio_lookup = lambda uuid_id: (
+            known if uuid_id.startswith("prefetch-") else None
+        )
 
     @property
     def started(self) -> bool:
@@ -218,7 +223,7 @@ class Playback:
         self._end.clear()
         self._thread = threading.Thread(
             target=self.coordinator._prefetch_one,
-            args=(f"prefetch-{len(self.seen)}", "320", 1000),
+            args=(f"prefetch-{len(self.seen)}", "320"),
             name="playback",
             daemon=True,
         )

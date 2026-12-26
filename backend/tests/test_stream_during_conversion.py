@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from app.models.track import Track
-from app.services import conversion
+from app.services import conversion, track_source
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from tests.batch_edit_rig import FileRig
 from tests.conftest import AppClient
@@ -76,6 +76,28 @@ class SwapRig(FileRig):
             go.set()
             worker.join(30)
 
+    def leave_swap_undone(self) -> None:
+        """The conversion is saved, its new file cannot be put in place, and the
+        change cannot be taken back: both wait for the next start."""
+        replace = os.replace
+
+        def refused(source: str | Path, dest: str | Path) -> None:
+            if Path(dest) == self.path(self.before):
+                raise OSError("the new file could not be put in place")
+            replace(source, dest)
+
+        def busy(*_args: object, **_facts: object) -> NoReturn:
+            raise sqlite3.OperationalError("database is locked")
+
+        with self.patch.context() as faults:
+            faults.setattr(os, "replace", refused)
+            faults.setattr(self.db, "undo_inplace_conversion", busy)
+            posted = _post_job(self.client, self.before.uuid_id, "aac", self.before.revision, 192)
+            assert posted.status_code in (200, 202), posted.text
+            self.jobs.run_last()
+        assert self.path(self.before).read_bytes() == OLD
+        assert self.db.has_journal_entry_for_uuid(self.before.uuid_id, owner_id=self.owner)
+
     def on_wait(self, action: Callable[[], None], *, for_real_s: float) -> None:
         """At a request's wait for the track, note its limit and do ``action``; the
         wait then ends after ``for_real_s`` at the latest."""
@@ -123,6 +145,34 @@ def test_a_request_during_the_swap_waits_for_the_converted_file(
     assert response.headers["X-Audio-Codec"] == "aac"
     assert response.headers["X-Track-Revision"] == str(rig.track(rig.before.uuid_id).revision)
     assert rig.waits == [2.0]
+
+
+def test_a_request_that_starts_again_after_the_swap_is_not_refused_by_the_clean_up(
+    rig: SwapRig,
+) -> None:
+    orchestrator = rig.client.app.state.conversion_orchestrator
+    clean_up = orchestrator._clean_up
+    go, cleaned, tries = threading.Event(), threading.Event(), list[int]()
+
+    def held(run: object, reservation: int) -> None:
+        assert go.wait(30)
+        clean_up(run, reservation)
+        cleaned.set()
+
+    def clean_up_during_the_second_try(track: Track) -> None:
+        tries.append(track.revision)
+        if len(tries) == 2:
+            go.set()
+            assert cleaned.wait(30)
+
+    rig.patch.setattr(orchestrator, "_clean_up", held)
+    rig.patch.setattr(track_source, "_after_row_read", clean_up_during_the_second_try)
+    with rig.held_swap() as finish:
+        rig.on_wait(finish, for_real_s=30)
+        response = rig.stream()
+
+    assert (response.status_code, response.content) == (200, NEW)
+    assert len(tries) == 2
 
 
 @pytest.mark.parametrize("version", [None, 2], ids=["download", "stream"])
@@ -201,3 +251,58 @@ def test_a_converted_stream_is_told_to_try_again_while_the_old_sound_is_still_ke
         assert rig.waits == [2.0]
 
     assert rig.stream(2, quality="128").content == b"encoded:" + NEW
+
+
+@pytest.mark.parametrize("quality", [None, "320"], ids=["original", "a preset above its bitrate"])
+@pytest.mark.parametrize("version", [None, 2], ids=["download", "stream"])
+def test_a_converted_file_that_nobody_is_about_to_put_in_place_is_sent_from_where_it_is(
+    rig: SwapRig, version: int | None, quality: str | None
+) -> None:
+    rig.leave_swap_undone()
+    response = rig.stream(version, quality)
+
+    assert (response.status_code, response.content) == (200, NEW)
+    assert response.headers["X-Audio-Codec"] == "aac"
+    row = rig.track(rig.before.uuid_id)
+    assert response.headers["X-Audio-Bitrate-Kbps"] == f"{row.metadata.bitrate_kbps:.0f}"
+    assert response.headers["X-Track-Revision"] == str(row.revision)
+
+
+def test_a_converted_stream_gets_the_new_sound_when_the_swap_ends_while_it_is_looked_at(
+    rig: SwapRig,
+) -> None:
+    with rig.held_swap() as finish:
+        rig.on_wait(finish, for_real_s=30)
+        response = rig.stream(2, quality="128")
+
+    assert (response.status_code, response.content) == (200, b"encoded:" + NEW)
+
+
+def test_while_the_track_is_busy_its_waiting_converted_file_is_not_sent(rig: SwapRig) -> None:
+    rig.leave_swap_undone()
+    rig.on_wait(lambda: None, for_real_s=0)
+    with rig.client.app.state.track_locks.lock(rig.before.uuid_id):
+        _assert_told_to_try_again(rig.stream(2))
+        _assert_told_to_try_again(rig.stream(2, quality="128"))
+
+
+def test_a_converted_stream_is_told_that_only_the_next_start_puts_the_new_file_in_place(
+    rig: SwapRig,
+) -> None:
+    rig.leave_swap_undone()
+    response = rig.stream(2, quality="128")
+
+    assert response.status_code == 503
+    assert "Retry-After" not in response.headers
+    assert response.json()["detail"] == {
+        "error": "track_file_waits_for_restart",
+        "message": "The track's converted file is put in place when the server is next started."
+        " Until then it plays only in Original quality.",
+        "retryable": False,
+    }
+
+    # A download names no version: it is told that what it got is from before.
+    unnamed = rig.stream(quality="128")
+    assert unnamed.content == b"encoded:" + OLD
+    saved = rig.track(rig.before.uuid_id).revision
+    assert int(unnamed.headers["X-Track-Revision"]) < saved

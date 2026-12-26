@@ -242,6 +242,25 @@ void _coversAgainTests() {
     });
   }
 
+  test('a second Settings page on another tab shows the size of the covers '
+      'that were stored since the first one read it', () async {
+    final covers = MemoryCoverCache();
+    await covers.put('old', 4000000);
+    final page = await _open(SyncAndStorageSources(diskCache: covers.cache));
+    String? size() => (page.controlOf(_coversId) as ActionControl).value;
+    final navigation = page.container.read(navigationCommandsProvider)
+      ..open(const OpenSettings());
+    await turnsUntil(() => size() == '4 MB', reason: 'the first size');
+
+    navigation.selectTab(ShellTab.library);
+    // As the view does while the page is not in front.
+    page.view.pause();
+    await covers.put('new', 5000000);
+    navigation.open(const OpenSettings());
+    page.container.listen(settingsStateProvider, (_, _) {});
+    await turnsUntil(() => size() == '9 MB', reason: 'the size by now');
+  });
+
   test('while the size is read again the row stays as it is, also with a '
       'failed Clear, and one that runs reads it itself', () async {
     final sources = SyncAndStorageSources();

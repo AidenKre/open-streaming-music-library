@@ -29,22 +29,18 @@ class QueueOrderManager {
     return [canonical[firstIndex], ...rest];
   }
 
-  /// Whether the main items of [entries] are in canonical order (manual items
-  /// are ignored).
-  static bool _mainOrderIsCanonical(
-    List<QueuePlaybackEntry> entries,
-    List<int> canonicalMainIds,
-  ) {
-    final mainIds = [
-      for (final e in entries)
-        if (e.queueType == QueueItemTypes.main) e.itemId,
-    ];
-    if (mainIds.length != canonicalMainIds.length) return false;
-    for (var i = 0; i < mainIds.length; i++) {
-      if (mainIds[i] != canonicalMainIds[i]) return false;
-    }
-    return true;
-  }
+  /// The items of [order] of the kind [queueType], by their places among
+  /// that kind.
+  static List<int> _itemsOfKind(
+    List<QueueOrderEntry> order,
+    String queueType,
+  ) => [
+    for (final entry
+        in order
+            .where((e) => e.queueType == queueType)
+            .sortedBy((e) => e.position))
+      entry.itemId,
+  ];
 
   /// The shuffle-off order: the whole
   /// play order of [sessionId] returns to its original (canonical) order,
@@ -78,14 +74,14 @@ class QueueOrderManager {
   ///     went back to e)                     |                |
   ///   d b x y e a c (x followed b)          | a b x y c d e  | x (index 2)
   Future<bool> restoreCanonicalOrder(int sessionId) async {
-    final entries = await _queueRepo.getPlaybackEntries(sessionId);
-    final canonicalMainIds = await _queueRepo.getCanonicalItemIds(sessionId);
-    if (_mainOrderIsCanonical(entries, canonicalMainIds)) return false;
+    final order = await _queueRepo.getOrder(sessionId);
+    final main = order.where((e) => e.queueType == QueueItemTypes.main);
+    if (main.isSortedBy((e) => e.position)) return false;
 
     final leading = <int>[];
     final groups = <int, List<int>>{};
     int? lastMain;
-    for (final entry in entries) {
+    for (final entry in order) {
       if (entry.queueType == QueueItemTypes.main) {
         lastMain = entry.itemId;
       } else if (lastMain == null) {
@@ -97,7 +93,10 @@ class QueueOrderManager {
 
     await _queueRepo.replacePlayOrder(sessionId, [
       ...leading,
-      for (final id in canonicalMainIds) ...[id, ...?groups[id]],
+      for (final id in _itemsOfKind(order, QueueItemTypes.main)) ...[
+        id,
+        ...?groups[id],
+      ],
     ]);
     return true;
   }
@@ -162,17 +161,20 @@ class QueueOrderManager {
   });
 
   /// Stores that shuffle is on or off and the play order that gives, in one
-  /// transaction, and returns the playing entry. On, what follows that entry in
-  /// [orderBefore] is shuffled; off, see [restoreCanonicalOrder].
-  Future<int> storeShuffle(
+  /// transaction, and returns the playing entry. On, what follows that entry is
+  /// shuffled, and the order before that is returned too; a call that does the
+  /// same again, because another entry plays by now, is given it as
+  /// [orderBefore]. Off, see [restoreCanonicalOrder].
+  Future<({int playingId, List<int>? orderBefore})> storeShuffle(
     int sessionId, {
     required bool enable,
-    required List<int> orderBefore,
+    List<int>? orderBefore,
     required int Function() playingItemId,
   }) => _aroundPlaying(playingItemId, (playingId) async {
     await _queueRepo.updateShuffleEnabled(sessionId, enable);
+    List<int>? shuffledFrom;
     if (enable) {
-      await rebuildEffectiveOrder(
+      shuffledFrom = await rebuildEffectiveOrder(
         sessionId,
         currentItemId: playingId,
         preserveShuffledMainFuture: false,
@@ -182,7 +184,7 @@ class QueueOrderManager {
     } else {
       await restoreCanonicalOrder(sessionId);
     }
-    return playingId;
+    return (playingId: playingId, orderBefore: shuffledFrom);
   });
 
   /// Runs [edit], which writes the queue around the playing entry it is
@@ -216,67 +218,43 @@ class QueueOrderManager {
   /// shuffled future, else put in canonical order, or reshuffled with the
   /// injected generator when shuffle is on. Item ids are the identity, so a
   /// duplicated track is two items. [orderBefore] is the play order to start
-  /// from, null: the stored one.
-  Future<void> rebuildEffectiveOrder(
+  /// from, null: the stored one. Returns the one it started from.
+  Future<List<int>> rebuildEffectiveOrder(
     int sessionId, {
     required int currentItemId,
     required bool preserveShuffledMainFuture,
     required bool isShuffleOn,
     List<int>? orderBefore,
   }) async {
-    var entries = await _queueRepo.getPlaybackEntries(sessionId);
-    if (entries.isEmpty) return;
+    var order = await _queueRepo.getOrder(sessionId);
     if (orderBefore != null) {
       final places = {for (final (i, id) in orderBefore.indexed) id: i};
-      entries = entries.sortedBy(
-        (entry) => places[entry.itemId] ?? places.length,
-      );
+      order = order.sortedBy((entry) => places[entry.itemId] ?? places.length);
     }
+    final itemIds = [for (final entry in order) entry.itemId];
+    final currentIndex = itemIds.indexOf(currentItemId);
+    if (currentIndex < 0) return itemIds;
 
-    final currentIndex = entries.indexWhere(
-      (entry) => entry.itemId == currentItemId,
-    );
-    if (currentIndex < 0) return;
-
-    final prefixIds = entries
-        .take(currentIndex + 1)
-        .map((entry) => entry.itemId)
-        .toList(growable: false);
-    final playedIds = prefixIds.toSet();
-    final manualIds = await _queueRepo.getQueueTypeItemIds(
-      sessionId,
-      QueueItemTypes.manual,
-    );
-    final futureManualIds = manualIds
-        .where((itemId) => !playedIds.contains(itemId))
-        .toList(growable: false);
-
+    final future = order.sublist(currentIndex + 1);
     final List<int> futureMainItemIds;
     if (preserveShuffledMainFuture) {
-      futureMainItemIds = entries
-          .skip(currentIndex + 1)
-          .where(
-            (entry) =>
-                entry.queueType == QueueItemTypes.main &&
-                !playedIds.contains(entry.itemId),
-          )
-          .map((entry) => entry.itemId)
-          .toList(growable: false);
+      futureMainItemIds = [
+        for (final entry in future)
+          if (entry.queueType == QueueItemTypes.main) entry.itemId,
+      ];
     } else {
-      final canonicalMainIds = await _queueRepo.getCanonicalItemIds(sessionId);
-      final unplayed = canonicalMainIds
-          .where((itemId) => !playedIds.contains(itemId))
-          .toList(growable: false);
+      final unplayed = _itemsOfKind(future, QueueItemTypes.main);
       futureMainItemIds = isShuffleOn
           ? shuffleItems(unplayed, _random)
           : unplayed;
     }
 
     await _queueRepo.replacePlayOrder(sessionId, [
-      ...prefixIds,
-      ...futureManualIds,
+      ...itemIds.take(currentIndex + 1),
+      ..._itemsOfKind(future, QueueItemTypes.manual),
       ...futureMainItemIds,
     ]);
+    return itemIds;
   }
 }
 
