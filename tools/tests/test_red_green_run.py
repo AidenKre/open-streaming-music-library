@@ -401,7 +401,10 @@ def test_a_test_is_moved_only_from_a_place_that_no_longer_has_it_and_only_once(
         }
     )
     page = change.run()[1]
-    assert moved(page) == [f"{other}::test_kept", "backend/tests/test_split.py::test_reworded"]
+    names = [f"{other}::test_kept", "backend/tests/test_split.py::test_reworded"]
+    assert moved(page) == names
+    # they pass on both sides, and are listed nowhere else
+    assert [page.count(name) for name in names] == [1, 1]
     # x is still where it was, and one of the two new "reworded" is a copy
     assert rows(page)[NEW_PASSED] == [2, 0]
 
@@ -409,8 +412,9 @@ def test_a_test_is_moved_only_from_a_place_that_no_longer_has_it_and_only_once(
 def test_reruns_of_one_side_stop_at_their_limit_and_the_page_says_how_many_are_left(
     change: Change,
 ) -> None:
-    names = [f"frontend/test/{n}_test.dart" for n in "abcd"]
-    change.commit({name: dart(**{name[-11]: "1"}) for name in names})
+    files = {f"frontend/test/{n}_test.dart": dart(**{n: "1"}) for n in "abcd"}
+    names = list(files)
+    change.commit(dict(files))
     change.runs.broken = {(side, Path(name).name) for side in ("old", "new") for name in names}
     change.runs.takes = 5 * 60
     code, page = change.run()
@@ -433,6 +437,9 @@ def test_the_untouched_run_and_the_next_one_share_the_time_for_reruns(change: Ch
     assert len(change.runs.test_runs("old")) == 4
     assert "**Old code: not run alone**: 3 of the files that did not load" in page
     assert "New code: not run alone" not in page
+    # a file that gave the untouched run nothing says nothing about what changed
+    assert "not known whether they changed: 3 tests" in page
+    assert rows(page)[NEW_PASSED] == [0, 0]
 
 
 class Process:

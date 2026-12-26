@@ -46,6 +46,7 @@ CHANGED = "changed"
 UNCHANGED = "unchanged"
 MOVED = "moved"  # from another file, with its name and its own code
 UNTOLD = "untold"  # in an edited file, and whether it changed is not known
+COUNTED = (NEW, CHANGED)  # the changes the table has a column for
 
 MINUTES = 10  # for one command
 RERUN_MINUTES = 10  # for all files that one side runs again alone
@@ -366,7 +367,7 @@ class Edited(NamedTuple):
             return MOVED
         if test.file not in self.files:
             return NEW
-        if self.run.problem:
+        if self.run.problem or test.file in self.run.unloaded:
             return UNTOLD
         if test not in self.run.tests:
             return NEW
@@ -429,8 +430,8 @@ def measure(
         was = untouched[suite.key]
         code_before = own_code(root, before, suite, edited, was)
         code_now = own_code(root, head, suite, ours, on_new)
-        came = moved_tests(code_before, code_now, was, on_new)
-        told = Edited(edited, was, code_before, code_now, came)
+        moved = moved_tests(code_before, code_now, was, on_new)
+        told = Edited(edited, was, code_before, code_now, moved)
         seconds = (old.seconds.get(suite.key, 0), new.seconds.get(suite.key, 0))
         left = (len(old.left_out.get(suite.key, ())), len(new.left_out.get(suite.key, ())))
         rows = compare(told, on_old, on_new)
@@ -479,7 +480,7 @@ def counts(result: Result) -> list[str]:
         new.append(("New code: skipped", lambda r: r.new == SKIPPED))
     lines = ["| | New tests | Changed tests |", "| --- | --- | --- |"]
     for label, holds in [*([] if result.old.problem else old), *new]:
-        cells = (sum(r.change == c and holds(r) for r in result.rows) for c in (NEW, CHANGED))
+        cells = (sum(r.change == c and holds(r) for r in result.rows) for c in COUNTED)
         lines.append(f"| {label} | {' | '.join(map(str, cells))} |")
     return [*lines, ""]
 
@@ -512,10 +513,10 @@ def suite_lines(result: Result) -> list[str]:
     untold = sum(r.change == UNTOLD for r in rows)
     if untold:
         lines += [f"Not counted, for it is not known whether they changed: {untold} tests.", ""]
-    ours = [r for r in rows if r.change in (NEW, CHANGED)]
-    both = [r for r in ours if r.new == PASSED and r.old == PASSED]
+    counted = [r for r in rows if r.change in COUNTED]
+    both = [r for r in counted if r.new == PASSED and r.old == PASSED]
     passed_on_both = [] if result.old.problem else [shown(r.test) for r in both]
-    skipped = [shown(r.test) for r in ours if r.new == SKIPPED]
+    skipped = [shown(r.test) for r in counted if r.new == SKIPPED]
     moved = [shown(r.test) for r in rows if r.change == MOVED]
     lines += listed("Did not pass on the new code", result.not_passing())
     lines += listed("Passed on both, so they show nothing about the change", passed_on_both)
