@@ -1,11 +1,9 @@
 """A stream address names the version of the file it was made for (``v``): a byte
 range of one file is never answered with the bytes of another."""
 
-import errno
 import os
 from functools import partial
 from pathlib import Path
-from typing import NoReturn
 
 import httpx
 import pytest
@@ -15,12 +13,11 @@ from app.services import track_editor, track_source
 from app.services.encoder_coordinator import EncodeResult
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.journal_settle import reconcile_journal
-from tests.batch_edit_rig import FileRig, written
+from tests.batch_edit_rig import FileRig, fake_encode, written
 from tests.conftest import AppClient
 from tests.replace_matrix_rig import fake_read
 
 FAR = 1_000_000
-BOTH = "db_and_master"
 
 
 @pytest.fixture
@@ -51,14 +48,9 @@ def _retitle(rig: FileRig, track: Track, title: str, *, write_mode: str) -> None
     assert response.status_code == 200, response.text
 
 
-def _refuse(*_paths: object) -> NoReturn:
-    raise OSError(errno.EIO, "refused")
-
-
 def _retitle_without_the_file(rig: FileRig, track: Track) -> None:
     """The edit is saved, but its file still waits in its staged copy."""
-    with rig.patch.context() as patch:
-        patch.setattr(os, "replace", _refuse)
+    with rig.refused_replaces():
         _retitle(rig, track, "A longer title than before", write_mode="db_and_master")
 
 
@@ -73,11 +65,6 @@ def _stream(rig: FileRig, track: Track, version: int | None, start: int = FAR) -
 def _converted(rig: FileRig, track: Track, version: int | None = None) -> httpx.Response:
     asked = {"quality": "128"} if version is None else {"quality": "128", "v": str(version)}
     return rig.client.get(f"/tracks/{track.uuid_id}/stream", params=asked)
-
-
-def _encode(source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dest.write_bytes(b"encoded:" + source.read_bytes())
-    return True
 
 
 def _assert_refused(response: httpx.Response) -> None:
@@ -160,8 +147,7 @@ def test_a_retagged_file_put_in_place_later_is_another_version(rig: FileRig, rec
     track = _long_track(rig)
     _retitle_without_the_file(rig, track)
     old = _stream(rig, track, 2, start=0).content
-    with rig.patch.context() as patch:
-        patch.setattr(os, "replace", _refuse)
+    with rig.refused_replaces():
         rig.recover()
     assert _version(rig, track) == 2
     known = rig.client.get("/changes").json()["latestRevision"]
@@ -183,7 +169,7 @@ def test_requests_during_a_retag_get_the_whole_new_file(rig: FileRig) -> None:
     track = _long_track(rig)
     rig.patch.setattr(track_editor, "monotonic", lambda: 100.0)
     for version, title in ((None, "Lucky"), (3, "Electioneering")):
-        retag = partial(_retitle, rig, track, title, write_mode=BOTH)
+        retag = partial(_retitle, rig, track, title, write_mode="db_and_master")
         with rig.held_replace(track, retag) as finish:
             rig.waits.clear()
             rig.on_wait(finish, for_real_s=30)
@@ -202,8 +188,8 @@ def test_requests_during_a_retag_get_the_whole_new_file(rig: FileRig) -> None:
     ) -> bool:
         encodes.append(source.read_bytes())
         if len(encodes) == 1:
-            _retitle(rig, track, "Let Down", write_mode=BOTH)
-        return _encode(source, dest, bitrate, options)
+            _retitle(rig, track, "Let Down", write_mode="db_and_master")
+        return fake_encode(source, dest, bitrate, options)
 
     rig.patch.setattr(rig.client.app.state.encoder_coordinator, "transcode_fn", retagged_meanwhile)
     download = _converted(rig, track)
@@ -217,7 +203,7 @@ def test_a_request_that_gave_up_its_wait_for_a_retag_has_the_file_of_an_older_ve
 ) -> None:
     track = _long_track(rig)
     before = rig.path(track).read_bytes()
-    rig.patch.setattr(rig.client.app.state.encoder_coordinator, "transcode_fn", _encode)
+    rig.patch.setattr(rig.client.app.state.encoder_coordinator, "transcode_fn", fake_encode)
     now = [100.0]
     rig.patch.setattr(track_editor, "monotonic", lambda: now[0])
     replace, flush = os.replace, track_editor.flush_move
@@ -237,7 +223,7 @@ def test_a_request_that_gave_up_its_wait_for_a_retag_has_the_file_of_an_older_ve
 
     rig.patch.setattr(os, "replace", after_the_wait)
     rig.patch.setattr(track_editor, "flush_move", in_place)
-    _retitle(rig, track, "A longer title than before", write_mode=BOTH)
+    _retitle(rig, track, "A longer title than before", write_mode="db_and_master")
 
     [response] = original
     assert (response.status_code, response.content) == (206, before)

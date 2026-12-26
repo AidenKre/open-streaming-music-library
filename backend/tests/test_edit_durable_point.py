@@ -33,11 +33,11 @@ from app.models import Track
 from app.models.write_mode import WriteMode
 from app.services import metadata, track_editor
 from app.services.conversion import ConversionOrchestrator, PendingRecovery
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,
     TrackEditor,
-    finish_kept_journal_rows,
 )
 from app.services.track_locks import TrackLocks
 from tests.conversion_stand_ins import _write_tags, install_conversion_tools, write_master
@@ -170,7 +170,7 @@ def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
     assert str(tmp_path) not in line and audio.name not in line
 
 
-# --- a later edit, conversion or idle pass settles it ---------------------------------------------
+# --- a later edit, conversion or regular pass settles it ------------------------------------------
 
 
 def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds(

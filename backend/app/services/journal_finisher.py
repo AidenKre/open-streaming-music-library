@@ -15,7 +15,7 @@ JOURNAL_FINISH_INTERVAL_S = 60.0
 
 
 class JournalFinisher(WorkerThread):
-    """Passes over the kept journal rows at a steady interval, whatever other work waits."""
+    """Finishes the kept journal rows at a steady interval, whatever other work waits."""
 
     thread_name = "journal-finisher"
 

@@ -199,8 +199,9 @@ def _open_result(
 
     The master itself is waited for while a new one is about to replace it: the
     writer holds the track's lock from its save until the encodes of the old file
-    are dropped. So is an encode that may be of the file before a conversion, unless
-    a request without a version can be told that it is; an encode outlives new tags.
+    are dropped. So is an encode that may be of the file before a conversion, except
+    that a request without a version gets it at once, as an older one, while that file
+    is still in place. An encode outlives new tags.
     A conversion that is not over after the wait is ``StreamFileChanging``. Any other
     old file or old sound goes out as older than the row's revision.
 
@@ -379,6 +380,8 @@ def _attempt(
     except SourceChanged:
         return failed(_changed_while_opening()) if final else None
     if result is None:
+        if token.moved():
+            return failed(_changed_while_opening())
         unable = f"Unable to encode track {uuid_id} at quality {quality}"
         return failed(TrackSourceError(500, unable))
 

@@ -24,8 +24,7 @@ from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services import journal_recovery
 from app.services.journal_finisher import JournalFinisher
-from app.services.journal_recovery import PendingOldMasters
-from app.services.track_editor import finish_kept_journal_rows
+from app.services.journal_recovery import PendingOldMasters, finish_kept_journal_rows
 from app.services.track_locks import TrackLocks
 from tests.identity_editor_fixtures import SpyWakeup, _editor, _identity, _world
 from tests.owned_database import OwnedTestDatabase

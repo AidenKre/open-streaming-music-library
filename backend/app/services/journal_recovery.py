@@ -21,9 +21,8 @@ a job with, and how it ends it) is in ``journal_settle``. ``file_identity``
 conversion's undo of a refused swap.
 
 ``track_editor.py`` also exports the public names (``PendingOldMasters``,
-``finish_track_journal_rows``, ``finish_kept_journal_rows``,
-``reached_durable_point``, ``JournalOwnershipUnproven``,
-``JournalRecoveryDeferred``).
+``finish_track_journal_rows``, ``reached_durable_point``,
+``JournalOwnershipUnproven``, ``JournalRecoveryDeferred``).
 """
 
 import logging

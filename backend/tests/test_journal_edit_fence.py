@@ -25,10 +25,10 @@ from app.database.tracks import EditApplied
 from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services import metadata as metadata_mod
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.track_editor import (
     MasterSwapPending,
     MasterWriteError,
-    finish_kept_journal_rows,
     reconcile_journal,
 )
 from app.services.track_locks import TrackLocks

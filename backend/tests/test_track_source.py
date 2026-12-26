@@ -499,6 +499,28 @@ def test_a_download_whose_file_changes_during_both_encodes_may_be_asked_for_agai
     assert client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"}).status_code == 200
 
 
+def test_a_download_whose_encode_is_dropped_twice_may_be_asked_for_again(
+    client: AppClient, tmp_path: Path
+) -> None:
+    uuid_id, _ = _add(client, tmp_path)
+    encodes: list[Path] = []
+    encode = _fake_transcode(encodes)
+
+    def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
+        done = encode(src, dst, bitrate, options)
+        if len(encodes) <= 2:
+            _evict(client, uuid_id)  # as a conversion does once its file is in place
+        return done
+
+    _install_coordinator(client, transcode)
+
+    r = client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"})
+
+    assert r.status_code == 503
+    assert len(encodes) == 2
+    assert client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"}).status_code == 200
+
+
 def test_a_track_deleted_during_the_last_encode_answers_410(
     client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

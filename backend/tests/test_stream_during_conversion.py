@@ -14,8 +14,7 @@ import pytest
 
 from app.models.track import Track
 from app.services import conversion
-from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
-from tests.batch_edit_rig import FileRig
+from tests.batch_edit_rig import FileRig, fake_encode
 from tests.conftest import AppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
@@ -33,7 +32,7 @@ class SwapRig(FileRig):
         super().__init__(client, tmp_path, patch)
         self.jobs = _hold_worker(client)
         install_lossy_conversion_tools(patch, client.app.state.conversion_orchestrator)
-        patch.setattr(client.app.state.encoder_coordinator, "transcode_fn", _encode)
+        patch.setattr(client.app.state.encoder_coordinator, "transcode_fn", fake_encode)
         track = track_of(
             self.folder / "Radiohead" / "OK Computer" / "Airbag.m4a",
             codec="alac",
@@ -77,11 +76,6 @@ class SwapRig(FileRig):
             self.jobs.run_last()
         assert self.path(self.before).read_bytes() == OLD
         assert self.db.has_journal_entry_for_uuid(self.before.uuid_id, owner_id=self.owner)
-
-
-def _encode(source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
-    dest.write_bytes(b"encoded:" + source.read_bytes())
-    return True
 
 
 @pytest.fixture

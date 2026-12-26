@@ -2,6 +2,7 @@
 (``Rig``), and the same with a real file per track and a stand-in for the tag
 writer (``FileRig``)."""
 
+import errno
 import json
 import os
 import sqlite3
@@ -11,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 import pytest
@@ -20,8 +21,8 @@ from app.database.database import Database
 from app.database.track_rows import tag_match_key
 from app.models.track import Track
 from app.services import track_editor
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import write_metadata_tags
-from app.services.track_editor import finish_kept_journal_rows
 from tests.conftest import AppClient
 from tests.rows import must, track_of
 from tests.tool_call_capture import tool_call
@@ -138,6 +139,12 @@ class TagWriter:
         dest.write_bytes(audio + b"|" + json.dumps(json.loads(old) | tags).encode())
 
 
+def fake_encode(source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
+    """Stands in for the encoder's tool: the encode names the bytes it was made from."""
+    dest.write_bytes(b"encoded:" + source.read_bytes())
+    return True
+
+
 class FileRig(Rig):
     """Every track of ``add_file`` lies where the library puts it, so an edit of
     its artist or album moves it and any other edit does not."""
@@ -206,6 +213,17 @@ class FileRig(Rig):
         self.patch.setattr(ledger, "_disk_usage", lambda _path: SimpleNamespace(free=free))
 
     @contextmanager
+    def refused_replaces(self) -> Iterator[None]:
+        """No file can be put in place of another meanwhile."""
+
+        def refuse(*_paths: object) -> NoReturn:
+            raise OSError(errno.EIO, "refused")
+
+        with self.patch.context() as patch:
+            patch.setattr(os, "replace", refuse)
+            yield
+
+    @contextmanager
     def held_replace(
         self, track: Track, change: Callable[[], object]
     ) -> Iterator[Callable[[], None]]:
@@ -247,10 +265,7 @@ class FileRig(Rig):
 
     def recover(self) -> None:
         """The running server's own pass over the kept journal rows."""
-        state = self.client.app.state
-        finish_kept_journal_rows(
-            self.db, self.music, state.track_locks, pending_old_masters=state.pending_old_masters
-        )
+        self.client.app.state.journal_finisher.run_step()
 
 
 def written(response: httpx.Response) -> dict[str, bool]:
