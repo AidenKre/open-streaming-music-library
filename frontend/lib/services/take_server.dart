@@ -1,4 +1,7 @@
+import 'dart:collection';
+
 import 'package:collection/collection.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
@@ -38,13 +41,25 @@ class TakeServer {
     var finished = false;
     try {
       // What an app that is stopped on the way asks for again.
-      for (final chunk in uuids.slices(TracksApi.lookupLimit)) {
-        if (!ref.mounted) break;
-        final group = chunk.toSet();
-        final isRefreshed = await ref
-            .read(trackSyncProvider.notifier)
-            .refreshTracks(group, rebuildParentFts: false);
-        if (!isRefreshed) continue;
+      final groups = Queue.of(uuids.slices(TracksApi.lookupLimit));
+      while (groups.isNotEmpty && ref.mounted) {
+        final group = groups.removeFirst().toSet();
+        final sync = ref.read(trackSyncProvider.notifier);
+        final isRefreshed = await sync.refreshTracks(
+          group,
+          rebuildParentFts: false,
+        );
+        if (!isRefreshed) {
+          // Read in halves, until the track that fails the read is alone.
+          if (group.length > 1 && _canBeOneTrack(sync.lastFailure)) {
+            group
+                .slices((group.length + 1) ~/ 2)
+                .toList()
+                .reversed
+                .forEach(groups.addFirst);
+          }
+          continue;
+        }
         final entries = open
             .where((track) => group.contains(track.uuidId))
             .groupSetsBy((track) => track.entryId);
@@ -65,4 +80,12 @@ class TakeServer {
     }
     return finished && ref.mounted;
   }
+
+  /// Whether one track of a read can have failed it with [failure]: a fault of
+  /// the server or an answer this app cannot read, not a wait or a connection.
+  static bool _canBeOneTrack(Object? failure) => switch (failure) {
+    FormatException() || MalformedBodyException() => true,
+    ApiException(statusCode: 500, passesByItself: false) => true,
+    _ => false,
+  };
 }

@@ -480,9 +480,9 @@ void _readOnceTests(_App app, _Server server) {
       server().change('a', {'album': 'Renewed'});
       final read = server().http.onGetTrack;
       server().http.onGetTrack = (uuid) =>
-          uuid == 'c' ? (500, {'detail': 'Broken.'}) : read(uuid);
+          uuid == 'c' ? serverBusy : read(uuid);
 
-      // One track that cannot be read keeps those asked for with it.
+      // A busy answer for one track keeps those asked for with it.
       await h.outbox.retryTakeServerResolutions();
       expect(await h.entries(), hasLength(3));
 
@@ -668,8 +668,8 @@ void _manyTracksTests(_App app, _Server server) {
       expect(await h.shown(uuids.first, 'genre'), isNull);
     });
 
-    test('a group that cannot be read does not keep the next one from the '
-        "server's version", () async {
+    test('a group that a busy server does not give does not keep the next one '
+        "from the server's version", () async {
       final h = app();
       final uuids = [for (var i = 0; i < 51; i++) 't$i'];
       final edit = await _longAlbumConflict(h, server(), uuids, {
@@ -677,15 +677,35 @@ void _manyTracksTests(_App app, _Server server) {
       });
       final read = server().http.onGetTrack;
       server().http.onGetTrack = (uuid) =>
-          uuid == uuids.first ? (500, {'detail': 'Broken.'}) : read(uuid);
+          uuid == uuids.first ? serverBusy : read(uuid);
 
       await h.outbox.resolveTakeServer((await h.batchEntry(edit)).id);
 
-      // Only the group with the unreadable track is left.
+      // Only the group the server was too busy for is left.
       final left = (await h.revisionsOf(edit)).keys;
       expect(left, hasLength(TracksApi.lookupLimit));
       expect(left, contains(uuids.first));
     });
+
+    for (final (name, answer) in <(String, ServerAnswer)>[
+      ('the server fails on', (500, {'detail': 'Internal Server Error'})),
+      ('this app cannot read', (200, {'uuid_id': 't7'})),
+    ]) {
+      test('only the track $name keeps waiting for the server\'s '
+          'version', () async {
+        final h = app();
+        final uuids = [for (var i = 0; i < 51; i++) 't$i'];
+        final edit = await _longAlbumConflict(h, server(), uuids, {
+          'title': 'Theirs',
+        });
+        final read = server().http.onGetTrack;
+        server().http.onGetTrack = (uuid) => uuid == 't7' ? answer : read(uuid);
+
+        await h.outbox.resolveTakeServer((await h.batchEntry(edit)).id);
+
+        expect((await h.revisionsOf(edit)).keys, ['t7']);
+      });
+    }
   });
 }
 
