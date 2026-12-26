@@ -1,7 +1,8 @@
 """Recovery of the edit journal while the server runs, and the facts both recoveries read.
 
 An ``edit_journal`` row records a change of a track's master file that a writer
-(a tag edit, a conversion; ``master_replace``) may not have finished. Two
+(a tag edit, a conversion; ``master_replace``) may not have finished. A
+"relocate" row with only ``new_path`` is instead the note of an import. Two
 recoveries settle such rows, with different rules:
 
 - **Runtime recovery, here** (``reconcile_one``): before the same track's next

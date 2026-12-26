@@ -31,6 +31,10 @@ def crash(*args: object, **kwargs: object) -> NoReturn:
     raise Crash
 
 
+def refused(*args: object, **kwargs: object) -> NoReturn:
+    raise DatabaseRefused("refused")
+
+
 def next_start(rig: ImportRig, meta: TrackMetaData = META, probe: str = PROBE_OK) -> None:
     reading = AudioReading(probe, meta if probe == PROBE_OK else None, None)
     reconcile_journal(rig.db, rig.tmp / "music", read_audio=lambda path: reading)
@@ -107,15 +111,26 @@ def test_a_server_killed_before_the_move_imports_the_song_once_at_the_next_start
 
 
 @pytest.mark.parametrize(
-    "fault",
+    ("fault", "reason"),
     [
-        "no probe",
-        pytest.param("folder refused", marks=pytest.mark.requires_chmod_denial),
-        "library folder away",
+        pytest.param("no probe", "a file could not be examined", id="no probe"),
+        pytest.param(
+            "folder refused",
+            "the path of the file cannot be examined",
+            id="folder refused",
+            marks=pytest.mark.requires_chmod_denial,
+        ),
+        pytest.param(
+            "library folder away", "the library folder is not there", id="library folder away"
+        ),
     ],
 )
 def test_the_note_stays_while_the_file_cannot_be_examined(
-    rig: ImportRig, monkeypatch: pytest.MonkeyPatch, fault: str
+    rig: ImportRig,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: str,
+    reason: str,
 ) -> None:
     path = rig.import_folder / "song.flac"
     path.write_bytes(b"one|t")
@@ -136,6 +151,7 @@ def test_the_note_stays_while_the_file_cannot_be_examined(
         next_start(rig)
         away.rename(rig.root)
 
+    assert f"kept: {reason}" in caplog.text
     assert notes(rig) == [note_of(placed)]
     assert rig.track_names() == []
     assert placed.read_bytes() == b"one|t"
@@ -255,9 +271,6 @@ def test_the_note_goes_in_the_commit_of_its_track(
         noted.append(len(notes(rig)))
         return real_add(*args, **kwargs)
 
-    def refused(*args: object, **kwargs: object) -> NoReturn:
-        raise DatabaseRefused("refused")
-
     monkeypatch.setattr(rig.db, "add_track", looking)
     monkeypatch.setattr(rig.db, "delete_journal_entry", refused)
 
@@ -286,9 +299,6 @@ def test_a_note_that_cannot_be_taken_back_goes_at_the_next_start(
     rig: ImportRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig.seed_track("other.flac", b"two|t")
-
-    def refused(*args: object, **kwargs: object) -> NoReturn:
-        raise DatabaseRefused("refused")
 
     with monkeypatch.context() as patched:
         patched.setattr(rig.db, "add_track", lambda *args, **kwargs: False)
@@ -363,9 +373,6 @@ def test_a_name_taken_by_another_import_leaves_no_note(
 def test_a_move_that_cannot_be_noted_is_not_made(
     rig: ImportRig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refused(*args: object, **kwargs: object) -> NoReturn:
-        raise DatabaseRefused("refused")
-
     monkeypatch.setattr(rig.db, "insert_journal_entries", refused)
 
     assert rig.drop("song.flac", b"one|t") is ImportOutcome.DATABASE_ERROR

@@ -45,7 +45,7 @@ from app.services.journal_recovery import (
     replay_staged_copy,
     row_root,
 )
-from app.services.lost_tracks import is_gone
+from app.services.lost_tracks import LossUnknown, is_gone
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -122,7 +122,7 @@ def reconcile_journal(
         except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
-                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
+                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
             operator_logger.warning(
