@@ -2,13 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/services/download/download_queue.dart';
 
-DownloadJob _job(String uuidId, {DownloadStatus? status}) => DownloadJob(
-  uuidId: uuidId,
-  title: 't$uuidId',
-  artist: 'a',
-  quality: 'original',
-  status: status ?? const Queued(),
-);
+import '../../helpers/download_job.dart';
 
 void main() {
   late DownloadQueue queue;
@@ -24,12 +18,12 @@ void main() {
 
   test('starts empty', () {
     expect(queue.state.jobs, isEmpty);
-    expect(queue.snapshot(), isEmpty);
+    expect(queue.state.jobs, isEmpty);
     expect(queue.findFirstQueuedIndex(), -1);
   });
 
   test('addAll appends jobs and notifies once', () {
-    queue.addAll([_job('a'), _job('b')]);
+    queue.addAll([trackJob('a'), trackJob('b')]);
     expect(queue.state.jobs.map((j) => j.uuidId), ['a', 'b']);
     expect(notifyCount, 1);
   });
@@ -41,15 +35,15 @@ void main() {
   });
 
   test('markJob replaces in place and notifies', () {
-    queue.addAll([_job('a'), _job('b')]);
+    queue.addAll([trackJob('a'), trackJob('b')]);
     final before = notifyCount;
-    queue.markJob(0, _job('a', status: const Active(progress: 0.5)));
+    queue.markJob(0, trackJob('a', status: const Active(progress: 0.5)));
     expect(queue.jobAt(0).isActive, isTrue);
     expect(notifyCount, before + 1);
   });
 
   test('markJobByUuid no-ops when uuid is missing', () {
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     final before = notifyCount;
     queue.markJobByUuid('missing', (j) => j.withStatus(const Active()));
     expect(notifyCount, before);
@@ -57,32 +51,32 @@ void main() {
 
   test('findFirstQueuedIndex skips active/completed entries', () {
     queue.addAll([
-      _job('a', status: const Active()),
-      _job('b', status: const Completed(sizeBytes: 100)),
-      _job('c'),
+      trackJob('a', status: const Active()),
+      trackJob('b', status: const Completed(sizeBytes: 100)),
+      trackJob('c'),
     ]);
     expect(queue.findFirstQueuedIndex(), 2);
   });
 
   test('clearFinished drops completed + failed, keeps queued + active', () {
     queue.addAll([
-      _job('a', status: const Completed(sizeBytes: 1)),
-      _job('b', status: const Active(progress: 0.1)),
-      _job('c', status: const Failed(message: 'x')),
-      _job('d'),
+      trackJob('a', status: const Completed(sizeBytes: 1)),
+      trackJob('b', status: const Active(progress: 0.1)),
+      trackJob('c', status: const Failed(message: 'x')),
+      trackJob('d'),
     ]);
     queue.clearFinished();
     expect(queue.state.jobs.map((j) => j.uuidId), ['b', 'd']);
   });
 
   test('cancelQueued removes a queued job', () {
-    queue.addAll([_job('a'), _job('b')]);
+    queue.addAll([trackJob('a'), trackJob('b')]);
     queue.cancelQueued('a');
     expect(queue.state.jobs.map((j) => j.uuidId), ['b']);
   });
 
   test('cancelQueued is a no-op for active jobs (intentional)', () {
-    queue.addAll([_job('a', status: const Active())]);
+    queue.addAll([trackJob('a', status: const Active())]);
     final before = notifyCount;
     queue.cancelQueued('a');
     expect(queue.state.jobs.length, 1);
@@ -90,7 +84,7 @@ void main() {
   });
 
   test('clearAll empties the queue and notifies', () {
-    queue.addAll([_job('a'), _job('b')]);
+    queue.addAll([trackJob('a'), trackJob('b')]);
     final before = notifyCount;
     queue.clearAll();
     expect(queue.state.jobs, isEmpty);

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// Where an edit is persisted. Mirrors the backend `write_mode`. `dbOnly`
 /// updates the library DB; `dbAndMaster` also rewrites the file's tags on disk
@@ -9,6 +9,9 @@ enum EditWriteMode {
 
   String get wire =>
       this == EditWriteMode.dbAndMaster ? 'db_and_master' : 'db_only';
+
+  static EditWriteMode fromWire(String wire) =>
+      values.firstWhere((mode) => mode.wire == wire, orElse: () => dbOnly);
 }
 
 /// A persistence-neutral, in-memory description of edits to a track's editable
@@ -19,8 +22,7 @@ enum EditWriteMode {
 /// Crucially it distinguishes **"cleared"** (key present with a `null`/empty
 /// value) from **"untouched"** (key absent) via a presence set, so a flush can
 /// send only what the user actually changed and an explicit clear is not lost.
-@immutable
-class MetadataEdit {
+class MetadataEdit extends ValueEqual {
   /// Keys the user has touched, in stable insertion order.
   final Set<String> touched;
 
@@ -60,16 +62,5 @@ class MetadataEdit {
   };
 
   @override
-  bool operator ==(Object other) =>
-      other is MetadataEdit &&
-      setEquals(touched, other.touched) &&
-      mapEquals(values, other.values);
-
-  @override
-  int get hashCode => Object.hash(
-    Object.hashAllUnordered(touched),
-    Object.hashAllUnordered(
-      values.entries.map((e) => Object.hash(e.key, e.value)),
-    ),
-  );
+  List<Object?> get fields => [touched, values];
 }

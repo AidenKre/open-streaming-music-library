@@ -1,9 +1,23 @@
+import 'dart:math';
+
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_engine.dart';
 
-enum PlayerStatus { idle, loading, playing, paused }
+enum PlayerStatus {
+  idle,
+  loading,
+  playing,
+  paused;
 
-enum QueueRepeatMode { off, all, one }
+  static PlayerStatus of(EngineTransportState engine) =>
+      switch (engine.processingState) {
+        EngineProcessingState.loading ||
+        EngineProcessingState.buffering => loading,
+        EngineProcessingState.completed || EngineProcessingState.idle => idle,
+        EngineProcessingState.ready => engine.playing ? playing : paused,
+      };
+}
 
 class PlaybackSlice {
   final TrackUI? currentTrack;
@@ -26,6 +40,12 @@ class PlaybackSlice {
   final Duration? measuredDuration;
   final double volume;
 
+  /// Nothing sounds, loads or is about to: no queue, or a stopped one.
+  bool get isStopped =>
+      status == PlayerStatus.idle &&
+      processing == EngineProcessingState.idle &&
+      !playWhenReady;
+
   /// Best known duration: measured, else catalog, else unknown (null,
   /// never zero).
   Duration? get duration => measuredDuration ?? catalogDuration;
@@ -43,7 +63,6 @@ class PlaybackSlice {
 
   PlaybackSlice copyWith({
     TrackUI? currentTrack,
-    bool clearTrack = false,
     PlayerStatus? status,
     bool? playWhenReady,
     EngineProcessingState? processing,
@@ -53,7 +72,7 @@ class PlaybackSlice {
     double? volume,
   }) {
     return PlaybackSlice(
-      currentTrack: clearTrack ? null : (currentTrack ?? this.currentTrack),
+      currentTrack: currentTrack ?? this.currentTrack,
       status: status ?? this.status,
       playWhenReady: playWhenReady ?? this.playWhenReady,
       processing: processing ?? this.processing,
@@ -89,21 +108,21 @@ class QueueSlice {
     this.queueVersion = 0,
   });
 
+  /// How many tracks come after the current one; null without a queue.
+  int? get followingCount =>
+      sessionId == null ? null : max(0, totalCount - currentPlayPosition - 1);
+
   QueueSlice copyWith({
     int? sessionId,
-    bool clearSession = false,
     int? currentItemId,
-    bool clearCurrentItem = false,
     int? currentPlayPosition,
     int? totalCount,
     QueueRepeatMode? repeatMode,
     int? queueVersion,
   }) {
     return QueueSlice(
-      sessionId: clearSession ? null : (sessionId ?? this.sessionId),
-      currentItemId: clearCurrentItem
-          ? null
-          : (currentItemId ?? this.currentItemId),
+      sessionId: sessionId ?? this.sessionId,
+      currentItemId: currentItemId ?? this.currentItemId,
       currentPlayPosition: currentPlayPosition ?? this.currentPlayPosition,
       totalCount: totalCount ?? this.totalCount,
       repeatMode: repeatMode ?? this.repeatMode,

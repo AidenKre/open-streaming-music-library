@@ -237,7 +237,7 @@ void main() {
     }
 
     test('an owned folder that is a symbolic link is refused, and nothing '
-        'it points to is removed (review r1 F2)', () async {
+        'it points to is removed', () async {
       final elsewhere = Directory(p.join(root.path, 'elsewhere'))..createSync();
       final precious = File(p.join(elsewhere.path, 'precious.txt'))
         ..writeAsStringSync('keep');
@@ -403,7 +403,7 @@ void main() {
     });
 
     test('released while the share is still being prepared (page left '
-        'early): nothing is kept afterwards (review r1 F6)', () async {
+        'early): nothing is kept afterwards', () async {
       final asked = Completer<void>();
       final answer = Completer<void>();
       platform.whileTemporaryDirectoryRequested = () async {

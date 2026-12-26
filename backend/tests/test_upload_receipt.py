@@ -9,6 +9,7 @@ from typing import NoReturn
 import pytest
 
 from tests.conftest import AppClient
+from tests.sqlite_helpers import sqlite_error
 from tests.test_upload_receipt_api import (
     DATA,
     FaultyFiles,
@@ -250,7 +251,6 @@ def test_a_release_refused_by_a_database_error_is_done_later(
 def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_space(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import sqlite3
 
     from tests.test_upload_receipt_api import assert_ended_once, spy_slots
 
@@ -261,7 +261,7 @@ def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_
     monkeypatch.setattr(rt, "monotonic", lambda: float(next(ticks)))
 
     def full(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(client.app.state.database, "record_upload_progress", full)
 
