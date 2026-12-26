@@ -202,6 +202,31 @@ void _stayingToolsTests() {
         expect(tools.first.top, greaterThan(tester.getRect(_listLine).bottom));
       }
     }
+
+    // Without Back the tabs and the search are on the line of the title.
+    final stage = PageStage(tester, size: wideWindow);
+    await tester.pumpWidget(const SizedBox());
+    await stage.show(
+      PageSpec(
+        title: const PageTitle('Library'),
+        tools: PageTools(
+          tabs: part('tabs'),
+          search: part('search'),
+          sort: part('sort'),
+          stays: true,
+        ),
+        body: [pageRows(400)],
+      ),
+    );
+    await stage.scrollTo(2000);
+    for (final name in ['tabs', 'search', 'sort']) {
+      expect(isSeen(name), isTrue, reason: '$name beside the title');
+      expect(
+        stage.firstRowSeen.top,
+        greaterThanOrEqualTo(targetOf(tester, name).bottom),
+        reason: '$name beside the title',
+      );
+    }
   });
 }
 

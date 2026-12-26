@@ -34,8 +34,8 @@ class PageHeadExtents {
 
 /// The scroll offset of a page. It opens at one, and goes to another within the
 /// layout of a frame, when the height of all on the page is known. A page that
-/// awaits its list stands at its top until it has that, and gives the offset it
-/// is to have up when it is scrolled before.
+/// awaits its list stands at its top until it has that, and then goes to its
+/// offset, unless it was scrolled before.
 class PageScrollController extends ScrollController {
   PageScrollController({required PageStart start, required bool awaitsList})
     : _landing = _offsetOf(start),
