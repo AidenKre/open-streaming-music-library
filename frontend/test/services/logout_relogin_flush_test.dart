@@ -41,6 +41,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/taken_history.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -55,26 +56,8 @@ const _oldCredentials = Credentials(
 /// "wipe" markers: one ordered log.
 final _log = <String>[];
 
-/// The listens the server has, as GET /history/changes serves them.
-final _listens = <Map<String, Object?>>[];
-
-/// Takes the batch of a POST /history and returns the answer to it.
-Map<String, Object?> _take(String body) {
-  final sent = ((jsonDecode(body) as Map<String, Object?>)['events'] as List)
-      .cast<Map<String, Object?>>();
-  for (final event in sent) {
-    _listens.add({...event, 'revision': _listens.length + 1, 'received_at': 9});
-  }
-  return {
-    'acknowledged': [for (final event in sent) event['event_uuid']],
-  };
-}
-
-Map<String, Object?> _taken() => {
-  'events': _listens,
-  'nextCursor': null,
-  'latestRevision': _listens.length,
-};
+/// The listens the server has.
+final _history = TakenHistory();
 
 class _Wipe implements LocalResettable {
   @override
@@ -118,7 +101,7 @@ void main() {
 
   setUp(() async {
     _log.clear();
-    _listens.clear();
+    _history.clear();
     rebuilds = 0;
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
@@ -170,9 +153,18 @@ void main() {
           headers: json,
         );
       case 'POST /history':
-        return http.Response(jsonEncode(_take(req.body)), 200, headers: json);
+        return http.Response(
+          jsonEncode(_history.post(req.body)),
+          200,
+          headers: json,
+        );
       case 'GET /history/changes':
-        return http.Response(jsonEncode(_taken()), 200, headers: json);
+        final after = int.parse(req.url.queryParameters['after']!);
+        return http.Response(
+          jsonEncode(_history.changes(after)),
+          200,
+          headers: json,
+        );
     }
     return http.Response('{}', 200, headers: json);
   });

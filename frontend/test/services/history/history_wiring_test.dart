@@ -31,6 +31,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/server_binding.dart';
+import '../../helpers/taken_history.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
@@ -67,28 +68,17 @@ HistoryEventPayload _event(String uuid) => HistoryEventPayload(
   occurredAt: 1000,
 );
 
-/// A /history server that takes each batch, whose UUIDs it records in
-/// [posted], and serves what it took.
+/// A /history server that records the UUIDs of each batch it takes in
+/// [posted].
 MockClient _historyServer(List<List<String>> posted) {
-  final stored = <Map<String, Object?>>[];
+  final history = TakenHistory();
   return MockClient((req) async {
     final Map<String, Object?> body;
     if (req.method == 'POST' && req.url.path == '/history') {
-      final events =
-          ((jsonDecode(req.body) as Map<String, Object?>)['events'] as List)
-              .cast<Map<String, Object?>>();
-      final uuids = [for (final e in events) e['event_uuid']! as String];
-      posted.add(uuids);
-      for (final event in events) {
-        stored.add({...event, 'revision': stored.length + 1, 'received_at': 9});
-      }
-      body = {'acknowledged': uuids};
+      body = history.post(req.body);
+      posted.add((body['acknowledged']! as List).cast<String>());
     } else if (req.url.path == '/history/changes') {
-      body = {
-        'events': stored,
-        'nextCursor': null,
-        'latestRevision': stored.length,
-      };
+      body = history.changes(int.parse(req.url.queryParameters['after']!));
     } else {
       return http.Response('not found', 404);
     }
