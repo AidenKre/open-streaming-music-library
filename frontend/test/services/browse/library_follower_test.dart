@@ -70,7 +70,7 @@ void _providerTests() => group('with a provider', () {
     final answers = StreamController<int>(sync: true);
     addTearDown(answers.close);
     follower.follow(answers.stream);
-    final resting = Provider.autoDispose((ref) => follower.restWith(ref));
+    final resting = Provider.autoDispose(follower.restWith);
     final container = testContainer(disposeAtEnd: false);
     final page = container.listen(resting, (_, _) {});
 
