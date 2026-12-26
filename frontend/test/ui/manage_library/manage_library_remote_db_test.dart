@@ -1,12 +1,11 @@
 // Manage library over a database reached through drift's isolate protocol,
-// as the app opens it (`NativeDatabase.createInBackground`): a job update
+// as the app opens it (`backgroundExecutor`): a job update
 // the delete-jobs model checks against its binding fence (a transaction)
 // still reaches the job card: the card's local-library read must not run on
 // that transaction after it closed. (The card's title here comes from the
 // preview.)
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/isolate.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
@@ -23,6 +22,7 @@ import 'package:frontend/ui/manage_library/manage_library_controller.dart';
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/stub_track_sync.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 void main() {
@@ -33,7 +33,7 @@ void main() {
 
   setUp(() async {
     isolate = DriftIsolate.inCurrent(
-      () => DatabaseConnection(NativeDatabase.memory()),
+      () => DatabaseConnection(memoryExecutor()),
     );
     final db = AppDatabase(await isolate.connect());
     h = await DeleteJobsHarness.create(database: db);

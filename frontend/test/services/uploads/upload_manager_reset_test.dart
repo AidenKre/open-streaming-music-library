@@ -349,7 +349,7 @@ void main() {
 
     // The library sync after an import needs no page; it lives as long as the
     // manager (built at cold start by recovery).
-    test('TR-UPLOAD-06 the import sync lives with the manager', () {
+    test('the import sync lives with the manager', () {
       expect(c.exists(uploadImportSyncProvider), isFalse);
       c.read(uploadManagerProvider);
       expect(c.exists(uploadImportSyncProvider), isTrue);

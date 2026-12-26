@@ -3,15 +3,24 @@
 // controller.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
 import 'package:frontend/ui/widgets/collection_action_header.dart';
 
+import '../../helpers/test_offline.dart';
 import '../browse_harness.dart' show teardownTree;
 import '../fake_collection_detail_controls.dart';
+
+/// What a collection can play, on a device that is offline if that says so.
+List<Override> _connectionOf(PlaybackAvailability availability) => [
+  playbackAvailabilityProvider.overrideWith((ref, s) => availability),
+  offlineModeProvider.overrideWith(() => TestOffline(availability.offline)),
+];
 
 void main() {
   const album = AlbumScope(artistId: 1, albumId: 2);
@@ -28,7 +37,7 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
-    LibraryScope scope = album,
+    CollectionScope scope = album,
     PlaybackAvailability availability = online,
     bool empty = false,
   }) async {
@@ -39,7 +48,7 @@ void main() {
             controllerScopes.add(s);
             return controls;
           }),
-          playbackAvailabilityProvider.overrideWith((ref, s) => availability),
+          ..._connectionOf(availability),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -115,7 +124,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline with a partial download: enabled (O2)', (tester) async {
+  testWidgets('offline with a partial download: enabled', (tester) async {
     await pump(
       tester,
       availability: PlaybackAvailability.of(

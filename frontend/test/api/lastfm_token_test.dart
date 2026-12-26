@@ -209,7 +209,7 @@ void main() {
     await api.status();
     expect(
       wire.requests.single.headers['Authorization'],
-      'Bearer ${testCredentials.token}',
+      'Bearer ${testCredentials.sessionToken}',
     );
   });
 }

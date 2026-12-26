@@ -1,0 +1,166 @@
+import 'dart:async';
+
+import 'package:frontend/features/item_menu/viewmodel/item_actions.dart';
+import 'package:frontend/features/item_menu/viewmodel/item_menu_commands.dart';
+import 'package:frontend/features/item_menu/viewmodel/item_menu_reading.dart';
+import 'package:frontend/features/item_menu/viewmodel/item_menu_state.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/app/view_model.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/capabilities.dart';
+import 'package:frontend/services/conversion/conversion_service.dart';
+import 'package:frontend/services/library_action_runner.dart';
+import 'package:frontend/services/library_actions.dart';
+import 'package:riverpod/riverpod.dart';
+
+/// The menu of one item. What it has started, and its question, outlive it.
+class ItemMenuViewModel extends ViewModel<ItemMenuState>
+    implements ItemMenuCommands {
+  ItemMenuViewModel(this.subject);
+
+  final ItemMenuSubject subject;
+
+  late final _runner = LibraryActionRunner(() => ref, onBusy: (_) {});
+  late ItemMenuReading _item;
+  late bool _isAnchored;
+  bool _isOpen = true;
+
+  @override
+  ItemMenuState build() {
+    _isAnchored = ref.watch(capabilitiesProvider).anchorsMenus;
+    _item = watchItemMenuReading(ref, subject, isAnchored: _isAnchored);
+    if (_item.isGone) _isOpen = false;
+    return _currentState();
+  }
+
+  ItemMenuState _currentState() => ItemMenuState(
+    head: _item.head,
+    actions: buildRowActions(_item.subject, _item.facts),
+    isAnchored: _isAnchored,
+    isOpen: _isOpen,
+  );
+
+  @override
+  void pressAction(ItemActionKind kind) {
+    final ItemMenuState(:isOpen, :actions) = state;
+    if (!isOpen || !actions.any((a) => a.kind == kind && !a.isOff)) return;
+    _close();
+    _perform(kind, _item.subject.scope);
+  }
+
+  @override
+  void pressDismiss() => _close();
+
+  void _close() {
+    _isOpen = false;
+    state = _currentState();
+  }
+
+  void _perform(ItemActionKind kind, LibraryScope scope) {
+    final downloadedOnly = subject.downloadedOnly;
+    switch (kind) {
+      case ItemActionKind.play:
+        _play(scope);
+      case ItemActionKind.shuffle:
+        if (scope case final CollectionScope collection) {
+          _start(
+            (actions) =>
+                actions.shuffle(collection, downloadedOnly: downloadedOnly),
+          );
+        }
+      case ItemActionKind.playNext:
+        _start(
+          (actions) => actions.playNext(scope, downloadedOnly: downloadedOnly),
+        );
+      case ItemActionKind.addToQueue:
+        _start(
+          (actions) =>
+              actions.addToQueue(scope, downloadedOnly: downloadedOnly),
+        );
+      case ItemActionKind.goToAlbum:
+        if (scope.album case final album?) _goTo(OpenAlbum(album));
+      case ItemActionKind.goToArtist:
+        if (scope.artist case final artist?) _goTo(OpenArtist(artist));
+      case ItemActionKind.download:
+        unawaited(_runner.download(scope));
+      case ItemActionKind.downloadAgain:
+        unawaited(_runner.download(scope, failure: redownloadFailedMessage));
+      case ItemActionKind.deleteDownload:
+        _askToDelete(scope);
+      case ItemActionKind.deleteDamagedFile:
+        unawaited(_runner.deleteDownloads(scope));
+      case ItemActionKind.getInfo:
+        _goTo(OpenGetInfo(scope));
+      case ItemActionKind.convert:
+        _goTo(OpenConvert(scope));
+      case ItemActionKind.cancelConversion:
+        unawaited(_cancelConversion());
+      case ItemActionKind.removeFromQueue:
+        _removeFromQueue();
+    }
+  }
+
+  void _goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
+
+  void _start(
+    Future<PlaybackOutcome> Function(LibraryActionControls actions) action,
+  ) => unawaited(_runner.run(action));
+
+  void _play(LibraryScope scope) {
+    switch (subject) {
+      case LibraryItemSubject(:final downloadedOnly):
+        _start(
+          (actions) => actions.play(scope, downloadedOnly: downloadedOnly),
+        );
+      case QueueEntrySubject(:final entryId):
+        final player = ref.read(queuePlayerProvider.notifier);
+        _start((_) async {
+          await player.skipToTrack(entryId);
+          // The player does not say how the jump ended; this outcome tells the
+          // user nothing.
+          return const Superseded();
+        });
+    }
+  }
+
+  void _removeFromQueue() {
+    if (subject case QueueEntrySubject(:final entryId)) {
+      final player = ref.read(queuePlayerProvider.notifier);
+      unawaited(
+        _runner.runOrTell(
+          (_) => player.removeFromQueue(entryId),
+          failure: removeFromQueueFailedMessage,
+        ),
+      );
+    }
+  }
+
+  Future<void> _cancelConversion() async {
+    final job = _item.facts.conversion;
+    if (job == null) return;
+    final effects = ref.read(effectsCommandsProvider);
+    final failure = await ref.read(conversionServiceProvider).cancel(job.jobId);
+    if (failure != null) effects.showToast(ToastMessage(failure));
+  }
+
+  void _askToDelete(LibraryScope scope) {
+    final count = _item.facts.downloadedCount;
+    if (count == null) return;
+    unawaited(_runner.askToDeleteDownloads(scope, count: count));
+  }
+}
+
+final itemMenuStateProvider = NotifierProvider.autoDispose
+    .family<ItemMenuViewModel, ItemMenuState, ItemMenuSubject>(
+      ItemMenuViewModel.new,
+    );
+
+final itemMenuCommandsProvider = Provider.autoDispose
+    .family<ItemMenuCommands, ItemMenuSubject>(
+      (ref, subject) => ref.watch(itemMenuStateProvider(subject).notifier),
+    );

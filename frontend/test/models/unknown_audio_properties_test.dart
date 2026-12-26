@@ -1,13 +1,16 @@
 // Duration, sample rate and channels are nullable end to end (wire DTO -> Drift
-// -> TrackUI -> views / OS media item). Unknown is shown as "—", never as 0.
+// -> TrackUI -> views / OS media item). Unknown is shown as "—" or "Unknown",
+// never as 0.
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/track_metadata_dto.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -15,11 +18,13 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/ui/get_info_page.dart';
+import 'package:frontend/ui/common/value_line.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../helpers/osml_app.dart';
+import '../helpers/pump_app.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
@@ -59,6 +64,21 @@ const _meta = TrackmetadataData(
   channels: 2,
   hasAlbumArt: false,
 );
+
+Future<void> _insertUnknown(AppDatabase db) async {
+  await db.into(db.tracks).insert(_track.toCompanion(true));
+  await db
+      .into(db.trackmetadata)
+      .insert(
+        _meta
+            .copyWith(
+              duration: const Value(null),
+              sampleRateHz: const Value(null),
+              channels: const Value(null),
+            )
+            .toCompanion(true),
+      );
+}
 
 /// [_track] with [_meta], its audio properties unknown (or [duration]).
 TrackUI _unknownTrack({double? duration}) => TrackUI(
@@ -135,18 +155,7 @@ void main() {
   group('TrackUI', () {
     test('fromQueryRow keeps unknown as null', () async {
       final db = testDatabase();
-      await db.into(db.tracks).insert(_track.toCompanion(true));
-      await db
-          .into(db.trackmetadata)
-          .insert(
-            _meta
-                .copyWith(
-                  duration: const Value(null),
-                  sampleRateHz: const Value(null),
-                  channels: const Value(null),
-                )
-                .toCompanion(true),
-          );
+      await _insertUnknown(db);
       final row = await db
           .customSelect(
             'SELECT t.*, tm.* FROM tracks t '
@@ -169,34 +178,35 @@ void main() {
     });
   });
 
-  testWidgets('Get info shows unknown properties as —', (tester) async {
-    tester.view.physicalSize = const Size(1200, 4000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('Get info says of unknown properties that they are unknown', (
+    tester,
+  ) async {
     final db = testDatabase();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-          offlineModeProvider.overrideWith(() => TestOffline(true)),
-        ],
-        child: MaterialApp(home: GetInfoPage(track: _unknownTrack())),
-      ),
+    await _insertUnknown(db);
+    await pumpApp(
+      tester,
+      GetInfoPage(track: TrackScope(_unknownTrack())),
+      surface: const Size(1200, 4000),
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
+        offlineModeProvider.overrideWith(() => TestOffline(true)),
+      ],
+      wrap: (page, overrides) =>
+          ProviderScope(overrides: overrides, child: osmlApp(.dark, page)),
     );
     await tester.pumpAndSettle();
 
-    Finder rowValue(String label) => find.descendant(
-      of: find.ancestor(of: find.text(label), matching: find.byType(Row)),
-      matching: find.text('—'),
-    );
-    expect(rowValue('Duration'), findsOneWidget);
-    expect(rowValue('Sample rate'), findsOneWidget);
-    expect(rowValue('Channels'), findsOneWidget);
-    expect(find.textContaining('null'), findsNothing);
-    expect(find.text('0 Hz'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
+    final values = {
+      for (final line in tester.widgetList<ValueLine>(find.byType(ValueLine)))
+        line.label: line.value,
+    };
+    expect(values['Duration'], 'Unknown');
+    expect(values['Sample rate'], 'Unknown');
+    expect(values['Channels'], 'Unknown');
+    expect(find.textContaining('null', findRichText: true), findsNothing);
+    expect(find.text('0 Hz', findRichText: true), findsNothing);
+    await teardownTree(tester);
   });
 
   testWidgets('TrackTile shows an unknown duration as —', (tester) async {

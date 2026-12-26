@@ -84,7 +84,8 @@ def _schema(path: Path) -> list:
 
 
 def _rows(path: Path, tables: list[str] | None = None) -> dict[str, list[tuple[Any, ...]]]:
-    """Every row of every table (shadow tables and sqlite_sequence included)."""
+    """Every row of every table (shadow tables and sqlite_sequence included), but not
+    the marks of the starts: each open adds one."""
     conn = sqlite3.connect(path)
     try:
         if tables is None:
@@ -92,7 +93,7 @@ def _rows(path: Path, tables: list[str] | None = None) -> dict[str, list[tuple[A
                 r[0]
                 for r in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'table' "
-                    "AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'"
+                    "AND sql NOT LIKE 'CREATE VIRTUAL TABLE%' AND name != 'start_marks'"
                 )
             ]
         return {t: sorted(conn.execute(f'SELECT * FROM "{t}"').fetchall()) for t in tables}

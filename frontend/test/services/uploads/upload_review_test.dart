@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -405,8 +406,7 @@ void main() {
     });
   });
 
-  test('the default duplicate decisions acknowledge nothing (7B.2d fills '
-      'them)', () {
+  test('the default duplicate decisions acknowledge nothing', () {
     expect(
       UploadDuplicateDecisions()
           .acknowledgementsFor(UploadItem.fromJson(_ready('u-2')))
@@ -489,7 +489,7 @@ void main() {
   // ready (expired or cancelled elsewhere): the local mirror takes it, so the
   // review shows it as no longer reviewable. An item whose submit is in flight
   // is not overwritten.
-  group('r1 #8 a fresh read updates the local mirror of a ready item', () {
+  group('a fresh read updates the local mirror of a ready item', () {
     test(
       'a ready item that expired on the server is mirrored as expired',
       () async {
@@ -538,7 +538,7 @@ void main() {
   // Every fresh read of an item mirrors an ended or changed server state over a
   // local `review_ready` or `duplicate_conflict`, wherever the review reads it
   // (navigation, Refresh / start through the snapshot).
-  group('7-R1-21 an item that ended on the server', () {
+  group('an item that ended on the server', () {
     Future<Map<String, Object?>> row() async =>
         (await h.intents()).firstWhere((r) => r['item_uuid'] == 'u-2');
 
@@ -611,7 +611,7 @@ void main() {
   // state over the other (a read taken before a Back to review / a local
   // conflict would undo it). Only an ended state is mirrored over a reviewable
   // one.
-  group('R-2 no reviewable state is mirrored over the other', () {
+  group('no reviewable state is mirrored over the other', () {
     Future<String?> state() async =>
         (await h.intents()).firstWhere(
               (r) => r['item_uuid'] == 'u-2',
