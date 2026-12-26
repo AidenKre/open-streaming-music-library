@@ -14,6 +14,9 @@ import app.database.core as database_core
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
+from tests.sqlite_helpers import sqlite_error
+from tests.upload_commit_fixtures import import_without_review
+from tests.upload_publish_fixtures import library_copy
 from tests.upload_stream import put
 from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
@@ -92,6 +95,27 @@ def test_a_zip_s_children_carry_the_flag_of_the_archive(tmp_path: Path, flag: in
     assert [kid["auto_import"] for kid in kids] == [flag, flag]
 
 
+@pytest.mark.parametrize("wanted", [False, True])
+def test_a_zip_s_files_are_imported_beside_their_copies_when_their_batch_asks_for_it(
+    tmp_path: Path, wanted: bool
+) -> None:
+    db = make_db(tmp_path)
+    root = tmp_path / "music" / ".uploads"
+    root.mkdir(parents=True)
+    songs = [bytes(range(40)), bytes(range(50))]
+    for song in songs:
+        library_copy(db, tmp_path / "music", song)
+    staged = stage_zip(db, root, tmp_path, [Entry("a.flac", songs[0]), Entry("b.flac", songs[1])])
+    import_without_review(db, staged, import_duplicates=wanted)
+    worker = zip_worker(db, root, tmp_path, probe=FakeProbe())
+    assert worker.process_one() == "expanded"
+
+    outcomes = [worker.process_one(), worker.process_one()]
+
+    assert outcomes == (["committing"] * 2 if wanted else ["duplicate"] * 2)
+    assert [kid["import_duplicates"] for kid in children_of(db, staged)] == [wanted, wanted]
+
+
 def test_a_child_whose_file_is_gone_is_stored_not_retryable_and_names_the_archive(
     tmp_path: Path,
 ) -> None:
@@ -130,7 +154,6 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One busy moment while publishing must not cost a second copy of the whole archive."""
-    import sqlite3
 
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
@@ -146,7 +169,7 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     def busy_once(**kw: object) -> set[str] | Literal[False]:
         calls.append(kw)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return publish(**kw)
 
     monkeypatch.setattr(db, "finish_upload_expansion", busy_once)
@@ -161,9 +184,8 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
 
 
 def _locked() -> sqlite3.OperationalError:
-    import sqlite3
 
-    return sqlite3.OperationalError("database is locked")
+    return sqlite_error("database is locked")
 
 
 def _busy_at_first_publish(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
@@ -528,7 +550,7 @@ def test_a_busy_database_while_a_retry_gives_a_child_s_file_back_answers_503(
     from app.services import uploads as upload_service
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(upload_service, "release_staged_source", busy)
     _fail_parent(env)

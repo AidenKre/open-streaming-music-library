@@ -49,7 +49,7 @@ void main() {
       .widget<Slider>(find.byKey(const Key('now_playing_seek_slider')))
       .value;
 
-  testWidgets('U20-FE-QUEUE-A-11: a failed seek releases the slider to the '
+  testWidgets('a failed seek releases the slider to the '
       'real position', (tester) async {
     final container = await pumpPlayer(tester);
     final notifier =
@@ -71,7 +71,7 @@ void main() {
     );
   });
 
-  testWidgets('U20-FE-QUEUE-A-11: a new current track releases a pending '
+  testWidgets('a new current track releases a pending '
       'seek', (tester) async {
     final container = await pumpPlayer(tester);
     final notifier =
@@ -198,14 +198,13 @@ class TestSeekQueuePlayer extends QueuePlayer {
         currentTrack: _track,
         status: PlayerStatus.playing,
         position: Duration(seconds: 30),
-        catalogDuration: Duration(minutes: 3),
       ),
       queue: QueueSlice(currentItemId: 1, totalCount: 2),
     );
   }
 
   @override
-  Future<void> seek(Duration position) async {
+  Future<void> seek(Duration position, {int? onItemId}) async {
     seekCalls.add(position);
     final error = seekError;
     if (error != null) Error.throwWithStackTrace(error, StackTrace.current);

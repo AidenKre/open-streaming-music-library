@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 class QueueOrderManager {
@@ -28,22 +29,18 @@ class QueueOrderManager {
     return [canonical[firstIndex], ...rest];
   }
 
-  /// Whether the main items of [entries] are in canonical order (manual items
-  /// are ignored).
-  static bool _mainOrderIsCanonical(
-    List<QueuePlaybackEntry> entries,
-    List<int> canonicalMainIds,
-  ) {
-    final mainIds = [
-      for (final e in entries)
-        if (e.queueType == QueueItemTypes.main) e.itemId,
-    ];
-    if (mainIds.length != canonicalMainIds.length) return false;
-    for (var i = 0; i < mainIds.length; i++) {
-      if (mainIds[i] != canonicalMainIds[i]) return false;
-    }
-    return true;
-  }
+  /// The items of [order] of the kind [queueType], by their places among
+  /// that kind.
+  static List<int> _itemsOfKind(
+    List<QueueOrderEntry> order,
+    String queueType,
+  ) => [
+    for (final entry
+        in order
+            .where((e) => e.queueType == queueType)
+            .sortedBy((e) => e.position))
+      entry.itemId,
+  ];
 
   /// The shuffle-off order: the whole
   /// play order of [sessionId] returns to its original (canonical) order,
@@ -77,14 +74,14 @@ class QueueOrderManager {
   ///     went back to e)                     |                |
   ///   d b x y e a c (x followed b)          | a b x y c d e  | x (index 2)
   Future<bool> restoreCanonicalOrder(int sessionId) async {
-    final entries = await _queueRepo.getPlaybackEntries(sessionId);
-    final canonicalMainIds = await _queueRepo.getCanonicalItemIds(sessionId);
-    if (_mainOrderIsCanonical(entries, canonicalMainIds)) return false;
+    final order = await _queueRepo.getOrder(sessionId);
+    final main = order.where((e) => e.queueType == QueueItemTypes.main);
+    if (main.isSortedBy((e) => e.position)) return false;
 
     final leading = <int>[];
     final groups = <int, List<int>>{};
     int? lastMain;
-    for (final entry in entries) {
+    for (final entry in order) {
       if (entry.queueType == QueueItemTypes.main) {
         lastMain = entry.itemId;
       } else if (lastMain == null) {
@@ -96,9 +93,122 @@ class QueueOrderManager {
 
     await _queueRepo.replacePlayOrder(sessionId, [
       ...leading,
-      for (final id in canonicalMainIds) ...[id, ...?groups[id]],
+      for (final id in _itemsOfKind(order, QueueItemTypes.main)) ...[
+        id,
+        ...?groups[id],
+      ],
     ]);
     return true;
+  }
+
+  /// Takes those of [itemIds] that are still to play after the playing entry
+  /// out of [sessionId] and returns them in play order. The others and the
+  /// order of what remains are left alone.
+  Future<List<QueuePlaybackEntry>> removeAhead(
+    int sessionId,
+    List<int> itemIds, {
+    required int Function() playingItemId,
+  }) => _aroundPlaying(playingItemId, (playingId) async {
+    final playing = await _queueRepo.getPlaybackEntryForItem(
+      sessionId,
+      playingId,
+    );
+    if (playing == null) return const [];
+    final entries = await _queueRepo.getPlaybackEntriesForItemIds(
+      sessionId,
+      itemIds,
+    );
+    final ahead = entries
+        .where((entry) => entry.playPosition > playing.playPosition)
+        .sortedBy((entry) => entry.playPosition);
+    await _queueRepo.removeItems(sessionId, [
+      for (final entry in ahead) entry.itemId,
+    ]);
+    return ahead;
+  });
+
+  /// Takes the entry [itemId], played or still to play, out of [sessionId] and
+  /// returns it; null when it is the playing one or not in the queue.
+  Future<QueuePlaybackEntry?> removeUnlessPlaying(
+    int sessionId,
+    int itemId, {
+    required int Function() playingItemId,
+  }) => _aroundPlaying(playingItemId, (playingId) async {
+    if (itemId == playingId) return null;
+    final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
+    if (entry != null) await _queueRepo.removeItem(sessionId, itemId);
+    return entry;
+  });
+
+  /// Adds entries to [sessionId] with [add], which is handed the playing entry
+  /// they go behind, rebuilds the play order around that one and returns what
+  /// [add] gives: null when it added none, and then nothing changes.
+  Future<T?> addEntries<T extends Object>(
+    int sessionId,
+    Future<T?> Function(int playingItemId) add, {
+    required int Function() playingItemId,
+    required bool isShuffleOn,
+  }) => _aroundPlaying(playingItemId, (playingId) async {
+    final added = await add(playingId);
+    if (added == null) return null;
+    await rebuildEffectiveOrder(
+      sessionId,
+      currentItemId: playingId,
+      preserveShuffledMainFuture: isShuffleOn,
+      isShuffleOn: isShuffleOn,
+    );
+    return added;
+  });
+
+  /// Stores that shuffle is on or off and the play order that gives, in one
+  /// transaction, and returns the playing entry. On, what follows that entry is
+  /// shuffled, and the order before that is returned too; a call that does the
+  /// same again, because another entry plays by now, is given it as
+  /// [orderBefore]. Off, see [restoreCanonicalOrder].
+  Future<({int playingId, List<int>? orderBefore})> storeShuffle(
+    int sessionId, {
+    required bool enable,
+    List<int>? orderBefore,
+    required int Function() playingItemId,
+  }) => _aroundPlaying(playingItemId, (playingId) async {
+    await _queueRepo.updateShuffleEnabled(sessionId, enable);
+    List<int>? shuffledFrom;
+    if (enable) {
+      shuffledFrom = await rebuildEffectiveOrder(
+        sessionId,
+        currentItemId: playingId,
+        preserveShuffledMainFuture: false,
+        isShuffleOn: true,
+        orderBefore: orderBefore,
+      );
+    } else {
+      await restoreCanonicalOrder(sessionId);
+    }
+    return (playingId: playingId, orderBefore: shuffledFrom);
+  });
+
+  /// Runs [edit], which writes the queue around the playing entry it is
+  /// handed, as one transaction: when it fails, the queue is as it was, and no
+  /// outside reader sees it half written. The engine can move on while the
+  /// transaction waits to begin and while [edit] writes, so [playingItemId] is
+  /// read inside it, before and after. When another entry plays by then,
+  /// everything is undone and [edit] runs again with that one.
+  Future<T> _aroundPlaying<T>(
+    int Function() playingItemId,
+    Future<T> Function(int playingId) edit,
+  ) async {
+    while (true) {
+      try {
+        return await _queueRepo.writeAtomically(() async {
+          final playingId = playingItemId();
+          final result = await edit(playingId);
+          if (playingItemId() != playingId) throw const _PlayingEntryChanged();
+          return result;
+        });
+      } on _PlayingEntryChanged {
+        continue;
+      }
+    }
   }
 
   /// Rebuilds the play order of [sessionId] around [currentItemId], for every
@@ -107,60 +217,48 @@ class QueueOrderManager {
   /// main items. Those are kept in their current order when preserving a
   /// shuffled future, else put in canonical order, or reshuffled with the
   /// injected generator when shuffle is on. Item ids are the identity, so a
-  /// duplicated track is two items.
-  Future<void> rebuildEffectiveOrder(
+  /// duplicated track is two items. [orderBefore] is the play order to start
+  /// from, null: the stored one. Returns the one it started from.
+  Future<List<int>> rebuildEffectiveOrder(
     int sessionId, {
     required int currentItemId,
     required bool preserveShuffledMainFuture,
-    bool? shuffleMainFuture,
     required bool isShuffleOn,
+    List<int>? orderBefore,
   }) async {
-    final entries = await _queueRepo.getPlaybackEntries(sessionId);
-    if (entries.isEmpty) return;
+    var order = await _queueRepo.getOrder(sessionId);
+    if (orderBefore != null) {
+      final places = {for (final (i, id) in orderBefore.indexed) id: i};
+      order = order.sortedBy((entry) => places[entry.itemId] ?? places.length);
+    }
+    final itemIds = [for (final entry in order) entry.itemId];
+    final currentIndex = itemIds.indexOf(currentItemId);
+    if (currentIndex < 0) return itemIds;
 
-    final currentIndex = entries.indexWhere(
-      (entry) => entry.itemId == currentItemId,
-    );
-    if (currentIndex < 0) return;
-
-    final prefixIds = entries
-        .take(currentIndex + 1)
-        .map((entry) => entry.itemId)
-        .toList(growable: false);
-    final playedIds = prefixIds.toSet();
-    final manualIds = await _queueRepo.getQueueTypeItemIds(
-      sessionId,
-      QueueItemTypes.manual,
-    );
-    final futureManualIds = manualIds
-        .where((itemId) => !playedIds.contains(itemId))
-        .toList(growable: false);
-
+    final future = order.sublist(currentIndex + 1);
     final List<int> futureMainItemIds;
     if (preserveShuffledMainFuture) {
-      futureMainItemIds = entries
-          .skip(currentIndex + 1)
-          .where(
-            (entry) =>
-                entry.queueType == QueueItemTypes.main &&
-                !playedIds.contains(entry.itemId),
-          )
-          .map((entry) => entry.itemId)
-          .toList(growable: false);
+      futureMainItemIds = [
+        for (final entry in future)
+          if (entry.queueType == QueueItemTypes.main) entry.itemId,
+      ];
     } else {
-      final canonicalMainIds = await _queueRepo.getCanonicalItemIds(sessionId);
-      final unplayed = canonicalMainIds
-          .where((itemId) => !playedIds.contains(itemId))
-          .toList(growable: false);
-      futureMainItemIds = (shuffleMainFuture ?? isShuffleOn)
+      final unplayed = _itemsOfKind(future, QueueItemTypes.main);
+      futureMainItemIds = isShuffleOn
           ? shuffleItems(unplayed, _random)
           : unplayed;
     }
 
     await _queueRepo.replacePlayOrder(sessionId, [
-      ...prefixIds,
-      ...futureManualIds,
+      ...itemIds.take(currentIndex + 1),
+      ..._itemsOfKind(future, QueueItemTypes.manual),
       ...futureMainItemIds,
     ]);
+    return itemIds;
   }
+}
+
+/// Rolls back an edit that was written around an entry that plays no more.
+class _PlayingEntryChanged implements Exception {
+  const _PlayingEntryChanged();
 }

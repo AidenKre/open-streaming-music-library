@@ -1,8 +1,6 @@
-// What the library-tools pages (Possible duplicates and Deletion history)
-// share. Model code: nothing from ui/.
+// What the library-tools pages (Manage library, Possible duplicates and
+// Deletion history) share. Model code: nothing from ui/.
 import 'dart:async';
-
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/services/session_service.dart';
@@ -72,16 +70,17 @@ String deletionHistoryUnreachableText(LibraryToolsUnreachable reason) =>
         'Deletion history is not available: you are signed out.',
     };
 
-/// The session's server block, live. A different server or a 401 sign-out
-/// turns the app offline, so a page on its offline path needs the
-/// session's reason to say why.
-final libraryToolsServerBlockedProvider = Provider<ServerBlockedReason>((ref) {
-  final listenable = ref.watch(sessionServiceProvider).serverBlocked;
-  void onChange() => ref.invalidateSelf();
-  listenable.addListener(onChange);
-  ref.onDispose(() => listenable.removeListener(onChange));
-  return listenable.value;
-});
+/// What Manage library says while the session's server is [blocked]; null while
+/// it is not.
+String? serverDeletionBlockedText(ServerBlockedReason blocked) =>
+    switch (blocked) {
+      ServerBlockedReason.none => null,
+      ServerBlockedReason.differentServer =>
+        'Server deletion is not available: a different server answers at '
+            'this address.',
+      ServerBlockedReason.signedOut =>
+        'Server deletion is not available: you are signed out.',
+    };
 
 /// One pending wait (no polling) for the library-tools binding to verify
 /// again, after a page read failed fast as not connected. [arm] while a

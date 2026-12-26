@@ -83,7 +83,8 @@ class DatabaseMissing(Exception):
 
 class SchemaPart(DatabaseCore):
     """The schema version of the database file, start-up (create or upgrade) and
-    the server-wide ``app_settings`` rows, the server's identity among them."""
+    the server-wide ``app_settings`` rows, the server's identity among them, and
+    the marks of its starts."""
 
     # Schema version a freshly-initialized database lands on. ``initialize``
     # accepts MINIMUM_SCHEMA_VERSION..LATEST_SCHEMA_VERSION (upgrading in place);
@@ -153,7 +154,7 @@ class SchemaPart(DatabaseCore):
                 raise DatabaseUnreadable(
                     UNREADABLE_DATABASE_FILE.format(path=path, error=exc)
                 ) from exc
-            if "not a database" in str(exc):
+            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_NOTADB:
                 reason = "is not a SQLite database"
             else:
                 reason = f"cannot be read as a SQLite database ({exc})"
@@ -193,6 +194,7 @@ class SchemaPart(DatabaseCore):
             with self._connection(commit=True) as conn:
                 conn.executescript(init_script)
                 self._ensure_server_instance_id(conn)
+                self._add_start_mark(conn)
             return True
         self._refuse_unless_upgradable(version)
         self._migrate()
@@ -231,6 +233,7 @@ class SchemaPart(DatabaseCore):
                     f"this server needs schema {self.LATEST_SCHEMA_VERSION}"
                 )
             self._ensure_server_instance_id(conn)
+            self._add_start_mark(conn)
         if current > start:
             operator_logger.info("database schema upgraded from %d to %d", start, current)
 
@@ -248,6 +251,23 @@ class SchemaPart(DatabaseCore):
         if instance_id is None:
             raise RuntimeError("Server instance identity has not been initialized")
         return instance_id
+
+    @staticmethod
+    def _add_start_mark(conn: sqlite3.Connection) -> None:
+        conn.execute("INSERT INTO start_marks (mark) VALUES (?)", (str(uuid.uuid4()),))
+
+    def compare_start_mark(self, mark: str | None) -> tuple[str, bool]:
+        """The mark of the newest start, and whether ``mark`` is one of this
+        database's."""
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT mark, EXISTS (SELECT 1 FROM start_marks WHERE mark = ?) "
+                "FROM start_marks ORDER BY id DESC LIMIT 1",
+                (mark,),
+            ).fetchone()
+        if row is None:
+            raise RuntimeError("The server's start has not been marked")
+        return row[0], bool(row[1])
 
     def read_setting(self, key: str) -> str | None:
         """The stored value, or None when there is no row. Raises on any error."""
