@@ -189,7 +189,6 @@ class CoverArtManager:
         self._owed: _Owed | None = None
         # The tracks owed when the backfill began to wait: all a live pass works on.
         self._owed_ids: frozenset[str] = frozenset()
-        # The pass last handed to the pool (None before the first).
 
     def add_album_art(self, image_bytes: bytes, *, owner_id: int) -> int:
         return self.add_album_art_with_status(image_bytes, owner_id=owner_id).cover_art_id
