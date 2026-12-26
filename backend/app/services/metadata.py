@@ -14,7 +14,11 @@ from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
-from app.services.audio_identity import ExactAudioHash, ExactUnavailable
+from app.services.audio_identity import (
+    FFMPEG_ERROR_RATE_EXCEEDED_EXIT,
+    ExactAudioHash,
+    ExactUnavailable,
+)
 from app.services.ffmpeg_runner import (
     CONTENT_FAILURES,
     NO_OPTIONS,
@@ -24,6 +28,7 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
     ToolOptions,
     describe_tool_error,
+    exit_category,
     run_capture,
     run_ffmpeg,
     scaled_timeout,
@@ -137,24 +142,33 @@ def nfc_text[T](value: T) -> T | str:
     return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
+def _blames_the_file(failed: ExactUnavailable) -> bool:
+    """Whether a hash failed by the file's content. A tool that exited says so only
+    with an exit a tag write takes as such, or with too many frames it cannot decode."""
+    code = failed.returncode
+    return is_content_failure(failed.reason) and (
+        code in (None, 0, FFMPEG_ERROR_RATE_EXCEEDED_EXIT)
+        or exit_category(code) in CONTENT_FAILURES
+    )
+
+
 def _require_same_audio(source: Path, dest: Path, codec: str | None, options: ToolOptions) -> None:
     """Raises ``TagWriteError``, ``dest`` removed, unless it holds the audio of
     ``source``. A codec without an exact hash is not looked at. A check that did
     not come to its end proves nothing about either file: that error is not final."""
-    written = audio_identity.compute_exact(dest, codec, options=options)
-    if isinstance(written, ExactUnavailable) and written.state == "unsupported":
+    answer = audio_identity.compute_exact(dest, codec, options=options)
+    if isinstance(answer, ExactUnavailable) and answer.state == "unsupported":
         return
-    failed = written
-    if isinstance(written, ExactAudioHash):
+    if isinstance(answer, ExactAudioHash):
         original = audio_identity.compute_exact(source, codec, options=options)
-        if audio_identity.exact_match(original, written):
+        if audio_identity.exact_match(original, answer):
             return
-        failed = original
+        answer = original
     dest.unlink(missing_ok=True)
-    broken = not isinstance(failed, ExactUnavailable) or is_content_failure(failed.reason)
+    if isinstance(answer, ExactUnavailable) and not _blames_the_file(answer):
+        raise TagWriteError("the written copy's audio could not be checked")
     raise TagWriteError(
-        "the written copy does not hold the file's audio",
-        is_final=broken and _are_in_reach(source, dest),
+        "the written copy does not hold the file's audio", is_final=_are_in_reach(source, dest)
     )
 
 

@@ -18,6 +18,7 @@ from tests.track_editor_fixtures import _add_track, _db, _lib
 from tests.upload_commit_fixtures import FakeExact
 
 AUDIO = b"0123456789"
+_COMPUTE_EXACT = audio_identity.compute_exact
 _PROBE = CaptureResult(
     returncode=0,
     stdout=b'{"streams": [{"codec_type": "audio", "codec_name": "aac"}], "format": {}}',
@@ -104,7 +105,27 @@ def test_a_check_that_did_not_end_refuses_the_edit_without_calling_the_file_brok
 ) -> None:
     edit.unanswered[which] = reason
 
-    assert not edit.refused().is_final
+    failure = edit.refused()
+
+    assert not failure.is_final
+    assert str(failure) == "the written copy's audio could not be checked"
+
+
+# 183 invalid data, 69 too many frames that do not decode; 244 no memory, 251 read
+# error, 255 told to stop.
+@pytest.mark.parametrize(
+    "code,final", [(183, True), (69, True), (244, False), (251, False), (255, False)]
+)
+def test_a_hash_that_exited_calls_the_file_broken_only_for_its_content(
+    edit: _Edit, monkeypatch: pytest.MonkeyPatch, code: int, final: bool
+) -> None:
+    exited = CaptureResult(returncode=code, stdout=b"", stderr="")
+    monkeypatch.setattr(audio_identity, "compute_exact", _COMPUTE_EXACT)
+    monkeypatch.setattr(
+        audio_identity, "run_capture", CaptureRunner({"ffprobe": _PROBE, "ffmpeg": exited})
+    )
+
+    assert edit.refused().is_final is final
 
 
 def test_a_copy_with_the_same_audio_replaces_the_file(edit: _Edit) -> None:

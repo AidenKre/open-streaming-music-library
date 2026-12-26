@@ -1003,7 +1003,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         """Reserves, then writes the work file; returns the source's SHA-256."""
         if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
             raise OSError("stale work copy not removable")
-        will_tag = bool(claimed["write_tags"] and edits)
+        will_tag = writes_tags(claimed)
         reserve = os.path.getsize(source)
         if will_tag:
             reserve += IMPORT_TAG_WRITE_HEADROOM_BYTES + 2 * len(claimed["edits"].encode())

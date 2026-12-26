@@ -10,7 +10,7 @@ import os
 import re
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
@@ -85,6 +85,7 @@ class ExactAudioHash:
 class ExactUnavailable:
     state: str
     reason: str | None
+    returncode: int | None = field(default=None, compare=False)
 
 
 def _positive_int(value: object) -> int | None:
@@ -150,9 +151,8 @@ def compute_exact(
 
     Never raises (except ``BaseException`` such as ``KeyboardInterrupt``): a
     failure is returned as ``ExactUnavailable("failed", <fixed reason>)``,
-    which callers treat as "exact layer pending", never an import failure.
-    Reasons are fixed constants; paths, stderr and exception messages are
-    never logged or returned.
+    with the tool's exit code where one exited. Reasons are fixed constants;
+    paths, stderr and exception messages are never logged or returned.
     """
     if codec_hint in FLOAT_PCM_CODECS:
         kind, ffmpeg_codec = KIND_PCM_FLOAT, "pcm_f64le"
@@ -218,7 +218,7 @@ def compute_exact(
         returncode,
         error_type,
     )
-    return ExactUnavailable("failed", reason)
+    return ExactUnavailable("failed", reason, returncode)
 
 
 def check_strict_decode(
