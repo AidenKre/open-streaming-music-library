@@ -7,9 +7,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-
-// Moved (B.13); re-exported so importers keep working.
-export 'package:frontend/models/history_event.dart' show HistoryUploadBatch;
+import 'package:frontend/services/clock.dart';
 
 /// The server broke the history protocol (malformed/unexpected ACK, a page
 /// that is out of order, has duplicates, a wrong cursor or invalid fields).
@@ -23,7 +21,7 @@ class HistoryProtocolException implements Exception {
 
 /// A downloaded page holds a different payload for events this device
 /// already has: the page is not applied and the cursor does not move until
-/// the user resolves it ("Keep server version").
+/// the user resolves it ("Keep the server's version").
 class HistoryPayloadConflict implements Exception {
   HistoryPayloadConflict(this.events);
   final List<HistoryServerEvent> events;
@@ -73,12 +71,15 @@ class HistoryRepository {
     this._db, {
     ServerBindingRepository? binding,
     void Function()? onLocalInsert,
+    Clock clock = const SystemClock(),
   }) : _binding = binding ?? ServerBindingRepository(_db),
-       _onLocalInsert = onLocalInsert;
+       _onLocalInsert = onLocalInsert,
+       _clock = clock;
 
   final AppDatabase _db;
   final ServerBindingRepository _binding;
   final void Function()? _onLocalInsert;
+  final Clock _clock;
 
   static const maxBatchEvents = 200;
   static const maxBatchBytes = 256 * 1024;
@@ -143,7 +144,7 @@ class HistoryRepository {
     final result = await _binding.runFenced(bindingToken, () async {
       final stored = await localPayload(play.eventUuid);
       if (stored != null) {
-        if (!stored.samePayload(play)) return DraftFinalization.conflict;
+        if (stored != play) return DraftFinalization.conflict;
         await _deleteDraftRow(play.eventUuid);
         return DraftFinalization.alreadyPresent;
       }
@@ -339,9 +340,7 @@ class HistoryRepository {
     final conflicts = [
       for (final event in page.events)
         if (existing.containsKey(event.payload.eventUuid) &&
-            !_payload(
-              existing[event.payload.eventUuid]!,
-            ).samePayload(event.payload))
+            _payload(existing[event.payload.eventUuid]!) != event.payload)
           event,
     ];
     if (conflicts.isNotEmpty) throw HistoryPayloadConflict(conflicts);
@@ -376,9 +375,9 @@ class HistoryRepository {
     }
   });
 
-  /// "Keep server version": archive the local payload, replace it in place
-  /// with [server] (UPDATE, so local_id is kept and history_content bumps),
-  /// clear pending and any failure record, in one transaction.
+  /// "Keep the server's version": archive the local payload, replace it in
+  /// place with [server] (UPDATE, so local_id is kept and history_content
+  /// bumps), clear pending and any failure record, in one transaction.
   Future<void> keepServerVersion(
     String bindingToken,
     HistoryServerEvent server,
@@ -388,14 +387,14 @@ class HistoryRepository {
     final local = await (_db.select(
       _db.historyEvents,
     )..where((t) => t.eventUuid.equals(uuid))).getSingle();
-    if (_payload(local).samePayload(server.payload)) return;
+    if (_payload(local) == server.payload) return;
     await _db
         .into(_db.historyConflictArchive)
         .insert(
           HistoryConflictArchiveCompanion.insert(
             eventUuid: uuid,
             payloadJson: jsonEncode(_payload(local).toJson()),
-            archivedAt: DateTime.now().millisecondsSinceEpoch,
+            archivedAt: _clock.nowUtcMs(),
           ),
         );
     await (_db.update(
@@ -430,7 +429,7 @@ class HistoryRepository {
     String? detail,
   }) async {
     // Only a still-pending event is held back: a response handled after the
-    // event was resolved meanwhile (Keep server version, an echo) would
+    // event was resolved meanwhile (Keep the server's version, an echo) would
     // otherwise leave a failure nothing can clear.
     final pending =
         await (_db.select(_db.historyEvents)..where(
@@ -446,7 +445,7 @@ class HistoryRepository {
             eventUuid: eventUuid,
             reason: reason,
             detail: Value(detail),
-            failedAt: DateTime.now().millisecondsSinceEpoch,
+            failedAt: _clock.nowUtcMs(),
           ),
         );
   }
@@ -495,7 +494,7 @@ class HistoryRepository {
     return row == null ? null : _payload(row);
   }
 
-  /// Clears every quarantine except conflicts (only "Keep server version"
+  /// Clears every quarantine except conflicts (only "Keep the server's version"
   /// resolves those), so the events upload again.
   Future<void> clearRetryableFailures(String bindingToken) =>
       _binding.runFenced(bindingToken, () async {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
 // The fake playback engine the queue-player tests drive.
@@ -34,6 +35,9 @@ class FakePlaybackEngine implements PlaybackEngine {
   final List<int> seekedItems = [];
   final List<PlaybackTransitionCause> seekCauses = [];
   int playCalls = 0;
+
+  /// Where the current track stood at each play, seeds that play left out.
+  final playedFrom = <Duration>[];
   int pauseCalls = 0;
   int stopCalls = 0;
 
@@ -87,6 +91,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     _currentLocalIndex = _loadedEntries.indexWhere(
       (entry) => entry.itemId == currentItemId,
     );
+    _build(_loadedEntries);
     _committedCurrentItemId = currentItemId;
     _position = initialPosition;
     _processing = EngineProcessingState.ready;
@@ -143,6 +148,7 @@ class FakePlaybackEngine implements PlaybackEngine {
 
     playlistRevision++;
     addedBatches.add(additions);
+    _build(additions);
     _beginHeldEdit();
     for (final entry in _sorted(additions)) {
       final insertionIndex = _insertionIndexFor(entry.playPosition);
@@ -188,9 +194,13 @@ class FakePlaybackEngine implements PlaybackEngine {
       nextEntries.add(newEntry);
       final oldHadFile = sourceAvailability(oldEntry);
       final newHasFile = sourceAvailability(newEntry);
-      if (oldHadFile == newHasFile && oldEntry.filePath == newEntry.filePath) {
+      if (oldHadFile == newHasFile &&
+          oldEntry.filePath == newEntry.filePath &&
+          (newEntry.itemId == _committedCurrentItemId ||
+              !streamsOldFileOf(newEntry))) {
         continue;
       }
+      _build([newEntry]);
       refreshedSources.add(
         RefreshedSource(
           itemId: newEntry.itemId,
@@ -238,6 +248,7 @@ class FakePlaybackEngine implements PlaybackEngine {
 
     playlistRevision++;
     replacedFutureBatches.add(List<QueuePlaybackEntry>.from(entries));
+    _build(entries);
     _beginHeldEdit();
     _loadedEntries = List<QueuePlaybackEntry>.from(
       _loadedEntries.take(currentIndex + 1),
@@ -264,6 +275,7 @@ class FakePlaybackEngine implements PlaybackEngine {
 
     playlistRevision++;
     rebuildCalls.add(List<QueuePlaybackEntry>.from(sorted));
+    _build(sorted.where((entry) => entry.itemId != currentItemId));
     _loadedEntries = sorted;
     _currentLocalIndex = nextIndex;
     _committedCurrentItemId = currentItemId;
@@ -318,6 +330,11 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   @override
   Future<void> removeItem(int itemId) async {
+    final error = removeItemError;
+    if (error != null) {
+      removeItemError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final index = _loadedEntries.indexWhere((entry) => entry.itemId == itemId);
     if (index < 0) return;
     playlistRevision++;
@@ -335,6 +352,11 @@ class FakePlaybackEngine implements PlaybackEngine {
     Duration position = Duration.zero,
     PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
   }) async {
+    final error = seekToItemError;
+    if (error != null) {
+      seekToItemError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     final index = _loadedEntries.indexWhere((entry) => entry.itemId == itemId);
     if (index < 0) {
       throw StateError('Item $itemId is not loaded');
@@ -388,10 +410,11 @@ class FakePlaybackEngine implements PlaybackEngine {
       _sourceFailuresController.stream;
 
   /// A raw failure of [itemId] (default: the current item) as the real
-  /// engine reports it.
+  /// engine reports it. [fileVersion] is given for a source loaded before.
   void emitSourceFailure({
     int? itemId,
     int? sourceId,
+    int? fileVersion,
     bool uncertain = false,
     int code = 0,
   }) {
@@ -415,6 +438,7 @@ class FakePlaybackEngine implements PlaybackEngine {
                         _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
                     ? null
                     : entry.filePath,
+                fileVersion: fileVersion ?? builtVersions[entry.itemId],
               ),
         uncertain: uncertain,
         errorCode: code,
@@ -460,6 +484,22 @@ class FakePlaybackEngine implements PlaybackEngine {
   bool hasItem(int itemId) =>
       _loadedEntries.any((entry) => entry.itemId == itemId);
 
+  /// The version of the server's file in the address each loaded item was
+  /// built with, whatever its entry says by now. It keeps those of past seeds.
+  final Map<int, int?> builtVersions = {};
+
+  void _build(Iterable<QueuePlaybackEntry> entries) => builtVersions.addAll({
+    for (final entry in entries) entry.itemId: entry.fileVersion,
+  });
+
+  @override
+  bool streamsOldFileOf(QueuePlaybackEntry stored) {
+    final built = builtVersions[stored.itemId];
+    return sourceKindOf(stored.itemId) == PlaybackSourceKind.remote &&
+        built != null &&
+        built < (stored.fileVersion ?? 0);
+  }
+
   /// Kinds a seed applied over the recorded download (by item).
   final Map<int, PlaybackSourceKind> _appliedKinds = {};
 
@@ -479,6 +519,12 @@ class FakePlaybackEngine implements PlaybackEngine {
   @override
   Future<void> play() async {
     playCalls++;
+    final error = playError;
+    if (error != null) {
+      playError = null;
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
+    playedFrom.add(_position);
     wantsPlaying = true;
     _lastTransport = EngineTransportState(true, _processing);
   }
@@ -567,11 +613,26 @@ class FakePlaybackEngine implements PlaybackEngine {
 
   Object? replaceFutureEntriesError;
 
+  /// When set, the next [seekToItem] fails with it (one shot).
+  Object? seekToItemError;
+
+  /// When set, the next [play] fails with it (one shot).
+  Object? playError;
+
+  /// When set, the next [removeItem] fails with it (one shot).
+  Object? removeItemError;
+
   /// The engine moved to [itemId] but its item-change event has not been
   /// processed yet (it is still in flight).
   void commitSilently(int itemId) {
     _committedCurrentItemId = itemId;
     _currentLocalIndex = _loadedEntries.indexWhere((e) => e.itemId == itemId);
+  }
+
+  /// The engine plays on to the loaded entry [itemId], and says so.
+  void playOnTo(int itemId) {
+    commitSilently(itemId);
+    _currentItemIdController.add(itemId);
   }
 
   void emitPosition(Duration position) {
@@ -623,6 +684,26 @@ class FakePlaybackEngine implements PlaybackEngine {
     );
   }
 
+  final _playingSoundsController = StreamController<PlayingSound?>.broadcast(
+    sync: true,
+  );
+
+  @override
+  PlayingSound? playingSound;
+
+  @override
+  Stream<PlayingSound?> get playingSounds => _playingSoundsController.stream;
+
+  /// The engine settled on [sound] at [position].
+  void emitPlayingSound(
+    PlayingSound? sound, {
+    Duration position = Duration.zero,
+  }) {
+    playingSound = sound;
+    _position = position;
+    _playingSoundsController.add(sound);
+  }
+
   void emitUnavailableAdvance(UnavailableAdvance event) {
     _unavailableAdvanceController.add(event);
   }
@@ -634,6 +715,7 @@ class FakePlaybackEngine implements PlaybackEngine {
     unawaited(_playerStateController.close());
     unawaited(_positionController.close());
     unawaited(_observationsController.close());
+    unawaited(_playingSoundsController.close());
     unawaited(_sourceFailuresController.close());
     unawaited(_commandFailuresController.close());
     unawaited(_loadEventsController.close());

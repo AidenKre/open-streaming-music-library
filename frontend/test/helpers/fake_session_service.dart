@@ -186,6 +186,9 @@ class FakeSessionService implements SessionService {
   /// The test sets its value to block or unblock the session.
   final blocked = ValueNotifier(ServerBlockedReason.none);
   int syncs = 0;
+
+  /// When set, [syncLibrary] waits for it.
+  Completer<void>? syncGate;
   int activations = 0;
   int unauthorized = 0;
 
@@ -193,7 +196,10 @@ class FakeSessionService implements SessionService {
   ValueListenable<ServerBlockedReason> get serverBlocked => blocked;
 
   @override
-  Future<void> syncLibrary() async => syncs++;
+  Future<void> syncLibrary() async {
+    syncs++;
+    await syncGate?.future;
+  }
 
   @override
   Future<void> onSessionActivated() async => activations++;

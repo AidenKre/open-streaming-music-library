@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/history_intent.dart';
@@ -19,16 +20,24 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
+import 'package:frontend/ui/session_controller.dart';
 
 import '../helpers/no_server_api.dart';
+import '../helpers/signed_in_app.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_offline.dart';
+import 'fake_session_controls.dart';
 
 export '../helpers/pump_app.dart' show teardownTree;
+
+/// The id of the artist whose page is shown.
+int shownArtistId(WidgetTester tester) =>
+    tester.widget<ArtistPage>(find.byType(ArtistPage)).artist.artistId;
 
 /// Shared fixtures for the root browse-page (filter chip + in-page search)
 /// widget tests. Everything runs against a real in-memory drift DB with FTS
@@ -46,19 +55,42 @@ class RecordingAudio extends QueuePlayer {
   /// Click intents of the requests recorded in [calls], in order.
   final List<HistoryIntent?> intents = [];
 
+  /// The transport commands, oldest first. They change nothing.
+  final transport = <String>[];
+
   @override
   AudioState build() => const AudioState();
+
+  @override
+  Future<void> togglePlayPause() async => transport.add('toggle');
+
+  @override
+  Future<void> skipNext() async => transport.add('next');
 
   /// Show [track] as the (paused) current track, so the mini player and the
   /// full player can open in widget tests.
   void showTrack(TrackUI track) => state = AudioState(
-    playback: PlaybackSlice(
-      currentTrack: track,
-      status: PlayerStatus.paused,
-      catalogDuration: const Duration(minutes: 3),
-    ),
+    playback: PlaybackSlice(currentTrack: track, status: PlayerStatus.paused),
     queue: const QueueSlice(),
   );
+
+  /// Shows [track] playing, as the third of a queue in which [following] tracks
+  /// come after it.
+  void showPlaying(TrackUI track, {required int following}) =>
+      state = AudioState(
+        playback: PlaybackSlice(
+          currentTrack: track,
+          status: PlayerStatus.playing,
+          playWhenReady: true,
+          position: const Duration(seconds: 108),
+        ),
+        queue: QueueSlice(
+          sessionId: 1,
+          currentItemId: 3,
+          currentPlayPosition: 2,
+          totalCount: following + 3,
+        ),
+      );
 }
 
 /// Records submitted playback requests into [audio]'s calls in its call
@@ -69,17 +101,15 @@ class RecordingRequests extends PlaybackRequests {
 
   @override
   Future<PlaybackOutcome> submit(PlaybackRequest request) async {
+    if (request is ReadFirst) {
+      try {
+        return await submit(await request.read());
+      } on NothingToPlay catch (nothing) {
+        return nothing.outcome;
+      }
+    }
     audio.intents.add(request.intent);
     audio.calls.add(switch (request) {
-      PlayQuery() => {
-        'method': 'playFromQueue',
-        'uuid': request.currentUuid,
-        'sourceType': request.source.sourceType,
-        'artistId': request.source.artistId,
-        'albumId': request.source.albumId,
-        'orderParams': request.order,
-        'downloadedOnly': request.downloadedOnly,
-      },
       PlayList() => {
         'method': 'playFromTrackList',
         'uuids': request.uuids,
@@ -96,6 +126,14 @@ class RecordingRequests extends PlaybackRequests {
         'method': 'playCollection',
         'collection': request.collection,
         'uuids': request.uuids,
+        'shuffle': request.shuffle,
+      },
+      PlaySelection() => {'method': 'playSelection', 'uuids': request.uuids},
+      ReadFirst() => throw StateError('read above'),
+      PlayWholeList() => {
+        'method': 'playWholeList',
+        'uuids': request.uuids,
+        'sourceType': request.source.sourceType,
         'shuffle': request.shuffle,
       },
     });
@@ -156,24 +194,49 @@ class BrowseHarness {
     }
   }
 
-  /// [repository] replaces the real one (e.g. to make search fail).
+  /// Like [wrap], for a page that opens other pages: [page] is in the tabs of
+  /// the signed-in app, without the bars of the frame. Without a [page] it is
+  /// the whole frame.
+  Widget wrapSignedIn(
+    Widget? page, {
+    bool offline = false,
+    BrowseRepository? repository,
+    List<Override> overrides = const [],
+  }) => wrap(
+    page == null ? signedInApp() : signedInAppWith(page),
+    offline: offline,
+    repository: repository,
+    overrides: [
+      sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+      ...overrides,
+    ],
+  );
+
+  /// [repository] replaces the real one (e.g. to make search fail), [covers]
+  /// the cover cache that loads nothing.
   Widget wrap(
     Widget child, {
     bool offline = false,
     AppInfo appInfo = const AppInfo(),
     BrowseRepository? repository,
+    CoverArtCacheManager? covers,
     List<Override> overrides = const [],
   }) {
     this.offline = TestOffline(offline);
     return ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        coverArtCacheProvider.overrideWithValue(
+          covers ?? CoverArtCacheManager.noop(),
+        ),
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadManagerProvider.overrideWithValue(manager),
         offlineModeProvider.overrideWith(() => this.offline),
         trackSyncProvider.overrideWith(StubTrackSync.new),
         appInfoProvider.overrideWith((ref) async => appInfo),
+        appLifecycleAtStartProvider.overrideWithValue(
+          AppLifecycleState.resumed,
+        ),
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
         queuePlayerProvider.overrideWith(() => audio),
         playbackRequestsProvider.overrideWith(
@@ -183,7 +246,7 @@ class BrowseHarness {
           browseRepositoryProvider.overrideWithValue(repository),
         ...overrides,
       ],
-      child: MaterialApp(home: child),
+      child: MaterialApp(debugShowCheckedModeBanner: false, home: child),
     );
   }
 }

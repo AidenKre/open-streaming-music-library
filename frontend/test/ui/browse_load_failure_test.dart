@@ -148,7 +148,7 @@ void main() {
       await seedLibrary(db, const [
         SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
       ]);
-      await pump(tester, const TracksPage(browseAll: true));
+      await pump(tester, const TracksPage());
       expect(find.text(_failed), findsOneWidget);
       expect(retry(), findsOneWidget);
       expect(find.textContaining('disk I/O'), findsNothing);
@@ -163,7 +163,7 @@ void main() {
 
     testWidgets('chip on (offline): a failure is not "No downloaded tracks '
         'yet."; after Retry, a loaded empty window is', (tester) async {
-      await pump(tester, const TracksPage(browseAll: true), offline: true);
+      await pump(tester, const TracksPage(), offline: true);
       expect(find.text(_failed), findsOneWidget);
       expect(retry(), findsOneWidget);
       expect(find.text('No downloaded tracks yet.'), findsNothing);
@@ -181,11 +181,7 @@ void main() {
       final selection = FakeTrackSelectionControls();
       addTearDown(selection.dispose);
       selection.toggle(_track('kept', 'Kept'));
-      await pump(
-        tester,
-        TracksPage(browseAll: true, selection: selection),
-        offline: true,
-      );
+      await pump(tester, TracksPage(selection: selection), offline: true);
       expect(find.text(_failed), findsOneWidget);
       expect(retry(), findsOneWidget);
       expect(find.text('No downloaded tracks yet.'), findsNothing);
@@ -197,12 +193,7 @@ void main() {
         '(no silent cut-off)', (tester) async {
       final driven = _DrivenRepo(db);
       addTearDown(driven.close);
-      await pump(
-        tester,
-        const TracksPage(browseAll: true),
-        repository: driven,
-        settle: false,
-      );
+      await pump(tester, const TracksPage(), repository: driven, settle: false);
       driven.controller.add([_track('t1', 'First')]);
       await tester.pump();
       driven.controller.addError(StateError('disk I/O error'));
@@ -223,7 +214,7 @@ void main() {
     addTearDown(driven.close);
     await pump(
       tester,
-      const TracksPage(browseAll: true),
+      const TracksPage(),
       offline: true,
       repository: driven,
       settle: false,
@@ -295,17 +286,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(_failed), findsNothing);
       expect(find.text('No downloaded albums yet.'), findsOneWidget);
-      await teardownTree(tester);
-    });
-
-    testWidgets("an artist's album grid: a failure never disables Play with "
-        '"No tracks to play."', (tester) async {
-      await seedLibrary(db, const [
-        SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
-      ]);
-      await pump(tester, const AlbumsPage(artistId: 1));
-      expect(find.text(_failed), findsOneWidget);
-      expect(find.text('No tracks to play.'), findsNothing);
       await teardownTree(tester);
     });
   });
