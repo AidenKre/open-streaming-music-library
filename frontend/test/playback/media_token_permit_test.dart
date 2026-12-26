@@ -270,14 +270,15 @@ void main() {
         final e = engine(mediaTokenPermit: permit);
         await e.setSeed([_entry(1), _entry(2)], currentItemId: 1);
         await pumpEventQueue();
-        await (e..setStreamQuality('256')).rebuildCurrentSource();
+        await (e..setStreamQuality('256')).rebuildStreams();
         permit.allow = true;
         permit.pending!.complete();
         await pumpEventQueue();
         expect(seeded, hasLength(1));
-        expect(removed, [0]);
-        expect(inserted.single.$1, 0);
-        expect(_uri(inserted.single.$2).queryParameters['quality'], '256');
+        expect(removed, [0, 1]);
+        final uris = inserted.map((i) => _uri(i.$2));
+        final asked = uris.map((u) => u.queryParameters['quality']);
+        expect(asked, ['256', '256']);
       },
     );
 
@@ -356,11 +357,10 @@ void main() {
 
       // The issued and applied sources agree: a quality rebuild of the
       // current item finds its native source (by its plugin source).
-      await (e..setStreamQuality('256')).rebuildCurrentSource();
+      await (e..setStreamQuality('256')).rebuildStreams();
       await pumpEventQueue();
-      expect(removed, [0]);
-      expect(inserted.single.$1, 0);
-      expect(_tokened(inserted.single.$2), isTrue);
+      expect(removed, [0, 1]);
+      expect(inserted.map((i) => _tokened(i.$2)), [true, true]);
 
       // ...and a download that finishes for item 2 replaces its native
       // stream by the file.

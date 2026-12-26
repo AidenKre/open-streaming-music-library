@@ -284,9 +284,14 @@ class TrackServer extends TracksApi {
   /// When set, the next answer waits for it.
   Completer<void>? heldAnswer;
 
+  /// When set, it is called as the next track is asked for.
+  void Function()? asAsked;
+
   @override
   Future<ClientTrackDto> getTrack(String uuidId) async {
     asked.add(uuidId);
+    asAsked?.call();
+    asAsked = null;
     final held = heldAnswer;
     heldAnswer = null;
     await held?.future;

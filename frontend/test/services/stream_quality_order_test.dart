@@ -146,11 +146,7 @@ void _sessionTests() {
     await first;
     expect(settings.now.streamQuality, '192');
     expect(settings.now.persistedStreamQuality, '128');
-    expect(
-      settings.now.streamQualityChangeKind,
-      QualityChangeKind.temporary,
-      reason: 'the quality in use did not change',
-    );
+    expect(settings.now.isStreamQualityChosen, isTrue);
 
     final second = settings.notifier.setStreamQualityFull('320');
     await pumpEventQueue();
@@ -158,7 +154,7 @@ void _sessionTests() {
     await second;
     expect(settings.now.temporaryStreamQuality, isNull);
     expect(settings.now.streamQuality, '320');
-    expect(settings.now.streamQualityChangeKind, QualityChangeKind.full);
+    expect(settings.now.isStreamQualityChosen, isTrue);
   });
 
   test('a quality chosen for this session after a default that still waits '
