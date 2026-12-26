@@ -372,9 +372,9 @@ mixin _BatchEditQueries
   /// has brought only some of the tracks: the others are not the old artist's
   /// any more either. The new name of an artist stays on their own row until a
   /// sync has written that row, which it does with a track listed under them.
-  /// A batch that was to change files leaves a notice of those of [unwritten]
-  /// that the server is not to write any more, of which it has [filesLeft] to
-  /// go.
+  /// A batch that was to change files leaves a notice when [unwritten], the
+  /// tracks whose files are not written yet, are more than the [filesLeft]
+  /// that the server still writes.
   Future<void> settleSavedBatch(
     int entryId,
     Map<String, int> revisions, {

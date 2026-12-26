@@ -497,7 +497,7 @@ void _forgottenFilesTests(_GetRig get) {
     test('files of a batch the server has forgotten are not awaited any '
         'more', () async {
       final rig = get();
-      final id = await rig.saveWithFiles(2);
+      await rig.saveWithFiles(2);
       rig.server.statusAnswers.add(batchNotFound);
       await rig.app.outbox.sendBatches();
       expect(rig.told.filesLeft, isEmpty);
@@ -506,7 +506,6 @@ void _forgottenFilesTests(_GetRig get) {
       final asked = rig.server.asked.length;
       await rig.app.outbox.sendBatches();
       expect(rig.server.asked, hasLength(asked));
-      expect(id, isNotEmpty);
     });
   });
 }

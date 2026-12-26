@@ -4,7 +4,7 @@
 //
 //  * the catalog sync's page apply (`SyncService.syncChanges`: insert, the
 //    `DoUpdate` upsert that rewrites every column, and tombstone deletes);
-//  * the take-server single-track refetch (`refetchAndApplyTracks`: upsert,
+//  * the take-server refetch (`refetchAndApplyTracks`: upsert,
 //    and delete on 404);
 //  * the optimistic edit and its revert (`EditOutbox.enqueue`, and a 422
 //    flush that reverts to the pre-edit snapshot);

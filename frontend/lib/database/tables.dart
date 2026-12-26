@@ -284,7 +284,7 @@ class PendingEdits extends Table {
   /// server has newer versions, or a rename would merge two artists),
   /// `rejected` (permanently refused: a 422 or the track is gone; shown with
   /// [rejectionReason] until dismissed), `take_server` (resolution chosen;
-  /// the authoritative single-track refetch hasn't succeeded yet — retried
+  /// the server's version of its tracks is not read yet — tried again
   /// after each sync), or `sent` (a batch the server accepted and saves in the
   /// background: its result is asked for, and it is not sent again).
   TextColumn get status => text().withDefault(const Constant('pending'))();

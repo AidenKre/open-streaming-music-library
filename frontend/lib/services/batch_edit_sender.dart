@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:collection/collection.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
@@ -110,6 +111,18 @@ class BatchEditSender {
     _retry = timer(_backoff.nextDelay(retryAfter: asked), onWaitOver);
   }
 
+  /// [_sendAgainLater] when [e] can pass by itself: it says how long to wait,
+  /// or it is not the server's own answer, as a proxy's 502.
+  void _sendAgainAfter(ApiException e) {
+    if (e.retryAfter != null || !_isAnswered(e)) {
+      _sendAgainLater(e.retryAfter);
+    }
+  }
+
+  /// A 5xx that is not the server's own answer says nothing about the
+  /// request.
+  bool _isAnswered(ApiException e) => e.statusCode < 500 || e.errorCode != null;
+
   /// Sends every batch that may go, each once; one that lost deleted tracks
   /// goes again. A call during a pass runs another one after it, since what may
   /// go can have changed. A pass that gets to its end syncs when a saved edit,
@@ -207,6 +220,10 @@ class BatchEditSender {
       rethrow;
     } on BindingFencedException {
       rethrow;
+    } on ApiException catch (e) {
+      // The newer versions of the tracks in conflict were not given.
+      _sendAgainAfter(e);
+      return RefusedBatch.waits;
     } catch (e) {
       // Such as an answer this app cannot read. One batch must not hold up the
       // others, and this one is asked about again by the next pass.
@@ -241,9 +258,6 @@ class BatchEditSender {
       );
       rethrow;
     } on ApiException catch (e) {
-      // A 5xx that is not the server's own answer says nothing about the
-      // request.
-      final isAnswered = e.statusCode < 500 || e.errorCode != null;
       return recordRefusal(
         (
           entryId: next.entryId,
@@ -253,7 +267,7 @@ class BatchEditSender {
         ),
         e,
         token,
-        maybeSaved: next.sentBefore || !isAnswered,
+        maybeSaved: next.sentBefore || !_isAnswered(e),
       );
     }
   }
@@ -310,6 +324,11 @@ class BatchEditSender {
       );
       if (goesAgain) return RefusedBatch.goesAgain;
     }
+    if (isUpToDate) {
+      _sendAgainAfter(e);
+    } else {
+      _sendAgainLater(e.retryAfter);
+    }
     switch (isUpToDate ? refusal : const EditWaits(null)) {
       case EditRejected(:final reason):
         await _record(token, () => db.rejectEdit(batch.entryId, reason));
@@ -330,7 +349,6 @@ class BatchEditSender {
         await _record(token, () => db.askAboutMerge(batch.entryId, merge));
       case EditWaits(:final sentence):
         if (sentence != null) _held.add(batch.entryId);
-        if (e.retryAfter case final asked?) _sendAgainLater(asked);
         await _record(
           token,
           () => db.keepEditWaiting(
@@ -343,9 +361,9 @@ class BatchEditSender {
     return isUnknownBatch(e) ? RefusedBatch.goesAgain : RefusedBatch.waits;
   }
 
-  /// Reads the tracks [uuids] that batch [entryId] is behind on, up to the
-  /// first with a changed tag. True when none has one, and the batch goes
-  /// again.
+  /// Reads the tracks [uuids] that batch [entryId] is behind on, a group at a
+  /// time, up to the first group with a deleted track or a changed tag. True
+  /// when there is none, and the batch goes again.
   Future<bool> _buildOnNewVersions(
     int entryId,
     Iterable<String> uuids,
@@ -353,10 +371,13 @@ class BatchEditSender {
   ) async {
     final versions = <ClientTrackDto>[];
     try {
-      for (final uuid in uuids) {
-        final version = await api.getTrack(uuid);
-        if (!await db.holdsTagsBefore(entryId, version)) return false;
-        versions.add(version);
+      for (final group in uuids.slices(TracksApi.lookupLimit)) {
+        final found = await api.getTracks(group);
+        if (found.length < group.length) return false;
+        for (final version in found) {
+          if (!await db.holdsTagsBefore(entryId, version)) return false;
+        }
+        versions.addAll(found);
       }
     } on ApiException catch (e) {
       if (editRefusalOf(e) is EditWaits) rethrow;

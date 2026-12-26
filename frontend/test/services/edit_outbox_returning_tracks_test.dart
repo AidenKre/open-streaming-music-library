@@ -3,9 +3,9 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/track_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -438,7 +438,9 @@ Future<int> _rebuildsOfTakeServer(int count) async {
     server.change(uuid, {'title': 'Theirs'});
   }
   await h.outbox.flush();
-  server.http.requests.clear(); // what the conflict read is not counted
+  // What the conflict read is not counted.
+  server.http.requests.clear();
+  server.http.lookedUp.clear();
   server.answerOnce(diskFull);
   log.statements.clear();
 
@@ -511,7 +513,7 @@ void _rebuildTests() {
     'rebuilds the search entries of artists and albums once for each group',
     () async {
       expect(
-        await _rebuildsOfTakeServer(2 * EditOutbox.takeServerChunk + 1),
+        await _rebuildsOfTakeServer(2 * TracksApi.lookupLimit + 1),
         // Two groups more, each with a statement for artists and one for
         // albums.
         await _rebuildsOfTakeServer(5) + 2 * 2,
@@ -545,7 +547,9 @@ Future<String> _longAlbumConflict(
     server.change(uuid, theirs);
   }
   await h.outbox.flush();
-  server.http.requests.clear(); // what the conflict read is not counted
+  // What the conflict read is not counted.
+  server.http.requests.clear();
+  server.http.lookedUp.clear();
   return edit;
 }
 
@@ -560,7 +564,7 @@ Future<EditOutboxHarness> _stopAfterFirstGroup(
   final read = http.onGetTrack;
   var isGone = false;
   http.onGetTrack = (uuid) {
-    if (http.lookedUp.length > EditOutbox.takeServerChunk) {
+    if (http.lookedUp.length > TracksApi.lookupLimit) {
       h.container.dispose();
       isGone = true;
     }
@@ -578,9 +582,7 @@ void _stoppedRunTests(_App app, _Server server) {
   test("an app that is stopped while it takes the server's version of many "
       'tracks does not read those it has finished again', () async {
     final h = app();
-    final uuids = [
-      for (var i = 0; i < EditOutbox.takeServerChunk + 3; i++) 't$i',
-    ];
+    final uuids = [for (var i = 0; i < TracksApi.lookupLimit + 3; i++) 't$i'];
     final edit = await _longAlbumConflict(h, server(), uuids, {
       'title': 'Theirs',
     });
@@ -602,9 +604,7 @@ void _stoppedSearchTests(_App app, _Server server) {
       "tracks to, also when the app is stopped while it takes the server's "
       'version of them', () async {
     final h = app();
-    final uuids = [
-      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
-    ];
+    final uuids = [for (var i = 0; i < TracksApi.lookupLimit + 1; i++) 't$i'];
     final edit = await _longAlbumConflict(h, server(), uuids, {
       'artist': 'Fresh',
       'album_artist': 'Fresh',
@@ -625,9 +625,7 @@ void _stoppedSearchTests(_App app, _Server server) {
   test('the search finds the album of a last track that a stopped app had '
       'stored and not finished', () async {
     final h = app();
-    final uuids = [
-      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
-    ];
+    final uuids = [for (var i = 0; i < TracksApi.lookupLimit + 1; i++) 't$i'];
     // They are read in the order of their ids.
     final last = ([...uuids]..sort()).last;
     final edit = await _longAlbumConflict(h, server(), uuids, {
@@ -668,6 +666,25 @@ void _manyTracksTests(_App app, _Server server) {
       expect(await h.entries(), isEmpty);
       expect(await h.shown(uuids.last, 'title'), 'Theirs');
       expect(await h.shown(uuids.first, 'genre'), isNull);
+    });
+
+    test('a group that cannot be read does not keep the next one from the '
+        "server's version", () async {
+      final h = app();
+      final uuids = [for (var i = 0; i < 51; i++) 't$i'];
+      final edit = await _longAlbumConflict(h, server(), uuids, {
+        'title': 'Theirs',
+      });
+      final read = server().http.onGetTrack;
+      server().http.onGetTrack = (uuid) =>
+          uuid == uuids.first ? (500, {'detail': 'Broken.'}) : read(uuid);
+
+      await h.outbox.resolveTakeServer((await h.batchEntry(edit)).id);
+
+      // Only the group with the unreadable track is left.
+      final left = (await h.revisionsOf(edit)).keys;
+      expect(left, hasLength(TracksApi.lookupLimit));
+      expect(left, contains(uuids.first));
     });
   });
 }

@@ -57,7 +57,7 @@ class StampedServer {
   /// The status of the answers to GET /changes.
   int changesStatus = 200;
 
-  /// GET /tracks/{uuid} (single-track refetch). Default: 404.
+  /// GET /tracks/{uuid}, the read of one track. Default: 404.
   FutureOr<(int, Object?)> Function(String uuid) onGetTrack = (_) =>
       (404, {'detail': 'gone'});
 

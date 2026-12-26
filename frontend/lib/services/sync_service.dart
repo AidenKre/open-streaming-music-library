@@ -200,7 +200,8 @@ class SyncService {
     );
   }
 
-  /// Reconciles the tracks [uuidIds], at most 50, to current server truth:
+  /// Reconciles the tracks [uuidIds], at most [TracksApi.lookupLimit], to
+  /// current server truth:
   /// reads them in one request and upserts them locally, or deletes locally
   /// those the server has no more. Unlike [syncChanges] this does not consult
   /// the watermark, so it can recover a track even after the watermark has

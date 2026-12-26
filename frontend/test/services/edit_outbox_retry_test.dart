@@ -32,6 +32,7 @@ void main() {
   });
 
   _busyTests(() => app);
+  _unansweredTests(() => app);
   _lostAnswerTests(() => app);
   _movedTrackTests(() => app);
 }
@@ -76,6 +77,65 @@ void _busyTests(_Get get) {
       expect(server.batches, hasLength(2));
       expect(server.saved, [id]);
     });
+  });
+}
+
+void _unansweredTests(_Get get) {
+  group('a batch that could not be looked at', () {
+    test('a batch that a proxy did not pass on is sent again by '
+        'itself', () async {
+      final (:db, :server, :timers, :h) = get();
+      final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      server.answerOnce((502, {'detail': 'Bad gateway'}));
+      await h.outbox.flush();
+
+      final sent = _emptied(db);
+      timers.fire();
+      await sent;
+      expect(server.saved, [id]);
+    });
+
+    test('a batch whose newer tracks a busy server did not give is sent again '
+        'after the wait it asked for', () async {
+      final (:db, :server, :timers, :h) = get();
+      final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+      server.convert('b');
+      final read = server.http.onGetTrack;
+      server.http.onGetTrack = (_) => busyFor(45);
+      await h.outbox.flush();
+      expect(timers.active.single.duration, const Duration(seconds: 45));
+
+      server.http.onGetTrack = read;
+      final sent = _emptied(db);
+      timers.fire();
+      await sent;
+      expect(server.saved, [id]);
+      expect(server.http.requestsMatching('POST /tracks/lookup'), hasLength(2));
+    });
+
+    for (final (name, answer) in [
+      ('outdated', null),
+      ('refused as gone', (404, {'detail': 'Album not found'})),
+    ]) {
+      test('a batch $name while the library cannot be read is sent '
+          'again', () async {
+        final (:db, :server, :timers, :h) = get();
+        h.offline = true;
+        if (answer == null) await h.editTrack('a', {'album': 'Away'});
+        final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+        h.offline = false;
+        if (answer != null) server.answerOnce(answer);
+        server.http.changesStatus = 500;
+        await h.outbox.flush();
+        expect(server.saved, isNot(contains(id)));
+
+        server.http.changesStatus = 200;
+        final sent = _emptied(db);
+        timers.fire();
+        await sent;
+        expect(server.saved, contains(id));
+      });
+    }
   });
 }
 

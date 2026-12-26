@@ -31,7 +31,7 @@ final sharedPreferencesProvider = FutureProvider<SharedPreferences>((ref) {
   return SharedPreferences.getInstance();
 });
 
-/// Edits, the single-track refetch and `/changes` pages: every response is
+/// Edits, the take-server refetch and `/changes` pages: every response is
 /// checked against the bound instance ([boundApiClientProvider]).
 final tracksApiProvider = Provider<TracksApi>(
   (ref) => TracksApi(api: ref.read(boundApiClientProvider)),
@@ -141,7 +141,7 @@ final serverBindingRepositoryProvider = Provider<ServerBindingRepository>((
 
 /// The scope's API client whose every response is checked against the bound
 /// server instance. Network work that changes server state or
-/// applies server data uses it (edit outbox, history, single-track refetch;
+/// applies server data uses it (edit outbox, history, take-server refetch;
 /// uploads build `UploadsApi` on it).
 final boundApiClientProvider = Provider<ApiClient>(
   (ref) => ref

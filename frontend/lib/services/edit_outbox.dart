@@ -658,11 +658,6 @@ class EditOutbox implements LossReporter {
     if (isFinished || await _finishTakeServer(entryId: entryId)) await flush();
   }
 
-  /// How many tracks are read in one request and then finished together: what
-  /// an app that is stopped on the way asks for again. The server takes no
-  /// more.
-  static const takeServerChunk = 50;
-
   /// Refetch server truth for the tracks of every take-server marker, or of
   /// [entryId]'s. A marker is deleted only when each refetch actually ran
   /// (refreshTracks returns false when offline, when a sync is in flight, or on
@@ -685,15 +680,16 @@ class EditOutbox implements LossReporter {
     final uuids = {for (final track in open) track.uuidId};
     var finished = false;
     try {
-      for (final chunk in uuids.slices(takeServerChunk)) {
+      // What an app that is stopped on the way asks for again.
+      for (final chunk in uuids.slices(TracksApi.lookupLimit)) {
         if (!ref.mounted) break;
-        final read = chunk.toSet();
+        final group = chunk.toSet();
         final isRefreshed = await ref
             .read(trackSyncProvider.notifier)
-            .refreshTracks(read, rebuildParentFts: false);
+            .refreshTracks(group, rebuildParentFts: false);
         if (!isRefreshed) continue;
         final entries = open
-            .where((track) => read.contains(track.uuidId))
+            .where((track) => group.contains(track.uuidId))
             .groupSetsBy((track) => track.entryId);
         await binding.runFenced(token, () async {
           for (final MapEntry(key: entryId, value: tracks) in entries.entries) {

@@ -1550,8 +1550,7 @@ void main() {
     });
   });
 
-  // Every table is seeded, so a table added later without a
-  // seed here fails, and the reset must leave every one of them empty.
+  // A table added later without a seed here fails.
   test('a local reset leaves every table and search table empty', () async {
     const statements = [
       "INSERT INTO artists (id, name) VALUES (1, 'A')",
@@ -1573,6 +1572,7 @@ void main() {
           "updated_at) VALUES ('t1', '{}', 'db_only', 1)",
       "INSERT INTO pending_batch_tracks (edit_id, uuid_id, "
           "original_values_json) VALUES (1, 't1', '{}')",
+      "INSERT INTO unchanged_file_notices VALUES ('b', '[]', 0)",
       "INSERT INTO server_binding VALUES (1, 'i', 'b1', 'http://t', 1, 0, 1)",
       "INSERT INTO sync_cursors (stream, value) VALUES ('catalog', 5)",
       "INSERT INTO history_events (event_uuid, kind, entity_type, entity_ref, "
@@ -1623,7 +1623,7 @@ void main() {
             .length;
 
     final tables = [for (final t in db.allTables) t.actualTableName];
-    expect(tables, hasLength(21));
+    expect(tables, hasLength(22));
     // The search tables are not Drift tables; a new one must be added here.
     final searchTables = await db
         .customSelect(

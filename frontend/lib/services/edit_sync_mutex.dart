@@ -24,7 +24,7 @@ class AsyncMutex {
 }
 
 /// Gives the requests that send the edits of single tracks and those that read
-/// the server's tracks (the `/changes` pull, the refetch of one track) their
+/// the server's tracks (the `/changes` pull, the take-server refetch) their
 /// turns, so that what is read never predates an edit whose answer is recorded
 /// by the time it is written here. A batch's request runs outside it. What the
 /// person does never waits for it: a new edit and an answer to a conflict are

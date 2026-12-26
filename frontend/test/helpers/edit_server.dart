@@ -597,10 +597,16 @@ ServerAnswer refusal(
   String code,
   String message, {
   required bool retryable,
+  int? retryAfterSeconds,
 }) => (
   status,
   {
-    'detail': {'error': code, 'message': message, 'retryable': retryable},
+    'detail': {
+      'error': code,
+      'message': message,
+      'retryable': retryable,
+      'retry_after_s': ?retryAfterSeconds,
+    },
   },
 );
 
@@ -612,16 +618,12 @@ final serverBusy = refusal(
 );
 
 /// A busy server that says how long to wait.
-ServerAnswer busyFor(int seconds) => (
+ServerAnswer busyFor(int seconds) => refusal(
   503,
-  {
-    'detail': {
-      'error': 'server_busy',
-      'message': 'The server is busy. Nothing was changed.',
-      'retryable': true,
-      'retry_after_s': seconds,
-    },
-  },
+  'server_busy',
+  'The server is busy. Nothing was changed.',
+  retryable: true,
+  retryAfterSeconds: seconds,
 );
 
 final trackPendingDeletion = refusal(

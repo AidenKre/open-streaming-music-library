@@ -30,8 +30,11 @@ class TracksApi {
     return ClientTrackDto.fromJson(json);
   }
 
-  /// [getTrack] for many tracks, at most 50, in one request. One that is gone
-  /// on the server is left out.
+  /// The most tracks the server takes in one [getTracks].
+  static const lookupLimit = 50;
+
+  /// [getTrack] for many tracks, at most [lookupLimit], in one request. One
+  /// that is gone on the server is left out.
   Future<List<ClientTrackDto>> getTracks(Iterable<String> uuidIds) async {
     final json = await _apiClient.postJson(
       ['tracks', 'lookup'],

@@ -222,11 +222,11 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
       server().change('b', {'genre': 'Theirs'});
       await h.outbox.flush();
-      server().http.requests.clear();
+      server().http.lookedUp.clear();
       await h.editTrack('a', {'title': 'Mine'});
       await h.outbox.resolveTakeServer((await h.batchEntry(id)).id);
 
-      expect(server().http.requestsMatching('GET /tracks/'), ['GET /tracks/b']);
+      expect(server().http.lookedUp, ['b']);
       expect(await h.shown('b', 'genre'), 'Theirs');
       expect(await h.shown('a', 'genre'), isNull);
       expect(server().valuesOf('title')['a'], 'Mine');
@@ -240,13 +240,13 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
       server().change('b', {'genre': 'Theirs'});
       await h.outbox.flush();
-      server().http.requests.clear();
+      server().http.lookedUp.clear();
       await h.editTrack('a', {'title': 'Mine'});
       server().delete('b');
       await h.sync();
       await h.outbox.resolveTakeServer((await h.batchEntry(id)).id);
 
-      expect(server().http.requestsMatching('GET /tracks/'), isEmpty);
+      expect(server().http.lookedUp, isEmpty);
       expect(await h.shown('a', 'genre'), isNull);
       expect(server().valuesOf('title')['a'], 'Mine');
       expect(await h.entries(), isEmpty);
@@ -257,12 +257,10 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       final h = app();
       final entry = await conflicted();
       await h.editTrack('b', {'year': 1999});
+      server().http.lookedUp.clear();
       await h.outbox.resolveTakeServer(entry.id);
 
-      expect(server().http.requestsMatching('GET /tracks/').toSet(), {
-        'GET /tracks/b',
-        'GET /tracks/n',
-      });
+      expect(server().http.lookedUp.toSet(), {'b', 'n'});
       expect(server().batches, hasLength(1));
       expect(await h.shownOnAll('genre'), {
         'b': 'Theirs',
@@ -281,8 +279,8 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
       expect(await h.entries(), isEmpty);
     });
 
-    test('asks again after the next sync only for the tracks it could not '
-        'read', () async {
+    test('asks again after the next sync for the tracks of a read that '
+        'failed', () async {
       final h = app();
       final entry = await conflicted();
       final read = server().http.onGetTrack;
@@ -290,12 +288,12 @@ void _takeServerTests(_App app, _Server server, _Conflicted conflicted) {
           uuid == 'n' ? (500, {'detail': 'broken'}) : read(uuid);
       await h.outbox.resolveTakeServer(entry.id);
       expect((await h.batchEntry(entry.batchId!)).status, 'take_server');
-      expect(await h.shown('b', 'genre'), 'Theirs');
 
       server().http.onGetTrack = read;
-      server().http.requests.clear();
+      server().http.lookedUp.clear();
       await h.sync();
-      expect(server().http.requestsMatching('GET /tracks/'), ['GET /tracks/n']);
+      expect(server().http.lookedUp.toSet(), {'b', 'n'});
+      expect(await h.shown('b', 'genre'), 'Theirs');
       expect(await h.entries(), isEmpty);
       expect(await h.shown('n', 'genre'), isNull);
     });
