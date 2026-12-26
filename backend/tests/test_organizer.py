@@ -270,15 +270,6 @@ class TestOrganizer:
         )
         return organizer.Organizer(ctx)
 
-    def _create_nonorganizing_organizer(self, music_dir: Path) -> Organizer:
-        ctx = organizer.OrganizerContext(
-            music_library_dir=music_dir,
-            should_organize_files=False,
-            should_copy_files=False,
-            add_to_database=lambda x: True,
-        )
-        return organizer.Organizer(ctx)
-
     def test_organize__organizing_moving_source_does_not_exist__does_not_organize(
         self, tmp_path: Path
     ) -> None:
