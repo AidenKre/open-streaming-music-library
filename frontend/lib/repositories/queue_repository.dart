@@ -282,10 +282,16 @@ class QueueRepository {
   /// [NothingToQueue] when there is none. A sync may have deleted a track
   /// since the list was read, and nothing would take its entry out again.
   Future<List<int>> _placesInLibrary(List<String> uuids) async {
-    final known = await getLocalSourcesForUuids(uuids);
+    final rows = await _db
+        .customSelect(
+          'SELECT uuid_id FROM tracks WHERE uuid_id $_amongIds',
+          variables: [_idsAsJson(uuids)],
+        )
+        .get();
+    final known = {for (final row in rows) row.read<String>('uuid_id')};
     final places = [
       for (var i = 0; i < uuids.length; i++)
-        if (known.containsKey(uuids[i])) i,
+        if (known.contains(uuids[i])) i,
     ];
     if (places.isEmpty) throw NothingToQueue('No track to queue');
     return places;
