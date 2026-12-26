@@ -22,7 +22,7 @@ import 'test_database.dart';
 http.Response signedInAnswer({
   int userId = testUserId,
   String username = 'tester',
-  String instanceId = 'inst-1',
+  String instanceId = testInstanceId,
   String suffix = '',
   int status = 200,
 }) => http.Response(
