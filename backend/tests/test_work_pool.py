@@ -1329,7 +1329,9 @@ def _fails(slot: Slot) -> NoReturn:
     raise RuntimeError("the job failed")
 
 
-def test_only_the_submitted_jobs_still_running_are_named() -> None:
+def test_only_the_submitted_jobs_still_running_are_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     pool = WorkPool(hard_maximum=4, base_budget=1)
     # An idle pool answers at once, however long the wait may be.
     assert pool.unfinished_jobs(3600) == set()
@@ -1345,9 +1347,19 @@ def test_only_the_submitted_jobs_still_running_are_named() -> None:
         pool.close()
         assert queued.cancelled()
         assert pool.unfinished_jobs(0) == {running}
+
+        real_wait, waited = work_pool.wait, []
+
+        def end_the_job_then_wait(jobs: set, timeout: float) -> object:
+            waited.append(timeout)
+            hold.set()
+            return real_wait(jobs, timeout)
+
+        monkeypatch.setattr(work_pool, "wait", end_the_job_then_wait)
+        assert pool.unfinished_jobs(3600) == set()
+        assert waited == [3600]
     finally:
         hold.set()
-    assert pool.unfinished_jobs(3600) == set()
 
 
 def test_a_granted_job_is_named_before_its_thread_has_started(

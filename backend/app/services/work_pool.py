@@ -1,6 +1,6 @@
 """The work pool: one budget of slots for the server's background work.
 
-Its pool grants slots by level under the budget, whose sizes are in ``work_budget``.
+``WorkPool`` grants slots by level under a budget sized by ``work_budget``.
 
 Two layers: ``WorkPool.acquire`` and ``submit`` are the mechanism, which grants any
 level to any source (its tests may use any level); product code asks through the
