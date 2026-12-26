@@ -358,6 +358,19 @@ def test_a_copy_that_cannot_be_deleted_does_not_keep_the_others(
     assert rig.staged() == [refused[0].relative_to(rig.music).as_posix()]
 
 
+def test_the_room_is_given_back_once_enough_copies_are_finished(rig: FileRig) -> None:
+    album = rig.add_album()
+    sizes = [Path(t.file_path).stat().st_size for t in album]
+    rig.patch.setattr(track_editor, "ROOM_GIVEN_BACK_AT_BYTES", 1, raising=False)
+    held = rig.held_at_each_copy()
+    rig.note_held_at_the_save(held)
+
+    written(rig.write(album, genre="Rock"))
+
+    room = [nbytes for [(_, nbytes)] in cast("list[list[tuple[str, int]]]", held)]
+    assert [room[0] - nbytes for nbytes in room] == [0, sizes[0], sum(sizes[:2]), sum(sizes)]
+
+
 # --- killed between two steps -----------------------------------------------------
 
 

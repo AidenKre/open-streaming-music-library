@@ -113,6 +113,10 @@ logger = logging.getLogger(__name__)
 # Room a tag edit reserves beyond the sources' sizes for its staged copies.
 TAG_WRITE_HEADROOM_BYTES = 16 * 1024 * 1024
 
+# A batch gives the room of its finished copies back at the latest once they are
+# this large: until then they count twice, on the disk and as reserved.
+ROOM_GIVEN_BACK_AT_BYTES = 256 * 1024 * 1024
+
 # How often at most a batch looks at all its tracks again while it copies their files.
 CHANGE_CHECKS = 100
 
@@ -315,13 +319,14 @@ class TrackEditor:
                     without_copy = len(plan.edits) - len(copies)
                     on_prepared(without_copy)
                     for group in groups(copies):
+                        finished = 0  # bytes of copies whose room is still reserved
                         for copy in group:
                             look = len(staged) % check_every == 0
                             staged[copy.uuid_id] = self._copy_in_turn(plan, turns, copy, look)
                             on_prepared(without_copy + len(staged))
-                        self._give_back(
-                            reservation, sum(copy.original_signature.size for copy in group)
-                        )
+                            finished += copy.original_signature.size
+                            last = copy is group[-1]
+                            finished = self._give_back_finished(reservation, finished, last)
                     save_turn.enter_context(turns.saving())
                     # Before a copy is placed where a changed track's file may be by now.
                     plan.refuse_if_changed()
@@ -608,6 +613,14 @@ class TrackEditor:
         if reservation is not None:
             with contextlib.suppress(DatabaseError):
                 not_none(self._ledger, "the storage ledger").lower(reservation, nbytes)
+
+    def _give_back_finished(self, reservation: int | None, finished: int, last: bool) -> int:
+        """``_give_back`` at a group's ``last`` file, or once the bytes are
+        ``ROOM_GIVEN_BACK_AT_BYTES``. The bytes still to be given back."""
+        if not last and finished < ROOM_GIVEN_BACK_AT_BYTES:
+            return finished
+        self._give_back(reservation, finished)
+        return 0
 
     def _reserve(
         self, library: Library, subject_ref: str, copies: Sequence[PlannedCopy]
