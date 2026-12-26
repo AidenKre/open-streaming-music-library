@@ -10,7 +10,7 @@ enum RecoveryTrigger {
   /// The app process just started.
   coldStart,
 
-  /// The app returned to the foreground (`AppLifecycleState.resumed`).
+  /// The app was resumed (`AppLifecycleState.resumed`).
   appResume,
 
   /// Local-only mode just cleared — the backend is reachable again

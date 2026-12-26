@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/settings/view/followed_sections.dart';
 import 'package:frontend/ui/design/beside_staying_column.dart';
@@ -6,9 +8,13 @@ import 'package:frontend/ui/design/ink_marks.dart';
 import 'package:frontend/ui/design/name_link.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rule.dart';
+import 'package:frontend/ui/design/scrolling_content.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
 
 const _left = 40.0;
+
+/// Room for the scrollbar between the names and the side line.
+const _afterNames = 24.0;
 const _columnWidth = 304.0;
 
 /// The least width of a page with two columns of rows.
@@ -23,18 +29,19 @@ const _aboveRows = 6.0;
 
 /// The Settings page on a wide layout, as one sliver: at the left a column that
 /// stays, with the [search] field, the names of the sections and the rows of
-/// Server & account, and beside it the rows.
+/// Server & account, and beside it the rows. A column with more than fits the
+/// window scrolls by itself.
 class SettingsWideBody extends StatelessWidget {
   const SettingsWideBody({
     super.key,
-    required this.pageWidth,
+    required this.pageSize,
     required this.search,
     required this.places,
     required this.serverRows,
     required this.rows,
   });
 
-  final double pageWidth;
+  final Size pageSize;
   final Widget search;
   final SectionPlaces places;
   final Widget? serverRows;
@@ -42,10 +49,11 @@ class SettingsWideBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isRoomy = pageWidth >= _leastForTwoColumns;
+    final isRoomy = pageSize.width >= _leastForTwoColumns;
     return BesideStayingColumn(
       columnWidth: _columnWidth,
       column: _NamesColumn(
+        pageHeight: pageSize.height,
         search: search,
         places: places,
         serverRows: serverRows,
@@ -63,11 +71,13 @@ class SettingsWideBody extends StatelessWidget {
 
 class _NamesColumn extends StatelessWidget {
   const _NamesColumn({
+    required this.pageHeight,
     required this.search,
     required this.places,
     required this.serverRows,
   });
 
+  final double pageHeight;
   final Widget search;
   final SectionPlaces places;
   final Widget? serverRows;
@@ -75,31 +85,45 @@ class _NamesColumn extends StatelessWidget {
   static const _above = 10.0;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 650),
-    child: Stack(
-      children: [
-        const Positioned(
-          left: 192,
-          bottom: 0,
-          width: 76,
-          height: 84,
-          child: TonerPatch(slide: Size(4, 4)),
-        ),
-        const Positioned(
-          left: 274,
-          top: 18,
-          bottom: 8,
-          width: 0,
-          child: _SideLine(),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: _left, top: _above),
-          child: SizedBox(width: 208, child: _content()),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    // The column stays only while it is no higher than this.
+    final room = pageHeight - MediaQuery.paddingOf(context).bottom;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: math.min(650, room),
+        maxHeight: room,
+      ),
+      child: Stack(
+        children: [
+          const Positioned(
+            left: 192,
+            bottom: 0,
+            width: 76,
+            height: 84,
+            child: TonerPatch(slide: Size(4, 4)),
+          ),
+          const Positioned(
+            left: 274,
+            top: 18,
+            bottom: 8,
+            width: 0,
+            child: _SideLine(),
+          ),
+          SizedBox(
+            width: 272,
+            child: ScrollingContent(
+              padding: const EdgeInsets.only(
+                left: _left,
+                top: _above,
+                right: _afterNames,
+              ),
+              child: _content(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _content() => Column(
     crossAxisAlignment: .stretch,

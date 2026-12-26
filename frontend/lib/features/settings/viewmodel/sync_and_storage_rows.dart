@@ -20,12 +20,16 @@ final syncAndStorageRowsProvider = Provider.autoDispose<List<SettingsRow>>((
     () => ref.read(coverCacheStatusProvider.notifier).readAgain(),
   );
   final contributed = ref.watch(contributedSettingsRowsProvider);
+  final isOffline = ref.watch(offlineModeProvider);
   return [
-    _historyRow(ref.watch(historyDiagnosticsProvider).value),
+    _historyRow(
+      ref.watch(historyDiagnosticsProvider).value,
+      isOffline: isOffline,
+    ),
     ...?contributed[SettingsSection.syncAndStorage],
     _libraryRow(
       ref.watch(librarySyncRequestProvider),
-      isOffline: ref.watch(offlineModeProvider),
+      isOffline: isOffline,
       onPressed: () => ref.read(librarySyncRequestProvider.notifier).syncNow(),
     ),
     if (ref.watch(coverCacheStatusProvider) case final covers?)
@@ -37,14 +41,15 @@ final syncAndStorageRowsProvider = Provider.autoDispose<List<SettingsRow>>((
 });
 
 /// [state] is null while it is not known.
-LinkRow _historyRow(HistoryDiagnostics? state) => LinkRow(
-  id: 'syncAndStorage.history',
-  title: 'History sync',
-  subtitle: state?.summary,
-  keywords: const ['listens', 'plays'],
-  label: 'Details',
-  destination: const OpenSyncDiagnostics(),
-);
+LinkRow _historyRow(HistoryDiagnostics? state, {required bool isOffline}) =>
+    LinkRow(
+      id: 'syncAndStorage.history',
+      title: 'History sync',
+      subtitle: state?.summary(isOffline: isOffline),
+      keywords: const ['listens', 'plays'],
+      label: 'Details',
+      destination: const OpenSyncDiagnostics(),
+    );
 
 ActionRow _libraryRow(
   SyncLine line, {
@@ -84,7 +89,15 @@ ActionRow _coversRow(
   id: 'syncAndStorage.covers',
   title: 'Cover cache',
   subtitle: 'Downloaded covers stay',
-  keywords: const ['artwork', 'pictures', 'storage'],
+  keywords: const [
+    'artwork',
+    'pictures',
+    'storage',
+    'clear cache',
+    'space',
+    'room',
+    'size',
+  ],
   label: 'Clear',
   value: switch (status.bytes) {
     null => null,

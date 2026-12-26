@@ -1,3 +1,4 @@
+import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/search/viewmodel/build_search_state.dart';
 import 'package:frontend/features/search/viewmodel/search_commands.dart';
 import 'package:frontend/features/search/viewmodel/search_list_view_model.dart';
@@ -8,7 +9,6 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/search_text.dart';
@@ -68,17 +68,11 @@ class SearchViewModel extends SearchListViewModel<SearchState>
   }
 
   @override
-  Future<PlaybackOutcome> playFrom(
-    LibraryActionControls actions,
-    SearchListReading list,
-    TrackUI track,
-  ) {
-    final tracks = tracksAmong(list.rows.items);
-    return actions.playFromList(
-      tracks,
-      tracks.indexOf(track),
-      source: searchQueueSource,
-    );
+  PlaybackStart startFrom(MediaKind kind, TrackUI track) {
+    final tracks = tracksAmong(reading.lists[kind]!.rows.items);
+    final index = tracks.indexOf(track);
+    return (actions) =>
+        actions.playFromList(tracks, index, source: searchQueueSource);
   }
 }
 

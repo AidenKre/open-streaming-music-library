@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/browse/library_follower.dart';
+import 'package:riverpod/riverpod.dart';
+
+import '../../helpers/test_container.dart';
 
 void main() {
   late List<int> heard;
@@ -57,4 +60,28 @@ void main() {
     await pumpEventQueue();
     expect(heard, [2]);
   });
+
+  _providerTests();
 }
+
+void _providerTests() => group('with a provider', () {
+  test('rests with it, and leaves its end to the owner', () {
+    final follower = LibraryFollower<int>((_) {});
+    final answers = StreamController<int>(sync: true);
+    addTearDown(answers.close);
+    follower.follow(answers.stream);
+    final resting = Provider.autoDispose(follower.restWith);
+    final container = testContainer(disposeAtEnd: false);
+    final page = container.listen(resting, (_, _) {});
+
+    page.pause();
+    expect(answers.isPaused, isTrue);
+    page.resume();
+    expect(answers.isPaused, isFalse);
+
+    container.dispose();
+    expect(answers.hasListener, isTrue);
+    follower.dispose();
+    expect(answers.hasListener, isFalse);
+  });
+});

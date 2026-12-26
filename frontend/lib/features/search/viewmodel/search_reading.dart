@@ -53,13 +53,16 @@ typedef SearchReading = ({
   /// Those of the tracks and singles in [lists], by their uuid.
   Map<String, TrackMarks> tracks,
 
-  /// How many tracks the library has, and how many of them are on this device.
-  /// Null while that is not known.
-  int? libraryCount,
+  /// Whether the library has a track at all, also one that the filter hides.
+  /// True when it cannot be counted; null while it is not known.
+  bool? hasMusic,
+
+  /// How many tracks are on this device. Null while that is not known.
   int? downloadedCount,
 
   /// Whether a complete library sync has ended on this device: only then does
-  /// no track here mean an empty library. Null while that is not known.
+  /// no track here mean an empty library, and no match no results. Null while
+  /// that is not known.
   bool? hasSynced,
 
   /// Whether the lists are empty only because of the filter.
@@ -116,7 +119,7 @@ SearchReading watchSearchReading(
     tracks: watchTrackMarks(ref, [
       for (final list in lists.values) ...tracksAmong(list.rows.items),
     ]),
-    libraryCount: ref.watch(libraryTrackCountProvider).value,
+    hasMusic: ref.watch(libraryHasMusicProvider),
     downloadedCount: ref.watch(downloadedTrackCountProvider).value,
     hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
     isHiddenByFilter:

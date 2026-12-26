@@ -42,6 +42,7 @@ import '../helpers/fake_secure_backend.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
+import '../helpers/taken_history.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -55,6 +56,9 @@ const _oldCredentials = Credentials(
 /// Every request the model sends, as "METHOD /path [Authorization]", plus
 /// "wipe" markers: one ordered log.
 final _log = <String>[];
+
+/// The listens the server has.
+final _history = TakenHistory();
 
 class _Wipe implements LocalResettable {
   @override
@@ -98,6 +102,7 @@ void main() {
 
   setUp(() async {
     _log.clear();
+    _history.clear();
     rebuilds = 0;
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
@@ -135,22 +140,15 @@ void main() {
           headers: json,
         );
       case 'POST /history':
-        final events =
-            ((jsonDecode(req.body) as Map<String, Object?>)['events'] as List)
-                .map((e) => (e as Map)['event_uuid'] as String)
-                .toList();
         return http.Response(
-          jsonEncode({'acknowledged': events}),
+          jsonEncode(_history.post(req.body)),
           200,
           headers: json,
         );
       case 'GET /history/changes':
+        final after = int.parse(req.url.queryParameters['after']!);
         return http.Response(
-          jsonEncode({
-            'events': <dynamic>[],
-            'nextCursor': null,
-            'latestRevision': 0,
-          }),
+          jsonEncode(_history.changes(after)),
           200,
           headers: json,
         );

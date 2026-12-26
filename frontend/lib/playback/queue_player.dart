@@ -94,8 +94,8 @@ import 'package:riverpod/riverpod.dart';
 ///    damage mark ([DownloadFaults]), the file that a refusal names, the
 ///    suspect set of `LocalSourcePolicy`, the startup prune of inactive
 ///    sessions, and the deletion of a replaced session.
-///  * [admitReplacement], [stop] and [quiesce] advance `_requestRevision`
-///    synchronously by design; [quiesce] also closes admission synchronously.
+///  * [admitReplacement] (which also queues a lane step), [stop] and [quiesce]
+///    advance `_requestRevision` synchronously; [quiesce] closes admission too.
 class QueuePlayer extends Notifier<AudioState>
     implements AudioFocusOwner, FocusRelinquisher, FocusReturnListener {
   static const _volumePreferenceKey = 'audioVolume';
@@ -138,10 +138,8 @@ class QueuePlayer extends Notifier<AudioState>
   bool _resumeWhenFocusReturns = false;
 
   /// How many pause and play commands have run in the lane, and whether the
-  /// newest of them asked for play. Written only by [_pauseInLane] and
-  /// [_resumeInLane]. An advance the engine reported is carried out later,
-  /// in the lane; these tell it whether a pause or play ran in between
-  /// ([_advancePlays]).
+  /// newest of them, or a later move to a track or request for a list, asked
+  /// for play: an advance ([_advancePlays]) and a prepared list go by it.
   int _transportCommands = 0;
   bool _newestCommandPlays = false;
 
@@ -403,23 +401,24 @@ class QueuePlayer extends Notifier<AudioState>
     String quality,
   ) async {
     if (state.queue.sessionId == null || _stopped != null) return;
-    if (kind == QualityChangeKind.full) {
-      return _player.rebuildAllSources(quality, _player.position);
-    }
+    final all = kind == QualityChangeKind.full;
     // A downloaded file sounds the same at any stream quality: rebuilding it
     // would only interrupt playback.
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
-    if (kindOfItem == PlaybackSourceKind.local) return;
-    await _player.rebuildCurrentSource(quality, _player.position);
+    if (!all && kindOfItem == PlaybackSourceKind.local) return;
+    await _loaded.rebuildSources(quality, all: all, shown: state);
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------
 
-  /// Admits a replacement request: its revision is the
-  /// newest; any older pending replacement is superseded. Stop and quiesce
-  /// also advance it.
-  int admitReplacement() => ++_requestRevision;
+  /// Admits a replacement request: its revision is the newest, which
+  /// supersedes any older one, as stop and quiesce do. In the lane, after the
+  /// presses made before it, the request counts as one for play.
+  int admitReplacement() {
+    unawaited(_serialize(() async => _newestCommandPlays = true));
+    return ++_requestRevision;
+  }
 
   /// The newest admitted replacement revision (an Enqueue compares it to
   /// know whether a newer replacement was admitted while it waited).
@@ -437,7 +436,6 @@ class QueuePlayer extends Notifier<AudioState>
   Future<ActivationResult> activatePreparedSession(
     int sessionId,
     PlaybackTarget target, {
-    required bool autoPlay,
     required int requestRevision,
     required bool followsShuffle,
   }) async {
@@ -465,7 +463,7 @@ class QueuePlayer extends Notifier<AudioState>
         );
         await _startSession(
           sessionId,
-          autoPlay: autoPlay,
+          autoPlay: _newestCommandPlays,
           overrideCurrentItem: current,
           currentSourceKind: target.sourceKind,
         );
@@ -548,6 +546,7 @@ class QueuePlayer extends Notifier<AudioState>
       final backward = direction == PlayOrderDirection.backward;
       Future<void> stayOnTrack() async {
         if (!backward) return;
+        _leaveMove();
         final wantPlay = state.playback.playWhenReady;
         await _seekCurrentInLane(Duration.zero, wantPlay: wantPlay);
       }
@@ -560,7 +559,9 @@ class QueuePlayer extends Notifier<AudioState>
 
       if (state.queue.repeatMode == QueueRepeatMode.one) {
         if (_stopped != null) await _standOnStored(sessionId);
+        _leaveMove();
         await _seekCurrentInLane(Duration.zero, wantPlay: true);
+        _newestCommandPlays = true;
         return _player.play();
       }
 
@@ -609,9 +610,11 @@ class QueuePlayer extends Notifier<AudioState>
     PlaybackSourceKind? sourceKind,
   ) async {
     // An untrusted engine is reseeded onto the item: no seek on it.
+    _leaveMove();
     final reseeding = _engineDiverged;
     await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind);
-    if (!reseeding) await _player.seekToItem(entry.itemId);
+    if (!reseeding) await _loaded.seekToItem(entry.itemId);
+    _newestCommandPlays = true;
     await _player.play();
     // The next press counts from here, not from the engine's later report.
     await _onCurrentItemChanged(entry.itemId);
@@ -953,13 +956,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Headphones unplugged: pause, like a user pause.
   @override
-  void onBecameNoisy() {
-    _runTask('noisy output', () async {
-      if (state.playback.playWhenReady) await _pauseInLane();
-      _resumeAfterInterruption = false;
-      _resumeWhenFocusReturns = false;
-    });
-  }
+  void onBecameNoisy() => _runTask('noisy output', _pauseInLane);
 
   // Lane bodies (invariant: lane code never awaits a public lane method).
   /// [user] marks an explicit user resume: it plays even while preview holds
@@ -1626,7 +1623,7 @@ class QueuePlayer extends Notifier<AudioState>
       sourceKind: target.sourceKind,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
-    await _player.seekToItem(
+    await _loaded.seekToItem(
       target.entry.itemId,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
@@ -1973,7 +1970,7 @@ class QueuePlayer extends Notifier<AudioState>
       sourceKind: target.sourceKind,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
-    await _player.seekToItem(
+    await _loaded.seekToItem(
       target.entry.itemId,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
@@ -2093,8 +2090,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// Rebuilds after diverging engine command failures in this run.
   int _rebuildsInRun = 0;
 
-  /// A command failure diverged the engine: its playlist is not trusted
-  /// until the next seed.
+  /// A command failure diverged the engine, or a press found it still moving:
+  /// the next command seeds it again.
   bool _engineDiverged = false;
 
   /// The item the last certain engine observation named: the engine's
@@ -2115,8 +2112,11 @@ class QueuePlayer extends Notifier<AudioState>
     _seedRevision = _player.playlistRevision;
     _engineDiverged = false;
     if (_stopped != null) _recoveryExhausted = false;
-    _loaded.stopped = null;
+    _loaded.seeded();
   }
+
+  /// Next, Previous and a tap wait for no move: the engine is seeded again.
+  void _leaveMove() => _engineDiverged |= _loaded.isMoving;
 
   bool get _reportsIgnored => _stopInProgress || _stopped != null;
 
@@ -2422,8 +2422,8 @@ class QueuePlayer extends Notifier<AudioState>
 
   void _onPositionChanged(Duration position) {
     // Like the other engine listeners: a report during or after a stop (or a
-    // quiesce) is not published, and none of the place a seek still leaves.
-    if (_reportsIgnored || _loaded.isSeeking) return;
+    // quiesce) is not published, and none of the place a move still leaves.
+    if (_reportsIgnored || _loaded.isMoving) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
     );

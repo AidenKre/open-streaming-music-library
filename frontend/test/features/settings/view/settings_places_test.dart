@@ -14,13 +14,13 @@ void main() {
   _glideTests();
   _layoutTests();
   _stripTests();
+  _lowWindowTests();
 }
 
 /// High enough that every section but the last ones can come up to the top.
 final _longList = linksIn(sectionsWithoutServer, count: 14);
 
-/// The same with one row of Server & account, which keeps the column of the
-/// names low enough to stay while the page scrolls.
+/// The same with one row of Server & account.
 final _longListWithServer = SettingsState(
   searchText: '',
   sections: [..._longList.sections, ..._server.sections],
@@ -183,4 +183,52 @@ void _stripTests() {
       expect(markedSections(tester), [section.title]);
     }
   });
+}
+
+/// The word of the name of [section], which is what a pointer hits.
+Finder _word(SettingsSection section) => find.descendant(
+  of: sectionName(section),
+  matching: find.byType(RichText),
+  skipOffstage: false,
+);
+
+void _lowWindowTests() {
+  // What the bars of the app leave of a 1280x600 window, and of a 1280x800 one
+  // with a banner, which the frame hands on as bottom padding.
+  for (final (what, window, banner) in const [
+    ('a low window', Size(1280, 474), 0.0),
+    ('a window with a banner', Size(1280, 674), 58.0),
+  ]) {
+    testWidgets('in $what the search field and the names stay, and the column '
+        'scrolls by itself to the rows of Server & account', (tester) async {
+      tester.view.padding = FakeViewPadding(bottom: banner);
+      addTearDown(tester.view.resetPadding);
+      await showSettings(
+        tester,
+        settingsState({
+          for (final section in [
+            ..._longList.sections,
+            ...linksIn(const [.serverAndAccount], count: 4).sections,
+          ])
+            section.section: section.rows,
+        }),
+        window: window,
+      );
+      final scroll = settingsScroll(tester);
+
+      scroll.jumpTo(900);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditableText).hitTestable(), findsOneWidget);
+      expect(_word(.playback).hitTestable(), findsOneWidget);
+      await tester.tap(_word(.syncAndStorage));
+      await tester.pumpAndSettle();
+      expect(markedSections(tester), ['Sync & storage']);
+
+      final stands = scroll.pixels;
+      await tester.drag(_word(.home), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(find.text('serverAndAccount 4').hitTestable(), findsOneWidget);
+      expect(scroll.pixels, stands);
+    });
+  }
 }

@@ -248,7 +248,7 @@ void _manyStepsTests() {
     }
     expect(queue.engine.loadedItemIds, held);
     expect(issues, isEmpty);
-    expect(queue.loggedErrors, isEmpty);
+    expect(queue.failures.errors, isEmpty);
     final stands = queue.shown.$1!;
     expect(stands, isNot('t0'));
     await queue.player.resume();

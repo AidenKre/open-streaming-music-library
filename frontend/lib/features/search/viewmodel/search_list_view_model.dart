@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart' show protected;
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
@@ -7,33 +6,23 @@ import 'package:frontend/features/search/viewmodel/build_search_state.dart';
 import 'package:frontend/features/search/viewmodel/search_commands.dart';
 import 'package:frontend/features/search/viewmodel/search_reading.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/destination_payloads.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/browse_filters.dart';
-import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/services/library_action_runner.dart';
-import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/library_refresh.dart';
 import 'package:frontend/services/library_shuffle.dart';
+import 'package:frontend/services/track_marks.dart';
 
 /// What the Search page and its See all pages have in common: a Downloaded
 /// filter of their own, the refresh, the cards and the rows.
 abstract class SearchListViewModel<S> extends ViewModel<S>
+    with LibraryRowPresses<S>
     implements SearchListCommands {
   SearchListViewModel({BrowseFilters filters = const BrowseFilters()})
     : _filters = filters;
 
-  @protected
-  late final runner = LibraryActionRunner(
-    () => ref,
-    onBusy: (_) => state = currentState(),
-  );
   late final _refresh = LibraryRefresh(() => ref, onEnd: (_) => _readAgain());
 
   /// As the last [filterFor] or press left them.
@@ -44,17 +33,6 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
   /// What is shown, as the last `build` read it.
   @protected
   SearchReading get reading;
-
-  @protected
-  S currentState();
-
-  /// Plays from the shown [track] of [list] on.
-  @protected
-  Future<PlaybackOutcome> playFrom(
-    LibraryActionControls actions,
-    SearchListReading list,
-    TrackUI track,
-  );
 
   /// The filter now that the connection, last seen [wasOffline], is
   /// [isOffline].
@@ -93,9 +71,6 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
     }
   }
 
-  @protected
-  void goTo(Destination page) => ref.read(effectsCommandsProvider).open(page);
-
   @override
   void pressSettings() => goTo(const OpenSettings());
 
@@ -118,79 +93,15 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
     }
   }
 
-  /// The item [id] in the shown list of [kind]; null when there is none.
-  LibraryItem? _find(MediaKind kind, String id) => reading
-      .lists[kind]
-      ?.rows
-      .items
-      .where((item) => item.id == id)
-      .firstOrNull;
-
-  bool _canPlay(MediaKind kind, LibraryItem item) =>
-      reading.lists[kind]?.collections[item.id]?.canPlay ??
-      reading.tracks[item.id]?.canPlay ??
-      false;
+  @override
+  bool get isDownloadedOnly => reading.isDownloadedOnly;
 
   @override
-  void tapRow(MediaKind kind, String id) {
-    final item = _find(kind, id);
-    switch (item) {
-      case null:
-        return;
-      case ArtistItem(:final scope):
-        goTo(OpenArtist(scope));
-      case AlbumItem(:final scope):
-        goTo(OpenAlbum(scope));
-      case TrackItem(:final track):
-        if (!_canPlay(kind, item)) return;
-        final list = reading.lists[kind]!;
-        unawaited(runner.run((actions) => playFrom(actions, list, track)));
-    }
-  }
+  Map<String, TrackMarks> get trackMarks => reading.tracks;
 
   @override
-  void longPressRow(MediaKind kind, String id, Rect anchor) =>
-      _openRowMenu(kind, id, anchor);
-
-  @override
-  void rightClickRow(MediaKind kind, String id, Rect anchor) =>
-      _openRowMenu(kind, id, anchor);
-
-  @override
-  void pressRowMore(MediaKind kind, String id, Rect anchor) =>
-      _openRowMenu(kind, id, anchor);
-
-  void _openRowMenu(MediaKind kind, String id, Rect anchor) {
-    if (_find(kind, id)?.scope case final scope?) {
-      final subject = LibraryItemSubject(
-        scope,
-        downloadedOnly: reading.isDownloadedOnly,
-      );
-      goTo(OpenItemMenu(subject, anchor));
-    }
-  }
-
-  @override
-  void pressRowAction(MediaKind kind, String id, ItemActionKind action) {
-    final item = _find(kind, id);
-    if (item == null || !_canPlay(kind, item)) return;
-    final isDownloadedOnly = reading.isDownloadedOnly;
-    if (action.enqueue case final enqueue?) {
-      unawaited(
-        runner.run(
-          (actions) =>
-              enqueue(actions, item.scope, downloadedOnly: isDownloadedOnly),
-        ),
-      );
-    }
-  }
-
-  @override
-  void pressRowDownload(MediaKind kind, String id) {
-    final item = _find(kind, id);
-    if (item is! TrackItem) return;
-    if (reading.tracks[id]?.offersDownload ?? false) {
-      unawaited(runner.download(item.scope));
-    }
-  }
+  RowsOfKind? rowsOf(MediaKind kind) => switch (reading.lists[kind]) {
+    null => null,
+    final list => (items: list.rows.items, collections: list.collections),
+  };
 }

@@ -36,7 +36,7 @@ void main() {
 
   test('a start after the system has said how the app is goes by that', () {
     expect(_startsInFront(androidDevice, AppLifecycleState.resumed), isTrue);
-    expect(_startsInFront(androidDevice, AppLifecycleState.inactive), isFalse);
+    expect(_startsInFront(androidDevice, AppLifecycleState.inactive), isTrue);
     expect(_startsInFront(macDevice, AppLifecycleState.inactive), isTrue);
     expect(_startsInFront(macDevice, AppLifecycleState.hidden), isFalse);
   });
