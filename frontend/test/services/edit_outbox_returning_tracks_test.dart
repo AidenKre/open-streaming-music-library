@@ -650,23 +650,25 @@ void _stoppedSearchTests(_App app, _Server server) {
 }
 
 void _manyTracksTests(_App app, _Server server) {
-  test("taking the server's version of 500 tracks asks for 50 of them at a "
-      'time', () async {
-    final h = app();
-    final uuids = [for (var i = 0; i < 500; i++) 't$i'];
-    final edit = await _longAlbumConflict(h, server(), uuids, {
-      'title': 'Theirs',
+  group('many tracks', () {
+    test("taking the server's version of 500 tracks asks for 50 of them at a "
+        'time', () async {
+      final h = app();
+      final uuids = [for (var i = 0; i < 500; i++) 't$i'];
+      final edit = await _longAlbumConflict(h, server(), uuids, {
+        'title': 'Theirs',
+      });
+
+      await h.outbox.resolveTakeServer((await h.batchEntry(edit)).id);
+
+      final http = server().http;
+      expect(http.requestsMatching('POST /tracks/lookup'), hasLength(10));
+      expect(http.requestsMatching('GET /tracks/t'), isEmpty);
+      expect(http.lookedUp.toSet(), uuids.toSet());
+      expect(await h.entries(), isEmpty);
+      expect(await h.shown(uuids.last, 'title'), 'Theirs');
+      expect(await h.shown(uuids.first, 'genre'), isNull);
     });
-
-    await h.outbox.resolveTakeServer((await h.batchEntry(edit)).id);
-
-    final http = server().http;
-    expect(http.requestsMatching('POST /tracks/lookup'), hasLength(10));
-    expect(http.requestsMatching('GET /tracks/t'), isEmpty);
-    expect(http.lookedUp.toSet(), uuids.toSet());
-    expect(await h.entries(), isEmpty);
-    expect(await h.shown(uuids.last, 'title'), 'Theirs');
-    expect(await h.shown(uuids.first, 'genre'), isNull);
   });
 }
 

@@ -493,72 +493,78 @@ void _filesIntervalTests(_GetRig get) {
 }
 
 void _forgottenFilesTests(_GetRig get) {
-  test('files of a batch the server has forgotten are not awaited any '
-      'more', () async {
-    final rig = get();
-    final id = await rig.saveWithFiles(2);
-    rig.server.statusAnswers.add(batchNotFound);
-    await rig.app.outbox.sendBatches();
-    expect(rig.told.filesLeft, isEmpty);
-    expect(rig.timers.active, isEmpty);
+  group('a forgotten batch', () {
+    test('files of a batch the server has forgotten are not awaited any '
+        'more', () async {
+      final rig = get();
+      final id = await rig.saveWithFiles(2);
+      rig.server.statusAnswers.add(batchNotFound);
+      await rig.app.outbox.sendBatches();
+      expect(rig.told.filesLeft, isEmpty);
+      expect(rig.timers.active, isEmpty);
 
-    final asked = rig.server.asked.length;
-    await rig.app.outbox.sendBatches();
-    expect(rig.server.asked, hasLength(asked));
-    expect(id, isNotEmpty);
+      final asked = rig.server.asked.length;
+      await rig.app.outbox.sendBatches();
+      expect(rig.server.asked, hasLength(asked));
+      expect(id, isNotEmpty);
+    });
   });
 }
 
 void _earlyQuestionTests(_GetRig get) {
-  test('questions about files before their time leave the time to the next '
-      'one as it was', () async {
-    final rig = get();
-    await rig.saveWithFiles(3);
-    await rig.askAgain();
-    final wait = rig.timers.active.single.duration;
-    final asked = rig.server.asked.length;
-    for (var i = 0; i < 5; i++) {
-      await rig.app.outbox.sendBatches();
-    }
-    expect(rig.server.asked, hasLength(asked + 5));
-    expect(rig.timers.active.single.duration, wait);
+  group('an early question', () {
+    test('questions about files before their time leave the time to the next '
+        'one as it was', () async {
+      final rig = get();
+      await rig.saveWithFiles(3);
+      await rig.askAgain();
+      final wait = rig.timers.active.single.duration;
+      final asked = rig.server.asked.length;
+      for (var i = 0; i < 5; i++) {
+        await rig.app.outbox.sendBatches();
+      }
+      expect(rig.server.asked, hasLength(asked + 5));
+      expect(rig.timers.active.single.duration, wait);
+    });
   });
 }
 
 void _untoldTests(_GetRig get) {
-  test('files that stayed unchanged are named after the next start when the '
-      'app was closed before it could name them, and once only', () async {
-    final rig = get();
-    await rig.app.outbox.dispose();
-    rig.start(
-      overrides: [
-        // The app is closed before the message is shown.
-        unchangedFilesToastProvider.overrideWithValue(
-          (_, {stillToWrite = 0}) => Completer<void>().future,
-        ),
-      ],
-    );
-    final (_, background) = await rig.sendAccepted();
-    for (final uuid in ['a', 'b']) {
-      rig.server.tracks[uuid]!.codec = 'pcm_s16le';
-    }
-    background.save();
-    await rig.askToTheEnd();
+  group('a message not shown yet', () {
+    test('files that stayed unchanged are named after the next start when the '
+        'app was closed before it could name them, and once only', () async {
+      final rig = get();
+      await rig.app.outbox.dispose();
+      rig.start(
+        overrides: [
+          // The app is closed before the message is shown.
+          unchangedFilesToastProvider.overrideWithValue(
+            (_, {stillToWrite = 0}) => Completer<void>().future,
+          ),
+        ],
+      );
+      final (_, background) = await rig.sendAccepted();
+      for (final uuid in ['a', 'b']) {
+        rig.server.tracks[uuid]!.codec = 'pcm_s16le';
+      }
+      background.save();
+      await rig.askToTheEnd();
 
-    for (final said in [
-      [
-        'The files of 2 tracks were not changed. The edits are saved in the '
-            'library only.',
-      ],
-      <String>[],
-    ]) {
-      rig.app.container.dispose();
-      rig.start();
-      await rig.app.outbox.sendBatches();
-      expect([
-        for (final toast in queuedToasts(rig.app.container)) toast.message,
-      ], said);
-    }
+      for (final said in [
+        [
+          'The files of 2 tracks were not changed. The edits are saved in the '
+              'library only.',
+        ],
+        <String>[],
+      ]) {
+        rig.app.container.dispose();
+        rig.start();
+        await rig.app.outbox.sendBatches();
+        expect([
+          for (final toast in queuedToasts(rig.app.container)) toast.message,
+        ], said);
+      }
+    });
   });
 }
 
