@@ -135,7 +135,6 @@ List<ItemAction> buildRowActions(ItemMenuSubject subject, ItemMenuFacts facts) {
   final isCollection = switch (scope) {
     AlbumScope() || ArtistScope() => true,
     TrackScope() => false,
-    TracksScope() => subject.refusePickedList(),
   };
   return [
     ..._playActions(facts, offersShuffle: isCollection),

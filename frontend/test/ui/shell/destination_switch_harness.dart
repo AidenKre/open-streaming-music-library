@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
@@ -212,14 +213,17 @@ class SwitchHarness {
 
   NavigationState get state => ref.read(navigationProvider);
 
-  static Future<SwitchHarness> pump(WidgetTester tester) async {
+  static Future<SwitchHarness> pump(
+    WidgetTester tester, {
+    List<Override> overrides = const [],
+  }) async {
     final h = SwitchHarness(tester);
-    await tester.pumpWidget(h._app());
+    await tester.pumpWidget(h._app(overrides));
     await tester.pump();
     return h;
   }
 
-  Widget _app() => ProviderScope(
+  Widget _app(List<Override> overrides) => ProviderScope(
     overrides: [
       sessionControlsProvider.overrideWithValue(FakeSessionControls()),
       externalBrowserProvider.overrideWithValue(browser),
@@ -243,6 +247,7 @@ class SwitchHarness {
       deletionReviewCommandsProvider.overrideWith(
         (_, _) => FakeDeletionReviewCommands(),
       ),
+      ...overrides,
     ],
     child: MaterialApp(
       builder: (_, navigator) => OsmlTheme(tokens: .dark, child: navigator!),

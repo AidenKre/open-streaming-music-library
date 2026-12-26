@@ -11,16 +11,17 @@ There are two cache instances:
 
 ``cache``         — stream cache. LRU, capped at ``encoded_cache_size_gb``.
                    Holds on-demand and non-default encodes.
-``default_cache`` — default-quality cache. Unlimited. Holds pre-warmed encodes
-                   at the server's configured default quality so they are never
-                   evicted by on-demand traffic.
+``default_cache`` — default-quality cache. Holds pre-warmed encodes at the
+                   server's configured default quality; never evicted by
+                   on-demand traffic, so it grows only while the disk has room.
 
 Lookup order for ``encode_for_stream``:
   - If quality == default_quality: check default_cache first, then cache.
   - Otherwise: check cache only.
 
 New encodes always land in the cache that matches the quality:
-  - owner is the master admin AND quality == default_quality → default_cache
+  - owner is the master admin AND quality == default_quality
+    AND the disk has room                                    → default_cache
   - everything else                                          → cache (stream cache, subject to LRU)
 (``default_cache`` only ever holds admin entries, so lookups stay owner-free.)
 """
@@ -31,7 +32,7 @@ import logging
 import queue as _queue
 import threading
 import uuid as uuid_lib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -50,6 +51,7 @@ from app.services.transcoder import (
     QUALITY_BITRATES_KBPS,
     transcode_to_aac_m4a,
 )
+from app.services.warm_up_room import WarmUpRoom
 from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 
@@ -63,7 +65,7 @@ class EncodeCause(enum.Enum):
 
 
 class PrefetchOutcome(enum.Enum):
-    """Result of a single [EncoderCoordinator.enqueue_prefetch] call.
+    """What [EncoderCoordinator.enqueue_prefetch] did for one track.
 
     Distinguishes "really queued a background encode" from the no-op cases
     (already cached, original-quality pass-through) so callers can report
@@ -179,10 +181,10 @@ def _require_pool(pool: WorkPool | None) -> WorkPool:
 @dataclass(order=True)
 class _Task:
     priority: int
-    neg_seq: int  # negated seq so higher seq → wins within same priority (LIFO)
+    neg_request: int  # negated, so that the newest request goes first
+    position: int  # within its request
     fn: Any = field(compare=False, default=None)  # None = shutdown sentinel
     args: tuple = field(compare=False, default_factory=tuple)
-    kwargs: dict = field(compare=False, default_factory=dict)
 
 
 class _PriorityPool:
@@ -195,7 +197,7 @@ class _PriorityPool:
                                         other qualities (runs no tool).
     Conversions and library warm-up run on the work pool (submit_conversion,
     _submit_warm), not here.
-    Within each level the newest submitted task runs first (LIFO).
+    Within each level the newest request runs first, its tasks in their order.
     """
 
     PRIORITY_HIGH = 0
@@ -203,8 +205,8 @@ class _PriorityPool:
 
     def __init__(self, max_workers: int) -> None:
         self._q: _queue.PriorityQueue[_Task] = _queue.PriorityQueue()
-        self._seq = 0
-        self._seq_lock = threading.Lock()
+        self._requests = 0
+        self._requests_lock = threading.Lock()
         self._threads = [
             threading.Thread(target=self._loop, daemon=True, name=f"encoder-{i}")
             for i in range(max(1, max_workers))
@@ -213,16 +215,19 @@ class _PriorityPool:
             t.start()
 
     def submit(
-        self,
-        fn: Callable[..., object],
-        *args: object,
-        priority: int = PRIORITY_LOW,
-        **kwargs: object,
+        self, fn: Callable[..., object], *args: object, priority: int = PRIORITY_LOW
     ) -> None:
-        with self._seq_lock:
-            seq = self._seq
-            self._seq += 1
-        self._q.put(_Task(priority=priority, neg_seq=-seq, fn=fn, args=args, kwargs=kwargs))
+        self.submit_in_order(fn, [args], priority=priority)
+
+    def submit_in_order(
+        self, fn: Callable[..., object], calls: Iterable[tuple], *, priority: int
+    ) -> None:
+        """One request: a call of ``fn`` with each of ``calls``, the first one first."""
+        with self._requests_lock:
+            self._requests += 1
+            request = self._requests
+        for position, args in enumerate(calls):
+            self._q.put(_Task(priority, -request, position, fn, args))
 
     def _loop(self) -> None:
         while True:
@@ -230,7 +235,7 @@ class _PriorityPool:
             if task.fn is None:  # shutdown sentinel
                 return
             try:
-                task.fn(*task.args, **task.kwargs)
+                task.fn(*task.args)
             # Reason: One failed task must not end the pool thread; only the type is logged, as the
             # text may name a file.
             except Exception as e:  # noqa: BLE001
@@ -245,7 +250,7 @@ class _PriorityPool:
         now, and nothing only queued (or submitted later) starts."""
         priority = self.PRIORITY_HIGH - 1 if cancel_pending else 10**9
         for _ in self._threads:
-            self._q.put(_Task(priority=priority, neg_seq=0))
+            self._q.put(_Task(priority, neg_request=0, position=0))
         if wait:
             for t in self._threads:
                 t.join()
@@ -260,7 +265,7 @@ class EncoderCoordinator:
     source_lookup: SourceLookup
     workers: int = 2
     transcode_fn: TranscodeFn = transcode_to_aac_m4a
-    # Two-tier cache: default_cache is unlimited and holds the server default
+    # Two-tier cache: default_cache has no size limit and holds the server default
     # quality; cache is the LRU stream cache for on-demand requests.
     default_cache: EncodedCache | None = None
     default_quality: str = ORIGINAL_QUALITY
@@ -278,6 +283,7 @@ class EncoderCoordinator:
     stored_audio_lookup: Callable[[str], SourceAudio | None] | None = None
     # Closed by whoever passed it; without one the coordinator makes and closes its own.
     registry: FfmpegProcessRegistry | None = None
+    warm_up_room: WarmUpRoom = field(default_factory=WarmUpRoom)
     _executor: _PriorityPool = field(init=False)
     _registry: FfmpegProcessRegistry = field(init=False)
     _owns_registry: bool = field(init=False)
@@ -403,6 +409,7 @@ class EncoderCoordinator:
             and quality == default_quality
             and self.admin_owner_id is not None
             and owner_id == self.admin_owner_id
+            and self.warm_up_room.enough(default_cache.ctx.cache_dir)
         ):
             return default_cache
         return self.cache
@@ -467,8 +474,7 @@ class EncoderCoordinator:
         ``source_lookup``.
 
         ``owner_id`` (required) is the track row's owner; it only decides the
-        write tier: default_cache iff the owner is the master admin and the
-        quality is the admin's default, else the LRU stream cache.
+        write tier (:meth:`_write_cache`).
 
         ``held`` is what the encoder's tools run under: the ``playback`` lane for
         a stream and a prefetch, a pool slot for a warm-up. A slot at bulk or
@@ -609,27 +615,28 @@ class EncoderCoordinator:
             if pool is not None:
                 pool.playback_ended()
 
-    def enqueue_prefetch(
-        self,
-        uuid_id: str,
-        quality: str,
-    ) -> "PrefetchOutcome":
-        """Schedule a background encode. Returns a [PrefetchOutcome] so
-        callers can distinguish "I actually queued work" from
-        "no-op because nothing was needed."
-        """
+    def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
+        """Schedule the background encodes of one request, the track that is
+        needed first at the front, and answer each track's outcome."""
+        outcomes = [self._prefetch_outcome(uuid_id, quality) for uuid_id in uuids]
+        self._executor.submit_in_order(
+            self._prefetch_one,
+            [
+                (uuid_id, quality)
+                for uuid_id, outcome in zip(uuids, outcomes, strict=True)
+                if outcome is PrefetchOutcome.QUEUED
+            ],
+            priority=_PriorityPool.PRIORITY_HIGH,
+        )
+        return outcomes
+
+    def _prefetch_outcome(self, uuid_id: str, quality: str) -> PrefetchOutcome:
         if quality == ORIGINAL_QUALITY:
             return PrefetchOutcome.SKIPPED_ORIGINAL
         if quality not in QUALITY_BITRATES_KBPS:
             return PrefetchOutcome.INVALID
         if self._has_cached(uuid_id, quality):
             return PrefetchOutcome.ALREADY_CACHED
-        self._executor.submit(
-            self._prefetch_one,
-            uuid_id,
-            quality,
-            priority=_PriorityPool.PRIORITY_HIGH,
-        )
         return PrefetchOutcome.QUEUED
 
     def set_default_quality(self, new_quality: str) -> bool:
@@ -702,6 +709,9 @@ class EncoderCoordinator:
         try:
             if self.owner_lookup is None:
                 return
+            # Nobody waits for a prefetch, so it does not wait for a running encode.
+            if self._key_lock(uuid_id, quality).locked():
+                return
             owner = self.owner_lookup(uuid_id)
             if owner is None:
                 return
@@ -714,9 +724,7 @@ class EncoderCoordinator:
             )
         # Reason: A background prefetch must never propagate into the caller.
         except Exception as e:  # noqa: BLE001
-            # Background prefetches must never propagate.
             logger.warning("prefetch failed: %s", type(e).__name__)
-            return
 
     def _delete_default_cache_files(self, cache: EncodedCache) -> None:
         """Delete every default-cache file whose quality is not the current
@@ -765,15 +773,19 @@ class EncoderCoordinator:
             return None
 
     def _warm_one(self, slot: Slot, uuid_id: str, quality: str, generation: int) -> None:
-        """Encode one track at ``quality`` into the default cache, under the
-        pool slot it was granted (at maintenance level: its tools run at low
-        priority).
+        """Encode one track at ``quality`` into the default cache, under the pool slot
+        it was granted (at maintenance level: its tools run at low priority).
 
-        Bails out immediately if the generation counter has moved on (i.e. the
-        default quality changed again while this task was pending).
+        Does nothing if the default quality changed again meanwhile or the disk has no room.
         """
-        _, _, current_generation = self._snapshot_default_state()
+        _, default_cache, current_generation = self._snapshot_default_state()
         if generation != current_generation:
+            return
+        if default_cache is not None and not self.warm_up_room.enough_to_warm(
+            default_cache.ctx.cache_dir,
+            generation,
+            make_room=lambda: self._delete_default_cache_files(default_cache),
+        ):
             return
         try:
             self.encode_for_stream(

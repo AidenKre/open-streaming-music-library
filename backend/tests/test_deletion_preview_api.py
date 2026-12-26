@@ -8,7 +8,6 @@ flags ``unknown`` / ``already_deleted`` / ``missing_master`` / ``conflict`` /
 UUID. The preview writes nothing and the response carries no path.
 """
 
-import contextlib
 import errno
 import json
 import logging
@@ -24,6 +23,7 @@ import pytest
 from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.chmod_denial import without_access
 from tests.conftest import AppClient, OpenAppClient
 from tests.deletion_world import dump
 from tests.owned_database import add_test_user
@@ -55,19 +55,6 @@ KEYS = {
 def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
-
-
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
 
 
 @pytest.fixture
@@ -241,7 +228,7 @@ def test_a_master_the_system_refuses_to_look_at_names_the_cause(
     track = _add(me, tmp_path, "Shut", content=b"x")
 
     with (
-        _mode_000(track.file_path.parent),
+        without_access(track.file_path.parent),
         caplog.at_level(logging.WARNING, logger="uvicorn.error"),
     ):
         [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
