@@ -45,7 +45,7 @@ Future<void> seedOneUploadAllocation(
         mtimeMs: 1,
       ),
     ),
-  ], state: 'allocating');
+  ], state: .allocating);
   await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock).prepare(
     kind: 'upload_allocation',
     operationUuid: seededAllocationBatch,

@@ -1,10 +1,11 @@
 part of 'database.dart';
 
-/// What a catalog page's search maintenance reads before the page is written
-/// ([AppDatabase.readSearchBeforePage]) and hands to
-/// [AppDatabase.applySearchDeltaOfPage] after it, in the same transaction.
-final class PageSearchBefore {
-  const PageSearchBefore._({
+/// What the search maintenance of tracks written at once, a catalog page, one
+/// track read again or an edit, reads before the write
+/// ([AppDatabase.readSearchBeforeWrite]) and hands to
+/// [AppDatabase.applySearchDelta] after it, in the same transaction.
+final class SearchBeforeWrite {
+  const SearchBeforeWrite._({
     required this.trackIds,
     required this.tracks,
     required this.artistIds,
@@ -12,13 +13,13 @@ final class PageSearchBefore {
     required this.parents,
   });
 
-  /// Every track the page upserts or deletes.
+  /// Every track that is upserted or deleted.
   final Set<String> trackIds;
 
-  /// The indexed values of those of [trackIds] that existed, by uuid.
-  final Map<String, TrackFtsEntry> tracks;
+  /// The indexed values of those of [trackIds] that existed.
+  final List<TrackFtsEntry> tracks;
 
-  /// The artist and album ids the page's upserts write.
+  /// The artist and album ids that are written.
   final Set<int> artistIds;
   final Set<int> albumIds;
 
@@ -27,16 +28,83 @@ final class PageSearchBefore {
   final Set<Object?> parents;
 }
 
-/// One SELECT or INSERT per 500 ids: a page has 500 entries by default (the
-/// server's limit is 1,000), far below SQLite's bound-variable limit.
-const _searchIdChunk = 500;
+/// The search tables, each with the rows it holds.
+enum _SearchTable {
+  tracks(
+    'fts_tracks',
+    trackColumn: 'rowid',
+    columns: ['title', 'artist_name', 'album_name'],
+    rows:
+        "SELECT rowid AS id, COALESCE(title, '') AS title, "
+        "COALESCE(artist, '') AS artist_name, "
+        "COALESCE(album, '') AS album_name FROM trackmetadata",
+  ),
+  artists(
+    'fts_artists',
+    trackColumn: 'artist_id',
+    columns: ['name'],
+    rows: 'SELECT id, name FROM artists',
+  ),
+  albums(
+    'fts_albums',
+    trackColumn: 'album_id',
+    columns: ['name', 'artist_name'],
+    rows:
+        "SELECT a.id, COALESCE(a.name, '') AS name, ar.name AS artist_name "
+        'FROM albums a JOIN artists ar ON a.artist_id = ar.id',
+  );
 
-Iterable<List<T>> _chunked<T>(Set<T> ids) sync* {
-  final list = ids.toList();
-  for (var i = 0; i < list.length; i += _searchIdChunk) {
-    yield list.sublist(
-      i,
-      i + _searchIdChunk > list.length ? list.length : i + _searchIdChunk,
+  const _SearchTable(
+    this.sqlName, {
+    required this.trackColumn,
+    required this.columns,
+    required this.rows,
+  });
+
+  final String sqlName;
+
+  /// The column of `trackmetadata` that names a track's row in this table.
+  final String trackColumn;
+
+  final List<String> columns;
+
+  /// SELECT of the library's rows, each with the `id` that is its rowid here
+  /// and its [columns] as people read them.
+  final String rows;
+
+  /// Statement that indexes the library's rows, or those of them that [where],
+  /// a clause on [rows], keeps.
+  String insertRows({String where = ''}) =>
+      'INSERT INTO $sqlName(rowid, ${columns.join(', ')}) '
+      'SELECT id, ${columns.map(_indexed).join(', ')} FROM ($rows$where)';
+
+  /// Statement that removes one row. Its variables are the rowid and the
+  /// [columns] as they were in the library when the row was indexed.
+  String get deleteRow =>
+      'INSERT INTO $sqlName($sqlName, rowid, ${columns.join(', ')}) '
+      "VALUES('delete', ?, ${columns.map((_) => _indexed('?')).join(', ')})";
+
+  static String _indexed(String value) => 'indexed_text($value)';
+
+  /// SELECT of the `match_id` and `match_rank` of the rows that [text] finds,
+  /// with its one variable; the lower the rank, the better the match. Null for
+  /// a blank text. This table holds no signs, so a text of nothing else is
+  /// looked for in the names themselves, where the shortest matches best.
+  (String, Variable)? matches(String text) {
+    final asked = savedName(text);
+    if (asked == null) return null;
+    if (holdsLetterOrDigit(asked)) {
+      return (
+        'SELECT rowid AS match_id, rank AS match_rank '
+            'FROM $sqlName WHERE $sqlName MATCH ?',
+        Variable.withString(prepareFtsQuery(asked)),
+      );
+    }
+    final names = columns.join(' || char(10) || ');
+    return (
+      'SELECT id AS match_id, length($names) AS match_rank '
+          'FROM ($rows) WHERE instr($names, ?) > 0',
+      Variable.withString(asked),
     );
   }
 }
@@ -61,9 +129,9 @@ bool isSearchIndexMismatch(Object error) {
 
 mixin _SearchIndex on _$AppDatabase {
   /// Empties the three search tables and fills them again from the catalog
-  /// tables. A sync runs it only when a page finds the index does not hold
-  /// what the tables say (see [isSearchIndexMismatch]); otherwise each page
-  /// updates its own entries ([applySearchDeltaOfPage]). It is also for a
+  /// tables. A sync runs it only when a write finds the index does not hold
+  /// what the tables say (see [isSearchIndexMismatch]); otherwise each write
+  /// updates its own entries ([applySearchDelta]). It is also for a
   /// migration step that renumbers trackmetadata's rowids (see
   /// [AppDatabase.schemaVersion]).
   ///
@@ -75,110 +143,51 @@ mixin _SearchIndex on _$AppDatabase {
     await customStatement(
       "INSERT INTO fts_tracks(fts_tracks) VALUES('delete-all')",
     );
-    await customStatement(
-      "INSERT INTO fts_tracks(rowid, title, artist_name, album_name) "
-      "SELECT rowid, COALESCE(title, ''), COALESCE(artist, ''), "
-      "COALESCE(album, '') "
-      "FROM trackmetadata",
-    );
+    await customStatement(_SearchTable.tracks.insertRows());
   });
 
   /// Rebuild only the artist/album FTS indexes — small tables, cheap to
-  /// re-derive. Single-track reconciliation pairs this with a per-row
-  /// [applyTrackFtsDelta] so it never pays the O(library) fts_tracks rebuild.
+  /// re-derive.
   /// One transaction, like [rebuildFtsIndexes].
   Future<void> rebuildParentFtsIndexes() => transaction(() async {
     await customStatement(
       "INSERT INTO fts_artists(fts_artists) VALUES('delete-all')",
     );
-    await customStatement(
-      "INSERT INTO fts_artists(rowid, name) "
-      "SELECT id, name FROM artists",
-    );
+    await customStatement(_SearchTable.artists.insertRows());
 
     await customStatement(
       "INSERT INTO fts_albums(fts_albums) VALUES('delete-all')",
     );
-    await customStatement(
-      "INSERT INTO fts_albums(rowid, name, artist_name) "
-      "SELECT a.id, COALESCE(a.name, ''), ar.name "
-      "FROM albums a JOIN artists ar ON a.artist_id = ar.id",
-    );
+    await customStatement(_SearchTable.albums.insertRows());
   });
 
-  /// A track's FTS-relevant values, or null if the row doesn't exist. Capture
-  /// BEFORE a write so [applyTrackFtsDelta] can delete the old contentless
-  /// terms (an FTS5 external-content 'delete' must be given the exact values
-  /// that were indexed).
-  Future<TrackFtsEntry?> readTrackFtsEntry(String uuidId) async {
-    final row = await customSelect(
-      "SELECT rowid AS rid, COALESCE(title, '') AS t, "
-      "COALESCE(artist, '') AS a, COALESCE(album, '') AS al "
-      'FROM trackmetadata WHERE uuid_id = ?',
-      variables: [Variable.withString(uuidId)],
-      readsFrom: {trackmetadata},
-    ).getSingleOrNull();
-    if (row == null) return null;
-    return (
-      rowid: row.read<int>('rid'),
-      title: row.read<String>('t'),
-      artist: row.read<String>('a'),
-      album: row.read<String>('al'),
-    );
-  }
-
-  /// Reconcile one track's `fts_tracks` entry after its row was updated,
-  /// upserted, or deleted: delete [before]'s terms (if the row existed) and
-  /// index the current ones (if it still exists). The shared per-row path
-  /// used by the optimistic edit write and single-track refetch.
-  Future<void> applyTrackFtsDelta(String uuidId, TrackFtsEntry? before) async {
-    final after = await readTrackFtsEntry(uuidId);
-    if (before != null) {
-      await customStatement(
-        "INSERT INTO fts_tracks(fts_tracks, rowid, title, "
-        "artist_name, album_name) "
-        "VALUES('delete', ?, ?, ?, ?)",
-        [before.rowid, before.title, before.artist, before.album],
-      );
-    }
-    if (after != null) {
-      await customStatement(
-        'INSERT INTO fts_tracks(rowid, title, artist_name, album_name) '
-        'VALUES(?, ?, ?, ?)',
-        [after.rowid, after.title, after.artist, after.album],
-      );
-    }
-  }
-
-  /// Run inside a catalog page's transaction, before its writes: the indexed
-  /// values of the page's tracks (one query per 500 ids; a contentless index
-  /// must be given the exact old values to delete them) and what the parent
-  /// indexes hold for the artist and album ids the page writes. A page with
-  /// no entries reads nothing.
-  Future<PageSearchBefore> readSearchBeforePage({
+  /// Run inside the transaction of a write, before it: the indexed values of
+  /// the tracks it writes (a contentless index must be given the exact old
+  /// values to delete them) and what the parent indexes hold for the artist
+  /// and album ids it writes. Without ids it reads nothing.
+  Future<SearchBeforeWrite> readSearchBeforeWrite({
     required Set<String> trackIds,
     required Set<int> artistIds,
     required Set<int> albumIds,
   }) async {
-    final tracks = <String, TrackFtsEntry>{};
-    for (final chunk in _chunked(trackIds)) {
+    final tracks = <TrackFtsEntry>[];
+    for (final chunk in trackIds.slices(idsPerStatement)) {
       final rows = await customSelect(
-        "SELECT uuid_id, rowid AS rid, COALESCE(title, '') AS t, "
-        "COALESCE(artist, '') AS a, COALESCE(album, '') AS al "
-        'FROM trackmetadata WHERE uuid_id IN (${_placeholders(chunk.length)})',
+        '${_SearchTable.tracks.rows} '
+        'WHERE uuid_id IN (${_placeholders(chunk.length)})',
         variables: [for (final id in chunk) Variable.withString(id)],
         readsFrom: {trackmetadata},
       ).get();
       for (final row in rows) {
-        tracks[row.read<String>('uuid_id')] = (
-          rowid: row.read<int>('rid'),
-          title: row.read<String>('t'),
-          artist: row.read<String>('a'),
-          album: row.read<String>('al'),
-        );
+        tracks.add((
+          rowid: row.read<int>('id'),
+          title: row.read<String>('title'),
+          artist: row.read<String>('artist_name'),
+          album: row.read<String>('album_name'),
+        ));
       }
     }
-    return PageSearchBefore._(
+    return SearchBeforeWrite._(
       trackIds: trackIds,
       tracks: tracks,
       artistIds: artistIds,
@@ -187,37 +196,36 @@ mixin _SearchIndex on _$AppDatabase {
     );
   }
 
-  /// Run inside the same transaction, after the page's writes: deletes the
-  /// old terms of every track in [before] (one batch), indexes the current
-  /// row of every one that still exists (one INSERT per 500 ids), and
-  /// rebuilds the small artist and album indexes only when the page changed
-  /// what they hold: a row the page's upserts write is new, renamed, moved or
-  /// gone ([before.parents] differs), or the orphan prune removed a row
+  /// Run inside the same transaction, after the write: deletes the old terms of
+  /// every track in [before] (one batch), indexes the current row of every one
+  /// that still exists, and rebuilds the small artist and album indexes only
+  /// when what they hold changed: a row of [before]'s artist and album ids is
+  /// new, renamed, moved or gone, or the orphan prune removed a row
   /// ([parentsPruned]).
-  Future<void> applySearchDeltaOfPage(
-    PageSearchBefore before, {
+  Future<void> applySearchDelta(
+    SearchBeforeWrite before, {
     required bool parentsPruned,
   }) async {
     if (before.trackIds.isEmpty) return;
-    // Every old entry goes before any new one: a rowid freed by a track the
-    // page deleted can be taken by a track the same page inserted.
+    // Every old entry goes before any new one: a rowid freed by a deleted
+    // track can be taken by one the same write inserted.
     if (before.tracks.isNotEmpty) {
       await batch((b) {
-        for (final e in before.tracks.values) {
-          b.customStatement(
-            'INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, '
-            "album_name) VALUES('delete', ?, ?, ?, ?)",
-            [e.rowid, e.title, e.artist, e.album],
-          );
+        for (final e in before.tracks) {
+          b.customStatement(_SearchTable.tracks.deleteRow, [
+            e.rowid,
+            e.title,
+            e.artist,
+            e.album,
+          ]);
         }
       });
     }
-    for (final chunk in _chunked(before.trackIds)) {
+    for (final chunk in before.trackIds.slices(idsPerStatement)) {
       await customStatement(
-        'INSERT INTO fts_tracks(rowid, title, artist_name, album_name) '
-        "SELECT rowid, COALESCE(title, ''), COALESCE(artist, ''), "
-        "COALESCE(album, '') FROM trackmetadata "
-        'WHERE uuid_id IN (${_placeholders(chunk.length)})',
+        _SearchTable.tracks.insertRows(
+          where: ' WHERE uuid_id IN (${_placeholders(chunk.length)})',
+        ),
         chunk,
       );
     }
@@ -237,9 +245,9 @@ mixin _SearchIndex on _$AppDatabase {
     Set<int> albumIds,
   ) async {
     final sources = <Object?>{};
-    for (final chunk in _chunked(artistIds)) {
+    for (final chunk in artistIds.slices(idsPerStatement)) {
       final rows = await customSelect(
-        'SELECT id, name FROM artists '
+        '${_SearchTable.artists.rows} '
         'WHERE id IN (${_placeholders(chunk.length)})',
         variables: [for (final id in chunk) Variable.withInt(id)],
         readsFrom: {artists},
@@ -248,10 +256,9 @@ mixin _SearchIndex on _$AppDatabase {
         sources.add(('artist', r.read<int>('id'), r.read<String>('name')));
       }
     }
-    for (final chunk in _chunked(albumIds)) {
+    for (final chunk in albumIds.slices(idsPerStatement)) {
       final rows = await customSelect(
-        "SELECT a.id, COALESCE(a.name, '') AS name, ar.name AS artist_name "
-        'FROM albums a JOIN artists ar ON a.artist_id = ar.id '
+        '${_SearchTable.albums.rows} '
         'WHERE a.id IN (${_placeholders(chunk.length)})',
         variables: [for (final id in chunk) Variable.withInt(id)],
         readsFrom: {albums, artists},
