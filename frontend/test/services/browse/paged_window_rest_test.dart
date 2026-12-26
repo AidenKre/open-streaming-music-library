@@ -154,6 +154,27 @@ void _onTheWayTests() => group(
       }),
     );
 
+    test(
+      'of the first page still comes, and the list rests after it',
+      withoutShortWaits(() async {
+        final gate = GatedSelects(where: _readsAPage)..armAt(1);
+        final db = await _library(gate);
+        final container = testContainer(db: db);
+        final page = container.listen(libraryRowsProvider(_query), (_, _) {});
+        final window = page.read();
+        await gate.reached;
+
+        page.pause();
+        gate.release();
+        await turnsUntil(() => window.items.length == 50, reason: 'the page');
+        final before = gate.selects;
+        await _retitle(db, 'u1', 'Song 000');
+        await _settle(db);
+
+        expect(gate.selects, before);
+      }),
+    );
+
     testWidgets('that waits for the quiet time is not lost', (tester) async {
       final rows = StreamController<List<int>>();
       addTearDown(rows.close);

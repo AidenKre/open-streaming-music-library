@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/repositories/table_watch.dart' show burstQuietTime;
+import 'package:frontend/services/browse/library_follower.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Opens a reactive window of the first [limit] rows in display order.
@@ -54,14 +55,23 @@ enum _Extent {
 
 /// The window of a provider that holds nothing else: it reads the first page at
 /// once, tells the listeners of the provider each time what it shows changes,
-/// and ends with the provider.
+/// rests while nobody listens, and ends with the provider.
 PagedWindow<T> startPagedWindow<T>(
   Ref ref,
   WatchWindow<T> watch, {
   int pageSize = 50,
 }) {
   final window = PagedWindow<T>(pageSize: pageSize, watch: watch);
-  ref.onDispose(window.dispose);
+  ref
+    ..onCancel(() {
+      window._isUnheard = true;
+      window._rest();
+    })
+    ..onResume(() {
+      window._isUnheard = false;
+      window._reads.resume();
+    })
+    ..onDispose(window.dispose);
   return window
     ..addListener(ref.notifyListeners)
     ..start();
@@ -109,10 +119,14 @@ class PagedWindow<T> extends ChangeNotifier {
   bool _wantsMore = false;
   bool _suspended = false;
   bool _disposed = false;
+  bool _isUnheard = false;
 
   /// Target size of the watched window; grows by [pageSize] on [loadMore].
   int _loadedCount = 0;
-  StreamSubscription<List<T>>? _pageSub;
+  late final _reads = LibraryFollower<List<T>>(
+    _onWindowEmission,
+    onFailure: _onWindowError,
+  );
   Timer? _quietTimer;
   List<T>? _pendingItems;
 
@@ -163,7 +177,7 @@ class PagedWindow<T> extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    unawaited(_pageSub?.cancel());
+    _reads.dispose();
     _quietTimer?.cancel();
     _quietTimer = null;
     super.dispose();
@@ -177,8 +191,7 @@ class PagedWindow<T> extends ChangeNotifier {
   void suspend() {
     if (_disposed) return;
     _suspended = true;
-    unawaited(_pageSub?.cancel());
-    _pageSub = null;
+    _reads.follow(null);
     _quietTimer?.cancel();
     _quietTimer = null;
     _pendingItems = null;
@@ -241,12 +254,9 @@ class PagedWindow<T> extends ChangeNotifier {
   }
 
   void _subscribe() {
-    unawaited(_pageSub?.cancel());
     _pendingItems = null; // never deliver a stale window from the old query
     _failed = false;
-    _pageSub = _watch(
-      limit: _loadedCount,
-    ).listen(_onWindowEmission, onError: _onWindowError);
+    _reads.follow(_watch(limit: _loadedCount));
   }
 
   /// Resubscribes at the current window after a failure.
@@ -298,6 +308,16 @@ class PagedWindow<T> extends ChangeNotifier {
     _extent = items.length == _loadedCount ? _Extent.more : _Extent.settled;
     _isLoading = false;
     notifyListeners();
+    _rest();
     if (wantsMore) loadMore();
+  }
+
+  /// Stops reading while nobody listens, once the open read has its answer.
+  /// A failed read goes on: Riverpod pauses and resumes at every change, and a
+  /// failed read that is resumed is read again at once, without end.
+  void _rest() {
+    if (_isUnheard && !_failed && _extent != _Extent.unsettled) {
+      _reads.pause();
+    }
   }
 }
