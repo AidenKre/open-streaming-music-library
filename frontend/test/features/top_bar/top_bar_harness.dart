@@ -83,8 +83,7 @@ class TopBarHarness extends LibraryHarness {
     sync.set(const TrackSyncState(isSyncing: true, library: SyncingLine()));
     await container.read(libraryCatalogSyncedProvider.future);
     await container.pump();
-    await seedTestBinding(db, reconciled: true);
-    sync.set(const TrackSyncState());
+    await endFirstSync();
     await container.read(libraryCatalogSyncedProvider.future);
     await container.pump();
   }

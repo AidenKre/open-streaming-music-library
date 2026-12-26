@@ -1004,7 +1004,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         final.update(edits)
         for key in organizer.NFC_TEXT_FIELDS:
             if key in final:
-                final[key] = organizer.nfc_text(final[key])
+                final[key] = metadata.nfc_text(final[key])
         return final
 
     def _make_work_copy(
