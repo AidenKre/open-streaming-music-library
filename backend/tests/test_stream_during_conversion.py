@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from app.models.track import Track
-from app.services import conversion
+from app.services import conversion, track_source
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from tests.batch_edit_rig import FileRig
 from tests.conftest import AppClient
@@ -147,6 +147,34 @@ def test_a_request_during_the_swap_waits_for_the_converted_file(
     assert rig.waits == [2.0]
 
 
+def test_a_request_that_starts_again_after_the_swap_is_not_refused_by_the_clean_up(
+    rig: SwapRig,
+) -> None:
+    orchestrator = rig.client.app.state.conversion_orchestrator
+    clean_up = orchestrator._clean_up
+    go, cleaned, tries = threading.Event(), threading.Event(), list[int]()
+
+    def held(run: object, reservation: int) -> None:
+        assert go.wait(30)
+        clean_up(run, reservation)
+        cleaned.set()
+
+    def clean_up_during_the_second_try(track: Track) -> None:
+        tries.append(track.revision)
+        if len(tries) == 2:
+            go.set()
+            assert cleaned.wait(30)
+
+    rig.patch.setattr(orchestrator, "_clean_up", held)
+    rig.patch.setattr(track_source, "_after_row_read", clean_up_during_the_second_try)
+    with rig.held_swap() as finish:
+        rig.on_wait(finish, for_real_s=30)
+        response = rig.stream()
+
+    assert (response.status_code, response.content) == (200, NEW)
+    assert len(tries) == 2
+
+
 @pytest.mark.parametrize("version", [None, 2], ids=["download", "stream"])
 def test_a_swap_that_takes_longer_than_the_wait_is_answered_with_try_again(
     rig: SwapRig, version: int | None
@@ -269,7 +297,7 @@ def test_a_converted_stream_is_told_that_only_the_next_start_puts_the_new_file_i
     assert response.json()["detail"] == {
         "error": "track_file_waits_for_restart",
         "message": "The track's converted file is put in place when the server is next started."
-        " Until then it plays only in Original quality.",
+        " Until then it cannot be played in this quality.",
         "retryable": False,
     }
 
