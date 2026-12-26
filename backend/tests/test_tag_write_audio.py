@@ -136,7 +136,7 @@ def test_a_check_that_did_not_end_refuses_the_edit_without_calling_the_file_brok
 # 251 read error, 255 told to stop.
 @pytest.mark.parametrize(
     "code,final",
-    [(183, True), (69, True), (127, False), (244, False), (251, False), (255, False)],
+    [(183, True), (127, False), (244, False), (251, False), (255, False)],
 )
 def test_a_hash_that_exited_calls_the_file_broken_only_for_its_content(
     edit: _Edit, code: int, final: bool

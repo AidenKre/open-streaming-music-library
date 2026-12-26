@@ -14,7 +14,6 @@ from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
-from app.services.audio_identity import FFMPEG_ERROR_RATE_EXCEEDED_EXIT
 from app.services.ffmpeg_runner import (
     CONTENT_FAILURES,
     NO_OPTIONS,
@@ -140,11 +139,9 @@ def nfc_text[T](value: T) -> T | str:
 
 def _blames_the_file(returncode: int | None) -> bool:
     """Whether a hash that failed did so by the file's content: a tool that ended
-    well and named no audio, or an exit a tag write takes as such, or 69, ffmpeg's
-    for too many errors in what it read."""
-    return returncode is not None and (
-        returncode in (0, FFMPEG_ERROR_RATE_EXCEEDED_EXIT)
-        or exit_category(returncode) in CONTENT_FAILURES
+    well and named no audio, or an exit a tag write takes as such."""
+    return returncode == 0 or (
+        returncode is not None and exit_category(returncode) in CONTENT_FAILURES
     )
 
 
