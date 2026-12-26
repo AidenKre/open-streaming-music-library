@@ -36,7 +36,7 @@ def test_the_built_stack_runs_auth_before_exception_handling(app_client: AppClie
 def test_the_real_app_refuses_a_private_route_without_a_token(configure_app: ConfigureApp) -> None:
     main = configure_app()
     with TestClient(main.app) as client:
-        response = client.get("/tracks")
+        response = client.get("/changes")
 
     assert response.status_code == 401
     assert response.json()["detail"]["error"] == "auth_required"
@@ -44,7 +44,7 @@ def test_the_real_app_refuses_a_private_route_without_a_token(configure_app: Con
 
 def test_the_shared_fixture_is_logged_in_as_the_master_admin(app_client: AppClient) -> None:
     assert app_client.headers["Authorization"].startswith("Bearer ")
-    assert app_client.get("/tracks").status_code == 200
+    assert app_client.get("/changes").status_code == 200
 
 
 def test_log_in_returns_the_login_response(app_client: AppClient) -> None:
