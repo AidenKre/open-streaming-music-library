@@ -137,7 +137,7 @@ def test_a_deletion_never_moves_a_file_another_tracks_row_names(
     # The steps of a catalog-only deletion: nothing was moved or unlinked.
     assert list(seen) == ["after_claim", "after_journal", "after_commit", "after_evict"]
     row = seen["after_journal"]
-    assert (row["master_missing"], row["quarantine_path"], row["src_ino"]) == (1, None, None)
+    assert (row["master_missing"], row["quarantine_path"], row["src_size"]) == (1, None, None)
     after = os.lstat(path)
     assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
         before.st_ino,

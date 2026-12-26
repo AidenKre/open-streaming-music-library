@@ -817,10 +817,7 @@ def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_st
     assert sorted(p.name for p in rig.folder.iterdir()) == ["a.flac", "b.flac"]
     assert existing.read_bytes() == b"library|untracked"
     deferred = [r.getMessage() for r in caplog.records if r.name == "app.services.organizer"]
-    assert (
-        "import deferred: the audio of the file already under this name cannot be read now"
-        in deferred
-    )
+    assert "import deferred: the file under this name cannot be checked now" in deferred
     assert not any(str(tmp_path) in line for line in deferred)
 
 

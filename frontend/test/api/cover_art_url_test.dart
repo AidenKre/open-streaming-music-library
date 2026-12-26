@@ -16,4 +16,17 @@ void main() {
     expect(api.coverArtUrl(7, size: CoverSize.small), '$original?size=128');
     expect(api.coverArtUrl(7, size: CoverSize.large), '$original?size=512');
   });
+
+  test('a slash at the end of the server address is not doubled', () {
+    String cover(String address, {CoverSize? size}) => testApiClient(
+      address,
+      MockClient((_) async => Response('', 500)),
+    ).coverArtUrl(7, size: size);
+
+    expect(cover('http://nas:8000/'), 'http://nas:8000/cover_art/7');
+    expect(
+      cover('https://music.example.com/osml/', size: CoverSize.small),
+      'https://music.example.com/osml/cover_art/7?size=128',
+    );
+  });
 }

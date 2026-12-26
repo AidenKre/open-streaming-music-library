@@ -214,8 +214,8 @@ def _deletion_rows(world: World, uid: int, track_uuid: str) -> None:
     sql(
         world.db,
         "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path, "
-        "quarantine_path, base_revision, src_dev, src_ino, src_size, master_missing, "
-        "stage, created_at, updated_at) VALUES (?, ?, ?, '/m/o', '/m/q', 1, 1, 2, 3, 0, "
+        "quarantine_path, base_revision, src_size, src_mtime_ns, master_missing, "
+        "stage, created_at, updated_at) VALUES (?, ?, ?, '/m/o', '/m/q', 1, 2, 3, 0, "
         "'committed', 0, 0)",
         (uid, SHARED_DELETION, track_uuid),
     )

@@ -5,8 +5,9 @@ import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The edits of the files of a review. They are kept on this device too, so
-/// that they are there when the page is opened again.
+/// The edits of the files under review, one for all open reviews: an upload can
+/// be open in several. They are kept on this device too, so that they are there
+/// when a page is opened again.
 class ReviewEdits {
   ReviewEdits(this._ref);
 
@@ -65,3 +66,6 @@ class ReviewEdits {
     );
   }
 }
+
+/// Its edits leave the memory with the last open review.
+final reviewEditsProvider = Provider.autoDispose<ReviewEdits>(ReviewEdits.new);

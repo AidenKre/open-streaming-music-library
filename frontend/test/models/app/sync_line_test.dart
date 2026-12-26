@@ -13,7 +13,8 @@ String _shownOf(SyncLine line) => switch (line) {
   SyncingLine(:final message) ||
   SyncFailedLine(:final message) ||
   SyncRefusedLine(:final message) ||
-  ServerRestoredLine(:final message) => message,
+  ServerRestoredLine(:final message) ||
+  ListensRestoredLine(:final message) => message,
 };
 
 void _sentenceTests() {
@@ -26,6 +27,7 @@ void _sentenceTests() {
         SyncFailedLine(),
         SyncRefusedLine('The library on the server is damaged.'),
         ServerRestoredLine(),
+        ListensRestoredLine(),
       ].map(_shownOf),
       [
         'nothing',
@@ -34,6 +36,8 @@ void _sentenceTests() {
         'The library on the server is damaged.',
         "The server's library looks restored from an older backup. This device "
             "can't sync with it until it is reset.",
+        "The server's listening history looks restored from an older backup. "
+            "This device can't load new listens from it until it is reset.",
       ],
     );
   });

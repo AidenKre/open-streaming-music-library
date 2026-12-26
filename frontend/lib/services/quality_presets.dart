@@ -106,6 +106,16 @@ int? expectedDownloadBytes({
   return _convertedBytes(kbps, duration);
 }
 
+/// [expectedDownloadBytes] for the file of [track].
+int? expectedTrackDownloadBytes(TrackUI track, {required String quality}) =>
+    expectedDownloadBytes(
+      quality: quality,
+      duration: track.duration,
+      masterSizeBytes: track.masterSizeBytes,
+      masterCodec: track.codec,
+      masterBitrateKbps: track.bitrateKbps,
+    );
+
 int _convertedBytes(int kbps, double seconds) =>
     (kbps * 1000 / 8 * seconds).round();
 
