@@ -1,4 +1,6 @@
 // What a long queue costs to write.
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
@@ -25,8 +27,14 @@ class _Store {
     final log = StatementLog();
     final db = testDatabase(interceptor: log);
     await seedTestBinding(db);
-    // Only the entry a queue starts at has to be in the library.
+    // Only the entry a queue starts at needs its metadata.
     await LibraryFixture(db).insertSingles(['a', 'b', 'c', 't1']);
+    await db.customStatement(
+      'INSERT OR IGNORE INTO tracks '
+      '(uuid_id, created_at, last_updated, revision) '
+      'SELECT value, 0, 0, 0 FROM json_each(?)',
+      [jsonEncode(_manyTracks)],
+    );
     log.statements.clear();
     return _Store._(db, log);
   }

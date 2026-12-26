@@ -54,7 +54,7 @@ void _listsPlayedAfterADeletion() {
       // A list with nothing left starts no queue.
       final sound = queue.sound();
       final outcome = await queue.request(
-        _listReadBefore(queue, ['b'], const []),
+        const PlayList(['b'], 0, ListSource('search')),
       );
       expect(outcome, const RejectedEmpty());
       expect(await queue.storedQueues(), ['ac']);

@@ -21,7 +21,6 @@ import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/playback/saved_queue.dart';
 import 'package:frontend/playback/shown_track.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/clock.dart';
@@ -78,7 +77,7 @@ import 'package:riverpod/riverpod.dart';
 ///    session and `_recoveryExhausted` check, `_attemptedSources` and a drop
 ///    of the suspicion in [DownloadFaults]; after them, behind the session and
 ///    `_failureRun` re-check, that suspicion and `_transientStreamFailure`.
-///  * `_rescueStreamFailureOffline` (offline listener): clears
+///  * `_rescueFailedStream` (streams-unavailable listener): clears
 ///    `_transientStreamFailure`, no guard.
 ///  * The command-failure listener: `_engineDiverged`, only for the current
 ///    seed's revision.
@@ -208,14 +207,13 @@ class QueuePlayer extends Notifier<AudioState>
     _classifier = ref.read(sourceFailureClassifierProvider);
     _focus.bind(AudioOutput.queue, this);
 
-    // A stream that failed transiently while online
-    // is rescued under the offline policy once the app knows it is offline.
-    ref.listen<bool>(offlineModeProvider, (previous, offline) {
-      if (previous == false && offline) _rescueStreamFailureOffline();
-    });
-
+    // A stream that failed transiently is rescued once streams can't play.
     ref.listen<bool>(streamsUnavailableNowProvider, (_, unavailable) {
-      if (!unavailable) _runTask('saved place', _returnToSavedPlace);
+      if (unavailable) {
+        _rescueFailedStream();
+      } else {
+        _runTask('saved place', _returnToSavedPlace);
+      }
     });
 
     // Push stream quality changes into the player so newly-built sources use
@@ -230,7 +228,7 @@ class QueuePlayer extends Notifier<AudioState>
         // Through the lane: never interleaved with a structural operation,
         // and at the position (and item) current when it runs.
         if (kind != null) {
-          _runTask('quality rebuild', () => _rebuildForQuality(kind, next));
+          _runTask('quality rebuild', () => _rebuildForQuality(kind));
         }
       }
     }, fireImmediately: true);
@@ -398,13 +396,9 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Buffered tracks switch to the new quality: all of them, or for a temporary
   /// change only the current one, which spares the window ahead.
-  Future<void> _rebuildForQuality(
-    QualityChangeKind kind,
-    String quality,
-  ) async {
+  Future<void> _rebuildForQuality(QualityChangeKind kind) async {
     if (state.queue.sessionId == null || _stopped != null) return;
     if (kind == QualityChangeKind.full) {
-      _player.setStreamQuality(quality);
       return _player.rebuildAllSources();
     }
     // A downloaded file sounds the same at any stream quality: rebuilding it
@@ -412,7 +406,6 @@ class QueuePlayer extends Notifier<AudioState>
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
     if (kindOfItem == PlaybackSourceKind.local) return;
-    _player.setStreamQuality(quality);
     await _player.rebuildCurrentSource();
   }
 
@@ -594,11 +587,11 @@ class QueuePlayer extends Notifier<AudioState>
           sessionId: sessionId,
           preferredItemId: entry.itemId,
           totalCount: state.queue.totalCount,
-          offline: _isOffline,
+          offline: _streamsUnavailable,
         ),
       );
       final landing = resolution.target;
-      if (landing == null && _isOffline) return;
+      if (landing == null && _streamsUnavailable) return;
       if (landing != null) entry = landing.entry;
 
       await _playEntry(sessionId, entry, landing?.sourceKind);
@@ -687,9 +680,7 @@ class QueuePlayer extends Notifier<AudioState>
             ? null
             : () => moveOn(end.since.elapsed - submitted.elapsed),
       );
-      result = EnqueueApplied(
-        addition: end == null ? added?.description : null,
-      );
+      result = EnqueueApplied(addition: end == null ? added.description : null);
     });
     return result;
   }
@@ -723,9 +714,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// Adds entries with [add] ([QueueOrderManager.addEntries]) and returns what
   /// it gives. The engine and state follow only after the commit, then
   /// [moveOn] leaves the end of the queue.
-  Future<T?> _applyQueueEdit<T extends Object>(
+  Future<T> _applyQueueEdit<T extends Object>(
     int sessionId,
-    Future<T?> Function(int playingItemId) add, {
+    Future<T> Function(int playingItemId) add, {
     Future<void> Function()? moveOn,
   }) async {
     final added = await _orderManager.addEntries(
@@ -734,7 +725,6 @@ class QueuePlayer extends Notifier<AudioState>
       playingItemId: () => _currentItemId!,
       isShuffleOn: state.shuffle.shuffleOn,
     );
-    if (added == null) return null;
     await _followStoredEdit(
       sessionId,
       () async {
@@ -843,14 +833,15 @@ class QueuePlayer extends Notifier<AudioState>
       final ClearedQueue(:sessionId, :entries) = cleared;
       if (state.queue.sessionId != sessionId) return;
       if (_restoredClears.contains(cleared)) return;
-      final restored = await _applyQueueEdit(sessionId, (_) async {
-        final uuids = [for (final entry in entries) entry.uuid];
-        final known = await _queueRepo.getLocalSourcesForUuids(uuids);
-        uuids.retainWhere(known.containsKey);
-        if (uuids.isEmpty) return null;
-        return _queueRepo.appendManualItems(sessionId, uuids);
-      });
-      if (restored != null) _restoredClears.add(cleared);
+      try {
+        await _applyQueueEdit(sessionId, (_) {
+          final uuids = [for (final entry in entries) entry.uuid];
+          return _queueRepo.appendManualItems(sessionId, uuids);
+        });
+      } on NothingToQueue {
+        return;
+      }
+      _restoredClears.add(cleared);
     });
   }
 
@@ -1337,7 +1328,7 @@ class QueuePlayer extends Notifier<AudioState>
     final saved = await _saved.read();
     if (saved == null || !ref.mounted) return;
     final savedItem = saved.currentItem!;
-    final offline = _isOffline;
+    final offline = _streamsUnavailable;
     final resolution = await _publishIssuesOf(
       await _targetResolver.resolveStart(
         sessionId: saved.session.id,
@@ -1368,7 +1359,9 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Streams can be played again: what waited for them is shown.
   Future<void> _returnToSavedPlace() async {
-    if (!ref.mounted || _saved.waitingItemId == null || _isOffline) return;
+    if (!ref.mounted || _saved.waitingItemId == null || _streamsUnavailable) {
+      return;
+    }
     await _showSavedQueue();
   }
 
@@ -1456,8 +1449,8 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Offline, or the server check failed: a stream is then handled like a
-  /// non-downloaded item offline.
-  bool get _isOffline => ref.read(streamsUnavailableProvider)();
+  /// non-downloaded item.
+  bool get _streamsUnavailable => ref.read(streamsUnavailableProvider)();
 
   Future<void> _applyMediaTokenAction(MediaTokenAction action) async {
     final Object player = _player;
@@ -1568,7 +1561,7 @@ class QueuePlayer extends Notifier<AudioState>
       fromItemId ?? state.queue.currentItemId,
       direction,
       repeatMode: state.queue.repeatMode,
-      offline: offline ?? _isOffline,
+      offline: offline ?? _streamsUnavailable,
     );
     return (await _publishIssuesOf(resolution)).target;
   }
@@ -2127,8 +2120,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// still count toward the bound.
   void _startRebuildRun() => _rebuildsInRun = 0;
 
-  /// The current item's stream failed transiently while online: going
-  /// offline skips it. Part of the failure run.
+  /// The current item's stream failed transiently while streams could play:
+  /// it is skipped once they can't. Part of the failure run.
   ({int sessionId, int itemId})? _transientStreamFailure;
 
   /// The playlist revision of the latest seed; the failure of its load
@@ -2150,11 +2143,11 @@ class QueuePlayer extends Notifier<AudioState>
       state.queue.currentItemId != itemId ||
       _recoveryExhausted;
 
-  void _rescueStreamFailureOffline() {
+  void _rescueFailedStream() {
     final failure = _transientStreamFailure;
     if (failure == null) return;
     _transientStreamFailure = null;
-    _runTask('offline stream rescue', () async {
+    _runTask('stream rescue', () async {
       if (_recoveryIsStale(failure.sessionId, failure.itemId)) return;
       await _skipFailedItem(failure.sessionId, failure.itemId);
     });
@@ -2186,12 +2179,12 @@ class QueuePlayer extends Notifier<AudioState>
   /// file, null for a stream), not the catalog's current path, which may
   /// have changed since (a download committed meanwhile). A confirmed
   /// missing or damaged file (the damaged one is kept) falls
-  /// back to the stream online (never the same missing URI) or is skipped
-  /// offline; a confirmed gone track is skipped; a transient stream failure
-  /// is skipped offline (now, or once the app goes offline); other transient
-  /// and unknown failures never skip. A file replaced on the server is loaded
-  /// anew, whatever is current by then. A failure run that would return to an
-  /// item it already skipped stops instead of looping.
+  /// back to the stream (never the same missing URI), or is skipped while
+  /// streams can't play; a confirmed gone track is skipped; a transient
+  /// stream failure is skipped once streams can't play (now or later); other
+  /// transient and unknown failures never skip. A file replaced on the server
+  /// is loaded anew, whatever is current by then. A failure run that would
+  /// return to an item it already skipped stops instead of looping.
   Future<void> _onSourceFailure({
     required int? itemId,
     required String? trackUuid,
@@ -2239,7 +2232,8 @@ class QueuePlayer extends Notifier<AudioState>
       // classified as a stream failure. (Only that path: a newer download
       // is kept.)
       await reportIssues([LocalFileMissing(uuid, sourcePath!)]);
-    } else if (kind == SourceFailureKind.damagedLocalFile && !_isOffline) {
+    } else if (kind == SourceFailureKind.damagedLocalFile &&
+        !_streamsUnavailable) {
       // A present download that failed is only suspected: it streams
       // (the recovery below) and is marked damaged once that stream plays.
       // Offline it is skipped and never marked: a platform failure there
@@ -2247,14 +2241,13 @@ class QueuePlayer extends Notifier<AudioState>
       _downloadFaults.suspect(sessionId, itemId, uuid, sourcePath!);
     }
     _issues.publish(PlaybackSourceFailed(uuid, kind, errorCode: errorCode));
-    // A stream (no recorded download) that fails transiently: offline, it is
-    // unavailable like any streaming item and is skipped to the next
-    // downloaded one; online it never skips, but going offline
-    // later still rescues it. The classifier's own track check may be what
-    // took the app offline, so offline is read after classifying.
+    // A stream (no recorded download) that fails transiently is skipped to
+    // the next downloaded item while streams can't play, else once they
+    // can't. The classifier's own track check may be what made them so,
+    // hence the read after classifying.
     final streamed = sourcePath == null;
     if (kind == SourceFailureKind.transient && streamed) {
-      if (_isOffline) {
+      if (_streamsUnavailable) {
         _runTask('source recovery', () async {
           if (_recoveryIsStale(sessionId, itemId)) return;
           await _skipFailedItem(sessionId, itemId);
@@ -2287,7 +2280,7 @@ class QueuePlayer extends Notifier<AudioState>
         return;
       case SourceFailureKind.missingLocalFile ||
               SourceFailureKind.damagedLocalFile
-          when !_isOffline && entry != null:
+          when !_streamsUnavailable && entry != null:
         await _player.refreshLoadedSourcesForAvailabilityChanges([
           // The stream stand-in: no file, but its codecs, so an "original"
           // stream of a codec this device can't decode streams transcoded.

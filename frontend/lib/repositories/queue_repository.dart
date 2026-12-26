@@ -18,9 +18,9 @@ abstract final class QueueItemTypes {
   static const manual = 'manual';
 }
 
-/// A request has nothing to queue: no track to queue, or its current track
-/// is not among them (playback ends RejectedEmpty). Any other error while
-/// preparing is a failure.
+/// A request has nothing to queue: none of its tracks is in the library
+/// (playback ends RejectedEmpty). Any other error while preparing is a
+/// failure.
 class NothingToQueue extends StateError {
   NothingToQueue(super.message);
 }
@@ -231,6 +231,7 @@ class QueueRepository {
           );
         }
       }
+      final kept = await _placesInLibrary(trackUuids);
       if (activate) await _deactivateAll();
 
       final sessionId = await _createSessionRow(
@@ -242,13 +243,14 @@ class QueueRepository {
         shuffleEnabled: shuffleEnabled,
       );
 
-      await _insertItems(sessionId, QueueItemTypes.main, trackUuids, at: 0);
-
-      final count = await _requireItems(sessionId);
+      await _insertItems(sessionId, QueueItemTypes.main, [
+        for (final i in kept) trackUuids[i],
+      ], at: 0);
+      final itemIds = await getCanonicalItemIds(sessionId);
 
       if (playOrder != null) {
-        final itemIds = await getCanonicalItemIds(sessionId);
-        final orderedItemIds = [for (final i in playOrder) itemIds[i]];
+        final itemIdAt = Map.fromIterables(kept, itemIds);
+        final orderedItemIds = [for (final i in playOrder) ?itemIdAt[i]];
         await _replacePlayOrder(sessionId, orderedItemIds);
         // The order is given: never reshuffled.
         return _finishCreatedSession(
@@ -260,61 +262,42 @@ class QueueRepository {
 
       await _seedPlayOrderFromCanonical(sessionId);
 
-      final safeIndex = currentIndex.clamp(0, count - 1);
-      final currentItemId = await _itemIdAt(sessionId, safeIndex);
+      // The track asked for, else the next one that is left, else the last.
+      final start = lowerBound(kept, currentIndex).clamp(0, kept.length - 1);
       if (shuffleEnabled) {
-        final itemIds = await getCanonicalItemIds(sessionId);
         await _replacePlayOrder(sessionId, [
-          ...itemIds.take(safeIndex + 1),
-          ...itemIds.skip(safeIndex + 1).toList()..shuffle(_random),
+          ...itemIds.take(start + 1),
+          ...itemIds.skip(start + 1).toList()..shuffle(_random),
         ]);
       }
       return _finishCreatedSession(
         sessionId,
-        currentItemId,
+        itemIds[start],
         activate: activate,
       );
     });
   }
 
-  Future<int?> _itemIdAt(int sessionId, int playPosition) async {
-    final row = await _db
-        .customSelect(
-          'SELECT item_id FROM queue_session_play_order '
-          'WHERE session_id = ? AND play_position = ?',
-          variables: [
-            Variable.withInt(sessionId),
-            Variable.withInt(playPosition),
-          ],
-        )
-        .getSingleOrNull();
-    return row?.read<int>('item_id');
+  /// The places in [uuids] of the tracks that are in the library; throws
+  /// [NothingToQueue] when there is none. A sync may have deleted a track
+  /// since the list was read, and nothing would take its entry out again.
+  Future<List<int>> _placesInLibrary(List<String> uuids) async {
+    final known = await getLocalSourcesForUuids(uuids);
+    final places = [
+      for (var i = 0; i < uuids.length; i++)
+        if (known.containsKey(uuids[i])) i,
+    ];
+    if (places.isEmpty) throw NothingToQueue('No track to queue');
+    return places;
   }
 
-  /// Deletes and refuses a session with no items. Returns the item count.
-  Future<int> _requireItems(int sessionId) async {
-    final count = await _countItems(sessionId);
-    if (count == 0) {
-      await (_db.delete(
-        _db.queueSessions,
-      )..where((s) => s.id.equals(sessionId))).go();
-      throw NothingToQueue('Cannot create a queue session with no tracks');
-    }
-    return count;
-  }
-
-  /// Ends the creation of a session: [currentItemId] becomes current
-  /// (null: the current track was not inserted, refused); a session created
-  /// inactive is registered as prepared.
+  /// Ends the creation of a session: [currentItemId] becomes current; a
+  /// session created inactive is registered as prepared.
   Future<int> _finishCreatedSession(
     int sessionId,
-    int? currentItemId, {
+    int currentItemId, {
     required bool activate,
   }) async {
-    if (currentItemId == null) {
-      throw NothingToQueue('Current track was not inserted into the queue');
-    }
-
     await _setCurrentItem(sessionId, currentItemId);
     if (!activate) _prepared[sessionId] = null;
     return sessionId;
@@ -679,29 +662,30 @@ class QueueRepository {
   }
 
   /// Puts [uuids] before the other entries added by hand and returns the new
-  /// item ids, in the order of [uuids].
+  /// item ids, in the order of [uuids]. Tracks that left the library are left
+  /// out; [NothingToQueue] when none is left.
   Future<List<int>> prependManualItems(int sessionId, List<String> uuids) =>
       _fenced(() async {
-        if (uuids.isEmpty) return const [];
+        final kept = [for (final i in await _placesInLibrary(uuids)) uuids[i]];
         await _shiftSessionItemPositionsUp(
           sessionId: sessionId,
           queueType: QueueItemTypes.manual,
           afterPosition: -1,
-          shift: uuids.length,
+          shift: kept.length,
         );
-        return _insertManualItems(sessionId, uuids, at: 0);
+        return _insertManualItems(sessionId, kept, at: 0);
       });
 
-  /// Puts [uuids] after the other entries added by hand and returns the new
-  /// item ids, in the order of [uuids].
+  /// Puts [uuids] after the other entries added by hand; the rest as
+  /// [prependManualItems].
   Future<List<int>> appendManualItems(int sessionId, List<String> uuids) =>
       _fenced(() async {
-        if (uuids.isEmpty) return const [];
+        final kept = [for (final i in await _placesInLibrary(uuids)) uuids[i]];
         final end = await _countQueueTypeItems(
           sessionId,
           QueueItemTypes.manual,
         );
-        return _insertManualItems(sessionId, uuids, at: end);
+        return _insertManualItems(sessionId, kept, at: end);
       });
 
   /// Writes [uuids] to the free positions from [at] on.
