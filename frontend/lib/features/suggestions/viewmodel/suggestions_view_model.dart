@@ -85,7 +85,10 @@ class SuggestionsViewModel extends ViewModel<SuggestionsState>
 
   void _openRowMenu(SuggestionRail rail, String id, Rect anchor) {
     if (_find(rail, id) case final found?) {
-      final subject = LibraryItemSubject(TrackScope(found.track));
+      final subject = LibraryItemSubject(
+        TrackScope(found.track),
+        downloadedOnly: _picks.isDownloadedOnly,
+      );
       ref.read(effectsCommandsProvider).open(OpenItemMenu(subject, anchor));
     }
   }

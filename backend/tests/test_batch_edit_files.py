@@ -19,6 +19,7 @@ from app.routers import request_slot
 from app.routers import tracks as tracks_router
 from app.services import file_ops, track_editor
 from app.services.conversion import LibraryFolderUnusable
+from app.services.disk_marks import MARK_FILE
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_editor import TAG_WRITE_HEADROOM_BYTES
@@ -776,7 +777,8 @@ def test_a_database_failure_at_any_step_leaves_all_of_the_batch_or_none(
         rig.recover()
         assert rig.sql("SELECT * FROM edit_journal") == [], made
         assert rig.staged() == [], made
-        assert len([data for data in rig.files().values() if data is not None]) == 3, made
+        files = [name for name, data in rig.files().items() if data is not None]
+        assert len(files) == 4 and MARK_FILE in files, made
         if not failed:
             break
 

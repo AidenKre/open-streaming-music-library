@@ -12,6 +12,7 @@ import '../../helpers/library_row_name.dart';
 import '../../helpers/library_seed.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/steered_library_harness.dart';
 import '../../repositories/catalog_seed.dart';
 
@@ -35,19 +36,23 @@ class LibraryPageHarness extends SteeredLibraryHarness {
     required super.offline,
     required Set<String> onDevice,
     required bool isEmpty,
+    required bool hasSynced,
     required bool hasMany,
     required super.codecs,
   }) : _onDevice = onDevice,
        _isEmpty = isEmpty,
+       _hasSynced = hasSynced,
        _hasMany = hasMany;
 
   /// Not listened to yet. The tracks [onDevice] are downloaded. With [hasMany]
   /// there are [manyCount] more artists, 'Many 001' and so on, each with one
-  /// downloaded single.
+  /// downloaded single. Without [hasSynced] no complete sync has ended on the
+  /// device.
   static Future<LibraryPageHarness> create({
     bool offline = false,
     Set<String> onDevice = const {'m2'},
     bool isEmpty = false,
+    bool hasSynced = true,
     bool hasMany = false,
     CodecSupport codecs = const CodecSupport.unknown(),
   }) async {
@@ -55,6 +60,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
       offline: offline,
       onDevice: onDevice,
       isEmpty: isEmpty,
+      hasSynced: hasSynced,
       hasMany: hasMany,
       codecs: codecs,
     );
@@ -64,6 +70,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
 
   final Set<String> _onDevice;
   final bool _isEmpty;
+  final bool _hasSynced;
   final bool _hasMany;
   ProviderSubscription<LibraryState>? _page;
 
@@ -72,6 +79,7 @@ class LibraryPageHarness extends SteeredLibraryHarness {
 
   @override
   Future<void> seed(CatalogSeed seed) async {
+    if (_hasSynced) await seedTestBinding(db, reconciled: true);
     if (_isEmpty) return;
     for (final (id, name) in [(4, 'Ann'), (3, 'Bo'), (2, 'Cy'), (1, 'Di')]) {
       await seed.artist(id, name);

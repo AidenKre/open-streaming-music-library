@@ -103,6 +103,9 @@ void main() {
   _heldWithOthersTests();
   _markingTests();
   _changeTests();
+  _pressDuringChangeTests();
+  _typingOnTests();
+  _newNamesTests();
   _escapeTests();
   _leavingTests();
   _placeTests();
@@ -403,6 +406,105 @@ void _changeTests() {
     await give(['Mira Velde']);
     expect(_listed(tester), ['Mira Velde']);
     expect(_marked(tester), isEmpty);
+  });
+}
+
+void _pressDuringChangeTests() {
+  testWidgets('a finger that lifts after other names have come chooses none of '
+      'them, and one that lifts after the same names chooses its own', (
+    tester,
+  ) async {
+    final reports = <String>[];
+    Future<void> give(List<String> names) async {
+      await showFields(tester, [
+        _field(reports: reports, suggest: (_) => names),
+      ]);
+      await tester.pumpAndSettle();
+    }
+
+    const before = ['Miranda Okafor', 'Mira Velde', 'Mirage'];
+    await give(before);
+    await _type(tester, 'mir');
+
+    for (final (meanwhile, reported) in [
+      // Another name takes the place under the finger.
+      (['Mirage', 'Mirko Lindholm'], ['mir']),
+      (['Miranda Okafor', 'Mirage'], ['mir']),
+      (['Mirage', 'Miranda Okafor', 'Mira Velde'], ['mir']),
+      ([...before], ['mir', 'Mira Velde']),
+    ]) {
+      await give(before);
+      final finger = await tester.startGesture(
+        tester.getCenter(targetNamed('Mira Velde')),
+      );
+      await tester.pump();
+      await give(meanwhile);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(reports, reported, reason: '$meanwhile');
+    }
+  });
+}
+
+void _typingOnTests() {
+  testWidgets('Enter after one more letter leaves the typed text, also while '
+      'the names for the older text are still given', (tester) async {
+    final reports = <String>[];
+    final keys = <LogicalKeyboardKey>[];
+    await showFields(tester, [
+      _page(keys, _field(reports: reports, suggest: (_) => _names)),
+    ]);
+    await _type(tester, 'mir');
+    await _key(tester, _down);
+    expect(_marked(tester), ['Miranda Okafor']);
+
+    await typeIn(tester, _artist, 'k');
+    await tester.pumpAndSettle();
+    expect(_listed(tester), _names);
+    expect(_marked(tester), isEmpty);
+    await _key(tester, _enter);
+    expect(shownIn(tester, _artist), 'mirk');
+    expect(reports, ['mir', 'mirk']);
+    expect(keys, [_enter]);
+  });
+}
+
+void _newNamesTests() {
+  testWidgets('a list that was scrolled down stays there with the same names, '
+      'and starts at the top or at the marked one with new ones', (
+    tester,
+  ) async {
+    var given = [for (var i = 1; i <= 30; i++) 'Mira $i'];
+    Future<void> show() async {
+      await showFieldOnPhone(
+        tester,
+        _field(suggest: (_) => given),
+        top: 100,
+        keyboard: 336,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show();
+    await _type(tester, 'mir');
+    await tester.drag(targetNamed('Mira 2'), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    given = [...given];
+    await show();
+    expect(targetNamed('Mira 1').hitTestable(), findsNothing);
+    expect(targetNamed('Mira 30').hitTestable(), findsOne);
+
+    given = [for (var i = 1; i <= 30; i++) 'Mirko $i'];
+    await typeIn(tester, _artist, 'k');
+    await tester.pumpAndSettle();
+    expect(targetNamed('Mirko 1').hitTestable(), findsOne);
+    expect(targetNamed('Mirko 30').hitTestable(), findsNothing);
+
+    await _key(tester, _up);
+    given = ['Mirka', ...given];
+    await show();
+    expect(targetNamed('Mirka').hitTestable(), findsNothing);
+    expect(targetNamed('Mirko 30').hitTestable(), findsOne);
   });
 }
 

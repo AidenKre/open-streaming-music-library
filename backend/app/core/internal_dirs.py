@@ -95,14 +95,13 @@ def _refuse(message: str) -> Never:
     raise InternalDirRefused(message)
 
 
-def ensure_internal_dirs(
+def check_internal_dirs(
     music_library_dir: str | os.PathLike[str],
     *,
     import_trees: Sequence[str | os.PathLike[str] | tuple[str, str | os.PathLike[str]]],
-) -> tuple[Path, ...]:
-    """Validate every existing internal dir, then create the missing ones, so a
-    refusal happens before any write. Each import tree is a path or a
-    (setting_name, path) pair; the setting name is what a refusal reports."""
+) -> None:
+    """Validate every existing internal dir; writes nothing. Each import tree is a
+    path or a (setting_name, path) pair; the setting name is what a refusal reports."""
     dirs = internal_dirs(music_library_dir)
     for name, path in zip(INTERNAL_DIRS, dirs, strict=False):
         if not os.path.lexists(path):
@@ -121,6 +120,17 @@ def ensure_internal_dirs(
                 _refuse(f"{name} must not overlap {other_name}")
         if filesystem_id(path) != filesystem_id(music_library_dir):
             _refuse(f"{name} must be on the same filesystem as music_library_dir")
+
+
+def ensure_internal_dirs(
+    music_library_dir: str | os.PathLike[str],
+    *,
+    import_trees: Sequence[str | os.PathLike[str] | tuple[str, str | os.PathLike[str]]],
+) -> tuple[Path, ...]:
+    """``check_internal_dirs``, then create the missing ones, so a refusal happens
+    before any write."""
+    check_internal_dirs(music_library_dir, import_trees=import_trees)
+    dirs = internal_dirs(music_library_dir)
     for path in dirs:
         path.mkdir(exist_ok=True)
     return dirs

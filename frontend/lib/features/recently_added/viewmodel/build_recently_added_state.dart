@@ -10,16 +10,16 @@ import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/services/browse/library_rows.dart';
 import 'package:frontend/services/browse/paged_window.dart';
 import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/library_sync_status.dart';
 
-/// The state of a page or section from what the model says ([reading]), with
-/// its words as of [nowUtcMs]. [isBusy] is whether anything is being started.
+/// The state of a page or section from what the model says ([reading]).
+/// [isBusy] is whether anything is being started.
 RecentlyAddedState buildRecentlyAddedState(
   RecentlyAddedReading reading, {
-  required int nowUtcMs,
   required bool isBusy,
 }) => RecentlyAddedState(
   status: _status(reading),
-  content: _content(reading, nowUtcMs),
+  content: _content(reading),
   moreStatus: _moreStatus(reading),
   count: reading.count,
   isDownloadedOnly: reading.isDownloadedOnly,
@@ -53,24 +53,16 @@ LoadStatus _status(RecentlyAddedReading reading) {
         : const LoadingStatus();
   }
   return rows.every((list) => list.isSettledEmpty)
-      ? _emptyStatus(reading)
+      ? statusOfEmptyList(
+          message: emptyListMessage(
+            reading.shown.tab,
+            downloadedOnly: reading.isDownloadedOnly,
+          ),
+          hasMusic: reading.hasMusic,
+          hasSynced: reading.hasSynced,
+          syncLine: reading.syncLine,
+        )
       : const LoadingStatus();
-}
-
-LoadStatus _emptyStatus(RecentlyAddedReading reading) {
-  final hasMusic = reading.hasMusic;
-  if (hasMusic == null) return const LoadingStatus();
-  if (!hasMusic) return const EmptyStatus();
-  final what = switch (reading.shown.tab) {
-    null => 'music',
-    MediaKind.artists => 'artists',
-    MediaKind.albums => 'albums',
-    MediaKind.singles => 'singles',
-    MediaKind.tracks => 'tracks',
-  };
-  return EmptyStatus(
-    message: reading.isDownloadedOnly ? 'No downloaded $what' : 'No $what yet',
-  );
 }
 
 LoadStatus _moreStatus(RecentlyAddedReading reading) {
@@ -83,12 +75,12 @@ LoadStatus _moreStatus(RecentlyAddedReading reading) {
       : const ReadyStatus();
 }
 
-RecentlyAddedContent _content(RecentlyAddedReading reading, int nowUtcMs) {
+RecentlyAddedContent _content(RecentlyAddedReading reading) {
   final (:tab, :sort, filter: _, hasOnlyFirstRows: _) = reading.shown;
   List<RecentlyAddedRow<R>> rowsOf<R extends LibraryRow>(MediaKind kind) => [
     for (final item in reading.lists[kind]!.rows.items)
       if (_row(item, reading) case final R row)
-        RecentlyAddedRow(row, added: _added(item, nowUtcMs)),
+        RecentlyAddedRow(row, added: _added(item, reading.nowUtcMs)),
   ];
   if (tab != null) {
     return RecentlyAddedList(kind: tab, sort: sort, rows: rowsOf(tab));
