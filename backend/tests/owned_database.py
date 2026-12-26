@@ -19,7 +19,7 @@ from typing import Any, cast
 
 from app.database.browse import SearchResults, TrackChange
 from app.database.database import Database
-from app.database.track_writes import JournalRow, StagedMaster
+from app.database.track_writes import JournalRow
 from app.database.tracks import EditApplied
 from app.models.album import Album
 from app.models.artist import Artist
@@ -106,12 +106,8 @@ class OwnedTestDatabase(Database):
     list_journal_entries: Callable[..., list[dict]] = _with_default_owner(
         Database.list_journal_entries
     )
-    get_journal_entry: Callable[..., dict | None] = _with_default_owner(Database.get_journal_entry)
     has_journal_entry_for_uuid: Callable[..., bool] = _with_default_owner(
         Database.has_journal_entry_for_uuid
-    )
-    staged_master_copy: Callable[..., StagedMaster | None] = _with_default_owner(
-        Database.staged_master_copy
     )
     delete_journal_entry: Callable[..., None] = _with_default_owner(Database.delete_journal_entry)
     get_tracks_missing_cover_art: Callable[..., list[Track]] = _with_default_owner(

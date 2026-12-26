@@ -1,13 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -75,8 +73,8 @@ Future<BuildContext> _showTab(WidgetTester tester) async {
 }
 
 void _viewTrackTests() {
-  testWidgets('View track opens on top of the review, on no tab, and Back '
-      'returns to the typed tags', (tester) async {
+  testWidgets('View track closes the review, which has kept the typed tags, '
+      'and opens the track in the tab', (tester) async {
     final tab = await _showTab(tester);
     askForDestination(tab, OpenUploadReview(batchUuid: 'b-1', startAt: 'b'));
     _review
@@ -93,17 +91,15 @@ void _viewTrackTests() {
     await tester.tap(find.text('View track'));
     await tester.pumpAndSettle();
     final info = find.byType(GetInfoPage);
-    expect(tester.widget<GetInfoPage>(info).track.uuidId, 't-1');
-    expect(isAboveFrame(tester, info), isTrue);
-    expect(
-      ProviderScope.containerOf(tab).read(navigationProvider).pages,
-      isEmpty,
-    );
+    expect(tester.widget<GetInfoPage>(info).track.track.uuidId, 't-1');
+    expect(isAboveFrame(tester, info), isFalse);
+    expect(title, findsNothing);
+    expect(_review.calls, contains("edit {title: Typed}"));
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(info, findsNothing);
-    expect(tester.widget<EditableText>(title).controller.text, 'Typed');
+    expect(find.text('tab root'), findsOneWidget);
     await teardownTree(tester);
   });
 }

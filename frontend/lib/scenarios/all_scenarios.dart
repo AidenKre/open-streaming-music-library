@@ -2,6 +2,7 @@ import 'package:frontend/scenarios/features/album_scenarios.dart';
 import 'package:frontend/scenarios/features/artist_scenarios.dart';
 import 'package:frontend/scenarios/features/deletion_review_scenarios.dart';
 import 'package:frontend/scenarios/features/downloads_scenarios.dart';
+import 'package:frontend/scenarios/features/get_info_scenarios.dart';
 import 'package:frontend/scenarios/features/integrations_scenarios.dart';
 import 'package:frontend/scenarios/features/item_menu_scenarios.dart';
 import 'package:frontend/scenarios/features/library_scenarios.dart';
@@ -15,6 +16,7 @@ List<Scenario> allScenarios() => [
   ...artistScenarios(),
   ...deletionReviewScenarios(),
   ...downloadsScenarios(),
+  ...getInfoScenarios(),
   ...integrationsScenarios(),
   ...itemMenuScenarios(),
   ...libraryScenarios(),
