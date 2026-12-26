@@ -26,12 +26,12 @@ class PendingEditsBanner extends ConsumerWidget {
     final waiting =
         ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
     final colors = Theme.of(context).colorScheme;
-    final needsAttention = counts.conflicted > 0 || counts.rejected > 0;
-    final attention = needsAttention || waiting.isNotEmpty;
+    final attention =
+        counts.conflicted > 0 || counts.rejected > 0 || waiting.isNotEmpty;
     return Material(
       color: attention ? colors.errorContainer : colors.secondaryContainer,
       child: InkWell(
-        onTap: needsAttention
+        onTap: attention
             ? () => askForDestination(context, const OpenEditConflict())
             : null,
         child: Padding(
@@ -62,7 +62,7 @@ class PendingEditsBanner extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (needsAttention) const Text('Review'),
+              if (attention) const Text('Review'),
             ],
           ),
         ),

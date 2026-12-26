@@ -30,14 +30,7 @@ void main() {
     await tester.pump(); // first stream emission
     expect(find.text('1 edit rejected'), findsOneWidget);
 
-    await tester.tap(find.text('Review'));
-    final providers = ProviderScope.containerOf(
-      tester.element(find.byType(PendingEditsBanner)),
-    );
-    expect(
-      [for (final it in providers.read(effectsQueueProvider)) it.effect],
-      [const DestinationEffect(OpenEditConflict())],
-    );
+    await _expectReviewOpensTheSheet(tester);
     // Flush drift's stream-close timers, which the end of the scope sets.
     await teardownTree(tester);
   });
@@ -106,8 +99,8 @@ void main() {
     expect(find.text('3 edits pending'), findsOneWidget);
     expect(find.text(s1), findsOneWidget);
     expect(find.text(s2), findsOneWidget);
-    expect(find.text('Review'), findsNothing);
     expect(_bannerColor(tester), _colors(tester).errorContainer);
+    await _expectReviewOpensTheSheet(tester);
 
     await teardownTree(tester);
   });
@@ -143,6 +136,17 @@ void main() {
     expect(find.text('2 edits pending • 2 edits in conflict'), findsOneWidget);
     await teardownTree(tester);
   });
+}
+
+Future<void> _expectReviewOpensTheSheet(WidgetTester tester) async {
+  await tester.tap(find.text('Review'));
+  final providers = ProviderScope.containerOf(
+    tester.element(find.byType(PendingEditsBanner)),
+  );
+  expect(
+    [for (final it in providers.read(effectsQueueProvider)) it.effect],
+    [const DestinationEffect(OpenEditConflict())],
+  );
 }
 
 ColorScheme _colors(WidgetTester tester) =>
