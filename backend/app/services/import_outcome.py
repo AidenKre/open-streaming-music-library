@@ -106,7 +106,7 @@ def file_signature(path: Path) -> FileSignature | None:
 
 
 # A song that fails its check is judged broken only once it has not changed for this long.
-STILL_ARRIVING_S = 60
+_STILL_ARRIVING_S = 60
 
 
 def outcome_of_refused_song(path: Path, now: float) -> ImportOutcome:
@@ -114,7 +114,7 @@ def outcome_of_refused_song(path: Path, now: float) -> ImportOutcome:
     that changed just now may be a copy that pauses. Its date may also lie a little ahead,
     when the computer that writes it has another clock."""
     signature = file_signature(path)
-    if signature is not None and abs(now - signature.mtime_ns / 1e9) < STILL_ARRIVING_S:
+    if signature is not None and abs(now - signature.mtime_ns / 1e9) < _STILL_ARRIVING_S:
         return ImportOutcome.STILL_ARRIVING
     return ImportOutcome.FAILS_CHECK
 

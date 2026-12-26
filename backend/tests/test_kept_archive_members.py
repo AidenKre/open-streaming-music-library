@@ -100,6 +100,20 @@ def test_songs_of_one_name_in_two_folders_of_an_archive_are_told_apart(tmp_path:
     assert not archive.exists()
 
 
+def test_an_archive_is_kept_for_the_first_of_its_songs_that_waits(tmp_path: Path) -> None:
+    not_moved = ImportOutcome.MOVE_FAILED
+    archive = _zip(tmp_path / "import", {"a.mp3": b"a", "b.mp3": b"b"})
+    organize = _Organizer(a=[BUSY, IMPORTED], b=[not_moved, not_moved, IMPORTED])
+    ingestor = _ingestor(tmp_path, organize)
+
+    assert _ingest(ingestor, archive) is BUSY
+    assert _ingest(ingestor, archive) is not_moved
+    assert _ingest(ingestor, archive) is IMPORTED
+
+    assert organize.asked == ["a", "b", "a", "b", "b"]
+    assert not archive.exists()
+
+
 def test_a_kept_archive_is_read_anew_after_a_change_a_restart_or_its_return(
     tmp_path: Path,
 ) -> None:

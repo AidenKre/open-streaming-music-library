@@ -169,8 +169,8 @@ Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`
 
 - Moving a file back out of `.imported/` imports it again.
 - The "stays" lines are logged when the file first waits and when it changes, not at every try.
-- An archive still being copied waits until it is complete. A finished archive is unpacked once.
-- An archive that stays because of one song is unpacked again at each try, but its other songs are not imported a second time, even if they were edited or deleted in the app. The server forgets this when it restarts: the archive is then read anew.
+- An archive still being copied waits until it is complete.
+- A finished archive is unpacked once, unless one of its songs has to wait. It is then unpacked again at each try, but its other songs are not imported a second time, even if they were edited or deleted in the app. The server forgets this when it restarts: the archive is then read anew.
 - A RAR written without its end block (RAR before 3.0, or `-en`) is never imported.
 - The audio check trusts the `.flac` extension: a text file named `.flac` is imported as a track with empty tags that cannot play.
 
