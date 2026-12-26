@@ -134,7 +134,11 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     final AlbumState(:header, :offersDeleteDownloads, :isBusy) = state;
     if (header == null || !offersDeleteDownloads || isBusy) return;
     unawaited(
-      _runner.askToDeleteDownloads(_albumNow, count: header.downloadedCount),
+      _runner.askToDeleteDownloads(
+        _albumNow,
+        count: header.downloadedCount,
+        isWanted: () => ref.mounted,
+      ),
     );
   }
 
