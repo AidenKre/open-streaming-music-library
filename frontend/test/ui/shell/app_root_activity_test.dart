@@ -73,5 +73,10 @@ void _nextSessionTests() {
     stage.frame = 'north';
     await stage.settle();
     expect(_rowsOf(stage), isEmpty);
+
+    // The feed hears of everything for this frame too.
+    await stage.openPanel();
+    await _failUpload(stage);
+    expect(_rowsOf(stage), [('Upload ended', true)]);
   });
 }

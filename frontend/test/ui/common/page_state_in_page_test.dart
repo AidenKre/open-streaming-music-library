@@ -21,6 +21,7 @@ void main() {
 
   _fillTests();
   _readyTests();
+  _tryAgainTests();
 }
 
 /// One of each status that is not ready, with all it can have.
@@ -132,15 +133,22 @@ void _fillTests() {
   });
 }
 
-/// A page with [count] rows below [line], whose refresh waits for [refreshed].
+/// A page with [count] rows below [line], whose syncs end with [refreshed].
+/// [onSync] is told the button that asked for each.
 PageSpec _readyPage(
   int count, {
   required SyncLine line,
   required Future<void> refreshed,
   ValueChanged<int>? onBuild,
+  ValueChanged<String>? onSync,
 }) => PageSpec(
   title: const PageTitle('Library'),
-  refresh: RefreshButton(onRefresh: () => refreshed),
+  refresh: RefreshButton(
+    onRefresh: () async {
+      onSync?.call('Refresh');
+      await refreshed;
+    },
+  ),
   body: [
     PageState(
       status: const ReadyStatus(),
@@ -150,7 +158,10 @@ PageSpec _readyPage(
         SliverToBoxAdapter(
           child: SyncLineView(
             line: line,
-            onTryAgain: () {},
+            onTryAgain: () async {
+              onSync?.call('Try again');
+              await refreshed;
+            },
             onOpenSettings: () {},
           ),
         ),
@@ -159,6 +170,36 @@ PageSpec _readyPage(
     ),
   ],
 );
+
+void _tryAgainTests() {
+  testWidgets('Try again after a failed sync takes no second press until the '
+      'sync is over, and neither does Refresh', (tester) async {
+    final gate = Completer<void>();
+    final asked = <String>[];
+    await PageStage(tester).show(
+      _readyPage(
+        3,
+        line: const SyncFailedLine(),
+        refreshed: gate.future,
+        onSync: asked.add,
+      ),
+    );
+    Future<void> pressBoth() async {
+      await pressButton(tester, 'Try again');
+      await tester.tap(find.byType(RefreshButton));
+      await tester.pump();
+    }
+
+    await pressBoth();
+    await pressBoth();
+    expect(asked, ['Try again']);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    await pressBoth();
+    expect(asked, ['Try again', 'Try again', 'Refresh']);
+  });
+}
 
 void _readyTests() {
   for (final count in [3, 300]) {

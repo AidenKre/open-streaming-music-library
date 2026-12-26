@@ -386,7 +386,7 @@ Widget _syncLine(SyncLine line) => SliverPadding(
   sliver: SliverToBoxAdapter(
     child: SyncLineView(
       line: line,
-      onTryAgain: _ignore,
+      onTryAgain: () async {},
       onOpenSettings: _ignore,
     ),
   ),

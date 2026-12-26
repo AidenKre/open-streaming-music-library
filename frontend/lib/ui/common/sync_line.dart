@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/ui/design/refresh_button.dart';
 
 import 'status_line.dart';
 
@@ -22,7 +23,10 @@ class SyncLineView extends StatefulWidget {
   });
 
   final SyncLine line;
-  final VoidCallback onTryAgain;
+
+  /// Syncs again. The refresh buttons of the page are busy until it completes.
+  final Future<void> Function() onTryAgain;
+
   final VoidCallback onOpenSettings;
 
   /// Around the words, while there are any.
@@ -57,7 +61,10 @@ class _SyncLineViewState extends State<SyncLineView> {
     NoSyncLine() || SyncingLine() => const SizedBox.shrink(),
     SyncFailedLine() => _failed(
       SyncFailedLine.sentence,
-      action: (label: 'Try again', onTap: widget.onTryAgain),
+      action: (
+        label: 'Try again',
+        onTap: () => RefreshScope.run(context, widget.onTryAgain),
+      ),
     ),
     SyncRefusedLine(:final message) => _failed(message!),
     ServerRestoredLine() => _failed(

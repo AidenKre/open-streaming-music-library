@@ -36,7 +36,7 @@ Future<void> _pump(
   tester,
   SyncLineView(
     line: line,
-    onTryAgain: () => reports!.add('Try again'),
+    onTryAgain: () async => reports!.add('Try again'),
     onOpenSettings: () => reports!.add('Settings'),
   ),
   width: 354,
