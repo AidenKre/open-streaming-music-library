@@ -1,5 +1,6 @@
 """Per-owner ingest pipeline."""
 
+import functools
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -8,6 +9,7 @@ from pathlib import Path
 from app.core.invariant import not_none
 from app.database import ANY_OWNER
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.library import Library, library_root
 from app.models.track import Track
 from app.services import audio_identity, metadata
@@ -36,6 +38,12 @@ def _imported_hook(
     return lambda track, signature: on_imported(
         track.uuid_id, user_id, Path(track.file_path), signature
     )
+
+
+def _note_move(library: Library, track: Track) -> Callable[[], None]:
+    row = JournalRow("relocate", track.uuid_id, new_path=str(track.file_path))
+    [entry] = library.insert_journal_entries([row])
+    return lambda: library.delete_journal_entry(entry)
 
 
 def make_pipeline(
@@ -108,7 +116,7 @@ def make_pipeline(
                 library, TrackLocks() if track_locks is None else track_locks, identity_signal
             ),
             owner_id=user["id"],
-            path_claimed=lambda path: database.library_path_claimed(str(path), owner_id=ANY_OWNER),
+            note_move=functools.partial(_note_move, library),
             name_attempts=(
                 OrganizerContext.name_attempts if pool is None else name_attempts(pool.hard_maximum)
             ),
