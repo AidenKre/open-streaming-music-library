@@ -517,22 +517,22 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
         value = format_tags.get(spec.file_tag)
         if spec.value_type == "year":
             value = year_from_date(value)
-        setattr(metadata, spec.key, _kept_value(spec, value))
+        setattr(metadata, spec.key, _limited_value(spec, value))
 
     return metadata
 
 
-def _kept_value(spec: EditFieldSpec, value: object) -> object:
-    """``value`` as a tag of ``spec`` is kept: a blank text or an impossible number is
+def _limited_value(spec: EditFieldSpec, value: object) -> object:
+    """``value`` within the limits of a tag of ``spec``: a blank text or an impossible number is
     unknown, a long text is cut."""
     if spec.value_type == "int":
         return _parse_track_number(value)
     return known_text(value[:TAG_TEXT_MAX_CHARS]) if isinstance(value, str) else value
 
 
-def kept_tags(tags: Mapping[str, object]) -> dict[str, object]:
+def limited_tags(tags: Mapping[str, object]) -> dict[str, object]:
     """``tags``, keyed by field, within the limits of the tags read from a file."""
-    return {spec.key: _kept_value(spec, tags.get(spec.key)) for spec in EDIT_FIELD_SPECS}
+    return {spec.key: _limited_value(spec, tags.get(spec.key)) for spec in EDIT_FIELD_SPECS}
 
 
 class CoverArtTooLarge(Exception):

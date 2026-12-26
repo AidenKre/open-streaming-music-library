@@ -155,16 +155,20 @@ def test_a_probe_that_could_not_run_raises_and_the_file_is_checked_again(
     assert refresh(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
 
 
-def _times_out_once(monkeypatch: pytest.MonkeyPatch, unprobed: str) -> None:
-    """Conversions probe for real; the tool times out the first time it is asked for a
+def _times_out_once(
+    monkeypatch: pytest.MonkeyPatch, unprobed: str, at: int, converted_codec: str
+) -> None:
+    """Conversions probe for real; the tool times out the ``at``-th time it is asked for a
     path that holds ``unprobed``."""
-    missed: list[str] = []
+    asked: list[str] = []
 
     def run(cmd: list[str], **kwargs: object) -> CaptureResult:
-        if unprobed in cmd[-1] and not missed:
-            missed.append(cmd[-1])
-            raise CaptureTimeout("ffprobe timed out")
-        stream = {"codec_type": "audio", "codec_name": "alac", "duration": "1.0"}
+        if unprobed in cmd[-1]:
+            asked.append(cmd[-1])
+            if len(asked) == at:
+                raise CaptureTimeout("ffprobe timed out")
+        codec = converted_codec if ".tagged." in cmd[-1] else "alac"
+        stream = {"codec_type": "audio", "codec_name": codec, "duration": "1.0"}
         answer = json.dumps({"streams": [stream], "format": {}})
         return CaptureResult(returncode=0, stdout=answer.encode(), stderr="")
 
@@ -185,10 +189,12 @@ def test_a_conversion_whose_probe_could_not_run_fails_and_keeps_the_original(
     monkeypatch.setattr(conv_mod, "transcode", bound_to(transcode)(converted))
     monkeypatch.setattr(conv_mod, "write_metadata_tags", copied)
 
-    # The converted copy first: its sentence held already, the original's did not.
-    for folder_name, unprobed, text in (
-        ("copy", ".tagged.", PROBE_FAILED_ERROR),
-        ("source", "song.flac", AUDIO_CHECK_STOPPED_ERROR),
+    # A lossy target has no audio check: the lengths of both files are compared.
+    for folder_name, target, unprobed, at, text in (
+        ("copy", "alac", ".tagged.", 1, PROBE_FAILED_ERROR),
+        ("source", "alac", "song.flac", 1, AUDIO_CHECK_STOPPED_ERROR),
+        ("length of source", "mp3", "song.flac", 1, AUDIO_CHECK_STOPPED_ERROR),
+        ("length of copy", "mp3", ".tagged.", 2, AUDIO_CHECK_STOPPED_ERROR),
     ):
         folder = tmp_path / folder_name
         folder.mkdir()
@@ -199,13 +205,14 @@ def test_a_conversion_whose_probe_could_not_run_fails_and_keeps_the_original(
         source = conv._root(folder) / "song.flac"
         source.write_bytes(b"original")
         track = conv._add_track(db, source, codec="flac")
-        job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "alac", None, track.revision)
-        _times_out_once(monkeypatch, unprobed)
+        bitrate = 192 if target == "mp3" else None
+        job_id = orch.enqueue(conv._lib(orch), track.uuid_id, target, bitrate, track.revision)
+        _times_out_once(monkeypatch, unprobed, at, target)
 
         conv._run_submitted(coordinator)
 
         job = must(db.get_conversion_job(job_id))
-        assert (job["status"], job["error_text"]) == ("failed", text), unprobed
+        assert (job["status"], job["error_text"]) == ("failed", text), folder_name
         assert source.read_bytes() == b"original"
 
 

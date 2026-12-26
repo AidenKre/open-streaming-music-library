@@ -890,9 +890,10 @@ def _safe_component(value: str | None) -> str | None:
     """Sanitize a folder-name component, collapsing an unusable value (empty,
     ``.``/``..``, all-illegal) to ``None`` so the track simply isn't foldered
     under it rather than raising mid-relocation."""
-    if value is None or not value.strip():
+    name = (value or "").strip()
+    if not name:
         return None
     try:
-        return sanitize_path_component(value.strip())
+        return sanitize_path_component(name)
     except UnsafePathComponent:
         return None

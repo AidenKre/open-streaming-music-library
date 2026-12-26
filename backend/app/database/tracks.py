@@ -48,7 +48,7 @@ from app.database.track_writes import (
     _SizeUnchanged,
 )
 from app.models.batch_edit import TrackBatchEditRequest
-from app.models.edit_fields import EDIT_FIELD_SPECS
+from app.models.edit_fields import EDIT_FIELD_SPECS, known_text
 from app.models.track import Track
 
 # Importers take these two from here.
@@ -265,15 +265,8 @@ class TracksPart(DatabaseCore):
         # long as some identity survives. album_artist counts: effective_artist
         # prefers it over artist, so a compilation track whose album_artist
         # remains keeps full library identity.
-        def _blank(v: object) -> bool:
-            return v is None or (isinstance(v, str) and not v.strip())
-
-        if (
-            _blank(new["title"])
-            and _blank(new["artist"])
-            and _blank(new["album"])
-            and _blank(new["album_artist"])
-        ):
+        names = ("title", "artist", "album", "album_artist")
+        if all(known_text(new[col]) is None for col in names):
             raise EmptyTrackEdit(uuid_id)
 
         # No effective artist ⇒ artist cleared; both ids are None (an album row
