@@ -9,7 +9,6 @@ import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/sync_line.dart';
-import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
@@ -25,10 +24,10 @@ import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/last_syncs.dart';
-import 'package:frontend/services/library_actions.dart' show failureMessageOf;
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/services/live_value.dart';
+import 'package:frontend/services/run_or_tell.dart';
 import 'package:frontend/services/session/server_name.dart';
 import 'package:frontend/services/stale_downloads_provider.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
@@ -85,10 +84,9 @@ class SyncStorageViewModel extends ViewModel<SyncStorageState>
 
   @override
   void retryHistory() => unawaited(
-    _run(
+    ref.read(runOrTellProvider)(
       ref.read(historyDiagnosticsActionsProvider).retry,
-      ref.read(effectsCommandsProvider),
-      "Couldn't retry the history sync.",
+      failure: "Couldn't retry the history sync.",
     ),
   );
 
@@ -101,7 +99,7 @@ class SyncStorageViewModel extends ViewModel<SyncStorageState>
         .firstWhereOrNull((pair) => pair.server.payload.eventUuid == eventUuid);
     if (conflict == null) return;
     final actions = ref.read(historyDiagnosticsActionsProvider);
-    final effects = ref.read(effectsCommandsProvider);
+    final runOrTell = ref.read(runOrTellProvider);
     ref
         .read(promptCommandsProvider)
         .publish(
@@ -112,26 +110,14 @@ class SyncStorageViewModel extends ViewModel<SyncStorageState>
                 "server's.",
             confirmLabel: "Keep the server's version",
             onConfirm: () => unawaited(
-              _run(
+              runOrTell(
                 () => actions.keepServerVersion(conflict.server),
-                effects,
-                "Couldn't keep the server's version.",
+                failure: "Couldn't keep the server's version.",
               ),
             ),
             onCancel: () {},
           ),
         );
-  }
-
-  /// Does [action], and has [effects] say [failure] when it does not go
-  /// through, also when the page is closed by then.
-  static Future<void> _run(
-    Future<void> Function() action,
-    EffectsCommands effects,
-    String failure,
-  ) async {
-    final message = await failureMessageOf(action, failure);
-    if (message != null) effects.showToast(ToastMessage(message));
   }
 
   @override

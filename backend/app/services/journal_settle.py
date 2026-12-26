@@ -45,6 +45,7 @@ from app.services.journal_recovery import (
     replay_staged_copy,
     row_root,
 )
+from app.services.lost_tracks import LossUnknown, is_gone
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.path_sanitize import PathEscapesRoot, assert_name_within
 from app.services.recovery_audio import (
@@ -52,6 +53,7 @@ from app.services.recovery_audio import (
     MAKE_TRACK,
     PROBE_OK,
     PROBE_REFUSED,
+    PROBE_UNKNOWN,
     REDUNDANT,
     UNREADABLE,
     AudioReading,
@@ -120,7 +122,7 @@ def reconcile_journal(
         except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
-                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
+                if isinstance(e, (JournalOwnershipUnproven, JournalRowKept, LossUnknown))
                 else type(e).__name__
             )
             operator_logger.warning(
@@ -166,7 +168,7 @@ class _Row:
         self.N = Path(new) if self.relocating and new else None
         self.T = Path(entry["temp_path"]) if entry["temp_path"] else None
         self.D = database.get_track_file_path(self.uuid, owner_id=self.owner)
-        self.in_place = self.D is not None and _stat_regular(self.D)
+        self.in_place = self.D is not None and os.path.isfile(self.D)
         self.final: str | None = self.D  # the track's file once settled
         # Anything at the staged name (a dangling link too) means no move consumed it.
         self.t_lex = self.T is not None and os.path.lexists(self.T)
@@ -409,6 +411,9 @@ class _Row:
         """The track is gone: nothing to compare with. Library files become
         tracks when readable; a staged copy goes only when another copy is there,
         else it is the only copy and is placed under the recovered name."""
+        if self.S is None:
+            for path in filter(None, paths):
+                is_gone(path, self.root)  # raises while that cannot be told: the row stays
         self.orphans = [p for p in paths if self.usable(p, None)]
         if self.R is not None and self.S == self.R:
             self.orphans.append(self.R)
@@ -417,7 +422,7 @@ class _Row:
                 self.delete_temp = True
             else:
                 self.staged_orphan = True
-        self.phrases.append("the track is gone")
+        self.phrases.append("the track is gone" if self.O or self.T else "an import was cut off")
 
     def _staged_by_proof(self) -> None:
         """The track's own file is in place: the operation's staged copy goes (rule
@@ -524,6 +529,8 @@ class _Row:
                 self._apply_verdict(path, reference)
         for path in self.orphans:
             reading = self.read(path)
+            if reading.probe == PROBE_UNKNOWN:
+                raise JournalRowKept("a file could not be examined")
             if reading.probe == PROBE_OK:
                 self.in_library.append((path, reading))
             else:
@@ -808,11 +815,3 @@ def end_swap_job(database: Database, entry: dict, error_text: str | None) -> Non
         error_text=error_text,
         retryable=None if error_text is None else SWAP_TEXT_RETRYABLE[error_text],
     )
-
-
-def _stat_regular(path: str) -> bool:
-    """Whether ``path`` (following a symlink) is a regular file."""
-    try:
-        return Path(path).is_file()
-    except OSError:
-        return False

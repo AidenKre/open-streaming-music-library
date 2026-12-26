@@ -70,7 +70,6 @@ class ClickPlayer extends QueuePlayer {
   Future<ActivationResult> activatePreparedSession(
     int sessionId,
     PlaybackTarget target, {
-    required bool autoPlay,
     required int requestRevision,
     required bool followsShuffle,
   }) async {

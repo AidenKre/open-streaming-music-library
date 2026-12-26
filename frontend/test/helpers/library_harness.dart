@@ -20,6 +20,7 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import '../repositories/catalog_seed.dart';
 import 'activity_fakes.dart';
 import 'fake_library_actions.dart';
+import 'logged_failures.dart';
 import 'queued_destinations.dart';
 import 'recording_queue_player.dart';
 import 'run_async_until.dart';
@@ -44,6 +45,7 @@ abstract class LibraryHarness {
   final conversions = FakeConversionJobs();
   final sync = RecordingTrackSync();
   final _downloadVersion = testValue(0);
+  final failures = LoggedFailures();
 
   late final container = testContainer(
     db: db,
@@ -59,6 +61,7 @@ abstract class LibraryHarness {
       conversionJobsProvider.overrideWith(() => conversions),
       actionsOverride,
       queuePlayerProvider.overrideWith(() => player),
+      failures.override,
       ...overrides,
     ],
   );

@@ -200,6 +200,11 @@ class TracksPart(DatabaseCore):
                     fingerprinter_present=fingerprinter_present,
                     file_size=file_size,
                 )
+                # The note of the import goes in the commit that adds its track.
+                conn.execute(
+                    "DELETE FROM edit_journal WHERE uuid_id = ? AND owner_id = ?",
+                    (track.uuid_id, owner_id),
+                )
 
             return True
         except (CoverArtGone, TrackPathTaken):
@@ -638,31 +643,6 @@ class TracksPart(DatabaseCore):
                 ).fetchone()
                 is not None
             )
-
-    def library_path_claimed(self, path: str, *, owner_id: Owner) -> bool:
-        """True when a journal of ``owner_id`` (of any owner with ``ANY_OWNER``)
-        names ``path``: an upload commit's ``final_path``, or an edit journal's
-        ``old_path``, ``new_path`` or ``temp_path``. Paths compare by the
-        canonical caseless form ``track_path_in_use`` compares. Those tables hold
-        journals in flight and finished ones not yet cleaned, so their non-null
-        paths are read and compared here. Answering "claimed" too often is the
-        safe side."""
-        suffix, params = _and_owner("owner_id", owner_id)
-        wanted = _fold_path(path)
-        with self._connection() as conn:
-            rows = conn.execute(
-                # Reason: only the fixed owner suffix is spliced; values are bound.
-                "SELECT final_path FROM upload_commit_journal WHERE final_path IS NOT NULL"  # noqa: S608
-                + suffix
-                + " UNION ALL SELECT old_path FROM edit_journal WHERE old_path IS NOT NULL"
-                + suffix
-                + " UNION ALL SELECT new_path FROM edit_journal WHERE new_path IS NOT NULL"
-                + suffix
-                + " UNION ALL SELECT temp_path FROM edit_journal WHERE temp_path IS NOT NULL"
-                + suffix,
-                (*params, *params, *params, *params),
-            ).fetchall()
-        return any(_fold_path(row[0]) == wanted for row in rows)
 
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
         """Every track (of ``owner_id``, or of any owner with ``ANY_OWNER``) whose

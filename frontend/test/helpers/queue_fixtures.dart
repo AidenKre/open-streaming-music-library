@@ -3,6 +3,17 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/queue_track_removal.dart';
 
+/// The track `u<itemId>` as an engine is handed it, at the place [itemId].
+QueuePlaybackEntry playbackEntry(int itemId, {String? filePath}) =>
+    QueuePlaybackEntry(
+      itemId: itemId,
+      queueType: QueueItemTypes.main,
+      canonicalPosition: itemId,
+      playPosition: itemId,
+      uuidId: 'u$itemId',
+      filePath: filePath,
+    );
+
 extension StoredQueue on QueueRepository {
   Future<List<QueueTrackEntry>> tracksInPlayOrder(int sessionId) async =>
       getSessionTracksPage(
