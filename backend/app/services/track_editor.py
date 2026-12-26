@@ -25,11 +25,7 @@ from app.database import DatabaseError, DatabaseRefused
 from app.database.batch_edits import BatchPlanChanged, PreparedCopy, SavedBatch, batch_answer
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
-from app.database.tracks import (
-    SIZE_UNCHANGED,
-    RevisionConflict,
-    normalize_edit_fields,
-)
+from app.database.tracks import SIZE_UNCHANGED, RevisionConflict, normalize_edit_fields
 from app.library import Library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
@@ -44,6 +40,7 @@ from app.services.identity_wakeup import Notifier
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
 # (start-up); these names stay importable from here.
 from app.services.journal_recovery import (  # noqa: F401
+    EarlierChangeRefused,
     JournalOwnershipUnproven,
     JournalRecoveryDeferred,
     PendingOldMasters,
@@ -193,6 +190,7 @@ def _batch_step(uuid_id: str, title: str | None) -> Iterator[None]:
         MasterFileRefused,
         MasterWriteError,
         NewFolderRefused,
+        EarlierChangeRefused,
         TagWriteError,
     ) as error:
         raise TrackStopsBatch(uuid_id, title, error) from error
@@ -495,7 +493,7 @@ class TrackEditor:
         )
         if library.has_journal_entry_for_uuid(uuid_id):
             if refusal is not None:
-                raise NewFolderRefused() from refusal
+                raise EarlierChangeRefused() from refusal
             raise MasterWriteError("an earlier file operation on this track could not be finished")
 
     def _plan_copy(self, library: Library, track: Track, fields: dict) -> _PlannedCopy | None:

@@ -823,13 +823,12 @@ def test_a_failed_swap_is_finished_by_the_running_server(rig: FileRig) -> None:
     assert len(rig.writer.sources) == 3
 
 
-def _no_right_to_write(track: Track) -> dict[str, object]:
+def _earlier_change_refused(track: Track) -> dict[str, object]:
     return _stopped_by(
         track,
         "track_folder_not_writable",
-        "The server doesn't have permission to write to the folder where the file of "
-        f'"{track.metadata.title}" would go. The server\'s admin needs to fix it.'
-        " Nothing was changed.",
+        "The server doesn't have permission to finish an earlier change to the file of "
+        f'"{track.metadata.title}". The server\'s admin needs to fix it. Nothing was changed.',
     )
 
 
@@ -859,7 +858,7 @@ def test_a_swap_refused_for_lack_of_permission_is_told_until_the_server_may_writ
     body = {"base_revision": rig.track(late.uuid_id).revision, "write_mode": "db_and_master"}
     single = rig.client.patch(f"/tracks/{late.uuid_id}", json=body | {"genre": "Jazz"})
 
-    assert (batch.status_code, batch.json()["detail"]) == (500, _no_right_to_write(late))
+    assert (batch.status_code, batch.json()["detail"]) == (500, _earlier_change_refused(late))
     detail = single.json()["detail"]
     assert (single.status_code, detail["error"], detail["retryable"]) == (
         500,
@@ -896,7 +895,7 @@ def test_an_old_file_that_may_not_be_deleted_goes_with_the_next_edit_that_may(
 
     refused = rig.write(_now(rig, album), genre="Rock")
 
-    assert (refused.status_code, refused.json()["detail"]) == (500, _no_right_to_write(kept))
+    assert (refused.status_code, refused.json()["detail"]) == (500, _earlier_change_refused(kept))
 
     # The admin repairs the rights of the folder and its files, which changes ctime.
     os.chmod(kept.file_path, 0o640)

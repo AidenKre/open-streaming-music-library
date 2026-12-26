@@ -335,7 +335,7 @@ def settle_old_masters(
                     prune_empty_dirs(move.source.parent, root)
                 library.delete_journal_entry(entry_id)
             except PermissionError as e:
-                # The operator is told which file: the next edit's answer is about a folder.
+                # The operator is told which file: the next edit's answer names only the track.
                 report_permission_refusal(
                     user_id=library.owner_id,
                     root=root,

@@ -124,6 +124,17 @@ def new_folder_not_writable() -> TrackEditError:
     )
 
 
+def earlier_change_unfinished() -> TrackEditError:
+    """The code of ``new_folder_not_writable``: a right the admin has to give."""
+    return TrackEditError(
+        500,
+        "track_folder_not_writable",
+        "The server doesn't have permission to finish an earlier change to this track's file. "
+        "The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+    )
+
+
 def tags_never_written() -> TrackEditError:
     """A 422, as ``batch_file_never_written``."""
     return TrackEditError(
@@ -140,6 +151,17 @@ def batch_folder_not_writable(uuid_id: str, title: str | None) -> TrackEditError
         "track_folder_not_writable",
         "The server doesn't have permission to write to the folder where the file of "
         f"{_named(title)} would go. The server's admin needs to fix it. Nothing was changed.",
+        retryable=False,
+        uuid_id=uuid_id,
+    )
+
+
+def batch_earlier_change_unfinished(uuid_id: str, title: str | None) -> TrackEditError:
+    return TrackEditError(
+        500,
+        "track_folder_not_writable",
+        "The server doesn't have permission to finish an earlier change to the file of "
+        f"{_named(title)}. The server's admin needs to fix it. Nothing was changed.",
         retryable=False,
         uuid_id=uuid_id,
     )

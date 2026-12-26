@@ -245,6 +245,11 @@ class JournalRecoveryDeferred(Exception):
     """A journal row that only startup recovery may finish; it is kept."""
 
 
+class EarlierChangeRefused(Exception):
+    """An earlier file operation on the track could not be finished because
+    permission is still refused: the edit was not made."""
+
+
 class _ConversionFileUnproven(JournalRecoveryDeferred):
     """A same-file convert row whose track's recorded size does not show which
     file is on disk (``_conversion_file_unproven``): kept for the next start."""
