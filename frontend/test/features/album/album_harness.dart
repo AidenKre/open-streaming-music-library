@@ -190,16 +190,8 @@ class AlbumHarness extends SteeredLibraryHarness {
   }
 
   /// Presses Delete downloads of Air and waits for its question.
-  Future<ConfirmPrompt> askToDelete() async {
-    final before = container.read(activePromptProvider);
-    commands().pressDeleteDownloads();
-    final question = await firstState(
-      activePromptProvider,
-      (prompt) => prompt != null && !identical(prompt, before),
-      describe: (prompt) => 'the question ${prompt?.title}',
-    );
-    return question!;
-  }
+  Future<ConfirmPrompt> askToDelete() =>
+      questionAfter(() => commands().pressDeleteDownloads());
 
   List<ToastMessage> get toasts => queuedToasts(container);
 
