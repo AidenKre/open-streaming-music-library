@@ -118,7 +118,10 @@ def library_track(
         "bits_per_sample": exact.bits_per_sample,
     }
     values.update(identity or {})
-    return add_track(db, music / "lib" / f"t-{new_uuid()}.flac", owner_id=owner_id, identity=values)
+    path = music / "lib" / f"t-{new_uuid()}.flac"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(content)  # a track with no file is no copy of anything
+    return add_track(db, path, owner_id=owner_id, identity=values)
 
 
 def library_copy(

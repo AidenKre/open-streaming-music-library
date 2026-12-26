@@ -1,6 +1,7 @@
 """``POST /tracks/deletions``.
 
-``{operation_uuid, targets: [{uuid_id, base_revision}], confirmed_count}``: the
+``{operation_uuid, targets: [{uuid_id, base_revision}], confirmed_count}``, with
+an optional ``must_remain`` (a UUID that is none of the targets): the
 whole shape, the count (1-100 distinct) and ``confirmed_count`` are validated
 before anything is written; then the job is accepted durably and the route
 answers 202 with the job. An exact retry answers the same job and writes no
@@ -169,6 +170,23 @@ def test_a_changed_body_under_the_same_uuid_is_409_operation_conflict(
     assert (detail["error"], detail["retryable"]) == ("operation_conflict", False)
     assert _counts(client) == counts
     assert sql_rows(client, "SELECT * FROM deletion_job_items ORDER BY position") == items
+
+
+def test_the_copy_that_must_remain_is_checked_and_is_part_of_the_request(
+    client: AppClient,
+) -> None:
+    body = {**_body((A, 1)), "must_remain": B}
+    assert client.post(PATH, json=body).status_code == 202
+    counts = _counts(client)
+
+    for changed in (_body((A, 1)), {**body, "must_remain": UNKNOWN}):
+        response = client.post(PATH, json=changed)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["error"] == "operation_conflict"
+    for kept in (A, A.upper(), "not-a-uuid"):
+        invalid = {**_body((A, 1), op=str(uuid.uuid4())), "must_remain": kept}
+        assert client.post(PATH, json=invalid).status_code == 422, kept
+    assert _counts(client) == counts
 
 
 def test_a_hundred_targets_are_accepted(client: AppClient) -> None:
