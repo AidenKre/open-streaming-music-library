@@ -47,7 +47,6 @@ ItemMenuReading watchItemMenuReading(
     scope,
     isAnchored: isAnchored,
   ),
-  TracksScope() => subject.refusePickedList(),
 };
 
 bool _watchIsCurrentEntry(Ref ref, ItemMenuSubject subject) =>
