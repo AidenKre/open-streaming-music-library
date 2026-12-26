@@ -1371,7 +1371,7 @@ class TestEndToEndConversion:
         db, orch, coordinator = _make_orchestrator(tmp_path)
         install_conversion_tools(monkeypatch, orch)
         source = _root(tmp_path) / "song.flac"
-        write_master(source, "flac")
+        write_master(source, "flac_24_96")
         track = _add_track(db, source, codec="flac")
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "alac", None, track.revision)
         [(_, (slot,), _)] = coordinator.submitted

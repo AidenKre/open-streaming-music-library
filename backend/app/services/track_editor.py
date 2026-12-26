@@ -3,7 +3,6 @@ import logging
 import math
 import os
 import time
-import unicodedata
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
@@ -38,8 +37,9 @@ from app.models.write_mode import WriteMode
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.ffmpeg_runner import ToolOptions
-from app.services.file_ops import is_occupied
+from app.services.file_ops import is_another_spelling_of, is_occupied
 from app.services.identity_wakeup import Notifier
+from app.services.import_outcome import FileSignature, file_signature
 
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
 # (start-up); these names stay importable from here.
@@ -126,11 +126,22 @@ class _PlannedCopy:
     dest: Path  # ``source`` itself when the edit keeps the path
     tags: dict[str, str | None]
     unedited_tags: frozenset[str]
-    size: int
+    original: FileSignature  # the file the copy is made of
 
     @property
     def moves(self) -> bool:
         return self.dest != self.source
+
+
+def _refuse_changed_file(copy: _PlannedCopy) -> None:
+    """A file put in the master's place since the copy was planned is kept."""
+    if file_signature(copy.source) == copy.original:
+        return
+    # A move onto another spelling of the master has put the copy there already.
+    with contextlib.suppress(OSError):
+        if copy.moves and os.path.samefile(copy.source, copy.dest):
+            return
+    raise MasterWriteError("the file changed on the server during the edit")
 
 
 @dataclass(frozen=True)
@@ -347,7 +358,7 @@ class TrackEditor:
                         ):
                             plan.unchanged_track(copy.uuid_id)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
-                        self._give_back(reservation, copy.size)
+                        self._give_back(reservation, copy.original.size)
                         on_prepared(without_copy + len(staged))
                     save_turn.enter_context(turns.saving())
                     # Before a copy is placed where a changed track's file may be by now.
@@ -422,6 +433,8 @@ class TrackEditor:
         saved_at = 0.0
 
         def prepared(copy: _PlannedCopy) -> PreparedCopy:
+            with _batch_step(copy.uuid_id, copy.title):
+                _refuse_changed_file(copy)
             now_at = copy.dest if copy.moves else staged[copy.uuid_id]
             return PreparedCopy(
                 path=str(copy.dest),
@@ -539,17 +552,18 @@ class TrackEditor:
             )
             raise MasterFileRefused() from refused
         try:
-            size = source.stat().st_size
+            st = source.stat()
         except FileNotFoundError:
             # It went after the look above: the same edit a moment later would
             # find it missing.
             return None
         # A case-only rename on a case-insensitive disk builds another spelling of the
         # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
-        if _another_spelling_of(dest, source):
+        if is_another_spelling_of(dest, source):
             dest = source
         tags = _tags_of_edit(merged, fields)
-        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, size)
+        original = FileSignature(st.st_size, st.st_mtime_ns)
+        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, original)
 
     def _apply_with_master(
         self,
@@ -623,7 +637,7 @@ class TrackEditor:
         return self._ledger.reserve(
             owner_id=library.owner_id,
             purpose=TAG_WRITE,
-            nbytes=sum(copy.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
+            nbytes=sum(copy.original.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
             subject_ref=subject_ref,
         )
 
@@ -641,6 +655,7 @@ class TrackEditor:
         # not delete it.
         try:
             with _saving_an_edit():
+                _refuse_changed_file(copy)
                 rev, entry = library.apply_track_metadata_edit(
                     copy.uuid_id,
                     fields,
@@ -733,6 +748,7 @@ class TrackEditor:
             # The error comes back only once the copy was moved back and the row
             # removed: then nothing was changed.
             with _saving_an_edit():
+                _refuse_changed_file(copy)
                 return library.apply_track_metadata_edit(
                     copy.uuid_id,
                     fields,
@@ -780,19 +796,3 @@ def _tags_of_edit(
     edited = build_ffmpeg_tags(fields)
     held = build_ffmpeg_tags(merged.model_dump(exclude_none=True))
     return held | edited, frozenset(held.keys() - edited.keys())
-
-
-def _another_spelling_of(dest: Path, source: Path) -> bool:
-    """Whether ``dest`` is a different spelling (case/Unicode form) of ``source``."""
-    if str(dest) == str(source):
-        return False
-
-    def fold(p: Path) -> str:
-        return unicodedata.normalize("NFC", str(p)).casefold()
-
-    if fold(dest) != fold(source):
-        return False
-    try:
-        return os.path.samefile(dest, source)
-    except OSError:
-        return False

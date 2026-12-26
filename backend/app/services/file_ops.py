@@ -96,6 +96,16 @@ def is_occupied(destination: Path) -> bool:
     return True
 
 
+def is_another_spelling_of(path: Path, other: Path) -> bool:
+    """Whether ``path`` is a different spelling (case/Unicode form) of ``other``."""
+    if str(path) == str(other) or _fold_path(str(path)) != _fold_path(str(other)):
+        return False
+    try:
+        return os.path.samefile(path, other)
+    except OSError:
+        return False
+
+
 def _is_regular_file(path: Path) -> bool:
     """Whether ``path`` itself, never followed, is a regular file; any error is no."""
     try:

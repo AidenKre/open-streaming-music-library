@@ -45,12 +45,41 @@ from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
-from app.services.conversion_texts import TRACK_CHANGED_ERROR
+from app.services.conversion_texts import (
+    ALREADY_IN_FORMAT_ERROR,
+    AUDIO_CHECK_STOPPED_ERROR,
+    AUDIO_MISMATCH_ERROR,
+    AUDIO_UNREADABLE_ERROR,
+    AUDIO_UNVERIFIED_ERROR,
+    CONVERSION_DISK_FULL_ERROR,
+    CONVERSION_FAILED_ERROR,
+    CUT_SHORT_ERROR,
+    DESTINATION_OUTSIDE_ERROR,
+    FILE_CHANGED_ERROR,
+    INTERRUPTED_ERROR,
+    LIBRARY_FOLDER_ERROR,
+    MASTER_MISSING_ERROR,
+    OUTSIDE_LIBRARY_ERROR,
+    PLACEMENT_FAILED_ERROR,
+    PROBE_FAILED_ERROR,
+    SOURCE_DAMAGED_ERROR,
+    SWAP_PENDING_ERROR,
+    SWAP_REFUSED_ERROR,
+    TAG_WRITE_FAILED_ERROR,
+    TARGET_FILE_TAKEN_ERROR,
+    TARGET_TRACK_TAKEN_ERROR,
+    TRACK_CHANGED_ERROR,
+    TRACK_DELETING_ERROR,
+    TRACK_GONE_ERROR,
+    UNFINISHED_OPERATION_ERROR,
+    WRITE_FAILED_ERROR,
+)
 from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
 from app.services.identity_reasons import is_content_failure
+from app.services.import_outcome import FileSignature, file_signature
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -84,85 +113,8 @@ from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns
 
 LOSSY_BITRATE_PRESETS_KBPS: frozenset[int] = frozenset(QUALITY_BITRATES_KBPS.values())
 
-AUDIO_CHECK_STOPPED_ERROR = (
-    "Conversion stopped before its audio check finished, so the original was kept."
-)
-AUDIO_UNREADABLE_ERROR = (
-    "Conversion stopped: the converted audio could not be read back, so the original was kept."
-)
-AUDIO_MISMATCH_ERROR = (
-    "Conversion stopped: the converted audio did not match the original, so the original was kept."
-)
-AUDIO_UNVERIFIED_ERROR = (
-    "Conversion stopped: the converted audio could not be verified against "
-    "the original, so the original was kept."
-)
-SOURCE_DAMAGED_ERROR = (
-    "Conversion stopped: the original has damaged audio, so it was not converted."
-)
-# What a job says when it failed for a reason the server has no sentence for.
-# Such a job never committed (only a queued or running job is marked failed), so
-# the original is still the track's file.
-CONVERSION_FAILED_ERROR = "The conversion failed. The original was kept."
-TRACK_DELETING_ERROR = "This track is being deleted, so it was not converted."
-MASTER_MISSING_ERROR = "The track's file is missing on the server, so it was not converted."
-TRACK_GONE_ERROR = "This track no longer exists, so it was not converted."
-OUTSIDE_LIBRARY_ERROR = "This track's file is outside the library folder, so it was not converted."
-# The places a job's run refuses, each with the sentence that is true for it: the
-# track's own file (OUTSIDE_LIBRARY_ERROR), the name the converted file would
-# take, and the owner's library folder.
-DESTINATION_OUTSIDE_ERROR = (
-    "The place the converted file would go is outside the library folder, "
-    "so the track was not converted."
-)
-# A library folder that leads outside the music folder; a refused one stores the
-# permission sentence.
-LIBRARY_FOLDER_ERROR = (
-    "This account's library folder is not usable, so the track was not converted."
-)
 # Raised when the job's row says cancelled; the cancel itself stores no text.
 _CANCELLED_REASON = "cancelled"
-# The failures of the run's own steps; in each the original was kept.
-PROBE_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be read after it was written, "
-    "so the original was kept."
-)
-TAG_WRITE_FAILED_ERROR = (
-    "Conversion stopped: the tags could not be written to the converted file, "
-    "so the original was kept."
-)
-WRITE_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be written to disk, so the original was kept."
-)
-PLACEMENT_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be put in place, so the original was kept."
-)
-TARGET_FILE_TAKEN_ERROR = (
-    "A file already exists where the converted file would go, so the track was not converted."
-)
-TARGET_TRACK_TAKEN_ERROR = (
-    "Another track is recorded where the converted file would go, so the track was not converted."
-)
-UNFINISHED_OPERATION_ERROR = (
-    "This track had an unfinished file operation that the server had not settled "
-    "when the conversion ran, so it was not converted."
-)
-INTERRUPTED_ERROR = "Interrupted by a server restart."
-CONVERSION_DISK_FULL_ERROR = (
-    "The server's disk is full. The conversion stopped and the original was kept."
-)
-# A same-file swap that was refused is taken back once: the conversion fails and
-# says to convert again.
-SWAP_REFUSED_ERROR = (
-    "The converted file could not replace the original, so the original was kept. Convert it again."
-)
-# Only when that could not be taken back: the committed conversion and
-# its journal row stay, and every start reads the row again: it settles the job
-# from what it finds, or keeps the row (the rename may or may not have happened,
-# and may be refused again).
-SWAP_PENDING_ERROR = (
-    "The conversion could not be finished. The server checks this track at its next start."
-)
 # A lossy target whose codec the track already has, at a preset no lower than the
 # stored bitrate (less this tolerance: encoders land near, not on, their preset),
 # would only lose quality: re-encoding cannot add what the file lacks.
@@ -170,9 +122,6 @@ SAME_FORMAT_BITRATE_TOLERANCE_KBPS = 8.0
 # The longest wait before lost claims are tried again: a claim error that is not
 # a busy database doubles the wait from BUSY_RETRY_S up to this.
 CLAIM_RETRY_MAX_S = 300.0
-ALREADY_IN_FORMAT_ERROR = (
-    "The track is already in this format. Converting it again at this bitrate cannot improve it."
-)
 
 _INT_SAMPLE_FMT_BITS = {"u8": 8, "u8p": 8, "s16": 16, "s16p": 16, "s32": 32, "s32p": 32}
 
@@ -403,6 +352,22 @@ def _probe_intrinsic_fields(
     return target_codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
 
 
+def _cut_short(original: Path, converted: Path) -> bool:
+    """Whether the converted file is more than a second shorter than its lossless
+    original: a read error can end a transcode early without an error. False when a
+    length is not certain: a lossy file may state an estimate, and of several audio
+    streams another one may have been converted."""
+    raw = ffprobe_for_metadata(original)
+    if raw is None or _audio_stream_count(raw) != 1:
+        return False
+    stated = build_track_metadata(raw)
+    if stated is None or stated.duration is None or not is_lossless(stated.codec or ""):
+        return False
+    read_back = build_track_metadata(ffprobe_for_metadata(converted) or {})
+    length = None if read_back is None else read_back.duration
+    return length is not None and length < stated.duration - 1
+
+
 def _estimate_output_bytes(
     track: Track, source_size: int, target_codec: str, target_bitrate_kbps: int | None
 ) -> int:
@@ -567,6 +532,7 @@ class _Run:
     target_codec: str
     target_bitrate: int | None
     slot: Slot
+    original: FileSignature | None  # the track's file as the job began to read it
     transcoded_temp: Path
     tagged_temp: Path
     journal_owns_temp: bool = False  # a journal row names tagged_temp: the clean-up leaves it
@@ -1004,6 +970,7 @@ class ConversionOrchestrator:
             target_codec=target_codec,
             target_bitrate=target_bitrate,
             slot=slot,
+            original=file_signature(source),
             transcoded_temp=self.staging_dir
             / staged_name(uuid_id, job_id, StagedKind.CONVERTED, ext),
             tagged_temp=self.staging_dir / staged_name(uuid_id, job_id, StagedKind.TAGGED, ext),
@@ -1016,6 +983,13 @@ class ConversionOrchestrator:
             source_side = self._transcode(library, run, track, source)
             self._bake_tags(library, run, track)
             converted = self._read_converted(library, run, source_side)
+            # A changed original is no measure of the new file: the last check names it.
+            if (
+                not converted.audio_unchanged
+                and file_signature(source) == run.original
+                and _cut_short(source, run.tagged_temp)
+            ):
+                raise ConversionFailed(CUT_SHORT_ERROR)
             with self.track_locks.lock(uuid_id):
                 current = self._recheck(library, run, track, converted.source_side)
                 if dest != source:
@@ -1141,6 +1115,8 @@ class ConversionOrchestrator:
                 "conversion job %s: transcode to %s failed", run.job_id, run.target_codec
             )
             raise ConversionFailed(CONVERSION_FAILED_ERROR)
+        # Now too: the hash and the length are not judged against another file.
+        self._recheck(library, run, track, source_side)
         return source_side
 
     def _bake_tags(self, library: Library, run: _Run, track: Track) -> None:
@@ -1198,10 +1174,11 @@ class ConversionOrchestrator:
     def _recheck(
         self, library: Library, run: _Run, track: Track, source_side: _SourceSide | None
     ) -> Track:
-        """Under the track lock, just before the commit: the track is still the
-        one the job read (an edit in between would leave the baked tags stale),
-        is not being deleted, has the audio identity the check read, and the
-        job was not cancelled. Answers the track as it is now."""
+        """The track is still the one the job read (an edit in between would leave
+        the baked tags stale), is not being deleted, has the audio identity the
+        check read, the job was not cancelled and the file is still the one it
+        read. Run after the transcode, and under the track lock just before the
+        commit. Answers the track as it is now."""
         current = library.get_track_by_uuid(run.uuid_id)
         if (
             current is None
@@ -1218,6 +1195,8 @@ class ConversionOrchestrator:
         ):
             raise ConversionFailed(TRACK_CHANGED_ERROR)
         self._raise_if_cancelled(library, run.job_id)
+        if file_signature(Path(track.file_path)) != run.original:
+            raise ConversionFailed(FILE_CHANGED_ERROR)
         return current
 
     def _place_at_new_path(
