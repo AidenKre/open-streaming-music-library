@@ -41,6 +41,9 @@ class FakeAlbumCommands implements AlbumCommands {
   void pressArtist() => calls.add('artist');
 
   @override
+  void pressGetInfo() => calls.add('get info');
+
+  @override
   void pressMore(Rect anchor) => _menu('more', anchor);
 
   @override

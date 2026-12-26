@@ -105,6 +105,13 @@ def file_signature(path: Path) -> FileSignature | None:
     return FileSignature(st.st_size, st.st_mtime_ns)
 
 
+def is_replaced(path: Path, before: FileSignature | None) -> bool:
+    """Whether another file than ``before`` describes is at ``path``. A file that
+    cannot be read counts as not replaced."""
+    now = file_signature(path)
+    return now is not None and now != before
+
+
 # A song that fails its check is judged broken only once it has not changed for this long.
 _STILL_ARRIVING_S = 60
 
@@ -220,8 +227,8 @@ class AttemptNote:
 # Set by the watcher around one attempt; None for every other caller.
 attempt_note: contextvars.ContextVar = contextvars.ContextVar("attempt_note", default=None)
 
-# True while an archive's members are imported: the archive, their only other
-# copy, may be deleted afterwards, so each move is forced to disk before its row.
+# True while an archive's members are imported. Their bytes were forced to disk as
+# they were unpacked: the archive, their only other copy, may be deleted afterwards.
 importing_archive_members: contextvars.ContextVar = contextvars.ContextVar(
     "importing_archive_members", default=False
 )

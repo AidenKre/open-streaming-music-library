@@ -16,6 +16,7 @@ TrackUI _track(String uuid, String title) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: title,
   artist: 'Seven',
   duration: 1,

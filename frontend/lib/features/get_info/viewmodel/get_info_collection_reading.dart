@@ -5,6 +5,7 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/collection_info.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/conversion_available_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/collection_info_repository.dart';
@@ -61,6 +62,12 @@ final getInfoCollectionReadingProvider = Provider.autoDispose
         serverSave: _watchServerSave(ref, {opened, ?info?.scope}),
       );
     });
+
+/// How many files on the server a save can rewrite: it never writes to a WAV
+/// file.
+int writableFilesOf(CollectionInfo info) => info.editedTracks
+    .where((track) => AudioCodecFamily.of(track.codec) != AudioCodecFamily.pcm)
+    .length;
 
 String _goneMessage(CollectionScope opened) => switch (opened) {
   AlbumScope() => albumGoneMessage,

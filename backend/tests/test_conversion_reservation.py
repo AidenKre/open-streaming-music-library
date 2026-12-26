@@ -22,7 +22,7 @@ import tests.conversion_fixtures as conv
 from app.database.database import Database
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track
-from app.services import file_ops, master_replace
+from app.services import conversion_reservation, file_ops, master_replace
 from app.services.audio_identity import compute_identity
 from app.services.conversion import TRACK_CHANGED_ERROR, ConversionOrchestrator
 from app.services.metadata import TagWriteError, write_metadata_tags
@@ -821,7 +821,7 @@ def test_a_cover_whose_size_cannot_be_read_reserves_the_unknown_figure(
 ) -> None:
     asked = _enqueue_and_run(tmp_path, monkeypatch, has_art=True)
 
-    assert conv_mod.ART_UNKNOWN_BYTES == 16 * MIB
+    assert conversion_reservation.ART_UNKNOWN_BYTES == 16 * MIB
     assert asked == [("check", TODAYS_FIGURE + 32 * MIB), ("reserve", TODAYS_FIGURE + 32 * MIB)]
 
 

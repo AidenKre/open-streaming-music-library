@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -19,6 +20,7 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import '../repositories/catalog_seed.dart';
 import 'activity_fakes.dart';
 import 'fake_library_actions.dart';
+import 'logged_failures.dart';
 import 'queued_destinations.dart';
 import 'recording_queue_player.dart';
 import 'run_async_until.dart';
@@ -43,6 +45,7 @@ abstract class LibraryHarness {
   final conversions = FakeConversionJobs();
   final sync = RecordingTrackSync();
   final _downloadVersion = testValue(0);
+  final failures = LoggedFailures();
 
   late final container = testContainer(
     db: db,
@@ -58,6 +61,7 @@ abstract class LibraryHarness {
       conversionJobsProvider.overrideWith(() => conversions),
       actionsOverride,
       queuePlayerProvider.overrideWith(() => player),
+      failures.override,
       ...overrides,
     ],
   );
@@ -109,6 +113,18 @@ abstract class LibraryHarness {
       const Duration(seconds: 10),
       onTimeout: () => fail('It stayed at ${describe(last)}'),
     );
+  }
+
+  /// The question that opens after [press].
+  Future<ConfirmPrompt> questionAfter(FutureOr<void> Function() press) async {
+    final before = container.read(activePromptProvider);
+    await press();
+    final question = await firstState(
+      activePromptProvider,
+      (prompt) => prompt != null && !identical(prompt, before),
+      describe: (prompt) => 'the question ${prompt?.title}',
+    );
+    return question!;
   }
 
   Future<TrackScope> track(String uuid) async => TrackScope(

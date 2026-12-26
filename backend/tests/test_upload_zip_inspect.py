@@ -443,8 +443,18 @@ class _ReadFailsOnce(io.BufferedReader):
 
 @pytest.mark.parametrize(
     "err",
-    [errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN],
-    ids=["EIO", "EMFILE", "ENFILE", "ENOMEM", "EAGAIN"],
+    [
+        errno.EIO,
+        errno.EMFILE,
+        errno.ENFILE,
+        errno.ENOMEM,
+        errno.EAGAIN,
+        errno.ESTALE,
+        errno.ETIMEDOUT,
+        errno.ENXIO,
+        errno.EACCES,
+    ],
+    ids=errno.errorcode.get,
 )
 def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err: int) -> None:
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
@@ -460,8 +470,9 @@ def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err: int) -
 
 
 def test_another_read_error_is_still_an_invalid_archive(tmp_path: Path) -> None:
+    """EINVAL is zipfile's own seek to a place a broken archive names."""
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
-    fp = _ReadFailsOnce(p, errno.EACCES)
+    fp = _ReadFailsOnce(p, errno.EINVAL)
     try:
         _fail(fp, "upload_archive_invalid", tmp_path)
     finally:

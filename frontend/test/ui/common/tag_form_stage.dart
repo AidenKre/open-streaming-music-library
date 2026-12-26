@@ -15,6 +15,8 @@ class TagFormPage extends ChangeNotifier {
     this.compact = const TagLayout([]),
     this.wide,
     this.hints = const {},
+    this.mixed = const {},
+    this.helpers = const {},
     this.suggestions,
     this.isReadOnly = false,
   });
@@ -25,6 +27,8 @@ class TagFormPage extends ChangeNotifier {
   TagLayout compact;
   TagLayout? wide;
   Map<String, String> hints;
+  Map<String, String> mixed;
+  Map<String, String> helpers;
   TagSuggestions? suggestions;
   bool isReadOnly;
 
@@ -47,6 +51,8 @@ class TagFormPage extends ChangeNotifier {
       compact: compact,
       wide: wide,
       hints: hints,
+      mixed: mixed,
+      helpers: helpers,
       suggestions: suggestions,
       isReadOnly: isReadOnly,
     ),

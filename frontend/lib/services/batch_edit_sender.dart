@@ -6,12 +6,10 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
@@ -49,7 +47,7 @@ class BatchEditSender {
     required this.ref,
     required this.sendTrackEdits,
     required this.onSaving,
-    required this.onFilesLeft,
+    required this.onFilesSaved,
     required this.onTried,
   });
 
@@ -67,8 +65,8 @@ class BatchEditSender {
   /// The server took a batch and saves it in the background.
   final void Function() onSaving;
 
-  /// The batch is saved, and files of it may still have to be written.
-  final void Function(String batchId) onFilesLeft;
+  /// A batch that was to change files is saved, as [saved] tells.
+  final void Function(String batchId, BatchEditSaved saved) onFilesSaved;
 
   /// The entry had its turn; [isAnswered] when that left it saved, running, or
   /// with a question or a reason for the person.
@@ -90,8 +88,10 @@ class BatchEditSender {
 
   /// Sends every batch that may go, each once; one that lost deleted tracks
   /// goes again. A call during a pass runs another one after it, since what may
-  /// go can have changed. A [ServerInstanceChangedException] is the caller's to
-  /// report.
+  /// go can have changed. A pass that gets to its end syncs when a saved edit,
+  /// of a batch or of single tracks, can have moved tracks that this device has
+  /// not read back, unless a sync of the pass has failed. A
+  /// [ServerInstanceChangedException] is the caller's to report.
   Future<void> send(String bindingToken) {
     _token = bindingToken;
     return _nextPass ??= _passes.run(() {
@@ -119,6 +119,7 @@ class BatchEditSender {
         });
         switch (next) {
           case null:
+            if (canSync) await _readSavedMoves();
             return;
           case OutdatedBatch(:final entryId):
             canSync = canSync && await _sync();
@@ -163,6 +164,13 @@ class BatchEditSender {
       ref.mounted &&
       await ref.read(trackSyncProvider.notifier).syncFreshBetweenBatches();
 
+  /// Syncs once while the new places of moved tracks are unread; after a sync
+  /// that fails, the next pass asks again.
+  Future<void> _readSavedMoves() async {
+    final syncedTo = await SyncCursorStore(db).read(SyncStream.catalog);
+    if (await db.hasUnreadMove(syncedTo: syncedTo)) await _sync();
+  }
+
   /// Whether the server may be asked anything on the connection of [token] now.
   bool mayAsk(String token) {
     if (!ref.mounted || ref.read(offlineModeProvider)) return false;
@@ -206,9 +214,7 @@ class BatchEditSender {
           await recordSaved(next.entryId, saved, token);
           onTried(next.entryId, isAnswered: true);
           if (batch.writeMode == EditWriteMode.dbAndMaster) {
-            await _mayHaveFilesLeft(saved)
-                ? onFilesLeft(batch.batchId)
-                : tellUnchangedFiles(saved, filesLeft: 0);
+            onFilesSaved(batch.batchId, saved);
           }
           return null;
       }
@@ -305,22 +311,5 @@ class BatchEditSender {
     }
     onTried(batch.entryId, isAnswered: settled.saysWhy);
     return RefusedBatch.waits;
-  }
-
-  /// Tells the person of the files that a batch was to change and never will,
-  /// now that [saved] and the number of [filesLeft] to write are known.
-  void tellUnchangedFiles(BatchEditSaved saved, {required int filesLeft}) {
-    if (!ref.mounted) return;
-    ref.read(unchangedFilesToastProvider)(
-      saved.unwritten,
-      stillToWrite: filesLeft,
-    );
-  }
-
-  /// Whether a file that [saved] does not call written may still be: the server
-  /// never writes tags to a WAV file.
-  Future<bool> _mayHaveFilesLeft(BatchEditSaved saved) async {
-    final codecs = await db.codecsOf(saved.unwritten);
-    return codecs.any((c) => AudioCodecFamily.of(c) != AudioCodecFamily.pcm);
   }
 }

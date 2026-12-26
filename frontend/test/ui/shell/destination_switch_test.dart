@@ -132,20 +132,25 @@ void _listPages() {
 
 void _scopePages() {
   group('pages of one item', () {
-    test('an album or artist, its info and its conversion open its page', () {
+    test('an album or artist and its conversion open its page', () {
       for (final destination in <Destination>[
         const OpenAlbum(albumScope),
-        const OpenGetInfo(albumScope),
         const OpenConvert(albumScope),
       ]) {
         expect((pageOf(destination) as AlbumPage).album, albumScope);
       }
       for (final destination in <Destination>[
         const OpenArtist(artistScope),
-        const OpenGetInfo(artistScope),
         const OpenConvert(artistScope),
       ]) {
         expect((pageOf(destination) as ArtistPage).artist, artistScope);
+      }
+    });
+
+    test('Get info on an album or an artist opens its Get info page', () {
+      for (final scope in const <CollectionScope>[albumScope, artistScope]) {
+        final info = pageOf(OpenGetInfo(scope)) as GetInfoCollectionPage;
+        expect(info.collection, scope);
       }
     });
 

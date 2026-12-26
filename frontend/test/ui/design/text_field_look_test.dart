@@ -4,9 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/ui/design/box.dart';
 import 'package:frontend/ui/design/sign.dart';
 import 'package:frontend/ui/design/text_field.dart';
 import 'package:frontend/ui/design/tokens.dart';
+import 'package:frontend/ui/design/typed_frame.dart';
 
 import '../../helpers/app_fonts.dart';
 import '../../helpers/osml_themes.dart';
@@ -31,6 +33,7 @@ TextField _textField({
   OsmlSign? sign,
   String? note,
   bool hasClearButton = false,
+  bool hintIsContent = false,
 }) => TextField(
   key: key,
   label: label,
@@ -43,6 +46,7 @@ TextField _textField({
   sign: sign,
   note: note,
   hasClearButton: hasClearButton,
+  hintIsContent: hintIsContent,
 );
 
 void main() {
@@ -54,6 +58,7 @@ void main() {
   _framedClearButtonNoteTests();
   _frameTests();
   _helperTests();
+  _contentHintTests();
   _patchTests();
   _caretTests();
   _caretShapeTests();
@@ -759,5 +764,38 @@ void _screenReaderTests() {
     await showFields(tester, [_textField(text: 'mira', error: _noServer)]);
     expect(spokenNode(_noServer), isSemantics(isLiveRegion: true));
     expect(spokenLabels(tester), ['Search music', _noServer]);
+  });
+}
+
+void _contentHintTests() {
+  testWidgets('a hint that stands for the value is shown whole in a fainter '
+      'frame, which the focus closes without moving the page', (tester) async {
+    const hint = 'Tracks have multiple genres: Electronic, Ambient, Folk';
+    await showFields(tester, [
+      _textField(label: 'Genre', hint: hint, hintIsContent: true),
+    ]);
+    final words = tester.getRect(wordsIn(_field, hint));
+    expect(words.height, greaterThan(30));
+    Box box() => tester.widget<Box>(
+      find.descendant(of: _field, matching: find.byType(Box)),
+    );
+    final height = tester.getSize(_field).height;
+    expect(
+      (box().marks, box().color, box().filled),
+      (FrameMarks.sparse, OsmlColor.border, false),
+    );
+
+    await tester.tap(_field);
+    await tester.pump();
+    expect((box().marks, box().color), (FrameMarks.closed, OsmlColor.firstInk));
+    expect(tester.getSize(_field).height, height);
+
+    await showFields(tester, [
+      _textField(label: 'Genre', hint: hint, hintIsContent: true, text: 'Folk'),
+    ]);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect(box().color, OsmlColor.borderStrong);
   });
 }

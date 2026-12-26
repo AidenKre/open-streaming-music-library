@@ -21,7 +21,7 @@ final class CollectionRef extends ValueEqual {
   ) {
     if (binding == null) return null;
     final instanceId = binding.instanceId;
-    if (instanceId == null || instanceId.isEmpty) return null;
+    if (instanceId.isEmpty) return null;
     if (!binding.catalogReconciled) return null;
     final int id;
     switch (scope) {

@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:frontend/features/get_info/viewmodel/edit_issues_commands.dart';
 import 'package:frontend/features/get_info/viewmodel/edit_issues_state.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
-import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/edit_issue_text.dart';
@@ -14,7 +12,7 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
 import 'package:frontend/services/edit_issues.dart';
 import 'package:frontend/services/edit_outbox.dart';
-import 'package:frontend/services/library_actions.dart';
+import 'package:frontend/services/run_or_tell.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The edits that need the person, for as long as their sheet is open.
@@ -148,26 +146,19 @@ class EditIssuesViewModel extends ViewModel<EditIssuesState>
   Future<void> _sendAgain(int id) async {
     ref.invalidateSelf();
     final outbox = ref.read(editOutboxProvider);
-    await _tell(() async {
+    await ref.read(runOrTellProvider)(() async {
       if (await outbox.retry(id)) return;
       throw StateError('edit $id could not be sent');
-    }, "Couldn't send the edit. Try again.");
+    }, failure: "Couldn't send the edit. Try again.");
     _sending.remove(id);
     if (ref.mounted) ref.invalidateSelf();
   }
 
-  Future<void> _answer(Future<void> Function(EditOutbox outbox) give) => _tell(
-    () => give(ref.read(editOutboxProvider)),
-    "Couldn't save your answer. Try again.",
-  );
-
-  /// Says [failure] when [action] does not go through, also when the sheet is
-  /// closed by then.
-  Future<void> _tell(Future<void> Function() action, String failure) async {
-    final effects = ref.read(effectsCommandsProvider);
-    final message = await failureMessageOf(action, failure);
-    if (message != null) effects.showToast(ToastMessage(message));
-  }
+  Future<void> _answer(Future<void> Function(EditOutbox outbox) give) =>
+      ref.read(runOrTellProvider)(
+        () => give(ref.read(editOutboxProvider)),
+        failure: "Couldn't save your answer. Try again.",
+      );
 
   @override
   void retry() => ref.invalidate(editIssuesProvider);

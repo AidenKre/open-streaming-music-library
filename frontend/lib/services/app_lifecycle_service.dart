@@ -35,15 +35,13 @@ class AppLifecycleService {
   }
 }
 
-/// On desktop a visible window without focus (`inactive`) still counts as
-/// foreground: only a hidden window is background there. On mobile `inactive`
-/// is a transient interruption (shade, app switcher, call) and is background.
-/// A null [state] is one the system has not told yet.
+/// An `inactive` app can still be seen: a window without focus, or one half of
+/// a split screen. A covered one goes on to `hidden`. A null [state] is one the
+/// system has not told yet.
 bool _isInFront(AppLifecycleState? state, Capabilities device) =>
     switch (state) {
       null => device.startsInFront,
-      AppLifecycleState.resumed => true,
-      AppLifecycleState.inactive => device.unfocusedWindowIsInFront,
+      AppLifecycleState.resumed || AppLifecycleState.inactive => true,
       AppLifecycleState.hidden ||
       AppLifecycleState.paused ||
       AppLifecycleState.detached => false,

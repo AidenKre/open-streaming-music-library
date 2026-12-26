@@ -42,7 +42,8 @@ typedef PlayerPartBuilder =
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs. The shown
-/// tab is marked, but none while the page of [OpenSettings] is open on it.
+/// tab is marked, but none while the page of [OpenSettings] is open on it, or
+/// while the page on top is that of [OpenGetInfo].
 ///
 /// From the wide class on, from the top:
 ///
@@ -63,8 +64,10 @@ typedef PlayerPartBuilder =
 /// [OpenSettings] is open on that tab, also below another page. A press on
 /// Settings opens that page through the effects queue, and does nothing while
 /// it is the page on top. There is no tab for the queue: whenever a wide frame
-/// is given that one as [tab], it closes the open panels, selects Home in the
-/// shared navigation, also when a panel stays, and then calls [onAskForQueue].
+/// is given that one as [tab], it closes the open panels and selects Home in
+/// the shared navigation, also when a panel stays. The pages on that tab move
+/// on top of those of Home, so the one in front stays on screen. Where there is
+/// none the queue itself was shown, and it calls [onAskForQueue].
 ///
 /// At every width, [child] keeps its state when the width changes. It finds in
 /// its [PageFrameScope] a place for a page bar and, without a top bar, the
@@ -177,8 +180,9 @@ class AppFrame extends ConsumerStatefulWidget {
   /// [PageFrameScope], as every part does.
   final Widget dockedQueue;
 
-  /// Asks for [isQueueOpen], in place of the queue's tab that a wide frame does
-  /// not have. It is called once for each time, after [onQueuePlaceChanged].
+  /// Asks for [isQueueOpen], in place of the root of the queue's tab, which a
+  /// wide frame does not have. It is called once for each time, after
+  /// [onQueuePlaceChanged].
   final VoidCallback onAskForQueue;
 
   /// Is told where there is a place for the queue: at first and after each
@@ -264,7 +268,7 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     _leaveQueueTab();
   }
 
-  /// A wide frame has no tab for the queue: Home is selected in its place, even
+  /// A wide frame has no tab for the queue: Home is shown in its place, even
   /// when a panel stays open, as the frame cannot stay on that tab.
   void _leaveQueueTab() {
     final leavesQueueTab = _isWide && widget.tab == .queue;
@@ -272,7 +276,12 @@ class _AppFrameState extends ConsumerState<AppFrame> {
     _hasLeftQueueTab = leavesQueueTab;
     if (!leavesQueueTab) return;
     _area.close();
-    ref.read(navigationCommandsProvider).selectTab(.home);
+    final navigation = ref.read(navigationCommandsProvider);
+    if (ref.read(navigationProvider).stackOf(.queue).isNotEmpty) {
+      navigation.movePages(from: .queue, to: .home);
+      return;
+    }
+    navigation.selectTab(.home);
     widget.onAskForQueue();
   }
 
@@ -382,13 +391,16 @@ class _AppFrameState extends ConsumerState<AppFrame> {
                         insets: sidesAndBottom,
                         child: Consumer(
                           builder: (_, ref, _) {
-                            final isInSettings = ref.watch(
+                            final marksNone = ref.watch(
                               navigationProvider.select(
-                                (now) => now.isInSettings(widget.tab),
+                                (now) =>
+                                    now.isInSettings(widget.tab) ||
+                                    now.stackOf(widget.tab).lastOrNull
+                                        is OpenGetInfo,
                               ),
                             );
                             return FrameTabs(
-                              shown: isInSettings ? null : widget.tab,
+                              shown: marksNone ? null : widget.tab,
                               queueCount: widget.queueCount,
                               onPress: _selectTab,
                             );

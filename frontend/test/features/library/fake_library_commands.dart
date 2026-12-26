@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Rect;
 
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
@@ -11,6 +12,9 @@ import 'package:frontend/models/media_kind.dart';
 /// override `libraryCommandsProvider`.
 class FakeLibraryCommands implements LibraryCommands {
   final calls = <String>[];
+
+  /// When set, [pressRefresh] waits for it.
+  Completer<void>? refreshGate;
 
   /// The place given with each command that opens a menu, in order.
   final anchors = <Rect>[];
@@ -76,7 +80,10 @@ class FakeLibraryCommands implements LibraryCommands {
   void pressShuffleArtist(String id) => calls.add('shuffle artist $id');
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async {
+    calls.add('refresh');
+    await refreshGate?.future;
+  }
 
   @override
   void pressSettings() => calls.add('settings');

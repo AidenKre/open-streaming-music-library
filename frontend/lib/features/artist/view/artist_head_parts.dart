@@ -6,13 +6,15 @@ import 'package:frontend/ui/common/sync_line.dart';
 import 'package:frontend/ui/design/refresh_button.dart';
 
 extension ArtistHeadParts on ArtistState {
-  RefreshButton refreshButton(ArtistCommands commands) => RefreshButton(
-    enabled: canRefresh,
-    onRefresh: () async => commands.pressRefresh(),
-  );
+  RefreshButton refreshButton(ArtistCommands commands) =>
+      RefreshButton(enabled: canRefresh, onRefresh: commands.pressRefresh);
 
-  SyncLineView syncLineView(ArtistCommands commands) => SyncLineView(
+  SyncLineView syncLineView(
+    ArtistCommands commands, {
+    EdgeInsets padding = EdgeInsets.zero,
+  }) => SyncLineView(
     line: syncLine,
+    padding: padding,
     onTryAgain: commands.pressRefresh,
     onOpenSettings: commands.pressSettings,
   );

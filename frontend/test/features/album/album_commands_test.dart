@@ -56,6 +56,7 @@ void main() {
   _questionTests();
   _unfinishedTests();
   _destinationTests();
+  _getInfoTests();
   _selectionTests();
   _selectModeEndTests();
   _changedSelectionTests();
@@ -517,6 +518,27 @@ void _movedAlbumTests() {
       await h.run(_pressPlay);
       expect(h.actions.calls, ['play tracks(h)', 'play album(5,9)']);
       await _expectEachPressTakes(h, const AlbumScope(artistId: 5, albumId: 9));
+    }),
+  );
+}
+
+void _getInfoTests() {
+  test(
+    'Get info opens that of the album under the artist it has now, and nothing '
+    'before the album is read',
+    withoutShortWaits(() async {
+      final h = await AlbumHarness.create();
+      await CatalogSeed(h.db).artist(5, 'Bea');
+      h.commands().pressGetInfo();
+      expect(h.destinations, isEmpty);
+      await h.open();
+      await h.giveAlbumTo(const ArtistScope(artistId: 5), air);
+      await h.shows((state) => state.header?.artist == 'Bea');
+
+      h.commands().pressGetInfo();
+      expect(h.destinations, const [
+        OpenGetInfo(AlbumScope(artistId: 5, albumId: 9)),
+      ]);
     }),
   );
 }

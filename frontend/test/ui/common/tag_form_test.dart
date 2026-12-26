@@ -5,6 +5,7 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/ui/common/tag_form.dart';
 import 'package:frontend/ui/design/box.dart';
+import 'package:frontend/ui/design/text_field.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -89,6 +90,7 @@ void main() {
   _readOnlyTests();
   _longTagTests();
   _levelTests();
+  _mixedTests();
   _undoTests();
 }
 
@@ -694,5 +696,55 @@ void _undoTests() {
       expect(shownIn(tester, field), text);
     }
     expect(page.edit.toPayload(), isEmpty);
+  });
+}
+
+void _mixedTests() {
+  testWidgets(
+    'a field whose tracks differ shows that until something is typed, '
+    'and reports the typed value',
+    (tester) async {
+      const text = 'Tracks have multiple genres: Ambient, Folk';
+      const line = "Keeps each track's own genre unless you type one here.";
+      final page = TagFormPage(
+        fields: const [genreField],
+        mixed: const {'genre': text},
+        helpers: const {'genre': line},
+      );
+      await _show(tester, page);
+      expect(find.text(text), findsOneWidget);
+      expect(find.text(line), findsOneWidget);
+
+      final genre = fieldLabelled('Genre');
+      await tester.enterText(genre, 'Jazz');
+      page.rebuild();
+      await tester.pump();
+      expect(page.edit.toPayload(), {'genre': 'Jazz'});
+      expect(find.text(text), findsNothing);
+      expect(find.text(line), findsOneWidget);
+
+      await tester.enterText(genre, '');
+      page.rebuild();
+      await tester.pump();
+      expect(page.edit.toPayload(), {'genre': null});
+
+      expect(tester.widget<TextField>(genre).hintIsContent, isFalse);
+    },
+  );
+
+  testWidgets('the frames of a line are level beside a field with a line below '
+      'it', (tester) async {
+    final page = TagFormPage(
+      fields: const [yearField, dateField],
+      compact: const TagLayout([
+        TagLine(['year', 'date']),
+      ]),
+      helpers: const {'year': 'Kept.'},
+    );
+    await _show(tester, page);
+    Rect frameOf(String label) => tester.getRect(
+      find.descendant(of: fieldLabelled(label), matching: find.byType(Box)),
+    );
+    expect(frameOf('Year').top, closeTo(frameOf('Release date').top, 0.1));
   });
 }

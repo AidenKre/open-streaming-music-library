@@ -37,7 +37,13 @@ from app.services.conversion import (
 from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.track_edit_errors import NewFolderRefused
-from app.services.track_editor import MasterSwapPending, MasterWriteError, NameInUse, TrackEditor
+from app.services.track_editor import (
+    EarlierChangeRefused,
+    MasterSwapPending,
+    MasterWriteError,
+    NameInUse,
+    TrackEditor,
+)
 from tests.conftest import AppClient, OpenAppClient
 from tests.jobs_api_fixtures import _hold_worker, _post_job
 from tests.pending_deletion import mark_pending_deletion
@@ -336,7 +342,7 @@ def test_stream_transcoded_headers(client: AppClient, tmp_path: Path) -> None:
 
 def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    body = {"current_index": 0, "quality": "128", "track_uuids": [UNKNOWN] * 501}
+    body = {"quality": "128", "track_uuids": [UNKNOWN] * 501}
 
     r = client.post("/tracks/warm", json=body)
 
@@ -346,7 +352,7 @@ def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
 
 def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    body = {"current_index": 0, "quality": "999", "track_uuids": [UNKNOWN]}
+    body = {"quality": "999", "track_uuids": [UNKNOWN]}
 
     r = client.post("/tracks/warm", json=body)
 
@@ -356,7 +362,7 @@ def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
 
 def test_warm_body_validation_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    r = client.post("/tracks/warm", json={"current_index": 0, "track_uuids": []})
+    r = client.post("/tracks/warm", json={"track_uuids": []})
 
     assert r.status_code == 422
     assert r.json() == {
@@ -495,6 +501,18 @@ def test_get_track_ok(client: AppClient) -> None:
                 }
             },
         ),
+        (
+            EarlierChangeRefused(),
+            500,
+            {
+                "detail": {
+                    "error": "track_folder_not_writable",
+                    "message": "The server doesn't have permission to finish an earlier change to"
+                    " this track's file. The server's admin needs to fix it. Nothing was changed.",
+                    "retryable": False,
+                }
+            },
+        ),
         (sqlite_error("database is locked"), 503, BUSY),
     ],
     ids=[
@@ -505,6 +523,7 @@ def test_get_track_ok(client: AppClient) -> None:
         "tag-write-final",
         "master-write",
         "new-folder-refused",
+        "earlier-change-refused",
         "busy",
     ],
 )

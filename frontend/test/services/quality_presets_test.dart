@@ -161,6 +161,7 @@ TrackUI _kept(
   uuidId: 'a',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: 240,
   codec: master.$1,
   bitrateKbps: master.$2,
@@ -191,7 +192,8 @@ void _keptAudioTests() {
       ('192', ('aac', null), ('flac', 900.0), false),
       ('original', ('aac', 192), ('flac', 900.0), false),
       ('original', ('mp3', 192), ('mp3', 320.0), false),
-      ('original', ('flac', 900), ('flac', 850.0), true),
+      ('original', ('flac', 900), ('flac', 850.0), false),
+      ('original', ('flac', 900), ('flac', 900.6), true),
       (null, ('aac', 192), ('flac', 900.0), false),
     ]) {
       expect(

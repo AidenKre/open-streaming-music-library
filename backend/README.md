@@ -98,7 +98,7 @@ Every user, the master admin included, may upload through the app until their li
 Send it one SIGTERM (what `systemctl stop` and `docker stop` send).
 
 - It stops taking requests, gives the requests in flight up to 30 seconds, ends those still running, puts unfinished work back and exits.
-- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start.
+- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start. An import that was cut off is finished then too.
 - Whatever stops the server must wait at least 75 seconds before killing it: a stop takes about 30 seconds, more during a long import. Docker waits 10 seconds by default; use `stop_grace_period: 75s` in a compose file or `docker stop -t 75`.
 - Without `--timeout-graceful-shutdown 30`, a stop waits for the slowest upload or listener, with no limit.
 - Send no second signal: a SIGINT after the SIGTERM makes the web server exit at once, without the application's shutdown.

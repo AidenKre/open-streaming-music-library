@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
+import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -14,9 +15,9 @@ import 'package:frontend/services/artist_merge_preview.dart';
 import 'package:frontend/services/edit_issues.dart';
 import 'package:frontend/services/edit_outbox.dart';
 
-/// Edits of single tracks of the sample library, which are kept nowhere, and
-/// [issues], those that need the person. The server takes each edit at once,
-/// or never while [isOffline]. Any answer to an issue settles it.
+/// Edits of the sample library, which are kept nowhere, and [issues], those
+/// that need the person. The server takes each edit at once, or never while
+/// [isOffline]. Any answer to an issue settles it.
 class ScenarioEdits implements EditOutbox {
   ScenarioEdits({this.isOffline = false, List<EditIssue> issues = const []})
     : _issues = issues;
@@ -73,6 +74,27 @@ class ScenarioEdits implements EditOutbox {
 
   @override
   Future<EditStanding> sendTrackEdit(String uuidId) async =>
+      isOffline ? EditStanding.waiting : EditStanding.saved;
+
+  @override
+  Future<String?> enqueueBatch({
+    required CollectionScope target,
+    required List<BatchEditTrack> tracks,
+    required MetadataEdit edit,
+    required EditWriteMode writeMode,
+  }) async => 'fields';
+
+  @override
+  Future<String?> enqueueArtistRename(
+    ArtistScope artist,
+    String newName, {
+    required ArtistScope? mergeWith,
+    required EditWriteMode writeMode,
+    Map<String, int?> seenRevisions = const {},
+  }) async => 'rename';
+
+  @override
+  Future<EditStanding> sendBatch(String batchId) async =>
       isOffline ? EditStanding.waiting : EditStanding.saved;
 
   @override

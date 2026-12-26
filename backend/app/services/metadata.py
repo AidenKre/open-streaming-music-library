@@ -1,9 +1,10 @@
+import functools
 import json
 import logging
 import math
 import os
 import unicodedata
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -29,6 +30,7 @@ from app.services.ffmpeg_runner import (
     scaled_timeout,
     thread_args,
 )
+from app.services.file_ops import COPY_BLOCK_BYTES, OpenedSource, left_its_path
 from app.services.identity_reasons import CaptureFailed
 from app.services.import_outcome import tell_operator
 from app.services.media_input import ffmpeg_input_args
@@ -334,6 +336,33 @@ def _probe_unavailable(message: str, cause: BaseException | None = None) -> None
     return
 
 
+def confirmed_probe[T](
+    probe: Callable[[], T], file_path: Path, source: OpenedSource | None = None
+) -> T:
+    """``probe()``, asked again after a refusal (a false answer): ffprobe answers the same way
+    when a read fails, so only a file that reads to its end, through the opened folder of
+    ``source`` if given, and is refused again is refused. A file that left its path keeps the
+    first answer, for the caller to see. Raises ``ProbeUnavailable`` when it cannot be read."""
+    answer = probe()
+    if answer:
+        return answer
+    opener = None if source is None else functools.partial(_open_in, source)
+    try:
+        with open(file_path, "rb", opener=opener) as f:
+            while f.read(COPY_BLOCK_BYTES):
+                pass
+    except FileNotFoundError:
+        return answer
+    except OSError as e:
+        raise ProbeUnavailable("the file could not be read") from e
+    return answer if left_its_path(file_path, source) else probe()
+
+
+def _open_in(source: OpenedSource, _path: str, flags: int) -> int:
+    """An ``opener`` for ``open()``: the file by its name in its opened folder."""
+    return os.open(source.name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source.folder)
+
+
 def get_track_metadata(file_path: Path, timeout: float | None = None) -> TrackMetaData | None:
     json_data = ffprobe_for_metadata(file_path, timeout=timeout)
     if json_data is None:
@@ -394,7 +423,7 @@ def ffprobe_for_metadata(
 ) -> dict | None:
     """ffprobe's JSON for ``file_path``, or None. Bounded by ``timeout``
     (default the shared probe bound). A tool that cannot start, a time-out, a
-    kill by any signal, an overflowing or garbled answer is unreadable for now
+    kill by any signal, an overflowing, empty or garbled answer is unreadable for now
     (ProbeUnavailable inside probe_unavailable_raises, else None): startup
     recovery treats only a refusal as the file's own answer, so nothing it
     cannot prove reads as one. Any other non-zero exit is the file's own
@@ -438,7 +467,7 @@ def ffprobe_for_metadata(
         return None
 
     try:
-        return json.loads(completed_process.stdout.decode("utf-8", errors="replace") or "{}")
+        return json.loads(completed_process.stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError as e:
         return _probe_unavailable("ffprobe answered garbage", e)
 

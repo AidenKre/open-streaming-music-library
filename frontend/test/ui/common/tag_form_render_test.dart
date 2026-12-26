@@ -103,7 +103,10 @@ final _states = <String, _State>{
         TagLine(['genre']),
         TagLine(['year', 'date']),
       ]),
-      hints: const {'genre': _genres},
+      mixed: const {'genre': _genres},
+      helpers: const {
+        'genre': "Keeps each track's own genre unless you type one here.",
+      },
     ),
     enter: null,
   ),

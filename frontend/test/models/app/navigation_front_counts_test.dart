@@ -226,7 +226,7 @@ void _manyStepsTests() {
       }
       expect(
         [
-          for (final page in after.offsets.keys)
+          for (final page in after.places.keys)
             if (!after.openPagesOf(page.tab).contains(page)) page,
         ],
         isEmpty,

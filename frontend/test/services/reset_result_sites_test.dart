@@ -210,11 +210,7 @@ void main() {
   group('confirmPendingSignIn (a confirmed user switch)', () {
     Future<LocalResetException?> confirm(_Result result) async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await repo().ensureProvisional(
-        'http://s',
-        userId: 7,
-        instanceId: 'inst-1',
-      );
+      await repo().ensureBinding('http://s', userId: 7, instanceId: 'inst-1');
       final c = await scope(result);
       final service = c.read(sessionServiceProvider);
       expect(
@@ -413,11 +409,7 @@ void main() {
 
     test('confirmPendingSignIn', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      await repo().ensureProvisional(
-        'http://s',
-        userId: 7,
-        instanceId: 'inst-1',
-      );
+      await repo().ensureBinding('http://s', userId: 7, instanceId: 'inst-1');
       final c = await scope(_Result.aborted);
       final service = c.read(sessionServiceProvider);
       expect(

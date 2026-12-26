@@ -7,8 +7,8 @@
 //    branches never run), and the request is not retried, so nothing
 //    further is sent;
 //  * no stamp (a server that sends none), a matching stamp (any case, extra
-//    whitespace, a proxy-repeated "a, a"), an unbound row (NULL instance)
-//    or no row at all (a reset) leave the request exactly as today;
+//    whitespace, a proxy-repeated "a, a") or no row at all (a reset) leave
+//    the request exactly as today;
 //  * the scope's plain client is not affected.
 // The primitive is what a new write path (uploads) builds on, so
 // these cases use verbs and routes no current caller uses.
@@ -137,7 +137,7 @@ void main() {
         answer = (_) => stamped({'ok': true}, 200, _other);
 
         await expectLater(
-          bound().send(() => http.Request('PUT', Uri.parse('http://s/x'))),
+          bound().getStream(Uri.parse('http://s/x')),
           throwsA(isA<ServerInstanceChangedException>()),
         );
         expect(sent, hasLength(1));
@@ -224,13 +224,6 @@ void main() {
         expect('$e', isNot(contains(_bound)));
       }
     });
-  });
-
-  test('an unbound row (no instance id yet) accepts any stamp', () async {
-    await seedTestBinding(db, baseUrl: 'http://s', instanceId: null);
-    answer = (_) => stamped({'ok': true}, 200, _other);
-
-    expect(await bound().postJson(['x'], body: {}), {'ok': true});
   });
 
   test('no binding row (a reset under way) accepts any stamp', () async {

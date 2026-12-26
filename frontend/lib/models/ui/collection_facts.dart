@@ -43,14 +43,29 @@ final class AlbumInfoFacts extends CollectionFacts {
     required super.downloadedCount,
     required super.addedAt,
     required this.format,
+    required this.discCount,
+    required this.downloadedQuality,
   });
 
-  /// 'FLAC' when all tracks have that codec, else how many have each: 'FLAC 9,
-  /// MP3 2'. Null when no codec is known.
+  /// When all tracks have one codec, that with the bit depth and sample rate
+  /// they share: 'FLAC · 16 bit · 44.1 kHz (all 11)'. Else how many have each
+  /// codec: 'FLAC 9, MP3 2'. Null when no codec is known.
   final String? format;
 
+  /// How many discs the tracks are on; null while one has no disc number.
+  final int? discCount;
+
+  /// The quality that all downloaded tracks were downloaded in, as a person
+  /// reads it ('192 kbps'); null when there is no such one.
+  final String? downloadedQuality;
+
   @override
-  List<Object?> get fields => [...super.fields, format];
+  List<Object?> get fields => [
+    ...super.fields,
+    format,
+    discCount,
+    downloadedQuality,
+  ];
 }
 
 final class ArtistInfoFacts extends CollectionFacts {

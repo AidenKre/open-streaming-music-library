@@ -150,7 +150,7 @@ void main() {
       final id = await _session(old);
       final calls = await writers(old, id);
       await ServerBindingRepository(db).fence();
-      await seedTestBinding(db); // the rebuilt scope's provisional row
+      await seedTestBinding(db); // the rebuilt scope's row
       final before = await queueTables();
       for (final entry in calls.entries) {
         await expectLater(

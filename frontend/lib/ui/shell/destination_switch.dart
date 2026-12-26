@@ -50,6 +50,9 @@ DestinationAnswer answerTo(Destination destination) => switch (destination) {
   OpenGetInfo(subject: final TrackScope track) => OpensPage(
     GetInfoPage(track: track),
   ),
+  OpenGetInfo(subject: final CollectionScope collection) => OpensPage(
+    GetInfoCollectionPage(collection: collection),
+  ),
   OpenGetInfo(:final subject) => _scopePage(subject),
   OpenConvert(scope: TrackScope(:final track)) => _above(
     (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
@@ -147,14 +150,12 @@ bool showTabRoot(WidgetRef ref, ShellTab tab) {
   final navigation = ref.read(navigationCommandsProvider);
   final pages = ref.read(navigationProvider).openPagesOf(tab);
   for (final page in pages.reversed) {
-    final unsaved = _unsavedTrackOf(ref, page.destination);
+    final unsaved = _unsavedPageOf(ref, page.destination);
     if (unsaved == null) continue;
     navigation
       ..closeAbove(page)
       ..selectTab(tab);
-    if (page == pages.last) {
-      ref.read(getInfoCommandsProvider(unsaved)).pressBack();
-    }
+    if (page == pages.last) unsaved.pressBack();
     return false;
   }
   navigation
@@ -163,13 +164,23 @@ bool showTabRoot(WidgetRef ref, ShellTab tab) {
   return true;
 }
 
-/// The track whose tags were changed on [page] and not saved; null for none.
-TrackScope? _unsavedTrackOf(WidgetRef ref, Destination page) => switch (page) {
-  OpenGetInfo(subject: final TrackScope track)
-      when ref.read(getInfoStateProvider(track)).hasUnsavedChanges =>
-    track,
-  _ => null,
-};
+/// The commands of [page] where its tags were changed and not saved; null for
+/// none.
+GetInfoCommands? _unsavedPageOf(WidgetRef ref, Destination page) =>
+    switch (page) {
+      OpenGetInfo(:final subject) => switch (subject) {
+        final TrackScope track =>
+          ref.read(getInfoStateProvider(track)).hasUnsavedChanges
+              ? ref.read(getInfoCommandsProvider(track))
+              : null,
+        final CollectionScope collection =>
+          ref.read(getInfoCollectionStateProvider(collection)).hasUnsavedChanges
+              ? ref.read(getInfoCollectionCommandsProvider(collection))
+              : null,
+        TracksScope() => null,
+      },
+      _ => null,
+    };
 
 /// Whether [page] shows what [destination] opens. An album is one page whatever
 /// artist it is named with: a track names it with its own.

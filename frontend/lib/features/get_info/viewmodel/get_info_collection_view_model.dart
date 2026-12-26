@@ -12,7 +12,6 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/models/ui/collection_info.dart';
-import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:riverpod/riverpod.dart';
@@ -141,18 +140,14 @@ class GetInfoCollectionViewModel extends GetInfoEditor<GetInfoCollectionState> {
     );
   }
 
-  /// Asks before files are rewritten. The server never writes to a WAV file.
+  /// Asks before files are rewritten.
   static Future<bool> _mayWriteFiles(
     PromptCommands prompts,
     CollectionInfo info,
     EditWriteMode mode,
   ) async {
     if (mode == EditWriteMode.dbOnly) return true;
-    final files = info.editedTracks
-        .where(
-          (track) => AudioCodecFamily.of(track.codec) != AudioCodecFamily.pcm,
-        )
-        .length;
+    final files = writableFilesOf(info);
     return files == 0 || await askAboutFileWrite(prompts, files: files);
   }
 
