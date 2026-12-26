@@ -45,6 +45,7 @@ def test_every_table_in_the_schema_has_a_class(conn: sqlite3.Connection) -> None
         ("track_tombstones", registry.OWNED),
         ("history_events", registry.OWNED),
         ("conversion_jobs", registry.OWNED),
+        ("batch_edit_jobs", registry.OWNED),
         ("edit_journal", registry.OWNED),
         ("trackmetadata", registry.OWNED_THROUGH),
         ("albums", registry.OWNED_THROUGH),
@@ -224,6 +225,7 @@ def test_the_delete_order_is_children_first_and_ends_with_users(conn: sqlite3.Co
     # Children first; among tables whose children are all gone, by name.
     assert order == [
         "auth_sessions",
+        "batch_edit_jobs",
         "conversion_jobs",
         "deletion_journal",
         "deletion_job_items",
@@ -309,6 +311,9 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn: sqlite3.Co
 0, 1);
         INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, owner_id)
             VALUES ('u', 'aac', 'm4a', 1);
+        INSERT INTO batch_edit_jobs
+            (owner_id, batch_id, request_hash, request, writes_files, track_count)
+            VALUES (1, 'b', 'h', '{}', 0, 1);
         INSERT INTO history_events VALUES ('e', 1, 'listen', 'track', 'u', 0, 1, 2, 0, 1);
         INSERT INTO history_hook_failures (subscriber, event_uuid, error, created_at)
             VALUES ('s', 'e', 'x', 0);

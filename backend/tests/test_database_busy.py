@@ -21,6 +21,7 @@ from app.models.track import Track
 from tests.conftest import AppClient, _OpenOptions
 from tests.jobs_api_fixtures import _post_job
 from tests.rows import MARKER, library_track
+from tests.sqlite_helpers import sqlite_error
 
 BUSY_BODY = {
     "detail": {
@@ -96,7 +97,7 @@ def _fail_with(
     monkeypatch: pytest.MonkeyPatch, method: str, message: str = "database is locked"
 ) -> None:
     def fail(self: Database, *args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError(message)
+        raise sqlite_error(message)
 
     monkeypatch.setattr(Database, method, fail)
 
@@ -145,7 +146,7 @@ def test_a_job_request_that_meets_a_busy_database_answers_database_busy(
     from app.services.conversion import ConversionOrchestrator
 
     def fail(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(ConversionOrchestrator, "enqueue", fail)
     track_uuid = "00000000-0000-4000-8000-000000000001"
@@ -278,5 +279,6 @@ def test_the_tag_edit_pending_swap_answer_is_not_a_busy_answer(
         "uuid_id": track.uuid_id,
         "revision": track.revision + 1,
         "master_written": False,
+        "master_pending": True,
     }
     assert "Retry-After" not in response.headers
