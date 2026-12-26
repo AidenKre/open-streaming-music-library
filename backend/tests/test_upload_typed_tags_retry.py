@@ -105,6 +105,29 @@ def test_a_failed_publish_hands_the_typed_tags_back_to_review(
     assert (reason, tags["title"]) == (None, "Typed")
 
 
+def test_a_duplicate_conflict_keeps_the_latest_typed_tags(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    staged = import_without_review(db, ready_item(db, music / ".uploads"))
+    accept(db, staged, edits={"title": "Typed"})
+    _fail_for_no_room(db, music)
+    _confirm(db, music, staged, edits={"title": "Retyped"})
+
+    def conflict(prepared: dict) -> str:
+        db.record_upload_commit_conflict(
+            owner_id=db.owner_id,
+            operation_uuid=prepared["operation_uuid"],
+            track_uuids=[str(uuid.uuid4())],
+            now=NOW + 6,
+        )
+        return "duplicate_conflict"
+
+    importer = make_commit_worker(db, music, after_prepared=conflict)
+    assert importer.process_one() == "duplicate_conflict"
+
+    assert _shown(db, staged)[1]["title"] == "Retyped"
+
+
 def test_a_year_typed_after_a_failed_import_replaces_the_typed_date(
     db: OwnedTestDatabase, music: Path
 ) -> None:

@@ -19,11 +19,12 @@ def reviewed_fields(journaled: str) -> dict:
 def keep_typed_tags_in(
     conn: Connection, owner: int, item_uuid: str, operation_uuid: str
 ) -> str | None:
-    """For an item whose commit failed back to review: write the tags typed for the commit
-    into its detected metadata, so that every device reviews and imports them, and answer
-    the item's hold reason: ``HoldReason.IMPORT_FAILED`` (offered "Try again", which
-    confirms without a review) for an item of Import without review that never had typed
-    tags, else None. Inside the caller's transaction."""
+    """For an item whose commit failed back to review or ended in a duplicate conflict:
+    write the tags typed for the commit into its detected metadata, so that every device
+    reviews and imports them, and answer the hold reason of a failed item:
+    ``HoldReason.IMPORT_FAILED`` (offered "Try again", which confirms without a review)
+    for an item of Import without review that never had typed tags, else None. Inside
+    the caller's transaction."""
     item = conn.execute(
         "SELECT auto_import, detected_metadata FROM upload_items"
         " WHERE owner_id = ? AND item_uuid = ?",

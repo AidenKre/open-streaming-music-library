@@ -1842,7 +1842,8 @@ class UploadsPart(DatabaseCore):
         nothing written) ends there listing ``track_uuids``, or, for a commit the
         server made whose final title, artist and album match one of those
         tracks, goes on to ``duplicate`` of the first such track (the skip,
-        ``"duplicate"``). Source, review version and review data are untouched.
+        ``"duplicate"``). Source and review version are untouched; the review data takes
+        the tags typed for the commit.
         ``clear_final_path`` NULLs the journal's final path (no file was placed);
         the work reservation row is dropped when ``drop_work_reservation``."""
         owner = _require_owner(owner_id)
@@ -1875,6 +1876,8 @@ class UploadsPart(DatabaseCore):
             },
         ):
             return None
+        if skip is None:
+            keep_typed_tags_in(conn, owner, item_uuid, key)
         conn.execute(
             # Reason: A literal term added or not by a flag; values are bound.
             "UPDATE upload_commit_journal SET state = 'duplicate_conflict', updated_at = ?"  # noqa: S608
