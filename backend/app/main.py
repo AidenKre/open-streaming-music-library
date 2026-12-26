@@ -718,13 +718,13 @@ def _start_conversions(database: Database, staging_dir: Path) -> None:
     # targets and POST /jobs' enqueue guard read it: advertised == accepted.
     app.state.available_encoders = probe_available_encoders()
 
-    # Master-type conversion orchestration. Shares the staging dir
-    # and per-uuid TrackLocks with the metadata edit path (``patch_track``),
-    # and the streaming encoder pool.
+    # Master-type conversion orchestration. Shares the staging dir and per-uuid TrackLocks
+    # with the metadata edit path (``patch_track``), and the streaming encoder pool.
     app.state.conversion_orchestrator = ConversionOrchestrator(
         database=database,
         music_library_dir=settings.music_library_dir,
         staging_dir=staging_dir,
+        cover_art_dir=app.state.cover_art_manager.ctx.cover_art_dir,
         track_locks=app.state.track_locks,
         encoder_coordinator=app.state.encoder_coordinator,
         cache=app.state.encoded_cache,

@@ -1662,7 +1662,7 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
     row = db.get_cover_art_by_sha256(hashlib.sha256(image).hexdigest())
     if journaled:
         assert row is not None
-        assert row.file_path.read_bytes() == image
+        assert (tmp_path / "cover_art" / row.file_name).read_bytes() == image
     else:
         assert row is None
         assert files_under(tmp_path / "cover_art") == []

@@ -1,5 +1,5 @@
-"""The files of a cover: where the picture is kept, the thumbnail sizes a client may
-ask for, where each is kept beside its picture, and how one is made."""
+"""Thumbnails of cover art: the sizes a client may ask for, where each is kept
+beside its picture, and how one is made."""
 
 import struct
 from collections.abc import Callable
@@ -33,12 +33,6 @@ _UPRIGHT_BY_ORIENTATION = {
     7: Image.Transpose.TRANSVERSE,
     8: Image.Transpose.ROTATE_90,
 }
-
-
-def cover_art_path(stored: Path, cover_art_dir: Path) -> Path:
-    """Where the cover with the ``stored`` path is kept. Only its name counts: the data
-    folder may have moved since it was written, and no other folder is ever touched."""
-    return cover_art_dir / stored.name
 
 
 def thumbnail_path(original: Path, size: int) -> Path:

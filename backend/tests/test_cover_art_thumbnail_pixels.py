@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, PngImagePlugin
 
 from app.services.cover_art_thumbnails import THUMBNAIL_BACKGROUND, thumbnail_bytes
 from tests.icc_profiles import cyan_is_middle_grey, linear_grey, red_and_blue_swapped
@@ -60,6 +60,17 @@ def test_a_picture_with_unreadable_exif_is_thumbnailed_as_it_is_stored(
         assert thumb.size == (128, 64)
         assert _is_near(_rgb(thumb, (4, 4)), (255, 0, 0))
         assert _is_near(_rgb(thumb, (124, 60)), (0, 0, 255))
+
+
+def test_a_png_whose_exif_text_is_damaged_is_thumbnailed_as_it_is_stored(tmp_path: Path) -> None:
+    text = PngImagePlugin.PngInfo()
+    text.add_text("Raw profile type exif", "\nexif\n4\nnot hexadecimal")
+    source = tmp_path / "odd.png"
+    Image.new("RGB", (400, 200), (0, 0, 255)).save(source, pnginfo=text)
+
+    with _thumbnail(source, 128) as thumb:
+        assert thumb.size == (128, 64)
+        assert _is_near(_rgb(thumb, (64, 32)), (0, 0, 255))
 
 
 def _exif_with_a_broken_gps_entry(orientation: int) -> bytes:

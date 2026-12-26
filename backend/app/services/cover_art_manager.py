@@ -22,11 +22,7 @@ from app.database import ANY_OWNER, DatabaseConstraintError, DatabaseError, Data
 from app.database.database import Database
 from app.models.cover_art import CoverArt
 from app.models.track import Track
-from app.services.cover_art_thumbnails import (
-    ThumbnailMaker,
-    cover_art_path,
-    remove_with_thumbnails,
-)
+from app.services.cover_art_thumbnails import ThumbnailMaker, remove_with_thumbnails
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.metadata import (
     COVER_ART_MAX_PIXELS,
@@ -295,7 +291,7 @@ class CoverArtManager:
         _write_whole(file_path, image_bytes, unless_made_meanwhile=True)
 
     def path_of(self, art: CoverArt) -> Path:
-        return cover_art_path(art.file_path, self.ctx.cover_art_dir)
+        return self.ctx.cover_art_dir / art.file_name
 
     def get_album_art(self, cover_art_id: int) -> Path | None:
         """Return the file path for a cover art ID, or None if not found."""

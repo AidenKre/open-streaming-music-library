@@ -447,6 +447,7 @@ def test_resume_resubmits_every_owners_queued_job(users: Users, tmp_path: Path) 
         database=users.db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
+        cover_art_dir=tmp_path / "cover_art",
         track_locks=TrackLocks(),
         storage_ledger=StorageLedger(
             users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
@@ -657,6 +658,7 @@ def test_the_conversion_worker_runs_another_users_job_as_its_owner(
         database=users.db,
         music_library_dir=tmp_path,
         staging_dir=tmp_path / ".staging",
+        cover_art_dir=tmp_path / "cover_art",
         track_locks=TrackLocks(),
         storage_ledger=StorageLedger(
             users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None

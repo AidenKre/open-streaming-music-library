@@ -20,7 +20,7 @@ from app.database.database import Database
 from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
-from app.services.cover_art_thumbnails import cover_art_path, remove_with_thumbnails
+from app.services.cover_art_thumbnails import remove_with_thumbnails
 from app.services.encoded_cache import remove_encoded_files
 from app.services.path_sanitize import PathEscapesRoot
 from app.services.staged_files import staged_track_uuid
@@ -158,8 +158,7 @@ def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
             remove_encoded_files(cache_dir, uuid_id)
 
 
-def _remove_cover(stored: Path, cover_art_dir: Path) -> None:
-    cover = cover_art_path(stored, cover_art_dir)
+def _remove_cover(cover: Path) -> None:
     if cover.is_symlink() or (cover.exists() and not cover.is_file()):
         operator_logger.warning("Cover art %s was not removed: it is not a file", cover.name)
         return
@@ -171,7 +170,7 @@ def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
     db.purge_user_rows(
         user["id"],
         delete_order(),
-        remove_cover=lambda stored: _remove_cover(stored, paths.cover_art_dir),
+        remove_cover=lambda file_name: _remove_cover(paths.cover_art_dir / file_name),
     )
 
 

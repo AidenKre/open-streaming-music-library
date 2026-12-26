@@ -30,7 +30,7 @@ class CoverArtPart(DatabaseCore):
             sha256=row["sha256"],
             phash=row["phash"],
             phash_prefix=row["phash_prefix"],
-            file_path=Path(row["file_path"]),
+            file_name=Path(row["file_path"]).name,
         )
 
     def get_cover_art_by_id(self, cover_art_id: int) -> CoverArt | None:
