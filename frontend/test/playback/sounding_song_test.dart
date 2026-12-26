@@ -125,9 +125,10 @@ void _offlineSyncTests() {
   });
 }
 
-/// The queue c, b, a at b, [_place] into it, over the real engine.
+/// The queue c, b, a [at] one of them, [_place] into it, over the real engine.
 Future<(RunningQueue, _Plugin)> _streamingB({
   List<String> downloaded = const [],
+  String at = 'b',
 }) async {
   const uuids = ['c', 'b', 'a'];
   final plugin = _Plugin();
@@ -142,7 +143,7 @@ Future<(RunningQueue, _Plugin)> _streamingB({
       MockClient((_) async => http.Response('{"quality": "128"}', 200)),
     ),
   );
-  await queue.start(uuids, at: 'b');
+  await queue.start(uuids, at: at);
   await pumpEventQueue();
   plugin.tick(_place);
   await pumpEventQueue();
@@ -188,6 +189,22 @@ void _qualityTests() {
       expect(plugin.places.last, _place.inSeconds);
       expect(plugin.currentIndex, 1);
     });
+
+    for (final (name, asAndroid) in [('Android', true), ('iOS', false)]) {
+      test('on $name the playing stream, last of those loaded, keeps its '
+          'place', () async {
+        final (queue, plugin) = await _streamingB(at: 'a');
+        plugin.removesAsAndroid = asAndroid;
+
+        await _rebuilt(
+          queue,
+          (settings) async => settings.setStreamQualityTemporary('320'),
+        );
+
+        expect(plugin.currentIndex, 2);
+        expect(plugin.position, _place);
+      });
+    }
   });
 }
 
