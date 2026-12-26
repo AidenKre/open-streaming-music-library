@@ -1021,7 +1021,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 raise _DigestMismatch()
             self._process_step(
                 self._tool_step,
-                self._write_tags,
+                functools.partial(self._write_tags, check_audio=True),
                 source,
                 work,
                 metadata.build_ffmpeg_tags(edits),

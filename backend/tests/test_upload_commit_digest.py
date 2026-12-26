@@ -11,6 +11,7 @@ works on a copy of the staged source: the user's original selected file is
 never modified. A staged row with a malformed print never reaches the
 insert."""
 
+import hashlib
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -18,7 +19,7 @@ from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
-from app.services import upload_commit, upload_recovery
+from app.services import audio_identity, metadata, upload_commit, upload_recovery
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
@@ -27,6 +28,7 @@ from app.services.audio_identity import (
     FingerprintUnavailable,
     identity_from_columns,
 )
+from app.services.ffmpeg_runner import CaptureResult
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_validation import staged_identity_columns
 from tests.database_fixtures import OwnedTestDatabase
@@ -283,6 +285,31 @@ def test_a_tagged_copy_that_does_not_decode_returns_the_item_to_review(
     # A copy no tag was written into is the received file: its import goes on.
     accept(db, _ready(db, music, content=b"audio-B", identity=staged_identity), write_tags=True)
     assert make_commit_worker(db, music, exact=exact).process_one() == "prepared"
+
+
+def test_an_import_whose_tagged_copy_holds_other_audio_returns_the_item_to_review(
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut_short(cmd: list[str], output_path: Path, *_: object, **__: object) -> None:
+        output_path.write_bytes(b"audio")
+
+    def hash_of_bytes(cmd: list[str], **_: object) -> CaptureResult:
+        digest = hashlib.sha256(Path(cmd[cmd.index("-i") + 1]).read_bytes()).hexdigest()
+        return CaptureResult(returncode=0, stdout=f"SHA256={digest}".encode(), stderr="")
+
+    monkeypatch.setattr(metadata, "run_ffmpeg", cut_short)
+    monkeypatch.setattr(metadata, "ffprobe_for_metadata", lambda *_, **__: {"streams": [{}]})
+    monkeypatch.setattr(audio_identity, "run_capture", hash_of_bytes)
+    commit = accept(
+        db, _ready(db, music, content=b"audio-A"), write_tags=True, edits={"title": "T"}
+    )
+    worker = make_commit_worker(db, music, tag_writer=metadata.write_metadata_tags)
+
+    assert worker.process_one() == "failed"
+
+    item = item_row(db, commit)
+    assert (item["state"], item["error_code"]) == ("review_ready", "tag_write_failed")
+    assert commit["source"].read_bytes() == b"audio-A"
 
 
 def test_a_malformed_staged_print_never_reaches_the_journal(

@@ -128,7 +128,6 @@ class _PlannedCopy:
     tags: dict[str, str | None]
     unedited_tags: frozenset[str]
     size: int
-    codec: str | None
 
     @property
     def moves(self) -> bool:
@@ -550,8 +549,8 @@ class TrackEditor:
         # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
         if _another_spelling_of(dest, source):
             dest = source
-        tags, was = _tags_of_edit(merged, fields), track.metadata
-        return _PlannedCopy(track.uuid_id, was.title, source, dest, *tags, size, was.codec)
+        tags = _tags_of_edit(merged, fields)
+        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, size)
 
     def _apply_with_master(
         self,
@@ -586,7 +585,7 @@ class TrackEditor:
                 temp,
                 copy.tags,
                 unedited=copy.unedited_tags,
-                audio_codec=copy.codec,
+                check_audio=True,
                 options=ToolOptions(held=slot),
             )
         except TagWriteError as e:

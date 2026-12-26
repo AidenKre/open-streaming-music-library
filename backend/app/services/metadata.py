@@ -14,11 +14,7 @@ from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
-from app.services.audio_identity import (
-    FFMPEG_ERROR_RATE_EXCEEDED_EXIT,
-    ExactAudioHash,
-    ExactUnavailable,
-)
+from app.services.audio_identity import FFMPEG_ERROR_RATE_EXCEEDED_EXIT
 from app.services.ffmpeg_runner import (
     CONTENT_FAILURES,
     NO_OPTIONS,
@@ -34,7 +30,7 @@ from app.services.ffmpeg_runner import (
     scaled_timeout,
     thread_args,
 )
-from app.services.identity_reasons import is_content_failure
+from app.services.identity_reasons import CaptureFailed
 from app.services.import_outcome import tell_operator
 from app.services.media_input import ffmpeg_input_args
 
@@ -142,30 +138,31 @@ def nfc_text[T](value: T) -> T | str:
     return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
-def _blames_the_file(failed: ExactUnavailable) -> bool:
-    """Whether a hash failed by the file's content. A tool that exited says so only
-    with an exit a tag write takes as such, or with too many frames it cannot decode."""
-    code = failed.returncode
-    return is_content_failure(failed.reason) and (
-        code in (None, 0, FFMPEG_ERROR_RATE_EXCEEDED_EXIT)
-        or exit_category(code) in CONTENT_FAILURES
+def _blames_the_file(returncode: int | None) -> bool:
+    """Whether a hash that failed did so by the file's content: a tool that ended
+    well and named no audio, or an exit a tag write takes as such, or 69, ffmpeg's
+    for too many errors in what it read."""
+    return returncode is not None and (
+        returncode in (0, FFMPEG_ERROR_RATE_EXCEEDED_EXIT)
+        or exit_category(returncode) in CONTENT_FAILURES
     )
 
 
-def _require_same_audio(source: Path, dest: Path, codec: str | None, options: ToolOptions) -> None:
-    """Raises ``TagWriteError``, ``dest`` removed, unless it holds the audio of
-    ``source``. A codec without an exact hash is not looked at. A check that did
-    not come to its end proves nothing about either file: that error is not final."""
-    answer = audio_identity.compute_exact(dest, codec, options=options)
-    if isinstance(answer, ExactUnavailable) and answer.state == "unsupported":
-        return
-    if isinstance(answer, ExactAudioHash):
-        original = audio_identity.compute_exact(source, codec, options=options)
-        if audio_identity.exact_match(original, answer):
+def _require_same_audio(source: Path, dest: Path, options: ToolOptions) -> None:
+    """Raises ``TagWriteError``, ``dest`` removed, unless its audio packets are
+    those of ``source``; neither is decoded. A check that did not come to its end
+    proves nothing about either file: that error is not final."""
+    try:
+        written = audio_identity.hash_audio(dest, "copy", options=options)
+        if written == audio_identity.hash_audio(source, "copy", options=options):
             return
-        answer = original
+        broken = True
+    except CaptureFailed as e:
+        broken = _blames_the_file(e.returncode)
+    except (FfmpegError, OSError):
+        broken = False
     dest.unlink(missing_ok=True)
-    if isinstance(answer, ExactUnavailable) and not _blames_the_file(answer):
+    if not broken:
         raise TagWriteError("the written copy's audio could not be checked")
     raise TagWriteError(
         "the written copy does not hold the file's audio", is_final=_are_in_reach(source, dest)
@@ -178,7 +175,7 @@ def write_metadata_tags(
     tags: dict[str, str | None],
     *,
     unedited: Collection[str] = (),
-    audio_codec: str | None = None,
+    check_audio: bool = False,
     options: ToolOptions = NO_OPTIONS,
 ) -> None:
     """Copy ``source`` to ``dest`` with ``tags`` applied, audio bytes untouched.
@@ -190,9 +187,8 @@ def write_metadata_tags(
     only where the file says something else. A number keeps the total the file has
     after it ("5/12"). Because the audio bytes are unchanged, the
     ``(uuid, quality)``-keyed encoded cache stays valid across an edit. Verifies
-    by re-probing ``dest`` and, with the ``audio_codec`` of ``source``, by
-    hashing the audio of both. Raises ``TagWriteError`` on any failure; ``dest``
-    is removed then, so a failed write leaves nothing behind.
+    by re-probing ``dest`` and, with ``check_audio``, by comparing both files' audio packets.
+    Raises ``TagWriteError`` on any failure; ``dest`` is removed, so nothing is left behind.
     ``options.registry``/``options.job_id`` (both required together) allow a
     conversion job's tag-baking pass to be cancelled — see
     ``FfmpegProcessRegistry``; ``options.input_format`` forces an upload's demuxer.
@@ -251,7 +247,8 @@ def write_metadata_tags(
         raise TagReadbackError(
             "re-probe of written file failed", is_final=_are_in_reach(source, dest)
         )
-    _require_same_audio(source, dest, audio_codec, options)
+    if check_audio:
+        _require_same_audio(source, dest, options)
 
 
 # TODO: Handle non printable characters in metadata (remember the

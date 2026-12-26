@@ -24,7 +24,7 @@ from tests.rows import must, stored_tracks
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_editor_fixtures import _add_track, _db, _lib
-from tests.upload_commit_fixtures import FakeExact, FakeTagWriter
+from tests.upload_commit_fixtures import FakeTagWriter
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # What ffprobe printed once for a 0.3 s AAC file tagged by ffmpeg 9.1 (its
@@ -67,7 +67,8 @@ class _TagTools:
         self.probe = CaptureRunner({"ffprobe": _probe_answer()})
         monkeypatch.setattr(metadata_mod, "run_ffmpeg", self._run_ffmpeg)
         monkeypatch.setattr(metadata_mod, "run_capture", self.probe)
-        monkeypatch.setattr(audio_identity, "compute_exact", FakeExact())
+        # Every copy made here is its source's bytes: one hash for every file.
+        monkeypatch.setattr(audio_identity, "hash_audio", lambda *_, **__: "same")
 
     def answer(self, result: CaptureResult) -> None:
         self.probe.answers["ffprobe"] = result
