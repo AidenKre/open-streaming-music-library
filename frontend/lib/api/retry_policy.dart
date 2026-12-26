@@ -12,7 +12,8 @@ import 'package:frontend/models/app/value_equal.dart';
 /// [maxRetryAfter].
 ///
 /// [silenceLimit] is how long the server may send nothing, before its answer
-/// begins and between two parts of it; an attempt that reaches it has failed.
+/// begins and between two parts of it; an attempt that reaches it has failed,
+/// and without [retryAfterSilence] it is the last one.
 /// The body of a streamed answer is for whoever reads it to limit.
 ///
 /// [triggerOfflineHook] is the policy-level opt-out for the global
@@ -25,6 +26,7 @@ class RetryPolicy extends ValueEqual {
   final Duration silenceLimit;
   final Set<int> retryableStatusCodes;
   final bool triggerOfflineHook;
+  final bool retryAfterSilence;
 
   const RetryPolicy({
     this.maxAttempts = 3,
@@ -33,6 +35,7 @@ class RetryPolicy extends ValueEqual {
     this.silenceLimit = const Duration(seconds: 10),
     this.retryableStatusCodes = const {408, 429, 502, 503, 504},
     this.triggerOfflineHook = true,
+    this.retryAfterSilence = true,
   }) : assert(maxAttempts >= 1, 'maxAttempts must be >= 1');
 
   /// Default for idempotent GETs: 3 attempts, fires the offline hook on
@@ -59,6 +62,7 @@ class RetryPolicy extends ValueEqual {
       silenceLimit: silenceLimit ?? this.silenceLimit,
       retryableStatusCodes: retryableStatusCodes ?? this.retryableStatusCodes,
       triggerOfflineHook: triggerOfflineHook ?? this.triggerOfflineHook,
+      retryAfterSilence: retryAfterSilence,
     );
   }
 
@@ -70,6 +74,7 @@ class RetryPolicy extends ValueEqual {
     silenceLimit,
     retryableStatusCodes,
     triggerOfflineHook,
+    retryAfterSilence,
   ];
 
   @override
@@ -77,5 +82,6 @@ class RetryPolicy extends ValueEqual {
       'RetryPolicy(maxAttempts: $maxAttempts, baseDelay: $baseDelay, '
       'maxRetryAfter: $maxRetryAfter, silenceLimit: $silenceLimit, '
       'retryableStatusCodes: $retryableStatusCodes, '
-      'triggerOfflineHook: $triggerOfflineHook)';
+      'triggerOfflineHook: $triggerOfflineHook, '
+      'retryAfterSilence: $retryAfterSilence)';
 }

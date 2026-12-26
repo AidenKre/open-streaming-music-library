@@ -666,17 +666,24 @@ class EditOutbox implements LossReporter {
 
   /// Gives up the edit of one track that waits with the server's sentence, as
   /// [resolveTakeServer] does a conflict. It may be saved already, so it is
-  /// not only undone here: while the server cannot give the track, the edit
-  /// stays and the person is told so. A sync under way reads it at its end.
+  /// not only undone here, and it is marked only once the server has given the
+  /// track or said that it is gone: else it stays and the person is told so.
   Future<void> giveUpWaiting(int entryId) async {
+    var isGiven = false;
     if (_isConnected) {
-      // Its request can be out, and the answer would write over the mark.
-      if (await _takeServerVersion(entryId, mutex.run)) return;
-      if (!ref.mounted) return;
-      if (ref.read(trackSyncProvider).value?.isSyncing ?? false) return;
       final entry = db.select(db.pendingEdits)
         ..where((t) => t.id.equals(entryId));
-      if (await entry.getSingleOrNull() == null || !ref.mounted) return;
+      final uuid = (await entry.getSingleOrNull())?.uuidId;
+      if (uuid == null || !ref.mounted) return;
+      await _onVerifiedConnection(
+        (_) async => isGiven = await isTrackGiven(api, uuid),
+      );
+    }
+    if (!ref.mounted) return;
+    if (isGiven) {
+      // Its request can be out, and the answer would write over the mark.
+      await _takeServerVersion(entryId, mutex.run, waiting: true);
+      return;
     }
     final why = ref.read(offlineModeProvider)
         ? unavailableOfflineMessage
@@ -684,24 +691,27 @@ class EditOutbox implements LossReporter {
     ref.read(effectsCommandsProvider).showToast(ToastMessage(why));
   }
 
-  /// Marks the entry in the turn [inTurn] gives, and reads its tracks. False
-  /// when a track could not be read.
-  Future<bool> _takeServerVersion(
+  /// Marks the entry in the turn [inTurn] gives, and reads its tracks.
+  Future<void> _takeServerVersion(
     int entryId,
-    Future<bool?> Function(Future<bool?> Function() mark) inTurn,
-  ) async {
+    Future<bool?> Function(Future<bool?> Function() mark) inTurn, {
+    bool waiting = false,
+  }) async {
     final token = await _captureToken();
-    // Only an unresolved conflict (or an earlier take-server marker) or a
-    // waiting edit is resolved: a row a tombstone already rejected keeps its
-    // rejection.
+    // With [waiting] only a waiting edit is resolved, else only an unresolved
+    // conflict or an earlier take-server marker: a waiting edit that became a
+    // conflict meanwhile is asked about, and a row a tombstone already rejected
+    // keeps its rejection.
     final isFinished = await inTurn(
-      () => binding.runFenced(token, () => db.markTakeServer(entryId)),
+      () => binding.runFenced(
+        token,
+        () => db.markTakeServer(entryId, waiting: waiting),
+      ),
     );
-    if (isFinished == null) return true;
+    if (isFinished == null) return;
     final isRead = isFinished || await _takeServer.finish(entryId: entryId);
     // The edits behind it are free now.
     if (isRead) await flush();
-    return isRead;
   }
 
   /// Finish take-server resolutions whose refetch couldn't run when the user
@@ -717,15 +727,7 @@ class EditOutbox implements LossReporter {
   /// Dismiss a rejected edit from the banner/sheet.
   Future<void> dismissRejected(int entryId) async {
     final token = await _captureToken();
-    // Only while the row is still `rejected`: a sheet can stay open while its
-    // entry goes.
-    await binding.runFenced(token, () async {
-      final row = await (db.select(
-        db.pendingEdits,
-      )..where((t) => t.id.equals(entryId))).getSingleOrNull();
-      if (row?.status != PendingEditStatus.rejected) return;
-      await db.deleteEdit(entryId);
-    });
+    await binding.runFenced(token, () => db.deleteRejectedEdit(entryId));
   }
 
   Stream<List<PendingEdit>> watchConflicts() =>

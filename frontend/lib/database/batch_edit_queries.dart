@@ -673,50 +673,51 @@ mixin _BatchEditQueries
     });
   });
 
-  /// "Take server": the entry in conflict, or the waiting edit of one track
-  /// ([WaitingTrackEdit]), is given up, and goes once
+  /// "Take server": the entry in conflict, or with [waiting] the waiting edit
+  /// of one track ([WaitingTrackEdit]), is given up, and goes once
   /// [finishTakeServer] has run for each of its tracks. The rows of its album
   /// or renamed artist stop showing it at once, and so do the tracks of a batch
   /// that the server did not name: what they had before is its version. Returns
   /// whether the entry is finished with that; null when there is nothing to
   /// resolve.
-  Future<bool?> markTakeServer(int entryId) => withRowEditsLifted(() async {
-    final marked =
-        await (update(pendingEdits)
-              ..where((t) => t.id.equals(entryId))
-              ..where(
-                (t) =>
-                    t.status.isIn(const [
-                      PendingEditStatus.conflicted,
-                      PendingEditStatus.takeServer,
-                    ]) |
-                    t.isWaitingTrackEdit,
-              ))
-            .write(
-              const PendingEditsCompanion(
-                status: Value(PendingEditStatus.takeServer),
-                serverRevision: Value(null),
-              ),
-            );
-    if (marked == 0) return null;
-    final listed = await _tracksOfBatch(entryId);
-    if (listed.isEmpty) return false; // the edit of a single track
-    final unnamed = {
-      for (final track in listed)
-        if (track.serverRevision == null) track.uuidId,
-    };
-    await _takeBackOnTracks(entryId, only: unnamed);
-    final entry = await (select(
-      pendingEdits,
-    )..where((t) => t.id.equals(entryId))).getSingle();
-    if (_MovedTrackQueries._canMove(entry)) {
-      await _alignLaterBatchesLifted(entry, only: unnamed);
-    }
-    await _removeFromBatch(entryId, unnamed);
-    if (await _hasTracks(entryId)) return false;
-    await deleteEdit(entryId);
-    return true;
-  });
+  Future<bool?> markTakeServer(int entryId, {bool waiting = false}) =>
+      withRowEditsLifted(() async {
+        final marked =
+            await (update(pendingEdits)
+                  ..where((t) => t.id.equals(entryId))
+                  ..where(
+                    (t) => waiting
+                        ? t.isWaitingTrackEdit
+                        : t.status.isIn(const [
+                            PendingEditStatus.conflicted,
+                            PendingEditStatus.takeServer,
+                          ]),
+                  ))
+                .write(
+                  const PendingEditsCompanion(
+                    status: Value(PendingEditStatus.takeServer),
+                    serverRevision: Value(null),
+                  ),
+                );
+        if (marked == 0) return null;
+        final listed = await _tracksOfBatch(entryId);
+        if (listed.isEmpty) return false; // the edit of a single track
+        final unnamed = {
+          for (final track in listed)
+            if (track.serverRevision == null) track.uuidId,
+        };
+        await _takeBackOnTracks(entryId, only: unnamed);
+        final entry = await (select(
+          pendingEdits,
+        )..where((t) => t.id.equals(entryId))).getSingle();
+        if (_MovedTrackQueries._canMove(entry)) {
+          await _alignLaterBatchesLifted(entry, only: unnamed);
+        }
+        await _removeFromBatch(entryId, unnamed);
+        if (await _hasTracks(entryId)) return false;
+        await deleteEdit(entryId);
+        return true;
+      });
 
   /// The tracks whose server version is still to be read for the entries that
   /// were given up, or for [entryId] alone.

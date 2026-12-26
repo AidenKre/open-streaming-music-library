@@ -1,5 +1,7 @@
 // An edit of one track that waits with a sentence of the server can be given
 // up, as one in conflict.
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -116,6 +118,27 @@ void _otherDeviceTests() {
     expect(behind.status, 'conflicted');
   });
 
+  test('an edit that becomes a conflict before its turn to be given up stays '
+      'one, and the edit behind it is not sent', () async {
+    final (h, server, id) = await _waiting();
+    await h.editTrack('a', {'genre': 'Jazz'});
+    server.change('a', {'genre': 'Rock'});
+    final held = server.patches.holdOnce();
+    final sending = h.outbox.flush();
+    await held.arrived;
+    final givingUp = h.outbox.giveUpWaiting(id);
+
+    held.release();
+    await sending;
+    await givingUp;
+
+    expect(server.valuesOf('genre')['a'], 'Rock');
+    expect(
+      [for (final entry in await h.entries()) entry.status],
+      ['conflicted', 'pending'],
+    );
+  });
+
   test('the edit behind a given-up one that the server had saved is sent '
       'without a question', () async {
     final (h, server, id) = await _waiting();
@@ -142,21 +165,36 @@ void _unreachableTests() {
     expect(_toasts(h), [unavailableOfflineMessage]);
   });
 
-  test('while the server does not give the track, the edit stays on this '
-      'device and the person is told so, and it is given up later', () async {
-    final (h, server, id) = await _waiting();
-    final answers = server.http.onGetTrack;
-    server.http.onGetTrack = (_) => (500, {'detail': 'broken'});
+  for (final isGone in [false, true]) {
+    test(
+      'while the server does not give the track, the edit stays listed with '
+      'its sentence, and it is given up once the server '
+      '${isGone ? 'says that the track is gone' : 'answers again'}',
+      () async {
+        final (h, server, id) = await _waiting();
+        final answers = server.http.onGetTrack;
+        server.http.onGetTrack = (_) => (500, {'detail': 'broken'});
 
-    await h.outbox.giveUpWaiting(id);
+        await h.outbox.giveUpWaiting(id);
 
-    expect(await h.shown('a', 'title'), 'Mine');
-    expect(_toasts(h), [unavailableUntilServerAnswersMessage]);
-    server.http.onGetTrack = answers;
-    await h.outbox.retryTakeServerResolutions();
-    expect(await h.entries(), isEmpty);
-    expect(await h.shown('a', 'title'), 'Noon');
-  });
+        final [waiting] = await h.outbox.watchWaitingTrackEdits().first;
+        expect((waiting.id, waiting.rejectionReason), (id, _sentence));
+        expect(await h.shown('a', 'title'), 'Mine');
+        expect(_toasts(h), [unavailableUntilServerAnswersMessage]);
+
+        server.http.onGetTrack = isGone
+            ? (_) => (404, {'detail': 'Track not found'})
+            : answers;
+        await h.outbox.giveUpWaiting(id);
+
+        expect(await h.entries(), isEmpty);
+        expect([
+          for (final row in await h.db.getTrackByUuid('a'))
+            row.read<String>('title'),
+        ], isGone ? isEmpty : ['Noon']);
+      },
+    );
+  }
 }
 
 void _whileSentTests() {
@@ -185,7 +223,14 @@ void _whileSentTests() {
     final held = server.patches.holdOnce();
     final sending = h.outbox.flush();
     await held.arrived;
+    final asked = Completer<void>();
+    final answers = server.http.onGetTrack;
+    server.http.onGetTrack = (uuid) {
+      if (!asked.isCompleted) asked.complete();
+      return answers(uuid);
+    };
     final givingUp = h.outbox.giveUpWaiting(id);
+    await asked.future;
     await h.entries();
     await h.entries();
 

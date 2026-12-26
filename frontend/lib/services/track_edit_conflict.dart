@@ -76,3 +76,15 @@ int? _serverRevisionFrom(ApiException e) {
   final revision = e.details?['current_revision'];
   return revision is int ? revision : null;
 }
+
+/// Whether the server gives the track [uuid] now, or says that it is gone.
+Future<bool> isTrackGiven(TracksApi api, String uuid) async {
+  try {
+    await api.getTrack(uuid);
+  } on ApiException catch (e) {
+    return e.isGoneOnServer;
+  } on NetworkException {
+    return false;
+  }
+  return true;
+}

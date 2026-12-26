@@ -829,8 +829,7 @@ class ApiClient {
     final transport = _http;
     if (transport is AuthenticatedClient) await transport.verdictSettled();
     final maxAttempts = policy.maxAttempts;
-    Object? lastNetworkCause;
-    for (var attemptNumber = 1; attemptNumber <= maxAttempts; attemptNumber++) {
+    for (var attemptNumber = 1; ; attemptNumber++) {
       try {
         _log('$label (attempt $attemptNumber/$maxAttempts)');
         return await attempt();
@@ -846,21 +845,21 @@ class ApiClient {
       } catch (e) {
         final kind = _transportFailureKind(e);
         if (kind == null) rethrow;
-        lastNetworkCause = e;
-        if (attemptNumber >= maxAttempts) break;
+        if (attemptNumber >= maxAttempts ||
+            (e is TimeoutException && !policy.retryAfterSilence)) {
+          if (policy.triggerOfflineHook) _fireNetworkFailure();
+          throw NetworkException(
+            e.toString(),
+            cause: e,
+            attemptsMade: attemptNumber,
+          );
+        }
         final delay = _backoff(attemptNumber, policy);
         _log('$label $kind — retrying in ${delay.inMilliseconds}ms');
         await _pause(delay, abortTrigger);
         continue;
       }
     }
-    // All attempts exhausted on transport-level failures — signal offline.
-    if (policy.triggerOfflineHook) _fireNetworkFailure();
-    throw NetworkException(
-      lastNetworkCause?.toString() ?? 'unknown network error',
-      cause: lastNetworkCause,
-      attemptsMade: maxAttempts,
-    );
   }
 
   /// The log name of a transport-level failure the request loop retries, or

@@ -455,6 +455,15 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     await (delete(pendingEdits)..where((t) => t.id.equals(id))).go();
   }
 
+  /// [deleteEdit] only while the entry is still rejected: a sheet can stay open
+  /// while its entry goes.
+  Future<void> deleteRejectedEdit(int id) async {
+    final row = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row?.status == PendingEditStatus.rejected) await deleteEdit(id);
+  }
+
   /// Snapshot of the editable column values (the pre-edit state) of each of
   /// [uuids] this device has, used to revert an optimistic edit locally on
   /// take-server/discard.
