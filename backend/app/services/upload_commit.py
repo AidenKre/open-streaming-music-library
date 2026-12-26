@@ -38,6 +38,7 @@ from app.services import (
 )
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, identity_to_columns
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
+from app.services.identity_reasons import is_content_failure
 from app.services.media_input import demuxer_for
 from app.services.path_sanitize import (
     PathEscapesRoot,
@@ -67,9 +68,11 @@ from app.services.upload_errors import (
 )
 from app.services.upload_journal import (
     commit_journal_fields,
+    copy_needs_no_decode,
     reviewed_fields,
     tag_write_supported,
     validated_extension,
+    writes_tags,
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
@@ -160,17 +163,6 @@ def accept(
 
 class _SourceMissing(Exception):
     """The staged source is no longer a file."""
-
-
-def _copy_needs_no_decode(claimed: dict) -> bool:
-    """An import that writes no tags, whose staged exact hash is current and
-    whose received SHA-256 is known: comparing its byte copy with that is enough."""
-    staged_row = claimed["identity"]
-    return (
-        not (claimed["write_tags"] and json.loads(claimed["edits"]))
-        and (staged_row["exact_state"] if staged_row is not None else None) == "current"
-        and claimed["received_sha256"] is not None
-    )
 
 
 class _DigestMismatch(Exception):
@@ -548,7 +540,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         """Whether this import will decode a wide codec, from the codec the
         check's probe recorded; the one place that says when an import asks for
         more slots."""
-        if _copy_needs_no_decode(claimed):
+        if copy_needs_no_decode(claimed):
             return False
         return needs_wide_decode(json.loads(claimed["detected_metadata"]).get("codec"))
 
@@ -1186,7 +1178,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         item without an identity row has no staged identity: its copy is decoded."""
         staged_row = claimed["identity"]
         staged = staged_identity_from_row(staged_row) if staged_row is not None else None
-        if _copy_needs_no_decode(claimed):
+        if copy_needs_no_decode(claimed):
             # A copy needs no decode only with a current staged hash.
             return not_none(staged, "the staged identity"), "verified"
         work_hash = self._process_step(
@@ -1198,6 +1190,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             low_priority=True,
             input_format=self._input_format(claimed),
         )
+        broken = not isinstance(work_hash, ExactAudioHash) and is_content_failure(work_hash.reason)
+        if broken and writes_tags(claimed):
+            raise metadata.TagWriteError("the tagged copy does not decode")
         if staged is None:
             computed = AudioIdentity(
                 exact=work_hash, tool_versions=None, computed_at=int(self._clock())

@@ -50,6 +50,7 @@ from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
+from app.services.identity_reasons import is_content_failure
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -1182,6 +1183,7 @@ class ConversionOrchestrator:
             run.tagged_temp, run.target_codec, options=self._tool_options(run)
         )
         self._raise_if_cancelled(library, run.job_id)
+        self._require_readable(library, run.job_id, identity.exact)
         audio_unchanged, source_side = self._verify_lossless(
             library, run.uuid_id, run.job_id, source_side, identity, run.slot
         )
@@ -1606,14 +1608,27 @@ class ConversionOrchestrator:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
+        self._stop_if_killed(library, job_id, reason)
+        logger.warning(
+            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
+        )
+
+    def _stop_if_killed(self, library: Library, job_id: int, reason: str | None) -> None:
+        """A killed check stops the job: it says nothing about the file."""
         if reason == audio_identity.REASON_KILLED:
             self._raise_if_cancelled(library, job_id)
             if self._registry.closed:
                 raise _StoppedByShutdown()
             raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        logger.warning(
-            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
-        )
+
+    def _require_readable(
+        self, library: Library, job_id: int, exact: ExactAudioHash | ExactUnavailable
+    ) -> None:
+        """Refuse a new file whose audio cannot be read, whatever its format."""
+        if isinstance(exact, ExactUnavailable):
+            self._stop_if_killed(library, job_id, exact.reason)
+            if is_content_failure(exact.reason):
+                raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
     def _verify_lossless(
         self,
@@ -1627,7 +1642,7 @@ class ConversionOrchestrator:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
         check does not apply or cannot run. Raises ``ConversionFailed`` on a
-        killed check, a source change or a digest mismatch.
+        killed source check, a source change or a digest mismatch.
 
         A stored source hash that disagrees with the converted audio in any way
         (digest or sample rate/channels) is not trusted yet: the source is hashed
@@ -1646,21 +1661,8 @@ class ConversionOrchestrator:
             return False, None
         source_hash, generation = source_side.exact, source_side.generation
         temp_hash = identity.exact
-        for exact in (source_hash, temp_hash):
-            if not isinstance(exact, ExactAudioHash):
-                reason = "unsupported" if exact.state == "unsupported" else exact.reason
-                if reason == audio_identity.REASON_KILLED:
-                    self._raise_if_cancelled(library, job_id)
-                    if self._registry.closed:
-                        raise _StoppedByShutdown()
-                    raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        if not isinstance(temp_hash, ExactAudioHash) and getattr(temp_hash, "reason", None) in (
-            audio_identity.REASON_DECODE_ERROR,
-            audio_identity.REASON_PROBE_ERROR,
-            audio_identity.REASON_OUTPUT_ERROR,
-        ):
-            raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
         if not isinstance(source_hash, ExactAudioHash):
+            self._stop_if_killed(library, job_id, source_hash.reason)
             return self._check_unavailable(uuid_id, source_hash, source_side)
         if not isinstance(temp_hash, ExactAudioHash):
             return self._check_unavailable(uuid_id, temp_hash, source_side)
@@ -1685,11 +1687,7 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            if getattr(fresh, "reason", None) == audio_identity.REASON_KILLED:
-                self._raise_if_cancelled(library, job_id)
-                if self._registry.closed:
-                    raise _StoppedByShutdown()
-                raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
+            self._stop_if_killed(library, job_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.

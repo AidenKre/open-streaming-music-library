@@ -128,6 +128,7 @@ class _PlannedCopy:
     tags: dict[str, str | None]
     unedited_tags: frozenset[str]
     size: int
+    codec: str | None
 
     @property
     def moves(self) -> bool:
@@ -545,13 +546,12 @@ class TrackEditor:
             # It went after the look above: the same edit a moment later would
             # find it missing.
             return None
-        # On a case-insensitive disk a case-only rename builds another spelling
-        # of the same file: edit in place, keeping the on-disk spelling (it
-        # resolves on both kinds of disk, so the next edit takes this branch).
+        # A case-only rename on a case-insensitive disk builds another spelling of the
+        # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
         if _another_spelling_of(dest, source):
             dest = source
-        tags = _tags_of_edit(merged, fields)
-        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, size)
+        tags, was = _tags_of_edit(merged, fields), track.metadata
+        return _PlannedCopy(track.uuid_id, was.title, source, dest, *tags, size, was.codec)
 
     def _apply_with_master(
         self,
@@ -576,8 +576,7 @@ class TrackEditor:
         """The planned copy, flushed, in staging (outside the watched folders;
         ``-c copy`` keeps the encoded cache valid)."""
         self._staging.mkdir(parents=True, exist_ok=True)
-        # One name per operation, so a later edit of the track never touches a
-        # temp a kept journal row still owns.
+        # One name per operation: no later edit touches a temp a kept journal row owns.
         temp = self._staging / staged_name(
             copy.uuid_id, uuid.uuid4().hex, StagedKind.EDITED, copy.source.suffix
         )
@@ -587,6 +586,7 @@ class TrackEditor:
                 temp,
                 copy.tags,
                 unedited=copy.unedited_tags,
+                audio_codec=copy.codec,
                 options=ToolOptions(held=slot),
             )
         except TagWriteError as e:
