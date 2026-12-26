@@ -15,6 +15,7 @@ DownloadJob _job(String quality, {String? unsupportedCodec}) => trackJob(
 void main() {
   _qualityTests();
   _failureTests();
+  _endTests();
 }
 
 void _qualityTests() {
@@ -41,5 +42,20 @@ void _failureTests() {
       ).canRetry,
       isFalse,
     );
+  });
+}
+
+void _endTests() {
+  test('a job is either pending or finished in every state', () {
+    for (final (status, isFinished) in const [
+      (Queued(), false),
+      (Active(progress: 1), false),
+      (Completed(sizeBytes: 0), true),
+      (Failed(message: 'HTTP 503'), true),
+    ]) {
+      final job = _job('320').withStatus(status);
+      expect(job.isFinished, isFinished, reason: '$status');
+      expect(job.isPending, !isFinished, reason: '$status');
+    }
   });
 }

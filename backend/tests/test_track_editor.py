@@ -311,7 +311,7 @@ class TestTrackEditorMaster:
 
         seen = self._recorded_holds(tag_tools)
         assert seen["write"] == [slot]
-        assert seen["probe"] == [slot]
+        assert seen["probe"] == [slot, slot]  # the source's tags, then the copy
 
     def test_without_a_slot_the_tag_write_and_its_reprobe_see_the_default(
         self, tmp_path: Path, tag_tools: _TagTools
@@ -332,7 +332,7 @@ class TestTrackEditorMaster:
 
         seen = self._recorded_holds(tag_tools)
         assert seen["write"] == [None]
-        assert seen["probe"] == [None]
+        assert seen["probe"] == [None, None]
 
     def test_relocation_moves_master_and_updates_path(
         self, tmp_path: Path, tag_writer: FakeTagWriter
