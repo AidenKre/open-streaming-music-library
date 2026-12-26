@@ -137,7 +137,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
           _runner.run((actions) => actions.shuffleList(downloadedLibrary)),
         );
       case PageAction.retrySync:
-        pressRefresh();
+        unawaited(pressRefresh());
     }
   }
 
@@ -228,9 +228,8 @@ class LibraryViewModel extends ViewModel<LibraryState>
   }
 
   @override
-  void pressRefresh() {
-    if (!state.canRefresh) return;
-    unawaited(ref.read(sessionServiceProvider).syncLibrary());
+  Future<void> pressRefresh() async {
+    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
   }
 
   @override

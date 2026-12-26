@@ -127,7 +127,9 @@ void _movedTogetherTests(_App app, _Server server) {
     await h.editAll(theBand, band, {
       'album_artist': 'Solo',
     }, revisions: _revisions);
+    server().http.changesStatus = 403;
     await h.outbox.flush();
+    server().http.changesStatus = 200;
     final id = await h.editAll(theBand, band, {
       'genre': 'Jazz',
     }, revisions: _revisions);

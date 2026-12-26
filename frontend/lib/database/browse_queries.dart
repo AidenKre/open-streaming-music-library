@@ -42,14 +42,9 @@ mixin _BrowseQueries on _$AppDatabase {
       vars.add(text);
     }
 
-    for (final param in filter.searchParams) {
-      final alias = aliasMap(param.column);
-      if (param.value == null) {
-        whereClauses.add('$alias."${param.column}" IS NULL');
-      } else {
-        whereClauses.add('$alias."${param.column}" ${param.operator} ?');
-        vars.add(_variableFrom(param.value!));
-      }
+    if (filter.uuid case final uuid?) {
+      whereClauses.add('t."uuid_id" = ?');
+      vars.add(Variable.withString(uuid));
     }
 
     if (albumId != null) {
@@ -120,7 +115,6 @@ mixin _BrowseQueries on _$AppDatabase {
   }
 
   Future<List<QueryRow>> getTracks({
-    List<SearchParameter> searchParams = const [],
     List<AlbumOrderParameter> albumOrder = const [],
     List<OrderParameter> orderBy = const [],
     int? artistId,
@@ -129,7 +123,6 @@ mixin _BrowseQueries on _$AppDatabase {
     bool downloadedOnly = false,
   }) {
     final filter = _TrackFilter(
-      searchParams: searchParams,
       artistId: artistId,
       albumId: albumId,
       filters: {LibraryFilter.ofDownloadedOnly(downloadedOnly)},
@@ -159,25 +152,16 @@ mixin _BrowseQueries on _$AppDatabase {
     return _selectTracks(filter, orderBy: orderBy, limit: limit).watch();
   }
 
-  Future<List<QueryRow>> getTrackByUuid(String uuid) {
-    return getTracks(
-      searchParams: [
-        SearchParameter(column: 'uuid_id', operator: '=', value: uuid),
-      ],
-      limit: 1,
-    );
-  }
+  Future<List<QueryRow>> getTrackByUuid(String uuid) =>
+      _trackByUuid(uuid).get();
 
   /// Live form of [getTrackByUuid]: re-emits when the track's rows change
   /// (e.g. a `/changes` pull lands a not-yet-synced track).
-  Stream<List<QueryRow>> watchTrackByUuid(String uuid) {
-    final filter = _TrackFilter(
-      searchParams: [
-        SearchParameter(column: 'uuid_id', operator: '=', value: uuid),
-      ],
-    );
-    return _selectTracks(filter, limit: 1).watch();
-  }
+  Stream<List<QueryRow>> watchTrackByUuid(String uuid) =>
+      _trackByUuid(uuid).watch();
+
+  Selectable<QueryRow> _trackByUuid(String uuid) =>
+      _selectTracks(_TrackFilter(uuid: uuid), limit: 1);
 
   // ── Library lists ─────────────────────────────────────────────────────
 

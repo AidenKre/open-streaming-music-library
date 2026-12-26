@@ -3,7 +3,6 @@ import logging
 import math
 import os
 import time
-import unicodedata
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
@@ -29,13 +28,13 @@ from app.database.tracks import SIZE_UNCHANGED, RevisionConflict, normalize_edit
 from app.library import Library
 from app.models.batch_edit import BatchEditResponse, TrackBatchEditRequest
 from app.models.track import Track
-from app.models.track_meta_data import TrackMetaData
 from app.models.write_mode import WriteMode
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.ffmpeg_runner import ToolOptions
-from app.services.file_ops import is_occupied
+from app.services.file_ops import is_another_spelling_of, is_occupied
 from app.services.identity_wakeup import Notifier
+from app.services.import_outcome import FileSignature, file_signature, is_replaced
 
 # Journal recovery lives in ``journal_recovery`` (runtime) and ``journal_settle``
 # (start-up); these names stay importable from here.
@@ -45,6 +44,7 @@ from app.services.journal_recovery import (  # noqa: F401
     JournalRecoveryDeferred,
     PendingOldMasters,
     finish_track_journal_rows,
+    is_current_master,
     reached_durable_point,
 )
 from app.services.journal_settle import reconcile_journal  # noqa: F401
@@ -56,9 +56,10 @@ from app.services.master_replace import (
     refuse_taken_paths,
     report_move_refusal,
 )
-from app.services.metadata import TagWriteError, build_ffmpeg_tags, is_wav, write_metadata_tags
+from app.services.metadata import TagWriteError, is_wav, write_metadata_tags
 from app.services.organizer import flush_move, sanitized_destination_path
 from app.services.path_sanitize import assert_within
+from app.services.planned_copy import PlannedCopy, tags_of_edit
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit_errors import MasterFileRefused, NewFolderRefused, TagEditDiskFull
@@ -113,21 +114,14 @@ TAG_WRITE_HEADROOM_BYTES = 16 * 1024 * 1024
 CHANGE_CHECKS = 100
 
 
-@dataclass(frozen=True)
-class _PlannedCopy:
-    """The new file an edit makes of a track's master."""
-
-    uuid_id: str
-    title: str | None  # before the edit
-    source: Path
-    dest: Path  # ``source`` itself when the edit keeps the path
-    tags: dict[str, str | None]
-    unedited_tags: frozenset[str]
-    size: int
-
-    @property
-    def moves(self) -> bool:
-        return self.dest != self.source
+def _refuse_changed_file(copy: PlannedCopy) -> None:
+    """A file put in the master's place since the copy was planned is kept."""
+    if file_signature(copy.source) == copy.original_signature:
+        return
+    # A move onto another spelling of the master has put the copy there already.
+    if copy.moves and is_current_master(str(copy.source), str(copy.dest)):
+        return
+    raise MasterWriteError("the file changed on the server during the edit")
 
 
 @dataclass(frozen=True)
@@ -345,8 +339,9 @@ class TrackEditor:
                             _batch_step(copy.uuid_id, copy.title),
                         ):
                             plan.unchanged_track(copy.uuid_id)
+                            _refuse_changed_file(copy)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
-                        self._give_back(reservation, copy.size)
+                        self._give_back(reservation, copy.original_signature.size)
                         on_prepared(without_copy + len(staged))
                     save_turn.enter_context(turns.saving())
                     # Before a copy is placed where a changed track's file may be by now.
@@ -359,12 +354,12 @@ class TrackEditor:
         self._notify_identity()
         return saved
 
-    def _plan_copies(self, plan: _BatchPlan, turns: BatchTurns) -> list[_PlannedCopy]:
+    def _plan_copies(self, plan: _BatchPlan, turns: BatchTurns) -> list[PlannedCopy]:
         """The new files the batch makes, once every track's file was looked at and
         nothing lies where one of them would go. When something does, a batch that
         changed meanwhile is refused as changed: it may be a listed track's own file,
         moved there by another edit after the look at it."""
-        copies: list[_PlannedCopy] = []
+        copies: list[PlannedCopy] = []
         for uuid_id, fields in plan.edits.items():
             with turns.planning(uuid_id):
                 track = plan.unchanged_track(uuid_id)
@@ -388,7 +383,7 @@ class TrackEditor:
         return copies
 
     def _stopped_by_a_move(
-        self, library: Library, copies: Sequence[_PlannedCopy], refused: MoveRefused
+        self, library: Library, copies: Sequence[PlannedCopy], refused: MoveRefused
     ) -> TrackStopsBatch:
         root = not_none(library.root, "the library's root")
         [copy] = [copy for copy in copies if copy.uuid_id == refused.uuid_id]
@@ -396,7 +391,7 @@ class TrackEditor:
             copy.uuid_id, copy.title, self._placement_error(library, root, refused)
         )
 
-    def _finish_rows_kept_since(self, library: Library, copies: Sequence[_PlannedCopy]) -> None:
+    def _finish_rows_kept_since(self, library: Library, copies: Sequence[PlannedCopy]) -> None:
         """``_finish_kept_rows`` for the tracks a file operation left a row of after
         their copy was planned."""
         kept = {entry["uuid_id"] for entry in library.list_journal_entries()}
@@ -406,7 +401,7 @@ class TrackEditor:
                     self._finish_kept_rows(library, copy.uuid_id)
 
     def _save_batch(
-        self, plan: _BatchPlan, copies: Sequence[_PlannedCopy], staged: dict[str, Path]
+        self, plan: _BatchPlan, copies: Sequence[PlannedCopy], staged: dict[str, Path]
     ) -> SavedBatch:
         """Place the copies that move, save every track, then swap in the others."""
         library = plan.library
@@ -420,7 +415,9 @@ class TrackEditor:
         saved: SavedBatch | None = None
         saved_at = 0.0
 
-        def prepared(copy: _PlannedCopy) -> PreparedCopy:
+        def prepared(copy: PlannedCopy) -> PreparedCopy:
+            with _batch_step(copy.uuid_id, copy.title):
+                _refuse_changed_file(copy)
             now_at = copy.dest if copy.moves else staged[copy.uuid_id]
             return PreparedCopy(
                 path=str(copy.dest),
@@ -496,7 +493,7 @@ class TrackEditor:
                 raise EarlierChangeRefused() from refusal
             raise MasterWriteError("an earlier file operation on this track could not be finished")
 
-    def _plan_copy(self, library: Library, track: Track, fields: dict) -> _PlannedCopy | None:
+    def _plan_copy(self, library: Library, track: Track, fields: dict) -> PlannedCopy | None:
         """The new file ``fields`` make of the track's master, once it is shown that
         it can be read and that no earlier file operation on it is unfinished.
         None for a file an edit never writes: a WAV, or a missing one."""
@@ -538,22 +535,23 @@ class TrackEditor:
             )
             raise MasterFileRefused() from refused
         try:
-            size = source.stat().st_size
+            st = source.stat()
         except FileNotFoundError:
             # It went after the look above: the same edit a moment later would
             # find it missing.
             return None
         # A case-only rename on a case-insensitive disk builds another spelling of the
         # same file: edit in place, keeping the on-disk spelling (both disks resolve it).
-        if _another_spelling_of(dest, source):
+        if is_another_spelling_of(dest, source):
             dest = source
-        tags = _tags_of_edit(merged, fields)
-        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, size)
+        tags = tags_of_edit(merged, fields)
+        signature = FileSignature(st.st_size, st.st_mtime_ns)
+        return PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, signature)
 
     def _apply_with_master(
         self,
         library: Library,
-        copy: _PlannedCopy,
+        copy: PlannedCopy,
         fields: dict,
         base_revision: int | None,
         slot: Slot | None = None,
@@ -569,7 +567,7 @@ class TrackEditor:
             if reservation is not None:
                 self._release(reservation)
 
-    def _stage_edited_copy(self, copy: _PlannedCopy, slot: Slot | None) -> Path:
+    def _stage_edited_copy(self, copy: PlannedCopy, slot: Slot | None) -> Path:
         """The planned copy, flushed, in staging (outside the watched folders;
         ``-c copy`` keeps the encoded cache valid)."""
         self._staging.mkdir(parents=True, exist_ok=True)
@@ -615,21 +613,21 @@ class TrackEditor:
                 not_none(self._ledger, "the storage ledger").lower(reservation, nbytes)
 
     def _reserve(
-        self, library: Library, subject_ref: str, copies: Sequence[_PlannedCopy]
+        self, library: Library, subject_ref: str, copies: Sequence[PlannedCopy]
     ) -> int | None:
         if self._ledger is None or not copies:
             return None
         return self._ledger.reserve(
             owner_id=library.owner_id,
             purpose=TAG_WRITE,
-            nbytes=sum(copy.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
+            nbytes=sum(copy.original_signature.size for copy in copies) + TAG_WRITE_HEADROOM_BYTES,
             subject_ref=subject_ref,
         )
 
     def _inplace(
         self,
         library: Library,
-        copy: _PlannedCopy,
+        copy: PlannedCopy,
         fields: dict,
         base_revision: int | None,
         temp: Path,
@@ -640,6 +638,7 @@ class TrackEditor:
         # not delete it.
         try:
             with _saving_an_edit():
+                _refuse_changed_file(copy)
                 rev, entry = library.apply_track_metadata_edit(
                     copy.uuid_id,
                     fields,
@@ -662,30 +661,35 @@ class TrackEditor:
 
     @staticmethod
     def _swap_in(
-        library: Library, copy: _PlannedCopy, temp: Path, entry: int, saved_at: float
+        library: Library, copy: PlannedCopy, temp: Path, entry: int, saved_at: float
     ) -> bool:
         """Replace the master of an edit saved ``saved_at`` (monotonic seconds) by its
         staged copy and end its journal row ``entry``. Raises the OSError of a refused
         replace, which is logged; the row then stays and runtime recovery makes the
-        swap. False when the swap was made and the row is still kept."""
-        try:
-            os.replace(temp, copy.source)
-        except OSError as e:
-            if isinstance(e, PermissionError):
-                report_permission_refusal(
-                    user_id=library.owner_id,
-                    root=library.root,
-                    path=copy.source,
-                    attempt=OPEN_FOR_WRITING,
-                    exc=e,
-                )
-            else:
-                logger.warning(
-                    "could not swap in the new master of %s: %s",
-                    copy.uuid_id,
-                    type(e).__name__,
-                )
-            raise
+        swap. False when the row is still kept. A master that another file has replaced
+        since the copy was planned stays: the copy is dropped, so it never replaces it."""
+        if is_replaced(copy.source, copy.original_signature):
+            logger.warning("the file of %s changed before its swap: it was kept", copy.uuid_id)
+            temp.unlink(missing_ok=True)
+        else:
+            try:
+                os.replace(temp, copy.source)
+            except OSError as e:
+                if isinstance(e, PermissionError):
+                    report_permission_refusal(
+                        user_id=library.owner_id,
+                        root=library.root,
+                        path=copy.source,
+                        attempt=OPEN_FOR_WRITING,
+                        exc=e,
+                    )
+                else:
+                    logger.warning(
+                        "could not swap in the new master of %s: %s",
+                        copy.uuid_id,
+                        type(e).__name__,
+                    )
+                raise
         flush_move(copy.source, temp)
         # In its own short transaction: the edit committed before the replace.
         try:
@@ -718,7 +722,7 @@ class TrackEditor:
     def _relocate(
         self,
         library: Library,
-        copy: _PlannedCopy,
+        copy: PlannedCopy,
         fields: dict,
         base_revision: int | None,
         temp: Path,
@@ -732,6 +736,7 @@ class TrackEditor:
             # The error comes back only once the copy was moved back and the row
             # removed: then nothing was changed.
             with _saving_an_edit():
+                _refuse_changed_file(copy)
                 return library.apply_track_metadata_edit(
                     copy.uuid_id,
                     fields,
@@ -768,30 +773,3 @@ class TrackEditor:
             return NewFolderRefused()
         logger.warning("could not place the master of %s at its new location", move.uuid_id)
         return MasterWriteError("could not place the master at its new location")
-
-
-def _tags_of_edit(
-    merged: TrackMetaData, fields: dict
-) -> tuple[dict[str, str | None], frozenset[str]]:
-    """The tags of every edited field (None clears it) and of every field the library
-    holds, and which of them were not edited. An untouched empty field may be "never
-    read": it is left out, so the file's tag stays."""
-    edited = build_ffmpeg_tags(fields)
-    held = build_ffmpeg_tags(merged.model_dump(exclude_none=True))
-    return held | edited, frozenset(held.keys() - edited.keys())
-
-
-def _another_spelling_of(dest: Path, source: Path) -> bool:
-    """Whether ``dest`` is a different spelling (case/Unicode form) of ``source``."""
-    if str(dest) == str(source):
-        return False
-
-    def fold(p: Path) -> str:
-        return unicodedata.normalize("NFC", str(p)).casefold()
-
-    if fold(dest) != fold(source):
-        return False
-    try:
-        return os.path.samefile(dest, source)
-    except OSError:
-        return False

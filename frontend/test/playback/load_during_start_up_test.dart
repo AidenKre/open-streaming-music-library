@@ -88,14 +88,14 @@ class _StartingPlugin extends RestingAudioPlugin {
       held == null ? ja.ProcessingState.idle : ja.ProcessingState.ready;
 }
 
-/// An engine over a plugin that is not up yet, and what its loads came to.
-(JustAudioEngine, _StartingPlugin, List<EngineLoadOutcome>) _engine() {
+/// An engine over a plugin that is not up yet, and the failures of its loads.
+(JustAudioEngine, _StartingPlugin, List<EngineLoadFailure>) _engine() {
   final plugin = _StartingPlugin();
   final engine = JustAudioEngine(plugin, streamBaseUrl: 'http://server');
   addTearDown(engine.dispose);
-  final outcomes = <EngineLoadOutcome>[];
-  engine.loadEvents.listen((event) => outcomes.add(event.outcome));
-  return (engine, plugin, outcomes);
+  final failures = <EngineLoadFailure>[];
+  engine.loadFailures.listen(failures.add);
+  return (engine, plugin, failures);
 }
 
 /// The song number [itemId] is tapped.
@@ -117,7 +117,7 @@ void _tapTests() {
   for (final songs in const [2, 3]) {
     test('of $songs songs tapped during the start the last one is loaded and '
         'plays', () async {
-      final (engine, plugin, outcomes) = _engine();
+      final (engine, plugin, failures) = _engine();
       for (var song = 1; song <= songs; song++) {
         await _tap(engine, song);
         await pumpEventQueue();
@@ -126,10 +126,7 @@ void _tapTests() {
       await plugin.startUp();
       expect(plugin.held, ['song$songs']);
       expect(plugin.sounds, isTrue);
-      expect(outcomes, [
-        for (var song = 1; song < songs; song++) EngineLoadOutcome.superseded,
-        EngineLoadOutcome.loaded,
-      ]);
+      expect(failures, isEmpty);
     });
   }
 }
@@ -137,7 +134,7 @@ void _tapTests() {
 void _stopTests() {
   test('a Stop after the second song ends its load for good, also when it '
       'comes as that is tried again', () async {
-    final (engine, plugin, outcomes) = _engine();
+    final (engine, plugin, failures) = _engine();
     await _tap(engine, 1);
     await pumpEventQueue();
     await _tap(engine, 2);
@@ -149,7 +146,7 @@ void _stopTests() {
     await pumpEventQueue();
     expect(plugin.loadCalls, 3);
     expect(plugin.sounds, isFalse);
-    expect(outcomes.last, EngineLoadOutcome.interrupted);
+    expect(failures, isEmpty);
 
     await _tap(engine, 3);
     await pumpEventQueue();
@@ -170,6 +167,6 @@ void _stopTests() {
     await pumpEventQueue();
     expect(plugin.loadCalls, 6, reason: 'stopped before it was tried again');
     expect(plugin.sounds, isFalse);
-    expect(outcomes.last, EngineLoadOutcome.interrupted);
+    expect(failures, isEmpty);
   });
 }

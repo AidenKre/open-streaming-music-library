@@ -7,7 +7,7 @@ core and never another part. The rows it reads are the owner's
 """
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from app.core.owner import _require_owner
 from app.core.upload_states import CONTENT_FAILURE_CODES
@@ -17,22 +17,22 @@ from app.database.core import DatabaseCore
 _WAITING_STATES = ("validating", "review_ready", "committing", "duplicate_conflict")
 
 
-def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> dict | None:
-    """The first status that applies to one pair, with its fields; None when it is unknown."""
+def _rows_of(
+    conn: sqlite3.Connection, owner: int, sha: str, length: int
+) -> tuple[sqlite3.Row | None, list[sqlite3.Row]]:
+    """The remembered track of one pair, and the upload items with it, newest first."""
     row = conn.execute(
-        "SELECT f.track_uuid FROM uploaded_files f"
+        "SELECT f.track_uuid, t.file_path FROM uploaded_files f"
         " JOIN live_tracks t ON t.uuid_id = f.track_uuid AND t.owner_id = f.owner_id"
         " WHERE f.owner_id = ? AND f.sha256 = ? AND f.byte_length = ?",
         (owner, sha, length),
     ).fetchone()
-    if row is not None:
-        return {"status": "in_library", "track_uuid": row["track_uuid"]}
     # converted_since: a finished conversion replaced the bytes. For an imported item
     # any conversion of its track counts; for a skipped one, one finished at or after
     # the item was made.
     items = conn.execute(
         "SELECT i.item_uuid, i.state, i.error_code, i.detected_metadata,"
-        " t.uuid_id AS live_track_uuid,"
+        " t.uuid_id AS live_track_uuid, t.file_path,"
         " EXISTS (SELECT 1 FROM conversion_jobs j INDEXED BY idx_conversion_jobs_uuid"
         " WHERE j.uuid_id = i.result_track_uuid AND j.owner_id = i.owner_id"
         " AND j.status = 'done'"
@@ -44,6 +44,15 @@ def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> d
         " ORDER BY i.created_at DESC, i.item_uuid DESC",
         (owner, sha, length),
     ).fetchall()
+    return row, items
+
+
+def _status_of(
+    row: sqlite3.Row | None, items: list[sqlite3.Row], is_gone: Callable[[str, str], bool]
+) -> dict | None:
+    """The first status that applies to one pair, with its fields; None when it is unknown."""
+    if row is not None and not is_gone(row["track_uuid"], row["file_path"]):
+        return {"status": "in_library", "track_uuid": row["track_uuid"]}
     # A finished conversion replaced the bytes: an item whose
     # track was converted after it no longer names them.
     kept = next(
@@ -53,6 +62,7 @@ def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> d
             if i["state"] in ("imported", "duplicate")
             and i["live_track_uuid"] is not None
             and not i["converted_since"]
+            and not is_gone(i["live_track_uuid"], i["file_path"])
         ),
         None,
     )
@@ -79,22 +89,29 @@ class KnownFilesPart(DatabaseCore):
     """The lookup behind the app's question: which of these files does the server have?"""
 
     def known_uploaded_files(
-        self, files: Sequence[tuple[str, int]], *, owner_id: int
+        self,
+        files: Sequence[tuple[str, int]],
+        *,
+        owner_id: int,
+        is_gone: Callable[[str, str], bool] = lambda _uuid, _path: False,
     ) -> list[dict]:
         """One entry per known distinct ``(sha256, byte_length)`` pair, in first-seen order;
         unknown pairs are left out. The first status that applies: ``in_library`` (with
         ``track_uuid``), ``waiting`` (with ``item_uuid`` and ``state``), ``failed_before``
         (with ``error_code``, a ``CONTENT_FAILURE_CODES`` code on the newest item, which is
         ``failed`` or ``expired`` without ``detected_metadata``). An item still allocated or
-        receiving is unknown."""
+        receiving is unknown. A track for which ``is_gone(track_uuid, file_path)`` answers True (its
+        file is lost) is not in the library."""
         owner = _require_owner(owner_id)
         pairs = list(dict.fromkeys((str(sha), int(length)) for sha, length in files))
-        answers: list[dict] = []
         with self._connection() as conn:
             # A connection context alone does not give SELECTs a shared snapshot.
             conn.execute("BEGIN")
-            for sha, length in pairs:
-                status = _status_of(conn, owner, sha, length)
-                if status is not None:
-                    answers.append({"sha256": sha, "byte_length": length, **status})
+            found = [(sha, length, _rows_of(conn, owner, sha, length)) for sha, length in pairs]
+        # The disk is looked at after the read: a slow mount must not hold the transaction.
+        answers: list[dict] = []
+        for sha, length, rows in found:
+            status = _status_of(*rows, is_gone)
+            if status is not None:
+                answers.append({"sha256": sha, "byte_length": length, **status})
         return answers

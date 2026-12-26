@@ -6,7 +6,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
-import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
@@ -212,20 +211,17 @@ void main() {
       expect(await eligible(), ['track:t1']);
     });
 
-    test('a binding without an instance id resolves no collection', () async {
-      await db.delete(db.serverBinding).go();
-      await seedTestBinding(db, instanceId: null, reconciled: true);
-      expect(
-        (await ServerBindingRepository(db).current())?.instanceId,
-        isNull,
-        reason: 'precondition: the row has no instance id',
-      );
-      // An empty instance part must not match the missing id.
-      await seed.click('album', ':1', at: 300);
-      await seed.click('album', '$instance:1', at: 200);
-      await seed.click('track', 't1', at: 100);
-      expect(await eligible(), ['track:t1']);
-    });
+    test(
+      'a binding with an empty instance id resolves no collection',
+      () async {
+        await db.delete(db.serverBinding).go();
+        await seedTestBinding(db, instanceId: '', reconciled: true);
+        await seed.click('album', ':1', at: 300);
+        await seed.click('album', '$instance:1', at: 200);
+        await seed.click('track', 't1', at: 100);
+        expect(await eligible(), ['track:t1']);
+      },
+    );
 
     test('no binding row resolves no collection', () async {
       await db.delete(db.serverBinding).go();

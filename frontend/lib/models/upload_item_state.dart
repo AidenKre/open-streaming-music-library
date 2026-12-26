@@ -218,11 +218,11 @@ enum UploadStateGroup {
   /// files are seen arriving (besides `receiving`, always).
   otherDeviceWaiting,
 
-  /// A file that needs its bytes from this device.
+  /// A file that needs its bytes from this device; the same file picked again
+  /// takes its place.
   needsBytesHere,
 
-  /// A file still waiting for its bytes: a stored row that takes the file
-  /// again when it is found, and a lookup by digest.
+  /// Those of [needsBytesHere] that the server was told of.
   waitingForBytes,
 
   /// An item still waiting for its bytes, or receiving them: the server still

@@ -12,13 +12,13 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 
 const _sumMicrosSql = 'SUM(CAST(ROUND(seconds_played * 1000000) AS INTEGER))';
 
-/// ?1 boundary, ?2 maxFinite, ?3 now, ?4 window start (as shipped).
+/// ?1 boundary, ?2 now, ?3 window start.
 const legacyRecentArtistsSql =
     'SELECT $currentArtistKeySql AS k, '
     '$_sumMicrosSql AS micros, '
     'COUNT(CASE WHEN $qualifiedPlaySql THEN 1 END) AS q '
     'FROM history_events '
-    'WHERE $playRowFilterSql AND occurred_at >= ?4 AND occurred_at < ?3 '
+    'WHERE $playRowFilterSql AND occurred_at >= ?3 AND occurred_at < ?2 '
     'AND k IS NOT NULL GROUP BY k HAVING q >= 1';
 
 /// The shipped candidate statement (correlated NOT EXISTS per track).
@@ -29,11 +29,10 @@ const legacyArtistCandidatesSql =
     'WHERE tm.artist_id IN (SELECT k FROM ($legacyRecentArtistsSql)) '
     'AND NOT EXISTS (SELECT 1 FROM history_events '
     'WHERE entity_ref = t.uuid_id AND $playRowFilterSql '
-    'AND occurred_at < ?3 AND $qualifiedPlaySql)';
+    'AND occurred_at < ?2 AND $qualifiedPlaySql)';
 
 List<Variable<Object>> legacyVars(int boundary, int nowMs) => [
   Variable.withInt(boundary),
-  Variable.withReal(double.maxFinite),
   Variable.withInt(nowMs),
   Variable.withInt(nowMs - recentArtistWindow.inMilliseconds),
 ];

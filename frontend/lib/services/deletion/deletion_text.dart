@@ -14,15 +14,10 @@ String previewVerdictText(
   PreviewVerdict verdict, {
   bool offersRefresh = true,
 }) => switch (verdict) {
-  PreviewVerdict.revisionUnknown when !offersRefresh =>
-    "The app doesn't know which version of this track you selected.",
   PreviewVerdict.conflict when !offersRefresh =>
     'This track changed since you selected it.',
   PreviewVerdict.unknownTrack => 'Track not found on the server.',
   PreviewVerdict.alreadyDeleted => 'Already deleted on the server.',
-  PreviewVerdict.revisionUnknown =>
-    "The app doesn't know which version of this track you selected. Refresh "
-        "to review the server's current version.",
   PreviewVerdict.conflict =>
     'This track changed since you selected it. Refresh it or remove it from '
         'the selection.',
@@ -54,6 +49,9 @@ String deleteItemOutcomeText(DeleteJobItem item) => switch (item.status) {
   DeleteItemStatus.busy => 'Not deleted: the server was working on it',
   DeleteItemStatus.failed => switch (item.errorCode) {
     'not_found' => 'Not deleted: the track was not found',
+    'other_copy_gone' =>
+      'Not deleted: the other copy is gone or is being deleted, so this one '
+          'was kept',
     libraryPermissionDeniedCode => libraryPermissionText,
     'path_rejected' =>
       'Not deleted: the server refused to remove the file from where it is '
@@ -171,16 +169,10 @@ String awaitingAnswerText() =>
 
 /// The preview has targets that can't be deleted as they are. It names Refresh
 /// only where the review [offersRefresh].
-String notConfirmableText({
-  required bool needsRefresh,
-  bool offersRefresh = true,
-}) => !offersRefresh
-    ? "This track can't be deleted as it is."
-    : needsRefresh
-    ? "The app doesn't know which version of some tracks you selected. "
-          'Refresh them first.'
-    : "Some tracks can't be deleted as they are: refresh or remove them "
-          'first.';
+String notConfirmableText({bool offersRefresh = true}) => offersRefresh
+    ? "Some tracks can't be deleted as they are: refresh or remove them "
+          'first.'
+    : "This track can't be deleted as it is.";
 
 /// The confirmation shows something other than the current selection.
 String reviewOutOfDateText() =>

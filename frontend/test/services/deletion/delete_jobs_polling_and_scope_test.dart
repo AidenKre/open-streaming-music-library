@@ -103,26 +103,23 @@ void main() {
     test('a hand-built preview the server never answered is refused, even '
         'one that claims to be ready', () async {
       await h.verify();
-      for (final base in [3, null]) {
-        final forged = DeletionPreview([
-          PreviewedTarget(
-            uuid: 'a',
-            baseRevision: base,
-            serverRevision: 3,
-            title: null,
-            artist: null,
-            album: null,
-            masterExists: true,
-            masterSize: 1,
-            verdict: PreviewVerdict.ready,
-          ),
-        ]);
-        await expectLater(
-          h.manager.submit(forged, confirmedCount: 1),
-          throwsA(isA<DeletionNotConfirmable>()),
-          reason: '$base',
-        );
-      }
+      final forged = DeletionPreview([
+        PreviewedTarget(
+          uuid: 'a',
+          baseRevision: 3,
+          serverRevision: 3,
+          title: null,
+          artist: null,
+          album: null,
+          masterExists: true,
+          masterSize: 1,
+          verdict: PreviewVerdict.ready,
+        ),
+      ]);
+      await expectLater(
+        h.manager.submit(forged, confirmedCount: 1),
+        throwsA(isA<DeletionNotConfirmable>()),
+      );
       expect(await h.submissions(), isEmpty);
     });
   });

@@ -39,7 +39,7 @@ enum SheetWidth {
 /// - from the bottom, with 6 pixels of page at each side. It is torn along the
 ///   top only, has one strip of tape, and a grip in the middle of its top.
 ///
-/// It is as high as its content, and at most 85% of the room it is given. Then
+/// It is as high as its content, and at most 90% of the room it is given. Then
 /// what is above [buttons] scrolls.
 class Sheet extends StatelessWidget {
   const Sheet({
@@ -49,6 +49,7 @@ class Sheet extends StatelessWidget {
     this.width = SheetWidth.narrow,
     required this.child,
     this.buttons = const [],
+    this.aboveButtons = 0,
   }) : _isSliver = false;
 
   /// With a [sliver] as its content, for a list that can be long: only the rows
@@ -60,6 +61,7 @@ class Sheet extends StatelessWidget {
     this.width = SheetWidth.narrow,
     required Widget sliver,
     this.buttons = const [],
+    this.aboveButtons = 0,
   }) : child = sliver,
        _isSliver = true;
 
@@ -75,8 +77,7 @@ class Sheet extends StatelessWidget {
 
   /// The content, as high as it likes. In a centred sheet it stands inside the
   /// margins of the paper; from the bottom it has the whole width of it and
-  /// begins below the grip, 30 pixels from the top edge. The [buttons] follow
-  /// without a gap.
+  /// begins below the grip, 30 pixels from the top edge.
   final Widget child;
   final bool _isSliver;
 
@@ -86,6 +87,10 @@ class Sheet extends StatelessWidget {
   /// main one on top.
   final List<Widget> buttons;
 
+  /// Between what scrolls and the [buttons]. It stays free when the sheet has
+  /// no room for all of its content.
+  final double aboveButtons;
+
   @override
   Widget build(BuildContext context) {
     final place = _placeOf(context);
@@ -94,13 +99,18 @@ class Sheet extends StatelessWidget {
       sizeIn: (layout, room) => Size(switch (place) {
         .bottom => room.width - 2 * 6,
         .centred => _centredWidth(room.width - 2 * 10, layout),
-      }, room.height * 0.85),
+      }, room.height * 0.9),
       builder: (layout) => switch (place) {
         .bottom => _paperFromBottom(layout),
         .centred => PanelPaper(
           margins: _marginsIn(layout),
           name: showsName ? name : null,
-          foot: buttons.isEmpty ? null : _buttonLines(layout),
+          foot: buttons.isEmpty
+              ? null
+              : Padding(
+                  padding: EdgeInsets.only(top: aboveButtons),
+                  child: _buttonLines(layout),
+                ),
           isSliver: _isSliver,
           child: child,
         ),
@@ -144,7 +154,7 @@ class Sheet extends StatelessWidget {
           ),
           if (buttons.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+              padding: EdgeInsets.fromLTRB(18, aboveButtons, 18, 20),
               child: _buttonLines(layout),
             ),
         ],

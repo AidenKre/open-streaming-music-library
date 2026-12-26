@@ -50,22 +50,16 @@ enum SourceFailureKind {
 
 /// A source failed to load or play, after classification.
 final class PlaybackSourceFailed extends PlaybackIssue {
-  const PlaybackSourceFailed(
-    this.trackUuid,
-    this.kind, {
-    this.errorCode,
-    this.errorMessage,
-  });
+  const PlaybackSourceFailed(this.trackUuid, this.kind, {this.errorCode});
 
   /// Null while the player only suspects the failure and cannot name its track.
   /// One that stopped playback is then published again with its track.
   final String? trackUuid;
   final SourceFailureKind kind;
   final int? errorCode;
-  final String? errorMessage;
 
   @override
-  List<Object?> get fields => [trackUuid, kind, errorCode, errorMessage];
+  List<Object?> get fields => [trackUuid, kind, errorCode];
 
   @override
   String toString() => 'PlaybackSourceFailed($trackUuid, $kind, $errorCode)';

@@ -55,6 +55,7 @@ final song = TrackUI(
   artist: 'Ann',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   duration: 180,
   bitrateKbps: 900,
   sampleRateHz: 44100,

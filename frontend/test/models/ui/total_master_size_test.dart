@@ -9,6 +9,7 @@ List<TrackUI> _tracks(List<int?> sizes) => [
       uuidId: 't$i',
       createdAt: 1,
       lastUpdated: 1,
+      revision: 1,
       duration: null,
       bitrateKbps: null,
       sampleRateHz: null,

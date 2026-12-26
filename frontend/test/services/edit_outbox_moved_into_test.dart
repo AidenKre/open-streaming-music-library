@@ -53,7 +53,11 @@ void _albumTests(_App app, _Server server) {
           '${isSavedBefore ? 'saved before' : 'still queued'}', () async {
         final h = app();
         await h.editTrack('a', {'album': ' evening'});
-        if (isSavedBefore) await h.outbox.flush();
+        if (isSavedBefore) {
+          server().http.changesStatus = 403;
+          await h.outbox.flush();
+          server().http.changesStatus = 200;
+        }
         final id = await h.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
         expect(await h.shown('a', 'genre'), 'Jazz');
 

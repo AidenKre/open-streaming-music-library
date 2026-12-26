@@ -431,6 +431,43 @@ def test_a_batch_is_saved_whole_unless_one_of_its_tracks_was_edited_meanwhile(
     assert jobs.sql("SELECT * FROM edit_journal") == []
 
 
+def test_a_batch_in_the_background_keeps_a_file_that_changed_after_its_copy(
+    jobs: TurnRig,
+) -> None:
+    album = jobs.album()
+    changed = album[0]
+    better = f'{changed.metadata.title}|{{"comment": "better"}}'.encode()
+    before = jobs.library()
+    replaced: list[bytes] = []
+
+    def replace_once(prepared: int) -> None:
+        if prepared == 1 and not replaced:
+            Path(changed.file_path).write_bytes(better)
+            replaced.append(better)
+
+    jobs.after_each_file(replace_once)
+    body = jobs.file_body(album, genre="Rock")
+    jobs.accept(body)
+
+    assert jobs.worker.process_one() == "done"
+
+    assert jobs.refusal(body) == (
+        500,
+        {
+            "error": "master_write_failed",
+            "message": f'The file of "{changed.metadata.title}" could not be written: '
+            "the file changed on the server during the edit. Nothing was changed.",
+            "retryable": True,
+            "uuid_id": changed.uuid_id,
+        },
+    )
+    assert len(jobs.writer.sources) == 3
+    name = Path(changed.file_path).relative_to(jobs.music).as_posix()
+    files, *rows = before
+    assert jobs.library() == (cast("dict[str, bytes]", files) | {name: better}, *rows)
+    assert jobs.left_over() == NOTHING
+
+
 # --- a stop -------------------------------------------------------------------------------
 
 

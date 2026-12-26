@@ -19,6 +19,7 @@ const _track = TrackUI(
   uuidId: 'a1',
   createdAt: 1,
   lastUpdated: 1,
+  revision: 1,
   title: 'One',
   artist: 'Ann',
   album: 'Echoes',
