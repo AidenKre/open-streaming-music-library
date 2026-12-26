@@ -7,7 +7,9 @@ import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/models/ui/queue_origin.dart';
 import 'package:frontend/repositories/queue_facts_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/repositories/table_watch.dart';
 
+import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/sync_tombstone.dart';
 import '../helpers/test_database.dart';
@@ -23,10 +25,10 @@ void main() {
 /// on her album Air (9), c a single of hers (7), and b and a on Bo's (3) Cove
 /// (8).
 class _Store {
-  _Store._();
+  _Store._(this._quietTime);
 
-  static Future<_Store> create() async {
-    final store = _Store._();
+  static Future<_Store> create({Duration quietTime = Duration.zero}) async {
+    final store = _Store._(quietTime);
     await seedTestBinding(store.db);
     final seed = CatalogSeed(store.db);
     await seed.artist(4, 'Ann');
@@ -52,9 +54,11 @@ class _Store {
     return store;
   }
 
-  final db = testDatabase();
+  final Duration _quietTime;
+  final selects = SelectRecorder(capture: true);
+  late final db = testDatabase(interceptor: selects);
   late final queue = QueueRepository(db);
-  late final facts = QueueFactsRepository(db, queue);
+  late final facts = QueueFactsRepository(db, queue, quietTime: _quietTime);
 
   Future<int> start({
     String source = 'library',
@@ -135,6 +139,48 @@ void _toComeTests() {
       added: (count: 1, seconds: 10.0),
       source: (count: 3, seconds: null),
     ));
+  });
+
+  testWidgets('while a sync writes, the tracks to come are counted at most '
+      'once in each quiet time, and the last change is counted', (
+    tester,
+  ) async {
+    final store = await _Store.create(quietTime: burstQuietTime);
+    final sessionId = await store.start(uuids: ['e', 'b']);
+    final [first, last] = await store.entriesOf(sessionId);
+    int reads() =>
+        store.selects.countMatching((sql) => sql.contains('GROUP BY qsi.'));
+    final seen = <double?>[];
+    final watch = store.facts
+        .watchTracksToCome(sessionId, first)
+        .listen((toCome) => seen.add(toCome?.source?.seconds));
+    await tester.pump();
+    expect(seen, [80.0]);
+
+    for (var write = 1; write <= 20; write++) {
+      await store.setLength('b', write.toDouble());
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(reads(), 2);
+    await tester.pump(burstQuietTime);
+    expect((reads(), seen.last), (3, 20.0));
+    await tester.pump(burstQuietTime * 4);
+    expect(reads(), 3);
+
+    // After a quiet time a change is counted at once, as is another entry.
+    await store.setLength('b', 90);
+    await tester.pump();
+    expect((reads(), seen.last), (4, 90.0));
+    final other = store.facts.watchTracksToCome(sessionId, last).listen((_) {});
+    await tester.pump();
+    expect(reads(), 5);
+
+    // Nothing is read for one who has left.
+    await store.setLength('b', 91);
+    unawaited(watch.cancel());
+    unawaited(other.cancel());
+    await tester.pump(burstQuietTime);
+    expect(reads(), 5);
   });
 
   test('nothing comes after the last entry, and nothing is known of one that '
