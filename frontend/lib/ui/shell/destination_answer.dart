@@ -40,7 +40,8 @@ final class OpensAboveFrame extends DestinationAnswer {
   bool get takesPlaceOfScreen => true;
 }
 
-/// A tab at its root, with no page above it.
+/// A tab at its root. A page of the tab with unsaved changes is shown in its
+/// place.
 final class ShowsTabRoot extends DestinationAnswer {
   const ShowsTabRoot(this.tab);
 
