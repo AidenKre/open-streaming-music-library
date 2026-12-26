@@ -108,3 +108,8 @@ class LostTracks:
         if revision is not None and self._identity_signal is not None:
             self._identity_signal.notify()
         return revision is not None
+
+
+def gone_tracks(library: "Library", uuid_ids: Iterable[str]) -> frozenset[str]:
+    """The tracks of ``uuid_ids`` whose file is proven gone from the library folder."""
+    raise NotImplementedError
