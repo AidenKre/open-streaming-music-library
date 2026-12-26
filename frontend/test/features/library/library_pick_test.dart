@@ -186,8 +186,8 @@ void _downloadSizeTests() {
       final h = await _picking(PickPurpose.download);
       expect(h.state.pickedSize, isNull);
       await h.pick(MediaKind.albums, ['Moth', 'Air']);
-      // 3 tracks of 180 seconds at 192 kbps.
-      await h.showsSize('about 13 MB', tracks: 3);
+      // Of the 3 tracks 'Dust' is on the device: 2 of 180 seconds at 192 kbps.
+      await h.showsSize('about 8.6 MB', tracks: 3);
       h.commands.pressPickFilter();
       await h.showsSize('about 8.6 MB', tracks: 2);
 
@@ -233,12 +233,14 @@ void _convertSizeTests() {
   );
 
   test(
-    'picks without a track that passes the filter have no size',
+    'a pick for downloads has no size when none of its tracks is left to '
+    'fetch, or passes the filter',
     withoutShortWaits(() async {
       final h = await _picking(PickPurpose.download);
-      await h.finishDownload('z1');
       await h.pick(MediaKind.albums, ['Zinc']);
       await h.showsSize('about 4.3 MB', tracks: 1);
+      await h.finishDownload('z1');
+      await h.showsSize(null, tracks: 1);
       h.commands.pressPickFilter();
       await h.showsSize(null, tracks: 0);
     }),

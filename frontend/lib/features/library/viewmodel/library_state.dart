@@ -126,9 +126,10 @@ final class LibraryState extends ValueEqual {
   final bool offersPickAction;
 
   /// How much the picks of a [PickMode] are: '320 MB' of files on the server,
-  /// or 'about 86 MB' for a download that the server converts. Null without a
-  /// picked track, while they are read, and when it is not known for one of
-  /// them.
+  /// or 'about 86 MB' for a download that the server converts. A download
+  /// counts only the tracks that are not on this device. Null without a picked
+  /// track that counts, while they are read, and when it is not known for one
+  /// of them.
   final String? pickedSize;
 
   /// What the covers of albums say in a [PickMode], by the id of the row: 'On

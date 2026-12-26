@@ -115,13 +115,21 @@ String? _pickedSize(
   LibraryMode mode, {
   required String? downloadQuality,
 }) {
-  if (mode is! PickMode || tracks == null || tracks.isEmpty) return null;
+  if (mode is! PickMode || tracks == null) return null;
+  // A download leaves out the tracks that are on this device.
+  final counted = mode.takesDownloaded
+      ? tracks
+      : [
+          for (final track in tracks)
+            if (!track.isDownloaded) track,
+        ];
+  if (counted.isEmpty) return null;
   if (downloadQuality == null || downloadQuality == originalQuality) {
-    return _sizeText(totalMasterSizeBytes(tracks));
+    return _sizeText(totalMasterSizeBytes(counted));
   }
   final size = _sizeText(
     knownTotal(
-      tracks.map(
+      counted.map(
         (track) => expectedTrackDownloadBytes(track, quality: downloadQuality),
       ),
     ),
