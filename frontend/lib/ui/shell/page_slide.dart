@@ -6,24 +6,12 @@ import 'package:flutter/material.dart';
 ///
 /// The pages have no ground of their own, so the page below is cut off where
 /// the one above it begins. Nothing is painted behind the two.
-class PageSlide extends PageTransitionsBuilder {
+///
+/// Each platform keeps its own time for it.
+class PageSlide extends PageTransitionsTheme {
   const PageSlide();
 
   static const _curve = Curves.fastEaseInToSlowEaseOut;
-
-  /// The theme at [context], in which every page moves like this.
-  static ThemeData themeAt(BuildContext context) {
-    final theme = Theme.of(context);
-    return theme.copyWith(
-      pageTransitionsTheme: PageTransitionsTheme(
-        builders: {theme.platform: const PageSlide()},
-      ),
-    );
-  }
-
-  @override
-  Duration get transitionDuration =>
-      CupertinoRouteTransitionMixin.kTransitionDuration;
 
   @override
   Widget buildTransitions<T>(
