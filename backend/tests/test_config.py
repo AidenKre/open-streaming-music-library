@@ -224,6 +224,6 @@ def test_pre_encoding_refuses_a_reserve_too_small_for_uploads(tmp_path: Path) ->
     with pytest.raises(ValidationError) as caught:
         cli_settings(tmp_path, pre_encode_free_space_reserve_bytes=1024**3 - 1)
 
-    assert [error["loc"] for error in caught.value.errors()] == [
-        ("pre_encode_free_space_reserve_bytes",)
+    assert [(error["loc"], error["type"]) for error in caught.value.errors()] == [
+        (("pre_encode_free_space_reserve_bytes",), "greater_than_equal")
     ]
