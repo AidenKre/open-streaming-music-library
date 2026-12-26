@@ -879,14 +879,6 @@
    "source-lines-of-code": 84
   }
  },
- "frontend/lib/ui/duplicates/duplicates_controller.dart": {
-  "<file>": {
-   "file-lines": 960
-  },
-  "DuplicatesController._loadPage": {
-   "cyclomatic-complexity": 21
-  }
- },
  "frontend/lib/ui/feed/feed.dart": {
   "_EntityRailState.build": {
    "source-lines-of-code": 104

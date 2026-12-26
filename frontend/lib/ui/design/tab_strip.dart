@@ -76,6 +76,9 @@ enum TabStripLook {
 ///   where the strip would have to scroll otherwise. On a wide layout that is
 ///   17, 12 and 4. The words are in [OsmlColor.text].
 ///
+/// A framed strip that [isRoomy] has the room of a wide layout on every
+/// layout, as a filter of a page does.
+///
 /// Only at its left and right end does the strip cut what it shows: frames and
 /// slabs reach a few pixels past its top and bottom, and take no room there.
 /// Without tabs it has no height.
@@ -92,6 +95,7 @@ class TabStrip<T extends Object> extends StatefulWidget {
     required this.tabs,
     required this.chosen,
     this.look = TabStripLook.plain,
+    this.isRoomy = false,
     required this.margin,
     required this.onChosen,
   });
@@ -102,6 +106,8 @@ class TabStrip<T extends Object> extends StatefulWidget {
   final T? chosen;
 
   final TabStripLook look;
+
+  final bool isRoomy;
 
   /// The room before the first tab and after the last one. It scrolls with
   /// them, so in a strip as wide as the page they run up to the edge of it.
@@ -123,8 +129,11 @@ class TabStrip<T extends Object> extends StatefulWidget {
     return _placed(_wordWidths(context), spacings, spacings.usual).width;
   }
 
-  _Spacings _spacingsIn(OsmlLayout layout) =>
-      look._spacingsIn(layout, hasCounts: tabs.any((tab) => tab.count != null));
+  _Spacings _spacingsIn(OsmlLayout layout) => look._spacingsIn(
+    layout,
+    hasCounts: tabs.any((tab) => tab.count != null),
+    isRoomy: isRoomy,
+  );
 
   List<double> _wordWidths(BuildContext context) => [
     for (final tab in tabs)
@@ -176,7 +185,11 @@ extension on TabStripLook {
   /// The spacing of a strip that has room for it, and of one that would have to
   /// scroll then. In both the words of the first tab begin `wordsAfterMargin`
   /// pixels after [TabStrip.margin].
-  _Spacings _spacingsIn(OsmlLayout layout, {required bool hasCounts}) {
+  _Spacings _spacingsIn(
+    OsmlLayout layout, {
+    required bool hasCounts,
+    required bool isRoomy,
+  }) {
     switch (this) {
       case .plain:
         final side = layout.responsive<double>(compact: 11, wide: 13);
@@ -190,8 +203,9 @@ extension on TabStripLook {
         const spacing = (side: 11.0, between: 0.0);
         return (wordsAfterMargin: 11, usual: spacing, tight: spacing);
       case .framed:
-        final side = layout.responsive<double>(compact: 7, wide: 17);
-        final between = layout.responsive<double>(compact: 6, wide: 12);
+        final isWide = isRoomy || layout.atLeast(.wide);
+        final side = isWide ? 17.0 : 7.0;
+        final between = isWide ? 12.0 : 6.0;
         return (
           wordsAfterMargin: side,
           usual: (side: side, between: between),

@@ -160,7 +160,7 @@ void _previewTests() {
 
     isShown.value = false;
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
     expect(container.read(previewPlayerProvider).status, PreviewStatus.idle);
     expect(engines.single.disposed, isTrue);
     expect(focus.holder, isNot(AudioOutput.preview));

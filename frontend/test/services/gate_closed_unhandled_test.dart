@@ -57,8 +57,8 @@ import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/duplicates/duplicates_harness.dart';
 import '../helpers/delete_jobs_harness.dart';
-import '../helpers/duplicate_fixtures.dart';
 import '../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
 import '../helpers/run_once_track_sync.dart';
 import '../helpers/server_binding.dart';
@@ -66,7 +66,6 @@ import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 import '../helpers/upload_intent_record.dart';
 import '../helpers/upload_manager_harness.dart';
-import '../ui/duplicates/duplicates_test_support.dart';
 import '../ui/fake_uploads_controls.dart';
 
 class _NoTimer implements Timer {
@@ -106,6 +105,9 @@ class _WatchedGate extends ServerBindingGate {
 /// How the gate is closed: by itself, or with the session's scope (the
 /// gate's provider disposes it, as `main.dart` replaces the scope).
 enum _Close { gate, scope }
+
+/// A server with one pair of possible duplicates.
+FakeDuplicatesServer _onePair() => FakeDuplicatesServer([dupPair('a1', 'b1')]);
 
 String _closed(_Close close) => switch (close) {
   _Close.gate => 'the gate is disposed',
@@ -613,17 +615,15 @@ void main() {
         final errors = await _unhandled(() async {
           final db = AppDatabase(memoryExecutor());
           final gate = _WatchedGate(db);
-          final h = DupHarness();
-          h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
-          h.api.onDismissPair = (a, b) =>
+          final h = await DuplicatesHarness.opened(server: _onePair());
+          h.server.onDismissPair = (a, b) =>
               gate.awaitVerified().then((_) => dupStatus(a, b, 'dismissed'));
-          final dup = await h.open();
-          expect(dup.setAside(dup.pairs.first), isTrue);
+          h.setAside();
           await gate.waiterPresent;
-          if (close == _Close.scope) h.dispose();
+          if (close == _Close.scope) h.container.dispose();
           gate.dispose();
           await _afterQueuedWork();
-          if (close == _Close.gate) h.dispose();
+          if (close == _Close.gate) h.container.dispose();
           await db.close();
         });
         expect(errors, isEmpty);
@@ -824,15 +824,12 @@ void main() {
         jobs.api.onGetJob = (op) => gate.awaitVerified().then(
           (_) => throw StateError('the gate never verifies'),
         );
-        final h = DupHarness();
-        h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
-        await h.open(
-          extra: [deleteJobsManagerProvider.overrideWithValue(jobs.manager)],
-        );
+        final h = DuplicatesHarness(server: _onePair(), manager: jobs.manager);
+        await h.open();
         await gate.waiterPresent;
         gate.dispose();
         await _afterQueuedWork();
-        h.dispose();
+        h.container.dispose();
         await jobs.dispose();
         await db.close();
       });
@@ -879,20 +876,19 @@ void main() {
       final errors = await _unhandled(() async {
         final db = AppDatabase(memoryExecutor());
         final gate = _WatchedGate(db);
-        final h = DupHarness();
-        h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
-        h.api.onDismissPair = (a, b) async => dupStatus(a, b, 'dismissed');
-        h.api.onRestorePair = (a, b) =>
+        final h = await DuplicatesHarness.opened(server: _onePair());
+        h.server.onDismissPair = (a, b) async => dupStatus(a, b, 'dismissed');
+        h.server.onRestorePair = (a, b) =>
             gate.awaitVerified().then((_) => dupStatus(a, b, 'open'));
-        final dup = await h.open();
-        final row = dup.pairs.first;
-        expect(dup.setAside(row), isTrue);
-        dup.undo(row);
+        h.setAside();
+        await h.decided();
+        h.pressUndo();
         await gate.waiterPresent;
+        final told = h.toasts.length;
         gate.dispose();
         await _afterQueuedWork();
-        expect(dup.message, isNotNull);
-        h.dispose();
+        expect(h.toasts, hasLength(told + 1));
+        h.container.dispose();
         await db.close();
       });
       expect(errors, isEmpty);

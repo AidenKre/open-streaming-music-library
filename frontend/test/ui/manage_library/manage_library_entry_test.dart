@@ -102,7 +102,6 @@ void main() {
         path.startsWith('lib/features/deletion_review/') ||
         path.startsWith('lib/features/manage_library/') ||
         path.startsWith('lib/ui/manage_library/') ||
-        path.startsWith('lib/ui/duplicates/') ||
         path.startsWith('lib/features/duplicates/') ||
         // It asks which deletion jobs are unfinished and sends no delete.
         path == 'lib/services/uploads/upload_manager.dart' ||

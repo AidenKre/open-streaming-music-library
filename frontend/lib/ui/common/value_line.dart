@@ -85,7 +85,7 @@ class ValueLine extends StatelessWidget {
     );
   }
 
-  String get _spokenText => [?number, label, value].join(', ');
+  String get _spokenText => [?number, label, value, ?mark].join(', ');
 
   Widget _line() => Align(
     alignment: Alignment.centerLeft,
@@ -103,15 +103,20 @@ class ValueLine extends StatelessWidget {
 
   Widget _typed(BuildContext context, double width) {
     final osml = context.osml;
-    TextSpan typed(String text, OsmlColor ink) => TextSpan(
-      text: text,
-      style: osml.type(.body).copyWith(color: osml.color(ink)),
-    );
+    TextSpan typed(String text, OsmlColor ink, {FontWeight? weight}) =>
+        TextSpan(
+          text: text,
+          style: osml
+              .type(.body)
+              .copyWith(color: osml.color(ink), fontWeight: weight),
+        );
     final start = typed(
       '${hasBullet ? bullet : ''}${[?number, label].join('  ')}',
       .textMuted,
     );
-    final end = typed(value, .text);
+    final end = mark == null
+        ? typed(value, .text)
+        : typed(value, .secondInk, weight: FontWeight.w700);
 
     final dotsFrom = typedWidth(context, start) + _besideDots;
     final dotsTo = width - typedWidth(context, end) - _besideDots;

@@ -1,6 +1,5 @@
 // The Possible duplicates delete rules as pure model functions, with no
-// controller, manager or provider. The controller's answers over the same
-// rules are in test/ui/duplicates/duplicates_delete_rules_test.dart.
+// manager or provider.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
@@ -34,9 +33,9 @@ DeleteJob _job(
 );
 
 void main() {
-  test('pairKey joins the two copies in the server\'s order', () {
-    expect(pairKey('a1', 'b1'), 'a1|b1');
-    expect(pairKey('b1', 'a1'), isNot(pairKey('a1', 'b1')));
+  test('the key of a pair joins the two copies in the server\'s order', () {
+    expect(dupPair('a1', 'b1').key, 'a1|b1');
+    expect(dupPair('b1', 'a1').key, 'b1|a1');
   });
 
   group('jobFreesCopy: only a rejection or a positive "not deleted"', () {
@@ -79,66 +78,17 @@ void main() {
 
     test('nothing known: not blocked', () {
       expect(
-        duplicateDeleteBlocked(
-          pair,
-          jobs: {},
-          submitted: [],
-          unfinishedKnown: true,
-        ),
+        duplicateDeleteBlocked(pair, jobs: {}, unfinishedKnown: true),
         isFalse,
       );
     });
 
     test('the server\'s unfinished deletions not read yet: blocked', () {
       expect(
-        duplicateDeleteBlocked(
-          pair,
-          jobs: {},
-          submitted: [],
-          unfinishedKnown: false,
-        ),
+        duplicateDeleteBlocked(pair, jobs: {}, unfinishedKnown: false),
         isTrue,
       );
     });
-
-    test('a submitted deletion blocks until its job is listed', () {
-      final submitted = [(operation: 'op', pairKey: 'b1|c1', uuid: 'b1')];
-      expect(
-        duplicateDeleteBlocked(
-          pair,
-          jobs: {},
-          submitted: submitted,
-          unfinishedKnown: true,
-        ),
-        isTrue,
-      );
-      expect(
-        duplicateDeleteBlocked(
-          pair,
-          jobs: {
-            'op': _job(DeleteJobPhase.rejected, ['b1']),
-          },
-          submitted: submitted,
-          unfinishedKnown: true,
-        ),
-        isFalse,
-      );
-    });
-
-    test(
-      'a submitted deletion of another pair\'s other copy does not block',
-      () {
-        expect(
-          duplicateDeleteBlocked(
-            pair,
-            jobs: {},
-            submitted: [(operation: 'op', pairKey: 'b1|c1', uuid: 'c1')],
-            unfinishedKnown: true,
-          ),
-          isFalse,
-        );
-      },
-    );
 
     test('any job on either copy that does not free it blocks', () {
       expect(
@@ -148,10 +98,21 @@ void main() {
             'op-1': _job(DeleteJobPhase.rejected, ['b1'], op: 'op-1'),
             'op-2': _job(DeleteJobPhase.running, ['a1'], op: 'op-2'),
           },
-          submitted: [],
           unfinishedKnown: true,
         ),
         isTrue,
+      );
+      // A copy that is being deleted blocks every pair it is in, and only
+      // those.
+      final jobs = {
+        'op': _job(DeleteJobPhase.running, ['b1']),
+      };
+      expect(
+        [
+          for (final other in [dupPair('b1', 'c1'), dupPair('a1', 'c1')])
+            duplicateDeleteBlocked(other, jobs: jobs, unfinishedKnown: true),
+        ],
+        [true, false],
       );
     });
   });
@@ -178,37 +139,16 @@ void main() {
       'Not deleted: the server was working on it',
     );
     expect(duplicateDeleteStatus(pair, const []), isNull);
-  });
-
-  group('sameDuplicatePairSnapshot', () {
-    DuplicatePairDto p({
-      String a = 'a1',
-      String b = 'b1',
-      String status = 'open',
-      int ra = 3,
-      int rb = 7,
-    }) => dupPair(
-      a,
-      b,
-      status: status,
-      trackA: dupTrack(a, revision: ra),
-      trackB: dupTrack(b, revision: rb, codec: 'mp3'),
-    );
-
-    final base = p();
-    final rows = <(String, DuplicatePairDto, bool)>[
-      ('same', p(), true),
-      ('copy A revision', p(ra: 4), false),
-      ('copy B revision', p(rb: 8), false),
-      ('status', p(status: 'dismissed'), false),
-      ('copy A', p(a: 'a9'), false),
-      ('copy B', p(b: 'b9'), false),
-    ];
-    for (final (name, other, same) in rows) {
-      test('$name: ${same ? 'same' : 'different'}', () {
-        expect(sameDuplicatePairSnapshot(base, other), same);
-        expect(sameDuplicatePairSnapshot(other, base), same);
-      });
+    for (final (job, words) in [
+      (_job(DeleteJobPhase.submitting, ['b1']), 'Sending to the server'),
+      (
+        _job(DeleteJobPhase.rejected, ['b1']),
+        'The server refused this request. Nothing was deleted.',
+      ),
+      (_job(DeleteJobPhase.accepted, ['b1']), 'Accepted by the server'),
+      (_job(DeleteJobPhase.running, ['x9']), null),
+    ]) {
+      expect(duplicateDeleteStatus(pair, [job]), words);
     }
   });
 }

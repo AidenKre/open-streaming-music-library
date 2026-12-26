@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/ui/common/preview_line.dart';
+import 'package:frontend/ui/design/round_button.dart';
 import 'package:frontend/ui/design/slider.dart';
 
 import '../../helpers/app_fonts.dart';
@@ -101,15 +102,12 @@ void _drawnTests() {
       'press', (tester) async {
     await _show(tester, _state(.needsConnection), canPlay: false);
     expect(_texts(tester), contains('Preview needs a connection'));
-    await tester.tapAt(
-      targetsOf(tester, find.byType(PreviewLine)).first.rect.center,
-    );
+    await tester.tap(find.byType(RoundButton));
     expect(_calls, isEmpty);
 
     await _show(tester, _state(.paused, seconds: 3));
-    await tester.tapAt(
-      targetsOf(tester, find.byType(PreviewLine)).first.rect.center,
-    );
+    await tester.tap(find.byType(RoundButton));
+    await tester.pump();
     expect(_calls, ['press']);
   });
 }

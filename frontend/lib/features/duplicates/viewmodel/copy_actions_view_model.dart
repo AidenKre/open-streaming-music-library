@@ -57,7 +57,6 @@ class CopyActionsViewModel extends ViewModel<CopyActionsState>
           !duplicateDeleteBlocked(
             pair,
             jobs: reading.jobs,
-            submitted: const [],
             unfinishedKnown: reading.areDeletionsKnown,
           ),
       deleteStatus: pair == null

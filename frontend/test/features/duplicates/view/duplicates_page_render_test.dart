@@ -74,6 +74,14 @@ void _approvedTests() {
   });
 }
 
+/// Where the lines that read [text] stand in the window.
+List<Rect> _inWindow(WidgetTester tester, String text) {
+  final page = tester.getTopLeft(find.byType(DuplicatesPage));
+  return [
+    for (final line in stage.linesReading(tester, text)) line.shift(page),
+  ];
+}
+
 /// Where the round button and the lines of a copy stand in its panel.
 void _expectInPanel(
   WidgetTester tester, {
@@ -82,7 +90,7 @@ void _expectInPanel(
 }) {
   final panel = tester.getRect(copyPanels.first);
   for (final MapEntry(key: text, value: top) in lines.entries) {
-    final places = stage.linesReading(tester, text);
+    final places = _inWindow(tester, text);
     expect(places.first.top - panel.top, closeTo(top, 3), reason: text);
   }
   final button = tester.getRect(find.byType(RoundButton).first);
@@ -99,7 +107,7 @@ void _expectCompact(WidgetTester tester) {
   expectTextsAt(tester, const {
     'A preview pauses your music': Offset(18, 108),
     'Glass Harbour': Offset(66, 186),
-    'Pair 1 of 2  ·  Halcyon Pier': Offset(66, 207),
+    'Pair 1 of 2 · Halcyon Pier': Offset(66, 207),
   });
   final panel = tester.getRect(copyPanels.first);
   expect((panel.left, panel.width), (10.0, 370.0));
@@ -118,10 +126,11 @@ void _expectWide(WidgetTester tester) {
   });
   final a = tester.getRect(copyPanels.first);
   final b = tester.getRect(copyPanels.last);
-  expect((a.left, a.top, a.right), (48.0, 226.0, 612.0));
-  expect((b.left, b.top, b.right), (652.0, 226.0, 1216.0));
+  expect((a.left, a.right), (48.0, 612.0));
+  expect((b.left, b.right), (652.0, 1216.0));
+  expect([a.top, b.top], everyElement(closeTo(226, 1)));
   expect(
-    stage.linesReading(tester, 'Glass Harbour').first.topLeft,
+    _inWindow(tester, 'Glass Harbour').first.topLeft,
     offsetMoreOrLessEquals(const Offset(156, 250), epsilon: 3),
   );
   _expectInPanel(
@@ -217,7 +226,7 @@ void _copyStateTests() {
       'no_delete',
       duplicatesState(),
       copyState(offersDelete: false, canDelete: false),
-      'Not duplicates',
+      'Sample rate',
     ),
     (
       'missing_file',

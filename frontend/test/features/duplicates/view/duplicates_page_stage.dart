@@ -115,6 +115,11 @@ DuplicatesState duplicatesState({
 );
 
 /// A copy as the library on this device has it.
+/// The tracks of the copies where a test gives none, the same each time, as
+/// the library hands them out.
+final _trackA = libraryCopy('a');
+final _trackB = libraryCopy('b', size: 9100000);
+
 TrackUI libraryCopy(String id, {int? size = 27000000, int? bitDepth = 16}) =>
     TrackUI(
       uuidId: id,
@@ -162,11 +167,8 @@ CopyActionsState copyState({
   );
   return CopyActionsState(
     copies: {
-      'a': actions('a', trackA ?? libraryCopy('a')),
-      'b': actions(
-        'b',
-        hasTrackB ? trackB ?? libraryCopy('b', size: 9100000) : null,
-      ),
+      'a': actions('a', trackA ?? _trackA),
+      'b': actions('b', hasTrackB ? trackB ?? _trackB : null),
     },
     offersDelete: offersDelete,
     canDelete: canDelete,

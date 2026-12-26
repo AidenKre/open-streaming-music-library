@@ -31,6 +31,9 @@ class ScenarioDeletions implements DeleteJobsManager {
   ];
 
   @override
+  Future<bool> loadUnfinished() async => true;
+
+  @override
   Future<DeletionPreview> preview(List<DeletionCandidate> candidates) async =>
       DeletionPreview([
         for (final candidate in candidates) _previewOf(candidate),

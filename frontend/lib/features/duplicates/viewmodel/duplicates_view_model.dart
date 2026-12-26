@@ -8,6 +8,7 @@ import 'package:frontend/features/duplicates/viewmodel/duplicates_listing.dart';
 import 'package:frontend/features/duplicates/viewmodel/duplicates_reading.dart';
 import 'package:frontend/features/duplicates/viewmodel/duplicates_state.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
 import 'package:frontend/models/app/page_arrivals.dart';
 import 'package:frontend/models/app/sync_line.dart';
@@ -386,7 +387,8 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
   }
 
   @override
-  void pressSettings() => throw UnimplementedError();
+  void pressSettings() =>
+      ref.read(effectsCommandsProvider).open(const OpenSettings());
 }
 
 final duplicatesStateProvider =

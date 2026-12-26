@@ -251,7 +251,6 @@ void _forgottenTests() {
       bool isBlocked() => duplicateDeleteBlocked(
         pair,
         jobs: app.h.manager.jobs.value,
-        submitted: const [],
         unfinishedKnown: true,
       );
       await app.delete(

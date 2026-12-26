@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/duplicates/duplicates.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
@@ -7,7 +8,7 @@ import 'package:frontend/ui/design/button.dart';
 import '../../helpers/app_fonts.dart';
 import '../../scenarios/scenario_harness.dart';
 import '../../ui/design/buttons.dart' show buttonNamed;
-import '../../ui/design/print_piece.dart' show linesOf, targetsOf;
+import '../../ui/design/print_piece.dart' show targetsOf;
 import 'view/duplicates_page_stage.dart' show compactWindow;
 
 void main() {
@@ -59,10 +60,14 @@ void _runTests() {
 
 String _pairLine(WidgetTester tester) {
   final page = find.byType(DuplicatesPage);
+  // A long name puts the line about the pair in two rows.
   final line = [
-    for (final line in linesOf(tester, page))
-      if (line.text.startsWith('Pair ') || line.text == 'No dismissed pairs')
-        line.text.replaceAll(RegExp(' +'), ' '),
+    for (final text in tester.widgetList<Text>(
+      find.descendant(of: page, matching: find.byType(Text)),
+    ))
+      if (text.data case final data?
+          when data.startsWith('Pair ') || data == 'No dismissed pairs')
+        data,
   ].single;
   final isPlaying = targetsOf(
     tester,
@@ -78,20 +83,15 @@ void _deletingTests() {
       await _shotsOf(
         tester,
         'duplicates_deleting',
-        () => (
-          [
-            for (final button in tester.widgetList<Button>(
-              buttonNamed('Delete this copy'),
-            ))
-              button.enabled,
-          ],
-          find.text('Sending to the server').evaluate().length,
-        ),
+        () => [
+          for (final button in tester.widgetList<Button>(
+            buttonNamed('Delete this copy'),
+          ))
+            button.enabled ? 'on' : 'off',
+          '${find.text('Sending to the server').evaluate().length}',
+        ].join(' '),
       ),
-      const [
-        ([true, true], 0),
-        ([false, false], 2),
-      ],
+      const ['on on 0', 'off off 2'],
     );
   });
 }

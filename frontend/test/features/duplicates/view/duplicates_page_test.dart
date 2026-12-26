@@ -330,14 +330,16 @@ void _factTests() {
     );
     Finder inPanel(int panel, String text) =>
         find.descendant(of: copyPanels.at(panel), matching: find.text(text));
+    expect(linesReading(tester, 'Glass Harbour · Halcyon Pier'), hasLength(1));
     expect(inPanel(1, 'File missing on the server'), findsOneWidget);
     expect(inPanel(0, 'File missing on the server'), findsNothing);
-    expect(inPanel(0, 'Glass Harbour'), findsNothing);
-    expect(inPanel(1, 'Glass Harbour (live)'), findsNothing);
     expect(
       linesReading(tester, 'Glass Harbour (live) · Halcyon Pier'),
       hasLength(1),
     );
+
+    await showDuplicates(tester, width: compactWindow.width);
+    expect(linesReading(tester, 'Glass Harbour · Halcyon Pier'), isEmpty);
   });
 }
 

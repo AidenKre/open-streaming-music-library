@@ -15,9 +15,6 @@ enum SessionDestination {
   /// Manage library: reached from Settings -> Library tools.
   manageLibrary,
 
-  /// Possible duplicates: reached from Settings -> Library tools.
-  duplicates,
-
   /// Integrations (Last.fm): reached from Settings -> Library
   /// tools.
   integrations,
@@ -30,7 +27,6 @@ Destination _destinationOf(SessionDestination destination) =>
     switch (destination) {
       SessionDestination.conversions => const OpenConversions(),
       SessionDestination.manageLibrary => const OpenManageLibrary(),
-      SessionDestination.duplicates => const OpenDuplicates(),
       SessionDestination.integrations => const OpenIntegrations(),
       SessionDestination.licences => const OpenLicences(),
     };
