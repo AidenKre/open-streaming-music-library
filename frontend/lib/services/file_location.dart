@@ -116,8 +116,8 @@ class NativeFileLocation implements FileLocation {
               ]).timeout(_programLimit, onTimeout: () => true),
       };
 
-  /// The runner alone can tell whether [path] is there: the macOS sandbox may
-  /// hide it from the app.
+  /// The runner checks whether [path] is there, not the app: the macOS sandbox
+  /// may hide it from the app.
   static Future<bool> _askRunner(String method, String path) async =>
       await channel.invokeMethod<bool>(method, path) ?? false;
 

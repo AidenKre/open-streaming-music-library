@@ -10,9 +10,7 @@ class AppDelegate: FlutterAppDelegate {
 
   /// A click on the Dock icon brings a closed window back.
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if !flag {
-      mainFlutterWindow?.makeKeyAndOrderFront(nil)
-    }
+    mainFlutterWindow?.makeKeyAndOrderFront(nil)
     return true
   }
 
