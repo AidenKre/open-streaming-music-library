@@ -3,7 +3,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/batch_edit.dart';
-import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
