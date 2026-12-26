@@ -149,7 +149,7 @@ class NowPlayingPublisher {
     _lastPublishedAt = now;
     _bridge.updatePlaybackState(
       playing: state.playing,
-      processingState: AudioServiceBridge.processingStateFrom(state.status),
+      processingState: AudioServiceBridge.processingStateFrom(next),
       position: position,
     );
   }

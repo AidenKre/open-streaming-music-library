@@ -29,6 +29,10 @@ class RecordingQueuePlayer extends QueuePlayer {
   @override
   AudioState build() => _initial;
 
+  /// No start runs here.
+  @override
+  Future<void> get startedUp => Future.value();
+
   void report(AudioState reported) => state = reported;
 
   /// The queue is now at the entry [itemId].

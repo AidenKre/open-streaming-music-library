@@ -786,6 +786,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   int? get currentItemId => _committedCurrentItemId;
 
   @override
+  bool get needsSeed => throw UnimplementedError();
+
+  @override
   int get playlistRevision => _playlistRevision;
 
   @override

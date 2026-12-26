@@ -188,6 +188,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// Monotonic time since the last throttled cursor save.
   MonotonicStopwatch? _sinceCursorSave;
 
+  /// Completes once the start has shown the saved queue, or has none to show.
+  Future<void> get startedUp => throw UnimplementedError();
+
   @override
   AudioState build() {
     _player = ref.read(playbackEngineProvider);

@@ -74,15 +74,9 @@ class AudioServiceBridge extends BaseAudioHandler {
     );
   }
 
-  /// Maps our PlayerStatus to audio_service's AudioProcessingState.
-  static AudioProcessingState processingStateFrom(PlayerStatus status) {
-    return switch (status) {
-      PlayerStatus.idle => AudioProcessingState.idle,
-      PlayerStatus.loading => AudioProcessingState.loading,
-      PlayerStatus.playing => AudioProcessingState.ready,
-      PlayerStatus.paused => AudioProcessingState.ready,
-    };
-  }
+  /// What the system is told of [state].
+  static AudioProcessingState processingStateFrom(AudioState state) =>
+      throw UnimplementedError();
 
   @override
   Future<void> play() async => await _commands?.play();
