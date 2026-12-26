@@ -28,6 +28,7 @@ from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
+from tests.sqlite_helpers import sqlite_error
 
 if TYPE_CHECKING:
     from _typeshed import StrPath
@@ -143,7 +144,7 @@ def test_add_track_giving_up_on_a_locked_database_is_environmental(
     @contextlib.contextmanager
     def locked(*args: object, **kwargs: object) -> Iterator[sqlite3.Connection]:
         if kwargs.get("commit"):
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         with real_connection(*args, **kwargs) as conn:
             yield conn
 

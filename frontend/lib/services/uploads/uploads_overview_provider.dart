@@ -4,11 +4,12 @@
 // [UploadsOverview]. Model code: nothing from ui/.
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/models/dto/upload_dtos.dart'
     show UploadBatch, UploadUsage;
+import 'package:frontend/models/upload_filter.dart';
+import 'package:frontend/models/upload_group.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart'
@@ -16,72 +17,60 @@ import 'package:frontend/providers/providers.dart'
 import 'package:frontend/repositories/server_binding_repository.dart'
     show ServerBindingRepository;
 import 'package:frontend/services/feature_providers.dart';
+import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentRecord, UploadIntentStore;
-import 'package:frontend/services/uploads/upload_item_rules.dart'
-    show ServerItemState, inProgressStates;
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
-
-/// [listenable]'s value, re-read whenever it changes.
-T _live<T>(Ref ref, ValueListenable<T> listenable) {
-  void onChange() => ref.invalidateSelf();
-  listenable.addListener(onChange);
-  ref.onDispose(() => listenable.removeListener(onChange));
-  return listenable.value;
-}
+import 'package:riverpod/riverpod.dart';
 
 /// Bytes sent per running transfer (the upload manager's progress), live.
 final uploadProgressProvider = Provider<Map<String, int>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).progress),
+  (ref) => liveValue(ref, ref.watch(uploadManagerProvider).progress),
 );
 
 /// The batches another device is sending (the upload manager's), live.
 final uploadOtherDeviceSendingProvider = Provider<Set<String>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).otherDeviceSending),
+  (ref) => liveValue(ref, ref.watch(uploadManagerProvider).otherDeviceSending),
 );
 
 /// The runs whose files wait for the server to answer (the upload
 /// manager's), live.
 final uploadRunsWaitingForServerProvider = Provider<Set<String>>(
-  (ref) =>
-      _live(ref, ref.watch(uploadManagerProvider).preparationsWaitingForServer),
-);
-
-/// Why the session's network features are paused, live.
-final uploadsServerBlockedProvider = Provider<ServerBlockedReason>(
-  (ref) => _live(ref, ref.watch(sessionServiceProvider).serverBlocked),
+  (ref) => liveValue(
+    ref,
+    ref.watch(uploadManagerProvider).preparationsWaitingForServer,
+  ),
 );
 
 /// The current binding's intent counts per run and state, live: one grouped
 /// query; empty without a binding.
-final uploadRunCountsProvider = StreamProvider<Map<String, Map<String, int>>>((
-  ref,
-) {
-  final store = ref.read(uploadIntentStoreProvider);
-  final binding = ref.read(serverBindingRepositoryProvider);
-  return () async* {
-    final token = (await binding.current())?.localBindingId;
-    if (token == null) {
-      yield const <String, Map<String, int>>{};
-      return;
-    }
-    yield* store.watchRunCounts(token);
-  }();
-});
+final uploadRunCountsProvider =
+    StreamProvider<Map<String, Map<UploadItemState, int>>>((ref) {
+      final store = ref.read(uploadIntentStoreProvider);
+      final binding = ref.read(serverBindingRepositoryProvider);
+      return () async* {
+        final token = (await binding.current())?.localBindingId;
+        if (token == null) {
+          yield const <String, Map<UploadItemState, int>>{};
+          return;
+        }
+        yield* store.watchRunCounts(token);
+      }();
+    });
 
-/// The current binding's top-level intent counts by the store's derived group
-/// keys (a ZIP's files are counted under their archive): one grouped query;
-/// empty without a binding.
-final uploadStateCountsProvider = StreamProvider<Map<String, int>>((ref) {
+/// The current binding's counts of the list's rows by group (a ZIP's files
+/// are counted under their archive, a dismissed upload not at all): one
+/// grouped query; null without a binding, where nothing is known.
+final uploadStateCountsProvider = StreamProvider<Map<UploadGroup, int>?>((ref) {
   final store = ref.read(uploadIntentStoreProvider);
   final binding = ref.read(serverBindingRepositoryProvider);
   return () async* {
     final token = (await binding.current())?.localBindingId;
     if (token == null) {
-      yield const <String, int>{};
+      yield null;
       return;
     }
     yield* store.watchTopLevelCounts(token);
@@ -96,10 +85,10 @@ class UploadsListReads {
   final UploadIntentStore _store;
   final ServerBindingRepository _binding;
 
-  /// The number of top-level rows, live: the sum of the grouped counts (every
-  /// top-level row is in exactly one group), emitted again only when the
-  /// number differs.
-  Stream<int> watchRowCount() async* {
+  /// The number of listed rows under [filter], live: the sum of their
+  /// grouped counts (every listed row is in exactly one group), emitted
+  /// again only when the number differs.
+  Stream<int> watchRowCount({UploadFilter filter = UploadFilter.all}) async* {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) {
       yield 0;
@@ -107,21 +96,28 @@ class UploadsListReads {
     }
     yield* _store
         .watchTopLevelCounts(token)
-        .map((groups) => groups.values.fold<int>(0, (a, b) => a + b))
+        .map((groups) => UploadIntentStore.countUnder(groups, filter))
         .distinct();
   }
 
-  /// [limit] rows from [offset], in the list's order, live.
+  /// [limit] rows of those under [filter] from [offset], in the list's order,
+  /// live.
   Stream<List<UploadIntentRecord>> watchPage({
     required int offset,
     required int limit,
+    UploadFilter filter = UploadFilter.all,
   }) async* {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) {
       yield const <UploadIntentRecord>[];
       return;
     }
-    yield* _store.watchPage(token, offset: offset, limit: limit);
+    yield* _store.watchPage(
+      token,
+      offset: offset,
+      limit: limit,
+      filter: filter,
+    );
   }
 }
 
@@ -150,26 +146,30 @@ final uploadRunsProvider = StreamProvider<List<UploadRun>>((ref) {
 
 /// The server's latest summary per batch (the upload manager's polling), live.
 final uploadBatchesProvider = Provider<Map<String, UploadBatch>>(
-  (ref) => _live(ref, ref.watch(uploadManagerProvider).batches),
+  (ref) => liveValue(ref, ref.watch(uploadManagerProvider).batches),
 );
 
 /// What the tally lines read besides the batches: the run each batch belongs
-/// to and, per run with a `failed` row, the rows the app cancelled itself. Read
-/// again whenever the run counts or the batches change. With no batch and no
-/// run holding a `failed` row nothing is read at all.
+/// to; per run with a `failed` row, the rows the app cancelled itself; and,
+/// when a run has a `duplicate` row, those never sent. Read again whenever the
+/// run counts or the batches change. With no batch and no such row nothing is
+/// read at all.
 final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
   final runCounts = ref.watch(uploadRunCountsProvider).value ?? const {};
   final batches = ref.watch(uploadBatchesProvider);
   final failedRuns = [
     for (final e in runCounts.entries)
-      if ((e.value[ServerItemState.failed] ?? 0) > 0) e.key,
+      if ((e.value[UploadItemState.failed] ?? 0) > 0) e.key,
   ];
+  final skipped = runCounts.values.any(
+    (byState) => (byState[UploadItemState.duplicate] ?? 0) > 0,
+  );
   const none = UploadTallyReads(
     batchRuns: {},
     selfCancelled: {},
     batchesRead: {},
   );
-  if (batches.isEmpty && failedRuns.isEmpty) return none;
+  if (batches.isEmpty && failedRuns.isEmpty && !skipped) return none;
   final token = (await ref.read(serverBindingRepositoryProvider).current())
       ?.localBindingId;
   if (token == null) return none;
@@ -183,25 +183,26 @@ final uploadTallyReadsProvider = FutureProvider<UploadTallyReads>((ref) async {
       for (final run in failedRuns)
         run: await store.selfCancelledCounts(token, run),
     },
+    skippedUnsent: skipped ? await store.skippedUnsentCounts(token) : const {},
   );
 });
 
 /// What the Uploads page shows; null until the counts have loaded. It reads
-/// no intent row: the totals are the grouped counts of the top-level rows.
+/// no intent row: the totals are the grouped counts of the list's rows.
 final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
   // Listened (not watched) so the block starts loading with the intents
   // without rebuilding this provider while they are still on their way.
   ref.listen(uploadsFeatureProvider, (_, _) {});
-  final stateCounts = ref.watch(uploadStateCountsProvider).value;
+  final stateCounts = ref.watch(uploadStateCountsProvider);
   final runCounts = ref.watch(uploadRunCountsProvider).value;
-  if (stateCounts == null || runCounts == null) return null;
+  if (!stateCounts.hasValue || runCounts == null) return null;
   final featureAsync = ref.watch(uploadsFeatureProvider);
   // An error counts as no block, except FeatureInfoUnknown: nothing is known
   // about the server yet, so the page waits for it rather than saying the
   // server doesn't offer uploads.
   final feature = featureAsync.value;
   return UploadsOverview.of(
-    topLevelCounts: stateCounts,
+    topLevelCounts: stateCounts.value ?? const {},
     runCounts: runCounts,
     runs: ref.watch(uploadRunsProvider).value ?? const [],
     batches: ref.watch(uploadBatchesProvider),
@@ -210,7 +211,7 @@ final uploadsOverviewProvider = Provider<UploadsOverview?>((ref) {
     runsWaitingForServer: ref.watch(uploadRunsWaitingForServerProvider),
     availability: uploadsAvailability(
       offline: ref.watch(offlineModeProvider),
-      blocked: ref.watch(uploadsServerBlockedProvider),
+      blocked: ref.watch(serverBlockedProvider),
       feature: feature,
       // Loading only before the first answer: a refresh keeps the value.
       featureLoading:
@@ -245,9 +246,7 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
       final counts = next.value;
       final running =
           counts != null &&
-          counts.entries.any(
-            (e) => inProgressStates.contains(e.key) && e.value > 0,
-          );
+          counts.entries.any((e) => e.value > 0 && _movesHere(e.key));
       if (!running) {
         // Local work that was in progress just ended: read the figures once,
         // whatever the batch list saw.
@@ -277,8 +276,19 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
     return null;
   }
 
+  /// Whether the rows of [group] are in progress; those waiting for their
+  /// folder are not.
+  static bool _movesHere(UploadGroup group) => switch (group) {
+    SameStateUploads(:final state) => UploadStateGroup.inProgress.contains(
+      state,
+    ),
+    RefusedReviewUploads() ||
+    WaitingForFolderUploads() ||
+    OtherDeviceUploads() => false,
+  };
+
   static bool _inProgress(UploadBatch batch) => batch.stateCounts.entries.any(
-    (e) => inProgressStates.contains(e.key) && e.value > 0,
+    (e) => e.value > 0 && UploadStateGroup.inProgress.contains(.of(e.key)),
   );
 
   /// Reads the route now. A read in flight is followed by one more read, so

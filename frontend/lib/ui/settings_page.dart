@@ -30,17 +30,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final sections = [...ref.watch(settingsSectionsProvider)]
-      ..sort((a, b) => a.order.compareTo(b.order));
-    final rows = ref.watch(settingsRowsProvider);
     final children = <Widget>[];
-    for (final section in sections) {
+    for (final section in ref.watch(settingsSectionsProvider)) {
       final available = [
-        for (final row in rows)
-          if (row.sectionId == section.id &&
-              (row.isAvailable == null || ref.watch(row.isAvailable!)))
-            row,
-      ]..sort((a, b) => a.order.compareTo(b.order));
+        for (final row in section.rows)
+          if (row.isAvailable == null || ref.watch(row.isAvailable!)) row,
+      ];
       if (available.isEmpty) continue;
       children.add(
         Padding(
