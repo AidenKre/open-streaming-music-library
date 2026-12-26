@@ -1022,6 +1022,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             subject_ref=claimed["operation_uuid"],
         )
         if will_tag:
+            # First: on a damaged file ffmpeg can fail, which is no fault of the tags.
+            with open(source, "rb") as src:
+                source_hash = hashlib.file_digest(src, "sha256")
+            if claimed["received_sha256"] not in (None, source_hash.hexdigest()):
+                raise _DigestMismatch()
             self._process_step(
                 self._tool_step,
                 self._write_tags,
@@ -1034,8 +1039,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             fsync_file(work)
             if os.path.getsize(work) > reserve:
                 raise metadata.TagWriteError("tag-written work file larger than its reservation")
-            with open(source, "rb") as src:
-                source_hash = hashlib.file_digest(src, "sha256")
         else:
             # Hashes the bytes it writes, so a byte copy needs no second decode.
             source_hash = hashlib.sha256()

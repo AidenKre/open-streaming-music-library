@@ -119,6 +119,20 @@ def test_a_staged_file_damaged_after_it_was_received_is_refused_on_every_path(
         assert track_row(db, commit["track"]) is None, case
 
 
+def test_a_damaged_file_that_the_tag_tool_cannot_read_is_told_as_damaged(
+    db: OwnedTestDatabase, music: Path
+) -> None:
+    commit = _damaged_commit(db, music, None, {"title": "New"})
+    writer = FakeTagWriter()
+    writer.raises = TagWriteError("tag write failed")
+
+    assert make_commit_worker(db, music, tag_writer=writer).process_one() == "failed"
+
+    item = item_row(db, commit)
+    assert (item["state"], item["error_code"]) == ("failed", "upload_digest_mismatch")
+    assert writer.calls == []
+
+
 def test_a_disk_that_runs_full_while_the_tags_are_written_is_told_as_no_room(
     db: OwnedTestDatabase, music: Path
 ) -> None:
