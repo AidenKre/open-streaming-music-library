@@ -5,6 +5,7 @@ import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/snapshot_paging_controller.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -34,6 +35,9 @@ class PlayedLists {
   final _pages =
       <MediaKind, SnapshotPagingController<ResolvedRecent, RecentRef>>{};
   BrowseFilters _filters;
+
+  /// What [setLastSyncs] was given last; null before the first time.
+  LastSyncs? _syncs;
 
   static BrowseFilters _firstFilters(RecentlyPlayedPlace place) =>
       switch (place) {
@@ -98,6 +102,24 @@ class PlayedLists {
   void setOffline(bool isOffline) =>
       _setFilters(isOffline ? _filters.wentOffline() : _filters.cameOnline());
 
+  /// Takes new snapshots after a sync that can have brought the first rows:
+  /// one that ended while nothing is shown, and the first one on this device.
+  /// The oldest listens come first, so a list read during that has only those.
+  void setLastSyncs(LastSyncs now) {
+    final before = _syncs;
+    _syncs = now;
+    if (before == null) return;
+    final ended = [
+      for (final job in const [SyncJob.history, SyncJob.library])
+        if (now.endedAt[job] != before.endedAt[job]) job,
+    ];
+    final isFirst = ended.any((job) => before.endedAt[job] == null);
+    if (isFirst || ended.isNotEmpty && _isEmpty) renew();
+  }
+
+  bool get _isEmpty =>
+      _pages.values.every((pages) => pages.rows?.isEmpty ?? false);
+
   void _setFilters(BrowseFilters filters) {
     final hasOtherRows = filters.downloaded != isDownloadedOnly;
     _filters = filters;
@@ -150,7 +172,12 @@ final playedListsProvider = Provider.autoDispose
         ..listen(
           offlineModeProvider,
           (_, isOffline) => lists.setOffline(isOffline),
-        );
+        )
+        // The lists keep the last value: a listener that was paused hears only
+        // of the last change.
+        ..listen(lastSyncsProvider, (_, syncs) {
+          if (syncs.value case final now?) lists.setLastSyncs(now);
+        }, fireImmediately: true);
       if (place is RecentlyPlayedPagePlace) {
         listenForArrivals(ref, place.destination, lists.renew);
       }
