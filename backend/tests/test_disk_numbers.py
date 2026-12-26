@@ -43,12 +43,13 @@ OTHER_MOUNT = 10**12
 # --- numbers SQLite cannot hold -------------------------------------------------
 
 
+@pytest.mark.parametrize("mtime_ns", [BEYOND_SQLITE, -2 * BEYOND_SQLITE])
 def test_a_file_with_numbers_beyond_sqlite_is_deleted(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World, monkeypatch: pytest.MonkeyPatch, mtime_ns: int
 ) -> None:
     uuid_id = add_master(world, "A/Album/a.flac")
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
-    shift_disk_numbers(monkeypatch, inode=BEYOND_SQLITE, mtime_ns=BEYOND_SQLITE)
+    shift_disk_numbers(monkeypatch, inode=BEYOND_SQLITE, mtime_ns=mtime_ns)
 
     make_executor(world).run_one()
 

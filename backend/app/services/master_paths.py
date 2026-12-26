@@ -19,7 +19,7 @@ from pathlib import Path
 from app.core.durable_fs import fsync_dir
 from app.core.internal_dirs import DELETING
 from app.core.permission_refusal import ENTER_FOLDER, READ_DETAILS
-from app.core.sqlite_limits import SQLITE_INTEGER_MAX
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 from app.library import library_root
 from app.services import file_ops
 from app.services.path_sanitize import PathEscapesRoot, assert_within
@@ -144,7 +144,8 @@ class JournaledFile:
     @classmethod
     def of(cls, st: os.stat_result) -> "JournaledFile":
         # A clock gone wrong can date a file beyond what the database can hold.
-        return cls(st.st_size, min(st.st_mtime_ns, SQLITE_INTEGER_MAX))
+        changed = min(max(st.st_mtime_ns, SQLITE_INTEGER_MIN), SQLITE_INTEGER_MAX)
+        return cls(st.st_size, changed)
 
     @classmethod
     def in_row(cls, row: dict) -> "JournaledFile":
