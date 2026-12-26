@@ -10,6 +10,7 @@ TrackUI _track({int? artistId = 4, int? albumId = 9}) => TrackUI(
   uuidId: 'a',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   artistId: artistId,
   albumId: albumId,
   duration: 180,

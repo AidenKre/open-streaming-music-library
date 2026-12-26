@@ -17,6 +17,7 @@ TrackUI _track(String uuid, {bool downloaded = false, bool damaged = false}) =>
       damagedFilePath: damaged ? '/f/$uuid' : null,
       createdAt: 0,
       lastUpdated: 0,
+      revision: 1,
       duration: 1,
       bitrateKbps: null,
       sampleRateHz: 44100,

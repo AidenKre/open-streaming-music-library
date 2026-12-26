@@ -174,9 +174,7 @@ void _failureTests() {
       ..publish(
         const PlaybackEngineCommandFailed(
           EngineCommandFailure(
-            runtimeId: 1,
             seedRevision: 1,
-            playlistRevision: 1,
             command: null,
             reason: EngineCommandFailureReason.failed,
             diverged: false,

@@ -336,7 +336,7 @@ def test_stream_transcoded_headers(client: AppClient, tmp_path: Path) -> None:
 
 def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    body = {"current_index": 0, "quality": "128", "track_uuids": [UNKNOWN] * 501}
+    body = {"quality": "128", "track_uuids": [UNKNOWN] * 501}
 
     r = client.post("/tracks/warm", json=body)
 
@@ -346,7 +346,7 @@ def test_warm_too_many_uuids_is_422(module_app_client: AppClient) -> None:
 
 def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    body = {"current_index": 0, "quality": "999", "track_uuids": [UNKNOWN]}
+    body = {"quality": "999", "track_uuids": [UNKNOWN]}
 
     r = client.post("/tracks/warm", json=body)
 
@@ -356,7 +356,7 @@ def test_warm_unsupported_quality_is_422(module_app_client: AppClient) -> None:
 
 def test_warm_body_validation_is_422(module_app_client: AppClient) -> None:
     client = module_app_client
-    r = client.post("/tracks/warm", json={"current_index": 0, "track_uuids": []})
+    r = client.post("/tracks/warm", json={"track_uuids": []})
 
     assert r.status_code == 422
     assert r.json() == {

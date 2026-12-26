@@ -1578,12 +1578,7 @@ void main() {
           repo.trackReadGateItem = tracks[99].itemId;
           final skipping = notifier.skipToTrack(tracks[99].itemId);
           await repo.trackReadEntered.future; // seeded; state not yet published
-          fakePlayer.emitLoadEvent(
-            EngineLoadEvent(
-              playlistRevision: fakePlayer.playlistRevision,
-              outcome: EngineLoadOutcome.failed,
-            ),
-          );
+          fakePlayer.emitLoadFailure();
           await pumpEventQueue();
           gate.complete();
           await skipping;
@@ -3197,12 +3192,7 @@ void main() {
         );
         final seedRevision = fakePlayer.playlistRevision;
         fakePlayer.playlistRevision++; // a download refresh since
-        fakePlayer.emitLoadEvent(
-          EngineLoadEvent(
-            playlistRevision: seedRevision,
-            outcome: EngineLoadOutcome.failed,
-          ),
-        );
+        fakePlayer.emitLoadFailure(ofSeed: seedRevision);
         await pumpEventQueue();
         expect(c.read(currentTrackProvider)?.uuidId, 'b');
       },
@@ -7223,9 +7213,7 @@ void main() {
       await playNext(c, [await fixture.track('z')]);
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,
@@ -7481,9 +7469,7 @@ void main() {
       await playNext(c, [await fixture.track('z')]);
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,
@@ -8884,7 +8870,7 @@ void main() {
   // A typed engine command failure is published and, when the engine diverged,
   // answered by a rebuild from queue data: a new seed around the item the core
   // asked for, never a natural advance. A failed load is classified by the
-  // source the engine built (the load event names it), never by the catalog's
+  // source the engine built (the load failure names it), never by the catalog's
   // recorded path.
   group('a load failure is classified by the source the engine '
       'built', () {
@@ -8902,17 +8888,13 @@ void main() {
         sourceType: 'test',
       );
       final queue = c.read(queuePlayerProvider).queue;
-      fakePlayer.emitLoadEvent(
-        EngineLoadEvent(
-          playlistRevision: fakePlayer.seedRevision,
-          outcome: EngineLoadOutcome.failed,
-          // The engine streamed it (no local path).
-          source: EngineSourceIdentity(
-            sourceId: 41,
-            sessionId: queue.sessionId,
-            itemId: queue.currentItemId!,
-            trackUuid: 'a',
-          ),
+      fakePlayer.emitLoadFailure(
+        // The engine streamed it (no local path).
+        source: EngineSourceIdentity(
+          sourceId: 41,
+          sessionId: queue.sessionId,
+          itemId: queue.currentItemId!,
+          trackUuid: 'a',
         ),
       );
       await pumpEventQueue();
@@ -9139,9 +9121,7 @@ void main() {
         final seeds = fakePlayer.seedCalls.length;
         fakePlayer.emitCommandFailure(
           EngineCommandFailure(
-            runtimeId: fakePlayer.runtimeId,
             seedRevision: fakePlayer.seedRevision,
-            playlistRevision: fakePlayer.playlistRevision,
             command: EngineCommand.insert,
             reason: EngineCommandFailureReason.failed,
             diverged: true,
@@ -9213,9 +9193,7 @@ void main() {
       PlaybackTransitionCause? cause,
       int? seedRevision,
     }) => EngineCommandFailure(
-      runtimeId: fakePlayer.runtimeId,
       seedRevision: seedRevision ?? fakePlayer.seedRevision,
-      playlistRevision: fakePlayer.playlistRevision,
       command: command,
       reason: reason,
       diverged: diverged,
@@ -9531,9 +9509,7 @@ void main() {
     Future<void> failOnce() async {
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: EngineCommand.insert,
           reason: EngineCommandFailureReason.failed,
           diverged: true,
@@ -9671,9 +9647,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         fakePlayer.emitCommandFailure(
           EngineCommandFailure(
-            runtimeId: fakePlayer.runtimeId,
             seedRevision: fakePlayer.seedRevision,
-            playlistRevision: fakePlayer.playlistRevision,
             command: EngineCommand.insert,
             reason: EngineCommandFailureReason.failed,
             diverged: true,
@@ -9980,9 +9954,7 @@ void main() {
     }) {
       fakePlayer.emitCommandFailure(
         EngineCommandFailure(
-          runtimeId: fakePlayer.runtimeId,
           seedRevision: fakePlayer.seedRevision,
-          playlistRevision: fakePlayer.playlistRevision,
           command: command,
           reason: reason,
           diverged: true,

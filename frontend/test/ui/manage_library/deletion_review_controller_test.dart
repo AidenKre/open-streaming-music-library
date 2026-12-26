@@ -39,7 +39,7 @@ import 'package:frontend/ui/selection/track_selection_controller.dart';
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/run_once_track_sync.dart';
 
-TrackUI _track(String uuid, {int? revision}) => TrackUI(
+TrackUI _track(String uuid, {int revision = 1}) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
@@ -80,10 +80,10 @@ void main() {
     await h.dispose();
   });
 
-  void select(String uuid, int? revision) =>
+  void select(String uuid, int revision) =>
       sel.toggle(_track(uuid, revision: revision));
 
-  List<(String, int?)> selected() => [
+  List<(String, int)> selected() => [
     for (final e in sel.selection.entries) (e.uuid, e.baseRevision),
   ];
 
@@ -420,25 +420,6 @@ void main() {
         {'uuid_id': 'b', 'base_revision': 2},
       ]);
       expect(review.stage, ReviewStage.ready);
-      expect(review.canConfirm, isTrue);
-    });
-
-    test('an unknown revision is never confirmable until Refresh supplies '
-        'it', () async {
-      serverSays({'a': (base) => previewTargetJson('a', base, revision: 9)});
-      select('a', null);
-      await review.requestPreview();
-      await h.pump();
-      expect(
-        review.preview!.targets.single.verdict,
-        PreviewVerdict.revisionUnknown,
-      );
-      expect(review.canConfirm, isFalse);
-      expect(review.blockedReason!.toLowerCase(), contains('refresh'));
-
-      await review.refreshTarget('a');
-      await h.pump();
-      expect(selected(), [('a', 9)]);
       expect(review.canConfirm, isTrue);
     });
 
