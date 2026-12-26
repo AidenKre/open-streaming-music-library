@@ -414,8 +414,7 @@ class EditOutbox implements LossReporter {
     (token) => Future.wait([_follower.ask(), _batches.send(token)]),
   );
 
-  /// No batch is sent again by itself and no question about one is asked any
-  /// more.
+  /// Nothing is sent or asked about by itself any more.
   Future<void> dispose() {
     _batches.close();
     return _follower.quiesce();

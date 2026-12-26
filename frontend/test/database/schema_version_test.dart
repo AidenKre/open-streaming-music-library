@@ -239,8 +239,7 @@ Future<void> _stamp(File file, int version) async {
   await probe.close();
 }
 
-// ── Independent fixtures (taken from the last exported schema snapshot,
-// the FTS DDL and the trigger DDL; not read from the table classes) ───────
+// ── Independent fixtures (from the exported snapshot, FTS and trigger DDL) ──
 
 const _tables = {
   'artists',

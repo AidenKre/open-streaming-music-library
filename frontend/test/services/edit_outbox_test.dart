@@ -110,7 +110,6 @@ ProviderContainer _container(
             _patchCalls.add((method: req.method, body: body));
             return onPatch!(body);
           }
-          // GET /tracks/{uuid} — single-track refetch (resolveTakeServer / gone).
           final segs = req.url.pathSegments;
           if (req.method == 'GET' &&
               segs.length == 2 &&

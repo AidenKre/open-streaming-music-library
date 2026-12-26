@@ -130,12 +130,10 @@ void main() {
     final notifier = c.read(trackSyncProvider.notifier);
     final sync = notifier.sync(); // waits for verification
     var done = false;
-    final refresh = notifier
-        .refreshTracks({'u1'})
-        .whenComplete(() => done = true);
+    final run = notifier.refreshTracks({'u1'}).whenComplete(() => done = true);
     await pumpEventQueue();
     expect(done, isTrue, reason: 'refused without waiting for the verdict');
-    expect(await refresh, isFalse);
+    expect(await run, isFalse);
     expect(changeRequests, 0);
 
     await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');

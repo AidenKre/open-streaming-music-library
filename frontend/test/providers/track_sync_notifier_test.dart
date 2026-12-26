@@ -294,32 +294,28 @@ void main() {
         expect(_libraryOf(c), before);
       });
 
-      test(
-        'refreshTracks: the track stays and no error is published',
-        () async {
-          installClient(
-            'http://localhost:8000',
-            MockClient(
-              (req) async =>
-                  _changesResponse([_upsert(1, _trackJson('uuid-1'))]),
-            ),
-          );
-          final c = createContainer();
-          await waitForBuild(c);
-          final notifier = c.read(trackSyncProvider.notifier);
-          await notifier.sync();
-          installClient(
-            'http://localhost:8000',
-            MockClient((req) async => unauthorized()),
-          );
-          final refreshed = await notifier.refreshTracks({'uuid-1'});
-          expect(refreshed, isFalse);
-          expect(c.read(trackSyncProvider).value!.error, isNull);
-          expect((await db.select(db.tracks).get()).map((t) => t.uuidId), [
-            'uuid-1',
-          ]);
-        },
-      );
+      test('refreshTracks: the track stays, no error is published', () async {
+        installClient(
+          'http://localhost:8000',
+          MockClient(
+            (req) async => _changesResponse([_upsert(1, _trackJson('uuid-1'))]),
+          ),
+        );
+        final c = createContainer();
+        await waitForBuild(c);
+        final notifier = c.read(trackSyncProvider.notifier);
+        await notifier.sync();
+        installClient(
+          'http://localhost:8000',
+          MockClient((req) async => unauthorized()),
+        );
+        final refreshed = await notifier.refreshTracks({'uuid-1'});
+        expect(refreshed, isFalse);
+        expect(c.read(trackSyncProvider).value!.error, isNull);
+        expect((await db.select(db.tracks).get()).map((t) => t.uuidId), [
+          'uuid-1',
+        ]);
+      });
     });
 
     test('first sync requests after_revision=0, upserts, saves the catalog '
@@ -692,8 +688,7 @@ void main() {
         }
       });
 
-      // /changes carrying a delete, held until the refresh has been
-      // tried; single-track GET reports gone.
+      // /changes has a delete, held until the refresh has been tried.
       final changesEntered = Completer<void>();
       final releaseChanges = Completer<void>();
       installClient(
