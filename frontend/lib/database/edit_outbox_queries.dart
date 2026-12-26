@@ -18,11 +18,12 @@ Map<String, Object?> _decodeFields(String json) =>
 /// does that only while each column has one type in both, hence the cast.
 const _editedTracks =
     'SELECT id, status, write_mode, values_json, 0 AS in_batch, uuid_id, '
-    'original_values_json FROM pending_edits WHERE uuid_id IS NOT NULL '
+    'original_values_json, tags_changed FROM pending_edits '
+    'WHERE uuid_id IS NOT NULL '
     'UNION ALL '
     'SELECT e.id, e.status, e.write_mode, '
     'CAST(COALESCE(b.values_json, e.values_json) AS TEXT), 1, b.uuid_id, '
-    'b.original_values_json FROM pending_batch_tracks b '
+    'b.original_values_json, b.tags_changed FROM pending_batch_tracks b '
     'JOIN pending_edits e ON e.id = b.edit_id';
 
 /// What one entry of the outbox did to one track, the year or date that goes
@@ -33,6 +34,7 @@ typedef _TrackEdit = ({
   String uuidId,
   Map<String, Object?> values,
   Map<String, Object?> before,
+  bool tagsChanged,
 });
 
 /// One row of [_editedTracks].
@@ -42,6 +44,7 @@ _TrackEdit _trackEditOf(QueryRow row) => (
   uuidId: row.read<String>('uuid_id'),
   values: withYearAndDate(_decodeFields(row.read<String>('values_json'))),
   before: _decodeFields(row.read<String?>('original_values_json') ?? '{}'),
+  tagsChanged: row.read<bool>('tags_changed'),
 );
 
 /// An edit of the person that led the track [uuid] on the server from one
@@ -311,6 +314,8 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// undoing that one too ends at the right value. A field that no longer
   /// holds [entry]'s value keeps what it has: a `/changes` pull wrote server
   /// truth there, which is at/below the watermark and would never be re-sent.
+  /// A later entry takes over [PendingEdits.tagsChanged] too: the values this
+  /// one wrote over another tag hid that from it.
   ///
   /// With [only], the entry's other tracks keep it.
   Future<void> takeBackEdit(PendingEdit entry, {Set<String>? only}) =>
@@ -336,8 +341,11 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
                 if (next.before[field] == edit.values[field])
                   field: edit.before[field],
             };
-            if (handedOver.isNotEmpty) {
-              await _setSnapshot(next, {...next.before, ...handedOver});
+            if (handedOver.isNotEmpty || edit.tagsChanged) {
+              await _setSnapshot(next, {
+                ...next.before,
+                ...handedOver,
+              }, hasNewTags: edit.tagsChanged);
             }
             open.removeAll(next.values.keys);
           }

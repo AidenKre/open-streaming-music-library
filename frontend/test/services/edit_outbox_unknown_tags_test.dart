@@ -11,6 +11,7 @@ import '../helpers/test_database.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _leftBatchTests();
+  _hiddenChangeTests();
 }
 
 Future<EditOutboxHarness> _offlineApp(EditServer server) async {
@@ -49,6 +50,55 @@ void _leftBatchTests() {
 
     await _syncAndSend(h);
     expect(server.valuesOf('genre')['a'], 'Pop');
+    expect(await _statuses(h), {'a': PendingEditStatus.conflicted});
+  });
+}
+
+/// A later edit of a track whose tag another device changed, where an earlier
+/// waiting edit writes the same field and so hides that change.
+void _hiddenChangeTests() {
+  test('a later edit asks about a changed tag when its track leaves the rename '
+      'before it', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    await h.rename(theBand, 'Octet');
+    await h.editTrack('a', {'artist': 'Solo'});
+    server.change('a', {'artist': 'Guest', 'album_artist': 'Guest'});
+
+    await _syncAndSend(h);
+    expect(server.valuesOf('artist')['a'], 'Guest');
+    expect(await _statuses(h), {'a': PendingEditStatus.conflicted});
+  });
+
+  test('a later edit asks about a changed tag when the rename before it is '
+      'refused before any version check', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    await h.rename(theBand, 'Octet');
+    await h.editTrack('a', {'artist': 'Solo'});
+    server
+      ..change('a', {'artist': 'Guest'})
+      ..answerOnce(operationConflict);
+
+    await _syncAndSend(h);
+    expect(server.valuesOf('artist')['a'], 'Guest');
+    expect((await h.entries()).last.status, PendingEditStatus.conflicted);
+  });
+
+  test('a later edit asks about a changed tag when "Take server" drops its '
+      'track from the rename before it', () async {
+    final server = EditServer();
+    final h = await _offlineApp(server);
+    final rename = await h.rename(theBand, 'Octet');
+    await h.editTrack('a', {'artist': 'Solo'});
+    server.change('b', {'genre': 'Pop'});
+    await _send(h);
+    server.change('a', {'artist': 'Guest'});
+    await h.sync();
+
+    await h.outbox.resolveTakeServer((await h.batchEntry(rename)).id);
+    await h.outbox.flush();
+    expect(server.valuesOf('artist')['a'], 'Guest');
     expect(await _statuses(h), {'a': PendingEditStatus.conflicted});
   });
 }
