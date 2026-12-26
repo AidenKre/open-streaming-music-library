@@ -1,5 +1,23 @@
 import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 
+/// Records every command the question for a quality sends, for widget tests
+/// that override `downloadQualityCommandsProvider`.
+class FakeDownloadQualityCommands implements DownloadQualityCommands {
+  final calls = <String>[];
+
+  @override
+  Future<QualityAnswer> askQuality(QualityPurpose purpose) async {
+    calls.add('ask quality');
+    return QualityAnswer.cancelled;
+  }
+
+  @override
+  void chooseQuality(String quality) => calls.add('choose $quality');
+
+  @override
+  void cancelQuality() => calls.add('cancel quality');
+}
+
 /// Records every command a view of the downloads sends, for widget tests that
 /// override `downloadsCommandsProvider`.
 class FakeDownloadsCommands implements DownloadsCommands {

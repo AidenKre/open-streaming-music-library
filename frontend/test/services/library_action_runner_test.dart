@@ -293,6 +293,23 @@ void _downloadTests() {
     expect(_busy, [true, false, true, false]);
   });
 
+  test('a download tells what became of it, and that it could not be queued '
+      'when the library has none of its tracks', () async {
+    for (final (result, message, isThere) in [
+      ((queued: 2, underWay: 1), 'Downloads queued.', true),
+      ((queued: 0, underWay: 2), 'Already downloading.', true),
+      ((queued: 0, underWay: 0), 'Already on this device.', true),
+      (null, "Couldn't queue the downloads.", false),
+    ]) {
+      _actions.downloadResult = result;
+      for (final quality in [null, '128']) {
+        expect(await _runner.download(_album, quality: quality), isThere);
+        expect(queuedToasts(_container).last, ToastMessage(message));
+      }
+    }
+    expect(queuedToasts(_container), hasLength(8));
+  });
+
   test('a held download action blocks a start until it has ended', () async {
     final held = Completer<void>();
     final download = _runner.runOrTell(

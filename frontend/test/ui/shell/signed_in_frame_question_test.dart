@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -22,6 +25,7 @@ late SignedInStage _stage;
 void main() {
   _stage = SignedInStage();
   _playerTests();
+  _qualityTests();
   _coveredFrameTests();
   _toastTests();
 }
@@ -72,6 +76,42 @@ void _playerTests() {
       expect(_question, findsNothing);
       expect(find.byType(FullPlayer), findsOneWidget);
       expect(navigationStateOf(tester).tab, ShellTab.home);
+      await teardownTree(tester);
+    });
+  }
+}
+
+void _qualityTests() {
+  for (final size in [phoneWindow, desktopWindow]) {
+    testWidgets('at ${size.width} px the player pauses and skips under the '
+        'question for a quality of downloads, and a tap on it cancels the '
+        'question and opens the player', (tester) async {
+      await _stage.show(tester, size: size);
+      await _stage.play(tester);
+      final answers = <QualityAnswer>[];
+      unawaited(
+        scopeOf(tester)
+            .read(downloadQualityCommandsProvider)
+            .askQuality(const SetDefaultQuality())
+            .then(answers.add),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(_question).bottom,
+        lessThan(topOfFrameBottom(tester)),
+      );
+
+      await tester.tap(playerButton('Play'));
+      await tester.tap(playerButton('Next track'));
+      await tester.pumpAndSettle();
+      expect(_stage.harness.audio.transport, ['toggle', 'next']);
+      expect(_question, findsOneWidget);
+      expect(answers, isEmpty);
+
+      await tester.tap(_inPlayer(find.text('Kept Song')));
+      await tester.pumpAndSettle();
+      expect(answers, [QualityAnswer.cancelled]);
+      expect(find.byType(FullPlayer), findsOneWidget);
       await teardownTree(tester);
     });
   }

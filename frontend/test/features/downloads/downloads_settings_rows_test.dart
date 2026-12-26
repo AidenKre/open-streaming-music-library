@@ -1,7 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/services/device_storage.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/shell/settings_rows.dart';
 
+import '../settings/settings_harness.dart';
 import 'downloads_harness.dart';
 
 void main() {
@@ -10,6 +18,7 @@ void main() {
 
   _rowTests();
   _linkTests();
+  _qualityTests();
 }
 
 typedef _Shown = ({String? value, double? share, String? tracks, String? link});
@@ -29,11 +38,25 @@ Map<String, _Shown> _rowsOf(SettingsState state) => {
             tracks: subtitle,
             link: link?.title,
           ),
+          ActionControl(:final value) => (
+            value: value,
+            share: null,
+            tracks: subtitle,
+            link: null,
+          ),
           _ => (value: null, share: null, tracks: subtitle, link: null),
         },
 };
 
+const _Shown _quality = (
+  value: '192 kbps',
+  share: null,
+  tracks: 'for new downloads only',
+  link: null,
+);
+
 const _onlyTheLink = {
+  'Download quality': _quality,
   _manage: (value: null, share: null, tracks: null, link: null),
 };
 
@@ -61,6 +84,7 @@ void _rowTests() {
     expect(
       await shows((rows) => says(rows, '1 track downloaded at 192 kbps')),
       {
+        'Download quality': _quality,
         'On this device': (
           value: '8 MB of 32 GB',
           share: 0.00025,
@@ -74,6 +98,7 @@ void _rowTests() {
     expect(
       await shows((rows) => says(rows, '2 tracks downloaded at 192 kbps')),
       {
+        'Download quality': _quality,
         'On this device': (
           value: '320 MB of 32 GB',
           share: 0.01,
@@ -123,7 +148,7 @@ void _linkTests() {
         .sections
         .singleWhere((s) => s.section == SettingsSection.downloads)
         .rows
-        .single;
+        .last;
     final commands = h.container.read(settingsCommandsProvider);
 
     commands.press(row().id);
@@ -136,5 +161,77 @@ void _linkTests() {
       ..press(row().id)
       ..press((row().control as ValueControl).link!.id);
     expect(h.destinations, const [OpenDownloads(), OpenDownloads()]);
+  });
+}
+
+/// The Settings page with the rows of the app, over what the read of the
+/// settings gives.
+SettingsHarness _pageOver(Future<AppSettings> settings) => SettingsHarness(
+  settings: settings,
+  overrides: [
+    downloadedStatsProvider.overrideWith((_) => const Stream.empty()),
+    downloadsVolumeBytesProvider.overrideWith((_) => null),
+  ],
+  contributed: settingsRowsOverride,
+);
+
+void _qualityTests() {
+  test('the quality stands first in the section, follows the setting, and its '
+      'button asks for another default', () async {
+    final h = await DownloadsHarness.create();
+    h.container.listen(settingsStateProvider, (_, _) {});
+    await h.open();
+    SettingsRowState row() => h.container
+        .read(settingsStateProvider)
+        .sections
+        .singleWhere((s) => s.section == SettingsSection.downloads)
+        .rows
+        .first;
+    expect(row().title, 'Download quality');
+    expect(row().compactSubtitle, 'new downloads only');
+    expect(row().control, const ActionControl(value: '192 kbps'));
+
+    h.container.read(settingsCommandsProvider).press(row().id);
+    final asked = h.container.read(downloadQualityPromptProvider);
+    expect(asked?.purpose, const SetDefaultQuality());
+
+    h.downloadQuality = 'original';
+    await h.container.pump();
+    expect(row().control, const ActionControl(value: 'Original'));
+  });
+
+  test('while the settings are read the row names no quality and asks '
+      'nothing yet', () async {
+    final read = Completer<AppSettings>();
+    final page = _pageOver(read.future);
+    ActionControl control() => page.shownRows.first.control as ActionControl;
+    void press() => page.commands.press(page.shownRows.first.id);
+    expect(control(), const ActionControl(label: 'Change'));
+    press();
+    expect(page.container.read(downloadQualityPromptProvider), isNull);
+
+    read.complete(const AppSettings());
+    await page.load();
+    await page.container.pump();
+    expect(control(), const ActionControl(value: 'Original'));
+    press();
+    expect(page.container.read(downloadQualityPromptProvider), isNotNull);
+  });
+
+  test('while the settings cannot be read the row says so and asks '
+      'nothing', () async {
+    final page = _pageOver(Future.error(StateError('unreadable')));
+    await expectLater(page.load(), throwsStateError);
+    await page.container.pump();
+    final row = page.shownRows.first;
+    expect(
+      row.control,
+      const ActionControl(
+        label: 'Change',
+        lockedReason: "This device's saved settings could not be read.",
+      ),
+    );
+    page.commands.press(row.id);
+    expect(page.container.read(downloadQualityPromptProvider), isNull);
   });
 }
