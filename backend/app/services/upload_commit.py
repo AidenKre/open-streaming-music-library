@@ -1040,7 +1040,6 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             if os.path.getsize(work) > reserve:
                 raise metadata.TagWriteError("tag-written work file larger than its reservation")
         else:
-            # Hashes the bytes it writes, so a byte copy needs no second decode.
             source_hash = hashlib.sha256()
             fd = os.open(work, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
             with os.fdopen(fd, "wb") as out, open(source, "rb") as src:
