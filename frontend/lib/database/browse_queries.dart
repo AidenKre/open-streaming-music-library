@@ -12,8 +12,8 @@ mixin _BrowseQueries on _$AppDatabase {
   /// The rows of [filter] as `FROM ... WHERE ...` with its variables: a track
   /// is `tm` and `t`, with [withAlbums] its album, if any, is `a`, and with a
   /// search text its match is `found` (see [_foundJoin]). [joins] are
-  /// further joins, without variables. [byAddedIndex] reads every track in the
-  /// order it was added.
+  /// further joins, without variables. [byAddedIndex] reads every track from
+  /// the newest added to the oldest.
   (String, List<Variable>) _trackRows(
     _TrackFilter filter, {
     bool withAlbums = false,
