@@ -6,7 +6,6 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/session/session_host.dart';
 
@@ -24,10 +23,6 @@ void openAlbumDetail(BuildContext context, AlbumUI album) => _open(
   context,
   OpenAlbum(AlbumScope(artistId: album.artistId, albumId: album.id)),
 );
-
-/// The Get info inspector for [track].
-void openTrackInfo(BuildContext context, TrackUI track) =>
-    _open(context, OpenGetInfo(TrackScope(track)));
 
 /// Home's entry-point destinations.
 enum BrowseDestination { artists, albums, tracks, downloaded, listeningStats }

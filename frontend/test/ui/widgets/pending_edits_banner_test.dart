@@ -3,11 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:http/http.dart' as http;
@@ -382,23 +380,6 @@ Color? _bannerColor(WidgetTester tester) => tester
 class _RecordingEdits implements EditControls {
   _RecordingEdits(this.calls);
   final List<String> calls;
-  @override
-  Future<bool> hasPendingMasterWrite(String uuidId) async => false;
-  @override
-  Future<List<String>> suggestions(String fieldKey, String query) async =>
-      const [];
-  @override
-  Future<EditSavePlan> planSave(
-    TrackUI t,
-    MetadataEdit e,
-    EditWriteMode m,
-  ) async => EditSavePlan.ready;
-  @override
-  Future<EditSubmitted> submit(
-    TrackUI t,
-    MetadataEdit e,
-    EditWriteMode m,
-  ) async => EditSubmitted.online;
   @override
   Future<void> resolveKeepMine(int entryId) async => calls.add('keep $entryId');
   @override

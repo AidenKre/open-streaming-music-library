@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -50,13 +51,12 @@ void _oneTopBarTests() {
       for (final (:destination, :page, :above, tab: _, takesPlace: _)
           in destinationRows) {
         // The new pages have no AppBar.
-        if (const [null, AlbumPage, ArtistPage, DownloadsPage].contains(page)) {
-          continue;
-        }
+        const newPages = [AlbumPage, ArtistPage, DownloadsPage, GetInfoPage];
+        if (page == null || newPages.contains(page)) continue;
         final reason = '${destination.runtimeType} with $page';
         effectsOf(tester).open(destination);
         await drawMotion(tester);
-        expect(find.byType(page!), findsOneWidget, reason: reason);
+        expect(find.byType(page), findsOneWidget, reason: reason);
         expect(own, findsOneWidget, reason: reason);
         expect(tester.getRect(own).top, 0, reason: reason);
         expect(frameTopBar, findsNothing, reason: reason);

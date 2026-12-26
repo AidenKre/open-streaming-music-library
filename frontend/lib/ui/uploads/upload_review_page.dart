@@ -4,14 +4,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/editable_fields.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewItemView, previewPlaying;
 import 'package:frontend/ui/feed/new_activity_notice.dart';
-import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_duplicate_banner.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
@@ -142,7 +144,7 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
   }
 
   Widget _viewTrack(TrackUI track) => TextButton(
-    onPressed: () => openTrackInfo(context, track),
+    onPressed: () => askForDestination(context, OpenGetInfo(TrackScope(track))),
     child: const Text('View track'),
   );
 

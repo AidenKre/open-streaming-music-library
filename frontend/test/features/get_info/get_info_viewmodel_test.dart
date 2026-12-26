@@ -140,6 +140,21 @@ void _factTests() {
     );
   });
 
+  test('a download that turned out damaged is named as such, beside the path '
+      'of its file', () async {
+    final h = await GetInfoHarness.create();
+    await h.open();
+    await (h.db.update(h.db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+      const TracksCompanion(
+        filePath: Value('/local/a.opus'),
+        damagedFilePath: Value('/local/a.opus'),
+      ),
+    );
+    final state = await h.shows((state) => state.facts.isDownloadDamaged);
+    expect(state.facts.isOnDevice, isFalse);
+    expect(state.facts.path, '/local/a.opus');
+  });
+
   test('what is not known is null, and a track without a title or a download '
       'has what stands for them', () async {
     final h = await GetInfoHarness.create();
