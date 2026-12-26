@@ -37,9 +37,11 @@ class SingleNote extends StatelessWidget {
           color: .border,
           seed: 41,
           child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: GetInfoMeasures.singleBoxSides,
-              vertical: GetInfoMeasures.singleBoxEnds,
+            padding: EdgeInsets.only(
+              left: GetInfoMeasures.singleBoxLeft,
+              right: GetInfoMeasures.singleBoxRight,
+              top: GetInfoMeasures.singleBoxEnds,
+              bottom: GetInfoMeasures.singleBoxEnds,
             ),
             child: Column(
               crossAxisAlignment: .stretch,

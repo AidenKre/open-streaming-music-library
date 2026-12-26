@@ -63,8 +63,9 @@ enum GetInfoMeasures {
   static const abovePlacesSentence = 13.0;
 
   /// The room above the frame of a single's note, and inside it.
-  static const aboveSingleBox = 14.0;
-  static const singleBoxSides = 16.0;
+  static const aboveSingleBox = 18.0;
+  static const singleBoxLeft = 16.0;
+  static const singleBoxRight = 32.0;
   static const singleBoxEnds = 12.0;
 
   /// Between the cover in such a row and the name.
