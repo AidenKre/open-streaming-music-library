@@ -13,7 +13,8 @@ import pytest
 from app.services.encoder_coordinator import EncoderCoordinator, SourceAudio, TranscodeFn
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.load_probe import LoadProbe
-from app.services.work_pool import Slot, WorkLevel, WorkPool, base_budget, budget_from
+from app.services.work_budget import base_budget, budget_from
+from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must

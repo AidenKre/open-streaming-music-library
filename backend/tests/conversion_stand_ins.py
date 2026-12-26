@@ -51,7 +51,6 @@ from app.services import (
     conversion,
     ffmpeg_runner,
     metadata,
-    recovery_audio,
     track_editor,
     transcoder,
 )
@@ -336,7 +335,7 @@ def install_media_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(conversion, "write_metadata_tags", tags)
     monkeypatch.setattr(conversion, "ffprobe_for_metadata", _probe)
     monkeypatch.setattr(track_editor, "write_metadata_tags", tags)
-    monkeypatch.setattr(recovery_audio, "ffprobe_for_metadata", _probe)
+    monkeypatch.setattr(metadata, "ffprobe_for_metadata", _probe)
     monkeypatch.setattr(
         audio_identity, "compute_exact", bound_to(audio_identity.compute_exact)(_exact)
     )
