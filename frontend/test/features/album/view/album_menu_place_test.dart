@@ -56,28 +56,31 @@ void _menuPlaceTests() {
     await teardownTree(tester);
   });
 
-  testWidgets("a press on the '...' of a row opens its menu right below that "
-      'button', (tester) async {
-    await _openAlbum(tester);
-    final mouse = await mouseAt(tester, tester.getCenter(_row));
-    addTearDown(mouse.removePointer);
-    await tester.pump();
-    final more = find.descendant(
-      of: _row,
-      matching: find.byType(RowMoreButton),
-    );
-    final button = tester.getRect(more);
-    expect(button.left, greaterThan(1100));
+  testWidgets(
+    "a press on the more button of a row opens its menu right below that "
+    'button',
+    (tester) async {
+      await _openAlbum(tester);
+      final mouse = await mouseAt(tester, tester.getCenter(_row));
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+      final more = find.descendant(
+        of: _row,
+        matching: find.byType(RowMoreButton),
+      );
+      final button = tester.getRect(more);
+      expect(button.left, greaterThan(1100));
 
-    await tester.tap(more);
-    await tester.pump();
-    // Something on the page goes on moving while the mouse is over it.
-    await tester.pump(const Duration(seconds: 1));
+      await tester.tap(more);
+      await tester.pump();
+      // Something on the page goes on moving while the mouse is over it.
+      await tester.pump(const Duration(seconds: 1));
 
-    final menu = tester.getRect(find.byType(Menu));
-    expect(menu.left, lessThanOrEqualTo(button.left));
-    expect(menu.right, greaterThanOrEqualTo(button.right));
-    expect(menu.top, closeTo(button.bottom + 4, 0.1));
-    await teardownTree(tester);
-  });
+      final menu = tester.getRect(find.byType(Menu));
+      expect(menu.left, lessThanOrEqualTo(button.left));
+      expect(menu.right, greaterThanOrEqualTo(button.right));
+      expect(menu.top, closeTo(button.bottom + 4, 0.1));
+      await teardownTree(tester);
+    },
+  );
 }
