@@ -69,15 +69,17 @@ class DeletedTracks {
   /// Whether the library was asked for [uuid] and has answered.
   bool isLookedUp(String uuid) => _read.containsKey(uuid);
 
-  /// Reads those of [uuids] that were not asked for yet.
+  /// Reads those of [uuids] that were not asked for yet, or could not be read.
   Future<void> lookUp(Iterable<String> uuids) async {
     final wanted = uuids.where(_asked.add).toList();
     if (wanted.isEmpty) return;
-    var found = const <TrackUI>[];
+    final List<TrackUI> found;
     try {
       found = await _library.getTracksByUuids(wanted);
     } on Object catch (error) {
       developer.log('${error.runtimeType}', name: 'DeletedTracks');
+      _asked.removeAll(wanted);
+      return;
     }
     _read
       ..addAll({for (final uuid in wanted) uuid: null})

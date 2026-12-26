@@ -110,4 +110,46 @@ void _yearAndDateTests() {
       expect(withYearAndDate(fields), expected, reason: '$fields');
     }
   });
+
+  test('a submitted edit gives an emptied date the typed year, which is then '
+      'saved; every other date stays as it was typed', () {
+    final cases = [
+      (
+        typed: {'year': 2001, 'date': null},
+        submitted: {'year': 2001, 'date': '2001'},
+        savedYear: 2001,
+      ),
+      (
+        typed: {'date': null, 'year': 800},
+        submitted: {'date': '0800', 'year': 800},
+        savedYear: 800,
+      ),
+      (
+        typed: {'year': null, 'date': null},
+        submitted: {'year': null, 'date': null},
+        savedYear: null,
+      ),
+      (typed: {'date': null}, submitted: {'date': null}, savedYear: null),
+      (
+        typed: {'date': '1999-05-01'},
+        submitted: {'date': '1999-05-01'},
+        savedYear: 1999,
+      ),
+      (
+        typed: {'year': 2001, 'date': '1999-05-01'},
+        submitted: {'year': 2001, 'date': '1999-05-01'},
+        savedYear: 1999,
+      ),
+      (typed: {'year': 2001}, submitted: {'year': 2001}, savedYear: 2001),
+    ];
+    for (final (:typed, :submitted, :savedYear) in cases) {
+      final edit = typed.entries.fold(
+        const MetadataEdit.empty(),
+        (edit, field) => edit.set(field.key, field.value),
+      );
+      final payload = edit.submitted.toPayload();
+      expect(payload, submitted, reason: '$typed');
+      expect(withYearAndDate(payload)['year'], savedYear, reason: '$typed');
+    }
+  });
 }

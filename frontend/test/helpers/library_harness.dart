@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/conversion_job.dart';
@@ -22,6 +23,7 @@ import 'activity_fakes.dart';
 import 'fake_library_actions.dart';
 import 'recording_queue_player.dart';
 import 'run_async_until.dart';
+import 'server_binding.dart';
 import 'stub_track_sync.dart';
 import 'sync_tombstone.dart';
 import 'test_container.dart';
@@ -110,6 +112,18 @@ abstract class LibraryHarness {
     );
   }
 
+  /// The question that opens after [press].
+  Future<ConfirmPrompt> questionAfter(FutureOr<void> Function() press) async {
+    final before = container.read(activePromptProvider);
+    await press();
+    final question = await firstState(
+      activePromptProvider,
+      (prompt) => prompt != null && !identical(prompt, before),
+      describe: (prompt) => 'the question ${prompt?.title}',
+    );
+    return question!;
+  }
+
   Future<TrackScope> track(String uuid) async => TrackScope(
     (await container.read(browseRepositoryProvider).getTrack(uuid))!,
   );
@@ -184,6 +198,12 @@ abstract class LibraryHarness {
               ..where((t) => t.albumId.equals(album.albumId)))
             .write(TrackmetadataCompanion(artistId: artistId));
       });
+
+  /// The first complete sync of the library ends.
+  Future<void> endFirstSync() async {
+    await seedTestBinding(db, reconciled: true);
+    sync.set(const TrackSyncState());
+  }
 
   /// A sync takes [uuids] out of the library.
   Future<void> removeFromLibrary(List<String> uuids) async {
