@@ -30,7 +30,7 @@ class _StopLosesPosition extends PlaylistAudioPlugin {
   Future<void> stop() async => position = Duration.zero;
 }
 
-/// An engine that loads the tracks 1 and 2 and stands on the first.
+/// An engine that loads the tracks 1, 2 and 3 and stands on the first.
 Future<JustAudioEngine> _seeded(
   PlaylistAudioPlugin plugin, {
   SettablePermit? permit,
@@ -42,15 +42,18 @@ Future<JustAudioEngine> _seeded(
     mediaTokenPermit: permit,
   );
   addTearDown(engine.dispose);
-  await engine.setSeed([playbackEntry(1), playbackEntry(2)], currentItemId: 1);
+  await engine.setSeed([
+    playbackEntry(1),
+    playbackEntry(2),
+    playbackEntry(3),
+  ], currentItemId: 1);
   await pumpEventQueue();
   return engine;
 }
 
 void _waitingSeekTests() {
   final rebuilds = <String, Future<void> Function(JustAudioEngine)>{
-    'the current source': (engine) => engine.rebuildCurrentSource(),
-    'all sources': (engine) => engine.rebuildAllSources(),
+    'the streams': (engine) => engine.rebuildStreams(),
     'the sources without a token': (engine) =>
         engine.refreshWithheldMediaTokens(),
   };
@@ -77,10 +80,11 @@ void _waitingSeekTests() {
 /// Holds a seek, so that [rebuild] waits behind it, and has the plugin play
 /// on into the second track meanwhile.
 Future<(JustAudioEngine, PlaylistAudioPlugin)> _playedOn(
-  Future<void> Function(JustAudioEngine) rebuild,
-) async {
+  Future<void> Function(JustAudioEngine) rebuild, {
+  SettablePermit? permit,
+}) async {
   final plugin = PlaylistAudioPlugin();
-  final engine = await _seeded(plugin);
+  final engine = await _seeded(plugin, permit: permit);
   plugin.holdsMoves = true;
   await engine.seek(const Duration(seconds: 10));
   await pumpEventQueue();
@@ -94,18 +98,21 @@ Future<(JustAudioEngine, PlaylistAudioPlugin)> _playedOn(
 }
 
 void _playedOnTests() {
-  test('it is not left when the current source is built again', () async {
+  test('it is gone back to after the streams are built again', () async {
     final (engine, plugin) = await _playedOn(
-      (engine) => engine.rebuildCurrentSource(),
+      (engine) => engine.rebuildStreams(),
     );
+    await plugin.endMove();
 
-    expect(plugin.places, [10]);
+    expect(plugin.places, [10, 10]);
     expect(engine.currentItemId, 2);
   });
 
-  test('it is gone back to after all sources are built again', () async {
+  test('it is gone back to at its own place when the streams lose their '
+      'token', () async {
     final (engine, plugin) = await _playedOn(
-      (engine) => engine.rebuildAllSources(),
+      (engine) => engine.releaseRemoteSources(includeCurrent: true),
+      permit: SettablePermit(allow: true),
     );
     await plugin.endMove();
 

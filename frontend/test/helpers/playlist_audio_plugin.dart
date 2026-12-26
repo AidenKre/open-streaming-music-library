@@ -25,6 +25,12 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
   /// While set, each seek and load takes until [endMove] ends it.
   bool holdsMoves = false;
 
+  /// How it reports the loss of the playing source when none is behind it:
+  /// Android goes to the first index and, while playing, on to the second,
+  /// iOS and macOS to the last index left.
+  bool removesAsAndroid = false;
+  var _length = 0;
+
   @override
   int? currentIndex;
   @override
@@ -88,6 +94,7 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
     Duration? initialPosition,
     ja.ShuffleOrder? shuffleOrder,
   }) async {
+    _length = audioSources.length;
     final first = audioSources[initialIndex ?? 0] as ja.UriAudioSource;
     final path = first.uri.pathSegments;
     if (path.length > 1) loads.add(path[1]);
@@ -99,12 +106,21 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
 
   @override
   Future<void> insertAudioSource(int index, ja.AudioSource source) async {
+    _length++;
     if (index <= currentIndex!) moveTo(currentIndex! + 1);
   }
 
   @override
   Future<void> removeAudioSourceAt(int index) async {
-    if (index < currentIndex!) moveTo(currentIndex! - 1);
+    _length--;
+    if (index < currentIndex!) return moveTo(currentIndex! - 1);
+    if (index > currentIndex!) return;
+    position = Duration.zero;
+    // One behind it takes its index.
+    if (index < _length || _length <= 0) return;
+    if (!removesAsAndroid) return moveTo(_length - 1);
+    moveTo(0);
+    if (playing && _length > 1) moveTo(1);
   }
 
   @override

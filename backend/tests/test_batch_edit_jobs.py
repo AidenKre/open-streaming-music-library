@@ -21,7 +21,7 @@ from app.models.batch_edit import TrackBatchEditRequest
 from app.models.track import Track
 from app.routers import batch_edit as batch_edit_router
 from app.routers import tracks as tracks_router
-from app.services import track_editor
+from app.services import master_replace, track_editor
 from app.services.batch_edit_worker import STOP_LOOK_S, BatchEditWorker, LibraryEditWorker
 from app.services.conversion import LibraryFolderUnusable
 from app.services.track_edit_errors import batch_file_unreadable
@@ -234,6 +234,7 @@ def test_a_batch_without_files_is_prepared_before_its_save(jobs: JobRig) -> None
 
 def test_a_batch_is_saved_while_its_files_are_still_swapped_in(jobs: JobRig) -> None:
     body = jobs.file_body(jobs.album(), genre="Rock")
+    jobs.patch.setattr(master_replace, "FILES_PER_GROUP", 2)
     seen: list[tuple[str, int]] = []
     swap = cast("Callable[..., bool]", TrackEditor._swap_in)
 
@@ -247,7 +248,7 @@ def test_a_batch_is_saved_while_its_files_are_still_swapped_in(jobs: JobRig) -> 
 
     jobs.worker.process_one()
 
-    assert seen == [("saved", 3), ("saved", 2), ("saved", 1)]
+    assert seen == [("saved", 3), ("saved", 3), ("saved", 1)]
     assert jobs.status(body)["result"]["files_pending"] == 0
 
 

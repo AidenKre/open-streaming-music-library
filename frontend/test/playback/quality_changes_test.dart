@@ -39,8 +39,7 @@ void _twoChangesWhileThePlayerIsBusy() {
       held.complete();
       await started;
 
-      // The download playing leaves the later, temporary change no rebuild.
-      expect(queue.engine.rebuilds.single.$2, '320');
+      expect(queue.engine.rebuilds.map((r) => r.$1), ['320', '320']);
       expect(queue.engine.lastStreamQuality, '320');
     });
   });

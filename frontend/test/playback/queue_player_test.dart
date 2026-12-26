@@ -159,7 +159,6 @@ void main() {
     Clock? clock,
     bool observers = true,
     bool controllableQuality = false,
-    QualityChangeKind qualityChangeKind = QualityChangeKind.full,
     bool failingReconcile = false,
     _ScriptedSync? sync,
     Random? random,
@@ -187,9 +186,7 @@ void main() {
         clockProvider.overrideWithValue(clock ?? testClock),
         if (controllableQuality) ...[
           streamQualityProvider.overrideWith((ref) => ref.watch(_testQuality)),
-          streamQualityChangeKindProvider.overrideWith(
-            (ref) => qualityChangeKind,
-          ),
+          isStreamQualityChosenProvider.overrideWithValue(true),
         ],
         downloadReconciliationServiceProvider.overrideWith(
           (ref) => failingReconcile
@@ -2362,37 +2359,9 @@ void main() {
   });
 
   group('quality changes and a sync that empties the queue', () {
-    test(
-      'a full quality change rebuilds every source at the position then',
-      () async {
-        await fixture.insertSingles(['a', 'b']);
-        final c = createContainer(controllableQuality: true);
-        c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          const ['a', 'b'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        fakePlayer.emitPosition(const Duration(seconds: 30));
-        await pumpEventQueue();
-        final current = c.read(queuePlayerProvider).queue.currentItemId;
-        c.read(_testQuality.notifier).set('low');
-        await pumpEventQueue();
-        expect(fakePlayer.rebuilds, [
-          ('all', 'low', const Duration(seconds: 30), current),
-        ]);
-      },
-    );
-
-    test('a "this session only" quality change rebuilds only the current '
-        'source, at the position then', () async {
+    test('a quality change rebuilds at the position then', () async {
       await fixture.insertSingles(['a', 'b']);
-      final c = createContainer(
-        controllableQuality: true,
-        qualityChangeKind: QualityChangeKind.temporary,
-      );
+      final c = createContainer(controllableQuality: true);
       c.read(queuePlayerProvider.notifier);
       await playFromTrackList(
         c,
@@ -2407,71 +2376,8 @@ void main() {
       c.read(_testQuality.notifier).set('low');
       await pumpEventQueue();
       expect(fakePlayer.rebuilds, [
-        ('current', 'low', const Duration(seconds: 30), current),
+        ('low', const Duration(seconds: 30), current),
       ]);
-      expect(fakePlayer.lastStreamQuality, 'low');
-    });
-
-    // A downloaded file sounds the same at every stream quality: replacing
-    // its source would interrupt playback for nothing.
-    test(
-      'a "this session only" quality change leaves a current track that '
-      'plays from its download alone; later streams use the new quality',
-      () async {
-        await fixture.insertSingles(['a', 'b']);
-        await markDownloaded('a', '/dl/a');
-        final c = createContainer(
-          controllableQuality: true,
-          qualityChangeKind: QualityChangeKind.temporary,
-        );
-        c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          const ['a', 'b'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        fakePlayer.emitPosition(const Duration(seconds: 30));
-        await pumpEventQueue();
-        final current = c.read(queuePlayerProvider).queue.currentItemId!;
-        expect(
-          fakePlayer.sourceKindOf(current),
-          PlaybackSourceKind.local,
-          reason: 'precondition: the current track plays its file',
-        );
-        c.read(_testQuality.notifier).set('low');
-        await pumpEventQueue();
-        expect(fakePlayer.rebuilds, isEmpty);
-        expect(fakePlayer.lastStreamQuality, 'low');
-      },
-    );
-
-    test('a "this session only" quality change still rebuilds a streamed '
-        'current track when only the next track is downloaded', () async {
-      await fixture.insertSingles(['a', 'b']);
-      await markDownloaded('b', '/dl/b');
-      final c = createContainer(
-        controllableQuality: true,
-        qualityChangeKind: QualityChangeKind.temporary,
-      );
-      c.read(queuePlayerProvider.notifier);
-      await playFromTrackList(
-        c,
-        const ['a', 'b'],
-        await fixture.track('a'),
-        sourceType: 'test',
-      );
-      await pumpEventQueue();
-      final current = c.read(queuePlayerProvider).queue.currentItemId!;
-      expect(
-        fakePlayer.sourceKindOf(current),
-        PlaybackSourceKind.remote,
-        reason: 'precondition: the current track streams',
-      );
-      c.read(_testQuality.notifier).set('low');
-      await pumpEventQueue();
-      expect(fakePlayer.rebuilds, [('current', 'low', Duration.zero, current)]);
     });
 
     test('a sync that empties the queue stops audio, and the engine\'s late '
@@ -8123,7 +8029,7 @@ void main() {
         await acquirePreview((g) => granted = g);
         expect(fakePlayer.pauseCalls, 1);
         final failures = issues.whereType<PlaybackTaskFailed>().toList();
-        expect(failures.map((f) => f.task), ['relinquish']);
+        expect(failures.map((f) => f.task), ['cursor save']);
         expect(failures.single.error, isA<StateError>());
         fakePlayer.emitPlayerState(
           const EngineTransportState(false, EngineProcessingState.ready),

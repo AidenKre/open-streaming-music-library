@@ -154,15 +154,12 @@ class _QualityPreset extends _SettingKind<String> {
   Object format(String value) => value;
 }
 
-/// Whether a stream quality change is persistent or session-only.
-enum QualityChangeKind { full, temporary }
-
 /// The value of every [Setting], and the stream quality.
 class AppSettings extends ValueEqual {
   /// Every [Setting] at its default.
   const AppSettings({this.persistedStreamQuality = originalQuality})
     : temporaryStreamQuality = null,
-      streamQualityChangeKind = null,
+      isStreamQualityChosen = false,
       _values = const {};
 
   /// Every [Setting] as stored in [prefs].
@@ -170,7 +167,7 @@ class AppSettings extends ValueEqual {
     SharedPreferences prefs, {
     required this.persistedStreamQuality,
   }) : temporaryStreamQuality = null,
-       streamQualityChangeKind = null,
+       isStreamQualityChosen = false,
        _values = {
          for (final setting in Setting.values) setting: setting.read(prefs),
        };
@@ -178,7 +175,7 @@ class AppSettings extends ValueEqual {
   const AppSettings._(
     this.persistedStreamQuality,
     this.temporaryStreamQuality,
-    this.streamQualityChangeKind,
+    this.isStreamQualityChosen,
     this._values,
   );
 
@@ -188,9 +185,9 @@ class AppSettings extends ValueEqual {
   /// Session-only stream quality override. Reverts on restart.
   final String? temporaryStreamQuality;
 
-  /// Tracks what kind of change last updated the stream quality, so the
-  /// QueuePlayer can decide how much of the playlist to rebuild.
-  final QualityChangeKind? streamQualityChangeKind;
+  /// Whether the person has chosen a stream quality since the start: only then
+  /// does a change of it rebuild what is loaded.
+  final bool isStreamQualityChosen;
 
   final Map<Setting<Object>, Object> _values;
 
@@ -204,23 +201,23 @@ class AppSettings extends ValueEqual {
       AppSettings._(
         persistedStreamQuality,
         temporaryStreamQuality,
-        streamQualityChangeKind,
+        isStreamQualityChosen,
         {..._values, setting: value},
       );
 
-  /// Replaces all three parts of the stream quality; one left out is null.
+  /// Replaces all three parts of the stream quality; one left out is unset.
   AppSettings withStreamQuality({
     required String persisted,
     String? temporary,
-    QualityChangeKind? changeKind,
-  }) => AppSettings._(persisted, temporary, changeKind, _values);
+    bool isChosen = false,
+  }) => AppSettings._(persisted, temporary, isChosen, _values);
 
   /// A setting that is not in [_values] equals one stored at its default.
   @override
   List<Object?> get fields => [
     persistedStreamQuality,
     temporaryStreamQuality,
-    streamQualityChangeKind,
+    isStreamQualityChosen,
     for (final setting in Setting.values)
       _values[setting] ?? setting.defaultValue,
   ];

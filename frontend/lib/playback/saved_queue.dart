@@ -8,10 +8,11 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 /// The stored queue with the track and position the next start goes back to.
 /// Its writes run in the playback lane.
 class SavedQueue {
-  SavedQueue(this._queue, this._order);
+  SavedQueue(this._queue, this._order, this._report);
 
   final QueueRepository _queue;
   final QueueOrderManager _order;
+  final void Function(String task, Object error, StackTrace stack) _report;
 
   /// The saved entry while it cannot play, because streams cannot, and another
   /// entry or none is shown for it. Until it is reached or given up, no other
@@ -74,7 +75,8 @@ class SavedQueue {
         current;
   }
 
-  /// Saves the place that is shown.
+  /// Saves the place that is shown. A write that fails is reported and no
+  /// more: the step around it goes on, and the next save writes the place.
   Future<void> savePlace(QueueSlice shown, Duration position) async {
     final QueueSlice(:sessionId, :currentItemId) = shown;
     if (sessionId == null || currentItemId == null) return;
@@ -88,11 +90,13 @@ class SavedQueue {
     } on BindingFencedException {
       // The reset fence deleted the binding: this session's cursor no longer
       // has a store to go to. A quiet no-op.
+    } catch (error, stack) {
+      _report('cursor save', error, stack);
     }
   }
 
-  /// Adds [uuids] to the queue [sessionId] that is not shown yet, around its
-  /// saved entry. Null when that is not the saved queue (any more).
+  /// Adds [uuids] to the queue [sessionId] around its saved entry, which is not
+  /// shown. Null when that is not the saved queue (any more).
   Future<StoredAddition?> add(
     int sessionId,
     List<String> uuids,

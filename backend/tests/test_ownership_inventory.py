@@ -53,6 +53,7 @@ OWNED = {
     "get_track_file",
     # Journal recovery: is a path some track's master (ANY_OWNER from recovery).
     "track_path_in_use",
+    "uuids_with_path_in_use",
     # The tracks (and stored exact hashes) whose master lies in one library
     # folder; the import's name-clash test (ANY_OWNER from make_pipeline).
     "track_identities_in_folder",
@@ -81,6 +82,8 @@ OWNED = {
     "has_journal_entry_for_uuid",
     "staged_master_copy",
     "delete_journal_entry",
+    "delete_journal_entries",
+    "finish_swaps",
     "get_tracks_missing_cover_art",
     "update_track_cover_art_id",
     "mark_cover_art_unusable",
@@ -153,6 +156,7 @@ OWNED = {
 # and ``owner_usage`` on the Database.
 OWNED_NOT_ON_A_LIBRARY = {
     "bump_track_revision",
+    "uuids_with_path_in_use",
     "mark_cover_art_unusable",
     "owner_usage",
     "set_storage_limit",

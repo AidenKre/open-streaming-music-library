@@ -398,7 +398,7 @@ void _streamQualityTests() {
     final settings = container.read(settingsProvider).value!;
     expect(settings.streamQuality, '320');
     expect(settings.persistedStreamQuality, 'original');
-    expect(settings.streamQualityChangeKind, QualityChangeKind.temporary);
+    expect(settings.isStreamQualityChosen, isTrue);
   });
 
   test('the backend reconcile keeps the settings', () async {
@@ -434,10 +434,7 @@ void _equalityTests() {
     for (final changed in [
       settings.withStreamQuality(persisted: '128'),
       settings.withStreamQuality(persisted: 'original', temporary: '128'),
-      settings.withStreamQuality(
-        persisted: 'original',
-        changeKind: QualityChangeKind.full,
-      ),
+      settings.withStreamQuality(persisted: 'original', isChosen: true),
     ]) {
       expect(changed, isNot(settings));
     }

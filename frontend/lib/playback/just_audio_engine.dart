@@ -14,6 +14,11 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
+part 'just_audio_preview_engine.dart';
+
+/// What just_audio reports for a load that a newer load has replaced.
+const _replacedLoad = 10000000;
+
 /// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.
 ///
@@ -62,6 +67,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   int _nextSourceId = 0;
   int? _sessionId;
   EngineSourceIdentity? _settled;
+
+  /// Where an entry was last heard of, or told to stand.
+  ({int? itemId, Duration position})? _place;
   List<_Source> _issued = const [];
   List<_Source> _applied = const [];
   StreamSubscription<int?>? _currentIndexSubscription;
@@ -138,8 +146,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   final LocalSourcePolicy _localSources;
 
   /// Quality preset applied to NEW source URIs. Existing in-flight sources
-  /// keep whatever quality they were created with — quality switches take
-  /// effect at the next track boundary.
+  /// keep the quality they were created with until [rebuildStreams].
   String _streamQuality = originalQuality;
 
   /// The scope's media token, sent as `access_token` on stream URIs only;
@@ -218,13 +225,12 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     );
   }
 
-  /// The next verification: every stream source built without the media
-  /// token, the committed current item included, is replaced natively by one
-  /// with it when the permit now allows it. The
-  /// current item is safe to replace: a source built without the token cannot
-  /// be playing (the server refuses it), so replacing it interrupts nothing
-  /// and, without it, Play would stay a dead end. It is seeked back to its
-  /// position. Nothing to do: no structural work.
+  /// The next verification: every stream source built without the media token,
+  /// the committed current item included, is replaced natively by one with it
+  /// when the permit now allows it. The current item is safe to replace: a
+  /// source built without the token cannot be playing (the server refuses it),
+  /// so replacing it interrupts nothing and, without it, Play would stay a dead
+  /// end. It is seeked back to its position. Nothing to do: no structural work.
   @override
   Future<void> refreshWithheldMediaTokens() async {
     if (_isDisposed) return;
@@ -240,18 +246,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     Duration? beforeReset;
     if ((_failedSinceLoad || _pauseFailedSinceSeed) &&
         changes.any((c) => c.old.entry.itemId == currentItemId)) {
-      // The same reset a new seed does (see [setSeed]): after a source error
-      // the plugin sits deactivated and would not start the replaced source.
-      _failedSinceLoad = false;
-      _pauseFailedSinceSeed = false;
-      _playIssued = false;
       // The stop can lose the position.
-      beforeReset = _player.position;
-      unawaited(
-        _player.stop().catchError((Object error) {
-          _logError('Reset stop failed', error);
-        }),
-      );
+      beforeReset = position;
+      unawaited(_resetPlugin());
     }
     _issue(changes);
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
@@ -277,7 +274,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   Future<void> releaseRemoteSources({required bool includeCurrent}) async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
-    final position = _player.position;
+    final position = this.position;
     final token = _streamMediaToken;
     if (token == null || token.isEmpty) return;
     final changes = <_Replacement>[];
@@ -313,8 +310,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           source,
   ];
 
-  /// Does the same in the native player, and seeks [seekItem] back once it is
-  /// replaced: to [seekTo], else to where the player stands now, behind what
+  /// Does the same in the native player, and seeks [seekItem], or the item it
+  /// has played on to from there, back once it is replaced: [seekItem] to
+  /// [seekTo] if given, else to where the player stands now, behind what
   /// waited. False when a step failed or a newer seed took over.
   Future<bool> _replaceNatively(
     int generation,
@@ -322,8 +320,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     int? seekItem,
     Duration? seekTo,
   }) async {
-    final position = seekTo ?? _player.position;
-    final kept = _playedOnItem == null ? seekItem : null;
+    final playedOn = _playedOnItem;
+    final position = (playedOn == null ? seekTo : null) ?? this.position;
+    final kept = seekItem == null ? null : playedOn ?? seekItem;
     for (final (:old, :replacement) in changes) {
       final index = _indexOfSource(_applied, old);
       if (index == null) continue;
@@ -382,27 +381,14 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _applied = const [];
     _pendingTransitions = 1;
     _commitCurrentItem(currentItemId, emit: false);
+    _place = (itemId: currentItemId, position: initialPosition);
     if (!autoPlay && !_playIssued) {
       // A queued play of the old seed is dropped with it.
       _wantPlaying = false;
       _emitTransport();
     }
-    if (_failedSinceLoad || _pauseFailedSinceSeed) {
-      // After a source error the plugin sits deactivated, or stuck loading
-      // the dead source, with `playing` still true, so a seek, a play or a
-      // plain new seed never starts the next item (a new load would also
-      // interrupt the stuck activation). A stop resets it; just_audio applies
-      // it synchronously, before the load below. It is not a reverted play:
-      // the desired transport (decided just above) stays.
-      _failedSinceLoad = false;
-      _pauseFailedSinceSeed = false;
-      _playIssued = false;
-      unawaited(
-        _player.stop().catchError((Object error) {
-          _logError('Reset stop failed', error);
-        }),
-      );
-    }
+    // just_audio applies this stop before the load below.
+    if (_failedSinceLoad || _pauseFailedSinceSeed) unawaited(_resetPlugin());
 
     final seedSource = sources[localIndex].identity;
     _wantedLoad = generation;
@@ -426,7 +412,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
             initialIndex: localIndex,
             initialPosition: initialPosition,
           ),
-          reset: _player.stop,
+          reset: _resetPlugin,
           stillWanted: () => _wantedLoad == generation,
         );
         if (_superseded(generation)) return;
@@ -460,6 +446,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (autoPlay) {
       await play();
     }
+  }
+
+  /// After a source error the plugin starts nothing until a stop, which here
+  /// takes no wish to play back.
+  Future<void> _resetPlugin() {
+    _failedSinceLoad = false;
+    _pauseFailedSinceSeed = false;
+    _playIssued = false;
+    return _player.stop().catchError((Object error) {
+      _logError('Reset stop failed', error);
+    });
   }
 
   @override
@@ -714,7 +711,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _issue(rebuilt);
 
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
-      final currentPosition = _player.position;
+      final currentPosition = position;
       final kept = _playedOnItem == null ? currentItemId : null;
       if (!await _replaceNatively(generation, rebuilt)) return;
       if (rescueTarget == null && currentChange != null && kept != null) {
@@ -775,6 +772,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // The issued model moves at once (callers see the new current item);
     // observations settle on it once the plugin has applied the seek.
     _commitCurrentItem(itemId, emit: true);
+    _place = (itemId: itemId, position: position);
     _enqueue((_) async {
       final index = _indexOf(_applied, itemId);
       if (index == null) return;
@@ -786,10 +784,26 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   int? get currentItemId => _committedCurrentItemId;
 
   @override
-  int get playlistRevision => _playlistRevision;
+  bool get needsSeed =>
+      _diverged ||
+      _pauseFailedSinceSeed ||
+      // A preloaded neighbour can fail while the current source plays on.
+      (_failedSinceLoad && _player.processingState != ja.ProcessingState.ready);
 
   @override
-  Duration get position => _player.position;
+  int get playlistRevision => _playlistRevision;
+
+  /// The plugin's position. An idle plugin, as after a failure, can give an
+  /// older one than was last heard of the entry.
+  @override
+  Duration get position {
+    final place = _place;
+    return place != null &&
+            place.itemId == _committedCurrentItemId &&
+            _player.processingState == ja.ProcessingState.idle
+        ? place.position
+        : _player.position;
+  }
 
   @override
   int get queueLength => _issued.length;
@@ -830,6 +844,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           _wantPlaying = false;
           _playIssued = false;
           _playTakenBack = null;
+          // On iOS a refused start leaves the plugin `playing`, in silence.
+          _direct(_player.pause(), 'pause');
           _emitTransport();
           _emitFailure(
             _NativeStepError(EngineCommand.play, _currentTarget(), error),
@@ -856,6 +872,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (_isDisposed) return;
     _playTakenBack = null;
     final token = ++_seekToken;
+    _place = (itemId: _committedCurrentItemId, position: position);
     _enqueue((_) async {
       if (token != _seekToken || _playedOnItem != null) return;
       await _nativeSeek(position, _currentTarget());
@@ -922,7 +939,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _transportController.stream;
 
   @override
-  Stream<Duration> get positionStream => _player.positionStream;
+  Stream<Duration> get positionStream => _player.positionStream.map(
+    (at) => _player.processingState == ja.ProcessingState.idle ? position : at,
+  );
   @override
   Stream<int?> get currentItemIdStream => _currentItemIdController.stream;
   @override
@@ -977,29 +996,24 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     unawaited(_player.dispose());
   }
 
-  /// Update the quality applied to subsequent source builds. Existing
-  /// in-flight sources are not rebuilt — the change takes effect on the next
-  /// track loaded into the queue.
+  /// Update the quality applied to subsequent source builds. Existing sources
+  /// are not rebuilt: that is [rebuildStreams].
   @override
   void setStreamQuality(String quality) {
     _streamQuality = quality;
   }
 
-  /// Replace only the currently-playing source with one built at the present
-  /// quality and go on where it stands. Used for temporary quality changes so
-  /// the current track rebuffers without touching the rest of the queue.
   @override
-  Future<void> rebuildCurrentSource() async {
+  Future<void> rebuildStreams({bool keepCurrent = false}) async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
-    if (currentItemId == null) return;
-    final localIndex = _indexOf(_issued, currentItemId);
-    if (localIndex == null) return;
-
-    final old = _issued[localIndex];
     final changes = <_Replacement>[
-      (old: old, replacement: _rebuilt(old, old.entry)),
+      for (final old in _issued)
+        if (old.identity.localPath == null &&
+            !(keepCurrent && old.entry.itemId == currentItemId))
+          (old: old, replacement: _rebuilt(old, old.entry)),
     ];
+    if (changes.isEmpty) return;
     _issue(changes);
 
     _structural(
@@ -1007,39 +1021,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       (generation) =>
           _replaceNatively(generation, changes, seekItem: currentItemId),
     );
-  }
-
-  /// Replace all loaded sources with ones built at the present quality and go
-  /// on where the current track stands. Used for full quality changes so the
-  /// entire ahead-buffered window rebuffers.
-  @override
-  Future<void> rebuildAllSources() async {
-    if (_isDisposed) return;
-    final currentItemId = _committedCurrentItemId;
-    if (currentItemId == null) return;
-    if (_indexOf(_issued, currentItemId) == null) return;
-
-    final rebuilt = [
-      for (final source in _issued) _rebuilt(source, source.entry),
-    ];
-    _issued = rebuilt;
-
-    _structural(PlaybackTransitionCause.qualityRebuild, (generation) async {
-      // Read here, behind the seeks that waited.
-      final itemId = _playedOnItem ?? currentItemId;
-      final position = _player.position;
-      final count = _applied.length;
-      for (var i = 0; i < count; i++) {
-        if (!await _nativeRemove(generation, 0)) return;
-      }
-      for (var i = 0; i < rebuilt.length; i++) {
-        if (!await _nativeInsert(generation, i, _latest(rebuilt[i]))) return;
-      }
-      final index = _indexOf(_applied, itemId);
-      if (index != null && _live(generation)) {
-        await _nativeSeek(position, _targetOf(_applied[index]), index: index);
-      }
-    });
   }
 
   /// Queues native work behind earlier native work of this generation. A
@@ -1152,7 +1133,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     }
     if (!stale && native != null && native != expected) {
       settledCause = PlaybackTransitionCause.naturalAdvance;
-      if (_isOfflineFn() && !_isIndexLocallyPlayable(nativeIndex!)) {
+      if (_isOfflineFn() && !_hasLocalFile(_applied[nativeIndex!].entry)) {
         // Same rule as a direct index event: the core picks the target.
         _reportUnavailable(_applied[nativeIndex].entry);
         // The plugin is proven on the unavailable item (nothing committed).
@@ -1254,7 +1235,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// Raw failure of one source, with its identity (classification and
   /// recovery belong to the playback core).
   void _onSourceError(ja.PlayerException error) {
-    if (_isDisposed || _sourceFailuresController.isClosed) return;
+    if (_isDisposed ||
+        _sourceFailuresController.isClosed ||
+        error.code == _replacedLoad) {
+      return;
+    }
     _failedSinceLoad = true;
     final uncertain = _pendingTransitions > 0 || _diverged || _reportsPending;
     final failure = EngineSourceFailure(
@@ -1273,26 +1258,29 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   /// A failure held for outstanding index reports, once the plugin has
   /// stopped on it, is the settled source's (as at a stale settle): the
-  /// report may never come.
+  /// report may never come. A seek that waits is over then.
   void _releaseHeldIfStopped() {
     if (_heldFailure == null ||
-        _pendingTransitions > 0 ||
-        _diverged ||
         _player.processingState != ja.ProcessingState.idle) {
       return;
     }
-    _reportHeldFailure();
+    if (_stoppedOnFailure?.isCompleted == false) _stoppedOnFailure!.complete();
+    if (_pendingTransitions == 0 && !_diverged) _reportHeldFailure();
   }
+
+  /// The plugin's newest index report since the newest seek was issued.
+  int? _reportedIndex;
+
+  /// Ends the wait for the newest seek.
+  Completer<void>? _stoppedOnFailure;
 
   /// An uncertain failure waiting for its transition to settle.
   ja.PlayerException? _heldFailure;
 
-  /// A source failed since the plugin last became ready: the next seed
-  /// resets the plugin first (see [setSeed]).
+  /// A source failed since the plugin last became ready.
   bool _failedSinceLoad = false;
 
-  /// A pause failed natively: the next seed resets the plugin, whatever it
-  /// reports meanwhile.
+  /// A pause failed natively, whatever the plugin reports meanwhile.
   bool _pauseFailedSinceSeed = false;
 
   /// At settle: if the plugin stopped on the failure, it was the settled
@@ -1335,6 +1323,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       return;
     }
     _settled = current;
+    _place = null; // of before the entry started over
     _emitObservation(
       current,
       cause: previous?.sourceId == current.sourceId
@@ -1354,6 +1343,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       return;
     }
     _settled = _identityAt(index ?? _player.currentIndex);
+    final state = _player.processingState;
+    if (state == ja.ProcessingState.ready ||
+        state == ja.ProcessingState.buffering) {
+      _place = (itemId: _settled?.itemId, position: _player.position);
+    }
     _emitObservation(_settled, cause: cause, uncertain: false);
   }
 
@@ -1451,7 +1445,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         sequence: ++_sequence,
         playlistRevision: _playlistRevision,
         source: source,
-        position: _player.position,
+        position: position,
         duration: _player.duration,
         playing: _player.playing,
         processingState: _processingFrom(_player.processingState),
@@ -1468,7 +1462,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final source = _applied.where((s) => s.identity == settled).firstOrNull;
     // Stopped in the middle of an edit: its replacement is on the way.
     if (source != null) {
-      _sound.settledOn(settled, source.audio.uri, _player.position);
+      _sound.settledOn(settled, source.audio.uri, position);
     }
   }
 
@@ -1520,9 +1514,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final generation = _generation;
     // An indexed seek moves the plugin to another item (same rule as an edit).
     if (index != null && _live(generation)) _planSeek(index);
+    _reportedIndex = null;
     try {
-      await _player.seek(position, index: index);
+      final stopped = _stoppedOnFailure = Completer<void>();
+      // A plugin that stops on a failure never completes the seek.
+      await Future.any([_player.seek(position, index: index), stopped.future]);
       _sound.jumped();
+      // Reported there before the seek returned: the plugin is proven, also
+      // when a remove reported another index than the planned one.
+      if (index != null && index == _reportedIndex && _live(generation)) {
+        _resetTrail(index);
+      }
     } catch (error) {
       throw _NativeStepError(
         EngineCommand.seek,
@@ -1783,6 +1785,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // While a transition is being applied the native index may still refer
     // to the old playlist; it is not trusted.
     if (_isDisposed) return;
+    _reportedIndex = index;
     if (_diverged) {
       _observe(index: index);
       return;
@@ -1805,19 +1808,22 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _emitObservation(_settled, cause: null, uncertain: true);
       return;
     }
-    // Offline: don't commit an index whose source has no verified local file.
-    // Report it upward so the queue player can search the full queue (not just
-    // what we currently have loaded) for the next locally playable entry.
-    if (index != null && _isOfflineFn() && !_isIndexLocallyPlayable(index)) {
-      if (index >= 0 && index < _applied.length) {
-        _reportUnavailable(_applied[index].entry);
-        // The plugin is proven on the unavailable item (nothing committed).
-        _resetTrail(index);
-      }
+    // Offline: don't go on to an item without a verified local file. Report it
+    // upward so the queue player can search the full queue (not just what we
+    // currently have loaded) for the next locally playable entry. The current
+    // item plays on, also at a new index.
+    final itemId = _itemIdForIndex(index);
+    if (itemId != null &&
+        itemId != _committedCurrentItemId &&
+        _isOfflineFn() &&
+        !_hasLocalFile(_applied[index!].entry)) {
+      _reportUnavailable(_applied[index].entry);
+      // The plugin is proven on the unavailable item (nothing committed).
+      _resetTrail(index);
       return;
     }
-    _commitCurrentItem(_itemIdForIndex(index), emit: true);
-    if (_itemIdForIndex(index) != null) _resetTrail(index);
+    _commitCurrentItem(itemId, emit: true);
+    if (itemId != null) _resetTrail(index);
     _observe(index: index);
     // The plugin is proven again: a failure held while its reports were
     // outstanding is the settled source's if the plugin stopped on it.
@@ -1831,11 +1837,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         playPosition: entry.playPosition,
       ),
     );
-  }
-
-  bool _isIndexLocallyPlayable(int index) {
-    if (index < 0 || index >= _applied.length) return false;
-    return _hasLocalFile(_applied[index].entry);
   }
 
   void _commitCurrentItem(int? itemId, {required bool emit}) {
@@ -1942,79 +1943,3 @@ EngineProcessingState _processingFrom(ja.ProcessingState state) =>
       ja.ProcessingState.ready => EngineProcessingState.ready,
       ja.ProcessingState.completed => EngineProcessingState.completed,
     };
-
-/// The [PreviewEngine] adapter: its own just_audio instance.
-class JustAudioPreviewEngine implements PreviewEngine {
-  JustAudioPreviewEngine(this._player, {void Function(String message)? log})
-    : _log =
-          log ??
-          ((message) => developer.log(message, name: 'JustAudioPreviewEngine'));
-
-  factory JustAudioPreviewEngine.create({
-    ja.AudioPlayer Function({required bool handleInterruptions})? newPlayer,
-    void Function(String message)? log,
-  }) {
-    final build =
-        newPlayer ??
-        ({required bool handleInterruptions}) =>
-            ja.AudioPlayer(handleInterruptions: handleInterruptions);
-    return JustAudioPreviewEngine(build(handleInterruptions: false), log: log);
-  }
-
-  final ja.AudioPlayer _player;
-  final void Function(String message) _log;
-  String? _token;
-
-  /// Player errors can quote the URL and its token: never logged raw.
-  void _logError(String what, Object error) =>
-      _log(redactMediaToken('$what: $error', _token));
-
-  @override
-  Future<Duration?> load(Uri uri) async {
-    _token = uri.queryParameters['access_token'];
-    try {
-      return await _player.setUrl(uri.toString());
-    } catch (error) {
-      _logError('preview load failed', error);
-      throw const PreviewLoadFailed();
-    }
-  }
-
-  @override
-  Future<void> play() async => unawaited(_attempt('play', _player.play));
-
-  @override
-  Future<void> pause() => _attempt('pause', _player.pause);
-
-  @override
-  Future<void> seek(Duration position) =>
-      _attempt('seek', () => _player.seek(position));
-
-  @override
-  Future<void> stop() => _attempt('stop', _player.stop);
-
-  Future<void> _attempt(String name, Future<void> Function() command) async {
-    try {
-      await command();
-    } catch (error) {
-      _logError('preview $name failed', error);
-    }
-  }
-
-  @override
-  Stream<EngineTransportState> get transportStates =>
-      _player.playerStateStream.map(
-        (state) => EngineTransportState(
-          state.playing,
-          _processingFrom(state.processingState),
-        ),
-      );
-
-  @override
-  Stream<Duration> get positions => _player.positionStream;
-
-  @override
-  void dispose() {
-    unawaited(_player.dispose());
-  }
-}

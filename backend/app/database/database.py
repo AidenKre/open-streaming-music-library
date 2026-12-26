@@ -21,6 +21,7 @@ from app.database.cover_art import (
 from app.database.deletion import (
     DeletionPart,
 )
+from app.database.edit_journal import EditJournalPart
 from app.database.history import (
     HistoryPart,
 )
@@ -81,6 +82,7 @@ class Database(
     IdentityPart,
     CoverArtPart,
     TracksPart,
+    EditJournalPart,
     BatchEditJobsPart,
     ConversionJobsPart,
     ConversionQueuePart,
