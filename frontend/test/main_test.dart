@@ -48,20 +48,20 @@ void _ownerTests() {
   test('each licence names the owner that its font file names', () async {
     final licences = await _registeredLicences();
 
-    for (final (family, font, owner) in const [
-      (
-        'Atkinson Hyperlegible Mono',
-        'assets/fonts/AtkinsonHyperlegibleMono-Variable.ttf',
-        'The Atkinson Hyperlegible Mono Project Authors',
-      ),
-      ('IBM Plex Mono', 'assets/fonts/IBMPlexMono-Regular.ttf', 'IBM Corp.'),
-    ]) {
+    for (final typeface in OsmlTypeface.values) {
+      final (font, owner) = switch (typeface) {
+        .text => (
+          'assets/fonts/AtkinsonHyperlegibleMono-Variable.ttf',
+          'The Atkinson Hyperlegible Mono Project Authors',
+        ),
+        .headline => ('assets/fonts/IBMPlexMono-Regular.ttf', 'IBM Corp.'),
+      };
       // The names in a font file have two bytes a letter, the first one zero.
       final names = String.fromCharCodes(
         File(font).readAsBytesSync().where((byte) => byte != 0),
       );
       expect(names, contains(owner), reason: font);
-      expect(licences[family], contains(owner), reason: family);
+      expect(licences[typeface.family], contains(owner), reason: font);
     }
   });
 }

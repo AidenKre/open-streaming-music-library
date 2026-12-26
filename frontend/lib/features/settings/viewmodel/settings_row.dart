@@ -40,7 +40,8 @@ sealed class SettingsRow {
   /// before the control; null when it does.
   final String? compactSubtitle;
 
-  /// Words that a search finds the row by, beside those that it shows.
+  /// Words that a search finds the row by, beside its title, its subtitles and
+  /// the name of its section.
   final List<String> keywords;
 }
 

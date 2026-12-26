@@ -253,6 +253,11 @@ void _uploadTests() {
           ),
           (
             uploads(pending: 2),
+            {..._moving, const SameStateUploads(UploadItemState.failed): 1},
+            ['1 upload needs your attention'],
+          ),
+          (
+            uploads(pending: 2),
             {const SameStateUploads(UploadItemState.allocated): 2},
             ['2 uploads waiting to send'],
           ),
