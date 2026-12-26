@@ -204,29 +204,13 @@ class EditOutbox implements LossReporter {
   /// [baseRevision] is the revision of the track that the edit was made on; the
   /// server answers a null one as a conflict. [seenTags] are the tags it had
   /// when the person started to edit them.
-  Future<void> enqueue({
+  Future<int?> enqueue({
     required String uuidId,
     required MetadataEdit edit,
     required EditWriteMode writeMode,
     required int? baseRevision,
     Map<String, Object?>? seenTags,
-  }) async {
-    // An empty edit is still queued when it escalates to a master-file write
-    // (re-tag the file from current DB values); a DB-only one is a no-op.
-    if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return;
-    await binding.runFenced(
-      await _captureToken(),
-      () => db.saveTrackEdit(
-        uuidId,
-        edit,
-        writeMode: writeMode,
-        baseRevision: baseRevision,
-        seenTags: seenTags,
-        now: ref.read(clockProvider).nowUtcMs(),
-      ),
-    );
-    _batches.releaseAll();
-  }
+  }) => throw UnimplementedError();
 
   /// Applies [edit] at once to every one of [tracks], which are those this
   /// device lists under [target], and to those that the person's own edits
@@ -336,12 +320,7 @@ class EditOutbox implements LossReporter {
   /// [uuidId] stands as soon as it no longer waits, or once all was tried:
   /// batches it is not behind can take minutes more. Where the server could not
   /// be verified, which can last, the edit is said to wait.
-  Future<EditStanding> sendTrackEdit(String uuidId) => _sendAndWatch(
-    db.select(db.pendingEdits)
-      ..where((t) => t.uuidId.equals(uuidId))
-      ..orderBy([(t) => OrderingTerm.desc(t.id)])
-      ..limit(1),
-  );
+  Future<EditStanding> sendTrackEdit(int entryId) => throw UnimplementedError();
 
   /// [sendTrackEdit] for the batch [batchId].
   Future<EditStanding> sendBatch(String batchId) =>
@@ -717,6 +696,10 @@ class EditOutbox implements LossReporter {
       await _onVerifiedConnection(_flushTrackEdits);
     }
   }
+
+  Future<void> giveUpWaiting(int entryId) => throw UnimplementedError();
+
+  Stream<List<PendingEdit>> watchWaitingTracks() => throw UnimplementedError();
 
   /// Dismiss a rejected edit from the banner/sheet.
   Future<void> dismissRejected(int entryId) async {

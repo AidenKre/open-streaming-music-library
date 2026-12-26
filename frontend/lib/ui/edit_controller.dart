@@ -13,6 +13,8 @@ abstract interface class EditControls {
   Future<void> resolveTakeServer(int entryId);
 
   Future<void> dismissRejected(int entryId);
+
+  Future<void> giveUpWaiting(int entryId);
 }
 
 final editControlsProvider = Provider<EditControls>(EditController.new);
@@ -33,6 +35,9 @@ class EditController implements EditControls {
 
   @override
   Future<void> dismissRejected(int entryId) => _outbox.dismissRejected(entryId);
+
+  @override
+  Future<void> giveUpWaiting(int entryId) => throw UnimplementedError();
 }
 
 /// One conflicted or rejected edit as the pending-edits sheet shows it. An
@@ -62,6 +67,11 @@ final conflictedEditIssuesProvider = FutureProvider<List<EditIssue>>(
 /// Rejected edits for the banner sheet, each named for a person.
 final rejectedEditIssuesProvider = FutureProvider<List<EditIssue>>(
   (ref) async => _issuesFor(ref, await ref.watch(rejectedEditsProvider.future)),
+);
+
+/// The waiting edits of single tracks that can be given up.
+final waitingEditIssuesProvider = FutureProvider<List<EditIssue>>(
+  (ref) => throw UnimplementedError(),
 );
 
 Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {

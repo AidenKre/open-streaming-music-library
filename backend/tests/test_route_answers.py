@@ -474,7 +474,17 @@ def test_get_track_ok(client: AppClient) -> None:
             422,
             {"detail": "Edit would leave the track with no title, artist, album, or album artist"},
         ),
-        (TagWriteError("tags"), 500, {"detail": "Master file write failed: tags"}),
+        (
+            TagWriteError("tags"),
+            500,
+            {
+                "detail": {
+                    "error": "master_write_failed",
+                    "message": "This track's file could not be written: tags. Nothing was changed.",
+                    "retryable": True,
+                }
+            },
+        ),
         (
             TagWriteError("tags", is_final=True),
             422,
@@ -487,7 +497,17 @@ def test_get_track_ok(client: AppClient) -> None:
                 }
             },
         ),
-        (MasterWriteError("move"), 500, {"detail": "Master file write failed: move"}),
+        (
+            MasterWriteError("move"),
+            500,
+            {
+                "detail": {
+                    "error": "master_write_failed",
+                    "message": "This track's file could not be written: move. Nothing was changed.",
+                    "retryable": True,
+                }
+            },
+        ),
         (
             NewFolderRefused(),
             500,

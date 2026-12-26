@@ -75,6 +75,10 @@ class MasterWriteError(Exception):
     move failed). The DB is left unchanged so the caller can surface a 5xx."""
 
 
+class SwapWaitsForStart(MasterWriteError):
+    """An earlier file operation that only the server's next start finishes."""
+
+
 class NameInUse(Exception):
     """A tag edit's new path is another track's: the edit was not made."""
 

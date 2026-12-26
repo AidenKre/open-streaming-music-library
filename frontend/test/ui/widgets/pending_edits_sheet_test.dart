@@ -11,6 +11,8 @@ Future<void> _openSheet(
   WidgetTester tester, {
   List<String> waitingFor = const [],
   List<EditIssue> conflicts = const [],
+  List<EditIssue> held = const [],
+  EditControls? controls,
 }) async {
   await pumpApp(
     tester,
@@ -27,6 +29,8 @@ Future<void> _openSheet(
       waitingEditSentencesProvider.overrideWith(
         (ref) => Stream.value(waitingFor),
       ),
+      waitingEditIssuesProvider.overrideWith((ref) => held),
+      if (controls != null) editControlsProvider.overrideWithValue(controls),
     ],
   );
   await tester.tap(find.text('Open'));
@@ -60,6 +64,40 @@ void _waitingTests() {
   });
 }
 
+class _GivenUp extends Fake implements EditControls {
+  final ids = <int>[];
+
+  @override
+  Future<void> giveUpWaiting(int entryId) async => ids.add(entryId);
+}
+
+void _heldTests() {
+  testWidgets('a waiting edit of one track is listed by name with its reason, '
+      'which is not listed twice, and can be given up', (tester) async {
+    final controls = _GivenUp();
+    await _openSheet(
+      tester,
+      waitingFor: const ['The disk is full.', 'Check at next start.'],
+      held: const [
+        EditIssue(
+          entryId: 7,
+          name: 'Naima',
+          rejectionReason: 'Check at next start.',
+        ),
+      ],
+      controls: controls,
+    );
+
+    expect(find.widgetWithText(ListTile, 'Naima'), findsOneWidget);
+    expect(find.text('Check at next start.'), findsOneWidget);
+    expect(find.text('The disk is full.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Take server'));
+    expect(controls.ids, [7]);
+    await teardownTree(tester);
+  });
+}
+
 void main() {
   _waitingTests();
+  _heldTests();
 }

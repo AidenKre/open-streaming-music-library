@@ -388,6 +388,9 @@ class _RecordingEdits implements EditControls {
   @override
   Future<void> dismissRejected(int entryId) async =>
       calls.add('dismiss $entryId');
+  @override
+  Future<void> giveUpWaiting(int entryId) async =>
+      calls.add('give up $entryId');
 }
 
 /// The local track read fails (a database error).
