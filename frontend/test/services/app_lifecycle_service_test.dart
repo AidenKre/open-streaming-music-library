@@ -47,7 +47,7 @@ void _inFront() {
       'a hidden app is not', () {
     final container = ProviderContainer.test(
       overrides: [
-        capabilitiesProvider.overrideWithValue(androidDevice),
+        capabilitiesProvider.overrideWithValue(iPhoneDevice),
         historySyncTriggersProvider.overrideWithValue(_Triggers()),
         recoveryServiceProvider.overrideWith(_Recovery.new),
       ],
