@@ -6,7 +6,6 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import NamedTuple, Protocol
@@ -21,7 +20,7 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.database import DatabaseError, DatabaseRefused
-from app.database.batch_edits import BatchPlanChanged, PreparedCopy, SavedBatch, batch_answer
+from app.database.batch_edits import PreparedCopy, SavedBatch, batch_answer
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import SIZE_UNCHANGED, RevisionConflict, normalize_edit_fields
@@ -61,7 +60,7 @@ from app.services.master_replace import (
 from app.services.metadata import TagWriteError, is_wav, write_metadata_tags
 from app.services.organizer import sanitized_destination_path
 from app.services.path_sanitize import assert_within
-from app.services.planned_copy import PlannedCopy, tags_of_edit
+from app.services.planned_copy import BatchPlan, PlannedCopy, tags_of_edit
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit_errors import MasterFileRefused, NewFolderRefused, TagEditDiskFull
@@ -124,37 +123,6 @@ def _refuse_changed_file(copy: PlannedCopy) -> None:
     if copy.moves and is_current_master(str(copy.source), str(copy.dest)):
         return
     raise MasterWriteError("the file changed on the server during the edit")
-
-
-@dataclass(frozen=True)
-class _BatchPlan:
-    """A batch edit that writes files, as it was found before the first look at one."""
-
-    library: Library
-    request: TrackBatchEditRequest
-    edits: dict[str, dict]
-    """The fields of each track, by uuid."""
-
-    base_revisions: dict[str, int | None]
-
-    def refuse_if_changed(self) -> None:
-        """Raise what the save would when the batch is no longer the one that was planned."""
-        if self.library.plan_batch_edit(self.request) != self.edits:
-            raise BatchPlanChanged()
-
-    def unchanged_track(self, uuid_id: str) -> Track:
-        """The track, still as the request lists it. Refuses the batch when it is not: its
-        file may be another one, elsewhere, or in quarantine, where it would pass for a
-        missing one."""
-        track = self.library.get_track_by_uuid(uuid_id)
-        if (
-            track is None
-            or track.revision != self.base_revisions[uuid_id]
-            or self.library.is_pending_deletion(uuid_id)
-        ):
-            self.refuse_if_changed()
-            raise BatchPlanChanged()
-        return track
 
 
 class BatchTurns(Protocol):
@@ -327,12 +295,12 @@ class TrackEditor:
             if isinstance(edits, SavedBatch):
                 saved = edits
             else:
-                plan = _BatchPlan(library, request, edits, request.base_revisions())
+                plan = BatchPlan(library, request, edits, request.base_revisions())
                 saved = self._apply_batch_with_masters(plan, turns, on_prepared)
         return batch_answer(str(request.batch_id), saved, library.unfinished_batch_files(saved))
 
     def _apply_batch_with_masters(
-        self, plan: _BatchPlan, turns: BatchTurns, on_prepared: Callable[[int], None]
+        self, plan: BatchPlan, turns: BatchTurns, on_prepared: Callable[[int], None]
     ) -> SavedBatch:
         copies = self._plan_copies(plan, turns)
         check_every = math.ceil(len(copies) / CHANGE_CHECKS)
@@ -365,7 +333,7 @@ class TrackEditor:
         return saved
 
     def _copy_in_turn(
-        self, plan: _BatchPlan, turns: BatchTurns, copy: PlannedCopy, look_at_all: bool
+        self, plan: BatchPlan, turns: BatchTurns, copy: PlannedCopy, look_at_all: bool
     ) -> Path:
         """The staged copy of one track's file; ``look_at_all`` first looks whether
         the batch is still the one that was planned."""
@@ -376,7 +344,7 @@ class TrackEditor:
             _refuse_changed_file(copy)
             return self._stage_edited_copy(copy, slot)
 
-    def _plan_copies(self, plan: _BatchPlan, turns: BatchTurns) -> list[PlannedCopy]:
+    def _plan_copies(self, plan: BatchPlan, turns: BatchTurns) -> list[PlannedCopy]:
         """The new files the batch makes, once every track's file was looked at and
         nothing lies where one of them would go. When something does, a batch that
         changed meanwhile is refused as changed: it may be a listed track's own file,
@@ -423,7 +391,7 @@ class TrackEditor:
                     self._finish_kept_rows(library, copy.uuid_id)
 
     def _save_batch(
-        self, plan: _BatchPlan, copies: Sequence[PlannedCopy], staged: dict[str, Path]
+        self, plan: BatchPlan, copies: Sequence[PlannedCopy], staged: dict[str, Path]
     ) -> SavedBatch:
         """Place the copies that move, save every track, then swap in the others."""
         library = plan.library
