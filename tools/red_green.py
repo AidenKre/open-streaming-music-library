@@ -579,10 +579,11 @@ def plan(args: argparse.Namespace, root: Path) -> int:
         before = commit_before(root, start)
     except Stop:
         numbers = " and ".join(f"#{p.number}" for p in start.below)
-        why = f"Not run: {numbers} are both directly below, and their commits do not merge."
         if base_ahead(root, start):
             newer = f"the newer commits of {quoted(args.base)}"
             why = f"Not run: {numbers}, directly below, and {newer} do not merge."
+        else:
+            why = f"Not run: {numbers} are both directly below, and their commits do not merge."
     else:
         files = changed_files(root, before, args.head, "AM")
         changed = {s.key: bool(tests_of(s, files)) for s in SUITES}
