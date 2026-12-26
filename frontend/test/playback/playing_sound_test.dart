@@ -7,18 +7,10 @@ import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/follow_stream.dart';
 import '../helpers/playlist_audio_plugin.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart' show SettablePermit;
 
 const _token = 'media-token-A';
-
-QueuePlaybackEntry _entry(int itemId, {String? file}) => QueuePlaybackEntry(
-  itemId: itemId,
-  queueType: QueueItemTypes.main,
-  canonicalPosition: itemId,
-  playPosition: itemId,
-  uuidId: 'u$itemId',
-  filePath: file,
-);
 
 class _Setup {
   _Setup({bool mayUseToken = true})
@@ -63,7 +55,10 @@ void _addresses() {
     final setup = _Setup();
     final next = followStream(setup.engine.playingSounds);
     final first = next();
-    await setup.seed([_entry(1, file: '/music/a b.flac'), _entry(2)]);
+    await setup.seed([
+      playbackEntry(1, filePath: '/music/a b.flac'),
+      playbackEntry(2),
+    ]);
     expect(await first, setup.sound);
     expect(setup.sound.itemId, 1);
     expect(setup.sound.trackUuid, 'u1');
@@ -80,7 +75,7 @@ void _addresses() {
 
   test('a track that gets the media token later is published again', () async {
     final setup = _Setup(mayUseToken: false);
-    await setup.seed([_entry(1), _entry(2)]);
+    await setup.seed([playbackEntry(1), playbackEntry(2)]);
     final before = setup.sound;
     expect('${before.address}', 'http://server:9/tracks/u1/stream');
     setup.permit.allow = true;
@@ -93,7 +88,7 @@ void _addresses() {
 
   test('a stream in place of a failed download is published', () async {
     final setup = _Setup();
-    final entry = _entry(1, file: '/music/a.flac');
+    final entry = playbackEntry(1, filePath: '/music/a.flac');
     await setup.seed([entry]);
     final before = setup.sound;
     setup.localSources.suspect('u1', '/music/a.flac');
@@ -109,7 +104,7 @@ void _jumps() {
     'a seek': (setup) => setup.engine.seek(const Duration(seconds: 30)),
     'a seek with a queue edit behind it': (setup) async {
       await setup.engine.seek(const Duration(seconds: 30));
-      await setup.engine.addEntries([_entry(3)]);
+      await setup.engine.addEntries([playbackEntry(3)]);
     },
     'a skip to the start of the same item': (setup) =>
         setup.engine.seekToItem(1),
@@ -121,7 +116,7 @@ void _jumps() {
   for (final MapEntry(key: name, value: jump) in jumps.entries) {
     test('$name gives the same address as another sound', () async {
       final setup = _Setup();
-      await setup.seed([_entry(1), _entry(2)]);
+      await setup.seed([playbackEntry(1), playbackEntry(2)]);
       final before = setup.sound;
       await jump(setup);
       await setup.engine.whenApplied();
@@ -133,7 +128,7 @@ void _jumps() {
   test('a position that steps back more than a second is published as another '
       'sound, once', () async {
     final setup = _Setup();
-    await setup.seed([_entry(1), _entry(2)]);
+    await setup.seed([playbackEntry(1), playbackEntry(2)]);
     setup.player.tick(const Duration(seconds: 45));
     // The next track is reported while the position is still that of the
     // one before it.
@@ -161,7 +156,7 @@ void _jumps() {
 
   test('playing on to the next track publishes it once', () async {
     final setup = _Setup();
-    await setup.seed([_entry(1), _entry(2)]);
+    await setup.seed([playbackEntry(1), playbackEntry(2)]);
     final published = <PlayingSound?>[];
     final changes = setup.engine.playingSounds.listen(published.add);
     addTearDown(changes.cancel);
@@ -174,10 +169,10 @@ void _jumps() {
 
   test('a change around the playing track leaves its sound as it is', () async {
     final setup = _Setup();
-    await setup.seed([_entry(2), _entry(4)]);
+    await setup.seed([playbackEntry(2), playbackEntry(4)]);
     final before = setup.sound;
     setup.player.tick(const Duration(seconds: 3));
-    await setup.engine.addEntries([_entry(1), _entry(3)]);
+    await setup.engine.addEntries([playbackEntry(1), playbackEntry(3)]);
     await setup.engine.removeItem(4);
     await setup.engine.pause();
     await setup.engine.whenApplied();
@@ -189,7 +184,10 @@ void _jumps() {
 void _secrecy() {
   test('the address is in no text of the sound and in no log line', () async {
     final setup = _Setup();
-    await setup.seed([_entry(1), _entry(2, file: '/music/secret.flac')]);
+    await setup.seed([
+      playbackEntry(1),
+      playbackEntry(2, filePath: '/music/secret.flac'),
+    ]);
     expect('${setup.sound.address}', contains(_token));
     expect('${setup.sound}', 'PlayingSound(#${setup.sound.id}, item 1)');
     setup.player.fail('cannot open ${setup.sound.address}');

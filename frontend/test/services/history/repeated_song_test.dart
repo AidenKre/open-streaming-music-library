@@ -3,18 +3,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/playback_engine.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/history/listen_tracker.dart';
 
 import '../../helpers/playlist_audio_plugin.dart';
-
-QueuePlaybackEntry _entry(int itemId) => QueuePlaybackEntry(
-  itemId: itemId,
-  queueType: QueueItemTypes.main,
-  canonicalPosition: itemId,
-  playPosition: itemId,
-  uuidId: 'u$itemId',
-);
+import '../../helpers/queue_fixtures.dart';
 
 void main() {
   group('one song on repeat', _roundTests);
@@ -38,7 +30,7 @@ void _roundTests() {
       if (update.closed case final listen?) closed.add(listen);
     });
     addTearDown(listening.cancel);
-    await engine.setSeed([_entry(1)], currentItemId: 1, autoPlay: true);
+    await engine.setSeed([playbackEntry(1)], currentItemId: 1, autoPlay: true);
     await engine.setLoopMode(EngineLoopMode.all);
     await engine.whenApplied();
     await pumpEventQueue();
@@ -56,7 +48,7 @@ void _roundTests() {
       for (final listen in closed) (listen.itemId, listen.creditedMicros),
     ], List.filled(3, (1, 3 * Duration.microsecondsPerSecond)));
 
-    await engine.addEntries([_entry(2)]);
+    await engine.addEntries([playbackEntry(2)]);
     await engine.whenApplied();
     plugin.tick(const Duration(seconds: 45));
     plugin.moveTo(1);

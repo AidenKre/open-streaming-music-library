@@ -23,8 +23,8 @@ class PlayingSoundPublisher {
   void jumped() => _jumps++;
 
   void settledOn(EngineSourceIdentity source, Uri address, Duration position) {
-    // A loop, or the first position of a new track, which its report can carry
-    // over from the one before.
+    // Playing on does not step back. This is a loop, or a new track's own place
+    // after a report that still gave that of the one before.
     if (_position - position > _stepBack) jumped();
     _position = position;
     final madeOf = (source.sourceId, address, _jumps);
@@ -41,7 +41,6 @@ class PlayingSoundPublisher {
   }
 
   void settledOnNothing() {
-    _position = Duration.zero;
     if (_madeOf == null) return;
     _madeOf = null;
     _publish(null);

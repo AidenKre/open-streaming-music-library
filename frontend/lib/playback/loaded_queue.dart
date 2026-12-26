@@ -28,8 +28,8 @@ class LoadedQueue {
   /// The entry the engine stands on, null once it is [stopped].
   int? get currentItemId => stopped == null ? _engine.currentItemId : null;
 
-  /// The newest seek, move to an entry or load, until the audio player has
-  /// done it, it has failed or another queue is loaded.
+  /// The newest seek, move to an entry, load or rebuild, until the audio
+  /// player has done it, it has failed or another queue is loaded.
   Future<bool>? _move;
 
   /// Whether a move is on its way. The position that the engine reports is then
@@ -55,6 +55,16 @@ class LoadedQueue {
   /// The engine has been given a queue to load.
   void seeded() {
     stopped = null;
+    _follow();
+  }
+
+  /// Has the engine build its streams again at [quality], [all] of them or
+  /// the current one, and go on where it stands.
+  Future<void> rebuildSources(String quality, {required bool all}) async {
+    final rebuild = all
+        ? _engine.rebuildAllSources
+        : _engine.rebuildCurrentSource;
+    await rebuild(quality, _engine.position);
     _follow();
   }
 

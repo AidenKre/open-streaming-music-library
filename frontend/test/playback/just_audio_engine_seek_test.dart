@@ -1,10 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
-
 import 'package:frontend/playback/playback_engine.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/playlist_audio_plugin.dart';
+import '../helpers/queue_fixtures.dart';
 
 void main() {
   _waitingSeekTests();
@@ -34,14 +33,6 @@ void _waitingSeekTests() {
   });
 }
 
-QueuePlaybackEntry _entry(int itemId) => QueuePlaybackEntry(
-  itemId: itemId,
-  queueType: QueueItemTypes.main,
-  canonicalPosition: itemId,
-  playPosition: itemId,
-  uuidId: 'u$itemId',
-);
-
 /// An engine that has loaded [items] and stands on [at]. From then on its
 /// seeks and loads are held.
 Future<(JustAudioEngine, PlaylistAudioPlugin)> _loaded(
@@ -51,7 +42,9 @@ Future<(JustAudioEngine, PlaylistAudioPlugin)> _loaded(
   final plugin = PlaylistAudioPlugin();
   final engine = JustAudioEngine(plugin, streamBaseUrl: 'http://server:9');
   addTearDown(engine.dispose);
-  await engine.setSeed([for (final id in items) _entry(id)], currentItemId: at);
+  await engine.setSeed([
+    for (final id in items) playbackEntry(id),
+  ], currentItemId: at);
   await engine.whenApplied();
   plugin.holdsMoves = true;
   return (engine, plugin);
@@ -94,7 +87,7 @@ void _leftTrackTests() {
 
     final (other, behind) = await _loaded([2, 3], at: 2);
     await _seek(other, 10);
-    await other.addEntries([_entry(1)]);
+    await other.addEntries([playbackEntry(1)]);
     await _seek(other, 20);
     await behind.endMove();
     await behind.endMove();

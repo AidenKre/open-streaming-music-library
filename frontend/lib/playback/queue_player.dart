@@ -137,9 +137,9 @@ class QueuePlayer extends Notifier<AudioState>
   /// unused ([onFocusReturned]).
   bool _resumeWhenFocusReturns = false;
 
-  /// The pause and play commands run in the lane, and whether the newest of
-  /// them, or of a later request for a list, asked for play: what was pressed
-  /// before an advance ([_advancePlays]) or a list is carried out.
+  /// How many pause and play commands have run in the lane, and whether the
+  /// newest of them, or a later request for a list, asked for play: an advance
+  /// ([_advancePlays]) and a prepared list go by it.
   int _transportCommands = 0;
   bool _newestCommandPlays = false;
 
@@ -402,14 +402,14 @@ class QueuePlayer extends Notifier<AudioState>
   ) async {
     if (state.queue.sessionId == null || _stopped != null) return;
     if (kind == QualityChangeKind.full) {
-      return _player.rebuildAllSources(quality, _player.position);
+      return _loaded.rebuildSources(quality, all: true);
     }
     // A downloaded file sounds the same at any stream quality: rebuilding it
     // would only interrupt playback.
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
     if (kindOfItem == PlaybackSourceKind.local) return;
-    await _player.rebuildCurrentSource(quality, _player.position);
+    await _loaded.rebuildSources(quality, all: false);
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------
@@ -2115,7 +2115,7 @@ class QueuePlayer extends Notifier<AudioState>
     _loaded.seeded();
   }
 
-  /// A press waits for no earlier move: the engine is then seeded again.
+  /// Next, Previous and a tap wait for no move: the engine is seeded again.
   void _leaveMove() => _engineDiverged |= _loaded.isMoving;
 
   bool get _reportsIgnored => _stopInProgress || _stopped != null;

@@ -2,6 +2,7 @@
 // against the real engine, which does one thing at a time.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
+import 'package:frontend/services/settings_service.dart';
 
 import '../helpers/playlist_audio_plugin.dart';
 import '../helpers/running_queue.dart';
@@ -11,6 +12,7 @@ typedef _Press = Future<void> Function(RunningQueue queue);
 void main() {
   group('Next', _nextTwiceTest);
   group('another press', _otherPressTests);
+  group('a later move', _laterMoveTests);
 }
 
 /// The queue a, b, c at a, streamed. From then on the seeks and loads of the
@@ -73,4 +75,28 @@ void _otherPressTests() {
       expect(plugin.loads, ['a', loaded]);
     });
   }
+}
+
+void _laterMoveTests() {
+  test('Next after the first of two seeks has ended does not wait for the '
+      'second', () async {
+    final (queue, plugin) = await _playingA();
+    await queue.player.seek(const Duration(seconds: 110));
+    await plugin.endMove();
+    await _press(queue, (queue) => queue.player.skipNext());
+    expect(plugin.loads, ['a', 'b']);
+  });
+
+  test('Next during a change of quality that does not end loads the next '
+      'track', () async {
+    final (queue, plugin) = await _playingA();
+    // The seek ends, so that only the rebuild is on its way.
+    await plugin.endMove();
+    queue.container
+        .read(settingsProvider.notifier)
+        .setStreamQualityTemporary('320');
+    await pumpEventQueue();
+    await _press(queue, (queue) => queue.player.skipNext());
+    expect(plugin.loads, ['a', 'b']);
+  });
 }
