@@ -558,6 +558,7 @@ class TagEdit:
             tags: dict[str, str | None],
             *,
             options: ToolOptions = NO_OPTIONS,
+            **kwargs: object,
         ) -> None:
             pool = rig.pool
             self.writes.append(

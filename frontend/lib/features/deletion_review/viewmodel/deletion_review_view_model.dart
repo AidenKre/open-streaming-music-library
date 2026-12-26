@@ -101,8 +101,9 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
   @override
   void pressRemove(String id) {
     if (!_isOpen || _isSending || !_selection.contains(id)) return;
-    _selection = _selection.without(id);
-    if (_selection.isEmpty) return pressCancel();
+    final rest = _selection.without(id);
+    if (rest.isEmpty) return pressCancel();
+    _selection = rest;
     _reviewAnew();
   }
 

@@ -48,7 +48,7 @@ def test_the_enumeration_sees_every_route(module_app_client: AppClient) -> None:
     paths = {template for _, template, _ in _probes(module_app_client.app)}
 
     assert {
-        "/tracks",
+        "/changes",
         "/tracks/{uuid_id:uuid}/stream",
         "/history",
         "/auth/logout",

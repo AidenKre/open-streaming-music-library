@@ -4,7 +4,7 @@
 //  3. compare (instance_id, user_id) with the binding row BEFORE the
 //     credentials are stored or any scope uses them:
 //     - no row / same pair: store, bind with both IDs, rebuild the scope;
-//     - same instance, different (or NULL) user: hold the new sign-in in
+//     - same instance, different user: hold the new sign-in in
 //       memory only; confirm runs the reset (resetPending) and persists
 //       only if no wipe step failed; cancel revokes the new session through
 //       the unhooked client and leaves the store untouched;
@@ -959,8 +959,8 @@ void main() {
   });
 
   // The binding row is written before the URL, so a kill between them never
-  // leaves a saved URL with a NULL-instance row (a later offline launch would
-  // create one) after a confirmed switch wiped the prefs.
+  // leaves a saved URL without a binding row after a confirmed switch wiped the
+  // prefs.
   test(
     'a failed binding write after a confirmed switch leaves no URL',
     () async {

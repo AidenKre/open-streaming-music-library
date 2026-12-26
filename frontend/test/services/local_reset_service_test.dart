@@ -834,12 +834,8 @@ void main() {
   });
 
   group('LocalResetException', () {
-    LocalResetFailure q() => LocalResetFailure(
-      String,
-      StateError('x'),
-      StackTrace.empty,
-      quiesce: true,
-    );
+    LocalResetFailure q() =>
+        LocalResetFailure.quiesce('uploads', StateError('x'), StackTrace.empty);
     LocalResetFailure w([Object? participant]) => LocalResetFailure(
       String,
       StateError('x'),

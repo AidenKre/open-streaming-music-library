@@ -11,6 +11,7 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
+import '../helpers/answer_keys.dart';
 import '../helpers/server_binding.dart' show testInstanceId;
 
 void main() {
@@ -37,6 +38,8 @@ BatchEdit _batch(CollectionScope target) => BatchFieldsEdit(
 
 const _result = {
   'batch_id': 'batch-1',
+  'changed_count': 2,
+  'renamed_albums': <Object?>[],
   'tracks': [
     {'uuid_id': 'uuid-1', 'revision': 8, 'master_written': true},
     {'uuid_id': 'uuid-2', 'revision': 9, 'master_written': false},
@@ -98,6 +101,7 @@ void _backgroundTests() {
           return Response(jsonEncode(status), 200);
         }),
       );
+      expectAnswerKeys('BatchEditStatus', status);
       expect(await api.batchEditStatus('batch-1'), answer);
       expect(requests, ['GET /tracks/batch-edit/batch-1']);
     });
@@ -233,6 +237,7 @@ void _batchEditTests() {
 
         final answer = await api.batchEdit(_batch(target));
 
+        expectAnswerKeys('BatchEditResponse', _result);
         expect(answer, _saved());
         final req = requests.single;
         expect('${req.method} ${req.url.path}', 'POST /tracks/batch-edit');

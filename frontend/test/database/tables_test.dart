@@ -2,7 +2,7 @@
 // order, so a pass over a folder of tens of thousands of waiting files reads
 // only the rows it takes and never sorts all of them.
 
-import 'package:drift/drift.dart' show Value, Variable;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -49,13 +49,7 @@ void main() {
     ];
     expect(reads, hasLength(1));
 
-    final plan = await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${reads.single.sql}',
-          variables: [for (final a in reads.single.args) Variable(a)],
-        )
-        .get();
-    final details = [for (final r in plan) r.read<String>('detail')];
+    final details = await db.planTextsOf(reads.single);
     expect(
       details.any((d) => d.contains('idx_upload_intents_state')),
       isTrue,
@@ -108,13 +102,7 @@ void main() {
     expect(reads, hasLength(1));
     expect(reads.single.sql, contains('upload_runs'));
 
-    final plan = await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${reads.single.sql}',
-          variables: [for (final a in reads.single.args) Variable(a)],
-        )
-        .get();
-    final details = [for (final r in plan) r.read<String>('detail')];
+    final details = await db.planTextsOf(reads.single);
     expect(
       details.any((d) => d.contains('idx_upload_intents_state')),
       isTrue,
@@ -142,13 +130,7 @@ void main() {
     ];
     expect(reads, hasLength(1));
 
-    final plan = await db
-        .customSelect(
-          'EXPLAIN QUERY PLAN ${reads.single.sql}',
-          variables: [for (final a in reads.single.args) Variable(a)],
-        )
-        .get();
-    final details = [for (final r in plan) r.read<String>('detail')];
+    final details = await db.planTextsOf(reads.single);
     expect(
       details.any((d) => d.contains('COVERING INDEX')),
       isTrue,

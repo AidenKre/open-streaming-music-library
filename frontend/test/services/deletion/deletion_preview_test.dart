@@ -3,9 +3,6 @@
 //    missing-file catalog entry"), unknown UUID (not confirmable), existing
 //    tombstone (already deleted) and conflicts/busy (refresh or remove
 //    before confirming).
-//  * A selected track whose revision is unknown (null, never 0) is never
-//    confirmable until an explicit refresh takes the server's revision; the
-//    server's `conflict` flag is not trusted for it.
 //  * A target is ready only when the server's revision equals the base the
 //    app selected (both known): the model does not take the server's word
 //    "no conflict" for a revision that differs.

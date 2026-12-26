@@ -38,11 +38,7 @@ from tests.upload_recovery_fixtures import WITH_ART, png
 
 # The query and body parameters that carry IDs.
 LISTED_QUERY_IDS = {
-    ("GET", "/tracks", "artist_id"),
-    ("GET", "/tracks", "album_id"),
-    ("GET", "/tracks", "cursor"),
     ("GET", "/jobs", "uuid_id"),
-    ("GET", "/albums", "artist_id"),
 }
 # Keyset cursors that carry an upload uuid (``after`` is not an ID
 # by name: /history/changes' ``after`` is a revision number).
@@ -168,9 +164,9 @@ class _RecordingCoordinator:
         self.outcome = outcome
         self.enqueued: list[str] = []
 
-    def enqueue_prefetch(self, uuid_id: str, quality: str) -> PrefetchOutcome:
-        self.enqueued.append(uuid_id)
-        return self.outcome
+    def enqueue_prefetch(self, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
+        self.enqueued.extend(uuids)
+        return [self.outcome for _ in uuids]
 
     def shutdown(self) -> None:
         pass
@@ -382,111 +378,12 @@ def _delete_job(w: World) -> None:
     assert (r.status_code, r.json()) == (200, {"cancelled": True})
 
 
-def _my_uuids(response: httpx.Response) -> list[str]:
-    assert response.status_code == 200, response.text
-    return [t["uuid_id"] for t in response.json()["data"]]
-
-
-def _tracks_by_artist(w: World) -> None:
-    mine = w.request("GET", "/tracks", params={"artist_id": w.my_artist_id})
-    assert _my_uuids(mine) == [w.mine.uuid_id]  # control
-    r = w.request("GET", "/tracks", params={"artist_id": w.artist_id})
-    assert (r.status_code, r.json()["data"]) == (200, [])
-
-
-def _tracks_by_album(w: World) -> None:
-    # album_id alone is a 400 for everyone ("album_id requires artist_id").
-    r = w.request("GET", "/tracks", params={"artist_id": w.artist_id, "album_id": w.album_id})
-    assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request(
-        "GET",
-        "/tracks",
-        params={
-            "artist_id": w.my_artist_id,
-            "album_id": w.my_album_id,
-        },
-    )
-    assert _my_uuids(mine) == [w.mine.uuid_id]  # control
-
-
-def _tracks_cursor(w: World) -> None:
-    def cursor(uuid_id: str, artist_id: int, album_id: int) -> str:
-        return json.dumps(
-            {
-                "order_parameters": [{"column": "uuid_id", "isAscending": True}],
-                "row_filter_parameters": [],
-                "search_parameters": [{"column": "uuid_id", "operator": "=", "value": uuid_id}],
-                "artist_id": artist_id,
-                "album_id": album_id,
-            }
-        )
-
-    r = w.request(
-        "GET",
-        "/tracks",
-        params={
-            "cursor": cursor(w.theirs.uuid_id, w.artist_id, w.album_id),
-        },
-    )
-    assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request(
-        "GET",
-        "/tracks",
-        params={
-            "cursor": cursor(w.mine.uuid_id, w.my_artist_id, w.my_album_id),
-        },
-    )
-    assert _my_uuids(mine) == [w.mine.uuid_id]  # control
-
-
 def _jobs_by_uuid(w: World) -> None:
     r = w.request("GET", "/jobs", params={"uuid_id": w.theirs.uuid_id})
     assert (r.status_code, r.json()["data"]) == (200, [])
     mine = w.request("GET", "/jobs", params={"uuid_id": w.mine.uuid_id})
     assert [j["job_id"] for j in mine.json()["data"]] == [w.my_job_id]  # control
     assert [j["job_id"] for j in w.request("GET", "/jobs").json()["data"]] == [w.my_job_id]
-
-
-def _albums_by_artist(w: World) -> None:
-    r = w.request("GET", "/albums", params={"artist_id": w.artist_id})
-    assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request("GET", "/albums", params={"artist_id": w.my_artist_id})
-    assert [a["id"] for a in mine.json()["data"]] == [w.my_album_id]  # control
-
-
-def _artists_cursor(w: World) -> None:
-    cursor = json.dumps(
-        {
-            "order_parameters": [{"column": "name", "isAscending": True}],
-            "row_filter_parameters": [],
-        }
-    )
-    r = w.request("GET", "/artists", params={"cursor": cursor})
-    assert r.status_code == 200, r.text
-    ids = [a["id"] for a in r.json()["data"]]
-    assert ids and w.artist_id not in ids  # alex's own "Radiohead" only
-
-
-def _albums_cursor(w: World) -> None:
-    cursor = json.dumps(
-        {
-            "order_parameters": [{"column": "name", "isAscending": True}],
-            "row_filter_parameters": [],
-            "artist_id": w.artist_id,
-        }
-    )
-    r = w.request("GET", "/albums", params={"cursor": cursor})
-    assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request(
-        "GET",
-        "/albums",
-        params={
-            "cursor": cursor.replace(
-                f'"artist_id": {w.artist_id}', f'"artist_id": {w.my_artist_id}'
-            )
-        },
-    )
-    assert [a["id"] for a in mine.json()["data"]] == [w.my_album_id]  # control
 
 
 def _jobs_cursor(w: World) -> None:
@@ -1226,13 +1123,7 @@ PROBES = {
     ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"): _stream,
     ("GET", "/cover_art/{cover_art_id}", "cover_art_id"): _cover_art,
     ("DELETE", "/jobs/{job_id}", "job_id"): _delete_job,
-    ("GET", "/tracks", "artist_id"): _tracks_by_artist,
-    ("GET", "/tracks", "album_id"): _tracks_by_album,
-    ("GET", "/tracks", "cursor"): _tracks_cursor,
     ("GET", "/jobs", "uuid_id"): _jobs_by_uuid,
-    ("GET", "/albums", "artist_id"): _albums_by_artist,
-    ("GET", "/albums", "cursor"): _albums_cursor,
-    ("GET", "/artists", "cursor"): _artists_cursor,
     ("GET", "/jobs", "cursor"): _jobs_cursor,
     ("GET", "/jobs", "batch_id"): _jobs_by_batch,
     ("POST", "/jobs", "body"): _post_job,
@@ -1283,13 +1174,7 @@ READ_ONLY = frozenset(
         ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"),
         ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"),
         ("GET", "/cover_art/{cover_art_id}", "cover_art_id"),
-        ("GET", "/tracks", "artist_id"),
-        ("GET", "/tracks", "album_id"),
-        ("GET", "/tracks", "cursor"),
         ("GET", "/jobs", "uuid_id"),
-        ("GET", "/albums", "artist_id"),
-        ("GET", "/albums", "cursor"),
-        ("GET", "/artists", "cursor"),
         ("GET", "/jobs", "cursor"),
         ("GET", "/jobs", "batch_id"),
         ("GET", "/tracks/uploads/{batch_uuid:uuid}", "batch_uuid"),

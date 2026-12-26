@@ -1,4 +1,6 @@
+import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:riverpod/riverpod.dart';
@@ -22,3 +24,33 @@ final libraryCatalogSyncedProvider = FutureProvider<bool>((ref) async {
   final binding = await ref.read(serverBindingRepositoryProvider).current();
   return binding?.catalogReconciled ?? false;
 });
+
+/// What stands in place of a list while this device has no tracks. [hasSynced]
+/// is what [libraryCatalogSyncedProvider] gives, null while that is not known;
+/// [actions] are those of a library that is known to be empty.
+LoadStatus statusOfEmptyLibrary({
+  required bool? hasSynced,
+  required SyncLine syncLine,
+  List<PageAction> actions = const [],
+}) => switch (hasSynced) {
+  true => EmptyStatus(actions: actions),
+  false when syncLine is! SyncingLine => const EmptyStatus(
+    message: libraryNotSyncedMessage,
+  ),
+  _ => const LoadingStatus(),
+};
+
+/// What stands in place of a list that was read and has no row. [hasMusic] is
+/// what `libraryHasMusicProvider` gives, [message] says what is missing in a
+/// library that has music. It is said only after a whole sync, as until then
+/// the row may still come; the rest is as for [statusOfEmptyLibrary].
+LoadStatus statusOfEmptyList({
+  required String message,
+  required bool? hasMusic,
+  required bool? hasSynced,
+  required SyncLine syncLine,
+}) => switch (hasMusic) {
+  null => const LoadingStatus(),
+  true when hasSynced ?? false => EmptyStatus(message: message),
+  _ => statusOfEmptyLibrary(hasSynced: hasSynced, syncLine: syncLine),
+};

@@ -1,35 +1,15 @@
 // What a choice of a quality changes of the downloads that have not ended.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 
+import '../helpers/driven_downloader.dart';
 import '../helpers/fake_recents_pager.dart' show track;
 import '../helpers/no_server_api.dart';
 import '../helpers/test_database.dart';
-
-/// Never ends a download, and makes no request and no file.
-class _HeldDownloader extends TrackDownloader {
-  _HeldDownloader({
-    required super.db,
-    required super.coverArtStore,
-    required super.apiClient,
-  }) : super(directoryProvider: () async => _nowhere);
-
-  @override
-  Future<DownloadOutcome> download({
-    required DownloadJob job,
-    required bool Function() generationCheck,
-    required void Function(double progress) onProgress,
-    required void Function(Future<void> Function() canceller) registerCanceller,
-    required void Function() unregisterCanceller,
-    bool Function()? isCancelled,
-  }) => Completer<DownloadOutcome>().future;
-}
 
 final _nowhere = Directory('/nowhere');
 
@@ -47,11 +27,7 @@ class _Rig {
     coverArtStore: _covers,
     apiClient: _api,
     directoryProvider: () async => _nowhere,
-    downloader: _HeldDownloader(
-      db: _db,
-      coverArtStore: _covers,
-      apiClient: _api,
-    ),
+    downloader: DrivenDownloader(db: _db),
     isOfflineFn: () => _isPaused,
   );
   var _isPaused = true;

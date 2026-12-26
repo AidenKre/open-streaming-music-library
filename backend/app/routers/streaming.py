@@ -52,8 +52,8 @@ def warm_tracks(
     skipped = 0
     # Foreign and unknown uuids are dropped uncounted, so ALREADY_CACHED can't
     # reveal another user's streaming.
-    for uuid_id in library.filter_owned_track_uuids(request.track_uuids[:window]):
-        outcome = coordinator.enqueue_prefetch(uuid_id, quality_canonical)
+    owned = library.filter_owned_track_uuids(request.track_uuids[:window])
+    for outcome in coordinator.enqueue_prefetch(owned, quality_canonical):
         if outcome == PrefetchOutcome.QUEUED:
             queued += 1
         elif outcome in (

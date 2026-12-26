@@ -15,9 +15,9 @@ def prepared(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     """The (track, quality) pairs the server prepares, in order."""
     asked: list[tuple[str, str]] = []
 
-    def enqueue(_self: EncoderCoordinator, uuid_id: str, quality: str) -> PrefetchOutcome:
-        asked.append((uuid_id, quality))
-        return PrefetchOutcome.QUEUED
+    def enqueue(_self: EncoderCoordinator, uuids: list[str], quality: str) -> list[PrefetchOutcome]:
+        asked.extend((uuid_id, quality) for uuid_id in uuids)
+        return [PrefetchOutcome.QUEUED] * len(uuids)
 
     monkeypatch.setattr(EncoderCoordinator, "enqueue_prefetch", enqueue)
     return asked

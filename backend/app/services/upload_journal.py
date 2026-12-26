@@ -1,8 +1,9 @@
-"""The journal fields of an accepted upload commit and the master's extension."""
+"""The journal fields of an accepted upload commit, its edits, and the master's extension."""
 
 import json
 from pathlib import Path
 
+from app.database.tracks import normalize_edit_fields
 from app.services.metadata import is_wav
 from app.services.upload_errors import upload_item_not_committable
 from app.services.upload_receipt import _item_dir
@@ -65,3 +66,12 @@ def commit_journal_fields(
             _item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"
         ),
     }
+
+
+def reviewed_fields(journaled: str) -> dict:
+    """The journaled edits with year and date in agreement. A year typed beside an
+    emptied date is an edit of the year alone: the emptied date would empty it too."""
+    edits = json.loads(journaled)
+    if edits.get("year") is not None and edits.get("date") is None:
+        edits.pop("date", None)
+    return normalize_edit_fields(edits)

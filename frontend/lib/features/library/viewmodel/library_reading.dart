@@ -35,6 +35,14 @@ typedef LibraryReading = ({
   /// How many rows the list of each tab has; what is not known is not in it.
   Map<MediaKind, int> counts,
 
+  /// Whether the library has a track, whatever the list; true when that cannot
+  /// be read. Null while it is not known.
+  bool? hasMusic,
+
+  /// Whether a whole library sync has ended on this device. Null while that is
+  /// not known.
+  bool? hasSynced,
+
   /// Whether anything in the shown list can play. Null while that is not known.
   bool? canPlay,
 
@@ -70,14 +78,13 @@ LibraryReading watchLibraryReading(Ref ref, ListQuery query) {
     artistFacts: query.kind == MediaKind.artists
         ? ref.watch(_artistFactsProvider(query)).value ?? const {}
         : const {},
-    tracks: watchTrackMarks(ref, [
-      for (final item in rows.items)
-        if (item case TrackItem(:final track)) track,
-    ]),
+    tracks: watchTrackMarks(ref, tracksAmong(rows.items)),
     counts: {
       for (final MapEntry(key: kind, value: list) in counted.entries)
         kind: ?ref.watch(listCountProvider(list)).value,
     },
+    hasMusic: ref.watch(libraryHasMusicProvider),
+    hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
     canPlay: ref.watch(canPlayListProvider(QueryList(counted[query.kind]!))),
     isOffline: ref.watch(offlineModeProvider),
     onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
