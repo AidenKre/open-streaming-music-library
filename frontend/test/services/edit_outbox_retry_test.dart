@@ -187,30 +187,66 @@ void _unansweredTests(_Get get) {
       expect(server.http.requestsMatching('POST /tracks/lookup'), hasLength(2));
     });
 
-    for (final (name, answer) in [
-      ('outdated', null),
-      ('refused as gone', (404, {'detail': 'Album not found'})),
+    // What keeps the library from being read passes: a busy server for the
+    // one, a lost connection for the other.
+    for (final (name, answer, isConnectionLost) in [
+      (_needingTheLibrary[0].$1, _needingTheLibrary[0].$2, false),
+      (_needingTheLibrary[1].$1, _needingTheLibrary[1].$2, true),
     ]) {
-      test('a batch $name while the library cannot be read is sent '
+      test('a batch $name while the library cannot be read for now is sent '
           'again', () async {
         final (:db, :server, :timers, :h) = get();
-        h.offline = true;
-        if (answer == null) await h.editTrack('a', {'album': 'Away'});
-        final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
-        h.offline = false;
-        if (answer != null) server.answerOnce(answer);
-        server.http.changesStatus = 500;
+        final id = await _queueNeedingTheLibrary(get(), answer);
+        final read = server.http.onChanges;
+        server.http.changesStatus = 503;
+        if (isConnectionLost) server.http.onChanges = (_) => throw httpDown;
         await h.outbox.flush();
         expect(server.saved, isNot(contains(id)));
 
         server.http.changesStatus = 200;
+        server.http.onChanges = read;
         final sent = _emptied(db);
         timers.fire();
         await sent;
         expect(server.saved, contains(id));
       });
     }
+
+    for (final (name, answer) in _needingTheLibrary) {
+      test('a batch $name while the library cannot be read for good waits for '
+          'the next sync', () async {
+        final (:db, :server, :timers, :h) = get();
+        final id = await _queueNeedingTheLibrary(get(), answer);
+        server.http.changesStatus = 500;
+        await h.outbox.flush();
+        expect(timers.active, isEmpty);
+
+        server.http.changesStatus = 200;
+        final sent = _emptied(db);
+        await h.sync();
+        await sent;
+        expect(server.saved, contains(id));
+      });
+    }
   });
+}
+
+/// The batches that need the library to be read before they go on: what they
+/// are, and what refuses them.
+const _needingTheLibrary = <(String, ServerAnswer?)>[
+  ('outdated', null),
+  ('refused as gone', (404, {'detail': 'Album not found'})),
+];
+
+/// A batch of [firstAlbum] that is outdated, or that [answer] refuses; its id.
+Future<String> _queueNeedingTheLibrary(_App app, ServerAnswer? answer) async {
+  final (db: _, :server, timers: _, :h) = app;
+  h.offline = true;
+  if (answer == null) await h.editTrack('a', {'album': 'Away'});
+  final id = await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
+  h.offline = false;
+  if (answer != null) server.answerOnce(answer);
+  return id;
 }
 
 void _lostAnswerTests(_Get get) {

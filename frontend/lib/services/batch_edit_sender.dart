@@ -120,6 +120,18 @@ class BatchEditSender {
   /// request.
   bool _isAnswered(ApiException e) => e.statusCode < 500 || e.errorCode != null;
 
+  /// [_sendAgainLater] after a sync that did not read the library, unless what
+  /// failed it stays, as with a restored server: then the batch goes with the
+  /// next sync that works.
+  void _sendAgainAfterSync() {
+    if (!ref.mounted) return;
+    switch (ref.read(trackSyncProvider.notifier).lastFailure) {
+      case null || NetworkException():
+      case ApiException(passesByItself: true):
+        _sendAgainLater();
+    }
+  }
+
   /// Sends every batch that may go, each once; one that lost deleted tracks
   /// goes again. A call during a pass runs another one after it, since what may
   /// go can have changed. A pass that gets to its end syncs when a saved edit,
@@ -157,7 +169,7 @@ class BatchEditSender {
             return;
           case OutdatedBatch(:final entryId):
             canSync = canSync && await _sync();
-            if (!canSync) _sendAgainLater();
+            if (!canSync) _sendAgainAfterSync();
             (canSync ? syncedFor : tried).add(entryId);
             continue;
           case EmptiedBatch():
@@ -324,7 +336,7 @@ class BatchEditSender {
     if (isUpToDate) {
       _sendAgainAfter(e);
     } else {
-      _sendAgainLater(e.retryAfter);
+      _sendAgainAfterSync();
     }
     switch (isUpToDate ? refusal : const EditWaits(null)) {
       case EditRejected(:final reason):

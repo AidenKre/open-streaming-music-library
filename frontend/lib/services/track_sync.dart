@@ -58,6 +58,11 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
   /// `isSyncing`.
   Future<SyncLine?>? _inFlightRun;
 
+  /// What failed the last [syncFreshBetweenBatches] or [refreshTracks]; null
+  /// when it went well, did not run or waits for a sign-in or the right server.
+  Object? get lastFailure => _lastFailure;
+  Object? _lastFailure;
+
   Future<void> sync() async {
     await _syncOnce();
   }
@@ -77,8 +82,10 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
 
   /// [syncFresh] for the sender of the batches, which goes on by itself: a
   /// failed pull must not start it again.
-  Future<bool> syncFreshBetweenBatches() async =>
-      await _syncFresh(sendsBatches: false) is NoSyncLine;
+  Future<bool> syncFreshBetweenBatches() async {
+    _lastFailure = null;
+    return await _syncFresh(sendsBatches: false) is NoSyncLine;
+  }
 
   /// The server has said, outside a sync, that its file of [uuidId] is [file].
   /// When that is news a sync is started, for what else has changed with the
@@ -220,6 +227,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     Future<SyncResult> Function(SyncService service) op, {
     bool library = false,
   }) {
+    _lastFailure = null;
     // Offline mode skips entirely — the network call would just fail.
     // OfflineModeNotifier re-invokes sync on recovery, so the next online
     // tick will pick up everything that changed while we were dark.
@@ -315,6 +323,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
         );
         return null;
       }
+      _lastFailure = e;
       final end = _endOf(e);
       state = AsyncData(
         _publishedState(
