@@ -134,10 +134,9 @@ class _IssueRow extends StatelessWidget {
           SmallTitle(issue.name),
           if (facts != null) line(facts, isMuted: true),
           line(editIssueMessage(issue), isMuted: false),
-          if (issue case EditConflict(
-            :final changedTracks,
-          ) when changedTracks.isNotEmpty)
-            BulletList(changedTracks),
+          if (issue case EditConflict(:final changedCount) && final conflict
+              when changedCount > 0)
+            BulletList(changedTrackLines(conflict)),
         ],
       ),
       buttons: buttons,

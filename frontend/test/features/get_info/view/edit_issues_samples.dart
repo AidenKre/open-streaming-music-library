@@ -28,6 +28,7 @@ final trackConflict = EditConflict(
   name: 'Night Drive',
   artist: 'Mira Velde',
   trackCount: null,
+  changedCount: 0,
   changedTracks: const [],
 );
 
@@ -36,6 +37,7 @@ final albumConflict = EditConflict(
   name: 'Salt and Signal',
   artist: 'Mira Velde',
   trackCount: 11,
+  changedCount: 2,
   changedTracks: const ['Night Drive', 'Paper Lanterns'],
 );
 

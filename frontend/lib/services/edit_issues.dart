@@ -3,7 +3,6 @@ import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/models/order_text.dart';
 import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
@@ -22,8 +21,12 @@ final editIssuesProvider = StreamProvider.autoDispose<List<EditIssue>>((ref) {
   ], issues.read).distinct(const ListEquality<EditIssue>().equals);
 });
 
-/// A track of the edit of an album or artist that is newer on the server.
-typedef _ChangedTrack = ({int editId, String uuid});
+/// How many tracks the edit of an album or artist has, and how many of them
+/// are newer on the server.
+typedef _Counts = ({int tracks, int changed});
+
+/// How many of the changed tracks of a conflict are named.
+const _namedChangedTracks = 5;
 
 class _EditIssues {
   const _EditIssues(this._db, this._library);
@@ -33,24 +36,25 @@ class _EditIssues {
 
   Future<List<EditIssue>> read() async {
     final edits = await _edits();
-    final batches = [
+    final counts = await _counts([
       for (final edit in edits)
         if (edit.batchId != null) edit.id,
-    ];
-    final trackCounts = await _trackCounts(batches);
-    final changed = await _changedTracks(batches);
+    ]);
+    final named = {
+      for (final MapEntry(key: id, value: count) in counts.entries)
+        if (count.changed > 0) id: await _firstChanged(id),
+    };
     final tracks = await _tracksByUuid({
       for (final edit in edits) ?edit.uuidId,
-      for (final track in changed) track.uuid,
+      for (final uuids in named.values) ...uuids,
     });
-    final changedOf = changed.groupListsBy((track) => track.editId);
     return [
       for (final edit in edits)
         _issueOf(
           edit,
           tracks,
-          trackCount: trackCounts[edit.id],
-          changed: changedOf[edit.id] ?? const [],
+          counts: counts[edit.id],
+          named: named[edit.id] ?? const [],
         ),
     ];
   }
@@ -69,29 +73,38 @@ class _EditIssues {
             ..orderBy([(t) => OrderingTerm.asc(t.id)]))
           .get();
 
-  /// How many tracks each of [batches] has; one without any is left out.
-  Future<Map<int, int>> _trackCounts(List<int> batches) async {
+  /// The counts of each of [batches]; one without any track is left out.
+  Future<Map<int, _Counts>> _counts(List<int> batches) async {
     final t = _db.pendingBatchTracks;
-    final count = countAll();
+    final tracks = countAll();
+    final changed = t.serverRevision.count();
     final query = _db.selectOnly(t)
-      ..addColumns([t.editId, count])
+      ..addColumns([t.editId, tracks, changed])
       ..where(t.editId.isIn(batches))
       ..groupBy([t.editId]);
     return {
       for (final row in await query.get())
-        row.read(t.editId)!: row.read(count)!,
+        row.read(t.editId)!: (
+          tracks: row.read(tracks)!,
+          changed: row.read(changed)!,
+        ),
     };
   }
 
-  Future<List<_ChangedTrack>> _changedTracks(List<int> batches) {
-    final t = _db.pendingBatchTracks;
-    final query = _db.selectOnly(t)
-      ..addColumns([t.editId, t.uuidId])
-      ..where(t.editId.isIn(batches) & t.serverRevision.isNotNull());
-    return query
-        .map((row) => (editId: row.read(t.editId)!, uuid: row.read(t.uuidId)!))
-        .get();
-  }
+  /// The first changed tracks of the batch [editId] by title, those that are
+  /// not on this device last.
+  Future<List<String>> _firstChanged(int editId) => _db
+      .customSelect(
+        'SELECT own.uuid_id FROM pending_batch_tracks own '
+        'LEFT JOIN trackmetadata tm ON tm.uuid_id = own.uuid_id '
+        'WHERE own.edit_id = ? AND own.server_revision IS NOT NULL '
+        'ORDER BY tm.title IS NULL, order_text(tm.title, 0), own.uuid_id '
+        'LIMIT $_namedChangedTracks',
+        variables: [Variable.withInt(editId)],
+        readsFrom: {_db.pendingBatchTracks, _db.trackmetadata},
+      )
+      .map((row) => row.read<String>('uuid_id'))
+      .get();
 
   /// The names are a courtesy: a read that fails names the edits as those of
   /// tracks that are not on this device, and never hides one.
@@ -108,9 +121,10 @@ class _EditIssues {
   static EditIssue _issueOf(
     PendingEdit edit,
     Map<String, TrackUI> tracks, {
-    required int? trackCount,
-    required List<_ChangedTrack> changed,
+    required _Counts? counts,
+    required List<String> named,
   }) {
+    final trackCount = counts?.tracks;
     final subject = edit.batchId == null
         ? editedTrack(
             track: tracks[edit.uuidId],
@@ -149,10 +163,10 @@ class _EditIssues {
         name: subject.name,
         artist: subject.artist,
         trackCount: trackCount,
+        changedCount: counts?.changed ?? 0,
         changedTracks: [
-          for (final track in changed)
-            editedTrack(track: tracks[track.uuid]).name,
-        ].sortedBy(orderText),
+          for (final uuid in named) editedTrack(track: tracks[uuid]).name,
+        ],
       ),
     };
   }

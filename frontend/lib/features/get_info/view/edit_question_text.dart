@@ -35,7 +35,7 @@ class EditQuestionText extends StatelessWidget {
               EditConflict() && final conflict => [
                 if (changedTracksText(conflict) case final changed?) ...[
                   _paragraph(context, layout, changed),
-                  BulletList(conflict.changedTracks),
+                  BulletList(changedTrackLines(conflict)),
                 ],
               ],
               MergeQuestion(:final name) => [

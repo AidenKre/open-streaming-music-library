@@ -10,14 +10,18 @@ void main() {
   _mergeTests();
 }
 
-EditConflict _conflict({int? trackCount, List<String> changed = const []}) =>
-    EditConflict(
-      entryId: 1,
-      name: 'Night Drive',
-      artist: 'Mira Velde',
-      trackCount: trackCount,
-      changedTracks: changed,
-    );
+EditConflict _conflict({
+  int? trackCount,
+  int? count,
+  List<String> changed = const [],
+}) => EditConflict(
+  entryId: 1,
+  name: 'Night Drive',
+  artist: 'Mira Velde',
+  trackCount: trackCount,
+  changedCount: count ?? changed.length,
+  changedTracks: changed,
+);
 
 const _merge = MergeQuestion(
   entryId: 2,
@@ -61,6 +65,24 @@ void _messageTests() {
       editIssueMessage(_conflict(trackCount: 1, changed: ['A'])),
       '1 of 1 track changed on the server since you edited it:',
     );
+    final many = _conflict(
+      trackCount: 2000,
+      count: 1205,
+      changed: ['A', 'B', 'C', 'D', 'E'],
+    );
+    expect(
+      editIssueMessage(many),
+      '1,205 of 2,000 tracks changed on the server since you edited them:',
+    );
+    expect(changedTrackLines(many), [
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+      'and 1,200 more',
+    ]);
+    expect(changedTrackLines(_conflict(changed: ['B', 'A'])), ['B', 'A']);
     expect(
       editIssueMessage(_merge),
       'Another artist is now called Nonet. Renaming would merge the two.',

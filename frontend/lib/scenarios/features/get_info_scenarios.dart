@@ -183,6 +183,7 @@ final _trackConflict = EditConflict(
   name: sampleLibrary.playing.title!,
   artist: sampleLibrary.playing.artist,
   trackCount: null,
+  changedCount: 0,
   changedTracks: const [],
 );
 

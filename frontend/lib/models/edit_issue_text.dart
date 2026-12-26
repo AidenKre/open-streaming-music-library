@@ -37,11 +37,18 @@ String editIssueMessage(EditIssue issue) => switch (issue) {
 /// '2 of 11 tracks changed on the server since you edited them:'; null where no
 /// changed track is known by name.
 String? changedTracksText(EditConflict conflict) {
-  final EditConflict(:changedTracks, :trackCount) = conflict;
-  if (changedTracks.isEmpty || trackCount == null) return null;
-  return '${formatCount(changedTracks.length)} of '
+  final EditConflict(:changedCount, :trackCount) = conflict;
+  if (changedCount == 0 || trackCount == null) return null;
+  return '${formatCount(changedCount)} of '
       '${MediaKind.tracks.countLine(trackCount)} changed on the server since '
       'you edited ${trackCount == 1 ? 'it' : 'them'}:';
+}
+
+/// The changed tracks that are named, and how many more there are.
+List<String> changedTrackLines(EditConflict conflict) {
+  final EditConflict(:changedCount, :changedTracks) = conflict;
+  final more = changedCount - changedTracks.length;
+  return [...changedTracks, if (more > 0) 'and ${formatCount(more)} more'];
 }
 
 /// What the merge does that gives the artist [oldName] the name of another one.

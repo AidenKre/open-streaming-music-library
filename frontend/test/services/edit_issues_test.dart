@@ -86,6 +86,7 @@ void _groupTests() {
         name: 'Dawn',
         artist: 'The Band',
         trackCount: null,
+        changedCount: 0,
         changedTracks: const [],
       ),
     ]);
@@ -137,6 +138,7 @@ void _batchTests() {
         name: 'Morning',
         artist: 'The Band',
         trackCount: 3,
+        changedCount: 3,
         changedTracks: const ['Dawn', 'Noon', 'Unknown track'],
       ),
     ]);
@@ -187,6 +189,36 @@ void _batchTests() {
 }
 
 void _readTests() {
+  test('of many changed tracks only the first five by title are read and '
+      'named', () async {
+    final db = testDatabase();
+    final h = await EditOutboxHarness.seeded(db);
+    const titles = ['g', 'B', 'é', 'a', 'f', 'C', 'd'];
+    await seedLibrary(db, [
+      for (final title in titles)
+        SeedTrack(
+          uuid: 'm$title',
+          title: title,
+          artistId: 7,
+          artist: 'The Band',
+          albumId: 3,
+          album: 'Morning',
+        ),
+    ]);
+    await h.editAll(
+      firstAlbum,
+      [for (final title in titles) 'm$title'],
+      {'genre': 'Mine'},
+    );
+    await db.customStatement("UPDATE pending_edits SET status = 'conflicted'");
+    await db.customStatement(
+      'UPDATE pending_batch_tracks SET server_revision = 2',
+    );
+    final issue = (await h.editIssues()).single as EditConflict;
+    expect(issue.changedCount, 7);
+    expect(issue.changedTracks, ['a', 'B', 'C', 'd', 'é']);
+  });
+
   test('no list of tracks is read for an edit that only waits, and of one in '
       'conflict only the tracks that changed', () async {
     final counter = RowCounter(
@@ -209,6 +241,7 @@ void _readTests() {
     counter.counting = false;
     final issue = issues.single as EditConflict;
     expect(issue.trackCount, 2);
+    expect(issue.changedCount, 1);
     expect(issue.changedTracks, ['Dawn']);
     expect(counter.rows, 2, reason: 'the number of tracks and the one track');
   });

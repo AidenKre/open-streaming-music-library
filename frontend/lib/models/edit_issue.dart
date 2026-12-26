@@ -61,15 +61,19 @@ final class EditConflict extends EditQuestion {
     required super.name,
     required super.artist,
     required super.trackCount,
+    required this.changedCount,
     required List<String> changedTracks,
   }) : changedTracks = List.unmodifiable(changedTracks);
 
-  /// The names of those tracks of an album or artist that are newer on the
-  /// server; empty for the edit of one track.
+  /// How many tracks of an album or artist are newer on the server; 0 for the
+  /// edit of one track.
+  final int changedCount;
+
+  /// The names of the first of them.
   final List<String> changedTracks;
 
   @override
-  List<Object?> get fields => [...super.fields, changedTracks];
+  List<Object?> get fields => [...super.fields, changedCount, changedTracks];
 }
 
 /// The new name of an artist belongs to another one by now: saving it would
