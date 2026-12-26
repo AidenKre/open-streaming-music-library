@@ -4,7 +4,6 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playing_sound.dart';
 import 'package:frontend/repositories/queue_repository.dart';
-import 'package:just_audio/just_audio.dart' as ja;
 
 import '../helpers/follow_stream.dart';
 import '../helpers/playlist_audio_plugin.dart';

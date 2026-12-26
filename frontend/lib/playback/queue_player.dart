@@ -95,7 +95,7 @@ import 'package:riverpod/riverpod.dart';
 ///    suspect set of `LocalSourcePolicy`, the startup prune of inactive
 ///    sessions, and the deletion of a replaced session.
 ///  * [admitReplacement] (which also queues a lane step), [stop] and [quiesce]
-///    advance `_requestRevision` synchronously; [quiesce] also closes admission.
+///    advance `_requestRevision` synchronously; [quiesce] closes admission too.
 class QueuePlayer extends Notifier<AudioState>
     implements AudioFocusOwner, FocusRelinquisher, FocusReturnListener {
   static const _volumePreferenceKey = 'audioVolume';
@@ -2090,8 +2090,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// Rebuilds after diverging engine command failures in this run.
   int _rebuildsInRun = 0;
 
-  /// A command failure diverged the engine: its playlist is not trusted
-  /// until the next seed.
+  /// A command failure diverged the engine, or a press found it still moving:
+  /// the next command seeds it again.
   bool _engineDiverged = false;
 
   /// The item the last certain engine observation named: the engine's
