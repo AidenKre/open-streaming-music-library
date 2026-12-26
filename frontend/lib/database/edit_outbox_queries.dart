@@ -48,6 +48,19 @@ _TrackEdit _trackEditOf(QueryRow row) => (
 /// version (null: not known) to the next.
 typedef _OwnEdit = ({String uuid, int? from, int to});
 
+/// A row of `edited`, `made_on` and `made` per step of [_ownEditsOf].
+const _ownEditSteps =
+    "SELECT json_extract(value, '\$.uuid') AS edited, "
+    "json_extract(value, '\$.from') AS made_on, "
+    "json_extract(value, '\$.to') AS made FROM json_each(?)";
+
+Variable<String> _ownEditsOf(List<_OwnEdit> steps) => Variable.withString(
+  jsonEncode([
+    for (final (:uuid, :from, :to) in steps)
+      {'uuid': uuid, 'from': from, 'to': to},
+  ]),
+);
+
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without
@@ -536,19 +549,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// `made` are the versions the step leads from and to.
   Future<void> _updateOwnEdited(List<_OwnEdit> steps, String assignments) =>
       customUpdate(
-        'UPDATE tracks SET $assignments FROM ('
-        "SELECT json_extract(value, '\$.uuid') AS edited, "
-        "json_extract(value, '\$.from') AS made_on, "
-        "json_extract(value, '\$.to') AS made FROM json_each(?)) "
+        'UPDATE tracks SET $assignments FROM ($_ownEditSteps) '
         'WHERE uuid_id = edited',
-        variables: [
-          Variable.withString(
-            jsonEncode([
-              for (final (:uuid, :from, :to) in steps)
-                {'uuid': uuid, 'from': from, 'to': to},
-            ]),
-          ),
-        ],
+        variables: [_ownEditsOf(steps)],
         updates: {tracks},
         updateKind: UpdateKind.update,
       );

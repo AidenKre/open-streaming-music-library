@@ -90,6 +90,8 @@ def batch_edit_tracks(
     - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
     - 500 ``track_folder_not_writable`` (not retryable): no right to write to a folder or file;
     - 422 ``master_write_failed`` (not retryable): a file never takes the new tags;
+    - 422 ``track_outside_library`` (not retryable): a file, or the place it would go to,
+      is outside the library folder;
     - 500 ``master_write_failed`` (retryable): a file could not be written this time.
 
     When the file of one track stops the batch, the answer has its ``uuid_id``."""

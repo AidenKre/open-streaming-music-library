@@ -31,27 +31,29 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     }
     final into = (await _artistsNamed(key)).firstOrNull;
     if (into == null) return null;
-    final shared = await customSelect(
-      'SELECT a.id, a.name FROM albums a '
-      'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
-      'AND EXISTS (SELECT 1 FROM albums b WHERE b.name_lower = a.name_lower '
-      'AND b.artist_id = ? AND b.is_single_grouping = 0) '
-      'ORDER BY a.id',
-      variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
-      readsFrom: {albums},
-    ).get();
-    return (
-      into: into,
-      renamedAlbums: [
-        for (final album in shared)
-          RenamedAlbum(
-            albumId: album.read<int>('id'),
-            oldName: album.read<String>('name'),
-            newName:
-                '${album.read<String>('name')} (${savedName(artist.name)})',
-          ),
-      ],
-    );
+    // An album's row can keep an older spelling than its tracks, whose last
+    // saved one the server takes. A track moved elsewhere does not count.
+    final renamed =
+        await customSelect(
+          'SELECT a.id, COALESCE((SELECT tm.album FROM trackmetadata tm '
+          'JOIN tracks t ON t.uuid_id = tm.uuid_id WHERE tm.album_id = a.id '
+          'AND lower(trim(tm.album)) = a.name_lower '
+          'ORDER BY t.revision DESC LIMIT 1), a.name) AS name FROM albums a '
+          'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
+          'AND EXISTS (SELECT 1 FROM albums b WHERE b.name_lower = a.name_lower '
+          'AND b.artist_id = ? AND b.is_single_grouping = 0) '
+          'ORDER BY a.id',
+          variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
+          readsFrom: {albums, tracks, trackmetadata},
+        ).map((row) {
+          final name = row.read<String>('name').trim();
+          return RenamedAlbum(
+            albumId: row.read<int>('id'),
+            oldName: name,
+            newName: '$name (${savedName(artist.name)})',
+          );
+        }).get();
+    return (into: into, renamedAlbums: renamed);
   }
 
   /// The tracks, by uuid, with the name of artist [artistId] as Artist or
@@ -153,15 +155,20 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
   }
 
   /// Gives the artist of [edit] its new name on its own row, or moves all that
-  /// is listed under it to the artist who has the name by now, and keeps with
-  /// the edit what was there. Returns false, with nothing written, when the
-  /// artist is gone, or when the name an album would get is taken: the server
-  /// refuses that merge.
+  /// is listed under it to the artist the person agreed to merge it with, and
+  /// keeps with the edit what was there. Returns false, with nothing written,
+  /// when the artist is gone, when another artist has the name who the person
+  /// has not agreed to, or when the name an album would get is taken: the
+  /// server refuses that merge.
   Future<bool> _showRename(PendingEdit edit) async {
     final artist = await _artist(edit.artistId!);
     if (artist == null) return false;
     final merge = await artistMergeOf(artist.id, edit.newArtistName!);
-    if (merge != null && await _takesAlbumName(merge, artist.id)) return false;
+    if (merge != null &&
+        (merge.into.id != edit.agreedMergeArtistId ||
+            await _takesAlbumName(merge, artist.id))) {
+      return false;
+    }
     final moved = merge == null ? null : await _listedUnder(artist.id);
     await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
       PendingEditsCompanion(

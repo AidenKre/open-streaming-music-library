@@ -166,7 +166,7 @@ void _keptVersionTests(_App app, _Server on) {
         'lost', () async {
       final (h, server) = (app(), on());
       final conflict = await _genreBehindConflict(h, server);
-      expect(await h.shown('a', 'genre'), 'Theirs');
+      expect((await h.track('a')).revision, 2);
       server.patches.loseAnswerOnce(saved: true);
       await h.outbox.resolveKeepMine(conflict);
       await h.outbox.flush();

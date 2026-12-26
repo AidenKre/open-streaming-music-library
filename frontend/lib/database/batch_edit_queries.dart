@@ -118,10 +118,26 @@ mixin _BatchEditQueries
         "AND earlier.status <> '${PendingEditStatus.rejected}')) "
         'AND (e.new_artist_name IS NULL OR NOT EXISTS ('
         'SELECT 1 FROM pending_edits earlier WHERE earlier.id < e.id '
-        'AND (earlier.album_id IS NOT NULL '
-        'OR earlier.new_artist_name IS NOT NULL) '
+        'AND (earlier.new_artist_name IS NOT NULL '
+        'OR (earlier.album_id IS NOT NULL AND EXISTS ('
+        'SELECT 1 FROM json_each(earlier.values_json) field '
+        "WHERE field.key IN ('album', 'artist', 'album_artist')))) "
         "AND earlier.status <> '${PendingEditStatus.rejected}'))",
   );
+
+  /// The rename [entryId] while it asks whether to merge two artists, else
+  /// null.
+  Future<ArtistRename?> renameThatAsks(int entryId) async {
+    final entry =
+        await (select(pendingEdits)..where(
+              (t) =>
+                  t.id.equals(entryId) &
+                  t.status.equals(PendingEditStatus.conflicted) &
+                  t.askedMergeArtistId.isNotNull(),
+            ))
+            .getSingleOrNull();
+    return entry == null ? null : await _batchOf(entry) as ArtistRename;
+  }
 
   /// The first pending track edit that is not in [leavingOut] and does not
   /// follow another open edit of its track.
@@ -355,11 +371,12 @@ mixin _BatchEditQueries
           for (final track in await _tracksOfBatch(entryId))
             track.uuidId: track.baseRevision,
         };
-        await _recordOwnEdits([
+        final steps = [
           for (final MapEntry(key: uuid, value: revision) in revisions.entries)
             (uuid: uuid, from: sentAt[uuid], to: revision),
-        ]);
-        await _buildLaterEditsOn(revisions, after: entryId);
+        ];
+        await _recordOwnEdits(steps);
+        await _buildLaterEditsOn(steps, after: entryId);
         await _noteOwnMove(entry, revisions.values);
         await deleteEdit(entryId);
       });
@@ -393,12 +410,13 @@ mixin _BatchEditQueries
     return {for (final row in synced) row.read<String>('uuid_id')};
   }
 
-  /// The edits of the tracks in [revisions] queued after entry [after] were
-  /// made on top of it, so they build on the revision it ended with for their
-  /// track. One that was made on a still newer version, which a sync had
-  /// brought, keeps that.
+  /// The edits of the tracks of [steps] queued after entry [after] were made
+  /// on top of it, so they build on the version its step led to. One made on a
+  /// still newer version, which a sync had brought, keeps that. So does one
+  /// made before the version the step led from, which did not show what another
+  /// device had changed by then: it asks. A step from null takes every one.
   Future<void> _buildLaterEditsOn(
-    Map<String, int> revisions, {
+    List<_OwnEdit> steps, {
     required int after,
   }) async {
     for (final (edits, id)
@@ -407,14 +425,11 @@ mixin _BatchEditQueries
           (pendingBatchTracks, pendingBatchTracks.editId),
         ]) {
       await customUpdate(
-        'UPDATE ${edits.actualTableName} AS e SET base_revision = saved.value '
-        'FROM json_each(?) AS saved '
-        'WHERE e.uuid_id = saved.key AND e.${id.name} > ? '
-        'AND (base_revision IS NULL OR base_revision < saved.value)',
-        variables: [
-          Variable.withString(jsonEncode(revisions)),
-          Variable.withInt(after),
-        ],
+        'UPDATE ${edits.actualTableName} AS e SET base_revision = made '
+        'FROM ($_ownEditSteps) WHERE e.uuid_id = edited AND e.${id.name} > ? '
+        'AND (base_revision IS NULL OR (base_revision < made '
+        'AND (made_on IS NULL OR base_revision >= made_on)))',
+        variables: [_ownEditsOf(steps), Variable.withInt(after)],
         updates: {edits},
         updateKind: UpdateKind.update,
       );
@@ -655,7 +670,11 @@ mixin _BatchEditQueries
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).getSingle();
     final id = taken.read<int?>('id');
-    if (id != null) await _buildLaterEditsOn({uuid: revision}, after: id);
+    if (id != null) {
+      await _buildLaterEditsOn([
+        (uuid: uuid, from: null, to: revision),
+      ], after: id);
+    }
   }
 
   /// A sync has just written the server's version of [uuids]. They show the

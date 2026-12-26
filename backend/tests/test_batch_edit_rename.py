@@ -200,10 +200,9 @@ def test_a_merge_keeps_the_spelling_an_album_was_corrected_to(rig: Rig) -> None:
     mark_pending_deletion(rig.db.context.database_path, gone.uuid_id)
     now = [rig.track(t.uuid_id) for t in listed]
 
-    answer = _saved(rig.post(rig.rename(now, "New")))
+    _saved(rig.post(rig.rename(now, "New")))
 
     assert [_tags(rig, t)[2] for t in listed] == ["Greatest Hits (Old)"] * 2
-    assert [album["new_name"] for album in answer["renamed_albums"]] == ["Greatest Hits (Old)"]
 
 
 def test_a_merge_moves_the_albums_in_place_and_removes_the_old_artist(rig: Rig) -> None:

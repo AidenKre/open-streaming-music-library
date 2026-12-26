@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from fastapi import HTTPException
 
 from app.core.api_errors import ApiError
+from app.services.path_sanitize import PathEscapesRoot
 from app.services.storage_ledger import InsufficientStorage
 
 
@@ -30,6 +31,17 @@ class MasterFileRefused(Exception):
 class NewFolderRefused(Exception):
     """The track's file could not be placed in its folder: permission refused; nothing
     was changed."""
+
+
+class TrackOutsideLibrary(PathEscapesRoot):
+    """The track's file, or when it ``moves`` the place it would go to, lies outside the
+    library folder; nothing was written."""
+
+    def __init__(self, uuid_id: str, title: str | None, *, moves: bool) -> None:
+        super().__init__(f"track {uuid_id} leads out of the library folder")
+        self.uuid_id = uuid_id
+        self.title = title
+        self.moves = moves
 
 
 def tag_edit_storage_refused(exc: InsufficientStorage) -> TrackEditError:
@@ -100,6 +112,18 @@ def batch_path_occupied(uuid_id: str, title: str | None) -> TrackEditError:
         f"A file is already where the file of {_named(title)} would go. Nothing was changed.",
         retryable=False,
         uuid_id=uuid_id,
+    )
+
+
+def track_outside_library(err: TrackOutsideLibrary) -> TrackEditError:
+    named = _named(err.title)
+    what = f"The place where the file of {named} would go" if err.moves else f"The file of {named}"
+    return TrackEditError(
+        422,
+        "track_outside_library",
+        f"{what} is outside the library folder. Nothing was changed.",
+        retryable=False,
+        uuid_id=err.uuid_id,
     )
 
 

@@ -223,19 +223,14 @@ class SyncService {
       if (!e.isGoneOnServer) rethrow;
     }
     await _binding.runFenced(_bindingToken, () async {
-      final before = await _readSearchBefore(
-        {uuidId},
-        upserted: [if (rebuildParentFts) ?dto],
-      );
       if (dto != null) {
-        effects.parentRowsPruned += await _upsertTracks([
-          dto,
-        ], rebuildParentFts: rebuildParentFts);
+        await _store(dto, effects, rebuildParentFts: rebuildParentFts);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
-      } else {
-        await _removeFromQueues([uuidId], effects);
-        await _deleteTracks([uuidId], effects);
+        return;
       }
+      final before = await _readSearchBefore({uuidId}, upserted: const []);
+      await _removeFromQueues([uuidId], effects);
+      await _deleteTracks([uuidId], effects);
       await _updateSearchIndex(
         before,
         parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
@@ -248,6 +243,29 @@ class SyncService {
       affectedQueueSessionIds: effects.affectedQueueSessionIds,
       deletedTrackUuids: effects.deletedTrackUuids,
       endedQueueSessionIds: effects.endedSessionIds,
+    );
+  }
+
+  /// Writes [track] as the server has it now, as a page of changes would. It
+  /// takes no turn: the caller holds the edit mutex.
+  Future<void> storeTrack(ClientTrackDto track) =>
+      _binding.runFenced(_bindingToken, () => _store(track, _SyncEffects()));
+
+  Future<void> _store(
+    ClientTrackDto track,
+    _SyncEffects effects, {
+    bool rebuildParentFts = true,
+  }) async {
+    final before = await _readSearchBefore(
+      {track.uuidId},
+      upserted: [if (rebuildParentFts) track],
+    );
+    effects.parentRowsPruned += await _upsertTracks([
+      track,
+    ], rebuildParentFts: rebuildParentFts);
+    await _updateSearchIndex(
+      before,
+      parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
     );
   }
 
