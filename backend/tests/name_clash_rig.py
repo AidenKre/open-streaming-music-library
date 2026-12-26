@@ -24,6 +24,7 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import stored_tracks
 from tests.schema_fixtures import INIT_SQL
 from tests.tool_call_capture import tool_call
 
@@ -113,4 +114,4 @@ class Rig:
         return sorted(p.name for p in self.folder.iterdir())
 
     def track_names(self) -> list[str]:
-        return sorted(Path(t.file_path).name for t in self.db.get_tracks(owner_id=self.db.owner_id))
+        return sorted(Path(t.file_path).name for t in stored_tracks(self.db))

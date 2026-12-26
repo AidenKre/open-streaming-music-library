@@ -1,24 +1,24 @@
 import 'dart:async';
 
 import 'package:frontend/models/device_time_text.dart';
-import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Today on the listener's calendar, as a UTC midnight. It becomes the next day
-/// at the listener's midnight, or once the app is in front again after that.
+/// within a minute of the listener's midnight. It looks at the clock again and
+/// again, as a timer that waits for midnight stands still while the device
+/// sleeps.
 final todayProvider = Provider.autoDispose<DateTime>((ref) {
-  // A timer stands still while the device sleeps.
+  // Coming back to the front does not wait for the next look.
   ref.watch(appIsInFrontProvider);
+  final clock = ref.watch(clockProvider);
   final offsetAt = ref.watch(zoneOffsetProvider);
-  final now = ref.watch(clockProvider).nowUtcMs();
-  final today = LocalDayRange(localDateOf(now, offsetAt: offsetAt));
-  final midnight = today.resolve(now, offsetAt: offsetAt).endUtcMs;
-  final timer = Timer(
-    Duration(milliseconds: midnight - now),
-    ref.invalidateSelf,
-  );
+  DateTime dayNow() => localDateOf(clock.nowUtcMs(), offsetAt: offsetAt);
+  final today = dayNow();
+  final timer = Timer.periodic(const Duration(minutes: 1), (_) {
+    if (dayNow() != today) ref.invalidateSelf();
+  });
   ref.onDispose(timer.cancel);
-  return today.firstDate;
+  return today;
 });

@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from app.core.bounded_body import json_body
 from app.database.batch_edit_jobs import RefusedBatch, UnendedBatch
 from app.database.batch_edits import batch_answer
-from app.library import Library, current_library
+from app.library import Library, current_library, writable_library
 from app.models.batch_edit import (
     BatchEditAccepted,
     BatchEditRefused,
@@ -39,7 +39,7 @@ router = APIRouter()
 )
 def batch_edit_tracks(
     http_request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     request: TrackBatchEditRequest = Depends(
         json_body(TrackBatchEditRequest, BATCH_EDIT_BODY_LIMIT)
     ),

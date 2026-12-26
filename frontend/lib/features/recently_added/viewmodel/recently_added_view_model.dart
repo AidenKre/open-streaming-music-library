@@ -19,7 +19,6 @@ import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:riverpod/riverpod.dart';
@@ -56,7 +55,6 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
     onBusy: (_) => state = _currentState(),
   );
   late RecentlyAddedReading _reading;
-  late int _nowUtcMs;
 
   bool get _isPage => _page != null;
 
@@ -77,17 +75,11 @@ class RecentlyAddedViewModel extends ViewModel<RecentlyAddedState>
         hasOnlyFirstRows: !_isPage,
       )),
     );
-    // Another day may have begun since.
-    ref.watch(recentlyAddedFrontProvider(_page));
-    _nowUtcMs = ref.watch(clockProvider).nowUtcMs();
     return _currentState();
   }
 
-  RecentlyAddedState _currentState() => buildRecentlyAddedState(
-    _reading,
-    nowUtcMs: _nowUtcMs,
-    isBusy: _runner.busy,
-  );
+  RecentlyAddedState _currentState() =>
+      buildRecentlyAddedState(_reading, isBusy: _runner.busy);
 
   @override
   void pressTab(MediaKind? tab) {

@@ -7,13 +7,11 @@ the message. One operator line names the user and the folder, once per
 process, never an absolute path. A link to a folder inside the music folder
 keeps working as before."""
 
-import contextlib
 import errno
 import logging
 import os
 import shutil
 import uuid
-from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
@@ -23,6 +21,7 @@ import pytest
 from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.chmod_denial import without_access
 from tests.conftest import AppClient, bearer, log_in
 
 PASSWORD = "correct horse battery"
@@ -211,19 +210,6 @@ def test_a_library_folder_that_is_a_link_loop_answers_the_same_typed_error(
     assert not any(r.exc_info for r in caplog.records)  # no traceback anywhere
 
 
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
-
-
 def _post_job(app_client: AppClient, sam: _Sam) -> httpx.Response:
     return app_client.post(
         "/jobs",
@@ -244,7 +230,7 @@ def test_a_library_folder_at_mode_000_answers_the_permission_sentence_on_every_r
     caplog: pytest.LogCaptureFixture,
     fresh_names: None,
 ) -> None:
-    with _mode_000(sam["root"]), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(sam["root"]), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         answers = _requests(app_client, sam)
         answers["job"] = _post_job(app_client, sam)
 
@@ -324,7 +310,7 @@ def test_a_library_folder_not_made_yet_browses(app_client: AppClient, sam: _Sam)
 def test_a_sub_folder_at_mode_000_inside_a_usable_folder_still_browses(
     app_client: AppClient, sam: _Sam
 ) -> None:
-    with _mode_000(sam["root"] / "Radiohead"):
+    with without_access(sam["root"] / "Radiohead"):
         response = app_client.get("/changes", headers=bearer(sam["token"]))
 
     assert response.status_code == 200, response.text
