@@ -320,10 +320,10 @@ class HistoryRepository {
   /// the echo. A different payload for a known UUID throws
   /// [HistoryPayloadConflict].
   ///
-  /// A page taken from a restored place ([serverWasRestored]) means that the
-  /// database this device read from is back. What another one acknowledged may
-  /// be missing in it, so every acknowledged event that has no server metadata
-  /// by then waits for upload again. Returns whether there is one.
+  /// After the last page the server holds nothing more, so an acknowledged
+  /// event that still has no server metadata is one it lacks, as after it was
+  /// put back to an older copy: it waits for upload again. Returns whether
+  /// there is one.
   Future<bool> applyPage(
     String bindingToken, {
     required int requestedAfter,
@@ -347,7 +347,6 @@ class HistoryRepository {
           event,
     ];
     if (conflicts.isNotEmpty) throw HistoryPayloadConflict(conflicts);
-    final wasRestored = await serverWasRestored();
 
     for (final event in page.events) {
       final local = existing[event.payload.eventUuid];
@@ -379,7 +378,7 @@ class HistoryRepository {
         startMark: page.startMark,
       );
     }
-    if (!wasRestored) return false;
+    if (page.nextCursor != null) return false;
     final waiting =
         await (_db.update(_db.historyEvents)..where(
               (t) => t.pendingUpload.equals(false) & t.serverRevision.isNull(),

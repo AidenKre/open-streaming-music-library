@@ -7,6 +7,8 @@ import 'package:frontend/database/database.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'taken_history.dart';
+
 /// The instance the test session is bound to, and another one.
 const boundInstance = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const otherInstance = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -63,6 +65,9 @@ class StampedServer {
   (int, Object?) Function(List<String> eventUuids) onPostHistory = (uuids) =>
       (200, {'acknowledged': uuids});
 
+  /// The listens and clicks that were acknowledged.
+  final _history = TakenHistory();
+
   List<String> requestsMatching(String prefix) => [
     for (final r in requests)
       if (r.startsWith(prefix)) r,
@@ -113,21 +118,21 @@ class StampedServer {
         return _answer(status, body);
       }
       if (req.method == 'POST' && segs.length == 1 && segs[0] == 'history') {
-        final events = (jsonDecode(req.body) as Map)['events'] as List;
+        final events = TakenHistory.eventsOf(req.body);
         final (status, body) = onPostHistory([
-          for (final e in events) (e as Map)['event_uuid'] as String,
+          for (final e in events) e['event_uuid']! as String,
         ]);
+        if (body case {'acknowledged': final List<Object?> acknowledged}) {
+          _history.keep(events, acknowledged);
+        }
         return _answer(status, body);
       }
       if (req.method == 'GET' &&
           segs.length == 2 &&
           segs[0] == 'history' &&
           segs[1] == 'changes') {
-        return _answer(200, {
-          'events': <dynamic>[],
-          'nextCursor': null,
-          'latestRevision': 0,
-        });
+        final after = int.parse(req.url.queryParameters['after']!);
+        return _answer(200, _history.changes(after));
       }
       return _answer(404, {'detail': 'not scripted'});
     }),
