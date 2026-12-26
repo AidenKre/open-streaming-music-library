@@ -13,11 +13,11 @@ from typing import NoReturn
 import pytest
 
 from app.models.track import Track
+from app.models.write_mode import WriteMode
 from app.services import master_replace
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
 from app.services.file_ops import MoveResult
-from app.services.track_edit import WriteMode
 from app.services.track_editor import TrackEditor, reconcile_journal
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must

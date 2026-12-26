@@ -7,3 +7,8 @@ targets:
             default: lib/database/database.dart
           schema_dir: drift_schemas/
           test_dir: test/drift/
+          sql:
+            dialect: sqlite
+            options:
+              known_functions:
+                order_text: "text (text null, int)"

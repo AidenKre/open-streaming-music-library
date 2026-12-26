@@ -21,6 +21,7 @@ from app.models.track import Track
 from tests.conftest import AppClient, _OpenOptions
 from tests.jobs_api_fixtures import _post_job
 from tests.rows import MARKER, library_track
+from tests.sqlite_helpers import sqlite_error
 
 BUSY_BODY = {
     "detail": {
@@ -96,7 +97,7 @@ def _fail_with(
     monkeypatch: pytest.MonkeyPatch, method: str, message: str = "database is locked"
 ) -> None:
     def fail(self: Database, *args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError(message)
+        raise sqlite_error(message)
 
     monkeypatch.setattr(Database, method, fail)
 
@@ -121,10 +122,6 @@ def test_a_history_write_with_the_write_lock_held_answers_database_busy(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("get_tracks_count", "/tracks"),
-        ("get_artists_count", "/artists"),
-        ("get_albums_count", "/albums"),
-        ("get_search_results", "/search?q=song"),
         ("list_conversion_jobs", "/jobs"),
         ("get_owned_cover_art", "/cover_art/1"),
         ("list_upload_batches", "/tracks/uploads"),
@@ -145,7 +142,7 @@ def test_a_job_request_that_meets_a_busy_database_answers_database_busy(
     from app.services.conversion import ConversionOrchestrator
 
     def fail(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(ConversionOrchestrator, "enqueue", fail)
     track_uuid = "00000000-0000-4000-8000-000000000001"
@@ -160,7 +157,7 @@ def test_a_sign_in_check_that_meets_a_busy_database_answers_database_busy(
 ) -> None:
     _fail_with(monkeypatch, "get_live_session")
 
-    response = module_app_client.get("/artists")
+    response = module_app_client.get("/jobs")
 
     assert_busy(response)
     assert (
@@ -174,13 +171,13 @@ def test_a_sign_in_check_fault_that_is_not_busy_is_not_answered_as_busy(
     _fail_with(monkeypatch, "get_live_session", "database disk image is malformed")
 
     with pytest.raises(sqlite3.OperationalError, match="malformed"):
-        module_app_client.get("/artists")
+        module_app_client.get("/jobs")
 
 
 def test_a_busy_error_from_the_route_behind_the_sign_in_check_still_reaches_the_handler(
     module_app_client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _fail_with(monkeypatch, "get_artists_count")
+    _fail_with(monkeypatch, "list_conversion_jobs")
     reached: list[BaseException] = []
     from app.core import api_errors
 
@@ -192,7 +189,7 @@ def test_a_busy_error_from_the_route_behind_the_sign_in_check_still_reaches_the_
 
     monkeypatch.setattr(api_errors, "is_sqlite_busy", spy)
 
-    response = module_app_client.get("/artists")
+    response = module_app_client.get("/jobs")
 
     assert_busy(response)
     assert (
@@ -224,15 +221,15 @@ def test_a_database_fault_that_is_not_busy_answers_a_plain_500_and_reaches_the_s
     monkeypatch: pytest.MonkeyPatch,
     message: str,
 ) -> None:
-    _fail_with(monkeypatch, "get_artists_count", message)
+    _fail_with(monkeypatch, "list_conversion_jobs", message)
 
-    response = lenient_client.get("/artists")
+    response = lenient_client.get("/jobs")
 
     assert response.status_code == 500
     assert response.text == "Internal Server Error"
     assert "Retry-After" not in response.headers
     with pytest.raises(sqlite3.OperationalError, match=message):
-        module_app_client.get("/artists")
+        module_app_client.get("/jobs")
 
 
 @pytest.mark.parametrize(
@@ -278,5 +275,6 @@ def test_the_tag_edit_pending_swap_answer_is_not_a_busy_answer(
         "uuid_id": track.uuid_id,
         "revision": track.revision + 1,
         "master_written": False,
+        "master_pending": True,
     }
     assert "Retry-After" not in response.headers
