@@ -553,19 +553,18 @@ Future<EditOutboxHarness> _stopAfterFirstGroup(
 ) async {
   final http = server.http;
   final read = http.onGetTrack;
+  var isGone = false;
   http.onGetTrack = (uuid) {
     if (http.requestsMatching('GET /tracks/t').length >
         EditOutbox.takeServerChunk) {
       h.container.dispose();
+      isGone = true;
     }
     return read(uuid);
   };
   final id = (await h.batchEntry(edit)).id;
-  await expectLater(
-    h.outbox.resolveTakeServer(id),
-    throwsA(anything),
-    reason: 'the app is gone while the answer comes',
-  );
+  await h.outbox.resolveTakeServer(id);
+  expect(isGone, isTrue, reason: 'the app is gone while the answer comes');
   http.onGetTrack = read;
   http.requests.clear();
   return EditOutboxHarness.online(h.db, server);

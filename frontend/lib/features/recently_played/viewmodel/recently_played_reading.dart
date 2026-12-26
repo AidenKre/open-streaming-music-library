@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:frontend/features/recently_played/viewmodel/played_lists.dart';
 import 'package:frontend/features/recently_played/viewmodel/recently_played_place.dart';
 import 'package:frontend/models/app/sync_line.dart';
-import 'package:frontend/models/device_time_text.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/models/playable_list.dart';
@@ -16,6 +13,7 @@ import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/today.dart';
 import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -67,7 +65,7 @@ final recentlyPlayedReadingProvider = Provider.autoDispose
       final lists = ref.watch(playedListsProvider(place));
       final playable = _playableOf(place, lists);
       // The words for a time change with the day.
-      ref.watch(_todayProvider);
+      ref.watch(todayProvider);
       return (
         lists: lists,
         isDownloadedOnly: lists.isDownloadedOnly,
@@ -120,15 +118,3 @@ LibraryItem _itemOf(Object entity) => switch (entity) {
   final TrackUI track => TrackItem(track),
   _ => throw ArgumentError.value(entity, 'entity', 'not a library item'),
 };
-
-/// The calendar day on the device. It looks at the clock again and again, as a
-/// timer that waits for midnight stands still while the device sleeps.
-final _todayProvider = Provider.autoDispose<DateTime>((ref) {
-  final clock = ref.watch(clockProvider);
-  final today = localDateOf(clock.nowUtcMs());
-  final timer = Timer.periodic(const Duration(minutes: 1), (_) {
-    if (localDateOf(clock.nowUtcMs()) != today) ref.invalidateSelf();
-  });
-  ref.onDispose(timer.cancel);
-  return today;
-});

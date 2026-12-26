@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/artist/artist_viewmodel.dart';
+import 'package:frontend/features/artist/view/artist_section_heading.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/ui/library_row.dart';
 import 'package:frontend/ui/common/order_button.dart';
@@ -18,6 +19,7 @@ void main() {
   _orderTests();
   _moreTests();
   _emptyTests();
+  _emptyWidthTests();
 }
 
 final _waysBack = {
@@ -193,5 +195,22 @@ void _emptyTests() {
       window: compactWindow,
     );
     expect(wordsOfPage(tester), contains('No singles'));
+  });
+}
+
+void _emptyWidthTests() {
+  testWidgets('on a wide page the sentence of an empty full list ends at the '
+      'right margin', (tester) async {
+    await showArtist(
+      tester,
+      artistState(content: fullList(.singles, rows: [])),
+      window: wideWindow,
+    );
+    // The window is 1280 wide, its rows end 54 before that, and the sentence
+    // stands 16 inside them.
+    expect(
+      tester.getRect(find.byType(EmptyArtistSection)).right,
+      closeTo(1210, 0.1),
+    );
   });
 }
