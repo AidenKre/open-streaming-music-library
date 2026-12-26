@@ -9,6 +9,10 @@ TAG_EDIT_WAIT_S = 5.0
 # saved and is about to put its new file into place.
 FILE_SWAP_WAIT_S = 2.0
 
+# A swap that ends this close to that wait counts as late: a request can see the
+# save, and begin its wait, before the save has returned to its writer.
+FILE_SWAP_MARGIN_S = 0.5
+
 
 class TrackLocks(KeyedLocks[str]):
     """Per-uuid mutual exclusion for track mutations.

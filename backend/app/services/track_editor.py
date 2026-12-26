@@ -6,10 +6,9 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
@@ -21,7 +20,7 @@ from app.core.permission_refusal import (
     report_permission_refusal,
 )
 from app.database import DatabaseError, DatabaseRefused
-from app.database.batch_edits import BatchPlanChanged, PreparedCopy, SavedBatch, batch_answer
+from app.database.batch_edits import PreparedCopy, SavedBatch, batch_answer
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import SIZE_UNCHANGED, RevisionConflict, normalize_edit_fields
@@ -33,7 +32,7 @@ from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
 from app.services.edit_paths import assert_track_within
 from app.services.ffmpeg_runner import ToolOptions
-from app.services.file_ops import is_another_spelling_of, is_occupied
+from app.services.file_ops import flush_moves, is_another_spelling_of, is_occupied
 from app.services.identity_wakeup import Notifier
 from app.services.import_outcome import FileSignature, file_signature, is_replaced
 
@@ -52,19 +51,22 @@ from app.services.journal_settle import reconcile_journal  # noqa: F401
 from app.services.master_replace import (
     Move,
     MoveRefused,
+    delete_copies,
+    end_rows,
+    groups,
     move_all_to_new_paths,
     move_to_new_path,
     refuse_taken_paths,
     report_move_refusal,
 )
 from app.services.metadata import TagWriteError, is_wav, write_metadata_tags
-from app.services.organizer import flush_move, sanitized_destination_path
+from app.services.organizer import sanitized_destination_path
 from app.services.path_sanitize import assert_within
-from app.services.planned_copy import PlannedCopy, tags_of_edit
+from app.services.planned_copy import BatchPlan, PlannedCopy, tags_of_edit
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
 from app.services.track_edit_errors import MasterFileRefused, NewFolderRefused, TagEditDiskFull
-from app.services.track_locks import FILE_SWAP_WAIT_S
+from app.services.track_locks import FILE_SWAP_MARGIN_S, FILE_SWAP_WAIT_S
 from app.services.work_pool import Slot
 
 
@@ -111,6 +113,10 @@ logger = logging.getLogger(__name__)
 # Room a tag edit reserves beyond the sources' sizes for its staged copies.
 TAG_WRITE_HEADROOM_BYTES = 16 * 1024 * 1024
 
+# A batch gives the room of its finished copies back at the latest once they are
+# this large: until then they count twice, on the disk and as reserved.
+ROOM_GIVEN_BACK_AT_BYTES = 256 * 1024 * 1024
+
 # How often at most a batch looks at all its tracks again while it copies their files.
 CHANGE_CHECKS = 100
 
@@ -123,37 +129,6 @@ def _refuse_changed_file(copy: PlannedCopy) -> None:
     if copy.moves and is_current_master(str(copy.source), str(copy.dest)):
         return
     raise MasterWriteError("the file changed on the server during the edit")
-
-
-@dataclass(frozen=True)
-class _BatchPlan:
-    """A batch edit that writes files, as it was found before the first look at one."""
-
-    library: Library
-    request: TrackBatchEditRequest
-    edits: dict[str, dict]
-    """The fields of each track, by uuid."""
-
-    base_revisions: dict[str, int | None]
-
-    def refuse_if_changed(self) -> None:
-        """Raise what the save would when the batch is no longer the one that was planned."""
-        if self.library.plan_batch_edit(self.request) != self.edits:
-            raise BatchPlanChanged()
-
-    def unchanged_track(self, uuid_id: str) -> Track:
-        """The track, still as the request lists it. Refuses the batch when it is not: its
-        file may be another one, elsewhere, or in quarantine, where it would pass for a
-        missing one."""
-        track = self.library.get_track_by_uuid(uuid_id)
-        if (
-            track is None
-            or track.revision != self.base_revisions[uuid_id]
-            or self.library.is_pending_deletion(uuid_id)
-        ):
-            self.refuse_if_changed()
-            raise BatchPlanChanged()
-        return track
 
 
 class BatchTurns(Protocol):
@@ -202,6 +177,18 @@ def _saving_an_edit() -> Iterator[None]:
         raise
 
 
+class _Swapped(NamedTuple):
+    """A file whose swap is made (or not needed any more) and whose journal row
+    ``entry`` is still to be ended."""
+
+    uuid_id: str
+    master: Path
+    temp: Path
+    entry: int
+    late: bool
+    """Requests may have given up their wait and got the old file."""
+
+
 @contextlib.contextmanager
 def _staged_copies() -> Iterator[dict[str, Path]]:
     """Staged copies by uuid, to be filled in; all are deleted when the block raises."""
@@ -209,8 +196,7 @@ def _staged_copies() -> Iterator[dict[str, Path]]:
     try:
         yield staged
     except BaseException:
-        for temp in staged.values():
-            temp.unlink(missing_ok=True)
+        delete_copies(staged.values())
         raise
 
 
@@ -314,12 +300,12 @@ class TrackEditor:
             if isinstance(edits, SavedBatch):
                 saved = edits
             else:
-                plan = _BatchPlan(library, request, edits, request.base_revisions())
+                plan = BatchPlan(library, request, edits, request.base_revisions())
                 saved = self._apply_batch_with_masters(plan, turns, on_prepared)
         return batch_answer(str(request.batch_id), saved, library.unfinished_batch_files(saved))
 
     def _apply_batch_with_masters(
-        self, plan: _BatchPlan, turns: BatchTurns, on_prepared: Callable[[int], None]
+        self, plan: BatchPlan, turns: BatchTurns, on_prepared: Callable[[int], None]
     ) -> SavedBatch:
         copies = self._plan_copies(plan, turns)
         check_every = math.ceil(len(copies) / CHANGE_CHECKS)
@@ -332,18 +318,15 @@ class TrackEditor:
                 with _staged_copies() as staged:
                     without_copy = len(plan.edits) - len(copies)
                     on_prepared(without_copy)
-                    for copy in copies:
-                        if len(staged) % check_every == 0:
-                            plan.refuse_if_changed()
-                        with (
-                            turns.copying(copy.uuid_id) as slot,
-                            _batch_step(copy.uuid_id, copy.title),
-                        ):
-                            plan.unchanged_track(copy.uuid_id)
-                            _refuse_changed_file(copy)
-                            staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
-                        self._give_back(reservation, copy.original_signature.size)
-                        on_prepared(without_copy + len(staged))
+                    for group in groups(copies):
+                        finished = 0  # bytes of copies whose room is still reserved
+                        for copy in group:
+                            look = len(staged) % check_every == 0
+                            staged[copy.uuid_id] = self._copy_in_turn(plan, turns, copy, look)
+                            on_prepared(without_copy + len(staged))
+                            finished += copy.original_signature.size
+                            last = copy is group[-1]
+                            finished = self._give_back_finished(reservation, finished, last)
                     save_turn.enter_context(turns.saving())
                     # Before a copy is placed where a changed track's file may be by now.
                     plan.refuse_if_changed()
@@ -355,7 +338,19 @@ class TrackEditor:
         self._notify_identity()
         return saved
 
-    def _plan_copies(self, plan: _BatchPlan, turns: BatchTurns) -> list[PlannedCopy]:
+    def _copy_in_turn(
+        self, plan: BatchPlan, turns: BatchTurns, copy: PlannedCopy, look_at_all: bool
+    ) -> Path:
+        """The staged copy of one track's file; ``look_at_all`` first looks whether
+        the batch is still the one that was planned."""
+        if look_at_all:
+            plan.refuse_if_changed()
+        with turns.copying(copy.uuid_id) as slot, _batch_step(copy.uuid_id, copy.title):
+            plan.unchanged_track(copy.uuid_id)
+            _refuse_changed_file(copy)
+            return self._stage_edited_copy(copy, slot)
+
+    def _plan_copies(self, plan: BatchPlan, turns: BatchTurns) -> list[PlannedCopy]:
         """The new files the batch makes, once every track's file was looked at and
         nothing lies where one of them would go. When something does, a batch that
         changed meanwhile is refused as changed: it may be a listed track's own file,
@@ -402,7 +397,7 @@ class TrackEditor:
                     self._finish_kept_rows(library, copy.uuid_id)
 
     def _save_batch(
-        self, plan: _BatchPlan, copies: Sequence[PlannedCopy], staged: dict[str, Path]
+        self, plan: BatchPlan, copies: Sequence[PlannedCopy], staged: dict[str, Path]
     ) -> SavedBatch:
         """Place the copies that move, save every track, then swap in the others."""
         library = plan.library
@@ -439,11 +434,19 @@ class TrackEditor:
 
         def swap_all() -> None:
             tracks = not_none(saved, "the saved batch").tracks
-            for copy, temp in swaps:
-                entry = not_none(tracks[copy.uuid_id].journal_id, "the swap's journal row")
-                # The row of a refused swap stays: runtime recovery makes the swap.
-                with contextlib.suppress(OSError):
-                    self._swap_in(library, copy, temp, entry, saved_at)
+            for group in groups(swaps):
+                swapped: list[_Swapped] = []
+                for copy, temp in group:
+                    entry = not_none(tracks[copy.uuid_id].journal_id, "the swap's journal row")
+                    # The row of a refused swap stays: runtime recovery makes the swap.
+                    with contextlib.suppress(OSError):
+                        swapped.append(self._swap_in(library, copy, temp, entry, saved_at))
+                    # A late file is ended at once: until then a request can get the
+                    # new file under the version an earlier one got the old file by.
+                    if swapped and swapped[-1].late:
+                        self._finish_swaps(library, swapped)
+                        swapped = []
+                self._finish_swaps(library, swapped)
 
         try:
             return move_all_to_new_paths(
@@ -464,8 +467,7 @@ class TrackEditor:
         finally:
             # Nothing was saved, so no journal row names these.
             if saved is None:
-                for _, temp in swaps:
-                    temp.unlink(missing_ok=True)
+                delete_copies(temp for _, temp in swaps)
 
     def _without_master(
         self,
@@ -612,6 +614,14 @@ class TrackEditor:
             with contextlib.suppress(DatabaseError):
                 not_none(self._ledger, "the storage ledger").lower(reservation, nbytes)
 
+    def _give_back_finished(self, reservation: int | None, finished: int, last: bool) -> int:
+        """``_give_back`` at a group's ``last`` file, or once the bytes are
+        ``ROOM_GIVEN_BACK_AT_BYTES``. The bytes still to be given back."""
+        if not last and finished < ROOM_GIVEN_BACK_AT_BYTES:
+            return finished
+        self._give_back(reservation, finished)
+        return 0
+
     def _reserve(
         self, library: Library, subject_ref: str, copies: Sequence[PlannedCopy]
     ) -> int | None:
@@ -652,22 +662,22 @@ class TrackEditor:
             temp.unlink(missing_ok=True)
             raise
         try:
-            finished = self._swap_in(library, copy, temp, entry, monotonic())
+            swapped = self._swap_in(library, copy, temp, entry, monotonic())
         except OSError as e:
             raise MasterSwapPending(rev) from e
-        if finished:
+        if self._finish_swaps(library, [swapped]):
             self._notify_identity()
         return rev
 
     @staticmethod
     def _swap_in(
         library: Library, copy: PlannedCopy, temp: Path, entry: int, saved_at: float
-    ) -> bool:
+    ) -> _Swapped:
         """Replace the master of an edit saved ``saved_at`` (monotonic seconds) by its
-        staged copy and end its journal row ``entry``. Raises the OSError of a refused
-        replace, which is logged; the row then stays and runtime recovery makes the
-        swap. False when the row is still kept. A master that another file has replaced
-        since the copy was planned stays: the copy is dropped, so it never replaces it."""
+        staged copy; ``_finish_swaps`` then ends its journal row ``entry``. Raises the
+        OSError of a refused replace, which is logged; the row then stays and runtime
+        recovery makes the swap. A master that another file has replaced since the copy
+        was planned stays: the copy is dropped, so it never replaces it."""
         if is_replaced(copy.source, copy.original_signature):
             logger.warning("the file of %s changed before its swap: it was kept", copy.uuid_id)
             temp.unlink(missing_ok=True)
@@ -690,29 +700,24 @@ class TrackEditor:
                         type(e).__name__,
                     )
                 raise
-        flush_move(copy.source, temp)
-        # In its own short transaction: the edit committed before the replace.
-        try:
-            library.mark_audio_identity_stale(copy.uuid_id, "tag_write")
-        # Reason: The edit is complete; the kept journal row is settled later.
-        except Exception as e:  # noqa: BLE001
-            logger.warning(
-                "identity mark failed after tag write for %s: %s",
-                copy.uuid_id,
-                type(e).__name__,
-            )
-            return False
-        try:
-            late_file = monotonic() - saved_at >= FILE_SWAP_WAIT_S
-            library.delete_journal_entry(entry, late_file=late_file)
-        except DatabaseError as e:
-            logger.warning(
-                "journal row kept after tag write for %s: %s",
-                copy.uuid_id,
-                type(e).__name__,
-            )
-            return False
-        return True
+        late = monotonic() - saved_at >= FILE_SWAP_WAIT_S - FILE_SWAP_MARGIN_S
+        return _Swapped(copy.uuid_id, copy.source, temp, entry, late)
+
+    @staticmethod
+    def _finish_swaps(library: Library, swapped: Sequence[_Swapped]) -> bool:
+        """Flush the folders of the swapped files and end their rows, in one commit
+        after the edit's own (``end_rows``). False when a row is kept."""
+        flush_moves([(s.master, s.temp) for s in swapped])
+        stayed = end_rows(
+            swapped,
+            lambda rows: library.finish_swaps(
+                [s.entry for s in rows], late=[s.entry for s in rows if s.late]
+            ),
+            lambda s, e: logger.warning(
+                "journal row kept after tag write for %s: %s", s.uuid_id, type(e).__name__
+            ),
+        )
+        return not stayed
 
     def _notify_identity(self) -> None:
         """Wake the identity worker; call only after the marking txn committed."""
