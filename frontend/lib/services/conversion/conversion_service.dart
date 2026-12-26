@@ -89,16 +89,10 @@ class ConversionService {
   static ConversionRefused? _refusalBySync(SyncLine? end) => switch (end) {
     NoSyncLine() => null,
     // Another try cannot help.
-    SyncRefusedLine(message: final sentence?) ||
-    ServerRestoredLine(message: final sentence?) => ConversionRefused(sentence),
-    null ||
-    SyncingLine() ||
-    SyncFailedLine() ||
-    SyncRefusedLine() ||
-    ServerRestoredLine() ||
-    ListensRestoredLine() => const ConversionRefused(
-      "Couldn't sync with the server. Try again.",
-    ),
+    SyncRefusedLine(:final message) ||
+    ServerRestoredLine(:final message) => ConversionRefused(message),
+    null || SyncingLine() || SyncFailedLine() || ListensRestoredLine() =>
+      const ConversionRefused("Couldn't sync with the server. Try again."),
   };
 
   /// Online + a fresh completed sync + no pending edit for the track + the

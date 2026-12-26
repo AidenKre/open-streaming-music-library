@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
 
+import '../../helpers/answer_keys.dart';
+
 Map<String, Object?> _track({int revision = 8, bool written = true}) => {
   'uuid_id': 'uuid-1',
   'revision': revision,
@@ -10,17 +12,25 @@ Map<String, Object?> _track({int revision = 8, bool written = true}) => {
 
 Map<String, Object?> _result(List<Object?> tracks) => {
   'batch_id': 'batch-1',
+  'changed_count': tracks.length,
+  'renamed_albums': const <Object?>[],
   'tracks': tracks,
 };
 
 const _running = <String, Object?>{
+  'batch_id': 'batch-1',
   'status': 'running',
   'track_count': 4,
   'tracks_prepared': 1,
+  'files_pending': null,
+  'result': null,
 };
 
 final _saved = <String, Object?>{
+  'batch_id': 'batch-1',
   'status': 'saved',
+  'track_count': 1,
+  'tracks_prepared': 1,
   'files_pending': 2,
   'result': _result([_track()]),
 };
@@ -30,14 +40,15 @@ BatchEditAnswer _answer(Map<String, Object?> json) =>
 
 final _unreadable = throwsA(isA<FormatException>());
 
-/// [read] takes [answer], and refuses it without any one of its fields or with
-/// a text in its place.
+/// [read] takes [answer], and refuses it without any one of [fields], or with a
+/// list in its place. They are all that [answer] has unless given.
 void _needsEachField(
   Map<String, Object?> answer,
-  Object? Function(Map<String, Object?> json) read,
-) {
+  Object? Function(Map<String, Object?> json) read, {
+  Iterable<String>? fields,
+}) {
   read(answer);
-  for (final field in answer.keys) {
+  for (final field in fields ?? answer.keys) {
     expect(
       () => read({...answer}..remove(field)),
       _unreadable,
@@ -55,8 +66,16 @@ void _neededFieldTests() {
   test('an answer about a batch without a needed field, or with one of '
       'another type, cannot be read', () {
     _needsEachField(_track(), (track) => _answer(_result([track])));
-    _needsEachField(_running, batchEditStatusFromJson);
-    _needsEachField(_saved, batchEditStatusFromJson);
+    _needsEachField(
+      _running,
+      batchEditStatusFromJson,
+      fields: ['status', 'track_count', 'tracks_prepared'],
+    );
+    _needsEachField(
+      _saved,
+      batchEditStatusFromJson,
+      fields: ['status', 'files_pending', 'result'],
+    );
     _needsEachField(
       {'uuid_id': 'uuid-1', 'current_revision': 9},
       (track) => batchEditConflictsFromJson({
@@ -81,6 +100,10 @@ void _neededFieldTests() {
 void _readTests() {
   test('the answers about a batch give the revisions, the files not written '
       'and how far it is', () {
+    expectAnswerKeys('BatchEditStatus', _running);
+    expectAnswerKeys('BatchEditStatus', _saved);
+    expectAnswerKeys('BatchEditResponse', _result([]));
+    expectAnswerKeys('BatchEditedTrack', _track());
     expect(_answer(const {'batch_id': 'batch-1'}), const BatchEditRunning());
     expect(
       batchEditStatusFromJson(_running),

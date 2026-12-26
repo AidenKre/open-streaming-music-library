@@ -1,10 +1,9 @@
-"""Shared opt-in pytest fixtures for new upload tests (older files still
-define their own copies). A test module imports the ones it uses::
+"""Shared pytest fixtures for upload tests, and helpers for a started app.
 
-    from tests.upload_test_fixtures import music, uploads_root  # noqa: F401
-
-Nothing here is in ``conftest.py``. The plain helpers stay in the five
-``upload_*_fixtures.py`` modules.
+``conftest.py`` lists this module in ``pytest_plugins``, so any test takes a
+fixture by its name, without an import. A test file that defines a fixture of
+the same name, such as ``client``, gets its own. The classes and functions are
+imported as usual.
 """
 
 from collections.abc import Callable, Iterator

@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/playback/playback_engine.dart';
 
 import '../helpers/running_queue.dart';
 
 void main() {
   _lastTrackTests();
   _restoredTests();
+  _refusedWriteTest();
 }
 
 const _place = Duration(seconds: 40);
@@ -54,4 +56,29 @@ void _restoredTests() {
       expect((await queue.repo.getActiveSession())?.repeatMode, repeat.name);
     });
   }
+}
+
+void _refusedWriteTest() {
+  test('a repeat mode that cannot be stored is neither shown nor used, and '
+      'the next press takes it', () async {
+    final queue = await RunningQueue.create(['c', 'b', 'a']);
+    await queue.start(['a', 'b', 'c'], at: 'b');
+    for (final (mode, loop) in [
+      (QueueRepeatMode.off, EngineLoopMode.off),
+      (QueueRepeatMode.all, EngineLoopMode.all),
+      (QueueRepeatMode.one, EngineLoopMode.one),
+    ]) {
+      queue.failNextRepeatWrite();
+      await expectLater(
+        queue.player.cycleQueueRepeatMode(),
+        throwsA(isA<StateError>()),
+      );
+      expect(queue.state.queue.repeatMode, mode);
+      expect(queue.engine.lastLoopMode, loop, reason: mode.name);
+      expect((await queue.repo.getActiveSession())?.repeatMode, mode.name);
+      await queue.player.cycleQueueRepeatMode();
+    }
+    expect(queue.state.queue.repeatMode, QueueRepeatMode.off);
+    expect(queue.engine.lastLoopMode, EngineLoopMode.off);
+  });
 }

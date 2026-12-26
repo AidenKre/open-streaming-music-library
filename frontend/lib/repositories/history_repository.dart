@@ -267,7 +267,7 @@ class HistoryRepository {
       var full = false;
       for (final row in rows) {
         final event = _payload(row.readTable(history));
-        final bytes = _eventBytes(event);
+        final bytes = _jsonBytes(event.toJson());
         if (_emptyBodyBytes + bytes > byteLimit) {
           await _recordFailureIn(
             event.eventUuid,
@@ -285,10 +285,7 @@ class HistoryRepository {
       }
       if (full || rows.length < eventLimit) break;
     }
-    if (events.isEmpty) return null;
-    final body = _encode(events);
-    assert(body.length == size, 'batch size accounting drifted');
-    return HistoryUploadBatch(events, body);
+    return events.isEmpty ? null : HistoryUploadBatch(events);
   });
 
   /// Clears `pending_upload` only for [submitted] UUIDs the server
@@ -560,19 +557,12 @@ class HistoryRepository {
             .go();
       });
 
-  static final _emptyBodyBytes = _encode(const []).length;
+  static final _emptyBodyBytes = _jsonBytes(
+    HistoryUploadBatch(const []).toJson(),
+  );
 
-  static int _eventBytes(HistoryEventPayload event) =>
-      utf8.encode(jsonEncode(event.toJson())).length;
-
-  static Uint8List _encode(List<HistoryEventPayload> events) =>
-      Uint8List.fromList(
-        utf8.encode(
-          jsonEncode({
-            'events': [for (final event in events) event.toJson()],
-          }),
-        ),
-      );
+  static int _jsonBytes(Map<String, Object?> json) =>
+      utf8.encode(jsonEncode(json)).length;
 
   static HistoryEventPayload _payload(HistoryEvent row) => HistoryEventPayload(
     eventUuid: row.eventUuid,

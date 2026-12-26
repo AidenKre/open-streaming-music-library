@@ -20,6 +20,7 @@ from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     zip_of_marker,
 )
 from tests.owned_database import add_test_user
+from tests.rows import stored_tracks
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
 pytestmark = pytest.mark.usefixtures("import_marker_media")
@@ -52,7 +53,7 @@ def test_an_archive_imports_when_the_data_folder_is_on_another_disk(
         _drain_imports(c)
         db = c.app.state.database
 
-    assert [t.metadata.title for t in Library(db, sam_id).get_tracks()] == ["Lucky"]
+    assert [t.metadata.title for t in stored_tracks(Library(db, sam_id))] == ["Lucky"]
     unpack = music / ".import-unpack" / f"u{sam_id}"
     assert any(source.is_relative_to(unpack) for source in sources), sources
 

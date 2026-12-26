@@ -34,7 +34,7 @@ from tests.import_startup_fixtures import WATCH
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.owned_database import add_test_user
-from tests.rows import must
+from tests.rows import must, stored_tracks
 
 
 def test_both_watchers_stop_accepting_work_before_either_is_drained(
@@ -156,7 +156,7 @@ def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a
         for site, cmd, _ in mp3_import_probes.calls
         if site == "ingestion"
     ] == ["Airbag.mp3"]
-    tracks = db.get_tracks(owner_id=sam)
+    tracks = stored_tracks(db, owner_id=sam)
     assert len(tracks) == 1
     library_files = sorted(p for p in (tmp / "music").rglob("*") if p.is_file())
     assert library_files == sorted(t.file_path for t in tracks)
@@ -175,11 +175,11 @@ def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a
     with caplog.at_level(logging.INFO):
         outcome = ingestor.ingest(archive, imported_dir=folder / ".imported")
     assert outcome is ImportOutcome.IMPORTED
-    assert sorted(must(t.metadata.title) for t in db.get_tracks(owner_id=sam)) == [
+    assert sorted(must(t.metadata.title) for t in stored_tracks(db, owner_id=sam)) == [
         "Airbag",
         "Lucky",
     ]
-    assert len(db.get_tracks(owner_id=sam)) == 2
+    assert len(stored_tracks(db, owner_id=sam)) == 2
     # Airbag is already in the library behind a live track holding the same
     # bytes and Lucky is imported now, so every member is in and the archive is
     # deleted, not set aside (the zip goes once every song in it is imported).
