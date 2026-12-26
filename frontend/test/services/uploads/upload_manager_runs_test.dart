@@ -551,7 +551,7 @@ void _freshManagerTests() {
           music.path,
           walk,
           autoImport: false,
-          onRunStored: () => stored++,
+          onRunStored: (_) => stored++,
         ),
         throwsA(isA<UploadsUnavailable>()),
       );
@@ -578,7 +578,7 @@ void _freshManagerTests() {
       });
       h.manager = h.build();
       final walk = await h.manager.walkFolder(music.path);
-      var stored = 0;
+      final stored = <String>[];
       var finished = false;
 
       final adding = h.manager
@@ -586,19 +586,19 @@ void _freshManagerTests() {
             music.path,
             walk,
             autoImport: false,
-            onRunStored: () => stored++,
+            onRunStored: stored.add,
           )
           .whenComplete(() => finished = true);
       await entered.future;
 
-      expect(stored, 1);
+      expect(stored, hasLength(1));
       expect(finished, isFalse);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.preparing);
 
       answer.complete(const {});
       await adding;
-      expect(stored, 1);
+      expect(stored, [run.runId]);
     });
 
     test('a continue stopped after its walk and before it writes answers '
@@ -644,7 +644,7 @@ void _freshManagerTests() {
           music.path,
           stopped: () => ++asks > walkAsks + 1,
         ),
-        isFalse,
+        isNull,
       );
       await h.pump();
 
