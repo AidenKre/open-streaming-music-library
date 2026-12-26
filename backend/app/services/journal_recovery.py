@@ -478,9 +478,8 @@ def finish_kept_journal_rows(
     A conversion's row whose staged copy is still there is left to the next start.
     Any other row is considered (a tag edit whose swap was refused is replayed; a
     move that was not made, or was taken back, loses its row and then its copy),
-    but only while no
-    writer holds the track's lock (every journal writer holds it, so a held lock
-    means one is in flight and the row is skipped). Under the lock the row is
+    but only while no writer holds the track's lock (every journal writer holds it,
+    so a held lock means one is in flight and the row is skipped). Under the lock the row is
     re-read and re-checked, then finished through runtime recovery
     (``reconcile_one``). A failure leaves the row for the next pass or for
     startup. ``reported`` (a set the caller keeps across passes) logs a row that

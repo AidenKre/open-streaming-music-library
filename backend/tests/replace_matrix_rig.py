@@ -1628,12 +1628,11 @@ RUNTIME_PATHS = ("edit", "conversion", "idle")
 
 
 def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) -> tuple:
-    """One runtime recovery path over the writer's rows: the same track's next edit
-    that writes the file, its next conversion request, or the regular pass. ``held``:
-    the rows wait for the next start, so the first two are refused and every row
-    stays. Otherwise both are accepted with no row left, and the pass finishes each
-    row but a conversion's with a staged copy. Returns (the running server finished
-    the rows, the revisions a next edit took: its own, one per earlier edit's file)."""
+    """One runtime recovery path over the writer's rows: the track's next edit that
+    writes the file, its next conversion request, or the regular pass. ``held``: the
+    rows wait for the next start, so the first two are refused and every row stays.
+    Else both are accepted with no row left, and the pass finishes each row but a
+    conversion's with a staged copy. Returns (rows finished, revisions an edit took)."""
     rows = world.journal()
     finishable = [
         r
