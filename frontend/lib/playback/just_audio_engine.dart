@@ -229,7 +229,6 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   Future<void> refreshWithheldMediaTokens() async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
-    final position = _player.position;
     final changes = <_Replacement>[];
     for (final old in _issued) {
       if (!old.tokenWithheld) continue;
@@ -238,6 +237,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       changes.add((old: old, replacement: old.withBuilt(built)));
     }
     if (changes.isEmpty) return;
+    Duration? beforeReset;
     if ((_failedSinceLoad || _pauseFailedSinceSeed) &&
         changes.any((c) => c.old.entry.itemId == currentItemId)) {
       // The same reset a new seed does (see [setSeed]): after a source error
@@ -245,6 +245,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _failedSinceLoad = false;
       _pauseFailedSinceSeed = false;
       _playIssued = false;
+      // The stop can lose the position.
+      beforeReset = _player.position;
       unawaited(
         _player.stop().catchError((Object error) {
           _logError('Reset stop failed', error);
@@ -257,7 +259,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         generation,
         changes,
         seekItem: currentItemId,
-        seekTo: position,
+        seekTo: beforeReset,
       );
     });
   }
@@ -311,14 +313,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           source,
   ];
 
-  /// Does the same in the native player, and seeks [seekItem] to [seekTo] once
-  /// it is replaced. False when a step failed or a newer seed took over.
+  /// Does the same in the native player, and seeks [seekItem] back once it is
+  /// replaced: to [seekTo], else to where the player stands now, behind what
+  /// waited. False when a step failed or a newer seed took over.
   Future<bool> _replaceNatively(
     int generation,
     List<_Replacement> changes, {
     int? seekItem,
-    Duration seekTo = Duration.zero,
+    Duration? seekTo,
   }) async {
+    final position = seekTo ?? _player.position;
+    final kept = _playedOnItem == null ? seekItem : null;
     for (final (:old, :replacement) in changes) {
       final index = _indexOfSource(_applied, old);
       if (index == null) continue;
@@ -326,10 +331,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       if (!await _nativeInsert(generation, index, _latest(replacement))) {
         return false;
       }
-      if (seekItem != null &&
-          old.entry.itemId == seekItem &&
-          _live(generation)) {
-        await _nativeSeek(seekTo, _targetOf(_applied[index]), index: index);
+      if (old.entry.itemId == kept && _live(generation)) {
+        await _nativeSeek(position, _targetOf(_applied[index]), index: index);
       }
     }
     return true;
@@ -712,11 +715,10 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
     _structural(PlaybackTransitionCause.sourceRefresh, (generation) async {
       final currentPosition = _player.position;
+      final kept = _playedOnItem == null ? currentItemId : null;
       if (!await _replaceNatively(generation, rebuilt)) return;
-      if (rescueTarget == null &&
-          currentChange != null &&
-          currentItemId != null) {
-        final localIndex = _indexOf(_applied, currentItemId);
+      if (rescueTarget == null && currentChange != null && kept != null) {
+        final localIndex = _indexOf(_applied, kept);
         if (localIndex != null && _live(generation)) {
           await _nativeSeek(
             currentPosition,
@@ -855,17 +857,17 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _playTakenBack = null;
     final token = ++_seekToken;
     _enqueue((_) async {
-      if (token != _seekToken || _hasPlayedOn) return;
+      if (token != _seekToken || _playedOnItem != null) return;
       await _nativeSeek(position, _currentTarget());
     }, transitionCause: PlaybackTransitionCause.userSeek);
   }
 
-  /// Whether the plugin is proven to have gone on from the committed item:
-  /// a seek that has waited is not made in the track that followed.
-  bool get _hasPlayedOn {
-    if (_reportsPending) return false;
+  /// The item the plugin is proven to have gone on to from the committed one:
+  /// what has waited does not take it back from there.
+  int? get _playedOnItem {
+    if (_reportsPending) return null;
     final item = _itemIdForIndex(_player.currentIndex);
-    return item != null && item != _committedCurrentItemId;
+    return item == _committedCurrentItemId ? null : item;
   }
 
   @override
@@ -983,51 +985,49 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _streamQuality = quality;
   }
 
-  /// Replace only the currently-playing source with one built at [quality]
-  /// and seek to [seekTo]. Used for temporary quality changes so the current
-  /// track rebuffers at the new quality without touching the rest of the queue.
+  /// Replace only the currently-playing source with one built at the present
+  /// quality and go on where it stands. Used for temporary quality changes so
+  /// the current track rebuffers without touching the rest of the queue.
   @override
-  Future<void> rebuildCurrentSource(String quality, Duration seekTo) async {
+  Future<void> rebuildCurrentSource() async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
     if (currentItemId == null) return;
     final localIndex = _indexOf(_issued, currentItemId);
     if (localIndex == null) return;
 
-    _streamQuality = quality;
     final old = _issued[localIndex];
     final changes = <_Replacement>[
       (old: old, replacement: _rebuilt(old, old.entry)),
     ];
     _issue(changes);
 
-    _structural(PlaybackTransitionCause.qualityRebuild, (generation) async {
-      await _replaceNatively(
-        generation,
-        changes,
-        seekItem: currentItemId,
-        seekTo: seekTo,
-      );
-    });
+    _structural(
+      PlaybackTransitionCause.qualityRebuild,
+      (generation) =>
+          _replaceNatively(generation, changes, seekItem: currentItemId),
+    );
   }
 
-  /// Replace all loaded sources with ones built at [quality] and seek to
-  /// [seekTo] in the current track. Used for full quality changes so the entire
-  /// ahead-buffered window rebuffers at the new quality.
+  /// Replace all loaded sources with ones built at the present quality and go
+  /// on where the current track stands. Used for full quality changes so the
+  /// entire ahead-buffered window rebuffers.
   @override
-  Future<void> rebuildAllSources(String quality, Duration seekTo) async {
+  Future<void> rebuildAllSources() async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
     if (currentItemId == null) return;
     if (_indexOf(_issued, currentItemId) == null) return;
 
-    _streamQuality = quality;
     final rebuilt = [
       for (final source in _issued) _rebuilt(source, source.entry),
     ];
     _issued = rebuilt;
 
     _structural(PlaybackTransitionCause.qualityRebuild, (generation) async {
+      // Read here, behind the seeks that waited.
+      final itemId = _playedOnItem ?? currentItemId;
+      final position = _player.position;
       final count = _applied.length;
       for (var i = 0; i < count; i++) {
         if (!await _nativeRemove(generation, 0)) return;
@@ -1035,9 +1035,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       for (var i = 0; i < rebuilt.length; i++) {
         if (!await _nativeInsert(generation, i, _latest(rebuilt[i]))) return;
       }
-      final index = _indexOf(_applied, currentItemId);
+      final index = _indexOf(_applied, itemId);
       if (index != null && _live(generation)) {
-        await _nativeSeek(seekTo, _targetOf(_applied[index]), index: index);
+        await _nativeSeek(position, _targetOf(_applied[index]), index: index);
       }
     });
   }

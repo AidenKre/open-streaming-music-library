@@ -142,15 +142,14 @@ class QueueOrderManager {
 
   /// Adds entries to [sessionId] with [add], which is handed the playing entry
   /// they go behind, rebuilds the play order around that one and returns what
-  /// [add] gives: null when it added none, and then nothing changes.
-  Future<T?> addEntries<T extends Object>(
+  /// [add] gives.
+  Future<T> addEntries<T extends Object>(
     int sessionId,
-    Future<T?> Function(int playingItemId) add, {
+    Future<T> Function(int playingItemId) add, {
     required int Function() playingItemId,
     required bool isShuffleOn,
   }) => _aroundPlaying(playingItemId, (playingId) async {
     final added = await add(playingId);
-    if (added == null) return null;
     await rebuildEffectiveOrder(
       sessionId,
       currentItemId: playingId,
