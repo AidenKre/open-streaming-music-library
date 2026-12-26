@@ -55,7 +55,6 @@ OWNED = {
     "track_path_in_use",
     # The import's check of a leftover file: does a journal name a library path
     # (ANY_OWNER from make_pipeline).
-    "library_path_claimed",
     # The tracks (and stored exact hashes) whose master lies in one library
     # folder; the import's name-clash test (ANY_OWNER from make_pipeline).
     "track_identities_in_folder",

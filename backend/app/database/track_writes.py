@@ -69,7 +69,8 @@ class ConversionUndo:
 
 
 class JournalRow(NamedTuple):
-    """An ``edit_journal`` row to be written: a destructive file step not made yet."""
+    """An ``edit_journal`` row to be written: a destructive file step not made yet.
+    A "relocate" row with only ``new_path`` is the note of an import."""
 
     intent: str
     uuid_id: str

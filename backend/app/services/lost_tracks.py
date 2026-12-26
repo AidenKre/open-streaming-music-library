@@ -32,6 +32,21 @@ class LossUnknown(Exception):
     """Whether a track's file is gone for good cannot be told now; the message says why."""
 
 
+def is_gone(path: Path, root: Path) -> bool:
+    """Whether nothing lies at ``path``, inside the library folder ``root``. Raises
+    ``LossUnknown`` when that cannot be told now."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        # On a disk that is not mounted every file seems gone.
+        if not os.path.isdir(root):
+            raise LossUnknown("the library folder is not there") from None
+        return True
+    except OSError as e:
+        raise LossUnknown("the path of the file cannot be examined") from e
+    return False
+
+
 class LostTracks:
     def __init__(
         self, library: "Library", track_locks: TrackLocks, identity_signal: Notifier | None
@@ -68,23 +83,12 @@ class LostTracks:
             )
 
     def _is_lost(self, row: dict) -> bool:
-        if not row["live"] or not self._is_gone(Path(row["file_path"])):
+        root = not_none(self._library.root, "the library folder")
+        if not row["live"] or not is_gone(Path(row["file_path"]), root):
             return False
         if self._library.has_journal_entry_for_uuid(row["uuid_id"]):
             raise LossUnknown("an edit of the track is not finished")
         return True
-
-    def _is_gone(self, path: Path) -> bool:
-        try:
-            os.lstat(path)
-        except (FileNotFoundError, NotADirectoryError):
-            # On a disk that is not mounted every file seems gone.
-            if not os.path.isdir(not_none(self._library.root, "the library folder")):
-                raise LossUnknown("the library folder is not there") from None
-            return True
-        except OSError as e:
-            raise LossUnknown("the path of the track's file cannot be examined") from e
-        return False
 
     def record_new_file(self, track: Track) -> bool:
         """Store the audio properties and the size of the file now at the track's path.

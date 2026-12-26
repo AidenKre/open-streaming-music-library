@@ -446,13 +446,17 @@ def finish_kept_journal_rows(
     startup. ``reported`` (a set the caller keeps across passes) logs a row that
     keeps failing once, not on every pass; it is keyed by (id, uuid, created_at),
     and forgets rows that are gone, so it holds only rows still in the journal.
-    A row whose track is pending deletion is left for later.
+    A row whose track is pending deletion is left for later, and so is the note of
+    an import.
     Returns the number of rows finished."""
     finished = 0
     entries = database.list_journal_entries(owner_id=ANY_OWNER)
     if reported is not None:
         reported.intersection_update(_row_key(e) for e in entries)
     for entry in entries:
+        # The note of an import: under way, or the next start finishes it.
+        if entry["intent"] == "relocate" and entry["old_path"] is None:
+            continue
         if _temp_present(entry) and entry["intent"] != "inplace":
             continue
         try:
