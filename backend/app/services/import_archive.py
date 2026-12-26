@@ -64,7 +64,7 @@ from app.services.upload_zip import (
     copy_declared_member,
     inspect_archive,
     is_other_audio,
-    is_transient_read_error,
+    is_retryable_read_error,
 )
 from app.services.waiting_work import RoomNeeded
 
@@ -201,7 +201,7 @@ def inspect(
         ):
             return _list(f, ext, limits, should_stop, walked)
     except (ArchiveError, OSError, ValueError, EOFError, zlib.error, tarfile.TarError) as exc:
-        if is_transient_read_error(exc):
+        if is_retryable_read_error(exc):
             raise ValidationFailed(errors.upload_validation_failed()) from None
         raise ValidationFailed(errors.upload_archive_invalid()) from None
 
@@ -635,7 +635,7 @@ class ArchiveUnpacker:
             if exc.errno == errno.ELOOP:  # a link put at the name after the look
                 raise ArchiveChanged() from None
             # Environmental: tried again later, not remembered.
-            if is_transient_read_error(exc):
+            if is_retryable_read_error(exc):
                 raise ArchiveWriteFailed("read_failed") from None
             raise self._refuse(archive, identity, limits, "invalid") from None
         with source:

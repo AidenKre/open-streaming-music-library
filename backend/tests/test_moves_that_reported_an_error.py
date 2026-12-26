@@ -13,9 +13,9 @@ import pytest
 
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services import file_ops, organizer
+from app.services import file_ops, ingestion, organizer
 from app.services.file_ops import MoveResult, OpenedSource
-from app.services.import_outcome import ImportOutcome
+from app.services.import_outcome import ImportOutcome, file_identity
 
 LOST = OSError(errno.ESTALE, "Stale file handle")
 
@@ -151,3 +151,16 @@ def test_an_import_whose_move_arrived_gets_its_track(
     assert [track.file_path for track in added] == [
         tmp_path / "music" / "Artist" / "Album" / "song.flac"
     ]
+
+
+def test_an_archive_that_arrived_where_it_is_set_aside_counts_as_set_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _source(tmp_path)
+    imported = source.parent / ".imported"
+    _lose_the_answer(monkeypatch, os, "rename")
+
+    target = ingestion.move_to_imported(source, imported, file_identity(source))
+
+    assert target.read_bytes() == b"audio"
+    assert not source.exists()

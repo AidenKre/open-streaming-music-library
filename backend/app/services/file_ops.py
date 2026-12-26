@@ -70,6 +70,19 @@ def _rename_unless_arrived(
             raise
 
 
+def rename_into(
+    name: str | Path, new_name: str, *, folder: int, from_folder: int | None = None
+) -> None:
+    """``os.rename`` of ``name`` to ``new_name`` in the opened ``folder``; like
+    every move here, no error when the file arrived."""
+    _rename_unless_arrived(
+        lambda: os.rename(name, new_name, src_dir_fd=from_folder, dst_dir_fd=folder),
+        os.stat(name, dir_fd=from_folder, follow_symlinks=False),
+        new_name,
+        dir_fd=folder,
+    )
+
+
 def move_back(destination_path: Path, file_path: Path) -> bool:
     """Undo a ``move_file``: put the file at ``destination_path`` back at
     ``file_path``. False when it could not be moved back."""
@@ -230,7 +243,7 @@ def move_file(
                 move_back(destination_path, file_path)
             else:
                 try:
-                    os.rename(destination_path, source.name, dst_dir_fd=source.folder)
+                    rename_into(destination_path, source.name, folder=source.folder)
                 except OSError as e:
                     logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
             return _NOT_MOVED
@@ -606,19 +619,15 @@ def rollback_move(
         )
         return False
     try:
-        moving = os.lstat(destination_path)
         if source is None:
             original_path.parent.mkdir(parents=True, exist_ok=True)
             _rename_unless_arrived(
-                lambda: destination_path.replace(original_path), moving, original_path
+                lambda: destination_path.replace(original_path),
+                os.lstat(destination_path),
+                original_path,
             )
         else:
-            _rename_unless_arrived(
-                lambda: os.rename(destination_path, source.name, dst_dir_fd=source.folder),
-                moving,
-                source.name,
-                dir_fd=source.folder,
-            )
+            rename_into(destination_path, source.name, folder=source.folder)
         return True
     except (PermissionError, FileExistsError, OSError) as e:
         operator_logger.warning(

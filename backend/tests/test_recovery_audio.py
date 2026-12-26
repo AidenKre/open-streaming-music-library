@@ -5,7 +5,7 @@ decoded audio with the track's own file (the exact audio hash, computed now),
 and either deletes a redundant copy or makes the file a track of the row's
 owner. These tests pin the pieces on their own:
 
-- ``read_audio``: one timed probe (codec, technical columns, a new track's
+- ``read_audio``: a timed probe (codec, technical columns, a new track's
   metadata) and the exact hash; it tells a file ffprobe *refuses* from one whose
   reading is *unknown* (timeout, missing tool).
 - ``leftover_verdict``: the content rule's decision table: an unreadable

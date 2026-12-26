@@ -162,7 +162,7 @@ unpack_slots = UnpackSlots()
 _TRANSIENT_READ_ERRNOS = (errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN)
 
 
-def is_transient_read_error(exc: BaseException) -> bool:
+def is_retryable_read_error(exc: BaseException) -> bool:
     """True when a failed read says nothing about the archive: any error of the system but EINVAL
     (zipfile's own seek in a broken one), or libarchive's with one of the errnos above."""
     return any(
@@ -254,7 +254,7 @@ def _zip_read_errors() -> Iterator[None]:
         struct.error,
         UnicodeDecodeError,
     ) as exc:
-        if is_transient_read_error(exc):
+        if is_retryable_read_error(exc):
             raise ValidationFailed(errors.upload_validation_failed()) from None
         raise ValidationFailed(errors.upload_archive_invalid()) from None
 

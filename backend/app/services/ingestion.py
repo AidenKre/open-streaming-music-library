@@ -25,7 +25,7 @@ from app.services.ffmpeg_runner import (
     ToolOptions,
     run_capture,
 )
-from app.services.file_ops import OpenedSource, left_its_path, opened_source
+from app.services.file_ops import OpenedSource, left_its_path, opened_source, rename_into
 from app.services.import_archive import (
     ArchiveChanged,
     ArchiveNoSpace,
@@ -839,7 +839,7 @@ def _move_from_folder(source: int, name: str, imported_dir: Path, expected: _Ide
             raise SetAsideChanged()
         # EXDEV (the folder is on another filesystem) included: the archive is
         # not moved, and never copied by its name.
-        os.rename(name, candidate, src_dir_fd=source, dst_dir_fd=folder)
+        rename_into(name, candidate, from_folder=source, folder=folder)
     except OSError as e:
         if e.errno == errno.ENOENT:  # removed or moved away since the look
             raise SetAsideChanged() from None

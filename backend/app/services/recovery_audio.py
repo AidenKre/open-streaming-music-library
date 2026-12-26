@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
@@ -14,8 +13,7 @@ from app.services.file_ops import COPY_BLOCK_BYTES
 from app.services.identity_reasons import is_content_failure
 from app.services.metadata import (
     ProbeUnavailable,
-    build_track_metadata,
-    ffprobe_for_metadata,
+    get_track_metadata,
     probe_unavailable_raises,
 )
 
@@ -46,15 +44,16 @@ class AudioReading:
 def read_audio(path: Path) -> AudioReading:
     """A timed probe of ``path`` and, when it reads as audio, its exact hash."""
     try:
-        metadata = _probe_audio(path)
-        if metadata is None:
-            # ffprobe answers the same way when a read fails: only a file that
-            # reads to its end, and is then refused again, is refused.
-            if not _reads_to_the_end(path):
-                return AudioReading(PROBE_UNKNOWN, None, None)
-            metadata = _probe_audio(path)
+        with probe_unavailable_raises():
+            metadata = get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
             if metadata is None:
-                return AudioReading(PROBE_REFUSED, None, None)
+                # ffprobe answers the same way when a read fails: only a file that
+                # reads to its end, and is then refused again, is refused.
+                if not _reads_to_the_end(path):
+                    return AudioReading(PROBE_UNKNOWN, None, None)
+                metadata = get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
+                if metadata is None:
+                    return AudioReading(PROBE_REFUSED, None, None)
         exact = audio_identity.compute_exact(
             path, metadata.codec, options=ToolOptions(held=ToolLane.STARTUP)
         )
@@ -65,15 +64,6 @@ def read_audio(path: Path) -> AudioReading:
     except Exception as e:  # noqa: BLE001
         logger.warning("recovery could not read a file: %s", type(e).__name__)
         return AudioReading(PROBE_UNKNOWN, None, None)
-
-
-def _probe_audio(path: Path) -> TrackMetaData | None:
-    """The audio ffprobe finds in ``path``; None when it refuses the file or finds
-    none. Raises ProbeUnavailable."""
-    with probe_unavailable_raises():
-        raw = ffprobe_for_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
-    metadata = None if raw is None else build_track_metadata(raw)
-    return None if metadata is None or metadata.is_empty() else metadata
 
 
 def _reads_to_the_end(path: Path) -> bool:
