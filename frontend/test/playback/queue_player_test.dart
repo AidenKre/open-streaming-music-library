@@ -2359,29 +2359,26 @@ void main() {
   });
 
   group('quality changes and a sync that empties the queue', () {
-    test(
-      'a full quality change rebuilds every source at the position then',
-      () async {
-        await fixture.insertSingles(['a', 'b']);
-        final c = createContainer(controllableQuality: true);
-        c.read(queuePlayerProvider.notifier);
-        await playFromTrackList(
-          c,
-          const ['a', 'b'],
-          await fixture.track('a'),
-          sourceType: 'test',
-        );
-        await pumpEventQueue();
-        fakePlayer.emitPosition(const Duration(seconds: 30));
-        await pumpEventQueue();
-        final current = c.read(queuePlayerProvider).queue.currentItemId;
-        c.read(_testQuality.notifier).set('low');
-        await pumpEventQueue();
-        expect(fakePlayer.rebuilds, [
-          ('low', const Duration(seconds: 30), current),
-        ]);
-      },
-    );
+    test('a quality change rebuilds at the position then', () async {
+      await fixture.insertSingles(['a', 'b']);
+      final c = createContainer(controllableQuality: true);
+      c.read(queuePlayerProvider.notifier);
+      await playFromTrackList(
+        c,
+        const ['a', 'b'],
+        await fixture.track('a'),
+        sourceType: 'test',
+      );
+      await pumpEventQueue();
+      fakePlayer.emitPosition(const Duration(seconds: 30));
+      await pumpEventQueue();
+      final current = c.read(queuePlayerProvider).queue.currentItemId;
+      c.read(_testQuality.notifier).set('low');
+      await pumpEventQueue();
+      expect(fakePlayer.rebuilds, [
+        ('low', const Duration(seconds: 30), current),
+      ]);
+    });
 
     test('a sync that empties the queue stops audio, and the engine\'s late '
         'transport echo does not resurrect a paused player', () async {

@@ -3941,7 +3941,7 @@ void main() {
       },
     );
 
-    test('a quality rebuild of the current source keeps it a stream', () async {
+    test('a quality rebuild of a stream keeps it a stream', () async {
       await seedRemote();
       controller!.setStreamQuality('320');
       await controller!.rebuildStreams();
@@ -4000,7 +4000,7 @@ void main() {
       expect(engine.sourceKindOf(1), PlaybackSourceKind.remote);
     });
 
-    test('a full quality rebuild keeps every applied kind', () async {
+    test('a quality rebuild keeps every applied kind', () async {
       await seedRemote();
       controller!.setStreamQuality('320');
       await controller!.rebuildStreams();

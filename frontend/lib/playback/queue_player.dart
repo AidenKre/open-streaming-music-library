@@ -64,10 +64,10 @@ part 'asked_since.dart';
 ///
 /// State written outside the lane, and its guard:
 ///  * `_onPlayerStateChanged` (synchronous engine listener):
-///    `_engineReportsPlaying`, and on a ready report clears `_endAccepted`
-///    and `_queueEnd`, all before the [_reportsIgnored] check; behind it, a
-///    newly accepted end sets `_endAccepted` and clears `_queueEnd`, and the
-///    transport axes are published.
+///    `_engineReportsPlaying`; on a ready report clears `_endAccepted`, and
+///    `_queueEnd` if it plays, all before the [_reportsIgnored] check; behind
+///    it, a newly accepted end sets `_endAccepted` and clears `_queueEnd`, and
+///    the transport axes are published.
 ///  * `_onPositionChanged`, behind [_reportsIgnored] and a seek on its way:
 ///    publishes the position; behind `_admissionClosed` it restarts
 ///    `_sinceCursorSave` and queues the cursor save on the lane.
@@ -159,13 +159,13 @@ class QueuePlayer extends Notifier<AudioState>
   /// The queue's real end, recorded by [_onEngineEnded] when no next item
   /// was found (no wrap). [since] started when the engine reported the end.
   /// The record only counts while [_queueHasEnded] holds. A report that the
-  /// track plays again, a newly accepted end or a seek back into it clears it,
-  /// so only the end being handled now can set it. Something loaded anew at the
-  /// end leaves it.
+  /// track plays again, a newly accepted end, a seek back into it, another
+  /// track or a Stop clears it, so only the end being handled now can set it.
+  /// Something loaded anew at the end leaves it.
   ({int sessionId, int itemId, MonotonicStopwatch since})? _queueEnd;
 
   /// Whether the recorded end still stands: same session and same current
-  /// item. A new queue or a move elsewhere voids it.
+  /// item.
   bool get _queueHasEnded {
     final end = _queueEnd;
     return end != null &&
@@ -2030,9 +2030,10 @@ class QueuePlayer extends Notifier<AudioState>
       return;
     }
 
-    // Another track: a place remembered at a stop for another server was
-    // the old track's.
+    // Another track: a place remembered at a stop for another server, and a
+    // recorded end, were the old track's.
     _stoppedForServerBlock = null;
+    _queueEnd = null;
     state = state.showing(currentTrack);
     await _persistPlaybackCursor(resetPosition: true);
     _scheduleForwardHydration();

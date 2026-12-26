@@ -311,17 +311,18 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   ];
 
   /// Does the same in the native player, and seeks [seekItem], or the item it
-  /// has played on to from there, back once it is replaced: to [seekTo], else
-  /// to where the player stands now, behind what waited. False when a step
-  /// failed or a newer seed took over.
+  /// has played on to from there, back once it is replaced: [seekItem] to
+  /// [seekTo] if given, else to where the player stands now, behind what
+  /// waited. False when a step failed or a newer seed took over.
   Future<bool> _replaceNatively(
     int generation,
     List<_Replacement> changes, {
     int? seekItem,
     Duration? seekTo,
   }) async {
-    final position = seekTo ?? this.position;
-    final kept = seekItem == null ? null : _playedOnItem ?? seekItem;
+    final playedOn = _playedOnItem;
+    final position = (playedOn == null ? seekTo : null) ?? this.position;
+    final kept = seekItem == null ? null : playedOn ?? seekItem;
     for (final (:old, :replacement) in changes) {
       final index = _indexOfSource(_applied, old);
       if (index == null) continue;

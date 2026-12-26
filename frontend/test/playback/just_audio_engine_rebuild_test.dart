@@ -80,10 +80,11 @@ void _waitingSeekTests() {
 /// Holds a seek, so that [rebuild] waits behind it, and has the plugin play
 /// on into the second track meanwhile.
 Future<(JustAudioEngine, PlaylistAudioPlugin)> _playedOn(
-  Future<void> Function(JustAudioEngine) rebuild,
-) async {
+  Future<void> Function(JustAudioEngine) rebuild, {
+  SettablePermit? permit,
+}) async {
   final plugin = PlaylistAudioPlugin();
-  final engine = await _seeded(plugin);
+  final engine = await _seeded(plugin, permit: permit);
   plugin.holdsMoves = true;
   await engine.seek(const Duration(seconds: 10));
   await pumpEventQueue();
@@ -100,6 +101,18 @@ void _playedOnTests() {
   test('it is gone back to after the streams are built again', () async {
     final (engine, plugin) = await _playedOn(
       (engine) => engine.rebuildStreams(),
+    );
+    await plugin.endMove();
+
+    expect(plugin.places, [10, 10]);
+    expect(engine.currentItemId, 2);
+  });
+
+  test('it is gone back to at its own place when the streams lose their '
+      'token', () async {
+    final (engine, plugin) = await _playedOn(
+      (engine) => engine.releaseRemoteSources(includeCurrent: true),
+      permit: SettablePermit(allow: true),
     );
     await plugin.endMove();
 

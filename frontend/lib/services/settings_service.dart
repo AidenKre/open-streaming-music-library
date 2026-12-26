@@ -83,9 +83,8 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       if (current.persistedStreamQuality != initial.persistedStreamQuality) {
         return;
       }
-      // A backend reconcile is a silent sync — clear any pending change-kind so
-      // the QueuePlayer's streamQualityProvider listener doesn't mistake
-      // it for a user-initiated full/temporary change and rebuild the playlist.
+      // A backend reconcile is a silent sync: left unmarked as chosen, so that
+      // the QueuePlayer doesn't rebuild the playlist for it.
       state = AsyncData(
         current.withStreamQuality(
           persisted: reconciled.persistedStreamQuality,

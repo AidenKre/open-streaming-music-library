@@ -227,6 +227,23 @@ void _endTests() {
       await queue.addToQueue(['x']);
       expect(queue.shown, ('a', Duration.zero, false));
       expect(queue.engine.seedCalls, hasLength(loads));
+
+      // Left for another track and come back to, at rest: it has not ended.
+      final ids = await queue.itemIds();
+      await queue.player.resume();
+      await queue.player.skipToTrack(ids.last);
+      await queue.playTo(nearTheEnd);
+      await queue.playToTheEnd();
+      for (final id in [ids[1], ids.last]) {
+        await queue.player.skipToTrack(id);
+        await queue.player.pause();
+      }
+      queue.engine.emitPlayerState(
+        const EngineTransportState(false, EngineProcessingState.ready),
+      );
+      await pumpEventQueue();
+      await queue.addToQueue(['b']);
+      expect(queue.shown.$1, 'x');
     });
   });
 }
