@@ -1,4 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/queue/queue.dart';
@@ -29,6 +31,7 @@ void main() {
   _toggleTests();
   _destinationTests();
   _widthTests();
+  _coveredTests();
 }
 
 final _panel = find.byType(QueueDockedPanel);
@@ -198,6 +201,48 @@ void _widthTests() {
       expect(_player, findsNothing, reason: before);
       await _resize(tester, phoneWindow);
     }
+    await teardownTree(tester);
+  });
+}
+
+/// A resize asks for nothing above the frame to be closed.
+void _coveredTests() {
+  testWidgets('a window that grows wide on the Queue tab under the player '
+      'leaves it there, and opens the panel beneath it', (tester) async {
+    await _stage.show(tester);
+    await _stage.play(tester);
+    await tapFrameTab(tester, 'Queue');
+    effectsOf(tester).open(const OpenPlayer());
+    await drawMotion(tester);
+
+    await _resize(tester, desktopWindow);
+    // A player that was closed has left the tree by now.
+    await drawMotion(tester);
+    expect(_player, findsOneWidget);
+    expect(navigationStateOf(tester).tab, ShellTab.home);
+    await _closePlayer(tester);
+    expect(_panel.hitTestable(), findsOneWidget);
+    await teardownTree(tester);
+  });
+
+  testWidgets('a window that grows wide on the Queue tab under a dialog over '
+      'the app leaves it open and unanswered', (tester) async {
+    await _stage.show(tester);
+    await tapFrameTab(tester, 'Queue');
+    final answers = <bool?>[];
+    unawaited(
+      showDialog<bool>(
+        context: tester.element(find.byType(TabNavigators)),
+        builder: (_) => const AlertDialog(title: Text('Delete?')),
+      ).then(answers.add),
+    );
+    await drawMotion(tester);
+
+    await _resize(tester, desktopWindow);
+    await drawMotion(tester);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(answers, isEmpty);
+    expect(_panel, findsOneWidget);
     await teardownTree(tester);
   });
 }

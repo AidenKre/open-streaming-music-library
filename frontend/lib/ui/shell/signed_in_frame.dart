@@ -56,6 +56,8 @@ import 'package:frontend/ui/widgets/top_bar_actions.dart';
 /// The queue is a tab of a frame that is not wide, and docked beside the pages
 /// of a wide one, where 'Queue' opens and closes it. A wide frame without room
 /// for that opens the old player in its place, over the tab that is shown.
+/// Asking for the queue closes what covers a frame that docks it; a window that
+/// grows wide on the Queue tab closes only the frame's own panels.
 ///
 /// A press on the shown tab closes its pages, and at its root goes to the top.
 /// Search has the keyboard focus in its field when its tab is chosen and it is
@@ -137,10 +139,18 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
         _opener.open(const OpenQueue());
       case .docked:
         SessionHost.closeAboveRoot(context);
-        if (!ref.read(queueDockedProvider)) _toggleDocked();
+        _showDocked();
       case .none:
         _opener.open(const OpenPlayer());
     }
+  }
+
+  /// For a window that grew wide on the Queue tab.
+  void _replaceQueueTab() =>
+      _queuePlace == .docked ? _showDocked() : _openQueue();
+
+  void _showDocked() {
+    if (!ref.read(queueDockedProvider)) _toggleDocked();
   }
 
   void _toggleDocked() => ref.read(queueDockCommandsProvider).toggleDocked();
@@ -188,7 +198,7 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
           onPressQueue: _pressQueue,
           isQueueOpen: ref.watch(queueDockedProvider),
           dockedQueue: const QueueDockedPanel(),
-          onAskForQueue: _openQueue,
+          onAskForQueue: _replaceQueueTab,
           onQueuePlaceChanged: (place) => _queuePlace = place,
           onBottomHeightChanged: (height) =>
               setState(() => _bottomHeight = height),
