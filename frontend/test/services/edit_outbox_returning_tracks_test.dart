@@ -418,16 +418,14 @@ void _oneTagTests(_App app, _Server server) {
 /// person takes the server's version of [count] tracks. The edit they give up
 /// names an artist whose new name waits.
 Future<int> _rebuildsOfTakeServer(int count) async {
-  final rebuilds = CustomStatementCounter(
-    where: (sql) => sql.contains("VALUES('delete-all')"),
-  );
+  final log = StatementLog();
   final uuids = [for (var i = 0; i < count; i++) 't$i'];
   final server = EditServer()
     ..add(placedTrack('q', (4, 'Quintet'), (1, 'Yard')));
   for (final uuid in uuids) {
     server.add(placedTrack(uuid, (8, 'Big'), (20, 'Long')));
   }
-  final h = await _started(testDatabase(interceptor: rebuilds), server);
+  final h = await _started(testDatabase(interceptor: log), server);
   final move = await h.editAll(
     const AlbumScope(artistId: 8, albumId: 20),
     uuids,
@@ -440,11 +438,13 @@ Future<int> _rebuildsOfTakeServer(int count) async {
   }
   await h.outbox.flush();
   server.answerOnce(diskFull);
-  rebuilds.count = 0;
+  log.statements.clear();
 
   await h.outbox.resolveTakeServer((await h.batchEntry(move)).id);
 
-  final rebuilt = rebuilds.count;
+  final rebuilt = log.countMatching(
+    (sql) => sql.contains("VALUES('delete-all')"),
+  );
   expect((await h.entries()).single.batchId, rename);
   expect((await h.revisionsOf(rename)).keys, ['q']);
   expect(server.http.requestsMatching('GET /tracks/t'), hasLength(count));
@@ -553,19 +553,18 @@ Future<EditOutboxHarness> _stopAfterFirstGroup(
 ) async {
   final http = server.http;
   final read = http.onGetTrack;
+  var isGone = false;
   http.onGetTrack = (uuid) {
     if (http.requestsMatching('GET /tracks/t').length >
         EditOutbox.takeServerChunk) {
       h.container.dispose();
+      isGone = true;
     }
     return read(uuid);
   };
   final id = (await h.batchEntry(edit)).id;
-  await expectLater(
-    h.outbox.resolveTakeServer(id),
-    throwsA(anything),
-    reason: 'the app is gone while the answer comes',
-  );
+  await h.outbox.resolveTakeServer(id);
+  expect(isGone, isTrue, reason: 'the app is gone while the answer comes');
   http.onGetTrack = read;
   http.requests.clear();
   return EditOutboxHarness.online(h.db, server);

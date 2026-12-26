@@ -29,10 +29,15 @@ class RelinquishingOwner
   @override
   void onFocusReturned() => returns++;
   Completer<void>? _ack;
+  final _asked = Completer<void>();
+
+  /// Completes when this owner is first asked to give the output up.
+  Future<void> get asked => _asked.future;
 
   @override
   Future<void> relinquishFocus() {
     relinquishes++;
+    if (!_asked.isCompleted) _asked.complete();
     return (_ack ??= Completer<void>()).future;
   }
 

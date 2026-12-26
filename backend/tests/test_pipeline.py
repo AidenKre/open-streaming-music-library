@@ -19,7 +19,7 @@ from app.services.pipeline import make_pipeline
 from app.services.work_pool import WorkPool
 from tests.conftest import ConfigureApp
 from tests.owned_database import OwnedTestDatabase, add_test_user
-from tests.rows import track_of
+from tests.rows import stored_tracks, track_of
 from tests.schema_fixtures import INIT_SQL
 
 
@@ -114,10 +114,10 @@ def test_an_ingested_file_lands_in_the_owners_library_and_root(
 
     assert _organize(organizer, tmp, "song.mp3") is True
 
-    [track] = db.get_tracks(owner_id=sam)
+    [track] = stored_tracks(db, owner_id=sam)
     assert track.file_path == tmp / "music" / "sam" / "Radiohead" / "song.mp3"
     assert track.file_path.is_file()
-    assert db.get_tracks(owner_id=db.owner_id) == []
+    assert stored_tracks(db) == []
 
 
 def test_two_owners_pipelines_stay_apart(
@@ -131,8 +131,8 @@ def test_two_owners_pipelines_stay_apart(
     assert _organize(sam_organizer, tmp, "a.mp3")
     assert _organize(own_organizer, tmp, "b.mp3")
 
-    assert [t.file_path.name for t in db.get_tracks(owner_id=sam)] == ["a.mp3"]
-    assert [t.file_path.name for t in db.get_tracks(owner_id=db.owner_id)] == ["b.mp3"]
+    assert [t.file_path.name for t in stored_tracks(db, owner_id=sam)] == ["a.mp3"]
+    assert [t.file_path.name for t in stored_tracks(db)] == ["b.mp3"]
     assert (tmp / "music" / "owner" / "Radiohead" / "b.mp3").is_file()
 
 

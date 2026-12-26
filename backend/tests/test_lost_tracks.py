@@ -26,7 +26,7 @@ from tests.identity_worker_fixtures import set_identity, sql
 from tests.name_clash_rig import META, Rig
 from tests.observer_stand_in import InertObserver
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
-from tests.rows import must
+from tests.rows import must, stored_tracks
 
 # What the probe says of the song dropped in: other values than the lost file's.
 DROPPED = TrackMetaData(
@@ -83,7 +83,7 @@ class LostRig(Rig):
         return track
 
     def tracks(self) -> list[Track]:
-        return self.db.get_tracks(owner_id=self.db.owner_id)
+        return stored_tracks(self.db)
 
     def track(self, uuid_id: str) -> Track:
         return must(self.db.get_track_by_uuid(uuid_id, owner_id=self.db.owner_id))

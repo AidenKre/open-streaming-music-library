@@ -3,7 +3,6 @@ import logging
 import os
 import stat
 import threading
-import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import Enum
@@ -61,6 +60,7 @@ from app.services.metadata import (
     ProbeUnavailable,
     extract_cover_art_bytes,
     get_track_metadata,
+    nfc_text,
     probe_registration,
     probe_unavailable_raises,
     tool_options,
@@ -159,11 +159,6 @@ class _Prepared:
 # The text tags an import stores, NFC-normalised once so an NFD spelling (as
 # macOS tools often write) lands in the same row and folder as the NFC one.
 NFC_TEXT_FIELDS = ("title", "artist", "album", "album_artist", "genre", "date")
-
-
-def nfc_text[T](value: T) -> T | str:
-    """``value`` NFC-normalised when it is a string; anything else unchanged."""
-    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
 
 
 def nfc_track_metadata(meta: TrackMetaData) -> TrackMetaData:

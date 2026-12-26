@@ -31,16 +31,14 @@ from tests.rows import track_of
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 
-# Owned data: tracks, edits, delete, changes, tombstones, artists, albums,
-# search, counts, history, jobs, journal, user settings.
+# Owned data: tracks, edits, delete, changes, tombstones, history, jobs,
+# journal, user settings.
 OWNED = {
     "add_track",
     "insert_conversion_job",
     "insert_journal_entries",
     "insert_history_events",
     "seed_user_setting",
-    "get_tracks",
-    "get_tracks_count",
     "get_track_by_uuid",
     "apply_track_metadata_edit",
     "apply_batch_metadata_edit",
@@ -65,11 +63,6 @@ OWNED = {
     "live_track_paths",
     "get_all_track_uuids",
     "get_changes",
-    "get_artists",
-    "get_artists_count",
-    "get_albums",
-    "get_albums_count",
-    "get_search_results",
     "get_history_changes",
     "get_conversion_job",
     "list_conversion_jobs_with_status",
@@ -823,7 +816,7 @@ def test_no_route_reaches_the_database_directly(configure_app: ConfigureApp) -> 
         if getattr(route, "endpoint", None) is not None
         and getattr(route.endpoint, "__module__", "").startswith("app.")
     }
-    assert {"get_tracks", "post_history", "get_jobs"} <= set(endpoints)
+    assert {"get_changes", "post_history", "get_jobs"} <= set(endpoints)
 
     reaching = {
         name
