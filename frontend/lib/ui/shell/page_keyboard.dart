@@ -23,14 +23,19 @@ class _PageKeyboardState extends State<PageKeyboard> with StateAfterBuild {
   late bool _isTypedInto;
   bool _isOfPanel = false;
 
+  /// A frame has one area for good.
   @override
-  Listenable get followed =>
-      Listenable.merge([widget.area.pageCover, FocusManager.instance]);
+  late final Listenable followed = Listenable.merge([
+    widget.area.pageCover,
+    FocusManager.instance,
+  ]);
 
   @override
   void takeFollowed() {
     _isPanelOpen = widget.area.pageCover.value != PageCover.none;
-    _isTypedInto = _hasFocusedField;
+    // At first the focus can still be in a frame that this one replaces, where
+    // nothing can be looked up any more.
+    _isTypedInto = _isOfPanel && _hasFocusedField;
   }
 
   bool get _hasFocusedField {
