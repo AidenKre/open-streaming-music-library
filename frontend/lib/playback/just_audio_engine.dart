@@ -977,18 +977,18 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _streamQuality = quality;
   }
 
-  /// Replace only the currently-playing source with one built at [quality]
-  /// and seek to [seekTo]. Used for temporary quality changes so the current
-  /// track rebuffers at the new quality without touching the rest of the queue.
+  /// Replace only the currently-playing source with one built at the present
+  /// quality and go on where it stands. Used for temporary quality changes so
+  /// the current track rebuffers without touching the rest of the queue.
   @override
-  Future<void> rebuildCurrentSource(String quality, Duration seekTo) async {
+  Future<void> rebuildCurrentSource() async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
     if (currentItemId == null) return;
     final localIndex = _indexOf(_issued, currentItemId);
     if (localIndex == null) return;
 
-    _streamQuality = quality;
+    final position = _player.position;
     final old = _issued[localIndex];
     final changes = <_Replacement>[
       (old: old, replacement: _rebuilt(old, old.entry)),
@@ -1000,22 +1000,22 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
         generation,
         changes,
         seekItem: currentItemId,
-        seekTo: seekTo,
+        seekTo: position,
       );
     });
   }
 
-  /// Replace all loaded sources with ones built at [quality] and seek to
-  /// [seekTo] in the current track. Used for full quality changes so the entire
-  /// ahead-buffered window rebuffers at the new quality.
+  /// Replace all loaded sources with ones built at the present quality and go
+  /// on where the current track stands. Used for full quality changes so the
+  /// entire ahead-buffered window rebuffers.
   @override
-  Future<void> rebuildAllSources(String quality, Duration seekTo) async {
+  Future<void> rebuildAllSources() async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
     if (currentItemId == null) return;
     if (_indexOf(_issued, currentItemId) == null) return;
 
-    _streamQuality = quality;
+    final position = _player.position;
     final rebuilt = [
       for (final source in _issued) _rebuilt(source, source.entry),
     ];
@@ -1031,7 +1031,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       }
       final index = _indexOf(_applied, currentItemId);
       if (index != null && _live(generation)) {
-        await _nativeSeek(seekTo, _targetOf(_applied[index]), index: index);
+        await _nativeSeek(position, _targetOf(_applied[index]), index: index);
       }
     });
   }

@@ -404,14 +404,16 @@ class QueuePlayer extends Notifier<AudioState>
   ) async {
     if (state.queue.sessionId == null || _stopped != null) return;
     if (kind == QualityChangeKind.full) {
-      return _player.rebuildAllSources(quality, _player.position);
+      _player.setStreamQuality(quality);
+      return _player.rebuildAllSources();
     }
     // A downloaded file sounds the same at any stream quality: rebuilding it
     // would only interrupt playback.
     final item = _player.currentItemId;
     final kindOfItem = item == null ? null : _player.sourceKindOf(item);
     if (kindOfItem == PlaybackSourceKind.local) return;
-    await _player.rebuildCurrentSource(quality, _player.position);
+    _player.setStreamQuality(quality);
+    await _player.rebuildCurrentSource();
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------

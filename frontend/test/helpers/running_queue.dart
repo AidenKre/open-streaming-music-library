@@ -3,6 +3,7 @@ import 'dart:math' show Random;
 
 import 'package:drift/drift.dart' show QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -343,6 +344,7 @@ class RunningQueue {
     List<String> downloaded = const [],
     bool offline = false,
     Random? random,
+    ApiClient? api,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final db = testDatabase(interceptor: interceptor);
@@ -353,19 +355,19 @@ class RunningQueue {
       await queue.download(uuid);
     }
     if (saved != null) await saved._store(db);
-    queue._open();
+    queue._open(api ?? noServerApi());
     await queue._startedUp.future;
     await queue.settled();
     return queue;
   }
 
-  void _open() {
+  void _open(ApiClient api) {
     final session = FakeAudioSessionPort();
     addTearDown(session.controller.close);
     addTearDown(gate.dispose);
     container = testContainer(
       db: db,
-      api: noServerApi(),
+      api: api,
       clock: clock,
       gate: gate.gate,
       settings: const AppSettings(),
