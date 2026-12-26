@@ -323,7 +323,6 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
         );
         return null;
       }
-      _lastFailure = e;
       final end = _endOf(e);
       state = AsyncData(
         _publishedState(
@@ -337,9 +336,10 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     }
   }
 
-  /// What a failure with [error] says. A refusal without a sentence is an
-  /// ordinary failure: the error code is for no person.
-  static SyncLine _endOf(Object error) {
+  /// Keeps [error] as [lastFailure] and says what it means. A refusal without a
+  /// sentence is an ordinary failure: the error code is for no person.
+  SyncLine _endOf(Object error) {
+    _lastFailure = error;
     if (error is ServerRegressedException) return const ServerRestoredLine();
     final refusal = error is ApiException ? error.finalRefusalMessage : null;
     return refusal == null ? const SyncFailedLine() : SyncRefusedLine(refusal);
