@@ -1161,7 +1161,7 @@ void main() {
 
       expect((await row('x'))!['last_state'], 'on_other_device');
       final loss = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await loss.pendingLossSummary(), '1 upload not yet sent');
+      expect(await loss.pendingLosses(), ['1 upload not yet sent']);
     });
 
     test('an interrupted transfer from elsewhere is adopted as waiting for '
@@ -1199,7 +1199,7 @@ void main() {
       expect((await row('x'))!['last_state'], 'allocated');
 
       final loss = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await loss.pendingLossSummary(), '1 upload not yet sent');
+      expect(await loss.pendingLosses(), ['1 upload not yet sent']);
     });
 
     test('is not counted as an unsent upload of this device', () async {
@@ -1207,7 +1207,7 @@ void main() {
       server([_remote('x', state: 'allocated', version: 0)]);
       await enter();
       final loss = UploadLossReporter(intents: h.store, binding: h.binding);
-      expect(await loss.pendingLossSummary(), isNull);
+      expect(await loss.pendingLosses(), isEmpty);
     });
   });
 

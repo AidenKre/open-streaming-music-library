@@ -8,6 +8,9 @@ typedef _Place = ({String? artist, String? album, Object? singlesOf});
 /// under its album or artist.
 typedef _LaterBatch = ({PendingEdit entry, Set<String> listed});
 
+/// The tags of a track before an edit of it, and with that edit.
+typedef _Retagged = ({Map<String, Object?> before, Map<String, Object?> after});
+
 /// Where tracks are listed after an edit of this device moved them to another
 /// artist or album: the device learns that only from a sync. And what the later
 /// edits do on a track whose move is undone.
@@ -77,8 +80,9 @@ mixin _MovedTrackQueries
   }
 
   /// Whether [edit] moves a track into the album or artist of a batch queued
-  /// before it that is still open. That batch does not list the track, so the
-  /// server would refuse it if the track were there first.
+  /// before it that is still open, or to the new name such a batch gives an
+  /// artist. That batch does not list the track, so the server would refuse it
+  /// if the track were there first.
   Future<bool> _movesIntoEarlierBatch(PendingEdit edit) async {
     if (!_canMove(edit)) return false;
     final earlier = [
@@ -92,7 +96,8 @@ mixin _MovedTrackQueries
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).map(_trackEditOf).get();
     return _areAboutAny(earlier, [
-      for (final track in edited) {...track.before, ...track.values},
+      for (final track in edited)
+        (before: track.before, after: {...track.before, ...track.values}),
     ]);
   }
 
@@ -106,31 +111,51 @@ mixin _MovedTrackQueries
       for (final batch in await _openBatches())
         if (batch.id > entry.id) batch,
     ];
+    final before = _decodeFields(entry.originalValuesJson ?? '{}');
     return _areAboutAny(later, [
-      {
-        ..._decodeFields(entry.originalValuesJson ?? '{}'),
-        ...withYearAndDate(joinedFields(entry.values, values)),
-      },
+      (
+        before: before,
+        after: {
+          ...before,
+          ...withYearAndDate(joinedFields(entry.values, values)),
+        },
+      ),
     ]);
   }
 
-  /// Whether the album or artist of one of [batches] has a track with one of
-  /// [tags], by the name it had when the batch was queued or by the one that
-  /// all tracks of the batch got together since.
+  /// Whether the album or artist of one of [batches] has one of [tracks] with
+  /// its edit, by the name it had when the batch was queued or by the one that
+  /// all tracks of the batch got together since; or the edit of one moves it to
+  /// the new name of an artist that a batch gives.
   Future<bool> _areAboutAny(
     List<PendingEdit> batches,
-    List<Map<String, Object?>> tags,
+    List<_Retagged> tracks,
   ) async {
     for (final batch in batches) {
-      if (tags.any((t) => _isAbout(batch, t))) return true;
+      if (tracks.any(
+        (t) => _isAbout(batch, t.after) || _movesToNewName(batch, t),
+      )) {
+        return true;
+      }
       final ofAlbum = batch.albumId != null;
       final place = await _placeOfAllTracks(batch);
       if (place?.artist != null &&
-          tags.any((t) => _placeOf(t, ofAlbum: ofAlbum) == place)) {
+          tracks.any((t) => _placeOf(t.after, ofAlbum: ofAlbum) == place)) {
         return true;
       }
     }
     return false;
+  }
+
+  /// Whether the edit of [track] lists it elsewhere, under the new name that
+  /// [batch] gives an artist: sent first, it would make another artist of that
+  /// name.
+  static bool _movesToNewName(PendingEdit batch, _Retagged track) {
+    final name = tagMatchKey(batch.newArtistName);
+    if (name == null) return false;
+    final place = _placeOf(track.after, ofAlbum: true);
+    return place.artist == name &&
+        place != _placeOf(track.before, ofAlbum: true);
   }
 
   /// The one album or artist that the tags of all tracks of [batch] named

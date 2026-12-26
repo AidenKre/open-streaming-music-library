@@ -39,6 +39,7 @@ BatchEdit _batch(CollectionScope target) => BatchFieldsEdit(
 const _result = {
   'batch_id': 'batch-1',
   'changed_count': 2,
+  'files_pending': 3,
   'renamed_albums': <Object?>[],
   'tracks': [
     {'uuid_id': 'uuid-1', 'revision': 8, 'master_written': true},
@@ -49,23 +50,21 @@ const _result = {
 Response _batchAnswer() => Response(jsonEncode(_result), 200);
 
 /// What the app makes of [_result].
-BatchEditSaved _saved({int? filesLeft}) => BatchEditSaved(
+BatchEditSaved _saved() => BatchEditSaved(
   revisions: const {'uuid-1': 8, 'uuid-2': 9},
   unwritten: const {'uuid-2'},
-  filesLeft: filesLeft,
+  filesLeft: 3,
 );
 
 Map<String, Object?> _status(
   String status, {
   required int prepared,
-  int? filesPending,
   Object? result,
 }) => {
   'batch_id': 'batch-1',
   'status': status,
   'track_count': 400,
   'tracks_prepared': prepared,
-  'files_pending': filesPending,
   'result': result,
 };
 
@@ -87,10 +86,7 @@ void _backgroundTests() {
   for (final (status, answer) in [
     (_status('waiting', prepared: 0), const BatchEditRunning(progress: 0)),
     (_status('running', prepared: 100), const BatchEditRunning(progress: 0.25)),
-    (
-      _status('saved', prepared: 400, filesPending: 3, result: _result),
-      _saved(filesLeft: 3),
-    ),
+    (_status('saved', prepared: 400, result: _result), _saved()),
   ]) {
     test('a batch asked about by its id is ${status['status']}', () async {
       final requests = <String>[];
@@ -156,15 +152,10 @@ void _slowStatusTests() {
 
     final slow = expectLater(
       api.batchEditStatus('batch-1'),
-      completion(_saved(filesLeft: 3)),
+      completion(_saved()),
     );
     await tester.pump(const Duration(minutes: 2));
-    final status = _status(
-      'saved',
-      prepared: 400,
-      filesPending: 3,
-      result: _result,
-    );
+    final status = _status('saved', prepared: 400, result: _result);
     answer.complete(Response(jsonEncode(status), 200));
     await slow;
 

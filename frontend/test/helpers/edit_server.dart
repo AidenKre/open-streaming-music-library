@@ -185,8 +185,10 @@ class EditServer {
           'status': 'saved',
           'track_count': tracks,
           'tracks_prepared': tracks,
-          'files_pending': filesLeft[id] ?? 0,
-          'result': result,
+          'result': {
+            ...result as Map<String, Object?>,
+            'files_pending': filesLeft[id] ?? 0,
+          },
         },
       );
     }
@@ -350,6 +352,7 @@ class EditServer {
       {
         'batch_id': id,
         'changed_count': target.length,
+        'files_pending': filesLeft[id] ?? 0,
         'renamed_albums': [
           for (final MapEntry(key: album, value: name) in _albumNames().entries)
             if (namesBefore[album] case final old? when name != old)
@@ -577,7 +580,6 @@ class BackgroundBatch {
         'status': _prepared == null ? 'waiting' : 'running',
         'track_count': _tracks,
         'tracks_prepared': _prepared ?? 0,
-        'files_pending': null,
         'result': null,
       },
     },
