@@ -133,6 +133,7 @@ from app.services.user_delete import (
     resume_user_deletes,
 )
 from app.services.waiting_work import WaitingWork
+from app.services.warm_up_room import WarmUpRoom
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
@@ -569,14 +570,13 @@ def _build_caches(encoded_cache_dir: Path) -> str:
             max_size_bytes=max_cache_bytes,
         )
     )
-    # Unlimited cache for the server's default streaming quality — these files
-    # are never evicted by on-demand traffic.
+    # On-demand traffic never evicts these files; only the free disk space limits them.
     default_cache_dir = settings.app_data_dir / "default_cache"
     default_cache_dir.mkdir(parents=True, exist_ok=True)
     default_cache = EncodedCache(
         ctx=EncodedCacheContext(
             cache_dir=default_cache_dir,
-            max_size_bytes=0,  # unlimited
+            max_size_bytes=0,  # no eviction
         )
     )
     default_quality = resolve_default_quality(
@@ -683,7 +683,7 @@ def _start_work_pool(database: Database) -> None:
 def _start_encoder(database: Database, default_quality: str) -> None:
     # The teardown closes it once every worker was asked to stop.
     app.state.encoder_registry = FfmpegProcessRegistry()
-    encoder_coordinator = EncoderCoordinator(
+    app.state.encoder_coordinator = EncoderCoordinator(
         cache=app.state.encoded_cache,
         source_lookup=lambda uuid_id: live_source_path(database, uuid_id),
         workers=settings.encoded_cache_prefetch_workers or min(4, app.state.work_pool.hard_maximum),
@@ -695,10 +695,10 @@ def _start_encoder(database: Database, default_quality: str) -> None:
         pool=app.state.work_pool,
         stored_audio_lookup=lambda uuid_id: live_source_audio(database, uuid_id),
         registry=app.state.encoder_registry,
+        warm_up_room=WarmUpRoom(settings.pre_encode_free_space_floor_bytes),
     )
-    app.state.encoder_coordinator = encoder_coordinator
     if app.state.music_disk_there:
-        encoder_coordinator.startup()
+        app.state.encoder_coordinator.startup()
 
 
 def _start_conversions(database: Database, staging_dir: Path) -> None:
