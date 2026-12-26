@@ -725,7 +725,6 @@ class EncoderCoordinator:
         # Reason: A background prefetch must never propagate into the caller.
         except Exception as e:  # noqa: BLE001
             logger.warning("prefetch failed: %s", type(e).__name__)
-            return
 
     def _delete_default_cache_files(self, cache: EncodedCache) -> None:
         """Delete every default-cache file whose quality is not the current
@@ -774,18 +773,19 @@ class EncoderCoordinator:
             return None
 
     def _warm_one(self, slot: Slot, uuid_id: str, quality: str, generation: int) -> None:
-        """Encode one track at ``quality`` into the default cache, under the
-        pool slot it was granted (at maintenance level: its tools run at low
-        priority).
+        """Encode one track at ``quality`` into the default cache, under the pool slot
+        it was granted (at maintenance level: its tools run at low priority).
 
-        Bails out immediately if the default quality changed again while this
-        task was pending, or if the disk has no room.
+        Does nothing if the default quality changed again meanwhile or the disk has no room.
         """
         _, default_cache, current_generation = self._snapshot_default_state()
         if generation != current_generation:
             return
-        directory = (default_cache or self.cache).ctx.cache_dir
-        if not self.warm_up_room.enough_to_warm(directory, generation):
+        if default_cache is not None and not self.warm_up_room.enough_to_warm(
+            default_cache.ctx.cache_dir,
+            generation,
+            make_room=lambda: self._delete_default_cache_files(default_cache),
+        ):
             return
         try:
             self.encode_for_stream(

@@ -24,14 +24,20 @@ class WarmUpRoom:
         """Whether ``directory``'s disk has at least the floor free; unknown is no."""
         return self._room(directory) is Room.ENOUGH
 
-    def enough_to_warm(self, directory: Path, generation: int) -> bool:
-        """``enough``, with a line for the operator at the first no of each generation."""
-        room = self._room(directory)
-        if room is Room.ENOUGH:
+    def enough_to_warm(
+        self, directory: Path, generation: int, *, make_room: Callable[[], object]
+    ) -> bool:
+        """``enough``. The first no of each generation holds only if there is still no
+        room after ``make_room``; the operator then gets a line."""
+        if self.enough(directory):
             return True
         with self._told_lock:
             if generation <= self._told_generation:
                 return False
+            make_room()
+            room = self._room(directory)
+            if room is Room.ENOUGH:
+                return True
             self._told_generation = generation
         operator_logger.warning(
             "Tracks are no longer pre-encoded: %s on the data folder's disk. "

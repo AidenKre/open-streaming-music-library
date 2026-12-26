@@ -1,6 +1,7 @@
 """Preparing the library in the default quality leaves the disk room."""
 
 import logging
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -108,6 +109,41 @@ def test_a_later_import_is_prepared_once_there_is_room_again(tmp_path: Path) -> 
     coordinator.warm_imported("d", ADMIN)
 
     assert _prepared(coordinator, "192") == ["d"]
+
+
+def test_a_new_quality_is_prepared_in_the_room_that_the_former_ones_files_took(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    coordinator = _coordinator(tmp_path, Disk(GIB))
+    coordinator.set_default_quality("192")
+    assert _prepared(coordinator, "192") == ["a", "b", "c"]
+    default_cache = must(coordinator.default_cache)
+
+    def full_of_the_former_quality(_path: Path) -> SimpleNamespace:
+        former = any(default_cache.has(uuid_id, "192") for uuid_id in "abc")
+        return SimpleNamespace(free=GIB - 1 if former else GIB)
+
+    coordinator.warm_up_room.disk_usage = full_of_the_former_quality
+    # Every background thread is busy, so the clean-up of the change has to wait.
+    all_busy = threading.Barrier(coordinator.workers + 1)
+    release = threading.Event()
+
+    def held(src: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
+        if bitrate == 128:
+            all_busy.wait(10)
+            assert release.wait(10)
+        return _encode(src, dest, bitrate, options)
+
+    coordinator.transcode_fn = held
+    coordinator.enqueue_prefetch(["d", "e"], "128")
+    all_busy.wait(10)
+    try:
+        with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+            coordinator.set_default_quality("320")
+            assert _prepared(coordinator, "320") == ["a", "b", "c"]
+    finally:
+        release.set()
+    assert _lines(caplog) == []
 
 
 def test_each_choice_of_a_quality_says_once_that_there_is_no_room(
