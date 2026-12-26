@@ -40,7 +40,8 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
           'AND lower(trim(tm.album)) = a.name_lower '
           'ORDER BY t.revision DESC LIMIT 1), a.name) AS name FROM albums a '
           'WHERE a.artist_id = ? AND a.is_single_grouping = 0 '
-          'AND EXISTS (SELECT 1 FROM albums b WHERE b.name_lower = a.name_lower '
+          'AND EXISTS (SELECT 1 FROM albums b '
+          'WHERE b.name_lower = a.name_lower '
           'AND b.artist_id = ? AND b.is_single_grouping = 0) '
           'ORDER BY a.id',
           variables: [Variable.withInt(artistId), Variable.withInt(into.id)],
