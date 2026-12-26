@@ -187,13 +187,12 @@ String confirmUnavailableText(DeleteJobsUnavailableReason reason) =>
 String notSentText() =>
     "This device couldn't start the deletion. Nothing was sent.";
 
-/// Manage library banner: deletion is available.
-String deletionEnabledBannerText() =>
-    'Select tracks to delete them from the server';
+/// What Manage library says while tracks can be deleted.
+String deletionEnabledText() => 'Select tracks to delete them from the server';
 
-/// Manage library banner: the server can't be reached to confirm.
-String deletionUnreachableBannerText() =>
+/// What Manage library says while the server can't be reached to confirm.
+String deletionUnreachableText() =>
     "Can't reach the server right now. Server deletion needs a connection.";
 
-/// Manage library banner: still asking the server.
-String deletionCheckingBannerText() => 'Checking what this server allows…';
+/// What Manage library says while the server is still being asked.
+String deletionCheckingText() => 'Checking what this server allows…';

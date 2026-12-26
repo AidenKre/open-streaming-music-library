@@ -76,6 +76,9 @@ void _rowTests() => group('a deletion', () {
       ],
     );
     expect(find.text('2 running  ·  2 receipts'), findsOneWidget);
+    // One that went wrong has Dismiss only where the state offers it.
+    expect(_buttonIn(_row('The server refused'), 'Dismiss'), findsOneWidget);
+    expect(_buttonIn(_row('Some tracks'), 'Dismiss'), findsNothing);
   });
 
   testWidgets('that went wrong can be dismissed, by its own id', (

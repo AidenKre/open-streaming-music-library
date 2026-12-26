@@ -31,9 +31,17 @@ class ManageLibraryHead extends StatelessWidget {
   static const _leastForTwoLines = 700.0;
 
   /// The room for the order and 'Deletion history' beside each other on a
-  /// phone: the least, and that for the widest of each.
+  /// phone: the least where the order is short, and that for the widest of
+  /// each.
   static const _leastForBoth = 344.0;
   static const _mostForBoth = 375.0;
+
+  /// Whether the label of the order needs the whole width of its button to
+  /// stay on one line.
+  bool get _isLongOrder => switch (state.sort) {
+    .dateAdded || .recentlyPlayed || .bestMatch => true,
+    .title || .artist || .year || .album => false,
+  };
 
   Widget get search => ListSearch(
     hint: 'Search tracks',
@@ -44,8 +52,8 @@ class ManageLibraryHead extends StatelessWidget {
     onClear: commands.clearSearchText,
   );
 
-  /// The order and 'Deletion history' beside each other, or on a narrow phone
-  /// below each other.
+  /// The order and 'Deletion history' beside each other, or below each other on
+  /// a phone that is too narrow for both.
   Widget get orderAndHistory => OsmlTextScaleCap(
     child: isWide
         ? Row(
@@ -58,7 +66,8 @@ class ManageLibraryHead extends StatelessWidget {
 
   Widget _onPhone(BuildContext context, BoxConstraints room) {
     final scale = textScaleOf(context);
-    if (room.maxWidth < _leastForBoth * scale) {
+    final least = _isLongOrder ? _mostForBoth : _leastForBoth;
+    if (room.maxWidth < least * scale) {
       return Column(
         mainAxisSize: .min,
         crossAxisAlignment: .start,
@@ -78,10 +87,9 @@ class ManageLibraryHead extends StatelessWidget {
     );
   }
 
-  /// 'Recently added', the longest order, needs more room than the others.
   Widget get _sizedOrder => Builder(
     builder: (context) => SizedBox(
-      width: (state.sort == .dateAdded ? 168 : 147) * textScaleOf(context),
+      width: (_isLongOrder ? 168 : 147) * textScaleOf(context),
       child: _order,
     ),
   );

@@ -69,8 +69,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
   void initState() {
     super.initState();
     // Creating a Tracks browse route refreshes the library;
-    // the initial sync belongs to the session host. Manage library's track
-    // picker (a selection list) doesn't.
+    // the initial sync belongs to the session host. A selection list doesn't.
     if (widget.selection == null) _refreshLibrary();
     initRootBrowse(type: ItemKind.track);
     initPagination();

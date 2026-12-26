@@ -153,6 +153,25 @@ void _toolTests() => group('the tools', () {
       ]);
     });
   }
+
+  testWidgets('keep the longest order on one line, on a phone with the history '
+      'below it', (tester) async {
+    for (final (width, isBeside) in [(390.0, false), (1280.0, true)]) {
+      await showManage(tester, manageState(sort: .dateAdded), width: width);
+      final order = buttonNamed('Recently added');
+      final history = buttonNamed('Deletion history');
+      final label = find.descendant(
+        of: order,
+        matching: find.text('Recently added'),
+      );
+      expect(tester.getSize(label).height, lessThan(30), reason: '$width');
+      expect(
+        tester.getTopLeft(history).dy < tester.getBottomLeft(order).dy,
+        isBeside,
+        reason: '$width',
+      );
+    }
+  });
 });
 
 /// The spoken text of the row called [title].

@@ -879,8 +879,8 @@ class DeleteJobsManager {
 
   /// A write to [jobs] from a pass: a no-op once the binding changed. The
   /// binding is checked in its fence (a transaction) and the write follows
-  /// it: a listener of [jobs] that reads the database (Manage library reads
-  /// the titles) must not run inside a transaction that closes under it.
+  /// it: a listener of [jobs] that reads the database (Deletion history
+  /// reads the titles) must not run inside a transaction that closes under it.
   Future<void> _apply(String token, void Function() write) async {
     await _binding.runFenced(token, () async {});
     if (!_closed) write();

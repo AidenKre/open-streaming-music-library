@@ -107,8 +107,9 @@ class TrackRow extends StatelessWidget {
 
   /// Whether [detail] and [length] stand at the right end on every layout, also
   /// while it [isPlaying], which their ink shows then. The [artist] and the
-  /// [album] stand together under the title. For a row with a [cover] on two
-  /// lines, in a list that is about these facts.
+  /// [album] stand together under the title, and how the track stands, such as
+  /// 'Converting', is only spoken. For a row with a [cover] on two lines, in a
+  /// list that is about these facts.
   final bool factsBeside;
 
   /// Whether it is the current track. It then has moving bars, which stand

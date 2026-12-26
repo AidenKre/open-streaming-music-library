@@ -55,15 +55,15 @@ bool canCheckAgain(ManageLibraryReading reading) =>
 String _deletionText(ManageLibraryReading reading) =>
     serverDeletionBlockedText(reading.blocked) ??
     switch (reading.availability) {
-      ServerDeleteAvailability.checking => deletionCheckingBannerText(),
+      ServerDeleteAvailability.checking => deletionCheckingText(),
       ServerDeleteAvailability.notOffered => unavailableText(
         DeleteJobsUnavailableReason.notAdvertised,
       ),
       ServerDeleteAvailability.switchedOff => unavailableText(
         DeleteJobsUnavailableReason.switchedOff,
       ),
-      ServerDeleteAvailability.unreachable => deletionUnreachableBannerText(),
-      ServerDeleteAvailability.enabled => deletionEnabledBannerText(),
+      ServerDeleteAvailability.unreachable => deletionUnreachableText(),
+      ServerDeleteAvailability.enabled => deletionEnabledText(),
     };
 
 LoadStatus _status(ManageLibraryReading reading, String searchText) {
