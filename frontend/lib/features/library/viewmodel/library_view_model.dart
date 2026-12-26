@@ -187,8 +187,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
 
   @override
   Future<void> pressRefresh() async {
-    if (!state.canRefresh) return;
-    unawaited(ref.read(sessionServiceProvider).syncLibrary());
+    if (state.canRefresh) await ref.read(sessionServiceProvider).syncLibrary();
   }
 
   @override

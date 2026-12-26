@@ -241,7 +241,9 @@ void _offsetTests() {
       ..setScrollOffset(_onLibrary(2, albumDestination(2)), 30)
       ..setScrollOffset(_onLibrary(1, albumDestination(2)), 40);
 
-    expect(_state().offsets, {_onLibrary(1, albumDestination(2)): 40.0});
+    expect(_state().places, {
+      _onLibrary(1, albumDestination(2)): (offset: 40.0, listValue: null),
+    });
   });
 }
 
@@ -262,7 +264,9 @@ void _popToRootTests() {
     expect(_state().tab, ShellTab.search);
     expect(_state().stackOf(ShellTab.library), isEmpty);
     expect(_state().stackOf(ShellTab.home), [albumDestination(1)]);
-    expect(_state().offsets, {_onHome(0, albumDestination(1)): 120.0});
+    expect(_state().places, {
+      _onHome(0, albumDestination(1)): (offset: 120.0, listValue: null),
+    });
     expect(_state().rootOffsetOf(ShellTab.library), 60);
   });
 

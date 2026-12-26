@@ -416,7 +416,6 @@ final _smallScenes = [
   StateScene(
     'sync_lines',
     ({required isWide}) => [
-      _syncLine(const SyncingLine()),
       _syncLine(const SyncFailedLine()),
       _syncLine(
         const SyncRefusedLine(

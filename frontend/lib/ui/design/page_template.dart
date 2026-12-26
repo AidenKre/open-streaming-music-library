@@ -31,7 +31,8 @@ const ScrollCacheExtent coverScrollCacheExtent = ScrollCacheExtent.viewport(1);
 /// [MediaQuery], and holds all text in it as [OsmlTextScaleCap] does.
 ///
 /// From the [PageFrameScope] above it takes the bell, the place for the bottom
-/// slot, the offset to start at and whether the scrollbar shows at first. It
+/// slot, the offset to start at and whether the scrollbar shows at first. That
+/// offset counts only for the [PageSpec.listValue] it was told with. The page
 /// tells the scope each new offset, or the one it is to have while
 /// [PageSpec.awaitsList], and goes to its top when the scope's count rises.
 /// Without a scope it starts at its top; without a place for it, it draws the
@@ -69,10 +70,12 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_scroll != null) return;
+    final PageSpec(:start, :listValue, :awaitsList) = widget.spec;
     final kept = PageFrameScope.startOffsetOf(context);
+    final isSameList = PageFrameScope.startListValueOf(context) == listValue;
     _scroll = PageScrollController(
-      start: widget.spec.start ?? StartAtOffset(kept ?? 0),
-      awaitsList: widget.spec.awaitsList,
+      start: start ?? (isSameList ? StartAtOffset(kept ?? 0) : _top),
+      awaitsList: awaitsList,
     );
   }
 
@@ -87,8 +90,11 @@ class _PageTemplateState extends State<PageTemplate> with GoesToTop {
     });
   }
 
-  void _reportOffset() =>
-      PageFrameScope.reportOffset(context, _scroll!.wantedOffset);
+  void _reportOffset() => PageFrameScope.reportOffset(
+    context,
+    _scroll!.wantedOffset,
+    listValue: widget.spec.listValue,
+  );
 
   @override
   void didUpdateWidget(PageTemplate oldWidget) {

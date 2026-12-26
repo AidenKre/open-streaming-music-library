@@ -32,7 +32,7 @@ abstract interface class ArtistCommands {
   /// Opens the item menu of the artist at [anchor].
   void pressMore(Rect anchor);
 
-  /// Syncs the library.
+  /// Syncs the library. Completes when that sync is over.
   Future<void> pressRefresh();
 
   /// Opens the settings.

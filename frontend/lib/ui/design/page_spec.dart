@@ -121,7 +121,8 @@ class PageSpec {
   final PageStart? start;
 
   /// What the list shows: its filter, order, search text and section together,
-  /// as one value with an `==`. When it changes the page goes to its top. When
+  /// as one value with an `==`. When it changes the page goes to its top, also
+  /// when it has changed since the frame kept the offset of the page. When
   /// it is changed by [onBack], by the frame after that, the page goes to the
   /// offset at which it last had the new value.
   final Object? listValue;

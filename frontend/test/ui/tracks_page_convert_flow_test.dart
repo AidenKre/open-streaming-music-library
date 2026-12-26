@@ -19,6 +19,7 @@ import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/download_manager.dart';
@@ -1058,6 +1059,7 @@ void main() {
             ),
             currentTrackProvider.overrideWithValue(null),
             conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
+            activitySourcesProvider.overrideWithValue(const []),
           ],
           child: MaterialApp(
             home: signedInApp(
