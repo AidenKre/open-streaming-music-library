@@ -218,7 +218,9 @@ class DeletionPart(DatabaseCore):
         then its first pending item, so no claim sorts every pending item."""
         with self._connection(commit=True, immediate=True) as conn:
             row = conn.execute(
-                "SELECT i.owner_id, i.operation_uuid, i.uuid_id, i.base_revision"
+                "SELECT i.owner_id, i.operation_uuid, i.uuid_id, i.base_revision,"
+                " (SELECT k.must_remain FROM deletion_jobs k WHERE k.owner_id = i.owner_id"
+                " AND k.operation_uuid = i.operation_uuid) AS must_remain"
                 " FROM deletion_job_items i WHERE i.status = 'pending'"
                 " AND (i.owner_id, i.operation_uuid) = ("
                 "SELECT j.owner_id, j.operation_uuid FROM deletion_jobs j"
@@ -239,7 +241,7 @@ class DeletionPart(DatabaseCore):
             }
             if not job_runtime.claim(conn, "deletion_job_items", key, boot_id=boot_id):
                 return None
-            return {**key, "base_revision": row["base_revision"]}
+            return {**key, "base_revision": row["base_revision"], "must_remain": row["must_remain"]}
 
     def finish_deletion_item(
         self,
