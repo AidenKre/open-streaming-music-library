@@ -397,6 +397,13 @@ void _actionStateTests() {
           tagWriting: state.tagWriting,
         ),
         name: name,
+        // The button that pauses is below the fold of a compact page.
+        prepare: name == 'previewing'
+            ? (_) async {
+                await tester.ensureVisible(buttonNamed(button));
+                await tester.pump();
+              }
+            : null,
         expectDrawn: (_) =>
             expect(tester.widget<Button>(buttonNamed(button)).enabled, isOn),
       );
