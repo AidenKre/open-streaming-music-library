@@ -2,7 +2,6 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
-import 'package:frontend/services/uploads/upload_loss_reporter.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:riverpod/riverpod.dart';
 

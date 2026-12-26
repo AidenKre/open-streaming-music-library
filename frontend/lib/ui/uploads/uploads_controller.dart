@@ -17,7 +17,6 @@ import 'package:frontend/services/uploads/upload_source.dart'
     show UploadSourceUnavailable;
 import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
-import 'package:frontend/services/uploads/upload_storage_use.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show ReselectOutcome, UploadsUnavailable, isBatchForgotten;
 import 'package:frontend/services/uploads/upload_zip_children.dart';

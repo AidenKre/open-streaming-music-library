@@ -1,7 +1,6 @@
 // Disconnect wipes what only this device holds of its uploads, so its
 // confirmation names that as Log out does.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/services/local_reset_service.dart';
 
 import '../helpers/server_binding.dart';
