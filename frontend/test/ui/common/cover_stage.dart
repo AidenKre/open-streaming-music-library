@@ -70,13 +70,13 @@ Future<void> untilEveryPicture(
   Clock clock = const SystemClock(),
 }) {
   ({int there, int missing}) count() {
-    final shown = [
-      for (final cover in tester.widgetList<Cover>(find.byType(Cover)))
-        if (cover.coverArtId != null)
-          pictureIn(tester, find.byWidget(cover)) != null,
-    ];
-    final there = shown.where((has) => has).length;
-    return (there: there, missing: shown.length - there);
+    var there = 0;
+    var missing = 0;
+    for (final element in find.byType(Cover).evaluate()) {
+      if ((element.widget as Cover).coverArtId == null) continue;
+      _hasPicture(element) ? there++ : missing++;
+    }
+    return (there: there, missing: missing);
   }
 
   return runAsyncUntil(
@@ -86,6 +86,15 @@ Future<void> untilEveryPicture(
     progress: count,
     clock: clock,
   );
+}
+
+bool _hasPicture(Element element) {
+  if (element.widget case RawImage(image: _?)) return true;
+  var found = false;
+  element.debugVisitOnstageChildren(
+    (child) => found = found || _hasPicture(child),
+  );
+  return found;
 }
 
 /// What covers find above them in the app: [covers] as their cache, whether the
