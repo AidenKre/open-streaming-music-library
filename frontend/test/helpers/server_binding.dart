@@ -19,8 +19,7 @@ import 'package:http/http.dart' as http;
 const testUserId = 1;
 
 /// The bound server of test sessions: the instance id [seedTestBinding]
-/// stores and [autoVerifiedGateOverride] answers by default. The gate never
-/// verifies a row without one.
+/// stores and [autoVerifiedGateOverride] answers by default.
 const testInstanceId = 'inst-1';
 
 /// The answer of the bound server itself that it does not have a track.
@@ -33,6 +32,12 @@ http.Response trackNotFound({int status = 404}) => http.Response(
   },
 );
 
+extension TestBinding on ServerBindingRepository {
+  /// The binding of [testUserId] to the server [testInstanceId].
+  Future<ServerBindingRecord> bind(String baseUrl) =>
+      ensureBinding(baseUrl, userId: testUserId, instanceId: testInstanceId);
+}
+
 /// A live session's binding row. Every fenced writer (catalog sync,
 /// edit outbox, queue writes) is a no-op without one, exactly as after a
 /// reset, so tests that exercise those writers outside the real session flow
@@ -42,19 +47,16 @@ http.Response trackNotFound({int status = 404}) => http.Response(
 Future<String> seedTestBinding(
   AppDatabase db, {
   String baseUrl = 'http://test',
-  String? instanceId = testInstanceId,
-  int? userId = testUserId,
+  String instanceId = testInstanceId,
+  int userId = testUserId,
   bool reconciled = false,
 }) async {
   final repo = ServerBindingRepository(db);
-  final binding = await repo.ensureProvisional(baseUrl, userId: userId);
-  if (instanceId != null) {
-    await repo.recordVerified(
-      binding.localBindingId,
-      instanceId: instanceId,
-      baseUrl: baseUrl,
-    );
-  }
+  final binding = await repo.ensureBinding(
+    baseUrl,
+    userId: userId,
+    instanceId: instanceId,
+  );
   if (reconciled) {
     await repo.runFenced(
       binding.localBindingId,

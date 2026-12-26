@@ -193,12 +193,9 @@ class DeleteJobsManager {
         DeleteJobsUnavailableReason.notConnected,
       );
     }
-    // An unknown revision (null) goes out as 0, only because
-    // the server requires an integer. The verdict for it is always
-    // revisionUnknown, and a job body never carries it.
     final answer = await _api.preview([
       for (final c in candidates)
-        DeletionTargetDto(uuidId: c.uuid, baseRevision: c.baseRevision ?? 0),
+        DeletionTargetDto(uuidId: c.uuid, baseRevision: c.baseRevision),
     ], abortTrigger: _closing.future);
     final result = DeletionPreview.fromServer(candidates, answer);
     _producedUnder[result] = token;
@@ -469,9 +466,6 @@ class DeleteJobsManager {
         'the preview was produced under another session',
       );
     }
-    if (preview.targets.any((t) => t.baseRevision == null)) {
-      throw const DeletionNotConfirmable('a target has no known revision');
-    }
     if (_closed) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.closed);
     }
@@ -486,7 +480,7 @@ class DeleteJobsManager {
     }
     final targets = [
       for (final t in preview.targets)
-        DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision!),
+        DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision),
     ];
     final op = _newUuid();
     final body = DeletionJobRequestDto(

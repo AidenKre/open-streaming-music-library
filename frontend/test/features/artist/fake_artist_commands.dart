@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Rect;
 
 import 'package:frontend/features/artist/artist_viewmodel.dart';
@@ -8,6 +9,9 @@ import 'package:frontend/models/library_sort.dart';
 /// override `artistCommandsProvider`.
 class FakeArtistCommands implements ArtistCommands {
   final calls = <String>[];
+
+  /// When set, [pressRefresh] waits for it.
+  Completer<void>? refreshGate;
 
   /// The place given with each command that opens a menu, in order.
   final anchors = <Rect>[];
@@ -43,7 +47,10 @@ class FakeArtistCommands implements ArtistCommands {
   void pressMore(Rect anchor) => _menu('more', anchor);
 
   @override
-  void pressRefresh() => calls.add('refresh');
+  Future<void> pressRefresh() async {
+    calls.add('refresh');
+    await refreshGate?.future;
+  }
 
   @override
   void pressSettings() => calls.add('settings');

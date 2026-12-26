@@ -86,7 +86,7 @@ void _rowTests() {
       {
         'Download quality': _quality,
         'On this device': (
-          value: '8 MB of 32 GB',
+          value: '8.0 MB of 32 GB',
           share: 0.00025,
           tracks: '1 track downloaded at 192 kbps',
           link: _manage,
@@ -112,7 +112,7 @@ void _rowTests() {
     final afterOne = await shows(
       (rows) => says(rows, '1 track downloaded at 192 kbps'),
     );
-    expect(afterOne['On this device']?.value, '8 MB of 32 GB');
+    expect(afterOne['On this device']?.value, '8.0 MB of 32 GB');
 
     await h.removeDownload('t2');
     expect(await shows((rows) => rows.containsKey(_manage)), _onlyTheLink);
@@ -126,7 +126,7 @@ void _rowTests() {
     _Shown? row() =>
         _rowsOf(h.container.read(settingsStateProvider))['On this device'];
     h.container.listen(settingsStateProvider, (_, _) {});
-    expect((row()?.value, row()?.share), ('8 MB', null));
+    expect((row()?.value, row()?.share), ('8.0 MB', null));
 
     h.volumeBytes = 32000000000;
     await h.keep('t1', quality: '192');

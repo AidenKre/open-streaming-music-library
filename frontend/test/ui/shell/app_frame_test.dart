@@ -2,8 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/library_scope.dart';
 
 import '../../helpers/app_fonts.dart';
+import '../../helpers/close_top_page.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/typed_parts.dart';
 import 'app_frame_stage.dart';
@@ -15,6 +17,7 @@ void main() {
 
   _bellTests();
   _tabTests();
+  _getInfoTests();
   _widthTests();
   _textScaleTests();
 }
@@ -51,6 +54,52 @@ void _bellTests() {
     expect(stage.pagesMade, 1, reason: 'the page stays when the bar goes');
   });
 }
+
+/// The tabs that are marked, or the links of a wide window.
+List<String> _marked() => [
+  for (final tab in ShellTab.values)
+    if (find.semantics.byLabel(tab.label).evaluate().firstOrNull case final it?
+        when it.flagsCollection.isSelected == .isTrue)
+      tab.label,
+];
+
+void _getInfoTests() {
+  testWidgets(
+    'on a phone no tab is marked while Get info is the page in front, '
+    'and its tab is again after Back; a wide window marks it all along',
+    (tester) async {
+      const getInfo = OpenGetInfo(AlbumScope(albumId: 7, artistId: 3));
+      for (final (window, during) in const [
+        (_phone, <String>[]),
+        (Size(1280, 800), ['Library']),
+      ]) {
+        setWindow(tester, window);
+        final stage = FrameStage(tester)..tab = .library;
+        await stage.show();
+        for (final (step, go, marked) in <_Step>[
+          ('another page', (to) => to.open(const OpenDownloads()), ['Library']),
+          ('Get info', (to) => to.open(getInfo), during),
+          (
+            'a page above it',
+            (to) => to.open(const OpenDownloads()),
+            ['Library'],
+          ),
+          ('back to it', (_) => closeTopPage(stage.container), during),
+          ('another tab', (to) => to.selectTab(.home), ['Home']),
+          ('its tab again', (to) => to.selectTab(.library), during),
+          ('back from it', (_) => closeTopPage(stage.container), ['Library']),
+        ]) {
+          go(stage.navigation);
+          await tester.pumpAndSettle();
+          expect(_marked(), marked, reason: '$step, $window');
+        }
+      }
+    },
+  );
+}
+
+/// What is done, how, and what is marked after it.
+typedef _Step = (String, void Function(NavigationCommands), List<String>);
 
 void _tabTests() {
   for (final (count, queue) in [

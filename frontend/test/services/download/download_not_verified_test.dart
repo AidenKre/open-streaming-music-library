@@ -61,6 +61,7 @@ TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: 'Title $uuid',
   artist: 'Artist',
   duration: 120,
