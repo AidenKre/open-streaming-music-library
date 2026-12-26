@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../helpers/typed_parts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
 import 'changed_downloads_samples.dart';
 import 'downloads_page_stage.dart';
@@ -11,12 +12,6 @@ void main() {
   _pageTests();
   _sheetTests();
 }
-
-/// What a screen reader says for each button, in its order.
-List<String> _spokenButtons(WidgetTester tester) => [
-  for (final node in tester.semantics.simulatedAccessibilityTraversal())
-    if (node.flagsCollection.isButton) node.label,
-];
 
 void _pageTests() {
   testWidgets('a screen reader hears which download each button of a row '
@@ -32,7 +27,7 @@ void _pageTests() {
       width: 390,
     );
     expect(
-      _spokenButtons(tester),
+      spokenLabels(tester),
       containsAllInOrder([
         'Re-download all',
         'Re-download Slow Light',
@@ -63,7 +58,7 @@ void _sheetTests() {
     await tester.tap(buttonNamed('Review'));
     await tester.pumpAndSettle();
     expect(
-      _spokenButtons(tester),
+      spokenLabels(tester),
       containsAllInOrder([
         'Re-download Soft Moon',
         'Dismiss Soft Moon',

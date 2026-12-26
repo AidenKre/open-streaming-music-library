@@ -4,6 +4,7 @@ import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import 'package:frontend/features/downloads/view/redownload_row.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/keeps_focus_within.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
@@ -19,41 +20,49 @@ class ChangedDownloadsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(downloadsStateProvider);
     final commands = ref.watch(downloadsCommandsProvider);
-    if (state.changed.isEmpty) {
-      final osml = context.osml;
-      return Sheet(
-        name: _name,
-        width: .wide,
-        child: Text(
-          'Nothing to review',
-          style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
-        ),
-      );
-    }
-    return Sheet.sliver(
-      name: _name,
-      width: .wide,
-      buttons: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 147),
-          child: Button(
-            label: 'Dismiss all',
-            onTap: commands.pressDismissAllChanged,
-          ),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 185),
-          child: Button(
-            label: 'Re-download all',
-            kind: .primary,
-            enabled: state.offersRedownloadAllChanged,
-            onTap: commands.pressRedownloadAllChanged,
-          ),
-        ),
-      ],
-      sliver: _list(state.changed, commands),
+    return KeepsFocusWithin(
+      child: state.changed.isEmpty
+          ? _emptySheet(context)
+          : _sheetOf(state, commands),
     );
   }
+
+  static Widget _emptySheet(BuildContext context) {
+    final osml = context.osml;
+    return Sheet(
+      name: _name,
+      width: .wide,
+      child: Text(
+        'Nothing to review',
+        style: osml.type(.body).copyWith(color: osml.color(.textMuted)),
+      ),
+    );
+  }
+
+  static Widget _sheetOf(DownloadsState state, DownloadsCommands commands) =>
+      Sheet.sliver(
+        name: _name,
+        width: .wide,
+        buttons: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 147),
+            child: Button(
+              label: 'Dismiss all',
+              onTap: commands.pressDismissAllChanged,
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 185),
+            child: Button(
+              label: 'Re-download all',
+              kind: .primary,
+              enabled: state.offersRedownloadAllChanged,
+              onTap: commands.pressRedownloadAllChanged,
+            ),
+          ),
+        ],
+        sliver: _list(state.changed, commands),
+      );
 
   /// 'on the server' stays on one line.
   static const _name = 'Downloads changed on\u00A0the\u00A0server';

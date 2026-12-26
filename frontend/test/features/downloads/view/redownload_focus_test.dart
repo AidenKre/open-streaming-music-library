@@ -5,20 +5,20 @@ import 'package:frontend/features/downloads/downloads_viewmodel.dart';
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/pressables.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
+import '../fake_downloads_commands.dart';
 import 'changed_downloads_samples.dart';
 import 'downloads_page_stage.dart';
 
-/// What a second Enter does after one on Re-download.
+/// What a second Enter does after one on a button that then goes or is off.
 void main() {
   setUpAll(loadAppFonts);
 
   _damagedRowTests();
   _damagedAllTests();
-  _changedTests();
+  _changedRowTests();
+  _changedAllTests();
+  _listTests();
 }
-
-Finder _buttonOf(String title, String label) =>
-    find.descendant(of: downloadRow(title), matching: buttonNamed(label));
 
 /// Goes on with Tab until [button] has the focus, so that the buttons before it
 /// have had it.
@@ -57,7 +57,7 @@ void _damagedRowTests() {
           _damaged({}),
           width: width,
         );
-        await _tabTo(tester, _buttonOf('Low Bridge', 'Re-download'));
+        await _tabTo(tester, downloadButton('Low Bridge', 'Re-download'));
         await pressKey(tester, LogicalKeyboardKey.enter);
         await changeDownloads(tester, _damaged({'d3'}));
         await changeDownloads(tester, after);
@@ -73,7 +73,7 @@ void _damagedAllTests() {
       'after the buttons of a row had the focus', (tester) async {
     final commands = await showDownloads(tester, _damaged({}), width: 1280);
     for (final label in ['Delete file', 'Re-download']) {
-      await focusButton(tester, _buttonOf('Slow Light', label));
+      await focusButton(tester, downloadButton('Slow Light', label));
     }
     await focusButton(tester, buttonNamed('Re-download all'));
     await pressKey(tester, LogicalKeyboardKey.enter);
@@ -83,34 +83,97 @@ void _damagedAllTests() {
   });
 }
 
-void _changedTests() {
+/// Opens the sheet over a page with two changed downloads.
+Future<FakeDownloadsCommands> _showSheet(WidgetTester tester) async {
+  final commands = await showDownloads(tester, _changed({}), width: 1280);
+  await tester.tap(buttonNamed('Review'));
+  await tester.pumpAndSettle();
+  return commands;
+}
+
+/// Two changed downloads with those of the ids [redownloading] on their way.
+DownloadsState _changed(Set<String> redownloading) => downloadsState(
+  changed: [
+    for (final row in approvedChanged.take(2))
+      changedRow(
+        row.id,
+        row.title,
+        isRedownloading: redownloading.contains(row.id),
+        offersRedownload: !redownloading.contains(row.id),
+      ),
+  ],
+);
+
+void _changedRowTests() {
   testWidgets('Enter twice on Re-download of a changed download does not '
       'dismiss it', (tester) async {
-    final [first, second, _] = approvedChanged;
-    final commands = await showDownloads(
-      tester,
-      downloadsState(changed: [first, second]),
-      width: 1280,
-    );
-    await tester.tap(buttonNamed('Review'));
-    await tester.pumpAndSettle();
-    await _tabTo(tester, _buttonOf('Second Sky', 'Re-download'));
+    final commands = await _showSheet(tester);
+    await _tabTo(tester, downloadButton('Second Sky', 'Re-download'));
     await pressKey(tester, LogicalKeyboardKey.enter);
+    await changeDownloads(tester, _changed({'c5'}));
+    await pressKey(tester, LogicalKeyboardKey.enter);
+    expect(commands.calls, ['redownload changed c5']);
+  });
+
+  testWidgets('Enter on Re-download of a changed download, and again when it '
+      'is there, does not dismiss the one above', (tester) async {
+    final commands = await _showSheet(tester);
+    await _tabTo(tester, downloadButton('Second Sky', 'Re-download'));
+    await pressKey(tester, LogicalKeyboardKey.enter);
+    await changeDownloads(tester, _changed({'c5'}));
     await changeDownloads(
       tester,
-      downloadsState(
-        changed: [
-          first,
-          changedRow(
-            second.id,
-            second.title,
-            isRedownloading: true,
-            offersRedownload: false,
-          ),
-        ],
-      ),
+      downloadsState(changed: [approvedChanged.first]),
     );
     await pressKey(tester, LogicalKeyboardKey.enter);
     expect(commands.calls, ['redownload changed c5']);
   });
+}
+
+void _changedAllTests() {
+  testWidgets('Enter twice on Re-download all of the changed downloads does '
+      'not dismiss them', (tester) async {
+    final commands = await _showSheet(tester);
+    await _tabTo(tester, buttonNamed('Dismiss all'));
+    await _tabTo(tester, buttonNamed('Re-download all'));
+    await pressKey(tester, LogicalKeyboardKey.enter);
+    await changeDownloads(tester, _changed({'c9', 'c5'}));
+    await pressKey(tester, LogicalKeyboardKey.enter);
+    expect(commands.calls, ['redownload all changed']);
+  });
+}
+
+void _listTests() {
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('Enter twice on Try again or Cancel presses no button of '
+        'another download, ${width.round()} px wide', (tester) async {
+      final first = queuedRow('q1', 'Open Signal');
+      final second = queuedRow('q2', 'Late Moon');
+      final before = downloadsState(
+        queued: [first, second],
+        finished: [failedRow()],
+      );
+      for (final (button, after, call) in [
+        (
+          downloadButton('Winter Road', 'Try again'),
+          downloadsState(
+            queued: [first, second, queuedRow('p8', 'Winter Road')],
+          ),
+          'try again p8',
+        ),
+        (
+          downloadButton('Late Moon', 'Cancel'),
+          downloadsState(queued: [first], finished: [failedRow()]),
+          'cancel q2',
+        ),
+      ]) {
+        final commands = await showDownloads(tester, before, width: width);
+        await _tabTo(tester, button);
+        await pressKey(tester, LogicalKeyboardKey.enter);
+        await changeDownloads(tester, after);
+        await pressKey(tester, LogicalKeyboardKey.enter);
+        expect(commands.calls, [call]);
+      }
+    });
+  }
 }
