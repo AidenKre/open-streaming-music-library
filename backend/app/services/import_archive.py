@@ -710,8 +710,7 @@ class ArchiveUnpacker:
         return folder, files, plan.other_audio
 
     def _room(self, workspace_dir: Path, nbytes: int) -> RoomNeeded:
-        """The room a later attempt needs: the estimate on the workspace's disk,
-        above the ledger's floor (0 without a ledger: unit tests only)."""
+        """A later attempt needs the estimate above the ledger's floor (0 without one: tests)."""
         return RoomNeeded(
             workspace_dir, nbytes, self._ledger.floor_bytes if self._ledger is not None else 0
         )
@@ -731,9 +730,8 @@ class ArchiveUnpacker:
         reserved: int,
         should_stop: Callable[[], bool],
     ) -> tuple[Path, ...]:
-        """Each audio entry through the shared byte counters: never more than
-        it declared (more is a corrupt archive, the reservation counted the
-        declared size), the ratio, and never more in total than was reserved."""
+        """Each audio entry through the shared byte counters: the ratio, never more than it
+        declared (a corrupt archive) and never more in total than was reserved."""
 
         def between() -> None:
             if should_stop():
@@ -756,7 +754,9 @@ class ArchiveUnpacker:
                     )
                     written += total
                     files.append(target)
-        except (zipfile.BadZipFile, zlib.error, EOFError, ArchiveError, IndexError):
+        except (zipfile.BadZipFile, zlib.error, EOFError, ArchiveError, IndexError) as exc:
+            if is_retryable_read_error(exc):
+                raise ArchiveWriteFailed("read_failed") from None
             raise ValidationFailed(errors.upload_archive_corrupt()) from None
         if len(files) != len(plan.members):  # a planned entry the copy never reached
             raise ValidationFailed(errors.upload_archive_corrupt())

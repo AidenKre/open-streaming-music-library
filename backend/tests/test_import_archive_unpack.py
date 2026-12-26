@@ -846,6 +846,56 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(
         assert len(unpacked.files) == 2
 
 
+@pytest.mark.parametrize("kind", ["zip", "tar"])
+def test_a_passing_read_error_while_copying_is_tried_again(
+    db: OwnedTestDatabase, tmp_path: Path, owner: int, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from libarchive.exception import ArchiveError
+
+    archive = _album_zip(tmp_path / "a.zip") if kind == "zip" else _tar(tmp_path / "a.tar")
+    failed: list[bool] = []
+    if kind == "zip":
+        real_end = vars(zipfile)["_EndRecData"]
+        real_copy = vars(ArchiveUnpacker)["_copy"]
+        copying: list[bool] = []
+
+        def copy(*args: object) -> object:
+            copying.append(True)
+            return real_copy(*args)
+
+        def fails_in_the_copy(*args: object) -> object:
+            if copying and not failed:
+                failed.append(True)
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return real_end(*args)
+
+        monkeypatch.setattr(ArchiveUnpacker, "_copy", copy)
+        monkeypatch.setattr(zipfile, "_EndRecData", fails_in_the_copy)
+    else:
+        real_reads = vars(ArchiveUnpacker)["_listed_reads"]
+
+        def fails_once(*args: object) -> object:
+            if not failed:
+                failed.append(True)
+                raise ArchiveError("read failed", errno=errno.EIO)
+            return real_reads(*args)
+
+        monkeypatch.setattr(ArchiveUnpacker, "_listed_reads", fails_once)
+    unpacker = _unpacker(db, tmp_path, owner)
+
+    with (
+        pytest.raises(ArchiveWriteFailed),
+        unpacker.unpack(archive, tmp_path / "ws", should_stop=_never),
+    ):
+        pytest.fail("unpacked")
+
+    assert failed
+    assert not unpacker.remembered(archive)
+    assert _rows(db) == []
+    with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
+        assert len(unpacked.files) == 2
+
+
 # --- the completeness check reads a tar once ---------------------------------
 
 
