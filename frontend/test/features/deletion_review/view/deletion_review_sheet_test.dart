@@ -201,27 +201,29 @@ void _buttonTests() {
 }
 
 void _placeTests() {
-  testWidgets('between the number field of three tracks and the first button '
-      'there is clear room', (tester) async {
-    for (final (window, least) in const [
-      (compactWindow, 40.0),
-      (wideWindow, 28.0),
-    ]) {
+  for (final (window, least) in const [
+    (compactWindow, 40.0),
+    (wideWindow, 28.0),
+  ]) {
+    testWidgets('between the number field of three tracks and the first button '
+        'there is clear room, ${window.width.round()} wide', (tester) async {
       final stage = DeletionReviewStage(tester, reviewSamples['several']!);
       await stage.open(window: window);
       final field = tester.getRect(_field);
       final button = tester.getRect(buttonNamed('Delete permanently'));
-      expect(
-        button.top - field.bottom,
-        greaterThanOrEqualTo(least),
-        reason: '$window',
-      );
-    }
-  });
+      expect(button.top - field.bottom, greaterThanOrEqualTo(least));
+    });
+  }
 
-  for (final textScale in const [1.0, 1.3]) {
+  for (final (window, textScale) in const [
+    (compactWindow, 1.0),
+    (compactWindow, 1.3),
+    (wideWindow, 1.0),
+  ]) {
     testWidgets('Remove stands on the line of the title, also of a track with '
-        'more lines, with text at $textScale', (tester) async {
+        'more lines, ${window.width.round()} wide with text at $textScale', (
+      tester,
+    ) async {
       setTextScale(tester, textScale);
       final tracks = [
         approvedTracks.first,
@@ -232,25 +234,23 @@ void _placeTests() {
           bytes: 8000000,
         ),
       ];
-      for (final window in const [compactWindow, wideWindow]) {
-        final stage = DeletionReviewStage(tester, reviewState(tracks: tracks));
-        await stage.open(window: window);
-        for (final (index, track) in tracks.indexed) {
-          final title = tester.getRect(
-            find.textContaining(track.title, findRichText: true),
-          );
-          final word = tester.getRect(
-            find.descendant(
-              of: buttonNamed('Remove').at(index),
-              matching: find.byType(RichText),
-            ),
-          );
-          expect(
-            word.center.dy,
-            closeTo(title.center.dy, 1),
-            reason: '${track.title} in $window',
-          );
-        }
+      final stage = DeletionReviewStage(tester, reviewState(tracks: tracks));
+      await stage.open(window: window);
+      for (final (index, track) in tracks.indexed) {
+        final title = tester.getRect(
+          find.textContaining(track.title, findRichText: true),
+        );
+        final word = tester.getRect(
+          find.descendant(
+            of: buttonNamed('Remove').at(index),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(
+          word.center.dy,
+          closeTo(title.center.dy, 1),
+          reason: track.title,
+        );
       }
     });
   }

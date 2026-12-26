@@ -377,13 +377,16 @@ class _AppFrameState extends ConsumerState<AppFrame> {
                         insets: sidesAndBottom,
                         child: Consumer(
                           builder: (_, ref, _) {
-                            final isInSettings = ref.watch(
+                            final marksNone = ref.watch(
                               navigationProvider.select(
-                                (now) => now.isInSettings(widget.tab),
+                                (now) =>
+                                    now.isInSettings(widget.tab) ||
+                                    now.stackOf(widget.tab).lastOrNull
+                                        is OpenGetInfo,
                               ),
                             );
                             return FrameTabs(
-                              shown: isInSettings ? null : widget.tab,
+                              shown: marksNone ? null : widget.tab,
                               queueCount: widget.queueCount,
                               onPress: _selectTab,
                             );

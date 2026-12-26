@@ -38,16 +38,27 @@ class ReviewedTrackRow extends StatelessWidget {
       leastTexts: 230,
       gap: 12,
       textsEnd: 0,
-      belowTexts: 6,
-      isInMiddle: true,
+      belowTexts: 4,
+      isInMiddle: false,
     ),
-    texts: _texts(context.osml),
+    texts: Padding(
+      padding: EdgeInsets.only(top: _aboveTitle(context)),
+      child: _texts(context.osml),
+    ),
     buttons: [
       if (track.offersRefresh)
         _button('Refresh', kind: .outlined, onTap: onRefresh),
       _button('Remove', kind: .textOnly, onTap: onRemove),
     ],
   );
+
+  /// Puts the title on the line of the word 'Remove', whose middle is 20 pixels
+  /// below the top of its button.
+  static double _aboveTitle(BuildContext context) {
+    final TextStyle(:fontSize, :height) = context.osml.type(.body);
+    final line = MediaQuery.textScalerOf(context).scale(fontSize!) * height!;
+    return 20 - line / 2;
+  }
 
   Widget _button(
     String label, {

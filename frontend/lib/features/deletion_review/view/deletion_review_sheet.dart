@@ -51,12 +51,13 @@ class DeletionReviewSheet extends ConsumerWidget {
     final commands = ref.watch(deletionReviewCommandsProvider(request));
     return PopScope(
       canPop: !review.isSending,
-      child: Sheet.sliver(
-        name: deletionReviewName,
-        width: .medium,
-        buttons: _buttons(review, commands),
-        sliver: OsmlLayoutBuilder(
-          builder: (context, layout) => OsmlTextScaleCap(
+      child: OsmlLayoutBuilder(
+        builder: (context, layout) => Sheet.sliver(
+          name: deletionReviewName,
+          width: .medium,
+          buttons: _buttons(review, commands),
+          aboveButtons: layout.responsive(compact: 40, medium: 30),
+          sliver: OsmlTextScaleCap(
             child: SliverMainAxisGroup(
               slivers: [
                 SliverToBoxAdapter(child: _Headline(review.count, layout)),
@@ -122,10 +123,7 @@ class DeletionReviewSheet extends ConsumerWidget {
     DeletionReviewCommands commands,
     OsmlLayout layout,
   ) => Padding(
-    padding: EdgeInsets.only(
-      top: layout.responsive(compact: 8, medium: 4),
-      bottom: layout.responsive(compact: 40, medium: 30),
-    ),
+    padding: const EdgeInsets.only(top: 12),
     child: Column(
       crossAxisAlignment: .stretch,
       children: switch (review.status) {
@@ -171,7 +169,7 @@ class _Headline extends StatelessWidget {
     );
     return Padding(
       padding: EdgeInsets.only(
-        bottom: layout.responsive(compact: 4, medium: 20),
+        bottom: layout.responsive(compact: 0, medium: 20),
       ),
       child: Text(
         deletionHeadline(count),

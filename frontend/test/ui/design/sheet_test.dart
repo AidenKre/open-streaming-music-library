@@ -98,12 +98,12 @@ void _bottomPlaceTests() {
 
 void _heightTests() {
   for (final (place, highest, highestOverKeyboard) in const [
-    // 85% of the 732 pixels above the bar, or of the 788 above the tabs, and
+    // 90% of the 732 pixels above the bar, or of the 788 above the tabs, and
     // of the 461 between the safe area and the keyboard.
-    (PanelPlace.centred, 622.2, 391.85),
-    (PanelPlace.bottom, 669.8, 391.85),
+    (PanelPlace.centred, 658.8, 414.9),
+    (PanelPlace.bottom, 709.2, 414.9),
   ]) {
-    testWidgets('a long ${place.name} sheet has 85% of its room, also over the '
+    testWidgets('a long ${place.name} sheet has 90% of its room, also over the '
         'keyboard; its content scrolls and its buttons stay', (tester) async {
       final stage = PanelStage(tester);
       await stage.show();

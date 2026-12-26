@@ -30,28 +30,31 @@ class ChangedDownloadsSheet extends ConsumerWidget {
         ),
       );
     }
-    return Sheet.sliver(
-      name: _name,
-      width: .wide,
-      buttons: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 147),
-          child: Button(
-            label: 'Dismiss all',
-            onTap: commands.pressDismissAllChanged,
+    return OsmlLayoutBuilder(
+      builder: (_, layout) => Sheet.sliver(
+        name: _name,
+        width: .wide,
+        buttons: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 147),
+            child: Button(
+              label: 'Dismiss all',
+              onTap: commands.pressDismissAllChanged,
+            ),
           ),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 185),
-          child: Button(
-            label: 'Re-download all',
-            kind: .primary,
-            enabled: state.offersRedownloadAllChanged,
-            onTap: commands.pressRedownloadAllChanged,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 185),
+            child: Button(
+              label: 'Re-download all',
+              kind: .primary,
+              enabled: state.offersRedownloadAllChanged,
+              onTap: commands.pressRedownloadAllChanged,
+            ),
           ),
-        ),
-      ],
-      sliver: _list(state.changed, commands),
+        ],
+        aboveButtons: layout.responsive(compact: 48, medium: 31),
+        sliver: _list(state.changed, commands, layout),
+      ),
     );
   }
 
@@ -61,24 +64,20 @@ class ChangedDownloadsSheet extends ConsumerWidget {
   static Widget _list(
     List<ChangedDownloadRow> rows,
     DownloadsCommands commands,
-  ) => OsmlLayoutBuilder(
-    builder: (_, layout) => SliverPadding(
-      padding: EdgeInsets.only(
-        top: layout.responsive(compact: 10, medium: 0),
-        bottom: layout.responsive(compact: 48, medium: 31),
-      ),
-      sliver: rowsWithKeptFocus(
-        rows,
-        keyOf: (row) => ValueKey(row.id),
-        // On a phone the covers begin at the edge of the heading, and a row has
-        // 2 pixels beside its cover.
-        rowOf: (row) => Transform.translate(
-          offset: layout.responsive(
-            compact: const Offset(-2, 0),
-            medium: Offset.zero,
-          ),
-          child: _rowOf(row, commands, isWide: layout.atLeast(.wide)),
+    OsmlLayout layout,
+  ) => SliverPadding(
+    padding: EdgeInsets.only(top: layout.responsive(compact: 10, medium: 0)),
+    sliver: rowsWithKeptFocus(
+      rows,
+      keyOf: (row) => ValueKey(row.id),
+      // On a phone the covers begin at the edge of the heading, and a row has
+      // 2 pixels beside its cover.
+      rowOf: (row) => Transform.translate(
+        offset: layout.responsive(
+          compact: const Offset(-2, 0),
+          medium: Offset.zero,
         ),
+        child: _rowOf(row, commands, isWide: layout.atLeast(.wide)),
       ),
     ),
   );

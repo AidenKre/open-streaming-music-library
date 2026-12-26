@@ -344,12 +344,18 @@ void _serverDuringSearchTests() {
       'search, also of one that finds nothing, and on a compact page not', (
     tester,
   ) async {
-    final state = settingsState(
+    final server = [settingsRow('signOut', const LinkControl())];
+    final list = settingsState({
+      SettingsSection.serverAndAccount: server,
+      SettingsSection.about: [settingsRow('version', const LinkControl())],
+    });
+    final search = settingsState(
       const {},
       searchText: 'echo',
-      serverRows: [settingsRow('signOut', const LinkControl())],
+      serverRows: server,
     );
-    final commands = await showSettings(tester, state, window: wideWindow);
+    final commands = await showSettings(tester, list, window: wideWindow);
+    await changeSettings(tester, search);
     expect(find.text('No setting matches “echo”.'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('signOut')).dy,
@@ -358,7 +364,7 @@ void _serverDuringSearchTests() {
     await tester.tap(spokenPart('Open signOut'));
     expect(commands.calls, ['press signOut']);
 
-    await showSettings(tester, state, window: compactWindow);
+    await showSettings(tester, search, window: compactWindow);
     expect(find.text('signOut'), findsNothing);
   });
 }
