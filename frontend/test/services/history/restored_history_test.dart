@@ -17,6 +17,7 @@ import '../../helpers/test_database.dart';
 
 void main() {
   _sendAgainTests();
+  _putBackTests();
   _failureTests();
   _lossTests();
 }
@@ -199,6 +200,47 @@ void _sendAgainTests() {
     expect(await device.listens(), {'a', 'b', 'c', 'd'});
     expect(device.saysRestored, isFalse);
     expect(await device.cursors.read(SyncStream.history), 4);
+  });
+}
+
+void _putBackTests() {
+  test('listens that only a wrong older copy took reach the right one, '
+      'put back after it', () async {
+    final server = _Server();
+    final device = await _Device.open(server);
+    await device.listen('a');
+    await device.sync();
+    final putBackWrong = server.backUp();
+    server.restart();
+    await device.listen('b');
+    await device.sync();
+    final putBackRight = server.backUp();
+    putBackWrong();
+    await device.listen('c');
+    await device.sync();
+    putBackRight();
+    expect(server.listens, ['a', 'b']);
+
+    await device.sync();
+
+    expect(server.listens, ['a', 'b', 'c']);
+    expect(device.saysRestored, isFalse);
+    expect(await device.waiting(), 0);
+  });
+
+  test('uploads and pulls send each listen once', () async {
+    final server = _Server();
+    final device = await _Device.open(server);
+    for (final uuid in ['a', 'b']) {
+      await device.listen(uuid);
+      await device.sync();
+      await device.sync();
+    }
+
+    expect(server.api.postedUuids, [
+      ['a'],
+      ['b'],
+    ]);
   });
 }
 

@@ -58,7 +58,8 @@ class HistorySyncStatus {
 /// another server instance is not applied: the pass reports it through
 /// `onServerInstanceChanged`, sends nothing further (no next batch, no pull)
 /// and fails with the offline wait. A server that was restored from an older
-/// backup gets every event of this device again.
+/// backup gets every event of this device again; when the newer database is put
+/// back, it gets those that only the older one took.
 class HistorySyncService {
   HistorySyncService({
     required HistoryRepository repository,
@@ -379,6 +380,7 @@ class HistorySyncService {
   /// Up to [maxPagesPerPass] pages from the `history` cursor.
   Future<PassOutcome> _pull(String token, int? connection) async {
     try {
+      var hasMore = false;
       for (var i = 0; i < maxPagesPerPass; i++) {
         final (value: after, :startMark) = await _cursors.place(
           SyncStream.history,
@@ -389,11 +391,12 @@ class HistorySyncService {
           startMark: startMark,
           limit: pageSize,
         );
-        await _repository.applyPage(token, requestedAfter: after, page: page);
-        if (page.nextCursor == null) {
-          _update(blockedConflicts: const [], serverRegressed: false);
-          return const PassDone();
-        }
+        hasMore |= await _repository.applyPage(
+          token,
+          requestedAfter: after,
+          page: page,
+        );
+        if (page.nextCursor == null) return _pulled(hasMore: hasMore);
       }
       return const PassMoreWork();
     } on ServerInstanceChangedException catch (e) {
@@ -430,6 +433,12 @@ class HistorySyncService {
       _update(lastError: e.toString());
       return const PassFailed(BackoffReason.transient);
     }
+  }
+
+  /// The end of a pull that read the last page.
+  PassOutcome _pulled({required bool hasMore}) {
+    _update(blockedConflicts: const [], serverRegressed: false);
+    return hasMore ? const PassMoreWork() : const PassDone();
   }
 
   /// The end of a pull that found the server restored: the next pass sends it

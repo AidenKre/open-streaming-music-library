@@ -322,7 +322,12 @@ class HistoryRepository {
   /// their payload and pending flag; missing server metadata is filled from
   /// the echo. A different payload for a known UUID throws
   /// [HistoryPayloadConflict].
-  Future<void> applyPage(
+  ///
+  /// A page taken from a restored place ([serverWasRestored]) means that the
+  /// database this device read from is back. What another one acknowledged may
+  /// be missing in it, so every acknowledged event that has no server metadata
+  /// by then waits for upload again. Returns whether there is one.
+  Future<bool> applyPage(
     String bindingToken, {
     required int requestedAfter,
     required HistoryPage page,
@@ -345,6 +350,7 @@ class HistoryRepository {
           event,
     ];
     if (conflicts.isNotEmpty) throw HistoryPayloadConflict(conflicts);
+    final wasRestored = await serverWasRestored();
 
     for (final event in page.events) {
       final local = existing[event.payload.eventUuid];
@@ -376,6 +382,13 @@ class HistoryRepository {
         startMark: page.startMark,
       );
     }
+    if (!wasRestored) return false;
+    final waiting =
+        await (_db.update(_db.historyEvents)..where(
+              (t) => t.pendingUpload.equals(false) & t.serverRevision.isNull(),
+            ))
+            .write(const HistoryEventsCompanion(pendingUpload: Value(true)));
+    return waiting > 0;
   });
 
   /// For a server that was restored: it may lack any listen of this device, so
