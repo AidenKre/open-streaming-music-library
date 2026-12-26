@@ -52,6 +52,7 @@ from app.services.master_replace import (
     Move,
     MoveRefused,
     delete_copies,
+    end_rows,
     groups,
     move_all_to_new_paths,
     move_to_new_path,
@@ -687,20 +688,18 @@ class TrackEditor:
     @staticmethod
     def _finish_swaps(library: Library, swapped: Sequence[_Swapped]) -> bool:
         """Flush the folders of the swapped files and end their rows, in one commit
-        after the edit's own. False when the rows are kept."""
+        after the edit's own (``end_rows``). False when a row is kept."""
         flush_moves([(s.master, s.temp) for s in swapped])
-        try:
-            library.finish_swaps(
-                [s.entry for s in swapped], late=[s.entry for s in swapped if s.late]
-            )
-        # Reason: The edit is complete; the kept journal rows are settled later.
-        except Exception as e:  # noqa: BLE001
-            for s in swapped:
-                logger.warning(
-                    "journal row kept after tag write for %s: %s", s.uuid_id, type(e).__name__
-                )
-            return False
-        return True
+        stayed = end_rows(
+            swapped,
+            lambda rows: library.finish_swaps(
+                [s.entry for s in rows], late=[s.entry for s in rows if s.late]
+            ),
+            lambda s, e: logger.warning(
+                "journal row kept after tag write for %s: %s", s.uuid_id, type(e).__name__
+            ),
+        )
+        return not stayed
 
     def _notify_identity(self) -> None:
         """Wake the identity worker; call only after the marking txn committed."""

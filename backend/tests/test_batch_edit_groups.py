@@ -15,6 +15,7 @@ import pytest
 
 from app.database.track_writes import JournalRow
 from app.models.batch_edit import TrackBatchEditRequest
+from app.models.track import Track
 from app.services import file_ops, master_replace, track_editor
 from app.services.batch_edit_worker import run_batch_edit
 from app.services.journal_recovery import finish_track_journal_rows, swap_waits_for_start
@@ -28,6 +29,8 @@ from tests.sqlite_helpers import sqlite_error, trace_connections
 
 @pytest.fixture
 def rig(app_client: AppClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FileRig:
+    # The editor's clock stands still: no swap is late unless a test moves it.
+    monkeypatch.setattr(track_editor, "monotonic", lambda: 100.0)
     return FileRig(app_client, tmp_path, monkeypatch)
 
 
@@ -37,6 +40,42 @@ def _groups_of(rig: FileRig, size: int) -> None:
 
 def _journal(rig: FileRig) -> list[str]:
     return [row[0] for row in rig.sql("SELECT uuid_id FROM edit_journal ORDER BY id")]
+
+
+def _refuse(rig: FileRig, name: str, refused: Callable[[list[int]], bool]) -> None:
+    """The database's ``name`` raises for the journal ids that ``refused`` picks."""
+    end = cast("Callable[..., None]", getattr(rig.db, name))
+
+    def ending(entry_ids: list[int], **kwargs: object) -> None:
+        if refused(entry_ids):
+            raise sqlite_error("database is locked")
+        end(entry_ids, **kwargs)
+
+    rig.patch.setattr(rig.db, name, ending)
+
+
+def _first_time() -> Callable[[list[int]], bool]:
+    asked: list[int] = []
+    return lambda _ids: not asked and not asked.append(1)
+
+
+def _slow_swaps(rig: FileRig, seconds: dict[Path, float], during: Callable[[Path], None]) -> None:
+    """The swap of a file of ``seconds`` takes that long on the editor's clock;
+    ``during`` runs before the file is in place."""
+    now = [100.0]
+    swap = os.replace
+
+    def slow(source: str | Path, dest: str | Path) -> None:
+        during(Path(dest))
+        now[0] += seconds.get(Path(dest), 0)
+        swap(source, dest)
+
+    rig.patch.setattr(os, "replace", slow)
+    rig.patch.setattr(track_editor, "monotonic", lambda: now[0])
+
+
+def _versions(rig: FileRig, tracks: list[Track]) -> list[int]:
+    return [rig.track(t.uuid_id).file_version for t in tracks]
 
 
 def _traced(rig: FileRig, statements: list[str]) -> Callable[..., sqlite3.Connection]:
@@ -81,29 +120,55 @@ def test_the_room_of_the_copies_is_given_back_for_a_group_at_a_time(rig: FileRig
     assert [room[0] - nbytes for nbytes in room] == [0, 0, sizes[0] + sizes[1], sum(sizes)]
 
 
-def test_a_group_whose_save_is_refused_keeps_its_notes_and_the_next_goes_on(
-    rig: FileRig,
+@pytest.mark.parametrize(
+    ("field", "ending"),
+    [("genre", "finish_swaps"), ("album", "delete_journal_entries")],
+    ids=["stay", "move"],
+)
+def test_only_the_row_whose_own_commit_is_refused_stays(
+    rig: FileRig, field: str, ending: str
 ) -> None:
     album = rig.add_album()
     _groups_of(rig, 2)
-    finish = cast("Callable[..., None]", rig.db.finish_swaps)
-    asked: list[int] = []
+    stuck: list[int] = []
 
-    def refused_once(*args: object, **kwargs: object) -> None:
-        asked.append(1)
-        if len(asked) == 1:
-            raise sqlite_error("database is locked")
-        finish(*args, **kwargs)
+    def with_the_first(entry_ids: list[int]) -> bool:
+        stuck[:] = stuck or entry_ids[:1]
+        return stuck[0] in entry_ids
 
-    rig.patch.setattr(rig.db, "finish_swaps", refused_once)
+    _refuse(rig, ending, with_the_first)
+
+    written(rig.write(album, **{field: "Rock"}))
+
+    assert _journal(rig) == [album[0].uuid_id]
+    rig.recover()
+    assert _journal(rig) == []
+    assert [rig.tags(t)[field] for t in album] == ["Rock"] * 3
+
+
+def test_one_refused_commit_of_swapped_files_leaves_nothing_pending(rig: FileRig) -> None:
+    album = rig.add_album()
+    _refuse(rig, "finish_swaps", _first_time())
 
     response = rig.write(album, genre="Rock")
 
-    assert written(response) == {t.uuid_id: t == album[2] for t in album}
-    assert _journal(rig) == [album[0].uuid_id, album[1].uuid_id]
-    rig.recover()
+    assert response.json()["files_pending"] == 0
     assert _journal(rig) == []
-    assert [rig.tags(t)["genre"] for t in album] == ["Rock"] * 3
+    assert _versions(rig, album) == [2, 2, 2]
+
+
+# --- files swapped in late --------------------------------------------------------
+
+
+def test_a_late_file_is_counted_again_after_one_refused_commit(rig: FileRig) -> None:
+    [track] = rig.add_album(1)
+    _slow_swaps(rig, {rig.path(track): 2.0}, lambda _dest: None)
+    _refuse(rig, "finish_swaps", _first_time())
+
+    written(rig.write([track], genre="Rock"))
+
+    assert _versions(rig, [track]) == [3]
+    assert _journal(rig) == []
 
 
 # --- files that move --------------------------------------------------------------
@@ -166,6 +231,22 @@ def test_after_a_failed_save_and_a_refused_delete_the_running_server_removes_the
     rig.recover()
     assert _journal(rig) == []
     assert rig.files() == before
+
+
+def test_a_file_a_person_puts_at_an_old_path_survives_one_refused_commit(
+    rig: FileRig,
+) -> None:
+    album = rig.add_album()
+    old = [rig.path(t) for t in album]
+    _refuse(rig, "delete_journal_entries", _first_time())
+
+    written(rig.write(album, album="OKNOTOK"))
+    for path in old:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"a person's other file|{}")
+    reconcile_journal(rig.db, rig.music)
+
+    assert [path.exists() for path in old] == [True] * 3
 
 
 # --- a failed edit ----------------------------------------------------------------

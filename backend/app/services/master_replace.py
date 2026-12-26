@@ -37,6 +37,7 @@ A same-path replace (an edit or a conversion that keeps the path) is not here:
 each caller does its own.
 """
 
+import contextlib
 import logging
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -48,7 +49,6 @@ from typing import TypeVar
 from app.core.operator_log import operator_logger
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
-from app.database import DatabaseError
 from app.database.core import TrackPathTaken, _fold_path
 from app.database.database import Database
 from app.database.track_writes import JournalRow
@@ -168,6 +168,28 @@ def delete_copies(paths: Iterable[Path]) -> None:
     refused = _on_each(paths, lambda path: path.unlink(missing_ok=True))
     if refused:
         raise refused[0]
+
+
+def end_rows[I](
+    items: Sequence[I], end: Callable[[Sequence[I]], None], kept: Callable[[I, Exception], None]
+) -> list[I]:
+    """``end`` the journal rows of all items in one commit. When that is refused,
+    each in its own, so only a row whose own commit is refused stays: ``kept``
+    gets its item and the error. The items whose rows stayed."""
+    if not items:
+        return []
+    with contextlib.suppress(Exception):
+        end(items)
+        return []
+    stayed: list[I] = []
+    for item in items:
+        try:
+            end((item,))
+        # Reason: The files are in place already; a row that stays is settled later.
+        except Exception as e:  # noqa: BLE001
+            kept(item, e)
+            stayed.append(item)
+    return stayed
 
 
 def move_to_new_path[T](
@@ -378,11 +400,7 @@ def settle_old_masters(
                     refused[move] = entry_id
                 except OSError as e:
                     logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
-            try:
-                library.delete_journal_entries(list(settled.values()))
-            except DatabaseError as e:
-                for move in settled:
-                    logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
+            _end_settled_rows(library, settled)
         if refused:
             _remember_old_masters(library, refused, pending_old_masters, deletion_refused=True)
         return
@@ -393,6 +411,17 @@ def settle_old_masters(
             entry_id,
             move.uuid_id,
         )
+
+
+def _end_settled_rows(library: Library, settled: Mapping[Move, int]) -> None:
+    """Delete the rows of the moves whose old file is gone."""
+    end_rows(
+        list(settled),
+        lambda moves: library.delete_journal_entries([settled[move] for move in moves]),
+        lambda move, e: logger.warning(
+            "journal row kept for %s: %s", move.uuid_id, type(e).__name__
+        ),
+    )
 
 
 def _remember_old_masters(
