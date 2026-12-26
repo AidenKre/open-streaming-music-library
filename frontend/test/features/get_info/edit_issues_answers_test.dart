@@ -1,6 +1,7 @@
 // What each answer to an edit that needs the person does to it, here and on
 // the server.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
 
@@ -135,6 +136,7 @@ void _mergeTests() {
     await pumpEventQueue();
     expect((await h.app.batchEntry(id)).status, 'conflicted');
 
+    await h.shows((state) => state.merge is MergeRead, 'what the merge does');
     h.commands.pressMerge();
     await h.isDone();
     await turnsUntil(() => h.server.merges.isNotEmpty, reason: 'the merge');
@@ -171,11 +173,13 @@ void _mergeTests() {
     expect(h.state.asked, isNull);
     h.commands.pressReview(question.entryId);
     expect(h.state.asked, question);
-    final merge = (await h.shows(
-      (state) => state.merge != null,
-      'what the merge does',
-    )).merge!;
-    expect((merge.intoName, merge.changedTracks), ('Nonet', 4));
+    final merge =
+        (await h.shows(
+              (state) => state.merge is MergeRead,
+              'what the merge does',
+            )).merge!
+            as MergeRead;
+    expect((merge.preview.intoName, merge.preview.changedTracks), ('Nonet', 4));
 
     h.commands.pressDecideLater();
     expect(h.state.asked, isNull);

@@ -13,8 +13,12 @@ abstract interface class EditIssuesCommands {
   /// Shows the question of the rename [id] and what the merge does.
   void pressReview(int id);
 
-  /// Merges the two artists of the question that is shown.
+  /// Sends the rename of the question that is shown, which merges the two
+  /// artists where another one still has the new name.
   void pressMerge();
+
+  /// Reads again what that merge changes.
+  void pressReadMergeAgain();
 
   /// Gives the artist of the question that is shown the old name back.
   void pressDiscardRename();

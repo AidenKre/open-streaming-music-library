@@ -1,7 +1,8 @@
 import 'package:flutter/widgets.dart';
-import 'package:frontend/models/artist_merge_preview.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/edit_issue_text.dart';
+import 'package:frontend/ui/common/status_line.dart';
 import 'package:frontend/ui/common/value_line.dart';
 import 'package:frontend/ui/design/layout.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
@@ -11,12 +12,19 @@ import 'package:frontend/ui/design/tokens.dart';
 /// What the person is asked, and below it what the answer is about: the tracks
 /// that changed, or what a merge does.
 class EditQuestionText extends StatelessWidget {
-  const EditQuestionText(this.question, {super.key, required this.merge});
+  const EditQuestionText(
+    this.question, {
+    super.key,
+    required this.merge,
+    required this.onReadMergeAgain,
+  });
 
   final EditQuestion question;
 
-  /// Null while it is not known, and for a conflict.
-  final ArtistMergePreview? merge;
+  /// Null for a conflict.
+  final QueuedMerge? merge;
+
+  final VoidCallback onReadMergeAgain;
 
   @override
   Widget build(BuildContext context) => OsmlTextScaleCap(
@@ -29,42 +37,50 @@ class EditQuestionText extends StatelessWidget {
         child: Column(
           crossAxisAlignment: .stretch,
           spacing: 12,
-          children: [
-            _paragraph(context, layout, editQuestionText(question)),
-            ...switch (question) {
-              EditConflict() && final conflict => [
-                if (changedTracksText(conflict) case final changed?) ...[
-                  _paragraph(context, layout, changed),
-                  BulletList(changedTrackLines(conflict)),
-                ],
-              ],
-              MergeQuestion(:final name) => [
-                if (merge case final merge?) ...[
-                  _paragraph(context, layout, artistMergeText(name, merge)),
-                  if (merge.renamedAlbums.isNotEmpty) ...[
-                    _paragraph(context, layout, renamedAlbumsText),
-                    BulletList(merge.renamedAlbums.map(renamedAlbumText)),
-                  ],
-                ],
-                _paragraph(
-                  context,
-                  layout,
-                  mergeCannotBeUndoneText,
-                  ink: .error,
-                ),
-              ],
-            },
-          ],
+          children: _parts(context, layout),
         ),
       ),
     ),
   );
 
+  List<Widget> _parts(BuildContext context, OsmlLayout layout) {
+    Widget paragraph(String text, {OsmlColor ink = .text}) =>
+        _paragraph(context, layout, text, ink: ink);
+    return switch (question) {
+      EditConflict() && final conflict => [
+        paragraph(editQuestionText(conflict)),
+        if (changedTracksText(conflict) case final changed?) ...[
+          paragraph(changed),
+          BulletList(changedTrackLines(conflict)),
+        ],
+      ],
+      MergeQuestion(:final newName) when merge is MergeNotNeeded => [
+        paragraph(mergeNotNeededText(newName)),
+      ],
+      MergeQuestion(:final name) => [
+        paragraph(editQuestionText(question)),
+        if (merge case MergeRead(:final preview)) ...[
+          paragraph(artistMergeText(name, preview)),
+          if (preview.renamedAlbums.isNotEmpty) ...[
+            paragraph(renamedAlbumsText),
+            BulletList(preview.renamedAlbums.map(renamedAlbumText)),
+          ],
+        ],
+        if (merge is MergeUnread)
+          StatusLine.failed(
+            mergeUnreadMessage,
+            action: (label: 'Try again', onTap: onReadMergeAgain),
+          ),
+        paragraph(mergeCannotBeUndoneText, ink: .error),
+      ],
+    };
+  }
+
   static Widget _paragraph(
     BuildContext context,
     OsmlLayout layout,
     String text, {
-    OsmlColor ink = .text,
+    required OsmlColor ink,
   }) {
     final style = context.osml.type(.body);
     final lineHeight = layout.responsive(compact: 21.0, medium: 22.0);

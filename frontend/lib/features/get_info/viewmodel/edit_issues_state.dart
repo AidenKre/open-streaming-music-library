@@ -3,6 +3,37 @@ import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/edit_issue.dart';
 
+/// What is known of what the merge does that a question is about.
+sealed class QueuedMerge extends ValueEqual {
+  const QueuedMerge();
+
+  @override
+  List<Object?> get fields => const [];
+}
+
+final class MergeLoading extends QueuedMerge {
+  const MergeLoading();
+}
+
+/// It could not be read.
+final class MergeUnread extends QueuedMerge {
+  const MergeUnread();
+}
+
+/// No other artist has the new name any more, so the rename merges nothing.
+final class MergeNotNeeded extends QueuedMerge {
+  const MergeNotNeeded();
+}
+
+final class MergeRead extends QueuedMerge {
+  const MergeRead(this.preview);
+
+  final ArtistMergePreview preview;
+
+  @override
+  List<Object?> get fields => [preview];
+}
+
 final class EditIssuesState extends ValueEqual {
   EditIssuesState({
     required this.isOpen,
@@ -24,9 +55,8 @@ final class EditIssuesState extends ValueEqual {
   /// The one of [issues] that is shown alone, as a question; null for the list.
   final EditQuestion? asked;
 
-  /// What the merge does that [asked] is about; null for another question, and
-  /// while it is not known.
-  final ArtistMergePreview? merge;
+  /// Of the merge that [asked] is about; null for another question.
+  final QueuedMerge? merge;
 
   /// The ids of the edits that are being sent again.
   final Set<int> sending;

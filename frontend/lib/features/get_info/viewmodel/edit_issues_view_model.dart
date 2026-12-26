@@ -7,7 +7,6 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
-import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/edit_issue_text.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -50,8 +49,13 @@ class EditIssuesViewModel extends ViewModel<EditIssuesState>
     );
   }
 
-  ArtistMergePreview? _mergeOf(MergeQuestion question) =>
-      ref.watch(queuedMergeProvider(question)).value;
+  QueuedMerge _mergeOf(MergeQuestion question) =>
+      switch (ref.watch(queuedMergeProvider(question))) {
+        AsyncValue(isLoading: true) => const MergeLoading(),
+        AsyncValue(hasError: true) => const MergeUnread(),
+        AsyncValue(:final value?) => MergeRead(value),
+        _ => const MergeNotNeeded(),
+      };
 
   static LoadStatus _statusOf(
     AsyncValue<List<EditIssue>> read,
@@ -96,8 +100,21 @@ class EditIssuesViewModel extends ViewModel<EditIssuesState>
 
   @override
   void pressMerge() {
-    if (state.asked case MergeQuestion(:final entryId)) {
+    if (state case EditIssuesState(
+      asked: MergeQuestion(:final entryId),
+      merge: MergeRead() || MergeNotNeeded(),
+    )) {
       unawaited(_answer((outbox) => outbox.resolveKeepMine(entryId)));
+    }
+  }
+
+  @override
+  void pressReadMergeAgain() {
+    if (state case EditIssuesState(
+      :final MergeQuestion asked,
+      merge: MergeUnread(),
+    )) {
+      ref.invalidate(queuedMergeProvider(asked));
     }
   }
 

@@ -41,8 +41,12 @@ class EditIssuesSheet extends ConsumerWidget {
       EditIssuesState(:final asked?) => Sheet(
         name: editQuestionName(asked),
         width: .medium,
-        buttons: _answers(asked, commands),
-        child: EditQuestionText(asked, merge: state.merge),
+        buttons: _answers(asked, state.merge, commands),
+        child: EditQuestionText(
+          asked,
+          merge: state.merge,
+          onReadMergeAgain: commands.pressReadMergeAgain,
+        ),
       ),
       EditIssuesState(status: ReadyStatus()) => Sheet.sliver(
         name: editIssuesName,
@@ -66,6 +70,7 @@ class EditIssuesSheet extends ConsumerWidget {
 
   static List<Widget> _answers(
     EditQuestion asked,
+    QueuedMerge? merge,
     EditIssuesCommands commands,
   ) {
     final later = _FootButton(
@@ -91,11 +96,19 @@ class EditIssuesSheet extends ConsumerWidget {
       MergeQuestion() => [
         later,
         _FootButton('Discard rename', onTap: commands.pressDiscardRename),
-        _FootButton(
-          'Merge artists',
-          kind: .destructive,
-          onTap: commands.pressMerge,
-        ),
+        if (merge is MergeNotNeeded)
+          _FootButton(
+            'Rename artist',
+            kind: .primary,
+            onTap: commands.pressMerge,
+          )
+        else
+          _FootButton(
+            'Merge artists',
+            kind: .destructive,
+            enabled: merge is MergeRead,
+            onTap: commands.pressMerge,
+          ),
       ],
     };
   }
@@ -112,6 +125,7 @@ class _FootButton extends StatelessWidget {
     this.label, {
     this.leastWidth = 0,
     this.kind = .outlined,
+    this.enabled = true,
     required this.onTap,
   });
 
@@ -120,12 +134,13 @@ class _FootButton extends StatelessWidget {
   /// Where it stands beside others.
   final double leastWidth;
   final ButtonKind kind;
+  final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: BoxConstraints(minWidth: leastWidth, minHeight: 48),
-    child: Button(label: label, kind: kind, onTap: onTap),
+    child: Button(label: label, kind: kind, enabled: enabled, onTap: onTap),
   );
 }
 

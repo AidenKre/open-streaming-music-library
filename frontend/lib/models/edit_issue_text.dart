@@ -75,3 +75,9 @@ const renamedAlbumsText =
     'Albums that both have are kept, not combined. These get another name:';
 
 const mergeCannotBeUndoneText = "A merge can't be undone.";
+
+const mergeUnreadMessage = "Couldn't load what the merge changes.";
+
+String mergeNotNeededText(String name) =>
+    'No other artist is called $name any more, so this rename will not merge '
+    'anything.';

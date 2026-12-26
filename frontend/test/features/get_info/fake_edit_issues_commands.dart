@@ -14,6 +14,9 @@ class FakeEditIssuesCommands implements EditIssuesCommands {
   void pressReview(int id) => calls.add('review $id');
 
   @override
+  void pressReadMergeAgain() => calls.add('read merge');
+
+  @override
   void pressMerge() => calls.add('merge');
 
   @override

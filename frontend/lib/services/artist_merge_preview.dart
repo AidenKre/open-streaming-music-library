@@ -63,4 +63,6 @@ final queuedMergeProvider = FutureProvider.autoDispose
     .family<ArtistMergePreview?, MergeQuestion>(
       (ref, question) =>
           ref.watch(artistMergePreviewsProvider).readQueued(question),
+      // The person is told, and asks again.
+      retry: (_, _) => null,
     );

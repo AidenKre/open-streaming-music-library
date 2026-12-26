@@ -4,7 +4,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/edit_issue.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/services/artist_merge_preview.dart';
 import 'package:frontend/services/edit_issues.dart';
 
 import '../../helpers/run_async_until.dart';
@@ -14,6 +17,46 @@ import 'edit_issues_harness.dart';
 void main() {
   _listTests();
   _readTests();
+  _mergeTests();
+}
+
+const _question = MergeQuestion(
+  entryId: 5,
+  name: 'The Band',
+  trackCount: 4,
+  renamed: ArtistScope(artistId: 7),
+  newName: 'Nonet',
+  question: 'Another artist is now called Nonet. Renaming would merge the two.',
+);
+
+void _mergeTests() {
+  test('what a merge does is loading, cannot be read and can be read again, '
+      'or is not needed when nobody has the name', () async {
+    var reads = 0;
+    final first = Completer<ArtistMergePreview?>();
+    final container = testContainer(
+      overrides: [
+        editIssuesProvider.overrideWith((ref) => Stream.value([_question])),
+        queuedMergeProvider.overrideWith(
+          (ref, question) => ++reads == 1 ? first.future : null,
+        ),
+      ],
+    );
+    EditIssuesState state() => container.read(editIssuesStateProvider);
+    EditIssuesCommands commands() => container.read(editIssuesCommandsProvider);
+    container.listen(editIssuesStateProvider, (_, _) {});
+    await turnsUntil(() => state().asked != null, reason: 'the question');
+    expect(state().merge, const MergeLoading());
+
+    first.completeError(StateError('disk'));
+    await turnsUntil(() => state().merge is MergeUnread, reason: 'the error');
+    await pumpEventQueue();
+    expect(reads, 1, reason: 'only the person asks again');
+
+    commands().pressReadMergeAgain();
+    await turnsUntil(() => state().merge is MergeNotNeeded, reason: 'no one');
+    expect(reads, 2);
+  });
 }
 
 void _listTests() {

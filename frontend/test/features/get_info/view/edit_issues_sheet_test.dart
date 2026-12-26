@@ -81,6 +81,46 @@ void _questionTests() {
     }
     expect(stage.commands.calls, ['merge', 'discard', 'later']);
   });
+
+  testWidgets('a merge that is not read yet cannot be agreed to, and one that '
+      'cannot be read can be read again', (tester) async {
+    final stage = EditIssuesStage(tester, issueSamples['merge_loading']!);
+    await stage.open();
+    bool canMerge() =>
+        tester.widget<Button>(buttonNamed('Merge artists')).enabled;
+    expect(canMerge(), isFalse);
+    expect(find.text("Couldn't load what the merge changes."), findsNothing);
+
+    await stage.show(issueSamples['merge_unread']!);
+    expect(canMerge(), isFalse);
+    expect(find.text("Couldn't load what the merge changes."), findsOne);
+    await tester.tap(buttonNamed('Try again'));
+    await tester.tap(buttonNamed('Discard rename'));
+    await tester.tap(buttonNamed('Decide later'));
+    expect(stage.commands.calls, ['read merge', 'discard', 'later']);
+  });
+
+  testWidgets('where nobody has the name any more, the sheet offers a plain '
+      'rename and warns of no merge', (tester) async {
+    final stage = EditIssuesStage(tester, issueSamples['merge_not_needed']!);
+    await stage.open();
+    expect(
+      find.text(
+        'No other artist is called Mira Velde any more, so this rename will '
+        'not merge anything.',
+      ),
+      findsOne,
+    );
+    expect(find.text(mergeQuestion.question), findsNothing);
+    expect(find.text("A merge can't be undone."), findsNothing);
+    expect(_buttons(tester), {
+      'Decide later',
+      'Discard rename',
+      'Rename artist',
+    });
+    await tester.tap(buttonNamed('Rename artist'));
+    expect(stage.commands.calls, ['merge']);
+  });
 }
 
 void _listTests() {

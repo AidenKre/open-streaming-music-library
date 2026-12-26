@@ -9,7 +9,7 @@ EditIssuesState issuesState(
   bool isOpen = true,
   LoadStatus status = const ReadyStatus(),
   EditQuestion? asked,
-  ArtistMergePreview? merge,
+  QueuedMerge? merge,
   Set<int> sending = const {},
   String? sendOffReason,
 }) => EditIssuesState(
@@ -91,6 +91,9 @@ final _several = <EditIssue>[
   mergeQuestion,
 ];
 
+EditIssuesState _merging(QueuedMerge merge) =>
+    issuesState(const [mergeQuestion], asked: mergeQuestion, merge: merge);
+
 /// Every state of the sheet, by name.
 final issueSamples = <String, EditIssuesState>{
   'conflict': issuesState([trackConflict], asked: trackConflict),
@@ -98,9 +101,11 @@ final issueSamples = <String, EditIssuesState>{
   'merge': issuesState(
     const [mergeQuestion],
     asked: mergeQuestion,
-    merge: sampleMerge,
+    merge: MergeRead(sampleMerge),
   ),
-  'merge_unknown': issuesState(const [mergeQuestion], asked: mergeQuestion),
+  'merge_loading': _merging(const MergeLoading()),
+  'merge_unread': _merging(const MergeUnread()),
+  'merge_not_needed': _merging(const MergeNotNeeded()),
   'several': issuesState(_several),
   'rejected': issuesState(const [rejectedAlbum]),
   'unsaved': issuesState(const [unsavedTrack]),
