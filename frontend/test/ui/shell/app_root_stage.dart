@@ -4,11 +4,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/notifications/notifications_viewmodel.dart';
+import 'package:frontend/models/activity/activity_item.dart';
 import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/app_settings.dart';
 import 'package:frontend/ui/design/dialog.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
@@ -17,6 +20,7 @@ import 'package:frontend/ui/design/panel_route.dart';
 import 'package:frontend/ui/design/toast.dart';
 import 'package:frontend/ui/shell/app_root.dart';
 
+import '../../helpers/activity_fakes.dart' show testValue;
 import '../../helpers/osml_app.dart';
 import '../../helpers/pressables.dart';
 import '../../helpers/test_container.dart';
@@ -28,8 +32,10 @@ const externalLink = OpenExternalLink(LastfmCreditLink());
 Destination albumNo(int id) => OpenAlbum(AlbumScope(artistId: 1, albumId: id));
 
 /// An [AppRoot] in the root navigator of an app. Below it is a navigator of the
-/// session, and in that a frame while [frame] names one: with a page, and a bar
-/// of 112 pixels with the pressables 'pause' and 'skip'.
+/// session, and in that a frame while [frame] names one: with a page that has
+/// a [BellReader], and a bar of 112 pixels with the pressables 'pause' and
+/// 'skip'.
+/// The activity feed has one source, which reports nothing at first.
 class RootStage {
   RootStage(this._tester, {List<Override> overrides = const []})
     : _overrides = overrides {
@@ -43,11 +49,15 @@ class RootStage {
   final _session = GlobalKey<NavigatorState>();
   final _frame = ValueNotifier<String?>(null);
   final _bottomHeight = ValueNotifier<double>(0);
+  final _reports = testValue(const <ActivityItem>[]);
 
   late final container = testContainer(
     settings: const AppSettings(),
     overrides: [
       effectsQueueProvider.overrideWith(() => _HeardQueue(this)),
+      activitySourcesProvider.overrideWithValue([
+        Provider((ref) => ref.watch(_reports)),
+      ]),
       ..._overrides,
     ],
   );
@@ -64,6 +74,10 @@ class RootStage {
 
   /// Runs while a destination is being opened.
   void Function(Destination destination)? whileOpening;
+
+  /// Makes [items] what the source of the activity feed reports now.
+  void report(List<ActivityItem> items) =>
+      container.read(_reports.notifier).set(items);
 
   /// What the frame says that it takes of the bottom of the window.
   set bottomHeight(double height) => _bottomHeight.value = height;
@@ -104,7 +118,7 @@ class RootStage {
   Widget _frameOf(String name) => PanelFrame(
     key: ValueKey(name),
     heights: compactBar,
-    page: _parts('page', hasMenu: false),
+    page: BellReader(child: _parts('page', hasMenu: false)),
     bar: ValueListenableBuilder(
       valueListenable: _bottomHeight,
       builder: (context, height, bar) => FrameRegistration(
@@ -158,6 +172,31 @@ class RootStage {
   String? get question =>
       find.byType(Dialog).evaluate().isEmpty ? null : spokenOnOpening();
 
+  /// Opens a panel from the page, which it covers.
+  Future<void> openPanel() {
+    unawaited(
+      showPanel<void>(
+        _tester.element(named('page')),
+        place: .centred,
+        builder: (_) =>
+            _parts('panel', hasMenu: false, drawing: const Size.square(200)),
+      ),
+    );
+    return settle();
+  }
+
+  /// Opens a page on the navigator of the session, in the place of the frame.
+  Future<void> openSessionPage() {
+    unawaited(
+      _session.currentState!.push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => _parts('session page', hasMenu: false),
+        ),
+      ),
+    );
+    return settle();
+  }
+
   /// Opens a sheet on the navigator of the session, over the whole frame. It
   /// has the pressable 'sheet' in its middle.
   Future<void> openSessionSheet() {
@@ -179,6 +218,19 @@ class RootStage {
   Future<void> press(String name) async {
     await _tester.tap(named(name));
     await settle();
+  }
+}
+
+/// Shows [child], and listens to the notifications as a bell there would.
+class BellReader extends ConsumerWidget {
+  const BellReader({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(notificationsStateProvider);
+    return child;
   }
 }
 
