@@ -1,15 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/pending_edit_display.dart' show editTrackName;
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/services/history/history_providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// One blocked conflict: this device's payload and the server's (the
-/// "Keep server version" action shows both).
+/// "Keep the server's version" action shows both).
 typedef HistoryConflictPair = ({
   HistoryEventPayload local,
   HistoryServerEvent server,
@@ -56,6 +57,39 @@ class HistoryDiagnostics {
   /// track reference. A reference missing here is
   /// shown as `unknownTrackName`, never as the reference itself.
   final Map<String, String> trackNames;
+
+  /// The state in one line. Of several that hold, the most serious one.
+  String get summary {
+    if (serverRegressed) return 'Server history looks restored';
+    if (conflicts.isNotEmpty) {
+      return countText(
+        conflicts.length,
+        '1 conflict needs your choice',
+        'conflicts need your choice',
+      );
+    }
+    if (waitingForServerSupport) return 'Waiting for server history support';
+    if (quarantined > 0) {
+      return countText(quarantined, '1 event held back', 'events held back');
+    }
+    if (pending > 0) {
+      return countText(
+        pending,
+        '1 event waiting to upload',
+        'events waiting to upload',
+      );
+    }
+    if (lastError != null) return 'Last sync failed';
+    if (frozenListens > 0) {
+      return countText(
+        frozenListens,
+        '1 listen waiting to be saved',
+        'listens waiting to be saved',
+      );
+    }
+    if (listenError != null) return 'A listen could not be saved';
+    return 'Up to date';
+  }
 }
 
 /// The live history diagnostics: the store's counts plus the sync status,
@@ -79,7 +113,10 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
     final conflicts = <HistoryConflictPair>[];
     for (final server in s.blockedConflicts) {
       final local = await repository.localPayload(server.payload.eventUuid);
-      if (local != null) conflicts.add((local: local, server: server));
+      // The same on both sides: the server's version was kept, and no pull has
+      // ended since.
+      if (local == null || local == server.payload) continue;
+      conflicts.add((local: local, server: server));
     }
     // Each conflict's track as a person knows it, never its reference.
     final trackNames = <String, String>{};
@@ -152,7 +189,7 @@ class HistoryDiagnosticsActions {
           ?.localBindingId;
 
   /// Retry now: clears the rejected/oversized quarantine (conflicts stay —
-  /// only "Keep server version" resolves them) and requests a pass that
+  /// only "Keep the server's version" resolves them) and requests a pass that
   /// bypasses the backoff.
   Future<void> retry() async {
     final token = await _token();

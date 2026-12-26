@@ -1,41 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 
-/// Whether a submitted edit is syncing now or will when back online.
-enum EditSubmitted { online, offline }
-
-/// Metadata-edit input (`EditController`): Get info's save flow and
-/// the pending-edits banner's conflict/rejection actions. The rules (no-op
-/// saves, master-write escalation, outbox/flush) live in the model
-/// [EditOutbox].
+/// The conflict/rejection actions of the pending-edits banner
+/// (`EditController`). The rules live in the model [EditOutbox].
 abstract interface class EditControls {
-  Future<bool> hasPendingMasterWrite(String uuidId);
+  Future<void> resolveKeepMine(int entryId);
 
-  Future<List<String>> suggestions(String fieldKey, String query);
+  Future<void> resolveTakeServer(int entryId);
 
-  Future<EditSavePlan> planSave(
-    TrackUI track,
-    MetadataEdit edit,
-    EditWriteMode mode,
-  );
-
-  Future<EditSubmitted> submit(
-    TrackUI track,
-    MetadataEdit edit,
-    EditWriteMode mode,
-  );
-
-  Future<void> resolveKeepMine(String uuidId);
-
-  Future<void> resolveTakeServer(String uuidId);
-
-  Future<void> dismissRejected(String uuidId);
+  Future<void> dismissRejected(int entryId);
 }
 
 final editControlsProvider = Provider<EditControls>(EditController.new);
@@ -48,63 +25,30 @@ class EditController implements EditControls {
   EditOutbox get _outbox => _ref.read(editOutboxProvider);
 
   @override
-  Future<bool> hasPendingMasterWrite(String uuidId) =>
-      _outbox.hasPendingMasterWrite(uuidId);
+  Future<void> resolveKeepMine(int entryId) => _outbox.resolveKeepMine(entryId);
 
   @override
-  Future<List<String>> suggestions(String fieldKey, String query) =>
-      _outbox.fieldSuggestions(fieldKey, query);
+  Future<void> resolveTakeServer(int entryId) =>
+      _outbox.resolveTakeServer(entryId);
 
   @override
-  Future<EditSavePlan> planSave(
-    TrackUI track,
-    MetadataEdit edit,
-    EditWriteMode mode,
-  ) => _outbox.planSave(track.uuidId, edit, mode);
-
-  @override
-  Future<EditSubmitted> submit(
-    TrackUI track,
-    MetadataEdit edit,
-    EditWriteMode mode,
-  ) async {
-    await _outbox.submit(
-      uuidId: track.uuidId,
-      edit: edit,
-      writeMode: mode,
-      baseRevision: track.revision,
-    );
-    return _ref.read(offlineModeProvider)
-        ? EditSubmitted.offline
-        : EditSubmitted.online;
-  }
-
-  @override
-  Future<void> resolveKeepMine(String uuidId) =>
-      _outbox.resolveKeepMine(uuidId);
-
-  @override
-  Future<void> resolveTakeServer(String uuidId) =>
-      _outbox.resolveTakeServer(uuidId);
-
-  @override
-  Future<void> dismissRejected(String uuidId) =>
-      _outbox.dismissRejected(uuidId);
+  Future<void> dismissRejected(int entryId) => _outbox.dismissRejected(entryId);
 }
 
-/// One conflicted or rejected edit as the pending-edits sheet shows it.
+/// One conflicted or rejected edit as the pending-edits sheet shows it. An
+/// edit of a whole album or artist is one.
 class EditIssue {
   const EditIssue({
-    required this.uuidId,
-    required this.trackName,
+    required this.entryId,
+    required this.name,
     this.rejectionReason,
   });
 
-  /// For the sheet's actions only; never shown to a person.
-  final String uuidId;
+  /// The outbox entry, for the sheet's actions only; never shown to a person.
+  final int entryId;
 
-  /// The name a person reads ([editTrackName]).
-  final String trackName;
+  /// The name a person reads ([editTrackName], [editCollectionName]).
+  final String name;
 
   final String? rejectionReason;
 }
@@ -128,18 +72,23 @@ Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {
   var tracks = const <TrackUI>[];
   try {
     tracks = await ref.read(browseRepositoryProvider).getTracksByUuids([
-      for (final row in rows) row.uuidId,
+      for (final row in rows) ?row.uuidId,
     ]);
   } catch (_) {}
   final byUuid = {for (final track in tracks) track.uuidId: track};
   return [
     for (final row in rows)
       EditIssue(
-        uuidId: row.uuidId,
-        trackName: editTrackName(
-          track: byUuid[row.uuidId],
-          originalValuesJson: row.originalValuesJson,
-        ),
+        entryId: row.id,
+        name: row.batchId == null
+            ? editTrackName(
+                track: byUuid[row.uuidId],
+                originalValuesJson: row.originalValuesJson,
+              )
+            : editCollectionName(
+                isAlbum: row.albumId != null,
+                originalValuesJson: row.originalValuesJson,
+              ),
         rejectionReason: row.rejectionReason,
       ),
   ];
