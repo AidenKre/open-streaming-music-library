@@ -13,6 +13,7 @@ import 'package:drift/drift.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -21,6 +22,7 @@ import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
+import '../../helpers/devices.dart';
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -131,18 +133,18 @@ void main() {
     h.deleteFile(a);
     await h.verify();
     // The transfer's own state write runs detached after the pass.
-    await waitForEmission<Map<String, int>>(
+    await waitForEmission<Map<UploadItemState, int>>(
       subscribe: (onValue) {
         final sub = h.store.watchStateCounts(h.token).listen(onValue);
         return sub.cancel;
       },
-      matches: (c) => c[UploadIntentState.needsReselect] == 1,
+      matches: (c) => c[UploadItemState.needsReselect] == 1,
     );
-    expect((await h.states())['u-2'], UploadIntentState.needsReselect);
+    expect((await h.states())['u-2'], 'needs_reselect');
 
     await relaunch();
     expect(h.api.puts, isEmpty);
-    expect((await h.states())['u-2'], UploadIntentState.needsReselect);
+    expect((await h.states())['u-2'], 'needs_reselect');
   });
 
   test('rows of an earlier sign-in are never sent', () async {
@@ -158,6 +160,8 @@ void main() {
   });
 
   group('a folder run found preparing on Windows and Linux', () {
+    setUp(() => h.capabilities = linuxDevice);
+
     /// The run [runId] once a write to the run rows makes [ok] hold.
     Future<UploadRun> runWhere(String runId, bool Function(UploadRun) ok) =>
         waitForEmission<UploadRun>(
@@ -180,7 +184,6 @@ void main() {
         ),
         fromCache: false,
       );
-      h.isMacOS = () => false;
       h.known = ApiServerKnownFiles(api: h.api);
       h.shortcut = IntentPreparationShortcut(
         intents: h.store,
@@ -216,7 +219,7 @@ void main() {
       // The first batch was allocated; the second was never sent.
       await h.db.customStatement(
         'UPDATE upload_intents SET last_state = ? WHERE batch_uuid = ?',
-        [UploadIntentState.allocated, added.batchUuids.first],
+        ['allocated', added.batchUuids.first],
       );
       // Two files the first launch never reached.
       write('f.flac', 'fffffff');
@@ -331,7 +334,7 @@ void main() {
         for (final batch in added.batchUuids.take(3)) {
           await h.db.customStatement(
             'UPDATE upload_intents SET last_state = ? WHERE batch_uuid = ?',
-            [ServerItemState.imported, batch],
+            ['imported', batch],
           );
         }
         // Two files the first launch never reached.
@@ -400,7 +403,7 @@ void main() {
       final other = await h.manager.addFiles([await h.file('z.flac', 'zzz')]);
       await h.db.customStatement(
         'UPDATE upload_intents SET last_state = ? WHERE batch_uuid = ?',
-        [UploadIntentState.allocated, other.batchUuids.single],
+        ['allocated', other.batchUuids.single],
       );
       await h.manager.quiesce();
       await h.verify();
@@ -502,7 +505,6 @@ void main() {
     );
 
     test('whose folder was removed waits for the folder', () async {
-      h.isMacOS = () => false;
       final run = await h.runs.create(
         h.token,
         kind: UploadRunKind.folder,
@@ -527,7 +529,6 @@ void main() {
     test(
       'whose resume throws asks for the folder again and is not active',
       () async {
-        h.isMacOS = () => false;
         final root = Directory('${h.dir.path}/Music')..createSync();
         File('${root.path}/a.flac').writeAsStringSync('aaa');
         final run = await h.runs.create(
@@ -567,7 +568,7 @@ void main() {
           ),
           fromCache: false,
         );
-        h.isMacOS = () => false;
+        h.capabilities = linuxDevice;
         final root = Directory('${h.dir.path}/Music')..createSync();
         final a = File('${root.path}/a.flac')..writeAsStringSync('aaa');
         final run = await h.runs.create(
@@ -598,7 +599,7 @@ void main() {
   });
 
   group('a folder run on macOS', () {
-    setUp(() => h.isMacOS = () => true);
+    setUp(() => h.capabilities = macDevice);
 
     Future<String> stateOf(String runId) async =>
         (await h.runs.find(h.token, runId))!.state;
@@ -666,22 +667,20 @@ void main() {
                   mtimeMs: null,
                 ),
               ),
-            ], state: intentStates[i]);
+            ], state: .of(intentStates[i]));
           }
           return r.runId;
         }
 
         final preparing = await run(UploadRunState.preparing, const []);
         final allocated = await run(UploadRunState.sending, [
-          ServerItemState.allocated,
-          ServerItemState.imported,
+          'allocated',
+          'imported',
         ]);
-        final stored = await run(UploadRunState.sending, [
-          UploadIntentState.allocating,
-        ]);
+        final stored = await run(UploadRunState.sending, ['allocating']);
         final onServer = await run(UploadRunState.sending, [
-          ServerItemState.validating,
-          ServerItemState.imported,
+          'validating',
+          'imported',
         ]);
 
         await relaunch();
@@ -697,7 +696,7 @@ void main() {
         'relaunches', () async {
       final r = await folderRun({'a.flac': 'aaa', 'b.flac': 'bbbb'});
       // The first file was allocated; the second batch was never sent.
-      await setBatch(r.batches.first, ServerItemState.allocated);
+      await setBatch(r.batches.first, 'allocated');
       final reading = _ReadingShortcut(h.shortcut);
       h.shortcut = reading;
       await h.manager.quiesce();
@@ -729,7 +728,7 @@ void main() {
         'reading a hashed file again and sends the waiting file', () async {
       final r = await folderRun({'a.flac': 'aaa', 'b.flac': 'bbbb'});
       // The first file needs reselecting; the second batch was never sent.
-      await setBatch(r.batches.first, UploadIntentState.needsReselect);
+      await setBatch(r.batches.first, 'needs_reselect');
       final waitingItem =
           (await h.db
                       .customSelect(
@@ -748,14 +747,14 @@ void main() {
       expect(await stateOf(r.runId), UploadRunState.needsFolder);
       await h.verify();
 
-      expect(await h.manager.continueFolderRun(r.runId, link.path), isTrue);
+      expect(await h.manager.continueFolderRun(r.runId, link.path), isNotNull);
       await h.api.putEntered(itemUuid: waitingItem);
 
       expect(reading.read, isEmpty);
       expect(h.api.puts.map((put) => put.itemUuid), contains(waitingItem));
       expect(
         (await h.store.find(h.token, waitingItem))!.lastState,
-        isNot(UploadIntentState.needsReselect),
+        isNot('needs_reselect'),
       );
       expect(await stateOf(r.runId), UploadRunState.sending);
       final run = (await h.runs.find(h.token, r.runId))!;
@@ -773,7 +772,7 @@ void main() {
         await relaunch();
         expect(await stateOf(r.runId), UploadRunState.needsFolder);
 
-        expect(await h.manager.continueFolderRun(r.runId, other.path), isFalse);
+        expect(await h.manager.continueFolderRun(r.runId, other.path), isNull);
         await h.pump();
 
         expect(await stateOf(r.runId), UploadRunState.needsFolder);
@@ -804,7 +803,7 @@ void main() {
           r.root.path,
           stopped: () => true,
         ),
-        isFalse,
+        isNull,
       );
       await h.pump();
 
@@ -824,14 +823,13 @@ void main() {
       expect(await stateOf(r.runId), UploadRunState.needsFolder);
       final told = <int>[];
 
-      expect(
-        await h.manager.continueFolderRun(
-          r.runId,
-          r.root.path,
-          onProgress: told.add,
-        ),
-        isTrue,
+      final walk = await h.manager.continueFolderRun(
+        r.runId,
+        r.root.path,
+        onProgress: told.add,
       );
+
+      expect(walk!.audioFiles, hasLength(2));
 
       expect(told.last, 2);
     });

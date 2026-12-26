@@ -15,12 +15,14 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 const _ftsTables = ['fts_tracks', 'fts_artists', 'fts_albums'];
 
@@ -206,9 +208,7 @@ class _Harness {
   factory _Harness.recorded({QueryExecutor? executor}) {
     final recorder = _FtsRecorder();
     return _Harness._recorded(
-      AppDatabase(
-        (executor ?? NativeDatabase.memory()).interceptWith(recorder),
-      ),
+      AppDatabase((executor ?? memoryExecutor()).interceptWith(recorder)),
       recorder,
     );
   }
@@ -218,6 +218,9 @@ class _Harness {
   late final String token;
   final pages = <int, Map<String, Object?>>{};
   int revision = 0;
+
+  /// What the server answers when it is asked for one track, by its uuid.
+  final tracks = <String, Object?>{};
 
   /// Requests for an `after_revision` held here wait for the completer.
   final holds = <int, Completer<void>>{};
@@ -234,6 +237,13 @@ class _Harness {
     final api = testApiClient(
       'http://test:8080',
       MockClient((req) async {
+        if (tracks[req.url.pathSegments.last] case final track?) {
+          return http.Response(
+            jsonEncode(track),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         final after = int.parse(req.url.queryParameters['after_revision']!);
         requested[after]?.complete();
         final hold = holds[after];
@@ -247,12 +257,7 @@ class _Harness {
         );
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
-    );
+    return testSyncService(db, TracksApi(api: api), token);
   }
 
   /// Serves [pageOps] as consecutive pages (an empty list: a sync that
@@ -499,7 +504,7 @@ const _probes = [
 
 void main() {
   late _Harness h;
-
+  _singleSyncTests();
   group('hand-written syncs', () {
     setUp(() async {
       h = _Harness.recorded();
@@ -721,9 +726,9 @@ void main() {
   });
 
   group('a seeded random sequence', () {
-    // Artist and album names stay unique per id (the schema's unique
-    // indexes); a rename bumps the id's version. Albums 7 and 8 are single
-    // groupings (no album name), unique by (artist, year): year = album id.
+    // Artist and album names stay unique per id, as on the server; a rename
+    // bumps the id's version. Albums 7 and 8 are single groupings (no album
+    // name), unique by (artist, year): year = album id.
     const artistWords = ['Alpha', 'Ça va', 'Δelta', '東 京', 'Echo'];
     const titleWords = [
       'love',
@@ -857,7 +862,7 @@ void main() {
       () async {
         final dir = Directory.systemTemp.createTempSync('pm_app_search_');
         final file = File('${dir.path}/app.db');
-        h = _Harness(AppDatabase(NativeDatabase(file)));
+        h = _Harness(AppDatabase(fileExecutor(file)));
         await h.init();
         h.serve([
           [
@@ -884,7 +889,7 @@ void main() {
         // A second connection to the same file, as a restarted app opens it.
         final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
         driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-        final fresh = AppDatabase(NativeDatabase(file));
+        final fresh = AppDatabase(fileExecutor(file));
         try {
           expect(await _trackHits(fresh, 'survivor'), ['k1']);
           expect(await _artistHits(fresh, 'kept'), [7]);
@@ -1031,7 +1036,7 @@ void main() {
           addTearDown(() => dir.deleteSync(recursive: true));
           h = _Harness.recorded(
             executor: background
-                ? NativeDatabase.createInBackground(File('${dir.path}/app.db'))
+                ? backgroundExecutor(File('${dir.path}/app.db'))
                 : null,
           );
           await h.init();
@@ -1179,7 +1184,7 @@ void main() {
               "artist_name, album_name) "
               "VALUES('delete', ?, ?, ?, ?)",
         ),
-        NativeDatabase.memory().interceptWith(recorder),
+        memoryExecutor().interceptWith(recorder),
       );
       h = _Harness._recorded(db, recorder);
       await h.init();
@@ -1197,6 +1202,117 @@ void main() {
       expect(await cursor(h.db), h.revision);
       expect(await _trackHits(h.db, 'blue'), ['t1']);
     });
+  });
+}
+
+void _singleSyncTests() {
+  _refetchTests();
+  _unspacedScriptTests();
+}
+
+void _refetchTests() {
+  test('the refetch of one track updates the search as a page of a sync does: '
+      'the artists and albums only when one of them changed', () async {
+    final h = _Harness.recorded();
+    await h.init();
+    addTearDown(h.db.close);
+    await h.sync([
+      [_Up(t1), _Up(t2), _Up(t3), _Up(t5)],
+    ]);
+
+    Future<List<String>> refetch(_T track) async {
+      h.tracks[track.uuid] = _upsert(track, ++h.revision)['track'];
+      h.recorder!.reset();
+      await h.service().refetchAndApplyTrack(track.uuid);
+      return [
+        for (final table in ['fts_artists', 'fts_albums'])
+          if (h.recorder!.statements.any(
+            (sql) => sql.startsWith('INSERT INTO $table($table)'),
+          ))
+            table,
+      ];
+    }
+
+    const retitled = _T(
+      't1',
+      title: 'Green Moon',
+      artist: _ella,
+      album: 'Songbook',
+      artistId: 1,
+      albumId: 10,
+    );
+    expect(await refetch(retitled), isEmpty);
+    expect(await _trackHits(h.db, 'green'), ['t1']);
+    expect(await _trackHits(h.db, 'blue'), isEmpty);
+
+    const renamed = _T(
+      't1',
+      title: 'Green Moon',
+      artist: 'Sarah Vaughan',
+      album: 'Songbook',
+      artistId: 1,
+      albumId: 10,
+    );
+    expect(await refetch(renamed), ['fts_artists', 'fts_albums']);
+    expect(await _artistHits(h.db, 'sarah'), [1]);
+
+    // Björk and Début go with their last track.
+    const moved = _T(
+      't2',
+      title: 'Café',
+      artist: 'Sarah Vaughan',
+      album: 'Songbook',
+      artistId: 1,
+      albumId: 10,
+    );
+    expect(await refetch(moved), ['fts_artists', 'fts_albums']);
+    expect(await _artistHits(h.db, 'bjork'), isEmpty);
+    expect(await _albumHits(h.db, 'debut'), isEmpty);
+    await _expectMatchesRebuild(h.db, when: 'after the refetches');
+  });
+}
+
+void _unspacedScriptTests() {
+  test('an artist whose name is written without spaces is renamed, and a track '
+      'with such a title deleted, without a rebuild for a mismatch', () async {
+    final h = _Harness.recorded();
+    await h.init();
+    addTearDown(h.db.close);
+    _T track(String uuid, String title, String artist) => _T(
+      uuid,
+      title: title,
+      artist: artist,
+      album: '無罪',
+      artistId: 1,
+      albumId: 10,
+    );
+    await h.sync([
+      [
+        for (final (uuid, title) in [('u1', '丸の内'), ('u2', '幸福論')])
+          _Up(track(uuid, title, '椎名林檎')),
+      ],
+    ]);
+    expect(await _artistHits(h.db, '林檎'), [1]);
+    expect(await _trackHits(h.db, '福論'), ['u2']);
+
+    await h.sync([
+      [
+        for (final (uuid, title) in [('u1', '丸の内'), ('u2', '幸福論')])
+          _Up(track(uuid, title, 'Ringo')),
+      ],
+    ]);
+    expect(await _artistHits(h.db, '椎名'), isEmpty);
+    expect(await _albumHits(h.db, '椎名'), isEmpty);
+    expect(await _trackHits(h.db, '椎名'), isEmpty);
+    expect(await _artistHits(h.db, 'ringo'), [1]);
+    expect(await _trackHits(h.db, 'ringo 福論'), ['u2']);
+
+    await h.sync([
+      [const _Del('u2')],
+    ]);
+    expect(await _trackHits(h.db, '福論'), isEmpty);
+    expect(await _trackHits(h.db, 'の内'), ['u1']);
+    await _expectMatchesRebuild(h.db, when: 'after the delete');
   });
 }
 
@@ -1245,13 +1361,13 @@ Future<void> _writeUnindexed(AppDatabase db, List<_T> tracks) async {
 /// (once) before doing anything.
 class _ThrowingSearchDb extends AppDatabase {
   _ThrowingSearchDb(this.error, [QueryExecutor? executor])
-    : super(executor ?? NativeDatabase.memory());
+    : super(executor ?? memoryExecutor());
 
   Object? error;
 
   @override
-  Future<void> applySearchDeltaOfPage(
-    PageSearchBefore before, {
+  Future<void> applySearchDelta(
+    SearchBeforeWrite before, {
     required bool parentsPruned,
   }) async {
     final e = error;
@@ -1259,6 +1375,6 @@ class _ThrowingSearchDb extends AppDatabase {
       error = null;
       Error.throwWithStackTrace(e, StackTrace.current);
     }
-    return super.applySearchDeltaOfPage(before, parentsPruned: parentsPruned);
+    return super.applySearchDelta(before, parentsPruned: parentsPruned);
   }
 }

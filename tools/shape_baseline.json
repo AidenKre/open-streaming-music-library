@@ -570,11 +570,6 @@
    "cyclomatic-complexity": 23
   }
  },
- "frontend/lib/playback/audio_service_bridge.dart": {
-  "AudioServiceBridge.bindCallbacks": {
-   "number-of-parameters": 8
-  }
- },
  "frontend/lib/playback/just_audio_engine.dart": {
   "<file>": {
    "file-lines": 2103
@@ -776,17 +771,6 @@
    "cyclomatic-complexity": 22
   }
  },
- "frontend/lib/services/uploads/upload_duplicate_banners.dart": {
-  "DuplicateBanners.of": {
-   "cyclomatic-complexity": 18,
-   "source-lines-of-code": 93
-  }
- },
- "frontend/lib/services/uploads/upload_duplicate_summary.dart": {
-  "DuplicateSummary.of": {
-   "cyclomatic-complexity": 16
-  }
- },
  "frontend/lib/services/uploads/upload_folder_walk.dart": {
   "FolderWalk.walk": {
    "cyclomatic-complexity": 24,
@@ -964,11 +948,6 @@
    "cyclomatic-complexity": 27
   }
  },
- "frontend/lib/ui/settings/phase4_settings.dart": {
-  "_StreamQualityRow._showStreamQualityChoiceSheet": {
-   "source-lines-of-code": 81
-  }
- },
  "frontend/lib/ui/tracks_page.dart": {
   "_TracksPageState.build": {
    "cyclomatic-complexity": 18
@@ -1031,11 +1010,6 @@
    "source-lines-of-code": 97
   }
  },
- "frontend/lib/ui/widgets/mini_player.dart": {
-  "MiniPlayer.build": {
-   "source-lines-of-code": 139
-  }
- },
  "frontend/lib/ui/widgets/track_tile.dart": {
   "TrackTile.build": {
    "cyclomatic-complexity": 20,
@@ -1055,11 +1029,6 @@
  "frontend/test/api/token_attachment_guard_test.dart": {
   "main": {
    "maximum-nesting-level": 6
-  }
- },
- "frontend/test/architecture/sc26_layering_test.dart": {
-  "_boundaryTests": {
-   "source-lines-of-code": 176
   }
  },
  "frontend/test/database/schema_version_test.dart": {

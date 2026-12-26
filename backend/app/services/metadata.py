@@ -1,6 +1,7 @@
 import json
 import logging
 import math
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -8,11 +9,13 @@ from dataclasses import fields, replace
 from pathlib import Path
 
 from app.database.tracks import year_from_date
-from app.models.edit_fields import EDIT_FIELD_SPECS
+from app.models.edit_fields import EDIT_FIELD_SPECS, TAG_NUMBER_MAX, TAG_TEXT_MAX_CHARS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.ffmpeg_runner import (
+    CONTENT_FAILURES,
     NO_OPTIONS,
+    NOT_FOUND,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
@@ -36,19 +39,24 @@ SHORT_PROBE_MAX_STDOUT_BYTES = 64 * 1024
 COVER_ART_MAX_BYTES = 16 * 1024 * 1024
 COVER_ART_MAX_PIXELS = 36_000_000
 
-# DB column -> ffmpeg metadata key, for the columns whose tag name differs —
-# derived from the single field-spec table.
-_FFMPEG_TAG_KEY = {spec.key: spec.ffmpeg_key for spec in EDIT_FIELD_SPECS if spec.ffmpeg_key}
-
 
 class TagWriteError(Exception):
     """Raised when writing tags to a master file fails (ffmpeg non-zero exit,
-    timeout, or the re-probe verification did not confirm the change)."""
+    timeout, or the re-probe verification did not confirm the change).
+    ``category`` is the tool's own, when it was the tool that failed. ``is_final``:
+    it comes from the file itself, so the same write fails every time."""
+
+    def __init__(
+        self, message: str, *, category: str | None = None, is_final: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.category = category
+        self.is_final = is_final
 
 
 class TagReadbackError(TagWriteError):
     """The tags were written, but the written copy could not be read back (the
-    re-probe found nothing). It says nothing about whether the tags are in it."""
+    re-probe refused it or could not run). It says nothing about whether the tags are in it."""
 
 
 def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
@@ -60,19 +68,22 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
     the conversion tag-baking (which reconciles every editable column,
     not just the ones a PATCH touched)."""
     tags: dict[str, str | None] = {}
-    for col in ("title", "artist", "album", "album_artist", "genre"):
-        if col in fields:
-            tags[col] = fields[col]
-    for col in ("track_number", "disc_number"):
-        if col in fields:
-            v = fields[col]
-            tags[_FFMPEG_TAG_KEY[col]] = str(v) if v is not None else None
-    if "date" in fields:
-        tags["date"] = fields["date"]
-    elif "year" in fields:
-        v = fields["year"]
-        tags["date"] = str(v) if v is not None else None
+    for spec in EDIT_FIELD_SPECS:
+        if spec.key not in fields or (spec.key == "year" and "date" in fields):
+            continue
+        value = fields[spec.key]
+        tags[spec.file_tag] = None if value is None else str(value)
     return tags
+
+
+def _are_in_reach(source: Path, dest: Path) -> bool:
+    """Whether ``source`` can be read and a file can be made beside ``dest``."""
+    try:
+        with source.open("rb") as file:
+            file.read(1)
+    except OSError:
+        return False
+    return os.access(dest.parent, os.W_OK)
 
 
 def is_wav(file_path: Path) -> bool:
@@ -121,6 +132,8 @@ def write_metadata_tags(
     ]
     for key, value in tags.items():
         cmd += ["-metadata", f"{key}={value if value is not None else ''}"]
+    if dest.suffix.lower() == ".m4a":
+        cmd += ["-movflags", "+faststart"]  # A stream starts from the index: it goes first.
     cmd += thread_args(options)
     cmd.append(str(dest))
 
@@ -134,16 +147,26 @@ def write_metadata_tags(
     except FfmpegError as e:
         # The category only: ffmpeg's text names the file and the tag values.
         logger.warning("tag write failed: %s", describe_tool_error(e))
-        raise TagWriteError("tag write failed") from e
+        raise TagWriteError(
+            "tag write failed",
+            category=e.category,
+            is_final=e.category in CONTENT_FAILURES and _are_in_reach(source, dest),
+        ) from e
 
     # Verify the output is still a probe-able audio file (catches a silently
     # corrupt remux). Field-level verification is intentionally light — ffmpeg
     # normalizes some tag spellings, so we confirm probe-ability, not equality.
-    with tool_options(options):
-        reprobed = ffprobe_for_metadata(dest, options.input_format)
+    try:
+        with tool_options(options), probe_unavailable_raises():
+            reprobed = ffprobe_for_metadata(dest, options.input_format)
+    except ProbeUnavailable as e:
+        dest.unlink(missing_ok=True)
+        raise TagReadbackError("re-probe of written file failed") from e
     if reprobed is None:
         dest.unlink(missing_ok=True)
-        raise TagReadbackError("re-probe of written file failed")
+        raise TagReadbackError(
+            "re-probe of written file failed", is_final=_are_in_reach(source, dest)
+        )
 
 
 # TODO: Handle non printable characters in metadata (remember the
@@ -321,7 +344,7 @@ def ffprobe_for_metadata(
     except CaptureTimeout as e:
         return _probe_unavailable("ffprobe timed out", e)
     except FfmpegError as e:  # not found, or cannot start
-        if isinstance(e.__cause__, FileNotFoundError):
+        if e.category == NOT_FOUND:
             tell_operator("ffprobe not found")
         return _probe_unavailable(str(e), e)
     except OSError as e:  # setting up the pipes failed (e.g. EMFILE): cannot run now
@@ -389,21 +412,15 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
     if metadata.is_empty():
         return None
 
-    metadata.title = format_tags.get("title")
-    metadata.artist = format_tags.get("artist")
-    metadata.album = format_tags.get("album")
-    metadata.album_artist = format_tags.get("album_artist")
-    date_val = format_tags.get("date") if "date" in format_tags else None
-    metadata.date = date_val
-    metadata.year = year_from_date(date_val)
-
-    metadata.genre = format_tags.get("genre")
-    metadata.track_number = (
-        _parse_track_number(format_tags.get("track")) if "track" in format_tags else None
-    )
-    metadata.disc_number = (
-        _parse_track_number(format_tags.get("disc")) if "disc" in format_tags else None
-    )
+    for spec in EDIT_FIELD_SPECS:
+        value = format_tags.get(spec.file_tag)
+        if spec.value_type == "year":
+            value = year_from_date(value)
+        elif spec.value_type == "int":
+            value = _parse_track_number(value)
+        elif isinstance(value, str):
+            value = value[:TAG_TEXT_MAX_CHARS]
+        setattr(metadata, spec.key, value)
 
     return metadata
 
@@ -486,17 +503,10 @@ def _bitrate_kbps(bit_rate: object) -> float | None:
 def _parse_track_number(track_val: object) -> int | None:
     """
     Best-effort parsing from ffprobe track tags.
-    Common values: "1", "1/12", sometimes numeric.
+    Common values: "1", "1/12", sometimes numeric. A number no track can have is unknown.
     """
-    if track_val is None:
-        return None
-    if isinstance(track_val, int):
-        return track_val
-    if not isinstance(track_val, str):
-        return None
-    if not track_val.strip():
-        return None
-    try:
-        return int(track_val.split("/")[0])
-    except (ValueError, TypeError):
-        return None
+    if isinstance(track_val, str):
+        number = _parse_int(track_val.split("/")[0])
+    else:
+        number = track_val if isinstance(track_val, int) else None
+    return number if number is not None and 0 <= number <= TAG_NUMBER_MAX else None

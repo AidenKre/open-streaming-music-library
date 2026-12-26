@@ -48,6 +48,7 @@ from tests.cli_fixtures import (
 )
 from tests.conftest import _OpenOptions
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.user_delete_world import dump
 
 LUCKY = "Radiohead/OK Computer/01 Lucky.flac"
@@ -536,7 +537,7 @@ def test_a_database_that_cannot_be_read_mid_check_ends_in_one_line(
     from app.database.database import Database
 
     def locked(self: Database, *args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(Database, failing, locked)
 
@@ -734,7 +735,7 @@ def test_a_database_error_in_the_user_lookup_ends_in_one_line(
     from app.database.database import Database
 
     def locked(self: Database, *args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(Database, lookup, locked)
     out, err = io.StringIO(), io.StringIO()

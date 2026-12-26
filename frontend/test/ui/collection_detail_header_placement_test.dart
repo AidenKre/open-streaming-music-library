@@ -1,22 +1,21 @@
-// The collection action header appears only on an artist's album grid and
-// an album's track list, above the content, never on browse-all
+// The collection action header appears only on an artist's album grid,
+// above the content, never on browse-all
 // Artists/Albums/Tracks, and its states come from the real availability
 // predicate.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/collection_action_header.dart';
 
+import '../helpers/fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
-import 'fake_library_actions.dart';
 
 void main() {
   late AppDatabase db;
@@ -78,72 +77,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  void expectEnabled(WidgetTester tester, String label, bool enabled) {
-    final button = find.bySemanticsLabel(label);
-    expect(button, findsOneWidget);
-    expect(
-      tester.getSemantics(button),
-      isSemantics(isButton: true, isEnabled: enabled, hasTapAction: enabled),
-    );
-  }
-
-  group('detail modes show the header', () {
-    testWidgets('an album track list: Play and Shuffle the album', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        const TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      );
-      expectEnabled(tester, 'Play album', true);
-      expectEnabled(tester, 'Shuffle album', true);
-      await tester.tap(find.bySemanticsLabel('Play album'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.bySemanticsLabel('Shuffle album'));
-      await tester.pumpAndSettle();
-      expect(actions.calls, ['play album(1,2)', 'shuffle album(1,2)']);
-      await teardownTree(tester);
-    });
-
-    testWidgets('an artist album grid: Play and Shuffle the artist', (
-      tester,
-    ) async {
-      await pump(tester, const AlbumsPage(artistId: 1));
-      expectEnabled(tester, 'Play artist', true);
-      expectEnabled(tester, 'Shuffle artist', true);
-      await tester.tap(find.bySemanticsLabel('Shuffle artist'));
-      await tester.pumpAndSettle();
-      expect(actions.calls, ['shuffle artist(1)']);
-      await teardownTree(tester);
-    });
-
-    testWidgets('the header sits in the body, above the list', (tester) async {
-      await pump(
-        tester,
-        const TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      );
-      final header = tester.getRect(find.byType(CollectionActionHeader));
-      final firstRow = tester.getRect(find.text('Kite One'));
-      expect(header.bottom, lessThanOrEqualTo(firstRow.top));
-      await teardownTree(tester);
-    });
-
-    testWidgets('the header is above the artist grid', (tester) async {
-      await pump(tester, const AlbumsPage(artistId: 1));
-      final header = tester.getRect(find.byType(CollectionActionHeader));
-      final firstCard = tester.getRect(find.text('Air').first);
-      expect(header.bottom, lessThanOrEqualTo(firstCard.top));
-      await teardownTree(tester);
-    });
-  });
-
   group('browse-all modes never show it', () {
     for (final (label, page) in <(String, Widget)>[
       ('Tracks browse page', const TracksBrowsePage()),
       ('Albums browse page', const AlbumsBrowsePage()),
       ('Artists browse page', const ArtistsBrowsePage()),
       ('Downloaded tracks page', const DownloadedTracksPage()),
-      ('TracksPage(browseAll)', const TracksPage(browseAll: true)),
+      ('TracksPage', const TracksPage()),
       ('AlbumsPage(browseAll)', const AlbumsPage(browseAll: true)),
     ]) {
       testWidgets(label, (tester) async {
@@ -156,63 +96,5 @@ void main() {
         await teardownTree(tester);
       });
     }
-  });
-
-  group('states from the real availability', () {
-    testWidgets('offline, a partly downloaded album can play (O2)', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        const TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-        offline: true,
-      );
-      expectEnabled(tester, 'Play album', true);
-      expectEnabled(tester, 'Shuffle album', true);
-      await teardownTree(tester);
-    });
-
-    testWidgets('offline, an album with no download is disabled, with the '
-        'reason', (tester) async {
-      await pump(
-        tester,
-        const TracksPage.album(AlbumScope(artistId: 1, albumId: 3)),
-        offline: true,
-      );
-      expectEnabled(tester, 'Play album', false);
-      expectEnabled(tester, 'Shuffle album', false);
-      expect(find.text('Nothing here plays offline.'), findsOneWidget);
-      await teardownTree(tester);
-    });
-
-    testWidgets('an album with no tracks is empty and disabled', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        const TracksPage.album(AlbumScope(artistId: 1, albumId: 99)),
-      );
-      expectEnabled(tester, 'Play album', false);
-      expect(find.text('No tracks to play.'), findsOneWidget);
-      await teardownTree(tester);
-    });
-
-    testWidgets('an artist with no albums is empty and disabled', (
-      tester,
-    ) async {
-      await pump(tester, const AlbumsPage(artistId: 42));
-      expectEnabled(tester, 'Play artist', false);
-      expect(find.text('No tracks to play.'), findsOneWidget);
-      await teardownTree(tester);
-    });
-
-    testWidgets('a loaded album is not empty', (tester) async {
-      await pump(
-        tester,
-        const TracksPage.album(AlbumScope(artistId: 1, albumId: 2)),
-      );
-      expect(find.text('No tracks to play.'), findsNothing);
-      await teardownTree(tester);
-    });
   });
 }

@@ -74,12 +74,14 @@ void main() {
           localArtist: '',
           serverArtist: '',
         ),
-        (title: 'Unknown track', artist: null),
+        (title: null, artist: null),
       );
     });
 
     test('nothing known gives Unknown track and no artist', () {
-      expect(deletedTrackNames(), (title: 'Unknown track', artist: null));
+      final names = deletedTrackNames();
+      expect(names, (title: null, artist: null));
+      expect(trackTitleOrUnknown(names.title), 'Unknown track');
     });
   });
 }

@@ -11,11 +11,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/manage_library/manage_library_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
@@ -76,7 +75,7 @@ void main() {
             fromCache: false,
           ),
         ),
-        libraryToolsServerBlockedProvider.overrideWith((ref) {
+        serverBlockedProvider.overrideWith((ref) {
           void changed() => ref.invalidateSelf();
           blocked.addListener(changed);
           ref.onDispose(() => blocked.removeListener(changed));
@@ -148,7 +147,7 @@ void main() {
   });
 
   test('a refusal\'s reason does not outlive the app going offline, even '
-      'before any reload (review B1)', () async {
+      'before any reload', () async {
     refuseWith(BindingRefusal.noSession);
     await open();
     expect(m.receiptsUnreachableText, _signedOut);

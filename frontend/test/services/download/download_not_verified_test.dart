@@ -27,6 +27,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_credentials.dart';
@@ -55,14 +56,6 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
         ),
       );
 }
-
-DownloadJob _job(String uuidId) => DownloadJob(
-  uuidId: uuidId,
-  title: 't',
-  artist: 'a',
-  quality: '320',
-  status: const Queued(),
-);
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
@@ -198,7 +191,7 @@ void main() {
       'offline signal', () async {
     await _insertTrack(db, 'abc');
     final outcome = await (await downloader()).download(
-      job: _job('abc'),
+      job: trackJob('abc'),
       generationCheck: () => true,
       onProgress: (_) {},
       registerCanceller: (_) {},
@@ -221,7 +214,7 @@ void main() {
       isOffline: () => false,
       onCompleted: () {},
     );
-    queue.addAll([for (var i = 0; i < n; i++) _job('u$i')]);
+    queue.addAll([for (var i = 0; i < n; i++) trackJob('u$i')]);
 
     await runUntil(pool.pump);
 
@@ -349,7 +342,7 @@ void main() {
       expect(seen.single.url.path, '/tracks/abc/stream');
       expect(
         seen.single.headers['Authorization'],
-        'Bearer ${testCredentials.token}',
+        'Bearer ${testCredentials.sessionToken}',
       );
       expect(manager.state.jobs.single.status, isA<Completed>());
     },

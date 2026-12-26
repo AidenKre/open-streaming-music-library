@@ -13,7 +13,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
@@ -24,7 +23,9 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
+import '../../helpers/test_sync_service.dart';
 
 Map<String, Object?> _delete(String uuid, int rev) => {
   'type': 'delete',
@@ -100,14 +101,13 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         }
-        return http.Response('gone', 404);
+        return trackNotFound();
       }),
     );
-    return SyncService(
-      db: db,
-      api: TracksApi(api: api),
-      queueRepository: QueueRepository(db),
-      bindingToken: token,
+    return testSyncService(
+      db,
+      TracksApi(api: api),
+      token,
       ownedFileCleanup: cleanup,
       removeUnusedCovers: removeCovers ?? covers?.removeEachIfUnused,
     );
