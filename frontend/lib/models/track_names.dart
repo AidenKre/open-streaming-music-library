@@ -6,14 +6,17 @@ const unknownTrackName = 'Unknown track';
 /// more.
 const trackGoneMessage = 'This track is no longer in your library.';
 
+/// Whether [text] says anything: one of only spaces does not.
+bool hasText(String? text) => text != null && text.trim().isNotEmpty;
+
 /// A track's title as a person reads it: [unknownTrackName] when this device
 /// has no title (null, empty or only spaces), never the track's ID.
 String trackTitleOrUnknown(String? title) =>
-    title == null || title.trim().isEmpty ? unknownTrackName : title;
+    hasText(title) ? title! : unknownTrackName;
 
 /// Whether the album tag [album] names an album. As on the server, one of only
 /// spaces does not: its track is a single.
-bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
+bool namesAlbum(String? album) => hasText(album);
 
 /// The names a deleted track is shown with: the first non-empty one of the
 /// name this device remembered, the local track's, and the server's copy;
@@ -29,7 +32,7 @@ bool namesAlbum(String? album) => album != null && album.trim().isNotEmpty;
 }) {
   String? firstNonEmpty(List<String?> names) {
     for (final n in names) {
-      if (n != null && n.trim().isNotEmpty) return n;
+      if (hasText(n)) return n;
     }
     return null;
   }
