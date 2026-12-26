@@ -41,7 +41,8 @@ typedef PlayerPartBuilder =
 ///
 /// Below the wide class, from the top: a top bar if [topBar] says so, the page
 /// area with [child], the [banners], the mini player and the tabs. The shown
-/// tab is marked, but none while the page of [OpenSettings] is open on it.
+/// tab is marked, but none while the page of [OpenSettings] is open on it, or
+/// while the page on top is that of [OpenGetInfo].
 ///
 /// From the wide class on, from the top:
 ///

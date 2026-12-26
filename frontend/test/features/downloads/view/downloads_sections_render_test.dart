@@ -116,7 +116,7 @@ void _expectCompactSheet(WidgetTester tester) {
   _expectOnSheet(tester, const {
     'Re-download': Rect.fromLTWH(80, 262, 131.4, 44),
     'Dismiss': Rect.fromLTWH(219.4, 262, 93.8, 44),
-    // The approved sheet is higher than the room above the bars allows.
+    // The approved sheet is 20 pixels higher.
     'Re-download all': Rect.fromLTWH(28, 596 - 20, 334, 48),
     'Dismiss all': Rect.fromLTWH(28, 652 - 20, 334, 48),
   }, approved: const Rect.fromLTWH(10, 80, 370, 640));
