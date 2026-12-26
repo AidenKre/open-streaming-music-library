@@ -19,6 +19,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest.mock import patch
 
+from app.core.publish_facts import FoundOnDisk
 from app.database import ANY_OWNER
 from app.database.browse import TrackChange
 from app.database.database import Database
@@ -971,9 +972,8 @@ def _publish_in_a_world(
                 owner_id=owner,
                 operation_uuid=commit["op"],
                 track=track,
-                file_size=1000,
+                found=FoundOnDisk(1000, work_removed=True),
                 fingerprinter_present=True,
-                work_removed=True,
                 now=1_700_000_100,
             )
         )

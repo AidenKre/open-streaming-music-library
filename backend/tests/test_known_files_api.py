@@ -1,6 +1,7 @@
 """``POST /tracks/uploads/known-files``: which of up to 500 files the server already
 knows, within the caller's own rows."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -8,9 +9,11 @@ import httpx
 import pytest
 
 from app.database.database import Database
+from app.library import library_root
 from tests.conftest import AppClient
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.upload_validation_fixtures import stage_item
 
 URL = "/tracks/uploads/known-files"
 SHA_A, SHA_B, SHA_C = "a" * 64, "b" * 64, "c" * 64
@@ -150,3 +153,36 @@ def test_a_body_over_256_kib_is_refused_by_the_body_bound(app_client: AppClient)
     )
 
     assert response.status_code == 413
+
+
+def test_a_track_whose_file_is_gone_does_not_answer_for_its_file(
+    app_client: AppClient, tmp_path: Path
+) -> None:
+    state = app_client.app.state
+    db, admin = state.database, state.admin_user_id
+    root = library_root(state.settings.music_library_dir, db.get_user(admin))
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "kept.flac").write_bytes(b"audio")
+    kept = add_track(db, root / "kept.flac", owner_id=admin)
+    lost = add_track(db, root / "lost.flac", owner_id=admin)
+    lost_too = add_track(db, root / "lost-too.flac", owner_id=admin)
+    again = stage_item(db, tmp_path / "staging", owner_id=admin, state="review_ready")
+    sha = hashlib.sha256(again["source"].read_bytes()).hexdigest()
+    length = again["source"].stat().st_size
+    _remember(db, admin, sha, length, lost)
+    _remember(db, admin, SHA_B, 20, lost)
+    imported = stage_item(db, tmp_path / "staging", owner_id=admin, state="review_ready")
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'imported', result_revision = 1, result_track_uuid = ?,"
+        " expected_sha256 = ?, expected_bytes = 20 WHERE item_uuid = ?",
+        (lost_too, SHA_B, imported["item_uuid"]),
+    )
+    _remember(db, admin, SHA_C, 30, kept)
+
+    known = _post(app_client, [_entry(sha, length), _entry(SHA_B, 20), _entry(SHA_C, 30)]).json()
+
+    assert [(k["sha256"], k["status"], k["item_uuid"]) for k in known["known"]] == [
+        (sha, "waiting", again["item_uuid"]),
+        (SHA_C, "in_library", None),
+    ]

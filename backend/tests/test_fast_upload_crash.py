@@ -51,9 +51,11 @@ def _fast_item(
 
 def _library_copy(db: OwnedTestDatabase, content: bytes = b"fast") -> str:
     """A live library track with the same audio as ``content`` and the same tags."""
+    path = db.context.database_path.parent / f"{new_uuid()}.flac"
+    path.write_bytes(content)
     track = add_track(
         db,
-        f"/m/{new_uuid()}.flac",
+        path,
         identity={
             "exact_state": "current",
             "exact_kind": "pcm_sha256",

@@ -350,7 +350,8 @@ def make_worker(
     # Reason: tests pass stand-in sources and helpers the worker's declared types reject
     **kwargs,  # noqa: ANN003
 ) -> UploadValidationWorker:
-    kwargs.setdefault("settings", config.settings)
+    settings = config.settings.model_copy(update={"music_library_dir": uploads_root.parent})
+    kwargs.setdefault("settings", settings)
     return UploadValidationWorker(
         db,
         uploads_root=uploads_root,
