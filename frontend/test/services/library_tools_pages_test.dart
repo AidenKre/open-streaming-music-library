@@ -79,4 +79,17 @@ void main() {
       'Deletion history is not available: you are signed out.',
     );
   });
+
+  test('the Manage library sentences of a blocked server', () {
+    expect(
+      serverDeletionBlockedText(ServerBlockedReason.differentServer),
+      'Server deletion is not available: a different server answers at '
+      'this address.',
+    );
+    expect(
+      serverDeletionBlockedText(ServerBlockedReason.signedOut),
+      'Server deletion is not available: you are signed out.',
+    );
+    expect(serverDeletionBlockedText(ServerBlockedReason.none), isNull);
+  });
 }

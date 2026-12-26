@@ -72,9 +72,8 @@ class _FailingRotate extends ServerBindingRepository {
   Future<ServerBindingRecord?> rotate() async => throw StateError('disk full');
 }
 
-class _FailingDeleteStore extends CredentialStore {
-  _FailingDeleteStore(Directory dir)
-    : super(secure: FakeSecureBackend(), directory: dir);
+class _FailingDeleteStore extends FakeKeychainStore {
+  _FailingDeleteStore(Directory dir) : super(FakeSecureBackend(), dir);
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -117,9 +116,9 @@ void main() {
     db = testDatabase(closeAtEnd: false);
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-reset-result-');
-    store = CredentialStore(
-      secure: FakeSecureBackend(),
-      directory: await Directory('${dir.path}/store').create(),
+    store = FakeKeychainStore(
+      FakeSecureBackend(),
+      await Directory('${dir.path}/store').create(),
     );
     requests = [];
   });
@@ -363,7 +362,7 @@ void main() {
       final c = await scope(_Result.quiesceOnly, log: log);
       await c.read(sessionServiceProvider).resetLocalData();
       expect(log, [
-        'Reset step failed: step=_FailingQuiesce kind=stop error=StateError',
+        'Reset step failed: step=history kind=stop error=StateError',
       ]);
     });
 
@@ -432,11 +431,10 @@ void main() {
 
   // Place 3.
   group('SignInNotSavedFailure.noticeFor', () {
-    LocalResetFailure quiesce() => LocalResetFailure(
-      int,
+    LocalResetFailure quiesce() => LocalResetFailure.quiesce(
+      'history',
       StateError('in flight'),
       StackTrace.empty,
-      quiesce: true,
     );
     LocalResetFailure wipe() =>
         LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty);

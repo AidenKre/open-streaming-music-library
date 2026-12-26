@@ -4,7 +4,7 @@
 // model code: no I/O, no providers.
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/models/upload_item_state.dart';
 
 /// How long after the last arrival this device saw an upload still counts
 /// as being sent: longer than two polls of the open page and than the gap
@@ -19,7 +19,7 @@ class UploadArrivals {
   static const empty = UploadArrivals._({}, {}, {});
 
   /// Item state at this device's previous read, by item UUID.
-  final Map<String, String> _states;
+  final Map<String, UploadItemState> _states;
 
   /// This device's clock at that read, by item UUID.
   final Map<String, int> _readAtMs;
@@ -40,7 +40,7 @@ class UploadArrivals {
   /// read answers nothing.
   UploadArrivals observe(List<UploadItem> items, int nowMs) {
     final window = otherDeviceArrivalWindow.inMilliseconds;
-    final states = <String, String>{};
+    final states = <String, UploadItemState>{};
     final readAt = <String, int>{};
     for (final MapEntry(key: item, value: at) in _readAtMs.entries) {
       if (nowMs - at > window) continue;
@@ -49,17 +49,17 @@ class UploadArrivals {
     }
     final arrivals = {..._lastArrivalMs};
     for (final item in items) {
-      final now = item.rawState;
+      final now = item.state;
       final before = _states[item.itemUuid];
       final beforeAt = _readAtMs[item.itemUuid];
       final arrived =
-          now == ServerItemState.receiving ||
+          now == UploadItemState.receiving ||
           (before != null &&
               beforeAt != null &&
               nowMs - beforeAt <= window &&
-              awaitingOrReceivingBytesStates.contains(before) &&
-              !awaitingOrReceivingBytesStates.contains(now) &&
-              !noArrivalStates.contains(now));
+              UploadStateGroup.awaitingOrReceivingBytes.contains(before) &&
+              !UploadStateGroup.awaitingOrReceivingBytes.contains(now) &&
+              !UploadStateGroup.noArrival.contains(now));
       if (arrived) arrivals[item.batchUuid] = nowMs;
       states[item.itemUuid] = now;
       readAt[item.itemUuid] = nowMs;

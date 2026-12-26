@@ -68,7 +68,19 @@ Map<String, dynamic> _summary() => {
 
 Object? _wire(Object? value) => jsonDecode(jsonEncode(value));
 
+void _detectionTimeTests() {
+  test('a pair is read without its detection time, and with it', () {
+    for (final json in [_pair()..remove('detected_at'), _pair()]) {
+      final pair = DuplicatePairDto.fromJson(_wire(json));
+      expect([pair.uuidA, pair.uuidB], [_a, _b]);
+      expect(pair.score, 0.93);
+    }
+  });
+}
+
 void main() {
+  _detectionTimeTests();
+
   group('DuplicatePairPageDto', () {
     test('parses each pair and both track summaries', () {
       final page = DuplicatePairPageDto.fromJson(
@@ -85,7 +97,6 @@ void main() {
       expect(p.band, 'strong');
       expect(p.score, 0.93);
       expect(p.status, 'open');
-      expect(p.detectedAt, 1762800100);
 
       final a = p.trackA;
       expect(a.uuidId, _a);
@@ -108,7 +119,7 @@ void main() {
     });
 
     test('master_present: true, false, or null for a file the server '
-        'could not check (sign-off OPEN-A-11)', () {
+        'could not check', () {
       final page = DuplicatePairPageDto.fromJson(
         _wire({
           'pairs': [
@@ -178,12 +189,6 @@ void main() {
           {
             'pairs': [
               _pair(over: {'score': '0.9'}),
-            ],
-            'next_after': null,
-          },
-          {
-            'pairs': [
-              _pair(over: {'detected_at': 1.5}),
             ],
             'next_after': null,
           },

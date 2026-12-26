@@ -1,7 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Downloaded tracks that changed on the server since they were downloaded
 /// (audio, tags or artwork) and haven't been dismissed. A genuine Drift watch
@@ -10,3 +9,10 @@ import 'package:frontend/providers/providers.dart';
 final staleDownloadsProvider = StreamProvider<List<TrackUI>>((ref) {
   return ref.watch(browseRepositoryProvider).watchStaleDownloads();
 });
+
+/// Dismisses the changed downloads with the ids it is given, until their track
+/// changes again.
+final dismissStaleDownloadsProvider =
+    Provider<Future<void> Function(Iterable<String> uuidIds)>(
+      (ref) => ref.watch(databaseProvider).dismissStaleDownloads,
+    );

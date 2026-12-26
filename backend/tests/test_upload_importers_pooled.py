@@ -1,8 +1,7 @@
 """Several upload importers on the work pool: each takes a slot first and claims
 a confirmed import at the slot's level; the app runs ``max(2, hard maximum)``
-of them on one shared source level and one shared ``UserTurns``.
-
-No sleeps: a thread test waits on an event or a condition (bounded).
+of them on one shared source level and one shared ``UserTurns``. No sleeps: a
+thread test waits on an event or a condition (bounded).
 """
 
 import logging
@@ -35,8 +34,9 @@ from app.services.work_pool import (
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
-from tests.pool_rig import spy_pool_condition
+from tests.pool_rig import no_room_question, spy_pool_condition
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     NOW,
     CommitPool,
@@ -515,7 +515,7 @@ class HeldLock:
         try:
             other.execute("BEGIN IMMEDIATE")
             if self._reads:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
             return self._real(**kwargs)
         finally:
             other.execute("ROLLBACK")
@@ -1072,10 +1072,6 @@ def test_a_persons_unrecorded_import_is_retried_at_interactive_level_ahead_of_se
     assert not worker.held_work_level()
 
 
-def _no_room_question(path: object) -> NoReturn:
-    raise AssertionError("an unfinished import asks no room question")
-
-
 def test_a_handed_back_import_raises_the_import_source_to_its_level(
     db: OwnedTestDatabase, music: Path, pools: Callable[..., CommitPool]
 ) -> None:
@@ -1088,7 +1084,7 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(
         handed.append(prepared["operation_uuid"])
         return "error" if len(handed) == 1 else publish(prepared)
 
-    waiting = WaitingWork(clock=lambda: 0.0, reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: 0.0, reader=no_room_question)
     now = [float(NOW + 5)]
     worker = setup.worker(
         db, music, clock=lambda: now[0], after_prepared=publisher, waiting_work=waiting
@@ -1152,7 +1148,7 @@ def test_a_kept_import_whose_lookup_fails_waits_on_the_list_again_untold(
     db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     mine = commit_of(db, music, meta=LOSSY)
-    waiting = WaitingWork(clock=lambda: 0.0, reader=_no_room_question)
+    waiting = WaitingWork(clock=lambda: 0.0, reader=no_room_question)
     worker = make_commit_worker(
         db,
         music,
@@ -1204,7 +1200,7 @@ class LastingLock:
                 *args: object, real: Callable[..., object] = current, **kwargs: object
             ) -> object:
                 if self.held:
-                    raise sqlite3.OperationalError("database is locked")
+                    raise sqlite_error("database is locked")
                 return real(*args, **kwargs)
 
             setattr(db, name, read)

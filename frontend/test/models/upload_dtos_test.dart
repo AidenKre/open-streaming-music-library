@@ -43,12 +43,132 @@ Map<String, dynamic> _batchJson() => {
   'items_path': '/tracks/uploads/22222222-2222-4222-8222-222222222222/items',
 };
 
-/// A JSON round trip, as a value would come off the wire.
-Object? _wire(Object? value) => jsonDecode(jsonEncode(value));
+/// The counts of [t], in the order the server lists its groups.
+List<int> _countsOf(UploadTally t) => [
+  t.imported,
+  t.skipped,
+  t.needReview,
+  t.failed,
+  t.waitingToCheck,
+  t.queued,
+  t.uploading,
+  t.importing,
+  t.cancelled,
+  t.expired,
+];
+
+void _unreadFieldTests() {
+  group('fields of the server that the app does not read', () {
+    test('an imported item is read without them, and with them', () {
+      final read = {
+        'item_uuid': 'i-1',
+        'batch_uuid': 'b-1',
+        'filename': 'Song.flac',
+        'selection_index': 4,
+        'state': 'imported',
+        'expected_bytes': 3,
+        'review_version': 2,
+        'result_track_uuid': 't-1',
+      };
+      const unread = {
+        'member_order_key': 'd/01.flac',
+        'received_bytes': 3,
+        'expected_sha256': _sha,
+        'created_at': 1762800000,
+        'updated_at': 1762800001,
+        'kind': 'audio',
+        'result_revision': 7,
+        'duplicate_kind': null,
+      };
+      for (final json in [
+        read,
+        {...read, ...unread},
+      ]) {
+        final item = UploadItem.fromJson(json);
+        expect(item.itemUuid, 'i-1');
+        expect(item.batchUuid, 'b-1');
+        expect(item.selectionIndex, 4);
+        expect(item.expectedBytes, 3);
+        expect(item.resultTrackUuid, 't-1');
+        expect(item.toReceipt(), {
+          'item_uuid': 'i-1',
+          'state': 'imported',
+          'review_version': 2,
+        });
+      }
+    });
+
+    test('an archive is read without them; 0 skipped files stay 0', () {
+      final archive = UploadItem.fromJson({
+        'item_uuid': 'zip-1',
+        'batch_uuid': 'b-1',
+        'filename': 'Album.zip',
+        'selection_index': 0,
+        'state': 'expanded',
+        'review_version': 0,
+        'skipped_members': 0,
+      });
+      expect(archive.skippedMembers, 0);
+    });
+
+    test('a batch is read without them, and with them', () {
+      final read = {
+        'batch_uuid': 'b-1',
+        'label': 'Friday',
+        'created_at': 1762800000,
+        'updated_at': 1762800001,
+        'item_count': 2,
+        'state_counts': {'receiving': 2},
+        'failed_imports': 1,
+      };
+      const unread = {
+        'items_path': '/tracks/uploads/b-1/items',
+        'auto_import': true,
+      };
+      for (final json in [
+        read,
+        {...read, ...unread},
+      ]) {
+        final batch = UploadBatch.fromJson(json);
+        expect(batch.batchUuid, 'b-1');
+        expect(batch.label, 'Friday');
+        expect(batch.createdAt, 1762800000);
+        expect(batch.updatedAt, 1762800001);
+        expect(batch.itemCount, 2);
+        expect(batch.stateCounts, {'receiving': 2});
+        expect(batch.importFailed, 1);
+      }
+    });
+  });
+}
+
+void _tallySumTests() {
+  test('the total is the sum of ten different counts, also added to none', () {
+    // Powers of two: no wrong choice of counts adds up to the same total.
+    const tally = UploadTally(
+      imported: 1,
+      skipped: 2,
+      needReview: 4,
+      failed: 8,
+      waitingToCheck: 16,
+      queued: 32,
+      uploading: 64,
+      importing: 128,
+      cancelled: 256,
+      expired: 512,
+    );
+    expect(tally.total, 1023);
+    expect(_countsOf(UploadTally.none + tally), _countsOf(tally));
+    expect(UploadTally.none.total, 0);
+  });
+}
 
 void main() {
+  _unreadFieldTests();
+  _tallySumTests();
+
   group('UploadItem', () {
-    test('parses every field of the server item', () {
+    test('parses the fields of the server item', () {
       final item = UploadItem.fromJson(_itemJson());
 
       expect(item.itemUuid, '11111111-1111-4111-8111-111111111111');
@@ -56,20 +176,15 @@ void main() {
       expect(item.parentItemUuid, isNull);
       expect(item.filename, 'Song.flac');
       expect(item.selectionIndex, 0);
-      expect(item.memberOrderKey, '');
       expect(item.rawState, 'allocated');
       expect(item.expectedBytes, 3);
-      expect(item.expectedSha256, _sha);
-      expect(item.receivedBytes, 0);
       expect(item.reviewVersion, 0);
       expect(item.error, isNull);
-      expect(item.createdAt, 1762800000);
-      expect(item.updatedAt, 1762800001);
       expect(item.duplicateCheck, isNull);
     });
 
-    test('round-trips through toJson', () {
-      final json = {
+    test('a parent and an error are read', () {
+      final item = UploadItem.fromJson({
         ..._itemJson(),
         'state': 'failed',
         'parent_item_uuid': '33333333-3333-4333-8333-333333333333',
@@ -78,17 +193,11 @@ void main() {
           'message': 'bytes differ',
           'retryable': false,
         },
-      };
+      });
 
-      final back = UploadItem.fromJson(
-        _wire(UploadItem.fromJson(json).toJson()),
-      );
-
-      expect(back.toJson(), UploadItem.fromJson(json).toJson());
-      expect(back.parentItemUuid, '33333333-3333-4333-8333-333333333333');
-      expect(back.error!.code, 'upload_digest_mismatch');
-      expect(back.error!.message, 'bytes differ');
-      expect(back.error!.retryable, isFalse);
+      expect(item.parentItemUuid, '33333333-3333-4333-8333-333333333333');
+      expect(item.error!.code, 'upload_digest_mismatch');
+      expect(item.error!.retryable, isFalse);
     });
 
     test('unknown fields are ignored', () {
@@ -100,10 +209,9 @@ void main() {
       });
 
       expect(item.filename, 'Song.flac');
-      expect(item.toJson().containsKey('something_new'), isFalse);
     });
 
-    test('every state of spec §3 parses; an unknown one is kept raw', () {
+    test('every state parses; an unknown one is kept raw', () {
       const states = [
         'allocated',
         'receiving',
@@ -128,22 +236,18 @@ void main() {
 
       final future = UploadItem.fromJson({..._itemJson(), 'state': 'paused'});
       expect(future.rawState, 'paused');
-      expect(future.toJson()['state'], 'paused');
     });
 
-    test('null expected bytes and digest stay null (unknown, never 0)', () {
+    test('null expected bytes stay null (unknown, never 0)', () {
       final item = UploadItem.fromJson({
         ..._itemJson(),
         'expected_bytes': null,
-        'expected_sha256': null,
       });
 
       expect(item.expectedBytes, isNull);
-      expect(item.expectedSha256, isNull);
-      expect(item.toJson()['expected_bytes'], isNull);
     });
 
-    test('an error with null message and retryable keeps both null', () {
+    test('an error with a null retryable keeps it null', () {
       final item = UploadItem.fromJson({
         ..._itemJson(),
         'error': {
@@ -154,7 +258,6 @@ void main() {
       });
 
       expect(item.error!.code, 'upload_interrupted');
-      expect(item.error!.message, isNull);
       expect(item.error!.retryable, isNull);
     });
 
@@ -164,12 +267,8 @@ void main() {
         'batch_uuid',
         'filename',
         'selection_index',
-        'member_order_key',
         'state',
-        'received_bytes',
         'review_version',
-        'created_at',
-        'updated_at',
       ]) {
         final json = _itemJson()..remove(key);
         expect(
@@ -181,12 +280,7 @@ void main() {
     });
 
     test('a required field null is a FormatException', () {
-      for (final key in [
-        'item_uuid',
-        'state',
-        'received_bytes',
-        'review_version',
-      ]) {
+      for (final key in ['item_uuid', 'state', 'review_version']) {
         final json = {..._itemJson(), key: null};
         expect(
           () => UploadItem.fromJson(json),
@@ -201,12 +295,9 @@ void main() {
         'item_uuid': 7,
         'filename': ['x'],
         'selection_index': '0',
-        'received_bytes': 1.5,
         'review_version': true,
         'expected_bytes': '3',
-        'expected_sha256': 3,
         'parent_item_uuid': 5,
-        'created_at': '2026-11-11',
         'error': 'boom',
       };
       for (final MapEntry(:key, :value) in cases.entries) {
@@ -268,7 +359,6 @@ void main() {
           'hold_reason': r.wire,
         });
         expect(item.holdReason, r);
-        expect(item.toJson()['hold_reason'], r.wire);
       }
       expect(UploadItem.fromJson(_itemJson()).holdReason, isNull);
       expect(
@@ -315,18 +405,13 @@ void main() {
   });
 
   group('UploadBatch', () {
-    test('parses and round-trips', () {
+    test('parses the fields of the server batch', () {
       final batch = UploadBatch.fromJson({..._batchJson(), 'label': 'Friday'});
 
       expect(batch.batchUuid, '22222222-2222-4222-8222-222222222222');
       expect(batch.label, 'Friday');
       expect(batch.itemCount, 2);
       expect(batch.stateCounts, {'allocated': 1, 'receiving': 1});
-      expect(batch.itemsPath, endsWith('/items'));
-      expect(
-        UploadBatch.fromJson(_wire(batch.toJson())).toJson(),
-        batch.toJson(),
-      );
     });
 
     test('a state the client does not know is still counted', () {
@@ -364,7 +449,7 @@ void main() {
     });
   });
 
-  group('UploadBatch tally, auto_import and failed_imports', () {
+  group('UploadBatch tally and failed_imports', () {
     Map<String, dynamic> tallyJson() => {
       'imported': 1,
       'skipped': 2,
@@ -383,28 +468,7 @@ void main() {
         ..._batchJson(),
         'tally': tallyJson(),
       });
-      final t = batch.tally!;
-      expect(
-        [
-          t.imported,
-          t.skipped,
-          t.needReview,
-          t.failed,
-          t.waitingToCheck,
-          t.queued,
-          t.uploading,
-          t.importing,
-          t.cancelled,
-          t.expired,
-        ],
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-      );
-      expect(t.total, 55);
-      expect(t.toJson(), tallyJson());
-      expect(
-        UploadBatch.fromJson(_wire(batch.toJson())).toJson(),
-        batch.toJson(),
-      );
+      expect(_countsOf(batch.tally!), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     });
 
     test('an absent tally is null', () {
@@ -445,22 +509,7 @@ void main() {
 
     test('+ adds field by field', () {
       final a = UploadTally.fromJson(tallyJson())!;
-      final sum = a + a;
-      expect(sum.toJson(), {
-        for (final e in tallyJson().entries) e.key: (e.value as int) * 2,
-      });
-    });
-
-    test('auto_import is read; absent or not a bool reads false', () {
-      expect(
-        UploadBatch.fromJson({..._batchJson(), 'auto_import': true}).autoImport,
-        isTrue,
-      );
-      expect(UploadBatch.fromJson(_batchJson()).autoImport, isFalse);
-      expect(
-        UploadBatch.fromJson({..._batchJson(), 'auto_import': 1}).autoImport,
-        isFalse,
-      );
+      expect(_countsOf(a + a), [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]);
     });
 
     test(
@@ -572,26 +621,14 @@ void main() {
       );
     });
 
-    test('the allocation answer carries batch, items and effective limits', () {
-      final result = AllocationResult.fromJson({
-        'batch': _batchJson(),
-        'items': [_itemJson()],
-        'limits': {'max_files_per_batch': 100, 'receives_per_device': 1},
-      });
+    test('the allocation answer carries its batch, and needs no more', () {
+      final result = AllocationResult.fromJson({'batch': _batchJson()});
 
       expect(result.batch.itemCount, 2);
-      expect(result.items.single.filename, 'Song.flac');
-      expect(result.limits.maxFilesPerBatch, 100);
-      expect(result.limits.receivesPerDevice, 1);
-      // A limit the server didn't send is unknown, not zero.
-      expect(result.limits.maxFileBytes, isA<SizeLimitUnknown>());
-    });
-
-    test('an allocation answer without limits is a FormatException', () {
       expect(
         () => AllocationResult.fromJson({
-          'batch': _batchJson(),
           'items': [_itemJson()],
+          'limits': <String, dynamic>{},
         }),
         throwsFormatException,
       );

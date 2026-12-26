@@ -1,38 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/ui/conversions_page.dart';
-import 'package:frontend/ui/downloading_page.dart';
-import 'package:frontend/ui/duplicates/duplicates_page.dart';
-import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/manage_library/manage_library_page.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/ui/navigation/ask_for_destination.dart';
+import 'package:frontend/ui/session/go_back_on_escape.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
-import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/uploads/uploads_page.dart';
 
-/// Session-level destinations: pushed above the whole shell by the
-/// session host, inside the live-session provider scope, so every one of
-/// them has the session's dependencies. Later phases add their own values
-/// (no pre-built placeholders).
+/// The pages that the old pages open with [openSession].
 enum SessionDestination {
-  settings,
-
-  /// The Downloading page (download queue progress) — distinct from Home's
-  /// `downloaded` entry point.
-  downloadProgress,
-
   /// Reached from Settings -> Library tools.
   conversions,
-
-  /// Reached from Settings -> Sync & storage.
-  syncDiagnostics,
-
-  /// The Uploads page: a top-bar action, shown with the server's
-  /// `uploads` feature block.
-  uploads,
 
   /// Manage library: reached from Settings -> Library tools.
   manageLibrary,
@@ -43,65 +21,94 @@ enum SessionDestination {
   /// Integrations (Last.fm): reached from Settings -> Library
   /// tools.
   integrations,
+
+  /// Reached from Settings -> About.
+  licences,
 }
 
-/// The page for a [SessionDestination].
-Widget sessionDestinationPage(SessionDestination destination) =>
+Destination _destinationOf(SessionDestination destination) =>
     switch (destination) {
-      SessionDestination.settings => const SettingsPage(),
-      SessionDestination.downloadProgress => const DownloadingPage(),
-      SessionDestination.conversions => const ConversionsPage(),
-      SessionDestination.syncDiagnostics => const SyncDiagnosticsPage(),
-      SessionDestination.uploads => const UploadsPage(),
-      SessionDestination.manageLibrary => const ManageLibraryPage(),
-      SessionDestination.duplicates => const DuplicatesPage(),
-      SessionDestination.integrations => const IntegrationsPage(),
+      SessionDestination.conversions => const OpenConversions(),
+      SessionDestination.manageLibrary => const OpenManageLibrary(),
+      SessionDestination.duplicates => const OpenDuplicates(),
+      SessionDestination.integrations => const OpenIntegrations(),
+      SessionDestination.licences => const OpenLicences(),
     };
 
-/// The session route host: a navigator above the shell (its root
-/// route) and below the live-session scope. Session destinations and
-/// session-level modals (the full player) live here; system back reaches
-/// them first, then the shell's own back handling.
+/// The session route host: a navigator with [root] as its first route, below
+/// the live-session scope. The old pages that cover the whole frame and the old
+/// sheets (the full player) are above that; system back reaches them first,
+/// then what [root] does with it.
 class SessionHost extends ConsumerStatefulWidget {
-  const SessionHost({super.key, required this.root});
+  const SessionHost({super.key, required this.root, required this.pageOf});
 
-  /// The shell (today `AppShell`).
+  /// The frame with the tabs.
   final Widget root;
 
-  /// Pushes [destination] on the nearest session host.
-  static Future<void> open(
-    BuildContext context,
-    SessionDestination destination,
-  ) async {
-    final scope = context
-        .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
-    final navigator = scope?.navigatorKey.currentState;
-    if (navigator == null) return; // no live session (e.g. disposed)
-    await navigator.push(
-      MaterialPageRoute<void>(
-        settings: RouteSettings(name: 'session/${destination.name}'),
-        builder: (_) => sessionDestinationPage(destination),
-      ),
-    );
+  /// Builds the page of a destination for [openOnTop].
+  final Widget Function(BuildContext context, Destination destination) pageOf;
+
+  /// Puts [page] on top of all that is on the nearest session host. Does
+  /// nothing where there is none.
+  static void push(BuildContext context, Widget page) => unawaited(
+    _SessionNavigatorScope.of(context)?.navigatorKey.currentState?.push(
+      MaterialPageRoute<void>(builder: (_) => page),
+    ),
+  );
+
+  /// Opens [destination] for a caller that itself lies above the root: when
+  /// [context] is on a route of the nearest session host other than the first,
+  /// and on no navigator inside that route, the page that [pageOf] builds is
+  /// put on top of it, and Back returns to the caller. The answer is then true.
+  ///
+  /// For any other caller nothing happens and the answer is false.
+  static bool openOnTop(BuildContext context, Destination destination) {
+    final scope = _SessionNavigatorScope.of(context);
+    final caller = ModalRoute.of(context);
+    if (scope == null || caller == null || caller.isFirst) return false;
+    if (caller.navigator != scope.navigatorKey.currentState) return false;
+    push(context, scope.pageOf(context, destination));
+    return true;
+  }
+
+  /// Closes all that lies above the root of the nearest session host, with the
+  /// dialogs that are open over the whole app. None can refuse; whoever waits
+  /// for an answer gets null, as from Cancel. What is open inside the root
+  /// stays. Does nothing where there is no session host.
+  static void closeAboveRoot(BuildContext context) {
+    final host = _SessionNavigatorScope.of(context)?.navigatorKey.currentState;
+    if (host == null) return;
+    final app = Navigator.of(context, rootNavigator: true);
+    // A pop, unlike back, does not ask the route.
+    for (final navigator in [app, host]) {
+      navigator.popUntil((route) => route.isFirst);
+    }
   }
 
   /// Where a sheet started from tab content opens: the session navigator,
-  /// so it sits above the shell's floating chrome and closes with the
-  /// session. Outside a session host, [context] itself.
-  static BuildContext sheetContext(BuildContext context) {
-    final scope = context
-        .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
-    return scope?.navigatorKey.currentContext ?? context;
-  }
+  /// so it sits above the bars of the frame and closes with the session.
+  /// Outside a session host, [context] itself.
+  static BuildContext sheetContext(BuildContext context) =>
+      _SessionNavigatorScope.of(context)?.navigatorKey.currentContext ??
+      context;
+
+  /// Whether nothing lies over the nearest session host, as a dialog over the
+  /// whole app does. What lies on its own navigator does not count. [context]
+  /// rebuilds with it. True where there is no session host.
+  static bool isInFrontOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_SessionNavigatorScope>()
+          ?.isInFront ??
+      true;
 
   @override
   ConsumerState<SessionHost> createState() => _SessionHostState();
 }
 
-/// Opens a session destination from anywhere below the session host.
-void openSession(BuildContext context, SessionDestination destination) {
-  unawaited(SessionHost.open(context, destination));
-}
+/// Asks for [destination] through the effects queue, from anywhere in the
+/// provider scope of the session.
+void openSession(BuildContext context, SessionDestination destination) =>
+    askForDestination(context, _destinationOf(destination));
 
 class _SessionHostState extends ConsumerState<SessionHost> {
   final _navigatorKey = GlobalKey<NavigatorState>(debugLabel: 'session');
@@ -120,85 +127,44 @@ class _SessionHostState extends ConsumerState<SessionHost> {
     );
   }
 
-  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape) {
-      return KeyEventResult.ignored;
-    }
-    final focused = FocusManager.instance.primaryFocus?.context;
-    final field = focused?.findAncestorStateOfType<EditableTextState>();
-    if (field != null) {
-      // The field's own chain (its toolbar, Autocomplete options, a dialog
-      // or sheet around it) goes first: the app's shortcuts deliver it.
-      final route = ModalRoute.of(field.context);
-      if (_autocompleteOptionsOpen(field.context) ||
-          (route != null && route is! PageRoute)) {
-        return KeyEventResult.ignored;
-      }
-      // A field on a page: Escape leaves the field (the field's own chain
-      // stops at the page route's disabled dismiss); the next one is back.
-      FocusManager.instance.primaryFocus?.unfocus();
-      return KeyEventResult.handled;
-    }
-    if (focused != null) {
-      final dismiss = Actions.maybeFind<DismissIntent>(focused);
-      if (dismiss != null && dismiss.isEnabled(const DismissIntent())) {
-        return KeyEventResult.ignored;
-      }
-    }
-    unawaited(_navigatorKey.currentState?.maybePop());
-    return KeyEventResult.handled;
-  }
-
-  static bool _autocompleteOptionsOpen(BuildContext context) {
-    OverlayPortal? optionsPortal;
-    var showing = false;
-    context.visitAncestorElements((e) {
-      // RawAutocomplete owns the portal immediately around its field.
-      // Its DismissIntent stays enabled even after the options close, so
-      // that action's enablement alone cannot tell us whether it can dismiss.
-      final widget = e.widget;
-      if (widget is OverlayPortal) optionsPortal = widget;
-      if (widget is RawAutocomplete) {
-        showing = optionsPortal?.controller.isShowing ?? false;
-        return false;
-      }
-      return true;
-    });
-    return showing;
-  }
+  void _goBack() => unawaited(_navigatorKey.currentState?.maybePop());
 
   @override
   Widget build(BuildContext context) {
-    return _SessionNavigatorScope(
-      navigatorKey: _navigatorKey,
-      // Escape is back too, in the same order. A modal or menu that can
-      // dismiss itself (an enabled DismissIntent action nearest the focus)
-      // handles it through the app's shortcuts; otherwise the session
-      // navigator's top route pops (on the shell: the active tab's route).
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _onKeyEvent,
-        // System back: the session navigator's top route first (a session
-        // destination or modal; on the shell route the shell's PopScope
-        // decides: active tab detail, then the app-root policy). Never
-        // `canPop: true`: a NavigatorPopHandler derives it from the last
-        // nested-navigator notification, which goes stale across tab
-        // switches and would let back exit the app.
-        child: PopScope<Object?>(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(_navigatorKey.currentState?.maybePop());
-          },
-          child: Navigator(
-            key: _navigatorKey,
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              settings: const RouteSettings(name: 'session/shell'),
-              builder: (_) => widget.root,
-            ),
+    // Escape is back too, in the same order: the session navigator's top
+    // route pops (at the root: the page of the shown tab).
+    final host = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => goBackOnEscape(event, goBack: _goBack),
+      // System back: the session navigator's top route first (an old page
+      // or a sheet; at the root its own PopScope decides: the page of the
+      // shown tab, then the app-root policy). Never
+      // `canPop: true`: a NavigatorPopHandler derives it from the last
+      // nested-navigator notification, which goes stale across tab
+      // switches and would let back exit the app.
+      child: PopScope<Object?>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _goBack();
+        },
+        child: Navigator(
+          key: _navigatorKey,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            settings: const RouteSettings(name: 'session/root'),
+            builder: (_) => widget.root,
           ),
         ),
+      ),
+    );
+    // When something comes to lie over the route, only the scope is built anew
+    // and [host] stays as it is.
+    return Builder(
+      builder: (context) => _SessionNavigatorScope(
+        navigatorKey: _navigatorKey,
+        pageOf: widget.pageOf,
+        isInFront: ModalRoute.isCurrentOf(context) ?? true,
+        child: host,
       ),
     );
   }
@@ -207,12 +173,22 @@ class _SessionHostState extends ConsumerState<SessionHost> {
 class _SessionNavigatorScope extends InheritedWidget {
   const _SessionNavigatorScope({
     required this.navigatorKey,
+    required this.pageOf,
+    required this.isInFront,
     required super.child,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
+  final Widget Function(BuildContext context, Destination destination) pageOf;
+  final bool isInFront;
+
+  /// That of the nearest session host; [context] does not rebuild with it.
+  static _SessionNavigatorScope? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_SessionNavigatorScope>();
 
   @override
   bool updateShouldNotify(_SessionNavigatorScope old) =>
-      old.navigatorKey != navigatorKey;
+      old.navigatorKey != navigatorKey ||
+      old.pageOf != pageOf ||
+      old.isInFront != isInFront;
 }

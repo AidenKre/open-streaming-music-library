@@ -45,11 +45,14 @@ def test_logout_answers_204_with_no_body(app_client: AppClient) -> None:
 
 def test_logout_revokes_the_api_token_on_the_next_request(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
-    assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(sam["token"])).status_code == 200
 
     app_client.post("/auth/logout", headers=bearer(sam["token"]))
 
-    assert _error(app_client.get("/tracks", headers=bearer(sam["token"]))) == (401, "invalid_token")
+    assert _error(app_client.get("/changes", headers=bearer(sam["token"]))) == (
+        401,
+        "invalid_token",
+    )
     [(revoked_at,)] = sql_rows(
         app_client, "SELECT revoked_at FROM auth_sessions WHERE user_id = ?", (sam["user"]["id"],)
     )
@@ -81,9 +84,9 @@ def test_logout_leaves_the_users_other_sessions_and_other_users_alone(
 
     app_client.post("/auth/logout", headers=bearer(sam["token"]))
 
-    assert app_client.get("/tracks", headers=bearer(second["token"])).status_code == 200
-    assert app_client.get("/tracks", headers=bearer(alex["token"])).status_code == 200
-    assert app_client.get("/tracks").status_code == 200  # the fixture's admin
+    assert app_client.get("/changes", headers=bearer(second["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(alex["token"])).status_code == 200
+    assert app_client.get("/changes").status_code == 200  # the fixture's admin
 
 
 def test_a_repeated_logout_is_refused_as_a_dead_token_and_changes_nothing(
@@ -112,7 +115,7 @@ def test_logout_needs_the_api_token_not_the_media_token(app_client: AppClient) -
     response = app_client.post("/auth/logout", params={"access_token": sam["media_token"]})
 
     assert _error(response) == (401, "auth_required")
-    assert app_client.get("/tracks", headers=bearer(sam["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(sam["token"])).status_code == 200
 
 
 def test_after_logout_the_user_can_log_in_again(app_client: AppClient) -> None:
@@ -121,7 +124,7 @@ def test_after_logout_the_user_can_log_in_again(app_client: AppClient) -> None:
 
     again = log_in(app_client, "Sam", PASSWORD)
 
-    assert app_client.get("/tracks", headers=bearer(again["token"])).status_code == 200
+    assert app_client.get("/changes", headers=bearer(again["token"])).status_code == 200
 
 
 # ── me ──────────────────────────────────────────────────────────────────────
