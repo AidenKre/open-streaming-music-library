@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// Where an edit is persisted. Mirrors the backend `write_mode`. `dbOnly`
 /// updates the library DB; `dbAndMaster` also rewrites the file's tags on disk
@@ -9,6 +9,42 @@ enum EditWriteMode {
 
   String get wire =>
       this == EditWriteMode.dbAndMaster ? 'db_and_master' : 'db_only';
+
+  static EditWriteMode fromWire(String wire) =>
+      values.firstWhere((mode) => mode.wire == wire, orElse: () => dbOnly);
+}
+
+/// [fields] of an edit as the server saves them: the date sets the year too, to
+/// the four digits it starts with, and a year alone becomes the date.
+Map<String, Object?> withYearAndDate(Map<String, Object?> fields) => {
+  ...fields,
+  if (fields.containsKey('date'))
+    'year': _yearOf(fields['date'])
+  else if (fields.containsKey('year'))
+    'date': fields['year']?.toString(),
+};
+
+/// The year a date starts with; null when it has none, as with year 0000.
+int? _yearOf(Object? date) {
+  final digits = _leadingYear.firstMatch(date is String ? date : '')?.group(1);
+  final year = digits == null ? null : int.parse(digits);
+  return year == 0 ? null : year;
+}
+
+final _leadingYear = RegExp(r'^\s*(\d{4})');
+
+/// The [earlier] fields of an edit with the [later] ones over them. A later
+/// year or date takes the place of both.
+Map<String, Object?> joinedFields(
+  Map<String, Object?> earlier,
+  Map<String, Object?> later,
+) {
+  final replaced = withYearAndDate(later).keys.toSet();
+  return {
+    for (final MapEntry(:key, :value) in earlier.entries)
+      if (!replaced.contains(key) || later.containsKey(key)) key: value,
+    ...later,
+  };
 }
 
 /// A persistence-neutral, in-memory description of edits to a track's editable
@@ -19,8 +55,7 @@ enum EditWriteMode {
 /// Crucially it distinguishes **"cleared"** (key present with a `null`/empty
 /// value) from **"untouched"** (key absent) via a presence set, so a flush can
 /// send only what the user actually changed and an explicit clear is not lost.
-@immutable
-class MetadataEdit {
+class MetadataEdit extends ValueEqual {
   /// Keys the user has touched, in stable insertion order.
   final Set<String> touched;
 
@@ -53,6 +88,14 @@ class MetadataEdit {
     return MetadataEdit._({...touched}..remove(key), {...values}..remove(key));
   }
 
+  /// This edit without the values that are [stored] already.
+  MetadataEdit changesFrom(Map<String, Object?> stored) => touched.fold(
+    this,
+    (changes, key) => (values[key] ?? '') == (stored[key] ?? '')
+        ? changes.clearTouched(key)
+        : changes,
+  );
+
   /// The touched subset as a plain map — the payload a flush sends (`null`
   /// values included so a clear is transmitted).
   Map<String, Object?> toPayload() => {
@@ -60,16 +103,5 @@ class MetadataEdit {
   };
 
   @override
-  bool operator ==(Object other) =>
-      other is MetadataEdit &&
-      setEquals(touched, other.touched) &&
-      mapEquals(values, other.values);
-
-  @override
-  int get hashCode => Object.hash(
-    Object.hashAllUnordered(touched),
-    Object.hashAllUnordered(
-      values.entries.map((e) => Object.hash(e.key, e.value)),
-    ),
-  );
+  List<Object?> get fields => [touched, values];
 }

@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
-import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:http/http.dart' as http;
@@ -25,15 +24,6 @@ const _bob = Credentials(
   userId: 8,
   username: 'bob',
 );
-
-class _Permit implements TokenPermit {
-  _Permit(this.allow);
-  bool allow;
-  @override
-  bool allowsTokenTo(Uri url) => allow;
-  @override
-  Future<void> verdictSettled() async {}
-}
 
 void main() {
   late List<http.BaseRequest> wire;
@@ -88,7 +78,7 @@ void main() {
     test('a request queued while allowed and sent after the permit turned '
         'no is withheld at the send', () async {
       final route = ScopeTokenRoute();
-      final permit = _Permit(true);
+      final permit = SettablePermit(allow: true);
       route.attach(
         AuthenticatedClient(transport, testCredentials, permit: permit),
       );
@@ -132,7 +122,7 @@ void main() {
     test('the cover cache file service sends through it (the exact call the '
         'cache makes), asking the permit at the send', () async {
       final route = ScopeTokenRoute();
-      final permit = _Permit(false);
+      final permit = SettablePermit(allow: false);
       route.attach(
         AuthenticatedClient(transport, testCredentials, permit: permit),
       );
