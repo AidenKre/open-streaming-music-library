@@ -136,11 +136,10 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
         _reload.arm();
       }
     }
-    if (hasMoved || _owesSummary && !_isSending) unawaited(_readSummary());
+    if (hasMoved || _owesSummary && !_reading.isSending) {
+      unawaited(_readSummary());
+    }
   }
-
-  bool get _isSending =>
-      _reading.decisions.values.any((decision) => decision.isBeingSent);
 
   void _onSync(
     AsyncValue<TrackSyncState>? before,
@@ -184,7 +183,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
           .read(duplicatePairsApiProvider)
           .duplicateSummary(waitForBinding: false);
       if (!ref.mounted || number != _summaryReads) return;
-      _owesSummary = _isSending;
+      _owesSummary = _reading.isSending;
       if (_owesSummary && last != null) return;
       _summary = (summary: summary, decisions: _reading.decisions, error: null);
       if (_missesPairs) unawaited(_readList(again: true));
@@ -230,7 +229,7 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
             );
         if (!ref.mounted || number != _listReads) return;
         next = next.withPage(page);
-        if (again) _keepShownPair();
+        if (again) _at = shownPair ?? _at;
       } while (next.hasMore && !_hasPairToShow(next));
       _land(next);
     } catch (error) {
@@ -241,9 +240,6 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     }
     _show();
   }
-
-  /// Makes the pair on screen the one that a list read again is searched for.
-  void _keepShownPair() => _at = shownPair ?? _at;
 
   void _land(DuplicatesListing next) {
     _listing = next;
@@ -388,6 +384,9 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
     if (!_areDeletionsKnown) unawaited(_readUnfinished());
     _show();
   }
+
+  @override
+  void pressSettings() => throw UnimplementedError();
 }
 
 final duplicatesStateProvider =

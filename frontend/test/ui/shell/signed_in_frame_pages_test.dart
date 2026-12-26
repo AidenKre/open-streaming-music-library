@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/duplicates/duplicates.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
@@ -56,6 +57,7 @@ void _oneTopBarTests() {
           AlbumPage,
           ArtistPage,
           DownloadsPage,
+          DuplicatesPage,
           GetInfoPage,
           SyncStoragePage,
         ];

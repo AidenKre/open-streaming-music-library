@@ -15,6 +15,12 @@ typedef DuplicatesReading = ({
   DeviceTimeFormatter times,
 });
 
+extension DecisionsBeingSent on DuplicatesReading {
+  /// Whether a decision is on its way to the server.
+  bool get isSending =>
+      decisions.values.any((decision) => decision.isBeingSent);
+}
+
 /// The one provider the view model watches, so that no change reaches it while
 /// its page is not drawn (see `keepWhileOpen`).
 final duplicatesReadingProvider = Provider.autoDispose<DuplicatesReading>(

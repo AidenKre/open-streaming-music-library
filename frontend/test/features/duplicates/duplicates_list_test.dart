@@ -48,6 +48,7 @@ void _pairTests() {
       ('Unknown track', 'Unknown artist', 'File status unknown'),
     );
     expect(pair.a.fileProblem, isNull);
+    expect((pair.a.format, pair.b.format), ('FLAC', 'MP3'));
     List<(String, String, bool)> factsOf(DuplicateCopy copy) => [
       for (final fact in copy.facts) (fact.label, fact.value, fact.isDifferent),
     ];

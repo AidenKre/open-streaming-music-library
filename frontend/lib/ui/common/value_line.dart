@@ -27,6 +27,7 @@ class ValueLine extends StatelessWidget {
     this.hasBullet = false,
     required this.label,
     required this.value,
+    this.mark,
     this.onTap,
   }) : assert(label != '', 'A value needs a label.');
 
@@ -46,6 +47,10 @@ class ValueLine extends StatelessWidget {
   /// As a person reads it. The caller leaves out a line whose value is not
   /// known.
   final String value;
+
+  /// What is special about the value, such as 'different'. A marked value is
+  /// typed bold in another ink, and the word is spoken after it.
+  final String? mark;
 
   /// Null for a line that cannot be pressed.
   final VoidCallback? onTap;

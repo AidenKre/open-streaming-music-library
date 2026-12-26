@@ -6,6 +6,7 @@ import 'package:frontend/features/album/album.dart';
 import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review_viewmodel.dart';
 import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/duplicates/duplicates.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
@@ -25,7 +26,6 @@ import 'package:frontend/ui/conversions_page.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/panel_area.dart';
-import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
@@ -160,7 +160,7 @@ final destinationRows = <DestinationRow>[
   _above(const OpenManageLibrary(), ManageLibraryPage),
   _action(OpenDeletionReview(deletion), takesPlace: false),
   _above(const OpenDeletionJobs(), ManageLibraryPage),
-  _above(const OpenDuplicates(), DuplicatesPage),
+  _page(const OpenDuplicates(), DuplicatesPage),
   _page(const OpenDownloads(), DownloadsPage),
   _above(const OpenConversions(), ConversionsPage),
   _action(OpenConvert(songScope), takesPlace: false),

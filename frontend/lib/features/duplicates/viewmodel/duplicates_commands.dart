@@ -24,4 +24,7 @@ abstract interface class DuplicatesCommands {
 
   /// Asks again for what could not be read.
   void retry();
+
+  /// Opens the settings, where this device can be reset.
+  void pressSettings();
 }

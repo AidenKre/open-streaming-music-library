@@ -123,6 +123,7 @@ final class DuplicateCopy extends ValueEqual {
     required this.id,
     required this.title,
     required this.artist,
+    required this.format,
     required List<DuplicateFact> facts,
     required this.fileProblem,
   }) : facts = List.unmodifiable(facts);
@@ -130,6 +131,9 @@ final class DuplicateCopy extends ValueEqual {
   final String id;
   final String title;
   final String artist;
+
+  /// 'FLAC', or 'Unknown'.
+  final String format;
 
   /// The same ones, in the same order, for both copies.
   final List<DuplicateFact> facts;
@@ -139,7 +143,7 @@ final class DuplicateCopy extends ValueEqual {
   final String? fileProblem;
 
   @override
-  List<Object?> get fields => [id, title, artist, facts, fileProblem];
+  List<Object?> get fields => [id, title, artist, format, facts, fileProblem];
 }
 
 /// One thing the two copies are compared by.

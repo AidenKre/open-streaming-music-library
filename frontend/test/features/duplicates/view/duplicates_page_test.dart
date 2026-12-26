@@ -1,0 +1,499 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/duplicates_header.dart';
+import 'package:frontend/ui/common/value_line.dart';
+import 'package:frontend/ui/design/button.dart';
+
+import '../../../helpers/app_fonts.dart';
+import '../../../ui/design/buttons.dart' show buttonNamed;
+import 'duplicates_page_stage.dart';
+
+void main() {
+  setUpAll(loadAppFonts);
+
+  _deletionTests();
+  _copyTests();
+  _listTests();
+  _factTests();
+  _failureTests();
+  _redrawTests();
+}
+
+const _nameA = 'copy A, Glass Harbour, FLAC';
+const _nameB = 'copy B, Glass Harbour, MP3';
+
+Future<void> _press(WidgetTester tester, String name) async {
+  final target = placesOf(tester, name).single;
+  await tester.tapAt(target.center);
+  await tester.pump();
+}
+
+List<bool> _enabled(WidgetTester tester, String label) => [
+  for (final button in tester.widgetList<Button>(buttonNamed(label)))
+    button.enabled,
+];
+
+void _deletionTests() {
+  for (final window in [compactWindow, wideWindow]) {
+    final width = window.width;
+    testWidgets('Delete this copy is off on both copies with its sentence '
+        'under each, $width wide', (tester) async {
+      for (final sentence in ['Deleting', 'Deleted']) {
+        final commands = await showDuplicates(
+          tester,
+          width: width,
+          copies: copyState(canDelete: false, deleteStatus: sentence),
+        );
+        expect(_enabled(tester, 'Delete this copy'), [false, false]);
+        expect(linesReading(tester, sentence), hasLength(2));
+        await _press(tester, 'button Delete this copy, $_nameA');
+        await _press(tester, 'button Delete this copy, $_nameB');
+        expect(commands.calls, isEmpty);
+      }
+    });
+
+    testWidgets('the sentence of a deletion stays where Delete is on again or '
+        'not offered, $width wide', (tester) async {
+      const sentence = 'Not deleted: the server was working on it';
+      final commands = await showDuplicates(
+        tester,
+        width: width,
+        copies: copyState(deleteStatus: sentence),
+      );
+      expect(_enabled(tester, 'Delete this copy'), [true, true]);
+      expect(linesReading(tester, sentence), hasLength(2));
+      await _press(tester, 'button Delete this copy, $_nameB');
+      expect(commands.calls, ['delete b']);
+
+      await showDuplicates(
+        tester,
+        width: width,
+        copies: copyState(offersDelete: false, deleteStatus: 'Deleted'),
+      );
+      expect(buttonNamed('Delete this copy'), findsNothing);
+      expect(linesReading(tester, 'Deleted'), hasLength(2));
+    });
+  }
+}
+
+void _copyTests() {
+  for (final window in [compactWindow, wideWindow]) {
+    final width = window.width;
+    testWidgets('Delete, Edit tags, Play and seeking reach the copy they '
+        'stand by, $width wide', (tester) async {
+      final commands = await showDuplicates(
+        tester,
+        width: width,
+        copies: copyState(previewed: 'a'),
+      );
+      await _press(tester, 'button Delete this copy, $_nameA');
+      await _press(tester, 'button Delete this copy, $_nameB');
+      await _press(tester, 'button Edit tags, $_nameA');
+      await _press(tester, 'button Edit tags, $_nameB');
+      await _press(tester, 'button Pause $_nameA');
+      await _press(tester, 'button Play $_nameB');
+      await _press(tester, 'seek Position in $_nameA');
+      expect(commands.calls, [
+        'delete a',
+        'delete b',
+        'tags a',
+        'tags b',
+        'preview a',
+        'preview b',
+        'seek a 113',
+      ]);
+    });
+
+    testWidgets('each Delete stands by its own copy, $width wide', (
+      tester,
+    ) async {
+      await showDuplicates(tester, width: width);
+      final [a, b] = [
+        for (var i = 0; i < 2; i++) tester.getRect(copyPanels.at(i)),
+      ];
+      final deleteA = placesOf(tester, 'button Delete this copy, $_nameA');
+      final deleteB = placesOf(tester, 'button Delete this copy, $_nameB');
+      if (window == compactWindow) {
+        expect(a.contains(deleteA.single.center), isTrue);
+        expect(b.contains(deleteB.single.center), isTrue);
+      } else {
+        expect(deleteA.single.left, a.left);
+        expect(deleteB.single.right, b.right);
+        expect(deleteA.single.top, greaterThanOrEqualTo(a.bottom));
+      }
+    });
+  }
+
+  testWidgets('two copies of one title and format are told apart by their '
+      'letter, and a copy without a track has no Edit tags', (tester) async {
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(
+        pair: approvedPair(
+          b: approvedCopy(
+            'b',
+            format: 'FLAC',
+            bitrate: '900 kbps',
+            added: '1 Dec 2026',
+          ),
+        ),
+      ),
+      copies: copyState(hasTrackB: false, canPreview: false),
+    );
+    const name = 'Glass Harbour, FLAC';
+    expect(
+      targetNames(tester),
+      containsAll([
+        'button Play copy A, $name',
+        'button Play copy B, $name',
+        'button Delete this copy, copy A, $name',
+        'button Delete this copy, copy B, $name',
+        'button Edit tags, copy A, $name',
+      ]),
+    );
+    expect(
+      targetNames(tester),
+      isNot(contains('button Edit tags, copy B, $name')),
+    );
+  });
+}
+
+void _listTests() {
+  testWidgets('the filter shows the counts that are known and reports the '
+      'list that is chosen', (tester) async {
+    final commands = await showDuplicates(tester, width: compactWindow.width);
+    expect(targetNames(tester), containsAll(['tab Open 2', 'tab Dismissed 0']));
+    await _press(tester, 'tab Dismissed 0');
+    expect(commands.calls, ['filter dismissed']);
+
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(openCount: null, dismissedCount: null),
+    );
+    expect(targetNames(tester), containsAll(['tab Open', 'tab Dismissed']));
+    expect(linesReading(tester, 'Pair 1 · Halcyon Pier'), hasLength(1));
+    expect(linesReading(tester, 'A preview pauses your music'), hasLength(1));
+  });
+
+  testWidgets('the pair is told with its place and how sure the match is, at '
+      'both widths', (tester) async {
+    await showDuplicates(tester, width: compactWindow.width);
+    expect(linesReading(tester, 'Pair 1 of 2 · Halcyon Pier'), hasLength(1));
+    expect(linesReading(tester, 'Very likely same recording'), hasLength(1));
+
+    await showDuplicates(tester, width: wideWindow.width);
+    expect(
+      linesReading(tester, 'PAIR 1 OF 2 · VERY LIKELY SAME RECORDING'),
+      hasLength(1),
+    );
+    expect(
+      linesReading(tester, '2 pairs to review · a preview pauses your music'),
+      hasLength(1),
+    );
+
+    await showDuplicates(
+      tester,
+      width: wideWindow.width,
+      state: duplicatesState(openCount: 1),
+    );
+    expect(
+      linesReading(tester, '1 pair to review · a preview pauses your music'),
+      hasLength(1),
+    );
+  });
+
+  for (final window in [compactWindow, wideWindow]) {
+    final width = window.width;
+    testWidgets('previous and next report, and are off where there is no way, '
+        '$width wide', (tester) async {
+      var commands = await showDuplicates(tester, width: width);
+      await _press(tester, 'button Previous pair');
+      await _press(tester, 'button Next pair');
+      expect(commands.calls, ['next']);
+
+      commands = await showDuplicates(
+        tester,
+        width: width,
+        state: duplicatesState(
+          position: 2,
+          canGoPrevious: true,
+          moreStatus: const LoadingStatus(),
+        ),
+      );
+      await _press(tester, 'button Previous pair');
+      await _press(tester, 'button Next pair');
+      expect(commands.calls, ['previous']);
+    });
+
+    testWidgets('Open sets the pair aside and Dismissed restores it, and '
+        'neither works offline, $width wide', (tester) async {
+      var commands = await showDuplicates(tester, width: width);
+      await _press(tester, 'button Not duplicates');
+      expect(commands.calls, ['set aside a|b']);
+
+      commands = await showDuplicates(
+        tester,
+        width: width,
+        state: duplicatesState(filter: .dismissed, dismissedCount: 1),
+      );
+      expect(buttonNamed('Not duplicates'), findsNothing);
+      await _press(tester, 'button Restore');
+      expect(commands.calls, ['restore a|b']);
+
+      await showDuplicates(
+        tester,
+        width: width,
+        state: duplicatesState(isOffline: true),
+      );
+      expect(_enabled(tester, 'Not duplicates'), [false]);
+    });
+  }
+
+  testWidgets('the refresh button reports pressRefresh, and is off when the '
+      'state says so', (tester) async {
+    var commands = await showDuplicates(tester, width: compactWindow.width);
+    await _press(tester, 'button Refresh');
+    expect(commands.calls, ['refresh']);
+
+    commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(isOffline: true),
+    );
+    await _press(tester, 'button Refresh');
+    expect(commands.calls, isEmpty);
+  });
+}
+
+List<(String, String, String?)> _linesOfPanel(
+  WidgetTester tester,
+  int panel,
+) => [
+  for (final line in tester.widgetList<ValueLine>(
+    find.descendant(of: copyPanels.at(panel), matching: find.byType(ValueLine)),
+  ))
+    (line.label, line.value, line.mark),
+];
+
+void _factTests() {
+  testWidgets('each copy lists its facts, with the size and the bit depth of '
+      'its file, and marks what differs', (tester) async {
+    await showDuplicates(tester, width: compactWindow.width);
+    expect(_linesOfPanel(tester, 1), [
+      ('Format', 'MP3', 'different'),
+      ('Bitrate', '320 kbps', 'different'),
+      ('Sample rate', '44.1 kHz', null),
+      ('Duration', '3:47', null),
+      ('Album', 'Glass Harbour', null),
+      ('Added', '1 Dec 2026', 'different'),
+      ('Bit depth', '16 bit', null),
+      ('Size', '9.1 MB', 'different'),
+    ]);
+    expect(_linesOfPanel(tester, 0).last, ('Size', '27 MB', 'different'));
+  });
+
+  testWidgets('a size or bit depth that is not known is left out and marks '
+      'nothing', (tester) async {
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      copies: copyState(trackB: libraryCopy('b', size: null, bitDepth: 24)),
+    );
+    expect(_linesOfPanel(tester, 1).last, ('Bit depth', '24 bit', 'different'));
+    expect(_linesOfPanel(tester, 0).sublist(6), [
+      ('Bit depth', '16 bit', 'different'),
+      ('Size', '27 MB', null),
+    ]);
+  });
+
+  testWidgets('a copy says that its file is missing, and compact names a copy '
+      'only where the two differ in name', (tester) async {
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(
+        pair: approvedPair(
+          b: approvedCopy(
+            'b',
+            title: 'Glass Harbour (live)',
+            format: 'MP3',
+            bitrate: '320 kbps',
+            added: '1 Dec 2026',
+            fileProblem: 'File missing on the server',
+          ),
+        ),
+      ),
+    );
+    Finder inPanel(int panel, String text) =>
+        find.descendant(of: copyPanels.at(panel), matching: find.text(text));
+    expect(inPanel(1, 'File missing on the server'), findsOneWidget);
+    expect(inPanel(0, 'File missing on the server'), findsNothing);
+    expect(inPanel(0, 'Glass Harbour'), findsNothing);
+    expect(inPanel(1, 'Glass Harbour (live)'), findsNothing);
+    expect(
+      linesReading(tester, 'Glass Harbour (live) · Halcyon Pier'),
+      hasLength(1),
+    );
+  });
+}
+
+void _failureTests() {
+  const failed = ErrorStatus(
+    message: "Couldn't load possible duplicates.",
+    canRetry: true,
+  );
+  const summaryFailed = ErrorStatus(
+    message: "Couldn't load the scan status.",
+    canRetry: true,
+  );
+
+  testWidgets('one Try again stands where both reads failed, and none where '
+      'retrying cannot help', (tester) async {
+    var commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(
+        status: failed,
+        summaryStatus: summaryFailed,
+        header: null,
+      ),
+    );
+    expect(buttonNamed('Try again'), findsOneWidget);
+    await _press(tester, 'button Try again');
+    expect(commands.calls, ['retry']);
+
+    commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(summaryStatus: summaryFailed, header: null),
+    );
+    await _press(tester, 'button Try again');
+    expect(commands.calls, ['retry']);
+
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(
+        status: const ErrorStatus(message: 'No session.', canRetry: false),
+        summaryStatus: const ErrorStatus(
+          message: 'No session.',
+          canRetry: false,
+        ),
+        header: null,
+      ),
+    );
+    expect(buttonNamed('Try again'), findsNothing);
+  });
+
+  testWidgets('a further page that failed keeps the pair, and the sync line '
+      'leads to what helps', (tester) async {
+    var commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(
+        moreStatus: const ErrorStatus(
+          message: "Couldn't load more pairs.",
+          canRetry: true,
+        ),
+      ),
+    );
+    expect(copyPanels, findsNWidgets(2));
+    await _press(tester, 'button Try again');
+    expect(commands.calls, ['retry']);
+
+    commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(syncLine: const SyncFailedLine()),
+    );
+    await _press(tester, 'button Try again');
+    expect(commands.calls, ['refresh']);
+
+    commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(syncLine: const ServerRestoredLine()),
+    );
+    await _press(tester, 'button Settings');
+    expect(commands.calls, ['settings']);
+  });
+
+  testWidgets('the header says what the scan found', (tester) async {
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      state: duplicatesState(
+        header: const DuplicatesHeader(
+          toolMissing: 'No fingerprint tool.',
+          scanLine: 'Checked 9 of 10 tracks',
+          notes: ["1 track couldn't be checked"],
+          outcome: 'No exact copies found',
+        ),
+      ),
+    );
+    for (final line in [
+      'No fingerprint tool.',
+      'Checked 9 of 10 tracks',
+      "1 track couldn't be checked",
+      'No exact copies found',
+    ]) {
+      expect(linesReading(tester, line), hasLength(1), reason: line);
+    }
+  });
+}
+
+void _redrawTests() {
+  testWidgets('a new pair starts at the top and takes no drag over, and the '
+      'same pair stays where it is', (tester) async {
+    final commands = await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      height: 600,
+      copies: copyState(previewed: 'a'),
+    );
+    Rect title() => linesReading(tester, 'A preview pauses your music').single;
+    final atTop = title();
+    final seek = placesOf(tester, 'seek Position in $_nameA').single;
+    final drag = await tester.startGesture(seek.center);
+    await drag.moveBy(const Offset(30, 0));
+    await tester.pump();
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scroll.position.jumpTo(100);
+    await tester.pump();
+
+    await changeDuplicates(tester, duplicatesState(openCount: 3));
+    expect(scroll.position.pixels, 100);
+
+    await changeDuplicates(
+      tester,
+      duplicatesState(pair: approvedPair(id: 'a|c')),
+    );
+    await tester.pump();
+    await drag.up();
+    await tester.pump();
+    expect(title(), atTop);
+    expect(commands.calls, isEmpty);
+  });
+
+  testWidgets('a preview that goes on redraws the line of its player alone', (
+    tester,
+  ) async {
+    await showDuplicates(
+      tester,
+      width: compactWindow.width,
+      copies: copyState(previewed: 'a'),
+    );
+    Widget firstFact() => tester.widget(find.byType(ValueLine).first);
+    final before = firstFact();
+    await changeCopies(
+      tester,
+      copyState(previewed: 'a', position: const Duration(seconds: 92)),
+    );
+    expect(identical(firstFact(), before), isTrue);
+    expect(linesReading(tester, '1:32 / 3:47'), hasLength(1));
+  });
+}

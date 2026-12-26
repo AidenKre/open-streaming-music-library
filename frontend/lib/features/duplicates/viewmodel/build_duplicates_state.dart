@@ -171,6 +171,7 @@ DuplicatePair _pairOf(DuplicatePairDto pair, DeviceTimeFormatter times) {
     id: track.uuidId,
     title: trackTitleOrUnknown(track.title),
     artist: track.artist ?? unknownArtistName,
+    format: '',
     facts: [
       for (final field in DuplicateField.values)
         DuplicateFact(

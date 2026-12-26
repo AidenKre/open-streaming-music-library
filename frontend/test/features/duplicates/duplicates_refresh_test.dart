@@ -13,6 +13,7 @@ void main() {
   _lostConnectionTests();
   _syncTests();
   _signOutTests();
+  _settingsTests();
 }
 
 void _refreshTests() {
@@ -297,6 +298,14 @@ void _syncTests() {
     h.runSync();
     expect(h.summaries, 2);
     expect(h.lists, hasLength(1));
+  });
+}
+
+void _settingsTests() {
+  test('pressSettings opens the settings', () async {
+    final h = await DuplicatesHarness.opened();
+    h.commands.pressSettings();
+    expect(h.destinations, const [OpenSettings()]);
   });
 }
 
