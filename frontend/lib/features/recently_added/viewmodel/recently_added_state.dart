@@ -26,9 +26,9 @@ final class RecentlyAddedState extends ValueEqual {
 
   /// Loading until the first rows of every list of [content] are there, then
   /// ready, whatever a later read or sync brings. An [EmptyStatus] when none of
-  /// them has a row: without a message when the library has no music at all,
-  /// else with a sentence. An [ErrorStatus] says `libraryLoadFailedMessage` and
-  /// can be retried.
+  /// them has a row: without a message when the library is known to have no
+  /// music at all, else with a sentence. An [ErrorStatus] says
+  /// `libraryLoadFailedMessage` and can be retried.
   final LoadStatus status;
 
   final RecentlyAddedContent content;
