@@ -63,6 +63,7 @@ class ScenarioCollections implements ArtistMergePreviews {
         downloadedCount: _downloadedOf(tracks),
         addedAt: tracks.first.createdAt,
         format: 'FLAC',
+        discCount: 1,
       ),
     );
   }

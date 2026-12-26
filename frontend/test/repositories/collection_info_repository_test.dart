@@ -51,6 +51,8 @@ Future<void> _track(
   int createdAt = 500,
   bool downloaded = false,
   bool damaged = false,
+  int disc = 1,
+  Set<String> unknown = const {},
 }) => _seed.track(
   uuid,
   artistId: 3,
@@ -62,6 +64,8 @@ Future<void> _track(
   createdAt: createdAt,
   downloaded: downloaded,
   damaged: damaged,
+  discNumber: disc,
+  unknown: unknown,
 );
 
 void _albumFactTests() {
@@ -82,6 +86,7 @@ void _albumFactTests() {
           downloadedCount: 1,
           addedAt: 900,
           format: 'WAV 3, FLAC 1, MP3 1',
+          discCount: 1,
         ),
       );
     });
@@ -100,6 +105,20 @@ void _albumFactTests() {
       expect(facts.serverBytes, isNull);
       expect(facts.format, 'FLAC 2');
     });
+
+    test(
+      'count the discs, and none while a track has no disc number',
+      () async {
+        Future<int?> discs() async =>
+            ((await _info(_air)).facts as AlbumInfoFacts).discCount;
+
+        await _track('a');
+        await _track('b', disc: 2);
+        expect(await discs(), 2);
+        await _track('c', unknown: {'disc_number'});
+        expect(await discs(), isNull);
+      },
+    );
   });
 }
 
@@ -110,6 +129,7 @@ AlbumInfoFacts _factsOfTwo({required String format}) => AlbumInfoFacts(
   downloadedCount: 0,
   addedAt: 500,
   format: format,
+  discCount: 1,
 );
 
 void _artistFactTests() {

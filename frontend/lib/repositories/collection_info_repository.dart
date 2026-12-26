@@ -84,6 +84,7 @@ class CollectionInfoRepository {
         downloadedCount: _downloadedOf(tracks),
         addedAt: tracks.map((track) => track.createdAt).max,
         format: _formatOf(tracks),
+        discCount: _discsOf(tracks),
       ),
     );
   }
@@ -182,6 +183,11 @@ class CollectionInfoRepository {
       tracks.map((track) => durationOfSeconds(track.duration)?.inMilliseconds),
     );
     return milliseconds == null ? null : Duration(milliseconds: milliseconds);
+  }
+
+  static int? _discsOf(List<TrackUI> tracks) {
+    final discs = {for (final track in tracks) track.discNumber};
+    return discs.contains(null) ? null : discs.length;
   }
 
   static String? _formatOf(List<TrackUI> tracks) {

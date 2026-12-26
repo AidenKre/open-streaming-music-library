@@ -34,7 +34,7 @@ void _factTests() {
       albumState(facts: albumFacts(format: 'FLAC 9, MP3 2')),
     );
     expect(factsOn(tester), const [
-      ('Tracks', '11'),
+      ('Tracks', '11 on 1 disc'),
       ('Length', '40:37'),
       ('Format', 'FLAC 9, MP3 2'),
       ('Size', '292 MB on the server'),
@@ -52,6 +52,18 @@ void _factTests() {
       ('On this device', '16 of 56 tracks'),
       ('First added', '14 Mar 2025'),
     ]);
+  });
+
+  testWidgets('the tracks of an album are said to be on so many discs, or '
+      'only counted where the discs are not known', (tester) async {
+    for (final (facts, text) in [
+      (albumFacts(trackCount: 24, discCount: 2), '24 on 2 discs'),
+      (albumFacts(trackCount: 1), '1 on 1 disc'),
+      (albumFacts(discCount: null), '11'),
+    ]) {
+      await showCollection(tester, albumState(facts: facts));
+      expect(factsOn(tester).first, ('Tracks', text));
+    }
   });
 
   testWidgets('a total that is not known has no row', (tester) async {

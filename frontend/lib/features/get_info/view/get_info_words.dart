@@ -31,7 +31,7 @@ List<FactLine> trackFactLines(GetInfoFacts facts) => [
 /// Of an album or an artist. A total that is not known has no line.
 List<FactLine> collectionFactLines(CollectionFacts facts) => switch (facts) {
   AlbumInfoFacts() => [
-    ('Tracks', formatCount(facts.trackCount)),
+    ('Tracks', _tracksOnDiscs(facts)),
     if (facts.length case final length?) ('Length', formatTrackTime(length)),
     if (facts.format case final format?) ('Format', format),
     ?_sizeLine(facts),
@@ -79,6 +79,14 @@ String? namePlacesSentence(NamePlaces places) {
     if (places.singleCount > 0) MediaKind.singles.countLine(places.singleCount),
   ], separator: ' and ');
   return parts == null ? null : 'On $parts.';
+}
+
+String _tracksOnDiscs(AlbumInfoFacts facts) {
+  final tracks = formatCount(facts.trackCount);
+  return switch (facts.discCount) {
+    null => tracks,
+    final discs => '$tracks on ${countText(discs, '1 disc', 'discs')}',
+  };
 }
 
 FactLine? _sizeLine(CollectionFacts facts) => switch (facts.serverBytes) {

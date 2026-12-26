@@ -29,6 +29,7 @@ AlbumInfoFacts albumFacts({
   int? serverBytes = 292000000,
   int downloadedCount = 4,
   String? format = 'FLAC',
+  int? discCount = 1,
 }) => AlbumInfoFacts(
   trackCount: trackCount,
   length: length,
@@ -36,6 +37,7 @@ AlbumInfoFacts albumFacts({
   downloadedCount: downloadedCount,
   addedAt: addedInMarch,
   format: format,
+  discCount: discCount,
 );
 
 /// Of Mira Velde, as the approved pages have them.
