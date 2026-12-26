@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from app.core.invariant import not_none
 from app.database.tracks import normalize_edit_fields
 from app.services.metadata import is_wav
 from app.services.upload_errors import upload_item_not_committable
@@ -45,7 +46,8 @@ def commit_journal_fields(
     """The journal fields an accepted commit freezes, whoever made the commit. ``row`` is the item
     with its private ``source_path`` and ``detected_metadata``; ``acknowledged`` holds the
     ``library_tracks`` and ``staged_items`` UUIDs the commit acknowledged (none when absent);
-    ``new_uuid`` is the track UUID reserved for the result."""
+    ``new_uuid`` is the track UUID reserved for the result. Tags typed for an earlier, failed
+    commit of the item are kept under ``edits``."""
     detected = None if row["detected_metadata"] is None else json.loads(row["detected_metadata"])
     extension = validated_extension(detected)
     if extension is None:
@@ -53,7 +55,9 @@ def commit_journal_fields(
     return {
         "base_review_version": row["review_version"],
         "reserved_track_uuid": new_uuid,
-        "edits": json.dumps(edits),
+        "edits": json.dumps(
+            {**not_none(detected, "the detected metadata").get("typed", {}), **edits}
+        ),
         "write_tags": 1 if write_tags else 0,
         "acknowledged_duplicates": json.dumps(
             {

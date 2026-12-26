@@ -18,6 +18,7 @@ from app.core import job_runtime
 from app.core.fast_upload import ExactMatchTags, FastDecision
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
+from app.core.publish_facts import FoundOnDisk
 from app.core.storage_purposes import ALL_PURPOSES, UPLOAD_RECEIVE, UPLOAD_SOURCE, UPLOAD_WORK
 from app.core.upload_states import (
     CANCELLABLE,
@@ -34,6 +35,7 @@ from app.database.core import (
     tag_match_key,
 )
 from app.database.operation_receipts import Replay as OpReplay
+from app.database.upload_review_return import return_to_review_in
 
 if TYPE_CHECKING:
     from app.models.identity_types import AudioIdentity
@@ -1615,18 +1617,6 @@ class UploadsPart(DatabaseCore):
                 (owner, key, boot_id),
             )
 
-    @staticmethod
-    def _failed_import_reason_in(conn: Connection, owner: int, item_uuid: str) -> str | None:
-        """The hold reason of an item whose commit failed back to ``review_ready``:
-        ``HoldReason.IMPORT_FAILED`` when the item's own flag marks it Import without review,
-        as the fast-upload decision reads it, whoever made the commit (a failed Try again stays
-        under "Try again"), else None."""
-        row = conn.execute(
-            "SELECT auto_import FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-            (owner, item_uuid),
-        ).fetchone()
-        return HoldReason.IMPORT_FAILED.value if row is not None and row["auto_import"] else None
-
     def fail_upload_commit(
         self,
         *,
@@ -1670,7 +1660,7 @@ class UploadsPart(DatabaseCore):
                 (error_code, now, owner, key),
             )
             reason = (
-                self._failed_import_reason_in(conn, owner, item)
+                return_to_review_in(conn, owner, item, key)
                 if item_state == "review_ready"
                 else None
             )
@@ -2036,7 +2026,7 @@ class UploadsPart(DatabaseCore):
                     error_code,
                     error_message,
                     int(retryable),
-                    self._failed_import_reason_in(conn, owner, row["item_uuid"]),
+                    return_to_review_in(conn, owner, row["item_uuid"], key),
                     now,
                     now,
                     owner,
@@ -2086,9 +2076,8 @@ class UploadsPart(DatabaseCore):
         owner_id: int,
         operation_uuid: str,
         track: "Track",
-        file_size: int | None,
+        found: FoundOnDisk,
         fingerprinter_present: bool,
-        work_removed: bool,
         now: int,
     ) -> tuple[str, object]:
         """Step 5, one BEGIN IMMEDIATE transaction guarded on journal state
@@ -2117,7 +2106,7 @@ class UploadsPart(DatabaseCore):
                 item_uuid=row["item_uuid"],
                 identity=identity_from_columns(dict(row)),
                 acknowledged=frozen,
-                exclude=frozenset({row["reserved_track_uuid"]}),
+                exclude=found.gone | {row["reserved_track_uuid"]},
             )
             if unacknowledged:
                 status = self._record_upload_conflict_in(
@@ -2128,7 +2117,7 @@ class UploadsPart(DatabaseCore):
                     track_uuids=unacknowledged,
                     now=now,
                     clear_final_path=False,
-                    drop_work_reservation=work_removed,
+                    drop_work_reservation=found.work_removed,
                 )
                 if status is None:
                     raise RuntimeError("upload item is not committing")
@@ -2145,7 +2134,7 @@ class UploadsPart(DatabaseCore):
                 track,
                 owner_id=owner,
                 fingerprinter_present=fingerprinter_present,
-                file_size=file_size,
+                file_size=found.file_size,
             )
             self._seed_dismissed_candidates_in(conn, track.uuid_id, acknowledged)
             for kind, table, column, refs in (
@@ -2189,7 +2178,7 @@ class UploadsPart(DatabaseCore):
                 " WHERE owner_id = ? AND operation_uuid = ?",
                 (now, owner, key),
             )
-            if work_removed:
+            if found.work_removed:
                 self._delete_reservations_in(
                     conn,
                     where="owner_id = ? AND purpose = ? AND subject_ref = ?",

@@ -6,19 +6,19 @@ import os
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from app.core.invariant import not_none
 from app.database import DatabaseError
+from app.database.database import Database
 from app.database.track_writes import AudioColumns
+from app.library import Library, library_root
 from app.models.track import Track
 from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
 from app.services.folder_tracks import family_number, stored_hash
 from app.services.identity_wakeup import Notifier
+from app.services.path_sanitize import PathEscapesRoot
 from app.services.track_locks import TrackLocks
-
-if TYPE_CHECKING:
-    from app.library import Library
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class LossUnknown(Exception):
 
 class LostTracks:
     def __init__(
-        self, library: "Library", track_locks: TrackLocks, identity_signal: Notifier | None
+        self, library: Library, track_locks: TrackLocks, identity_signal: Notifier | None
     ) -> None:
         self._library = library
         self._track_locks = track_locks
@@ -68,23 +68,7 @@ class LostTracks:
             )
 
     def _is_lost(self, row: dict) -> bool:
-        if not row["live"] or not self._is_gone(Path(row["file_path"])):
-            return False
-        if self._library.has_journal_entry_for_uuid(row["uuid_id"]):
-            raise LossUnknown("an edit of the track is not finished")
-        return True
-
-    def _is_gone(self, path: Path) -> bool:
-        try:
-            os.lstat(path)
-        except (FileNotFoundError, NotADirectoryError):
-            # On a disk that is not mounted every file seems gone.
-            if not os.path.isdir(not_none(self._library.root, "the library folder")):
-                raise LossUnknown("the library folder is not there") from None
-            return True
-        except OSError as e:
-            raise LossUnknown("the path of the track's file cannot be examined") from e
-        return False
+        return bool(row["live"]) and _is_lost(self._library, row["uuid_id"], Path(row["file_path"]))
 
     def record_new_file(self, track: Track) -> bool:
         """Store the audio properties and the size of the file now at the track's path.
@@ -110,6 +94,43 @@ class LostTracks:
         return revision is not None
 
 
-def gone_tracks(library: "Library", uuid_ids: Iterable[str]) -> frozenset[str]:
-    """The tracks of ``uuid_ids`` whose file is proven gone from the library folder."""
-    raise NotImplementedError
+def _is_lost(library: Library, uuid_id: str, path: Path) -> bool:
+    """Whether the file of a live track is proven gone. Raises ``LossUnknown``."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        # On a disk that is not mounted every file seems gone.
+        if not os.path.isdir(not_none(library.root, "the library folder")):
+            raise LossUnknown("the library folder is not there") from None
+    except OSError as e:
+        raise LossUnknown("the path of the track's file cannot be examined") from e
+    else:
+        return False
+    if library.has_journal_entry_for_uuid(uuid_id):
+        raise LossUnknown("an edit of the track is not finished")
+    return True
+
+
+def gone_tracks(library: Library, uuid_ids: Iterable[str]) -> frozenset[str]:
+    """The tracks of ``uuid_ids`` whose file is proven gone from the library folder:
+    no upload is a copy of one. What cannot be told now counts as there."""
+    gone = set()
+    for uuid_id in uuid_ids if library.root is not None else ():
+        path = library.get_track_file_path(uuid_id)
+        try:
+            if path is not None and _is_lost(library, uuid_id, Path(path)):
+                gone.add(uuid_id)
+        except LossUnknown:
+            pass
+    return frozenset(gone)
+
+
+def gone_tracks_of(
+    database: Database, music_library_dir: Path, owner_id: int, uuid_ids: Iterable[str]
+) -> frozenset[str]:
+    """``gone_tracks`` for a worker, which has no request's library."""
+    try:
+        root = library_root(music_library_dir, database.get_user(owner_id))
+    except (PathEscapesRoot, OSError):
+        return frozenset()
+    return gone_tracks(Library(database, owner_id, root), uuid_ids)

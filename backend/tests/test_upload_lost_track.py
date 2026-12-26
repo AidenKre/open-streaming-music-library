@@ -4,8 +4,9 @@ from pathlib import Path
 
 from app.services.upload_validation import UploadValidationWorker
 from tests.database_fixtures import OwnedTestDatabase
+from tests.rows import must
 from tests.upload_commit_fixtures import import_without_review, library_root, make_commit_worker
-from tests.upload_publish_fixtures import library_copy, make_publisher
+from tests.upload_publish_fixtures import library_copy, make_publisher, track_row
 from tests.upload_validation_fixtures import item_row, make_worker, stage_item
 
 
@@ -18,6 +19,7 @@ def test_music_whose_library_file_is_gone_is_imported_again(
 ) -> None:
     library_root(db, music, db.owner_id).mkdir(exist_ok=True)
     lost = library_copy(db, music)
+    Path(must(track_row(db, lost))["file_path"]).unlink()
     staged = import_without_review(db, stage_item(db, music / ".uploads"))
 
     assert _checker(db, music).process_one() == "committing"

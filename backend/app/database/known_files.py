@@ -17,7 +17,9 @@ from app.database.core import DatabaseCore
 _WAITING_STATES = ("validating", "review_ready", "committing", "duplicate_conflict")
 
 
-def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> dict | None:
+def _status_of(
+    conn: sqlite3.Connection, owner: int, sha: str, length: int, gone: frozenset[str]
+) -> dict | None:
     """The first status that applies to one pair, with its fields; None when it is unknown."""
     row = conn.execute(
         "SELECT f.track_uuid FROM uploaded_files f"
@@ -25,7 +27,7 @@ def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> d
         " WHERE f.owner_id = ? AND f.sha256 = ? AND f.byte_length = ?",
         (owner, sha, length),
     ).fetchone()
-    if row is not None:
+    if row is not None and row["track_uuid"] not in gone:
         return {"status": "in_library", "track_uuid": row["track_uuid"]}
     # converted_since: a finished conversion replaced the bytes. For an imported item
     # any conversion of its track counts; for a skipped one, one finished at or after
@@ -52,6 +54,7 @@ def _status_of(conn: sqlite3.Connection, owner: int, sha: str, length: int) -> d
             for i in items
             if i["state"] in ("imported", "duplicate")
             and i["live_track_uuid"] is not None
+            and i["live_track_uuid"] not in gone
             and not i["converted_since"]
         ),
         None,
@@ -79,14 +82,18 @@ class KnownFilesPart(DatabaseCore):
     """The lookup behind the app's question: which of these files does the server have?"""
 
     def known_uploaded_files(
-        self, files: Sequence[tuple[str, int]], *, owner_id: int
+        self,
+        files: Sequence[tuple[str, int]],
+        *,
+        owner_id: int,
+        gone: frozenset[str] = frozenset(),
     ) -> list[dict]:
         """One entry per known distinct ``(sha256, byte_length)`` pair, in first-seen order;
         unknown pairs are left out. The first status that applies: ``in_library`` (with
         ``track_uuid``), ``waiting`` (with ``item_uuid`` and ``state``), ``failed_before``
         (with ``error_code``, a ``CONTENT_FAILURE_CODES`` code on the newest item, which is
         ``failed`` or ``expired`` without ``detected_metadata``). An item still allocated or
-        receiving is unknown."""
+        receiving is unknown. A track in ``gone`` (its file is lost) is not in the library."""
         owner = _require_owner(owner_id)
         pairs = list(dict.fromkeys((str(sha), int(length)) for sha, length in files))
         answers: list[dict] = []
@@ -94,7 +101,7 @@ class KnownFilesPart(DatabaseCore):
             # A connection context alone does not give SELECTs a shared snapshot.
             conn.execute("BEGIN")
             for sha, length in pairs:
-                status = _status_of(conn, owner, sha, length)
+                status = _status_of(conn, owner, sha, length, gone)
                 if status is not None:
                     answers.append({"sha256": sha, "byte_length": length, **status})
         return answers
