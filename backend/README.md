@@ -135,7 +135,7 @@ backend/
 At its first start the server writes one random value into the file `.server-mark` at the top of `music/` and of `import-users/`. Every later start looks for that value in `music/`. Without it, the server takes the disk for not mounted:
 
 - The log says so at ERROR.
-- The server answers and the library can be browsed, but it does not touch `music/`: uploads, edits and conversions are refused, and imports and deletions wait.
+- The server answers and the library can be browsed, but it does not touch `music/`: uploads, edits, conversions and new accounts are refused, and imports and deletions wait.
 - To go on, mount the disk and start the server again. Waiting uploads and half-finished imports then continue.
 
 If you emptied or replaced `music/` on purpose, write the value back and start the server again. The log line has the whole command, `printf %s VALUE > .server-mark`; run it in `music/` (the file must have no line break). Tracks and uploads whose files are not there are then taken as gone. Copy the file along when you move the library to another disk.

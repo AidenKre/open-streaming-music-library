@@ -4,6 +4,7 @@ at the top of the music folder holds the value that the database knows."""
 from pathlib import Path
 
 from app.config import Settings
+from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import (
     check_internal_dirs,
     ensure_internal_dirs,
@@ -13,6 +14,8 @@ from app.core.operator_log import operator_logger
 from app.database import Database
 from app.services.disk_marks import MARK_FILE, MARK_KEY, write_disk_marks_once
 from app.services.import_outcome import open_regular_file
+
+MARK_LENGTH = 32
 
 
 def _import_trees(settings: Settings) -> tuple[tuple[str, Path], ...]:
@@ -57,7 +60,23 @@ def prepare_music_folder(database: Database, settings: Settings) -> bool:
     folder.mkdir(parents=True, exist_ok=True)
     ensure_internal_dirs(folder, import_trees=_import_trees(settings))
     write_disk_marks_once(database, folder, settings.user_import_dir)
+    if database.read_setting(MARK_KEY) is None:
+        _store_mark_of(folder, database)
     return True
+
+
+def _store_mark_of(folder: Path, database: Database) -> None:
+    """The import folder could not be marked. The mark in the music folder is enough
+    to tell at the next start whether the music disk is there."""
+    path = folder / MARK_FILE
+    try:
+        fsync_file(path)
+        with open_regular_file(path) as handle:
+            mark = handle.read(MARK_LENGTH + 1).decode("ascii", "replace")
+    except OSError:
+        return
+    if len(mark) == MARK_LENGTH:
+        database.set_setting(MARK_KEY, mark)
 
 
 def _has_mark(folder: Path, mark: str) -> bool:

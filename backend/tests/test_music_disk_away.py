@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import Database, DatabaseContext
-from app.services import audio_identity, disk_marks, metadata
+from app.services import audio_identity, disk_marks, metadata, music_disk
 from app.services.disk_marks import MARK_FILE, MARK_KEY, disk_mark_problem
 from tests.conftest import ConfigureApp, bearer, log_in
 from tests.identity_worker_fixtures import add_track, sql
@@ -208,6 +208,18 @@ def test_a_change_below_the_music_folder_is_refused_and_reading_is_not(
             assert client.get(url).status_code == 200, url
 
 
+def test_no_account_is_made_without_the_music_disk(server: SimpleNamespace) -> None:
+    (server.music / "sam").mkdir()  # nobody's folder: a new "sam" must not get it
+    new = {"username": "sam", "password": "correct horse battery"}
+
+    with _disk_away(server.music), TestClient(server.app().app) as client:
+        answer = client.post("/auth/register", json=new)
+        assert answer.status_code == 503
+        assert answer.json()["detail"]["error"] == "library_folder_unusable"
+
+    assert server.db.get_user_by_username_key("sam") is None
+
+
 # ── the sign that the disk is there ─────────────────────────────────────────
 
 
@@ -252,11 +264,30 @@ def test_a_mark_that_cannot_be_written_does_not_stop_the_work(
 
     with monkeypatch.context() as patch:
         patch.setattr(disk_marks, "fsync_file", fails)
+        patch.setattr(music_disk, "fsync_file", fails)
         assert _finds_the_disk(server)
         assert server.db.read_setting(MARK_KEY) is None
 
     assert _finds_the_disk(server)
     assert _problem(server) is None
+
+
+def test_an_import_folder_that_cannot_be_marked_leaves_the_music_folder_protected(
+    server: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _drop_the_marks(server)
+    write = disk_marks._write_file
+
+    def fails_for_imports(path: Path, value: str) -> None:
+        if path.parent.name == "import-users":
+            raise OSError("read-only")
+        write(path, value)
+
+    monkeypatch.setattr(disk_marks, "_write_file", fails_for_imports)
+    assert _finds_the_disk(server)
+
+    with _disk_away(server.music):
+        assert not _finds_the_disk(server)
 
 
 def test_only_the_mark_in_the_music_folder_counts(server: SimpleNamespace) -> None:
