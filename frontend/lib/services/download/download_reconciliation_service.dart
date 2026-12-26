@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/concurrent_groups.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
@@ -33,14 +34,12 @@ class DownloadReconciliationService {
     OwnedPathLocks? locks,
     SyncRun Function()? startRun,
     Future<Directory> Function()? appFiles,
-    int batchSize = 32,
   }) : _db = db,
        _statusReader = statusReader,
        _fileExists = fileExists ?? _defaultFileExists,
        _locks = locks ?? sharedOwnedPathLocks,
        _startRun = startRun,
-       _appFiles = appFiles,
-       _batchSize = batchSize;
+       _appFiles = appFiles;
 
   final AppDatabase _db;
   final DownloadStatusReader _statusReader;
@@ -48,7 +47,6 @@ class DownloadReconciliationService {
   final OwnedPathLocks _locks;
   final SyncRun Function()? _startRun;
   final Future<Directory> Function()? _appFiles;
-  final int _batchSize;
 
   Future<bool>? _running;
 
@@ -137,21 +135,11 @@ class DownloadReconciliationService {
         )
         .get();
 
-    final missing = <(String, String)>[];
-    for (var i = 0; i < rows.length; i += _batchSize) {
-      final end = (i + _batchSize > rows.length) ? rows.length : i + _batchSize;
-      final batch = rows.sublist(i, end);
-      final results = await Future.wait(
-        batch.map((r) async {
-          final path = r.read<String>('file_path');
-          final exists = await _fileExists(path);
-          return exists ? null : (r.read<String>('uuid_id'), path);
-        }),
-      );
-      for (final gone in results) {
-        if (gone != null) missing.add(gone);
-      }
-    }
+    final missing = (await askInGroups(rows, (r) async {
+      final path = r.read<String>('file_path');
+      final exists = await _fileExists(path);
+      return exists ? null : (r.read<String>('uuid_id'), path);
+    })).nonNulls.toList();
 
     if (missing.isEmpty) return false;
 

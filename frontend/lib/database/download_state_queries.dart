@@ -101,7 +101,7 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// Stores the path in [folder] of each file that is gone from its stored path
   /// and lies in [folder] under the same name. A file found in neither place
   /// keeps its path.
-  Future<void> updatePathsOfMovedFiles(String folder) => transaction(() async {
+  Future<void> updatePathsOfMovedFiles(String folder) async {
     // The new path of the file stored as [path]; null when it keeps its own.
     Future<String?> movedTo(String path) async {
       if (p.dirname(path) == folder) return null;
@@ -110,26 +110,42 @@ mixin _DownloadStateQueries on _$AppDatabase {
       return moved;
     }
 
-    for (final path in await ownedTrackFilePaths()) {
-      final moved = await movedTo(path);
-      if (moved == null) continue;
-      for (final column in _ownedPathColumns) {
-        await customUpdate(
-          'UPDATE tracks SET $column = ? WHERE $column = ?',
-          variables: [Variable.withString(moved), Variable.withString(path)],
-          updates: {tracks},
-          updateKind: UpdateKind.update,
+    final stored = [
+      for (final column in _ownedPathColumns)
+        for (final row in await customSelect(
+          'SELECT $column FROM tracks WHERE $column IS NOT NULL',
+        ).get())
+          (column: column, path: row.read<String>(column)),
+    ];
+    final entries = await select(ownedFileCleanupEntries).get();
+    // Every file is looked at before the one write, which is all or nothing.
+    final movedFiles = await askInGroups(
+      stored,
+      (file) async => (file: file, to: await movedTo(file.path)),
+    );
+    final movedEntries = await askInGroups(
+      entries,
+      (entry) async => (id: entry.id, to: await movedTo(entry.path)),
+    );
+    await batch((batch) {
+      for (final (:file, :to) in movedFiles) {
+        if (to == null) continue;
+        batch.customStatement(
+          'UPDATE tracks SET ${file.column} = ? WHERE ${file.column} = ?',
+          [to, file.path],
+          [TableUpdate.onTable(tracks, kind: UpdateKind.update)],
         );
       }
-    }
-    for (final entry in await select(ownedFileCleanupEntries).get()) {
-      final moved = await movedTo(entry.path);
-      if (moved == null) continue;
-      await (update(ownedFileCleanupEntries)
-            ..where((e) => e.id.equals(entry.id)))
-          .write(OwnedFileCleanupEntriesCompanion(path: Value(moved)));
-    }
-  });
+      for (final (:id, :to) in movedEntries) {
+        if (to == null) continue;
+        batch.update(
+          ownedFileCleanupEntries,
+          OwnedFileCleanupEntriesCompanion(path: Value(to)),
+          where: (e) => e.id.equals(id),
+        );
+      }
+    });
+  }
 
   /// The usable downloads, counted again whenever one is added or deleted.
   Stream<DownloadsUsage> watchDownloadedStats() {

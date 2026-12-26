@@ -1,11 +1,13 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show BatchedStatements, QueryExecutor, QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/download_providers.dart';
@@ -72,6 +74,7 @@ void main() {
   _cleanupTests();
   _startTests();
   _failedLookTests();
+  _manyFilesTests();
 }
 
 void _downloadTests() {
@@ -240,5 +243,89 @@ void _failedLookTests() {
 
       expect(await _storedPaths(), before);
     });
+  });
+}
+
+/// Counts what is sent to the database.
+class _Calls extends QueryInterceptor {
+  int count = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    count++;
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    count++;
+    return super.runBatched(executor, statements);
+  }
+}
+
+/// The calls it takes to find [files] downloads and as many files to clean up.
+Future<int> _callsToFind(int files) async {
+  final calls = _Calls();
+  final db = testDatabase(interceptor: calls, closeAtEnd: false);
+  final uuids = [for (var i = 0; i < files; i++) 't$i'];
+  await seedLibrary(db, [
+    for (final uuid in uuids) placedTrack(uuid, (1, 'Artist'), (1, 'Album')),
+  ]);
+  for (final uuid in uuids) {
+    await _write(_in(_new, '$uuid.m4a'));
+    await _write(_in(_new, '$uuid.old'));
+    await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+      TracksCompanion(filePath: Value(_in(_old, '$uuid.m4a'))),
+    );
+  }
+  await OwnedFileCleanup(
+    db: db,
+    documentsDirectory: () async => _new,
+    locks: OwnedPathLocks(),
+  ).enqueueInTransaction([
+    for (final uuid in uuids) _in(_old, '$uuid.old'),
+  ], localBindingId: null);
+  calls.count = 0;
+
+  await db.updatePathsOfMovedFiles(downloadsFolderIn(_new));
+
+  final sent = calls.count;
+  expect(
+    {for (final row in await db.select(db.tracks).get()) row.filePath},
+    {for (final uuid in uuids) _in(_new, '$uuid.m4a')},
+  );
+  expect(
+    {
+      for (final row in await ownedFileCleanupRows(db, ['path'])) row['path'],
+    },
+    {for (final uuid in uuids) _in(_new, '$uuid.old')},
+  );
+  await db.close();
+  return sent;
+}
+
+void _manyFilesTests() {
+  test('the database is asked no more often for many moved files than for '
+      'one', () async {
+    final forOne = await _callsToFind(1);
+
+    expect(await _callsToFind(100), forOne);
   });
 }
