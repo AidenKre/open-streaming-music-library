@@ -8,6 +8,7 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/allowed_motion.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/cover_printer.dart';
@@ -62,15 +63,30 @@ Future<FakeCovers> approvedCovers(WidgetTester tester, Set<int> albums) async {
   return FakeCovers(ready: pictures);
 }
 
-/// Waits until every [Cover] on the screen that has a picture shows it.
-Future<void> untilEveryPicture(WidgetTester tester) => runAsyncUntil(
-  tester,
-  () => tester
-      .widgetList<Cover>(find.byType(Cover))
-      .where((cover) => cover.coverArtId != null)
-      .every((cover) => pictureIn(tester, find.byWidget(cover)) != null),
-  reason: 'every cover to have its picture',
-);
+/// Waits until every [Cover] on the screen that has a picture shows it, for as
+/// long as further covers get theirs.
+Future<void> untilEveryPicture(
+  WidgetTester tester, {
+  Clock clock = const SystemClock(),
+}) {
+  ({int there, int missing}) count() {
+    final shown = [
+      for (final cover in tester.widgetList<Cover>(find.byType(Cover)))
+        if (cover.coverArtId != null)
+          pictureIn(tester, find.byWidget(cover)) != null,
+    ];
+    final there = shown.where((has) => has).length;
+    return (there: there, missing: shown.length - there);
+  }
+
+  return runAsyncUntil(
+    tester,
+    () => count().missing == 0,
+    reason: 'every cover to have its picture',
+    progress: count,
+    clock: clock,
+  );
+}
 
 /// What covers find above them in the app: [covers] as their cache, whether the
 /// app is [offline], the [style] they are drawn in, what runs their [prints],

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/clock.dart';
 
 /// How long [runAsyncUntil] and [turnsUntil] wait, by default, before they
 /// fail.
@@ -16,14 +17,21 @@ const _quickTurns = 300;
 /// database needs real turns, which `testWidgets`' fake time does not give.
 /// [condition] runs in real async, so it may read the database; a finder in
 /// it sees the last frame. Fails with [reason] if the condition does not hold
-/// within [limit] of wall-clock time, for the reason [turnsUntil] gives.
+/// within [limit] of [clock]'s time, for the reason [turnsUntil] gives.
+///
+/// With [progress], which tells after a frame how many of the things waited for
+/// are there and how many are missing, [limit] starts over whenever more are
+/// there than ever before, and the failure says how many are missing.
 Future<void> runAsyncUntil(
   WidgetTester tester,
   FutureOr<bool> Function() condition, {
   required String reason,
   Duration limit = turnsUntilLimit,
+  ({int there, int missing}) Function()? progress,
+  Clock clock = const SystemClock(),
 }) async {
-  final watch = Stopwatch()..start();
+  var watch = clock.stopwatch();
+  var most = 0;
   for (var turn = 0; watch.elapsed < limit; turn++) {
     final done = await tester.runAsync(() async {
       await pumpEventQueue(times: 1);
@@ -34,8 +42,14 @@ Future<void> runAsyncUntil(
     });
     await tester.pump();
     if (done == true) return;
+    final there = progress?.call().there ?? 0;
+    if (there > most) {
+      most = there;
+      watch = clock.stopwatch();
+    }
   }
-  fail('Waited ${limit.inSeconds} s for: $reason');
+  final missing = progress == null ? '' : '; ${progress().missing} missing';
+  fail('Waited ${limit.inSeconds} s for: $reason$missing');
 }
 
 /// For a plain test (inside `testWidgets` real delays do not run): event-loop
