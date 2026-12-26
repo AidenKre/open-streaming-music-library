@@ -386,25 +386,6 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
     await (delete(pendingEdits)..where((t) => t.id.equals(id))).go();
   }
 
-  /// Raises a track's stored `revision` to [revision]; never lowers it, so a
-  /// concurrently-synced higher revision is not regressed. No app code calls
-  /// it: a successful edit records its revision through
-  /// [recordOwnEditRevision]. Tests use it to stand in for a server-side
-  /// revision change.
-  Future<void> updateTrackRevision(String uuidId, int revision) async {
-    await customUpdate(
-      'UPDATE tracks SET revision = ? '
-      'WHERE uuid_id = ? AND (revision IS NULL OR revision < ?)',
-      variables: [
-        Variable.withInt(revision),
-        Variable.withString(uuidId),
-        Variable.withInt(revision),
-      ],
-      updates: {tracks},
-      updateKind: UpdateKind.update,
-    );
-  }
-
   /// Snapshot of the editable column values (the pre-edit state) of each of
   /// [uuids] this device has, used to revert an optimistic edit locally on
   /// take-server/discard.
@@ -496,9 +477,9 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
           .get();
 
   /// Records the revision the user's OWN successful edit produced (raising
-  /// `revision` exactly like [updateTrackRevision]) and, when the downloaded
-  /// file was current as of [currentAsOf] -- the revision the server held
-  /// immediately before the edit -- advances `downloaded_at_revision` to
+  /// `revision`, never lowering it) and, when the downloaded file was current
+  /// as of [currentAsOf] -- the revision the server held immediately before the
+  /// edit -- advances `downloaded_at_revision` to
   /// [newRevision] in the same statement. The app displays metadata from this
   /// DB, not the file's tags, so a self-edit doesn't make the download
   /// meaningfully outdated; server-originated changes (a conversion, another

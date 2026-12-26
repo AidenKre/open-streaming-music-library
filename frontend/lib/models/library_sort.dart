@@ -1,7 +1,8 @@
-/// The orders of a library list. Text compares ignoring case, an artist's or
-/// album's name also without a leading "The ". An unknown value sorts after
-/// every known one, but a missing disc or track number before them. The last
-/// tie-break is an id, so pages of one order neither overlap nor skip.
+/// The orders of a library list. Text compares ignoring case, accents and the
+/// white space around it, an artist's or album's name also without a leading
+/// "The ". An unknown value sorts after every known one, but a missing disc or
+/// track number before them. The last tie-break is an id, so pages of one order
+/// neither overlap nor skip.
 enum LibrarySort {
   /// By the track's title, or the album's or artist's name.
   title,

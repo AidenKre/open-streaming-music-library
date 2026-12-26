@@ -325,6 +325,8 @@ class SyncService {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
       await _db.buildOnUnansweredEdits(tracks);
+      final uuids = {for (final dto in tracks) dto.uuidId};
+      final leftAlbums = await _db.albumsListing(uuids);
       await _db.batch((batch) {
         // Artists first (parent table).
         for (final dto in tracks) {
@@ -355,6 +357,7 @@ class SyncService {
               id: Value(meta.albumId!),
               name: Value(albumName),
               artistId: Value(meta.artistId!),
+              // Of singles; a named album gets its year below.
               year: Value(meta.year),
               isSingleGrouping: Value(albumName == null),
             );
@@ -382,7 +385,11 @@ class SyncService {
           );
         }
       });
-      await _db.showWaitingEditsAgain({for (final dto in tracks) dto.uuidId});
+      await _db.writeHighestYears({
+        ...leftAlbums,
+        for (final dto in tracks) ?dto.metadata.albumId,
+      }, justSynced: uuids);
+      await _db.showWaitingEditsAgain(uuids);
       return _pruneOrphanParents();
     }, rebuildParentFts: rebuildParentFts);
   }
@@ -447,12 +454,16 @@ class SyncService {
         if (_removeUnusedCovers != null) {
           effects.coverArtIds.addAll(await _db.downloadedCoverArtIds(chunk));
         }
+        final leftAlbums = await _db.albumsListing(chunk);
         await (_db.delete(
           _db.trackmetadata,
         )..where((t) => t.uuidId.isIn(chunk))).go();
         await (_db.delete(_db.tracks)..where((t) => t.uuidId.isIn(chunk))).go();
         await _db.rejectUnsentEditsOfDeletedTracks(chunk);
         effects.parentRowsPruned += await _pruneOrphanParents();
+        await _db.withRowEditsLifted(
+          () => _db.writeHighestYears(leftAlbums, justSynced: const {}),
+        );
       });
     }
   }

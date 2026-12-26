@@ -18,7 +18,7 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
-import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/library_refresh.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// The page of one album. It lives as long as the page is open on some tab.
@@ -28,10 +28,19 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   final AlbumScope album;
 
   late final _runner = LibraryActionRunner(() => ref, onBusy: (_) => _show());
+
+  /// The page follows the library, and has nothing to read again.
+  late final _refresh = LibraryRefresh(() => ref, onEnd: (_) {});
   late AlbumReading _reading;
   List<AlbumTrackRow> _shownRows = const [];
   bool _isSelecting = false;
-  final _selected = <String>{};
+
+  /// The selected tracks by their uuid, each as it was last read.
+  final _picked = <String, TrackUI>{};
+
+  /// All tracks of the album, followed in select mode while the page has not
+  /// read them all: a selected one can stand in the part that is not read.
+  ProviderSubscription<AsyncValue<List<TrackUI>>>? _members;
 
   /// How often the user has changed the selection.
   int _selectionChanges = 0;
@@ -40,26 +49,46 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   AlbumState build() {
     keepWhileOpen(ref, OpenAlbum(album));
     _reading = ref.watch(albumReadingProvider(album));
+    // Each build ends what the one before has followed.
+    _members = null;
     return _currentState();
   }
 
   AlbumState _currentState() {
     if (_reading.isGone) _isSelecting = false;
-    if (!_isSelecting) _selected.clear();
-    final tracks = _reading.tracks;
-    // A selected track may stand in the part that is not read.
-    if (!tracks.hasMore && !tracks.failed) {
-      _selected.retainAll({for (final track in tracks.items) track.uuidId});
-    }
+    _followPicked();
     final current = buildAlbumState(
       _reading,
       isBusy: _runner.busy,
-      isSelecting: _isSelecting,
-      selected: _selected,
+      picked: _isSelecting ? _picked : null,
       shownRows: _shownRows,
     );
     _shownRows = current.rows;
     return current;
+  }
+
+  /// Has [_picked] as the library has it now, without what left the album.
+  void _followPicked() {
+    if (!_isSelecting) _picked.clear();
+    final tracks = _reading.tracks;
+    final isWhole = !tracks.hasMore && !tracks.failed;
+    if (_isSelecting && !isWhole) {
+      _members ??= ref.listen(albumMembersProvider(album), (_, _) => _show());
+    } else {
+      _members?.close();
+      _members = null;
+    }
+    final members = switch (_members?.read()) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    final known = {
+      for (final track in [...?members, ...tracks.items]) track.uuidId: track,
+    };
+    _picked.updateAll((id, track) => known[id] ?? track);
+    if (isWhole || members != null) {
+      _picked.removeWhere((id, _) => !known.containsKey(id));
+    }
   }
 
   /// The album under the artist it has now, which a sync can change while the
@@ -87,24 +116,27 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
 
   /// Starts the album or, in select mode, the selected tracks.
   void _start(PickedStart start) {
-    final AlbumState(:canPlay, :isSelecting) = state;
-    if (!canPlay) return;
-    final album = _albumNow;
-    if (!isSelecting) {
-      unawaited(
-        _runner.run(
-          (actions) => switch (start) {
-            PickedStart.play => actions.play(album),
-            PickedStart.playNext => actions.playNext(album),
-            PickedStart.addToQueue => actions.addToQueue(album),
-          },
-        ),
-      );
+    if (state.selection case final selection?) {
+      if (selection.canPlay) _startPicked(start);
       return;
     }
-    if (_selected.isEmpty) return;
+    if (!state.canPlay) return;
+    final album = _albumNow;
+    unawaited(
+      _runner.run(
+        (actions) => switch (start) {
+          PickedStart.play => actions.play(album),
+          PickedStart.playNext => actions.playNext(album),
+          PickedStart.addToQueue => actions.addToQueue(album),
+        },
+      ),
+    );
+  }
+
+  void _startPicked(PickedStart start) {
+    final album = _albumNow;
     final changes = _selectionChanges;
-    final selected = {..._selected};
+    final selected = {..._picked.keys};
     final library = ref.read(browseRepositoryProvider);
     unawaited(
       _runner.run((actions) async {
@@ -168,9 +200,8 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
       _goTo(OpenItemMenu(LibraryItemSubject(scope), anchor));
 
   @override
-  void pressRefresh() {
-    if (!state.canRefresh) return;
-    unawaited(ref.read(sessionServiceProvider).syncLibrary());
+  Future<void> pressRefresh() async {
+    if (state.canRefresh) await _refresh.press();
   }
 
   @override
@@ -200,7 +231,7 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
     if (found == null) return;
     if (_isSelecting) {
       _selectionChanges++;
-      if (!_selected.remove(id)) _selected.add(id);
+      if (_picked.remove(id) == null) _picked[id] = found.track;
       _show();
     } else if (found.row.canPlay) {
       unawaited(

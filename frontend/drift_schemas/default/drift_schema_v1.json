@@ -3025,7 +3025,7 @@
       "data": {
         "on": 3,
         "name": "idx_tm_library_queue_order",
-        "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END COLLATE NOCASE, artist_id, album IS NULL, CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END COLLATE NOCASE, CASE WHEN album IS NOT NULL THEN album_id END, disc_number, track_number, uuid_id)",
+        "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, order_text(artist, 1), artist_id, album IS NULL, order_text(album, 1), CASE WHEN album IS NOT NULL THEN album_id END, disc_number, track_number, uuid_id)",
         "unique": false,
         "columns": []
       }
@@ -3039,7 +3039,7 @@
       "data": {
         "on": 3,
         "name": "idx_tm_title_order",
-        "sql": "CREATE INDEX idx_tm_title_order ON trackmetadata (title IS NULL, title COLLATE NOCASE, uuid_id)",
+        "sql": "CREATE INDEX idx_tm_title_order ON trackmetadata (title IS NULL, order_text(title, 0), uuid_id)",
         "unique": false,
         "columns": []
       }
@@ -3894,7 +3894,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, CASE WHEN artist LIKE 'the _%' THEN substr(artist, 5) ELSE artist END COLLATE NOCASE, artist_id, album IS NULL, CASE WHEN album LIKE 'the _%' THEN substr(album, 5) ELSE album END COLLATE NOCASE, CASE WHEN album IS NOT NULL THEN album_id END, disc_number, track_number, uuid_id)"
+          "sql": "CREATE INDEX idx_tm_library_queue_order ON trackmetadata (artist IS NULL, order_text(artist, 1), artist_id, album IS NULL, order_text(album, 1), CASE WHEN album IS NOT NULL THEN album_id END, disc_number, track_number, uuid_id)"
         }
       ]
     },
@@ -3903,7 +3903,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX idx_tm_title_order ON trackmetadata (title IS NULL, title COLLATE NOCASE, uuid_id)"
+          "sql": "CREATE INDEX idx_tm_title_order ON trackmetadata (title IS NULL, order_text(title, 0), uuid_id)"
         }
       ]
     },

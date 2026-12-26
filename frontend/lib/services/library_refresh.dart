@@ -22,18 +22,22 @@ class LibraryRefresh {
 
   final Ref Function() _ref;
   final void Function(SyncLine? end) _onEnd;
-  bool _isOut = false;
+
+  /// The sync that is under way.
+  Future<void>? _running;
 
   /// Whether the sync of a press is under way.
-  bool get isOut => _isOut;
+  bool get isOut => _running != null;
 
-  /// Does nothing while the sync of an earlier press is under way.
-  void press() {
-    if (!_isOut) unawaited(_sync());
-  }
+  /// Completes once the sync has ended, however it did. While that of an
+  /// earlier press is under way it starts none and completes with that one.
+  Future<void> press() => _running ??= _sync().then((end) {
+    _running = null;
+    if (_ref().mounted) _onEnd(end);
+  });
 
-  Future<void> _sync() async {
-    _isOut = true;
+  /// How the sync ended: null when none did.
+  Future<SyncLine?> _sync() async {
     final effects = _ref().read(effectsCommandsProvider);
     SyncLine? end;
     try {
@@ -53,7 +57,6 @@ class LibraryRefresh {
         name: 'LibraryRefresh',
       );
     }
-    _isOut = false;
-    if (_ref().mounted) _onEnd(end);
+    return end;
   }
 }

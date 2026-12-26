@@ -21,7 +21,6 @@ import 'package:riverpod/riverpod.dart';
 
 import '../../helpers/close_top_page.dart';
 import '../../helpers/library_harness.dart' show conversionOf;
-import '../../helpers/run_async_until.dart';
 import '../../helpers/short_timers.dart';
 import 'album_harness.dart';
 
@@ -671,14 +670,15 @@ void _syncTests() {
   test('Refresh syncs the library once, and is off offline', () async {
     final h = await AlbumHarness.create();
     expect((await h.open()).canRefresh, isTrue);
-    h.commands().pressRefresh();
-    await turnsUntil(() => h.session.syncs > 0, reason: 'the sync');
+    final refreshed = h.commands().pressRefresh();
+    expect(h.sync.userSyncs, hasLength(1));
+    h.sync.userSyncs.single.complete(null);
+    await refreshed;
 
     h.goOffline();
     await h.shows((state) => !state.canRefresh);
-    h.commands().pressRefresh();
-    await h.container.pump();
-    expect(h.session.syncs, 1);
+    await h.commands().pressRefresh();
+    expect(h.sync.userSyncs, hasLength(1));
   });
 
   test('each line about the sync stands beside the rows and changes nothing '

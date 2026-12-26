@@ -190,16 +190,8 @@ class AlbumHarness extends SteeredLibraryHarness {
   }
 
   /// Presses Delete downloads of Air and waits for its question.
-  Future<ConfirmPrompt> askToDelete() async {
-    final before = container.read(activePromptProvider);
-    commands().pressDeleteDownloads();
-    final question = await firstState(
-      activePromptProvider,
-      (prompt) => prompt != null && !identical(prompt, before),
-      describe: (prompt) => 'the question ${prompt?.title}',
-    );
-    return question!;
-  }
+  Future<ConfirmPrompt> askToDelete() =>
+      questionAfter(() => commands().pressDeleteDownloads());
 
   List<ToastMessage> get toasts => queuedToasts(container);
 
@@ -220,6 +212,29 @@ class AlbumHarness extends SteeredLibraryHarness {
     uuid,
     TrackmetadataCompanion(albumId: Value(album.albumId)),
   );
+}
+
+/// The page of an album of 600 tracks, 'long-599' first, of which it has read
+/// the first 550, down to 'long-50', with the rows [ticked] selected.
+Future<AlbumHarness> openLongAlbum({required List<String> ticked}) async {
+  final h = await AlbumHarness.create();
+  await h.seedLongAlbum(tracks: 600);
+  await h.open(long);
+  for (var read = 100; read <= 550; read += 50) {
+    h.commands(long).loadMore();
+    await h.shows((state) => state.rows.length == read, album: long);
+  }
+  h.commands(long).pressSelect();
+  ticked.forEach(h.commands(long).tapRow);
+  await h.shows((state) => state.selected.length == ticked.length, album: long);
+  return h;
+}
+
+/// A sync that puts the track [uuid], not read yet, first in the album, so that
+/// the last row read is out of what the page has read.
+Future<void> syncToFront(AlbumHarness h, String uuid) async {
+  await h.renumber(uuid, 0);
+  await h.shows((state) => state.rows.first.id == uuid, album: long);
 }
 
 extension AlbumRows on AlbumState {
@@ -244,7 +259,8 @@ String _describe(AlbumState? state) => state == null
           'can play: ${state.canPlay} (${state.playOffReason}), '
           'offers download: ${state.offersDownload}, '
           'delete: ${state.offersDeleteDownloads}, busy: ${state.isBusy}, '
-          'selecting: ${state.isSelecting} ${state.selected}, first rows '
+          'selecting: ${state.selected}, together ${state.selection?.fields}, '
+          'first rows '
           '${[for (final row in state.rows.take(9)) _describeRow(row)]}';
 
 String _describeRow(AlbumTrackRow row) =>

@@ -1,6 +1,6 @@
 import 'package:frontend/models/indexed_text.dart';
+import 'package:frontend/models/order_text.dart';
 import 'package:frontend/models/tag_match_key.dart';
-import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 /// Letters of a name that stand side by side: from [start] up to, not with,
 /// [end], as places in the string.
@@ -111,10 +111,8 @@ List<LetterRange> _joined(List<LetterRange> ranges) {
 /// As the tokenizer of the search tables does it, only a Latin letter loses its
 /// accents.
 String _folded(String character) {
-  final base = unorm.nfd(character)[0];
-  if (_latinLetter.hasMatch(base)) return base.toLowerCase();
-  final lower = character.toLowerCase();
-  return lower == 'ς' ? 'σ' : lower;
+  final base = withoutAccents(character);
+  return withoutCase(_latinLetter.hasMatch(base) ? base : character);
 }
 
 final _spaces = RegExp(r'\s+');

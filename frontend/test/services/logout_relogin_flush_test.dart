@@ -39,6 +39,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -325,7 +326,7 @@ void main() {
     final snapshot = await queue.getActiveSessionSnapshot();
     expect(snapshot, isNotNull);
     expect(snapshot!.session.id, sessionId);
-    final tracks = await queue.getSessionTracksInPlayOrder(sessionId);
+    final tracks = await queue.tracksInPlayOrder(sessionId);
     expect(tracks.map((t) => t.uuidId), ['u1']);
   });
 }

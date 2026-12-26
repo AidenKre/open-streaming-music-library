@@ -70,11 +70,7 @@ class RecordingAudio extends QueuePlayer {
   /// Show [track] as the (paused) current track, so the mini player and the
   /// full player can open in widget tests.
   void showTrack(TrackUI track) => state = AudioState(
-    playback: PlaybackSlice(
-      currentTrack: track,
-      status: PlayerStatus.paused,
-      catalogDuration: const Duration(minutes: 3),
-    ),
+    playback: PlaybackSlice(currentTrack: track, status: PlayerStatus.paused),
     queue: const QueueSlice(),
   );
 
@@ -87,7 +83,6 @@ class RecordingAudio extends QueuePlayer {
           status: PlayerStatus.playing,
           playWhenReady: true,
           position: const Duration(seconds: 108),
-          catalogDuration: const Duration(seconds: 252),
         ),
         queue: QueueSlice(
           sessionId: 1,
@@ -166,6 +161,9 @@ class BrowseHarness {
   final bool _ownsDirectory;
   late TestOffline offline;
 
+  /// Makes the library sync of what is wrapped from now on.
+  TrackSyncNotifier Function() makeSync = StubTrackSync.new;
+
   /// With [directory] the harness borrows it: [dispose] leaves it in place
   /// and empties it, so the next case starts from an empty directory.
   /// Without one the harness makes its own and [dispose] deletes it.
@@ -237,7 +235,7 @@ class BrowseHarness {
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadManagerProvider.overrideWithValue(manager),
         offlineModeProvider.overrideWith(() => this.offline),
-        trackSyncProvider.overrideWith(StubTrackSync.new),
+        trackSyncProvider.overrideWith(() => makeSync()),
         appInfoProvider.overrideWith((ref) async => appInfo),
         appLifecycleAtStartProvider.overrideWithValue(
           AppLifecycleState.resumed,
