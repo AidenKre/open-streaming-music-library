@@ -4,6 +4,8 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/features/library/library_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/load_status.dart';
+import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/models/media_kind.dart';
 
 import '../../helpers/short_timers.dart';
@@ -39,6 +41,7 @@ extension on LibraryPageHarness {
 
 void main() {
   _filterTests();
+  _nothingPassesTests();
   _connectionTests();
   _deviceBadgeTests();
   _fileBadgeTests();
@@ -91,6 +94,37 @@ void _filterTests() {
 
         h.commands.openWith(OpenLibrary(pick: purpose));
         expect(h.state.mode, PickMode(purpose));
+      }),
+    );
+  }
+}
+
+void _nothingPassesTests() {
+  for (final (purpose, message) in const [
+    (PickPurpose.download, 'Everything here is already on this device.'),
+    (PickPurpose.convert, 'There are no FLAC files here.'),
+  ]) {
+    test(
+      'a pick to ${purpose.name} whose filter leaves nothing says why, and of '
+      'a search that there are no results',
+      withoutShortWaits(() async {
+        final h = await _picking(
+          purpose,
+          tab: MediaKind.singles,
+          onDevice: const {'s2', 's3'},
+        );
+        await h.writeCodec('s2', 'mp3');
+        await h.writeCodec('s3', 'mp3');
+        await h.showsRows(['Coral', 'Beam']);
+
+        h.commands.pressPickFilter();
+        await h.shows((state) => state.status == EmptyStatus(message: message));
+
+        h.commands.changeSearchText('cor');
+        await h.shows(
+          (state) =>
+              state.status == EmptyStatus(message: noResultsMessage('cor')),
+        );
       }),
     );
   }

@@ -104,11 +104,18 @@ LoadStatus _status(LibraryReading reading) {
   }
   return EmptyStatus(
     message: query.searchText.isEmpty
-        ? null
+        ? _nothingPassesMessage(query.filter)
         : noResultsMessage(query.searchText),
     actions: [if (isHiddenByFilter) PageAction.browseServer],
   );
 }
+
+/// What an empty list says of a library with music, without a search text.
+String? _nothingPassesMessage(LibraryFilter filter) => switch (filter) {
+  LibraryFilter.all || LibraryFilter.downloaded => null,
+  LibraryFilter.notOnDevice => 'Everything here is already on this device.',
+  LibraryFilter.flacOnly => 'There are no FLAC files here.',
+};
 
 String? _pickedSize(
   List<TrackUI>? tracks,

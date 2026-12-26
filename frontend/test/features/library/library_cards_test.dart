@@ -97,7 +97,12 @@ void _hiddenTests() {
         )
         ..pressPickFilter();
       final state = await h.shows((state) => state.status is EmptyStatus);
-      expect(state.status, const EmptyStatus());
+      expect(
+        state.status,
+        const EmptyStatus(
+          message: 'Everything here is already on this device.',
+        ),
+      );
     }),
   );
 }
