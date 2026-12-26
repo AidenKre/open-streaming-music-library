@@ -1268,6 +1268,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     if (_pendingTransitions == 0 && !_diverged) _reportHeldFailure();
   }
 
+  /// The plugin's newest index report since the newest seek was issued.
+  int? _reportedIndex;
+
   /// Ends the wait for the newest seek.
   Completer<void>? _stoppedOnFailure;
 
@@ -1511,14 +1514,15 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     final generation = _generation;
     // An indexed seek moves the plugin to another item (same rule as an edit).
     if (index != null && _live(generation)) _planSeek(index);
+    _reportedIndex = null;
     try {
       final stopped = _stoppedOnFailure = Completer<void>();
       // A plugin that stops on a failure never completes the seek.
       await Future.any([_player.seek(position, index: index), stopped.future]);
       _sound.jumped();
-      // Its index reports come before its result: the plugin is proven there,
-      // also when a remove reported another index than the planned one.
-      if (index != null && index == _player.currentIndex && _live(generation)) {
+      // Reported there before the seek returned: the plugin is proven, also
+      // when a remove reported another index than the planned one.
+      if (index != null && index == _reportedIndex && _live(generation)) {
         _resetTrail(index);
       }
     } catch (error) {
@@ -1781,6 +1785,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // While a transition is being applied the native index may still refer
     // to the old playlist; it is not trusted.
     if (_isDisposed) return;
+    _reportedIndex = index;
     if (_diverged) {
       _observe(index: index);
       return;
