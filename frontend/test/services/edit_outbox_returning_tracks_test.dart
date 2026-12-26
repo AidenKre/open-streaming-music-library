@@ -687,6 +687,21 @@ void _manyTracksTests(_App app, _Server server) {
       expect(left, contains(uuids.first));
     });
 
+    test('an answer without the stamp of the server deletes no track that it '
+        'leaves out', () async {
+      final h = app();
+      server().http
+        ..stamp = null
+        ..onGetTrack = (_) => (404, {'detail': 'Track not found'});
+
+      final isRefreshed = await h.container
+          .read(trackSyncProvider.notifier)
+          .refreshTracks({'q'});
+
+      expect(isRefreshed, isFalse);
+      expect(await h.shown('q', 'title'), isNotNull);
+    });
+
     for (final (name, answer) in <(String, ServerAnswer)>[
       ('the server fails on', (500, {'detail': 'Internal Server Error'})),
       ('this app cannot read', (200, {'uuid_id': 't7'})),

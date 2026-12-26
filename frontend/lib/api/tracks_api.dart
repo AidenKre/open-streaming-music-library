@@ -38,18 +38,24 @@ class TracksApi {
   static const lookupLimit = 50;
 
   /// [getTrack] for many tracks, at most [lookupLimit], in one request. One
-  /// that is gone on the server is left out.
+  /// that is gone on the server is left out; only the music server can say so,
+  /// so an answer without its stamp that leaves one out is an [ApiException].
   Future<List<ClientTrackDto>> getTracks(Iterable<String> uuidIds) async {
-    final json = await _apiClient.postJson(
+    final asked = [...uuidIds];
+    final response = await _apiClient.getJsonResponse(
       ['tracks', 'lookup'],
-      body: {
-        'uuid_ids': [...uuidIds],
-      },
+      postBody: {'uuid_ids': asked},
+      policy: RetryPolicy.noRetry,
     );
-    return [
-      for (final track in jsonList(json, 'tracks'))
+    final tracks = [
+      for (final track in jsonList(response.body, 'tracks'))
         ClientTrackDto.fromJson(jsonObject(track, 'a tracks entry')),
     ];
+    if (instanceStampFrom(response.headers) == null &&
+        tracks.length < asked.length) {
+      throw ApiException(200, 'Tracks left out by another than the server');
+    }
+    return tracks;
   }
 
   /// Fetches one page of the revision-based change stream for incremental

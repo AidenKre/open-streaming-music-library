@@ -259,28 +259,26 @@ class ApiClient {
     );
   }
 
-  /// Like [getJson], but also returns the response headers (the page
-  /// fetchers read the server's instance stamp).
+  /// Like [getJson], but also returns the response headers, for the server's
+  /// instance stamp. With [postBody] it is a read that is sent as a POST.
   Future<({Map<String, dynamic> body, Map<String, String> headers})>
   getJsonResponse(
     List<String> pathSegments, {
     Map<String, String>? query,
     Map<String, String>? headers,
+    Object? postBody,
     RetryPolicy? policy,
   }) {
     return _request<({Map<String, dynamic> body, Map<String, String> headers})>(
-      verb: _HttpVerb.get,
+      verb: postBody == null ? _HttpVerb.get : _HttpVerb.post,
       pathSegments: pathSegments,
       query: query,
       headers: headers,
+      jsonBody: postBody,
       decode: (response) =>
           (body: _handleJsonResponse(response), headers: response.headers),
       acceptJson: true,
-      policy: _resolvePolicy(
-        explicit: policy,
-        retry: true,
-        triggerOfflineHook: true,
-      ),
+      policy: policy ?? RetryPolicy.standard,
     );
   }
 
