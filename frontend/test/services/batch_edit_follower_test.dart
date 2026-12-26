@@ -1,16 +1,20 @@
 // Edits of whole albums and artists that the server saves in the background:
 // when the app asks about one, and what the answer does with it.
+import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/services/activity/unchanged_files_toast.dart';
 import 'package:frontend/services/batch_edit_follower.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
 import '../helpers/library_seed.dart';
+import '../helpers/queued_toasts.dart';
 import '../helpers/test_database.dart';
 import '../helpers/upload_manager_harness.dart' show ManualTimers;
 
@@ -30,6 +34,9 @@ void main() {
   _proxyTests(() => rig);
   _filesTests(() => rig);
   _filesIntervalTests(() => rig);
+  _forgottenFilesTests(() => rig);
+  _earlyQuestionTests(() => rig);
+  _untoldTests(() => rig);
   _propertyTests(() => rig);
 }
 
@@ -101,8 +108,26 @@ class _Rig {
   /// The app is stopped and started again.
   Future<void> restart() async {
     await app.outbox.dispose();
+    start();
+  }
+
+  /// The app is started over what is stored.
+  void start({List<Override> overrides = const []}) {
     timers = ManualTimers();
-    app = EditOutboxHarness.online(db, server, timers: timers);
+    app = EditOutboxHarness.online(
+      db,
+      server,
+      timers: timers,
+      overrides: overrides,
+    );
+  }
+
+  /// A batch that is saved, with [filesLeft] files still to write.
+  Future<String> saveWithFiles(int filesLeft) async {
+    final (id, background) = await sendAccepted();
+    background.save(filesLeft: filesLeft);
+    await askAgain();
+    return id;
   }
 }
 
@@ -363,7 +388,7 @@ void _recordedRefusalTests(_GetRig get) {
 void _failedQuestionTests(_GetRig get) {
   test('an error of the question itself, with a sentence or without, leaves '
       'the batch running and is asked again, and only an unknown id sends the '
-      'batch again', () async {
+      'batch again, as it was', () async {
     final rig = get();
     final (id, background) = await rig.sendAccepted();
     background.prepare(1, of: 4);
@@ -388,10 +413,12 @@ void _failedQuestionTests(_GetRig get) {
     expect(rig.server.batches, hasLength(1));
 
     rig.server.statusAnswers.add(batchNotFound);
-    await rig.askToTheEnd();
-    final entry = await rig.app.batchEntry(id);
-    expect((entry.status, entry.rejectionReason), ('pending', null));
-    await rig.app.outbox.flush();
+    final sent = rig.db
+        .select(rig.db.pendingEdits)
+        .watch()
+        .firstWhere((entries) => entries.isEmpty);
+    rig.timers.fire();
+    await sent;
     expect(rig.server.batches, hasLength(2));
     expect(rig.server.batches.last, rig.server.batches.first);
     expect(rig.server.saved, [id]);
@@ -423,18 +450,10 @@ void _unreadTests(_GetRig get) {
 }
 
 void _filesIntervalTests(_GetRig get) {
-  /// A batch that is saved, with [filesLeft] files still to write.
-  Future<String> saveWithFiles(_Rig rig, int filesLeft) async {
-    final (id, background) = await rig.sendAccepted();
-    background.save(filesLeft: filesLeft);
-    await rig.askAgain();
-    return id;
-  }
-
   test('files that stay unwritten are asked about later and later, up to half '
       'an hour, and soon again once one was written', () async {
     final rig = get();
-    final id = await saveWithFiles(rig, 3);
+    final id = await rig.saveWithFiles(3);
     Duration wait() => rig.timers.active.single.duration;
     final first = wait();
     for (var i = 0; i < 5; i++) {
@@ -456,7 +475,7 @@ void _filesIntervalTests(_GetRig get) {
   test('the questions about a running batch leave out a saved one with files '
       'left until its own time has come', () async {
     final rig = get();
-    final saved = await saveWithFiles(rig, 1);
+    final saved = await rig.saveWithFiles(1);
     final running = await rig.app.editAll(otherAlbum, ['c'], {'genre': 'Rock'});
     rig.server.acceptOnce();
     final before = rig.server.asked.length;
@@ -470,6 +489,76 @@ void _filesIntervalTests(_GetRig get) {
 
     await rig.askAgain();
     expect(rig.server.asked.skip(before + 6), [running, saved]);
+  });
+}
+
+void _forgottenFilesTests(_GetRig get) {
+  test('files of a batch the server has forgotten are not awaited any '
+      'more', () async {
+    final rig = get();
+    final id = await rig.saveWithFiles(2);
+    rig.server.statusAnswers.add(batchNotFound);
+    await rig.app.outbox.sendBatches();
+    expect(rig.told.filesLeft, isEmpty);
+    expect(rig.timers.active, isEmpty);
+
+    final asked = rig.server.asked.length;
+    await rig.app.outbox.sendBatches();
+    expect(rig.server.asked, hasLength(asked));
+    expect(id, isNotEmpty);
+  });
+}
+
+void _earlyQuestionTests(_GetRig get) {
+  test('questions about files before their time leave the time to the next '
+      'one as it was', () async {
+    final rig = get();
+    await rig.saveWithFiles(3);
+    await rig.askAgain();
+    final wait = rig.timers.active.single.duration;
+    final asked = rig.server.asked.length;
+    for (var i = 0; i < 5; i++) {
+      await rig.app.outbox.sendBatches();
+    }
+    expect(rig.server.asked, hasLength(asked + 5));
+    expect(rig.timers.active.single.duration, wait);
+  });
+}
+
+void _untoldTests(_GetRig get) {
+  test('files that stayed unchanged are named after the next start when the '
+      'app was closed before it could name them, and once only', () async {
+    final rig = get();
+    await rig.app.outbox.dispose();
+    rig.start(
+      overrides: [
+        // The app is closed before the message is shown.
+        unchangedFilesToastProvider.overrideWithValue(
+          (_, {stillToWrite = 0}) => Completer<void>().future,
+        ),
+      ],
+    );
+    final (_, background) = await rig.sendAccepted();
+    for (final uuid in ['a', 'b']) {
+      rig.server.tracks[uuid]!.codec = 'pcm_s16le';
+    }
+    background.save();
+    await rig.askToTheEnd();
+
+    for (final said in [
+      [
+        'The files of 2 tracks were not changed. The edits are saved in the '
+            'library only.',
+      ],
+      <String>[],
+    ]) {
+      rig.app.container.dispose();
+      rig.start();
+      await rig.app.outbox.sendBatches();
+      expect([
+        for (final toast in queuedToasts(rig.app.container)) toast.message,
+      ], said);
+    }
   });
 }
 
@@ -515,7 +604,7 @@ void _filesTests(_GetRig get) {
       expect(waitWhileRunning, lessThan(rig.timers.active.single.duration));
       expect(await rig.app.entries(), isEmpty);
 
-      rig.server.statusAnswers.add(batchNotFound);
+      rig.server.statusAnswers.add(serverBusy);
       await rig.askAgain();
       expect(rig.told.filesLeft, {id: 2});
 

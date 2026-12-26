@@ -42,6 +42,7 @@ void main() {
   _rebuildTests();
   _stoppedRunTests(() => h, () => server);
   _stoppedSearchTests(() => h, () => server);
+  _manyTracksTests(() => h, () => server);
   _propertyTests(() => h, () => server);
 }
 
@@ -448,7 +449,7 @@ Future<int> _rebuildsOfTakeServer(int count) async {
   );
   expect((await h.entries()).single.batchId, rename);
   expect((await h.revisionsOf(rename)).keys, ['q']);
-  expect(server.http.requestsMatching('GET /tracks/t'), hasLength(count));
+  expect(server.http.lookedUp, hasLength(count));
   expect(await h.tagsOf(uuids), {for (final u in uuids) u: ('Big', 'Big')});
   expect(await h.shown(uuids.last, 'title'), 'Theirs');
   expect(await h.foundArtists('Combo'), {4});
@@ -479,16 +480,18 @@ void _readOnceTests(_App app, _Server server) {
       server().http.onGetTrack = (uuid) =>
           uuid == 'c' ? (500, {'detail': 'Broken.'}) : read(uuid);
 
+      // One track that cannot be read keeps those asked for with it.
       await h.outbox.retryTakeServerResolutions();
-      expect(server().http.requestsMatching('GET /tracks/a'), hasLength(1));
+      expect(await h.entries(), hasLength(3));
+
+      server().http.onGetTrack = read;
+      server().http.lookedUp.clear();
+      await h.outbox.retryTakeServerResolutions();
+      expect(server().http.lookedUp.where((u) => u == 'a'), hasLength(1));
+      expect(await h.entries(), isEmpty);
       expect(await h.shown('a', 'title'), 'Noon');
       expect(await h.shown('a', 'genre'), isNull);
       expect(await h.foundAlbums('Renewed'), hasLength(1));
-      expect([for (final e in await h.entries()) e.id], [third.id]);
-
-      server().http.onGetTrack = read;
-      await h.outbox.retryTakeServerResolutions();
-      expect(await h.entries(), isEmpty);
       expect(await h.shown('c', 'title'), 'Dusk');
     },
   );
@@ -557,8 +560,7 @@ Future<EditOutboxHarness> _stopAfterFirstGroup(
   final read = http.onGetTrack;
   var isGone = false;
   http.onGetTrack = (uuid) {
-    if (http.requestsMatching('GET /tracks/t').length >
-        EditOutbox.takeServerChunk) {
+    if (http.lookedUp.length > EditOutbox.takeServerChunk) {
       h.container.dispose();
       isGone = true;
     }
@@ -568,7 +570,7 @@ Future<EditOutboxHarness> _stopAfterFirstGroup(
   await h.outbox.resolveTakeServer(id);
   expect(isGone, isTrue, reason: 'the app is gone while the answer comes');
   http.onGetTrack = read;
-  http.requests.clear();
+  http.lookedUp.clear();
   return EditOutboxHarness.online(h.db, server);
 }
 
@@ -586,7 +588,7 @@ void _stoppedRunTests(_App app, _Server server) {
     expect(await restarted.revisionsOf(edit), hasLength(3));
 
     await restarted.outbox.retryTakeServerResolutions();
-    expect(server().http.requestsMatching('GET /tracks/t'), hasLength(3));
+    expect(server().http.lookedUp, hasLength(3));
     expect(await restarted.entries(), isEmpty);
     for (final uuid in [uuids.first, uuids.last]) {
       expect(await restarted.shown(uuid, 'title'), 'Theirs');
@@ -635,15 +637,36 @@ void _stoppedSearchTests(_App app, _Server server) {
     final restarted = await _stopAfterFirstGroup(h, server(), edit);
     expect((await restarted.revisionsOf(edit)).keys, [last]);
     // What the stopped run writes of a track before it finishes its group.
-    await restarted.container
-        .read(trackSyncProvider.notifier)
-        .refreshTrack(last, rebuildParentFts: false);
+    await restarted.container.read(trackSyncProvider.notifier).refreshTracks({
+      last,
+    }, rebuildParentFts: false);
 
     await restarted.outbox.retryTakeServerResolutions();
     expect(await restarted.entries(), isEmpty);
     expect(await restarted.foundAlbums('Alone'), {
       server().tracks[last]!.albumId,
     });
+  });
+}
+
+void _manyTracksTests(_App app, _Server server) {
+  test("taking the server's version of 500 tracks asks for 50 of them at a "
+      'time', () async {
+    final h = app();
+    final uuids = [for (var i = 0; i < 500; i++) 't$i'];
+    final edit = await _longAlbumConflict(h, server(), uuids, {
+      'title': 'Theirs',
+    });
+
+    await h.outbox.resolveTakeServer((await h.batchEntry(edit)).id);
+
+    final http = server().http;
+    expect(http.requestsMatching('POST /tracks/lookup'), hasLength(10));
+    expect(http.requestsMatching('GET /tracks/t'), isEmpty);
+    expect(http.lookedUp.toSet(), uuids.toSet());
+    expect(await h.entries(), isEmpty);
+    expect(await h.shown(uuids.last, 'title'), 'Theirs');
+    expect(await h.shown(uuids.first, 'genre'), isNull);
   });
 }
 

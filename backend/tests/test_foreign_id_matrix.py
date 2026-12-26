@@ -73,6 +73,8 @@ LISTED_BODY_IDS = {
     ("POST", "/settings/integrations/lastfm/enable", "body"),
     # The Now Playing notice names a track.
     ("POST", "/settings/integrations/lastfm/now-playing", "body"),
+    # The tracks a lookup asks for.
+    ("POST", "/tracks/lookup", "body"),
 }
 
 # Every route that changes data either carries IDs in its body
@@ -331,6 +333,12 @@ def shared_world(module_app_client: AppClient, shared_world_box: dict[str, World
 def _get_track(w: World) -> None:
     assert w.request("GET", f"/tracks/{w.mine.uuid_id}").status_code == 200  # control
     assert w.request("GET", f"/tracks/{w.theirs.uuid_id}").status_code == 404
+
+
+def _lookup_tracks(w: World) -> None:
+    r = w.request("POST", "/tracks/lookup", json={"uuid_ids": [w.theirs.uuid_id, w.mine.uuid_id]})
+    assert r.status_code == 200, r.text
+    assert [track["uuid_id"] for track in r.json()["tracks"]] == [w.mine.uuid_id]
 
 
 def _patch_track(w: World) -> None:
@@ -1119,6 +1127,7 @@ PROBES = {
     ("POST", "/tracks/batch-edit", "body"): _batch_edit,
     ("GET", "/tracks/batch-edit/{batch_id:uuid}", "batch_id"): _get_batch_edit,
     ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"): _get_track,
+    ("POST", "/tracks/lookup", "body"): _lookup_tracks,
     ("PATCH", "/tracks/{uuid_id:uuid}", "uuid_id"): _patch_track,
     ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"): _stream,
     ("GET", "/cover_art/{cover_art_id}", "cover_art_id"): _cover_art,

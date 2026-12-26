@@ -611,6 +611,19 @@ final serverBusy = refusal(
   retryable: true,
 );
 
+/// A busy server that says how long to wait.
+ServerAnswer busyFor(int seconds) => (
+  503,
+  {
+    'detail': {
+      'error': 'server_busy',
+      'message': 'The server is busy. Nothing was changed.',
+      'retryable': true,
+      'retry_after_s': seconds,
+    },
+  },
+);
+
 final trackPendingDeletion = refusal(
   409,
   'track_pending_deletion',

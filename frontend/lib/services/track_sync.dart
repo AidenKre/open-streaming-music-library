@@ -188,6 +188,12 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return end is NoSyncLine;
   }
 
+  /// [refreshTrack] for all of [uuidIds], read in one request.
+  Future<bool> refreshTracks(
+    Set<String> uuidIds, {
+    bool rebuildParentFts = true,
+  }) async => throw UnimplementedError();
+
   /// Writes [track], read from the server by a caller that holds the edit
   /// mutex. So it claims no run.
   Future<void> storeTrack(String bindingToken, ClientTrackDto track) =>

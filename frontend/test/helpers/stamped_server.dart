@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'taken_history.dart';
+import 'track_lookup.dart';
 
 /// The instance the test session is bound to, and another one.
 const boundInstance = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
@@ -60,6 +61,10 @@ class StampedServer {
   FutureOr<(int, Object?)> Function(String uuid) onGetTrack = (_) =>
       (404, {'detail': 'gone'});
 
+  /// The tracks that lookups of many tracks asked for, in order.
+  /// [onGetTrack] answers for each of them.
+  final lookedUp = <String>[];
+
   /// POST /history (a listen batch; the answer is its acknowledgement).
   /// Default: every event acknowledged.
   (int, Object?) Function(List<String> eventUuids) onPostHistory = (uuids) =>
@@ -100,6 +105,13 @@ class StampedServer {
       }
       if (req.method == 'GET' && segs.length == 2 && segs[0] == 'tracks') {
         final (status, body) = await onGetTrack(segs[1]);
+        return _answer(status, body);
+      }
+      if (req.method == 'POST' && req.url.path == '/tracks/lookup') {
+        final (status, body) = await answerLookup(req.body, (uuid) {
+          lookedUp.add(uuid);
+          return onGetTrack(uuid);
+        });
         return _answer(status, body);
       }
       if (req.method == 'GET' && segs.length == 1 && segs[0] == 'changes') {
