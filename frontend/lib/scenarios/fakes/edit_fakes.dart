@@ -56,8 +56,8 @@ class ScenarioEdits implements EditOutbox {
   }) async {}
 
   @override
-  Future<TrackEditStanding> sendTrackEdit(String uuidId) async =>
-      isOffline ? TrackEditStanding.waiting : TrackEditStanding.saved;
+  Future<EditStanding> sendTrackEdit(String uuidId) async =>
+      isOffline ? EditStanding.waiting : EditStanding.saved;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
