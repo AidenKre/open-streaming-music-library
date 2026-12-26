@@ -650,7 +650,7 @@ void main() {
         first,
         reason: 'a metadata update keeps the created source',
       );
-      await controller!.rebuildCurrentSource();
+      await controller!.rebuildStreams();
       await pumpEventQueue();
       final rebuilt = seen.last;
       expect(rebuilt.transitionCause, PlaybackTransitionCause.qualityRebuild);
@@ -843,7 +843,7 @@ void main() {
       await pumpEventQueue();
       expect(calls, isEmpty, reason: 'nothing changed the second time');
       clearInteractions(player);
-      await controller!.rebuildCurrentSource();
+      await controller!.rebuildStreams();
       await pumpEventQueue();
       expect(calls, [
         'remove@0',
@@ -3043,7 +3043,7 @@ void main() {
           () => player.seek(any(), index: any(named: 'index')),
         ).thenAnswer((_) async {});
         await seeded(); // b at 1
-        await controller!.rebuildCurrentSource();
+        await controller!.rebuildStreams();
         await pumpEventQueue();
         // The plugin plays c at 1 once b is removed; b' inserted at 1 pushes
         // c to 2; the seek brings it back to b' at 1.
@@ -3142,7 +3142,7 @@ void main() {
       test('a quality rebuild of the last source, reported late (the '
           'plugin falls back to the item before it, then the seek)', () async {
         await seeded(current: 4); // d at 3, last
-        await controller!.rebuildCurrentSource();
+        await controller!.rebuildStreams();
         await pumpEventQueue();
         await reportAll([2, 3]);
         expect(
@@ -3159,7 +3159,7 @@ void main() {
       test('a quality rebuild of the last source with only the final '
           'report: certain on the playing item', () async {
         await seeded(current: 4);
-        await controller!.rebuildCurrentSource();
+        await controller!.rebuildStreams();
         await pumpEventQueue();
         await reportAll([3]);
         expect(failures, isEmpty);
@@ -3181,7 +3181,7 @@ void main() {
           final index = inv.namedArguments[#index] as int?;
           if (index != null) report(index);
         });
-        await controller!.rebuildCurrentSource();
+        await controller!.rebuildStreams();
         await pumpEventQueue();
         expect(failures, isEmpty);
         expect(items, isEmpty);
@@ -3199,7 +3199,7 @@ void main() {
           );
           await pumpEventQueue();
           seen.clear();
-          await controller!.rebuildAllSources();
+          await controller!.rebuildStreams();
           await pumpEventQueue();
           await reportAll([0]);
           expect(failures, isEmpty);
@@ -3212,7 +3212,7 @@ void main() {
       test('a quality rebuild of every source while the first item '
           'plays, reported once: confirmed, ticks certain again', () async {
         await seeded(current: 1); // a at 0
-        await controller!.rebuildAllSources();
+        await controller!.rebuildStreams();
         await pumpEventQueue();
         await reportAll([0]);
         expect(failures, isEmpty);
@@ -3235,7 +3235,7 @@ void main() {
         'report is ambiguous (c sat at that index too), so uncertain',
         () async {
           await seeded(); // b at 1
-          await controller!.rebuildCurrentSource();
+          await controller!.rebuildStreams();
           await pumpEventQueue();
           await reportAll([1]);
           expect(failures, isEmpty);
@@ -3612,34 +3612,26 @@ void main() {
 
     tearDown(() => sub.cancel());
 
-    for (final all in [false, true]) {
-      test('a ${all ? 'full' : 'current-source'} quality rebuild whose '
-          'seek is dropped while loading is a typed failure', () async {
-        await controller!.setSeed(
-          [
-            _entry(itemId: 1, playPosition: 0, uuidId: 'u1'),
-            _entry(itemId: 2, playPosition: 1, uuidId: 'u2'),
-          ],
-          currentItemId: 1,
-          sessionId: 7,
-        );
-        await pumpEventQueue();
-        when(
-          () => player.processingState,
-        ).thenReturn(ja.ProcessingState.loading);
-        when(() => player.position).thenReturn(const Duration(seconds: 9));
-        if (all) {
-          await controller!.rebuildAllSources();
-        } else {
-          await controller!.rebuildCurrentSource();
-        }
-        await pumpEventQueue();
-        expect(failures.single.command, EngineCommand.seek);
-        expect(failures.single.reason, EngineCommandFailureReason.dropped);
-        expect(failures.single.position, const Duration(seconds: 9));
-        expect(failures.single.target?.itemId, 1);
-      });
-    }
+    test('a quality rebuild whose seek is dropped while loading is a typed '
+        'failure', () async {
+      await controller!.setSeed(
+        [
+          _entry(itemId: 1, playPosition: 0, uuidId: 'u1'),
+          _entry(itemId: 2, playPosition: 1, uuidId: 'u2'),
+        ],
+        currentItemId: 1,
+        sessionId: 7,
+      );
+      await pumpEventQueue();
+      when(() => player.processingState).thenReturn(ja.ProcessingState.loading);
+      when(() => player.position).thenReturn(const Duration(seconds: 9));
+      await controller!.rebuildStreams();
+      await pumpEventQueue();
+      expect(failures.single.command, EngineCommand.seek);
+      expect(failures.single.reason, EngineCommandFailureReason.dropped);
+      expect(failures.single.position, const Duration(seconds: 9));
+      expect(failures.single.target?.itemId, 1);
+    });
 
     test('after a failed pause the next seed resets the plugin first, '
         'with no stop observation', () async {
@@ -3947,7 +3939,7 @@ void main() {
     test('a quality rebuild of the current source keeps it a stream', () async {
       await seedRemote();
       controller!.setStreamQuality('320');
-      await controller!.rebuildCurrentSource();
+      await controller!.rebuildStreams();
       await pumpEventQueue();
       expect(inserted.single.$2.scheme, isNot('file'));
       expect(inserted.single.$2.queryParameters['quality'], '320');
@@ -4005,7 +3997,7 @@ void main() {
     test('a full quality rebuild keeps every applied kind', () async {
       await seedRemote();
       controller!.setStreamQuality('320');
-      await controller!.rebuildAllSources();
+      await controller!.rebuildStreams();
       await pumpEventQueue();
       await controller!.addEntries([
         _entry(itemId: 3, playPosition: 2, uuidId: 'u3'),

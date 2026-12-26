@@ -81,9 +81,9 @@ class LoadedQueue {
     _follow();
   }
 
-  /// Has the engine build its streams again, [all] of them or the current one.
-  Future<void> rebuildSources({required bool all}) async {
-    await (all ? _engine.rebuildAllSources() : _engine.rebuildCurrentSource());
+  /// Has the engine build its streams again.
+  Future<void> rebuildStreams() async {
+    await _engine.rebuildStreams();
     _follow();
   }
 

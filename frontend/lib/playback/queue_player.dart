@@ -232,11 +232,10 @@ class QueuePlayer extends Notifier<AudioState>
       _player.setStreamQuality(next);
       if (previous != null) {
         _sourceConfigVersion++;
-        final kind = ref.read(streamQualityChangeKindProvider);
         // Through the lane: never interleaved with a structural operation,
         // and at the position (and item) current when it runs.
-        if (kind != null) {
-          _runTask('quality rebuild', () => _rebuildForQuality(kind));
+        if (ref.read(streamQualityChangeKindProvider) != null) {
+          _runTask('quality rebuild', _rebuildForQuality);
         }
       }
     }, fireImmediately: true);
@@ -400,17 +399,9 @@ class QueuePlayer extends Notifier<AudioState>
     );
   }
 
-  /// Buffered tracks switch to the new quality: all of them, or for a temporary
-  /// change only the current one, which spares the window ahead.
-  Future<void> _rebuildForQuality(QualityChangeKind kind) async {
+  Future<void> _rebuildForQuality() async {
     if (state.queue.sessionId == null || _stopped != null) return;
-    final all = kind == QualityChangeKind.full;
-    // A downloaded file sounds the same at any stream quality: rebuilding it
-    // would only interrupt playback.
-    final item = _player.currentItemId;
-    final kindOfItem = item == null ? null : _player.sourceKindOf(item);
-    if (!all && kindOfItem == PlaybackSourceKind.local) return;
-    await _loaded.rebuildSources(all: all);
+    await _loaded.rebuildStreams();
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------

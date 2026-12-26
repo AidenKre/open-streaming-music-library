@@ -49,8 +49,7 @@ Future<JustAudioEngine> _seeded(
 
 void _waitingSeekTests() {
   final rebuilds = <String, Future<void> Function(JustAudioEngine)>{
-    'the current source': (engine) => engine.rebuildCurrentSource(),
-    'all sources': (engine) => engine.rebuildAllSources(),
+    'the streams': (engine) => engine.rebuildStreams(),
     'the sources without a token': (engine) =>
         engine.refreshWithheldMediaTokens(),
   };
@@ -94,18 +93,9 @@ Future<(JustAudioEngine, PlaylistAudioPlugin)> _playedOn(
 }
 
 void _playedOnTests() {
-  test('it is not left when the current source is built again', () async {
+  test('it is gone back to after the streams are built again', () async {
     final (engine, plugin) = await _playedOn(
-      (engine) => engine.rebuildCurrentSource(),
-    );
-
-    expect(plugin.places, [10]);
-    expect(engine.currentItemId, 2);
-  });
-
-  test('it is gone back to after all sources are built again', () async {
-    final (engine, plugin) = await _playedOn(
-      (engine) => engine.rebuildAllSources(),
+      (engine) => engine.rebuildStreams(),
     );
     await plugin.endMove();
 

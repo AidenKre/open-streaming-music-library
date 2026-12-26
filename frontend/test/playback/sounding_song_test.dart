@@ -1,0 +1,273 @@
+// What must not cut off or move the song that sounds: a new place in the
+// queue, a sync, another stream quality, something loaded anew and a move.
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
+import 'package:frontend/playback/just_audio_engine.dart';
+import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/services/settings_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:just_audio/just_audio.dart' as ja;
+
+import '../helpers/playlist_audio_plugin.dart';
+import '../helpers/queue_fixtures.dart';
+import '../helpers/running_queue.dart';
+
+const _place = Duration(minutes: 1, seconds: 30);
+
+/// More tracks than the engine holds: the one at [_far] is not loaded.
+final _many = [for (var i = 0; i < 200; i++) 't$i'];
+const _far = 150;
+
+void main() {
+  _newPlaceTests();
+  _offlineSyncTests();
+  _qualityTests();
+  _endTests();
+  _moveTests();
+}
+
+/// Records the index of each source that is taken out, and the track and
+/// quality of each one that is put in. With [reportsLate] a removal before the
+/// playing source is told only by the test, as some platforms do it late.
+class _Plugin extends PlaylistAudioPlugin {
+  bool reportsLate = false;
+  final removed = <int>[];
+  final inserted = <(String, String?)>[];
+
+  @override
+  Future<void> insertAudioSource(int index, ja.AudioSource source) async {
+    final uri = (source as ja.UriAudioSource).uri;
+    inserted.add((uri.pathSegments[1], uri.queryParameters['quality']));
+    await super.insertAudioSource(index, source);
+  }
+
+  @override
+  Future<void> removeAudioSourceAt(int index) async {
+    removed.add(index);
+    if (!reportsLate) await super.removeAudioSourceAt(index);
+  }
+}
+
+void _newPlaceTests() {
+  group('a new place of the playing song', () {
+    test('offline it plays on when its new place is reported late, and a '
+        'move onto another stream is still not taken', () async {
+      final plugin = _Plugin()..reportsLate = true;
+      var offline = false;
+      final engine = JustAudioEngine(
+        plugin,
+        streamBaseUrl: 'http://server:9',
+        isOfflineFn: () => offline,
+      );
+      addTearDown(engine.dispose);
+      final unplayable = <int>[];
+      engine.unavailableAdvanceStream.listen((a) => unplayable.add(a.itemId));
+      await engine.setSeed([
+        playbackEntry(1),
+        playbackEntry(2),
+        playbackEntry(3),
+      ], currentItemId: 2);
+      await pumpEventQueue();
+      offline = true;
+
+      await engine.removeItem(1);
+      await pumpEventQueue();
+      plugin.moveTo(0);
+      await pumpEventQueue();
+
+      expect(unplayable, isEmpty);
+      expect(engine.currentItemId, 2);
+
+      plugin.moveTo(1);
+      await pumpEventQueue();
+      expect(unplayable, [3]);
+      expect(engine.currentItemId, 2);
+    });
+  });
+}
+
+void _offlineSyncTests() {
+  group('a sync that ends offline', () {
+    test('leaves the playing stream, the next one loads the new file, and a '
+        'refused stream is loaded anew also offline', () async {
+      const uuids = ['c', 'b', 'a'];
+      final queue = await RunningQueue.create(uuids);
+      await queue.setFileVersions(1);
+      await queue.start(uuids, at: 'b');
+      await queue.playTo(_place);
+      final sound = queue.sound();
+      final loads = queue.engine.seedCalls.length;
+
+      queue.goOffline();
+      await queue.syncBringsFile('b', 2);
+      expect(queue.sound(), sound);
+      expect((await queue.loadedVersions())['b'], 1);
+
+      await queue.goOnline();
+      await queue.syncBringsFile('b', 2);
+      expect(queue.engine.seedCalls, hasLength(loads + 1));
+      expect(queue.engine.seedCalls.last.initialPosition, _place);
+      expect((await queue.loadedVersions())['b'], 2);
+
+      // The address is refused, and the connection is lost before the answer
+      // about the file is there: nothing sounds that could be kept.
+      final answer = queue.server.heldAnswer = Completer<void>();
+      queue.server.fileVersions['b'] = 3;
+      final asked = queue.nextTask('source failure');
+      queue.engine.emitSourceFailure(sourceId: 1);
+      final refusal = await asked;
+      queue.goOffline();
+      final loaded = queue.nextTask('new files');
+      answer.complete();
+      await refusal.settled;
+      await (await loaded).settled;
+      await queue.settled();
+      expect(queue.engine.seedCalls, hasLength(loads + 2));
+      expect((await queue.loadedVersions())['b'], 3);
+    });
+  });
+}
+
+/// The queue c, b, a at b, [_place] into it, over the real engine.
+Future<(RunningQueue, _Plugin)> _streamingB({
+  List<String> downloaded = const [],
+}) async {
+  const uuids = ['c', 'b', 'a'];
+  final plugin = _Plugin();
+  final engine = JustAudioEngine(plugin, streamBaseUrl: 'http://server:9');
+  addTearDown(engine.dispose);
+  final queue = await RunningQueue.create(
+    uuids,
+    downloaded: downloaded,
+    playedBy: engine,
+    api: testApiClient(
+      'http://s',
+      MockClient((_) async => http.Response('{"quality": "128"}', 200)),
+    ),
+  );
+  await queue.start(uuids, at: 'b');
+  await pumpEventQueue();
+  plugin.tick(_place);
+  await pumpEventQueue();
+  return (queue, plugin);
+}
+
+/// Runs [change] and waits until the engine has built what it makes anew.
+Future<void> _rebuilt(
+  RunningQueue queue,
+  Future<void> Function(SettingsNotifier settings) change,
+) async {
+  final started = queue.nextTask('quality rebuild');
+  await change(queue.container.read(settingsProvider.notifier));
+  await queue.container.pump();
+  await (await started).settled;
+  await pumpEventQueue();
+}
+
+void _qualityTests() {
+  group('another stream quality', () {
+    test('as the default it does not touch the downloaded song that plays, '
+        'and builds the streams around it anew', () async {
+      final (queue, plugin) = await _streamingB(downloaded: ['b']);
+      final seeks = [...plugin.places];
+
+      await _rebuilt(queue, (settings) => settings.setStreamQualityFull('128'));
+
+      expect(plugin.inserted, [('c', '128'), ('a', '128')]);
+      expect(plugin.removed, [0, 2]);
+      expect(plugin.places, seeks);
+    });
+
+    test('for this session it changes the playing stream and those loaded '
+        'ahead at once', () async {
+      final (queue, plugin) = await _streamingB();
+
+      await _rebuilt(
+        queue,
+        (settings) async => settings.setStreamQualityTemporary('320'),
+      );
+
+      expect(plugin.inserted, [('c', '320'), ('b', '320'), ('a', '320')]);
+      expect(plugin.places.last, _place.inSeconds);
+      expect(plugin.currentIndex, 1);
+    });
+  });
+}
+
+void _endTests() {
+  group('the ended track, loaded anew', () {
+    test('plays from its start at Play and is saved so; played again and '
+        'paused, Play goes on where it was', () async {
+      const nearTheEnd = Duration(minutes: 3);
+      final queue = await RunningQueue.create(['b', 'a']);
+      await queue.start(['b', 'a'], at: 'a');
+      await queue.playTo(nearTheEnd);
+      await queue.playToTheEnd();
+
+      // As after a download or another quality: ready there again, at rest.
+      queue.engine.emitPlayerState(
+        const EngineTransportState(false, EngineProcessingState.ready),
+      );
+      await pumpEventQueue();
+      await queue.player.pause();
+      expect(await queue.storedPlace(), ('a', 0));
+      await queue.player.togglePlayPause();
+      expect(queue.engine.playedFrom.last, Duration.zero);
+      expect(queue.shown, ('a', Duration.zero, true));
+
+      await queue.playTo(nearTheEnd);
+      await queue.playToTheEnd();
+      await queue.player.skipToTrack((await queue.itemIds()).last);
+      await queue.playTo(_place);
+      await queue.player.pause();
+      await queue.player.resume();
+      expect(queue.engine.playedFrom.last, _place);
+    });
+  });
+}
+
+void _moveTests() {
+  group('a move onto an entry that is not loaded', () {
+    test('by a tap loads it there and seeks nowhere; onto a loaded one it '
+        'seeks once', () async {
+      final queue = await RunningQueue.create(_many);
+      await queue.start(_many, at: 't0');
+      final ids = await queue.itemIds();
+      final loads = queue.engine.seedCalls.length;
+      expect(queue.engine.hasItem(ids[_far]), isFalse);
+
+      await queue.player.skipToTrack(ids[_far]);
+      await queue.settled();
+      expect(queue.engine.seedCalls, hasLength(loads + 1));
+      expect(queue.engine.seekedItems, isEmpty);
+      expect(queue.engine.currentUuid, 't150');
+      expect(queue.engine.wantsPlaying, isTrue);
+
+      await queue.player.skipToTrack(ids[_far + 1]);
+      await queue.settled();
+      expect(queue.engine.seekedItems, [ids[_far + 1]]);
+    });
+
+    test('offline past an unplayable song loads it there and seeks '
+        'nowhere', () async {
+      final queue = await RunningQueue.create(_many, downloaded: ['t150']);
+      await queue.start(_many, at: 't0');
+      final ids = await queue.itemIds();
+      final loads = queue.engine.seedCalls.length;
+      queue.goOffline();
+
+      await queue.moved(() async {
+        queue.engine.emitUnavailableAdvance(
+          UnavailableAdvance(itemId: ids[0], playPosition: 0),
+        );
+      });
+
+      expect(queue.engine.seedCalls, hasLength(loads + 1));
+      expect(queue.engine.currentUuid, 't150');
+      expect(queue.engine.seekedItems, isEmpty);
+    });
+  });
+}

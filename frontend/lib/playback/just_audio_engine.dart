@@ -1003,62 +1003,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     _streamQuality = quality;
   }
 
-  /// Replace only the currently-playing source with one built at the present
-  /// quality and go on where it stands. Used for temporary quality changes so
-  /// the current track rebuffers without touching the rest of the queue.
   @override
-  Future<void> rebuildCurrentSource() async {
-    if (_isDisposed) return;
-    final currentItemId = _committedCurrentItemId;
-    if (currentItemId == null) return;
-    final localIndex = _indexOf(_issued, currentItemId);
-    if (localIndex == null) return;
-
-    final old = _issued[localIndex];
-    final changes = <_Replacement>[
-      (old: old, replacement: _rebuilt(old, old.entry)),
-    ];
-    _issue(changes);
-
-    _structural(
-      PlaybackTransitionCause.qualityRebuild,
-      (generation) =>
-          _replaceNatively(generation, changes, seekItem: currentItemId),
-    );
-  }
-
-  /// Replace all loaded sources with ones built at the present quality and go
-  /// on where the current track stands. Used for full quality changes so the
-  /// entire ahead-buffered window rebuffers.
-  @override
-  Future<void> rebuildAllSources() async {
-    if (_isDisposed) return;
-    final currentItemId = _committedCurrentItemId;
-    if (currentItemId == null) return;
-    if (_indexOf(_issued, currentItemId) == null) return;
-
-    final rebuilt = [
-      for (final source in _issued) _rebuilt(source, source.entry),
-    ];
-    _issued = rebuilt;
-
-    _structural(PlaybackTransitionCause.qualityRebuild, (generation) async {
-      // Read here, behind the seeks that waited.
-      final itemId = _playedOnItem ?? currentItemId;
-      final position = this.position;
-      final count = _applied.length;
-      for (var i = 0; i < count; i++) {
-        if (!await _nativeRemove(generation, 0)) return;
-      }
-      for (var i = 0; i < rebuilt.length; i++) {
-        if (!await _nativeInsert(generation, i, _latest(rebuilt[i]))) return;
-      }
-      final index = _indexOf(_applied, itemId);
-      if (index != null && _live(generation)) {
-        await _nativeSeek(position, _targetOf(_applied[index]), index: index);
-      }
-    });
-  }
+  Future<void> rebuildStreams() => throw UnimplementedError();
 
   /// Queues native work behind earlier native work of this generation. A
   /// work item with a [transitionCause] moves playback: until it (and every
