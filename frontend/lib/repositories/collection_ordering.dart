@@ -29,12 +29,11 @@ abstract final class CollectionOrdering {
 
   /// The whole library (Tracks and Downloaded lists): the artist the track
   /// names, album (both unknown last), disc, track (both missing first), title,
-  /// uuid.
-  /// A track that names another artist than its album, such as a guest, stands
-  /// with that artist, away from the album. The ids keep apart what is ordered
-  /// as one name: the artists "The Band" and "Band", and the albums "The Wall"
-  /// and "Wall" of one artist; tracks without an album stay one group. The
-  /// index `idx_tm_library_queue_order` holds this order.
+  /// uuid. A track that names another artist than its album, such as a guest,
+  /// stands with that artist, away from the album. The ids keep apart what is
+  /// ordered as one name: the artists "The Band" and "Band", and the albums
+  /// "The Wall" and "Wall" of one artist; tracks without an album stay one
+  /// group. The index `idx_tm_library_queue_order` holds this order.
   static final List<OrderParameter> libraryTracks = [
     OrderParameter(column: 'artist', byOrderText: true, nullsLast: true),
     OrderParameter(column: 'artist_id'),
