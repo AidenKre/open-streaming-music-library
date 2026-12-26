@@ -50,7 +50,7 @@ final List<UploadIntentRecord> _files = [
     errorCode: 'storage_limit_exceeded',
   ),
   uploadedFile('Low Hour.flac', .imported, megabytes: 29),
-  uploadedFile('Copper Sky.flac', .duplicate, megabytes: 26),
+  uploadedFile('Copper Sky.flac', .duplicate, megabytes: 26, runId: 'picked'),
 ];
 
 const _sent = {'Still Air.flac': 5.3, 'Open Light.flac': 19.0};
@@ -110,7 +110,7 @@ ScenarioScreen _run() {
                 FileUploadSource(
                   path: '/music/Slow Tide.flac',
                   displayName: 'Slow Tide.flac',
-                  length: 22 * 1024 * 1024,
+                  length: 22000000,
                 ),
               ],
               unavailable: const ['North Pier.flac'],

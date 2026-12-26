@@ -39,7 +39,7 @@ UploadIntentRecord uploadedFile(
 }) => _file(
   name,
   state,
-  bytes: megabytes == null ? null : (megabytes * 1024 * 1024).round(),
+  bytes: megabytes == null ? null : (megabytes * 1000000).round(),
   errorCode: errorCode,
   isPickedHere: isPickedHere,
   runId: runId,
@@ -209,7 +209,7 @@ class ScenarioUploads implements UploadManager {
 
   /// [megabytes] in all of the file [name] are sent.
   void send(String name, double megabytes) =>
-      progressOf(name).value = (megabytes * 1024 * 1024).round();
+      progressOf(name).value = (megabytes * 1000000).round();
 
   /// The file [name] is in another [state] from here on.
   void move(String name, UploadItemState state, {String? errorCode}) =>

@@ -44,6 +44,8 @@ UploadRowReady uploadRow(
     megabytes: megabytes,
     errorCode: errorCode,
     isPickedHere: !isSentElsewhere,
+    // One that the server had already was picked here and never sent.
+    runId: state == .duplicate ? 'picked' : null,
   );
   final overview = UploadsOverview.of(
     availability: availability,
@@ -94,8 +96,8 @@ final approvedRows = approvedRowsWhen(.available);
 
 /// How much of each file has been sent, by its name.
 const _sent = {
-  'Still Air.flac': UploadSent(sizeText: '5.3 MB of 18.0 MB', fraction: 0.3),
-  'Open Light.flac': UploadSent(sizeText: '19.0 MB of 24.0 MB', fraction: 0.78),
+  'Still Air.flac': UploadSent(sizeText: '5.3 MB of 18 MB', fraction: 0.3),
+  'Open Light.flac': UploadSent(sizeText: '19 MB of 24 MB', fraction: 0.78),
 };
 
 const _unknownSent = UploadSent(sizeText: null, fraction: null);
