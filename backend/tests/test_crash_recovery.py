@@ -94,7 +94,7 @@ def test_committed_relocate_survives_a_kill_before_the_journal_delete(
             raise Crash()
 
         with monkeypatch.context() as m:
-            m.setattr(Database, "delete_journal_entry", killed)
+            m.setattr(Database, "delete_journal_entries", killed)
             # Driven through the app's own editor (what PATCH /tracks calls):
             # a BaseException escaping an HTTP handler tears down the
             # TestClient's event-loop portal, which would hide the restart.
@@ -170,7 +170,7 @@ def test_a_second_users_committed_conversion_survives_a_kill_before_the_journal_
             raise Crash()
 
         with monkeypatch.context() as m:
-            m.setattr(Database, "delete_journal_entry", killed)
+            m.setattr(Database, "delete_journal_entries", killed)
             with pytest.raises(Crash):
                 orchestrator._claim_and_run(object())  # a stand-in slot
 

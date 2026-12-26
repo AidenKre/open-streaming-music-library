@@ -311,6 +311,8 @@ DB_WRITES = frozenset(
     {
         "insert_journal_entries",
         "delete_journal_entry",
+        "delete_journal_entries",
+        "finish_swaps",
         "apply_track_metadata_edit",
         "complete_conversion_job",
         "undo_inplace_conversion",
@@ -342,6 +344,7 @@ DB_READS = frozenset(
         "get_user",
         "get_conversion_job",
         "track_path_in_use",
+        "uuids_with_path_in_use",
         "get_audio_identity",
         "list_conversion_jobs_with_status",
         "get_deleting_user_ids",
@@ -1625,19 +1628,16 @@ RUNTIME_PATHS = ("edit", "conversion", "idle")
 
 
 def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) -> tuple:
-    """One runtime recovery path over the rows the writer left: the same track's
-    next edit that writes the file, its next conversion request, or the regular
-    pass. ``held`` says the rows must wait for the next start: then the edit and
-    the request are refused and every row stays. Otherwise the edit and the
-    request are accepted with no row left, and the regular pass finishes exactly
-    the rows whose staged copy is gone, and an in-place edit's row (it replays
-    the staged copy). Returns (the rows were finished by the running server, the revision
-    numbers a next edit took: its own, and one per file of an earlier edit it put in place)."""
+    """One runtime recovery path over the writer's rows: the track's next edit that
+    writes the file, its next conversion request, or the regular pass. ``held``: the
+    rows wait for the next start, so the first two are refused and every row stays.
+    Else both are accepted with no row left, and the pass finishes each row but a
+    conversion's with a staged copy. Returns (rows finished, revisions an edit took)."""
     rows = world.journal()
     finishable = [
         r
         for r in rows
-        if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
+        if r["intent"] != "convert" or not (r["temp_path"] and Path(r["temp_path"]).exists())
     ]
     world.recorder.begin(f"runtime {path}")
     finished, edited = False, 0
@@ -1681,7 +1681,7 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     left = [
         r
         for r in world.journal()
-        if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
+        if r["intent"] != "convert" or not (r["temp_path"] and Path(r["temp_path"]).exists())
     ]
     assert world.regular_pass() == (0 if held else len(left)), "the second regular pass"
     if held or not left:

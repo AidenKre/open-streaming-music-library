@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 import httpx
 import pytest
@@ -186,6 +186,36 @@ class FileRig(Rig):
     def path(self, track: Track) -> Path:
         """Where the track's row says its file is now."""
         return Path(self.track(track.uuid_id).file_path)
+
+    def add_album(self, count: int = 3) -> list[Track]:
+        """``count`` tracks of one album, in the order a batch takes them."""
+        names = ("Airbag", "Lucky", "Electioneering", "Karma", "Climbing", "Tourist", "Exit")
+        return sorted((self.add_file(name) for name in names[:count]), key=lambda t: t.uuid_id)
+
+    def reservations(self) -> list[tuple[Any, ...]]:
+        return self.sql("SELECT purpose, bytes FROM storage_reservations")
+
+    def held_at_each_copy(self) -> list[object]:
+        """Filled with the reservations there are each time a copy begins."""
+        held: list[object] = []
+        copy = cast("Callable[..., None]", self.writer)
+
+        def watched(*args: object, **kwargs: object) -> None:
+            held.append(self.reservations())
+            copy(*args, **kwargs)
+
+        self.patch.setattr(track_editor, "write_metadata_tags", watched)
+        return held
+
+    def note_held_at_the_save(self, held: list[object]) -> None:
+        """The save adds the reservations there are when it begins to ``held``."""
+        save = cast("Callable[..., object]", self.db.apply_batch_metadata_edit)
+
+        def watched(*args: object, **kwargs: object) -> object:
+            held.append(self.reservations())
+            return save(*args, **kwargs)
+
+        self.patch.setattr(self.db, "apply_batch_metadata_edit", watched)
 
     def tags(self, track: Track) -> dict[str, str | None]:
         """The tags in the track's file, which must hold the track's own audio."""

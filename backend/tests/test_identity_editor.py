@@ -205,31 +205,32 @@ def test_a_missing_master_edit_leaves_identity_byte_identical(tmp_path: Path) ->
 # --- in place (the DB commits before os.replace) ----------------------------------
 
 
-def test_an_in_place_edit_marks_after_the_replace_and_before_the_journal_delete(
+def test_an_in_place_edit_marks_after_the_replace_as_it_ends_its_journal_row(
     tmp_path: Path, fake_masters: _MastersWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library, audio, db, track, _before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     at_replace, at_journal_delete = [], []
-    real_replace, real_delete = os.replace, db.delete_journal_entry
+    real_replace, real_finish = os.replace, db.finish_swaps
 
     def replace(src: Path, dst: Path) -> None:
         at_replace.append(must(_identity(db, track.uuid_id))["generation"])
         return real_replace(src, dst)
 
-    def delete_journal_entry(entry_id: int, **kwargs: int) -> None:
+    def finish_swaps(entry_ids: list[int], **kwargs: object) -> None:
         at_journal_delete.append(must(_identity(db, track.uuid_id))["generation"])
-        return real_delete(entry_id, **kwargs)
+        real_finish(entry_ids, **kwargs)
+        at_journal_delete.append(must(_identity(db, track.uuid_id))["generation"])
 
     monkeypatch.setattr(track_editor_mod.os, "replace", replace)
-    monkeypatch.setattr(db, "delete_journal_entry", delete_journal_entry)
+    monkeypatch.setattr(db, "finish_swaps", finish_swaps)
     _, written = _editor(library, wakeup).apply_edit(
         _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
     )
 
     assert written is True and audio.is_file()
     assert at_replace == [3], "the edit's own commit must not mark: the bytes are not in place yet"
-    assert at_journal_delete == [4]
+    assert at_journal_delete == [3, 4], "marked in the commit that ends the row"
     assert _tag_write_marked(must(_identity(db, track.uuid_id)))
     assert wakeup.seen == [4]
 
@@ -416,7 +417,7 @@ def test_an_in_place_edit_whose_mark_fails_still_succeeds_and_recovery_marks(
         raise sqlite_error("database is locked")
 
     with monkeypatch.context() as locked_mark:
-        locked_mark.setattr(db, "mark_audio_identity_stale", locked)
+        locked_mark.setattr(db, "finish_swaps", locked)
         rev, written = _editor(library, wakeup).apply_edit(
             _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
         )
