@@ -1,9 +1,8 @@
-// Uploads' "Sync & storage" diagnostics row. The model counts this binding's
+// Uploads' "Sync & storage" diagnostics row. The model counts this sign-in's
 // files still to send (pending) and those held back until the user acts
-// (quarantined: reselect, changed source, refused allocation), this binding's
-// runs that are still preparing their files or wait for their folder, plus rows
-// left by an earlier sign-in, which will never be sent; the view only observes
-// it.
+// (quarantined: reselect, changed source, refused allocation), and its runs
+// that are still preparing their files or wait for their folder; the view only
+// observes it.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,7 +50,7 @@ void main() {
       c = testContainer(db: db);
     });
 
-    test('pending, quarantined and earlier-sign-in counts', () async {
+    test('pending and quarantined count only this sign-in', () async {
       for (final (i, s) in [
         ('p1', 'allocating'),
         ('p2', 'allocated'),
@@ -69,6 +68,7 @@ void main() {
         await _insert(db, i, s, token: token);
       }
       await _insert(db, 'old', 'allocated', token: 'earlier-token');
+      await _insert(db, 'old2', 'rejected', token: 'earlier-token');
 
       final seen = <UploadDiagnostics>[];
       final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
@@ -80,7 +80,6 @@ void main() {
       final d = seen.last;
       expect(d.pending, 4);
       expect(d.quarantined, 3);
-      expect(d.earlierSignIn, 1);
     });
 
     test('runs preparing or waiting for their folder are counted; other states '
@@ -104,7 +103,6 @@ void main() {
       expect(d.waitingForFolder, 1);
       expect(d.pending, 0);
       expect(d.quarantined, 0);
-      expect(d.earlierSignIn, 0);
     });
 
     test('follows run writes', () async {
@@ -203,7 +201,6 @@ void main() {
           quarantined: 1,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       );
       await tester.pump();
@@ -219,7 +216,6 @@ void main() {
           quarantined: 0,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       );
       await tester.pump();
@@ -234,7 +230,6 @@ void main() {
           quarantined: 0,
           waitingForFolder: 0,
           preparing: 0,
-          earlierSignIn: 0,
         ),
       );
       await tester.pump();
@@ -260,7 +255,6 @@ void main() {
               quarantined: 0,
               waitingForFolder: waitingForFolder,
               preparing: preparing,
-              earlierSignIn: 0,
             ),
           );
           await tester.pump();

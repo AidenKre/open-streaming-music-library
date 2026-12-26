@@ -13,7 +13,7 @@ final Override settingsRowsOverride = contributedSettingsRowsProvider
           LinkRow(
             id: 'licences',
             title: 'Licences',
-            keywords: ['fonts', 'open source'],
+            keywords: ['licenses', 'fonts', 'open source'],
             destination: OpenLicences(),
           ),
         ],
