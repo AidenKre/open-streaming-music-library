@@ -9,10 +9,10 @@ from typing import Any
 from app.services import audio_identity
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
-from app.services.file_ops import COPY_BLOCK_BYTES
 from app.services.identity_reasons import is_content_failure
 from app.services.metadata import (
     ProbeUnavailable,
+    confirmed_probe,
     get_track_metadata,
     probe_unavailable_raises,
 )
@@ -45,15 +45,13 @@ def read_audio(path: Path) -> AudioReading:
     """A timed probe of ``path`` and, when it reads as audio, its exact hash."""
     try:
         with probe_unavailable_raises():
-            metadata = get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
+            metadata = confirmed_probe(
+                lambda: get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S), path
+            )
             if metadata is None:
-                # ffprobe answers the same way when a read fails: only a file that
-                # reads to its end, and is then refused again, is refused.
-                if not _reads_to_the_end(path):
-                    return AudioReading(PROBE_UNKNOWN, None, None)
-                metadata = get_track_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
-                if metadata is None:
-                    return AudioReading(PROBE_REFUSED, None, None)
+                # A file that is gone was not refused.
+                probe = PROBE_REFUSED if path.is_file() else PROBE_UNKNOWN
+                return AudioReading(probe, None, None)
         exact = audio_identity.compute_exact(
             path, metadata.codec, options=ToolOptions(held=ToolLane.STARTUP)
         )
@@ -64,16 +62,6 @@ def read_audio(path: Path) -> AudioReading:
     except Exception as e:  # noqa: BLE001
         logger.warning("recovery could not read a file: %s", type(e).__name__)
         return AudioReading(PROBE_UNKNOWN, None, None)
-
-
-def _reads_to_the_end(path: Path) -> bool:
-    try:
-        with open(path, "rb") as f:
-            while f.read(COPY_BLOCK_BYTES):
-                pass
-        return True
-    except OSError:
-        return False
 
 
 def _hash_unknown(reading: AudioReading) -> bool:

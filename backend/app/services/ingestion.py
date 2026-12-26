@@ -54,6 +54,7 @@ from app.services.import_outcome import (
 from app.services.metadata import (
     SHORT_PROBE_MAX_STDOUT_BYTES,
     ProbeUnavailable,  # re-exported: ingestion.ProbeUnavailable
+    confirmed_probe,
     probe_registration,
     probe_timeout,
     tool_options,
@@ -94,7 +95,7 @@ _LOOSE_SET_ASIDE = frozenset(
 TOOL_UNAVAILABLE_LINE = (
     "A file in an import folder was not imported now: "
     "a tool it needs could not run or did not finish in time, "
-    "or the library file already under its name could not be read. "
+    "or the file, or the library file already under its name, could not be read. "
     f"It is tried again every {LOOK_INTERVAL_S // 60} minutes while it stays unchanged."
 )
 
@@ -611,13 +612,12 @@ class Ingestor:
     ) -> ImportOutcome:
         try:
             with tool_options(ToolOptions(registry=self.ctx.probe_registry)):
-                passed = does_music_pass_quick_check(path)
+                passed = confirmed_probe(lambda: does_music_pass_quick_check(path), path, source)
         except ProbeUnavailable:
             # This member's environmental outcome: an archive's later members are still tried.
             return ImportOutcome.TOOL_UNAVAILABLE
         if not passed:
-            # A file that left its path during the check is an
-            # attempt to redo, not a refusal of its content.
+            # Left its path during the check: an attempt to redo, not a refusal of its content.
             return (
                 ImportOutcome.CHANGED if left_its_path(path, source) else ImportOutcome.FAILS_CHECK
             )

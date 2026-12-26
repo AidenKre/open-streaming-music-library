@@ -57,6 +57,7 @@ from app.services.import_outcome import (
 from app.services.metadata import (
     CoverArtTooLarge,
     ProbeUnavailable,
+    confirmed_probe,
     extract_cover_art_bytes,
     get_track_metadata,
     nfc_text,
@@ -320,7 +321,6 @@ class Organizer:
         if self.ctx.should_copy_files:
             raise NotImplementedError("Organizer does not support copying yet")
 
-        # The case of organizing and moving (not copying).
         # A loose import file is looked at and moved inside its folder, opened once by the ingest.
         source = opened_source.get()
         if source is not None and source.path != file_path:
@@ -360,7 +360,9 @@ class Organizer:
                 probe_unavailable_raises(),
                 tool_options(ToolOptions(registry=self.ctx.probe_registry)),
             ):
-                trackmetadata = get_track_metadata(file_path=file_path)
+                trackmetadata = confirmed_probe(
+                    lambda: get_track_metadata(file_path=file_path), file_path, source
+                )
         except ProbeUnavailable:
             tell_operator(
                 "ffprobe unavailable for %s of user %s", file_path.name, self.ctx.owner_id
@@ -368,8 +370,7 @@ class Organizer:
             return ImportOutcome.TOOL_UNAVAILABLE
 
         if trackmetadata is None or trackmetadata.is_empty():
-            # A file that left its path during the check is an
-            # attempt to redo, not a refusal of its content.
+            # Left its path during the check: an attempt to redo, not a refusal of its content.
             if left_its_path(file_path, source):
                 return ImportOutcome.CHANGED
             operator_logger.warning(
@@ -396,8 +397,7 @@ class Organizer:
             safe_name, trackmetadata, self.ctx.music_library_dir
         )
 
-        # Explicit raise (not assert) so it holds under ``python -O``; checked
-        # before anything touches the disk.
+        # Checked before anything touches the disk.
         assert_within(destination_path, self.ctx.music_library_dir)
 
         # Internal dirs (.staging, .uploads, ...) are never a library home.

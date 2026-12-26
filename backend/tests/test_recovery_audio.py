@@ -32,7 +32,6 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity, organizer
 from app.services import metadata as metadata_mod
-from app.services import recovery_audio as recovery_audio_mod
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import (
     CaptureOverflow,
@@ -553,7 +552,7 @@ def test_unopenable_leftover_is_not_unreadable(
     def cannot_open(*args: object, **kwargs: object) -> NoReturn:
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(recovery_audio_mod, "open", cannot_open, raising=False)
+    monkeypatch.setattr(metadata_mod, "open", cannot_open, raising=False)
 
     reading = read_audio(path)
 
@@ -606,10 +605,12 @@ def test_a_read_error_behind_the_first_bytes_leaves_the_leftover(
 
     _probe_answers(monkeypatch, REFUSAL, REFUSAL)
     monkeypatch.setattr(
-        recovery_audio_mod, "open", lambda *a: FailsBehindTheStart(b"abcd"), raising=False
+        metadata_mod, "open", lambda *a, **k: FailsBehindTheStart(b"abcd"), raising=False
     )
+    path = tmp_path / "a.m4a"
+    path.write_bytes(b"abcd")
 
-    reading = read_audio(tmp_path / "a.m4a")
+    reading = read_audio(path)
 
     assert reading.probe == PROBE_UNKNOWN
     assert leftover_verdict(reading, OK_A) == LEAVE
