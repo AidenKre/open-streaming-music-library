@@ -1,5 +1,5 @@
 // The session model (SessionService):
-//  * a session URL always has a binding row (provisional);
+//  * a session URL always has a binding row;
 //  * every connection is verified through the gate; playback readiness
 //    (restore) waits for the verdict on an online start;
 //  * a different server found at the saved URL leaves the app BLOCKED: it

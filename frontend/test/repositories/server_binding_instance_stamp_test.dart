@@ -4,8 +4,7 @@
 // the body runs:
 //  * a different instance throws ServerInstanceChangedException and writes
 //    nothing (the body never runs, so no rows, no cursor, no flag);
-//  * no stamp (an older server) or a binding without a known instance
-//    (legacy-unbound) is not checked;
+//  * no stamp (an older server) is not checked;
 //  * the comparison ignores case and surrounding whitespace (UUIDs);
 //  * the fence still wins: a fenced token is BindingFencedException.
 //  * the exception's text never carries either instance id.

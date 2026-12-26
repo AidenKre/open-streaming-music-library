@@ -115,7 +115,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     required String uuidId,
     required String targetCodec,
     required int? targetBitrateKbps,
-    required int? baseRevision,
+    required int baseRevision,
   }) async {
     final job = await ref
         .read(jobsApiProvider)
