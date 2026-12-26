@@ -58,7 +58,7 @@ void _mergeTests() {
     final h = await _app();
     await h.editTrack('a', {'album': 'Elsewhere'});
     await h.editTrack('c', {'album': 'Morning'});
-    // Under another artist by its tags, and still on the row of the album.
+    // A single given the album's name, under another artist.
     await h.editTrack('s', {'album': 'Morning', 'album_artist': 'Nonet'});
     await h.rename(theBand, 'Quintet');
 
@@ -122,7 +122,6 @@ void _presentArtistTests() {
       placedTrack('b', (8, 'Nonet'), (3, 'Morning'), 1970),
     ], revision: 20);
     await h.editTrack('c', {'album': 'Morning', 'album_artist': 'Nonet'});
-
     await h.editTrack('s', {'album': 'Morning', 'album_artist': 'Nonet'});
 
     final id = await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Jazz'});
