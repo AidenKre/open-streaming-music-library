@@ -110,3 +110,18 @@ def test_a_refused_replay_keeps_the_row_and_is_logged_once_over_two_passes(
     assert temp.read_bytes() == STAGED
     assert master.read_bytes() == ORIGINAL
     assert _identity(db, track.uuid_id) == before
+
+
+def test_the_note_of_a_running_import_is_left_alone_and_not_reported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    db, music, master, _temp, _track, _before = _world(tmp_path)
+    arriving = master.with_name("new.m4a")
+    arriving.write_bytes(ORIGINAL)
+    db.insert_journal_entry("relocate", "new-uuid", new_path=str(arriving))
+
+    assert finish_kept_journal_rows(db, music, TrackLocks()) == 0
+
+    assert [e["uuid_id"] for e in db.list_journal_entries()] == ["new-uuid"]
+    assert arriving.read_bytes() == ORIGINAL
+    assert caplog.records == []
