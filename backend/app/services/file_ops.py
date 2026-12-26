@@ -49,11 +49,34 @@ def directory_lock_key(path: str | Path) -> Path:
     return Path(_fold_path(str(Path(path).resolve())))
 
 
+def _rename_unless_arrived(
+    rename: Callable[[], object],
+    moving: os.stat_result,
+    destination: str | Path,
+    *,
+    dir_fd: int | None = None,
+) -> None:
+    """Run ``rename``. Its error is none when the file ``moving`` is at
+    ``destination`` all the same: a network drive can lose the answer of a rename
+    it made."""
+    try:
+        rename()
+    except OSError:
+        try:
+            there = os.stat(destination, dir_fd=dir_fd, follow_symlinks=False)
+        except OSError:
+            there = None
+        if there is None or not os.path.samestat(moving, there):
+            raise
+
+
 def move_back(destination_path: Path, file_path: Path) -> bool:
     """Undo a ``move_file``: put the file at ``destination_path`` back at
     ``file_path``. False when it could not be moved back."""
     try:
-        destination_path.replace(file_path)
+        _rename_unless_arrived(
+            lambda: destination_path.replace(file_path), os.lstat(destination_path), file_path
+        )
         return True
     except OSError as e:
         logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
@@ -155,16 +178,16 @@ def move_file(
     caller names the refused path once. With ``source`` the file is taken by
     its name in that opened folder, never through the path."""
     try:
-        source_mode = (
+        moving = (
             os.lstat(file_path)
             if source is None
             else os.stat(source.name, dir_fd=source.folder, follow_symlinks=False)
-        ).st_mode
+        )
     except PermissionError as e:
         return MoveResult(moved=False, refusal=e)
     except OSError:
         return _NOT_MOVED
-    if not stat.S_ISREG(source_mode):
+    if not stat.S_ISREG(moving.st_mode):
         return _NOT_MOVED
     parent = destination_path.parent
 
@@ -186,10 +209,15 @@ def move_file(
         try:
             parent.mkdir(parents=True, exist_ok=True)
             # Fails if moving to a different filesystem, since it is an atomic move
-            if source is None:
-                file_path.replace(destination_path)
-            else:
-                os.rename(source.name, destination_path, src_dir_fd=source.folder)
+            _rename_unless_arrived(
+                lambda: (
+                    file_path.replace(destination_path)
+                    if source is None
+                    else os.rename(source.name, destination_path, src_dir_fd=source.folder)
+                ),
+                moving,
+                destination_path,
+            )
         except PermissionError as e:
             return MoveResult(moved=False, refusal=e)
         except (FileExistsError, OSError) as e:
@@ -400,7 +428,7 @@ def _rename_fallback(source: Path, destination: Path, before_fallback: Hook | No
         before_fallback("rename")
     if not _is_absent(destination):
         return None
-    os.rename(source, destination)
+    _rename_unless_arrived(lambda: os.rename(source, destination), os.lstat(source), destination)
     fsync_dir(destination.parent)
     return "moved"
 
@@ -518,7 +546,9 @@ def _place_temp(temp: Path, destination: Path) -> str | None:
             if not _is_absent(destination):
                 _remove_temp(temp)
                 return None
-            os.rename(temp, destination)
+            _rename_unless_arrived(
+                lambda: os.rename(temp, destination), os.lstat(temp), destination
+            )
             return "renamed"
 
 
@@ -576,11 +606,19 @@ def rollback_move(
         )
         return False
     try:
+        moving = os.lstat(destination_path)
         if source is None:
             original_path.parent.mkdir(parents=True, exist_ok=True)
-            destination_path.replace(original_path)
+            _rename_unless_arrived(
+                lambda: destination_path.replace(original_path), moving, original_path
+            )
         else:
-            os.rename(destination_path, source.name, dst_dir_fd=source.folder)
+            _rename_unless_arrived(
+                lambda: os.rename(destination_path, source.name, dst_dir_fd=source.folder),
+                moving,
+                source.name,
+                dir_fd=source.folder,
+            )
         return True
     except (PermissionError, FileExistsError, OSError) as e:
         operator_logger.warning(

@@ -360,7 +360,7 @@ def ffprobe_for_metadata(
 ) -> dict | None:
     """ffprobe's JSON for ``file_path``, or None. Bounded by ``timeout``
     (default the shared probe bound). A tool that cannot start, a time-out, a
-    kill by any signal, an overflowing or garbled answer is unreadable for now
+    kill by any signal, an overflowing, empty or garbled answer is unreadable for now
     (ProbeUnavailable inside probe_unavailable_raises, else None): startup
     recovery treats only a refusal as the file's own answer, so nothing it
     cannot prove reads as one. Any other non-zero exit is the file's own
@@ -404,7 +404,7 @@ def ffprobe_for_metadata(
         return None
 
     try:
-        return json.loads(completed_process.stdout.decode("utf-8", errors="replace") or "{}")
+        return json.loads(completed_process.stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError as e:
         return _probe_unavailable("ffprobe answered garbage", e)
 

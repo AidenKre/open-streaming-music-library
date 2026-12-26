@@ -157,19 +157,19 @@ class UnpackSlots:
 
 unpack_slots = UnpackSlots()
 
-# Read errors that can pass (an I/O error, no free file descriptor, no memory):
-# they say nothing about the archive, so they are a retryable failure, never a refusal.
-_TRANSIENT_READ_ERRNOS = frozenset(
-    {errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN}
-)
+# libarchive's errnos that can pass (an I/O error, no free file descriptor, no
+# memory): its others describe the archive.
+_TRANSIENT_READ_ERRNOS = (errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN)
 
 
 def is_transient_read_error(exc: BaseException) -> bool:
-    """True for an error carrying one of those errnos: an OSError, libarchive's
-    ArchiveError (it carries errno too), or a BadZipFile zipfile raised over one."""
+    """True when a failed read says nothing about the archive: any error of the system but EINVAL
+    (zipfile's own seek in a broken one), or libarchive's with one of the errnos above."""
     return any(
-        getattr(e, "errno", None) in _TRANSIENT_READ_ERRNOS
-        for e in (exc, getattr(exc, "__context__", None))
+        e.errno not in (None, errno.EINVAL)
+        if isinstance(e, OSError)
+        else getattr(e, "errno", None) in _TRANSIENT_READ_ERRNOS
+        for e in (exc, exc.__context__)
         if e is not None
     )
 
@@ -242,7 +242,7 @@ def _bounded_zip(fp: BinaryIO, limits: ArchiveLimits) -> zipfile.ZipFile:
 
 @contextmanager
 def _zip_read_errors() -> Iterator[None]:
-    """A ZIP that cannot be read is a refusal; an error that can pass is a retryable failure."""
+    """A broken ZIP is a refusal; a read the system failed is a retryable failure."""
     try:
         yield
     except (

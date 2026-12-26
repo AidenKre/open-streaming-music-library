@@ -6,9 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
 from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
+from app.services.file_ops import COPY_BLOCK_BYTES
 from app.services.identity_reasons import is_content_failure
 from app.services.metadata import (
     ProbeUnavailable,
@@ -19,7 +21,7 @@ from app.services.metadata import (
 
 logger = logging.getLogger(__name__)
 
-# How a probe went: it read the file, ffprobe refused it (the file's own answer),
+# How a probe went: it read the file, ffprobe refused it twice (the file's own answer),
 # or nothing is known (timeout, missing tool, unexpected failure).
 PROBE_OK = "ok"
 PROBE_REFUSED = "refused"
@@ -42,19 +44,17 @@ class AudioReading:
 
 
 def read_audio(path: Path) -> AudioReading:
-    """One timed probe of ``path`` and, when it reads as audio, its exact hash."""
+    """A timed probe of ``path`` and, when it reads as audio, its exact hash."""
     try:
-        with probe_unavailable_raises():
-            raw = ffprobe_for_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
-        if raw is None:
-            # ffprobe exits the same way for a file it could not open: only a
-            # file that opens and reads gives the refusal as its own answer.
-            if not _opens(path):
+        metadata = _probe_audio(path)
+        if metadata is None:
+            # ffprobe answers the same way when a read fails: only a file that
+            # reads to its end, and is then refused again, is refused.
+            if not _reads_to_the_end(path):
                 return AudioReading(PROBE_UNKNOWN, None, None)
-            return AudioReading(PROBE_REFUSED, None, None)
-        metadata = build_track_metadata(raw)
-        if metadata is None or metadata.is_empty():
-            return AudioReading(PROBE_REFUSED, None, None)
+            metadata = _probe_audio(path)
+            if metadata is None:
+                return AudioReading(PROBE_REFUSED, None, None)
         exact = audio_identity.compute_exact(
             path, metadata.codec, options=ToolOptions(held=ToolLane.STARTUP)
         )
@@ -67,10 +67,20 @@ def read_audio(path: Path) -> AudioReading:
         return AudioReading(PROBE_UNKNOWN, None, None)
 
 
-def _opens(path: Path) -> bool:
+def _probe_audio(path: Path) -> TrackMetaData | None:
+    """The audio ffprobe finds in ``path``; None when it refuses the file or finds
+    none. Raises ProbeUnavailable."""
+    with probe_unavailable_raises():
+        raw = ffprobe_for_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
+    metadata = None if raw is None else build_track_metadata(raw)
+    return None if metadata is None or metadata.is_empty() else metadata
+
+
+def _reads_to_the_end(path: Path) -> bool:
     try:
         with open(path, "rb") as f:
-            f.read(1)
+            while f.read(COPY_BLOCK_BYTES):
+                pass
         return True
     except OSError:
         return False
