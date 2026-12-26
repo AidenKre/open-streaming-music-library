@@ -20,6 +20,7 @@ GetInfoCollectionState buildGetInfoCollectionState(
     tabName: reading.tabName,
     title: info == null ? null : _titleOf(info, editing.justSaved),
     artist: info is AlbumInfo ? _artistOf(info, editing.justSaved) : null,
+    editedCount: info?.editedTracks.length ?? 0,
     fileCount: info == null ? 0 : writableFilesOf(info),
     facts: info?.facts,
     tags: tags,

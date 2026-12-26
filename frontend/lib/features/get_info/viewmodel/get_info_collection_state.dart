@@ -9,6 +9,7 @@ final class GetInfoCollectionState extends GetInfoEditState {
     required super.tabName,
     required this.title,
     required this.artist,
+    required this.editedCount,
     required this.fileCount,
     required this.facts,
     required super.tags,
@@ -36,6 +37,9 @@ final class GetInfoCollectionState extends GetInfoEditState {
   /// The artist of an album, as a person reads it; null for an artist and when
   /// it is not known.
   final String? artist;
+
+  /// How many tracks an edit changes.
+  final int editedCount;
 
   /// How many files on the server a save can rewrite: a WAV file never is.
   final int fileCount;
@@ -67,6 +71,7 @@ final class GetInfoCollectionState extends GetInfoEditState {
     ...super.fields,
     title,
     artist,
+    editedCount,
     fileCount,
     facts,
     mixed,

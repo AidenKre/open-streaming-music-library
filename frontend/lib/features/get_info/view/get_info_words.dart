@@ -56,7 +56,11 @@ String convertSentence(int tracks) => tracks == 1
     : 'Convert all ${formatCount(tracks)} tracks to another format.';
 
 /// The name of the switch for [files] files on the server, and what it means.
-({String name, String note}) fileSwitchWords(int files) => files == 1
+/// [tracks] is how many tracks are edited, each of which may have such a file.
+({String name, String note}) fileSwitchWords(
+  int files, {
+  required int tracks,
+}) => files == 1
     ? (
         name: 'Update master file on server',
         note:
@@ -66,8 +70,9 @@ String convertSentence(int tracks) => tracks == 1
     : (
         name: 'Update master files on server',
         note:
-            'Rewrites the tags in ${formatCount(files)} master files on the '
-            'server; it may move them.',
+            'Rewrites the tags in ${files == tracks ? 'all ' : ''}'
+            '${formatCount(files)} master files on the server; it may move '
+            'them.',
       );
 
 /// 'On 5 albums and 7 singles.', without what there is none of; null where

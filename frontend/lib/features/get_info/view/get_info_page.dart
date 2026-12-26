@@ -28,6 +28,7 @@ class GetInfoPage extends ConsumerWidget {
       tags: TrackTags(track, state, commands),
       facts: trackFactLines(state.facts),
       convertSentence: convertSentence(1),
+      editedCount: 1,
       fileCount: 1,
     );
   }

@@ -30,6 +30,7 @@ class GetInfoLayout extends StatefulWidget {
     required this.tags,
     required this.facts,
     required this.convertSentence,
+    required this.editedCount,
     required this.fileCount,
   });
 
@@ -44,6 +45,9 @@ class GetInfoLayout extends StatefulWidget {
 
   final List<FactLine> facts;
   final String convertSentence;
+
+  /// How many tracks an edit changes.
+  final int editedCount;
 
   /// How many files on the server a save can rewrite.
   final int fileCount;
@@ -193,6 +197,7 @@ class _WideColumns extends StatelessWidget {
                   page.state,
                   page.commands,
                   files: page.fileCount,
+                  tracks: page.editedCount,
                 ),
               ),
           ],
@@ -239,6 +244,7 @@ class _CompactColumn extends StatelessWidget {
             page.state,
             page.commands,
             files: page.fileCount,
+            tracks: page.editedCount,
           ),
         ),
       const SizedBox(height: 16),

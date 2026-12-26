@@ -85,15 +85,17 @@ class FileWriteSwitch extends StatelessWidget {
     this.commands, {
     super.key,
     required this.files,
+    required this.tracks,
   });
 
   final GetInfoEditState state;
   final GetInfoCommands commands;
   final int files;
+  final int tracks;
 
   @override
   Widget build(BuildContext context) {
-    final (:name, :note) = fileSwitchWords(files);
+    final (:name, :note) = fileSwitchWords(files, tracks: tracks);
     return _buildSwitch(context, name, note);
   }
 

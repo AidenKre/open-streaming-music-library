@@ -32,6 +32,7 @@ class GetInfoCollectionPage extends ConsumerWidget {
       tags: CollectionTags(collection, state, commands),
       facts: facts == null ? const [] : collectionFactLines(facts),
       convertSentence: convertSentence(facts?.trackCount ?? 0),
+      editedCount: state.editedCount,
       fileCount: state.fileCount,
     );
   }

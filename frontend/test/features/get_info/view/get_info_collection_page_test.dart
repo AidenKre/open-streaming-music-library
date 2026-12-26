@@ -119,7 +119,16 @@ void _fileSwitchTests() {
     expect(find.text('Update master files on server'), findsOneWidget);
     expect(
       find.text(
-        'Rewrites the tags in 11 master files on the server; it may move them.',
+        'Rewrites the tags in all 11 master files on the server; it may move '
+        'them.',
+      ),
+      findsOneWidget,
+    );
+
+    await showCollection(tester, albumState(edit: const {}, fileCount: 9));
+    expect(
+      find.text(
+        'Rewrites the tags in 9 master files on the server; it may move them.',
       ),
       findsOneWidget,
     );
