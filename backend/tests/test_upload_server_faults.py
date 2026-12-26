@@ -12,7 +12,8 @@ import pytest
 
 from app.services import cover_art_manager
 from app.services.metadata import TagWriteError
-from app.services.upload_recovery import reconcile_upload_commits
+from app.services.upload_publish import SimulatedCrash
+from app.services.upload_recovery import clean_finished_journal, reconcile_upload_commits
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import WorkLevel
 from tests.cover_art_manager_fixtures import create_manager
@@ -35,7 +36,12 @@ from tests.upload_commit_fixtures import (
     make_commit_worker,
     ready_item,
 )
-from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
+from tests.upload_publish_fixtures import (
+    RecordingSeam,
+    make_publisher,
+    prepared_commit,
+    track_row,
+)
 from tests.upload_recovery_fixtures import png
 from tests.upload_validation_fixtures import detected, item_row
 
@@ -176,6 +182,52 @@ def test_a_start_with_an_unreadable_library_folder_says_the_folder_is_unusable(
     )
 
     assert _refusal(db, commit) == ("review_ready", "library_folder_unusable", UNUSABLE, 0)
+
+
+@pytest.mark.parametrize(
+    ("crash", "work_copy"),
+    [("after_link", "there"), ("after_link", "gone"), ("before_link", "there")],
+)
+def test_a_refused_library_folder_at_a_start_keeps_the_name_of_a_placed_file(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, crash: str, work_copy: str
+) -> None:
+    commit = prepared_commit(db, music)
+    commit["work"].write_bytes(b"audio-A")
+    final = library_root(db, music, db.owner_id) / "Radiohead" / f"{commit['track']}.flac"
+    sql(db, "UPDATE upload_commit_journal SET final_path = ?", (str(final),))
+    final.parent.mkdir(parents=True)
+    with pytest.raises(SimulatedCrash):
+        make_publisher(db, music, seam=RecordingSeam(crash))(journal(db, commit))
+    if work_copy == "gone":
+        commit["work"].unlink()
+    root = library_root(db, music, db.owner_id)
+    outside = tmp_path / "outside"
+    root.rename(outside)
+    root.symlink_to(outside, target_is_directory=True)
+
+    reconcile_upload_commits(
+        db,
+        publisher=make_publisher(db, music),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+        compute_exact=FakeExact(),
+    )
+
+    assert journal(db, commit)["state"] == "failed"
+    assert journal(db, commit)["final_path"] == str(final)
+
+    root.unlink()
+    outside.rename(root)
+    assert final.exists() == (crash == "after_link")
+    assert clean_finished_journal(
+        db,
+        journal(db, commit),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+    )
+    assert not final.exists()
 
 
 def test_publishing_answers_a_broken_library_folder_as_importing_does(

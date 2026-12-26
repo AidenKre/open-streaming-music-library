@@ -266,8 +266,9 @@ def _release_source(
 
 
 def _remove_placed_final(database: Database, row: dict, root: Path, files: ReceiptFiles) -> bool:
-    """``final_path`` is set only when this operation placed it; it goes unless a
-    track of any owner names it. ``root`` is the owner's library root."""
+    """``final_path`` is set when this operation placed it, or may have (a refused
+    library folder); it goes unless a track of any owner names it. ``root`` is the
+    owner's library root."""
     if not row.get("final_path"):
         return True
     final = Path(row["final_path"])

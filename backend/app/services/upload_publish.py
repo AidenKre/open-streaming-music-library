@@ -216,7 +216,7 @@ class UploadPublisher:
             try:
                 placed = self._final_is_placed(prepared)
             except upload_placement.LibraryChanged:
-                placed = False  # a refused folder proves nothing
+                placed = False  # nothing can be looked at; _fail keeps the name
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
                 log.warning("upload commit final name not examined: %s", type(e).__name__)
                 return "error"
@@ -516,7 +516,9 @@ class UploadPublisher:
                 ):
                     final = Path(prepared["final_path"])
             except upload_placement.LibraryChanged:
-                pass  # a refused folder proves nothing, and refuses the import below
+                # Nothing can be looked at. The name carries this import's own track id,
+                # so it is kept: the clean-up removes what may be there once it can.
+                final = Path(prepared["final_path"])
             except organizer.LinkUnknown as e:  # unknown, not "not ours": record nothing
                 log.warning("upload commit final name not examined: %s", type(e).__name__)
                 return "error"
