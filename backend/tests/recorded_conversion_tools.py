@@ -200,8 +200,7 @@ class _RecordedTools:
         case = _recorded()[name]
         stem = orch.staging_dir / f"{track.uuid_id}.{job_id}"
         ext = CODEC_TO_EXT[target]
-        if "source" in case:
-            self._answers[Path(track.file_path)] = (name, case["source"])
+        self._answers[Path(track.file_path)] = (name, case.get("source", {}))
         for part in ("convert", "tagged"):
             self._answers[Path(f"{stem}.{part}.{ext}")] = (f"{name}>{key}", case["targets"][key])
         orch.check_strict_decode = bound_to(check_strict_decode)(
