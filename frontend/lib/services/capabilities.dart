@@ -78,10 +78,6 @@ class Capabilities {
   /// bottom, in reach of a thumb.
   bool get anchorsMenus => _isDesktop;
 
-  /// A visible window without focus still counts as in front. Elsewhere,
-  /// losing focus means something covers the app.
-  bool get unfocusedWindowIsInFront => _isDesktop;
-
   /// The app is started by opening it. Android also starts it without its
   /// screen, for a headset or a car.
   bool get startsInFront => _isWeb || _platform != TargetPlatform.android;

@@ -9,7 +9,6 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/failure_log.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -28,6 +27,7 @@ import '../../helpers/duplicate_check_fixtures.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_upload_review.dart';
 import '../../helpers/library_suggestions.dart';
+import '../../helpers/logged_failures.dart';
 import '../../helpers/preview_harness.dart';
 import '../../helpers/queued_destinations.dart';
 import '../../helpers/run_async_until.dart';
@@ -124,9 +124,7 @@ class UploadReviewHarness {
       appInfoProvider.overrideWith((ref) async => const AppInfo()),
       previewPlayerProvider.overrideWith(() => player),
       editOutboxProvider.overrideWithValue(library),
-      failureLogProvider.overrideWithValue(
-        (message, {name = '', error, stackTrace}) {},
-      ),
+      LoggedFailures().override,
       libraryTrackProvider.overrideWith((ref, uuid) {
         watchedTracks.add(uuid);
         ref.onDispose(() => watchedTracks.remove(uuid));

@@ -112,13 +112,11 @@ final Map<SettingsSection, List<SettingsRow>> _rows = {
       Setting.notifyStaleDownloads,
       title: 'Notify about changes',
       subtitle: 'When a downloaded track changes',
-      keywords: ['download'],
     ),
     const ValueRow(
       id: 'downloads.size',
       title: 'On this device',
       subtitle: '70 tracks downloaded at 192 kbps',
-      keywords: ['download'],
       value: '352 MB of 32 GB',
       share: 0.011,
       link: LinkRow(

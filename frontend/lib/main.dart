@@ -167,7 +167,7 @@ class FrontendApp extends StatefulWidget {
 
 class _FrontendAppState extends State<FrontendApp> {
   // One transport for the app's lifetime, shared by every scope's clients.
-  final http.Client _httpClient = http.Client();
+  final http.Client _httpClient = newTransport();
   int _providerGeneration = 0;
   String? _sessionUrl;
   Credentials? _credentials;

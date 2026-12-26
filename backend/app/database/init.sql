@@ -222,8 +222,8 @@ CREATE TABLE IF NOT EXISTS revision_counter (
 
 INSERT OR IGNORE INTO revision_counter ("id", "value") VALUES (0, 0);
 
--- Crash-safety journal for master-file edits. A row is written *before* the
--- destructive filesystem step (a relocate move, or an in-place tag overwrite)
+-- Crash-safety journal for master-file edits and imports. A row is written *before*
+-- the filesystem step (a relocate or import move, or an in-place tag overwrite)
 -- so a crash in the move<->commit window is finished or reverted by an
 -- idempotent reconcile pass at startup. `intent` dispatches the recovery;
 -- master-type conversion uses an "intent='convert'" row in this same table.
