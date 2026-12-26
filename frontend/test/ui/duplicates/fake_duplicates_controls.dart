@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/services/duplicates/duplicates_header.dart';
+import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/services/duplicates/duplicates_review.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';

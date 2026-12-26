@@ -59,6 +59,18 @@ class FakeDeleteJobsManager implements DeleteJobsManager {
   @override
   final acknowledged = ValueNotifier<Set<String>>(const {});
 
+  /// Calls of [loadUnfinished].
+  int unfinishedReads = 0;
+
+  /// What [loadUnfinished] answers.
+  bool readsUnfinished = true;
+
+  @override
+  Future<bool> loadUnfinished() async {
+    unfinishedReads++;
+    return readsUnfinished;
+  }
+
   void put(List<DeleteJob> jobs) =>
       _jobs.value = {for (final j in jobs) j.operationUuid: j};
 

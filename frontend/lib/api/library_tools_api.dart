@@ -36,6 +36,26 @@ abstract interface class DuplicateSummaryApi {
   Future<DuplicateSummaryDto> duplicateSummary({Future<void>? abortTrigger});
 }
 
+/// The part of [LibraryToolsApi] that reads and decides the pairs of possible
+/// duplicates: who holds only this cannot delete.
+abstract interface class DuplicatePairsApi {
+  /// See [LibraryToolsApi.whenVerified].
+  Future<void> whenVerified();
+
+  Future<DuplicatePairPageDto> listDuplicates({
+    String? status,
+    String? after,
+    int? limit,
+    bool waitForBinding = true,
+  });
+
+  Future<DuplicateSummaryDto> duplicateSummary({bool waitForBinding = true});
+
+  Future<DuplicatePairStatusDto> dismissPair(String uuidA, String uuidB);
+
+  Future<DuplicatePairStatusDto> restorePair(String uuidA, String uuidB);
+}
+
 /// The /tracks/deletions and /tracks/duplicates transport.
 ///
 /// Every call first waits for the binding gate
@@ -48,7 +68,7 @@ abstract interface class DuplicateSummaryApi {
 ///
 /// Errors otherwise: [ApiException] (error envelope) and [NetworkException].
 /// No call retries a mutation on its own.
-class LibraryToolsApi implements DuplicateSummaryApi {
+class LibraryToolsApi implements DuplicateSummaryApi, DuplicatePairsApi {
   LibraryToolsApi({required ApiClient api, required ServerBindingGate gate})
     : _api = api,
       _gate = gate;
@@ -93,6 +113,7 @@ class LibraryToolsApi implements DuplicateSummaryApi {
   /// Completes when the binding is (or becomes) verified; a page that
   /// failed fast as not connected reloads then, by itself. Errors when the
   /// gate closes.
+  @override
   Future<void> whenVerified() => _gate.awaitVerified().then<void>((_) {});
 
   Map<String, String> _query({
@@ -177,6 +198,7 @@ class LibraryToolsApi implements DuplicateSummaryApi {
   );
 
   /// `GET /tracks/duplicates?status=&after=&limit=`.
+  @override
   Future<DuplicatePairPageDto> listDuplicates({
     String? status,
     String? after,
@@ -210,6 +232,7 @@ class LibraryToolsApi implements DuplicateSummaryApi {
   );
 
   /// `POST /tracks/duplicates/dismiss`.
+  @override
   Future<DuplicatePairStatusDto> dismissPair(
     String uuidA,
     String uuidB, {
@@ -217,6 +240,7 @@ class LibraryToolsApi implements DuplicateSummaryApi {
   }) => _pairAction('dismiss', uuidA, uuidB, abortTrigger);
 
   /// `POST /tracks/duplicates/restore`.
+  @override
   Future<DuplicatePairStatusDto> restorePair(
     String uuidA,
     String uuidB, {
@@ -245,5 +269,9 @@ final libraryToolsApiProvider = Provider<LibraryToolsApi>(
 );
 
 final duplicateSummaryApiProvider = Provider<DuplicateSummaryApi>(
+  (ref) => ref.watch(libraryToolsApiProvider),
+);
+
+final duplicatePairsApiProvider = Provider<DuplicatePairsApi>(
   (ref) => ref.watch(libraryToolsApiProvider),
 );
