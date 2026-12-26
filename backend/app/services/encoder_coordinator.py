@@ -65,12 +65,8 @@ class EncodeCause(enum.Enum):
 
 
 class PrefetchOutcome(enum.Enum):
-    """What [EncoderCoordinator.enqueue_prefetch] did for one track.
-
-    Distinguishes "really queued a background encode" from the no-op cases
-    (already cached, original-quality pass-through) so callers can report
-    accurate stats instead of overcounting work.
-    """
+    """What [EncoderCoordinator.enqueue_prefetch] did for one track, so that callers
+    count only the encodes that were really queued."""
 
     QUEUED = "queued"
     ALREADY_CACHED = "already_cached"
@@ -100,13 +96,12 @@ class SourceUnavailable(Exception):
 
 
 class SourceChanged(Exception):
-    """The source was replaced or written to while the tool read it: the encode is
-    not kept, and a new one reads the source as it is now."""
+    """The source was replaced or written to while the tool read it. A new encode
+    reads it as it is now."""
 
 
 class SourceRefused(Exception):
-    """The source may be examined but the system refuses to open it: refused
-    before any tool."""
+    """The system refuses to open the source; no tool was started."""
 
     def __init__(self, uuid_id: str, error: PermissionError) -> None:
         super().__init__(uuid_id)
