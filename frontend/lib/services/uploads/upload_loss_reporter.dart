@@ -61,10 +61,7 @@ class UploadLossReporter implements LossReporter {
   }
 
   @override
-  Future<String?> pendingLossSummary() async {
-    final c = await counts();
-    final count = c?.unsent ?? 0;
-    if (count == 0) return null;
-    return countText(count, '1 upload not yet sent', 'uploads not yet sent');
+  Future<List<String>> pendingLosses() async {
+    throw UnimplementedError();
   }
 }

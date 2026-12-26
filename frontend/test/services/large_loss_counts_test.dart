@@ -51,7 +51,7 @@ void _disconnectTests() {
     expect(
       [
         for (final reporter in app.read(lossReportersProvider))
-          await reporter.pendingLossSummary(),
+          ...await reporter.pendingLosses(),
       ],
       [
         '1,200 unsent metadata edits',

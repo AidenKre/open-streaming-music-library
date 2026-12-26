@@ -41,6 +41,11 @@ class ServerCheckedReattach implements ReattachLookup {
   final _askedBatches = <String>{};
 
   @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<String?> waitingIntentFor(String sha256, int length) async {
     while (true) {
       final itemUuid = await _waiting.waitingIntentFor(sha256, length);

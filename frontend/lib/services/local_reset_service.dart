@@ -99,8 +99,7 @@ class LocalResetService {
     var uncounted = false;
     for (final reporter in reporters) {
       try {
-        final summary = await reporter.pendingLossSummary();
-        if (summary != null) summaries.add(summary);
+        summaries.addAll(await reporter.pendingLosses());
       } catch (error) {
         if (error is PartlyCounted) summaries.add(error.known);
         if (!uncounted) summaries.add(uncountedLossSummary);
@@ -617,7 +616,7 @@ class _HistoryLossReporter implements LossReporter {
   }
 
   @override
-  Future<String?> pendingLossSummary() async {
+  Future<List<String>> pendingLosses() async {
     final repository = _ref.read(historyRepositoryProvider);
     final answered = await _askAfterLibraryRestore(repository);
     final counts = await repository.counts();
@@ -626,7 +625,7 @@ class _HistoryLossReporter implements LossReporter {
     final drafts = (await repository.drafts()).length;
     final n = counts.pending + counts.quarantined + drafts;
     final line = n == 0 ? null : await _line(repository, n);
-    if (answered) return line;
+    if (answered) return [?line];
     if (line != null) throw PartlyCounted(line);
     throw StateError('the server did not say which listens it has');
   }

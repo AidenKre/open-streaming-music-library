@@ -98,6 +98,9 @@ abstract interface class PreparationShortcut {
 /// still needs its bytes from this device; it takes this file as its source
 /// and no new item is made.
 abstract interface class ReattachLookup {
+  /// Writes what the server says ended among the files of [intent]'s batch.
+  Future<void> writeEnded(UploadIntentRecord intent);
+
   Future<String?> waitingIntentFor(String sha256, int length);
 }
 
@@ -122,6 +125,8 @@ class _NoShortcut implements PreparationShortcut {
 
 class _NoReattach implements ReattachLookup {
   const _NoReattach();
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async => null;
 }
@@ -189,6 +194,9 @@ class IntentReattachLookup implements ReattachLookup {
 
   final UploadIntentStore _intents;
   final Future<String?> Function() _bindingToken;
+
+  @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
 
   @override
   Future<String?> waitingIntentFor(String sha256, int length) async {
