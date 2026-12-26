@@ -312,7 +312,8 @@ class PagedWindow<T> extends ChangeNotifier {
     if (wantsMore) loadMore();
   }
 
-  /// Stops reading while nobody listens, once the open read has its answer.
+  /// Stops reading while nobody listens, but not before the first answer of a
+  /// start or a retry has come.
   /// A failed read goes on: Riverpod pauses and resumes at every change, and a
   /// failed read that is resumed is read again at once, without end.
   void _rest() {
