@@ -340,6 +340,7 @@ class TrackEditor:
                             _batch_step(copy.uuid_id, copy.title),
                         ):
                             plan.unchanged_track(copy.uuid_id)
+                            _refuse_changed_file(copy)
                             staged[copy.uuid_id] = self._stage_edited_copy(copy, slot)
                         self._give_back(reservation, copy.original_signature.size)
                         on_prepared(without_copy + len(staged))

@@ -402,6 +402,18 @@ def _album(files: FileRig) -> list[Track]:
     )
 
 
+def test_an_edit_of_many_tracks_stops_at_a_file_that_changed_before_its_copy(
+    files: FileRig,
+) -> None:
+    album = _album(files)
+    _replace_during_copy(files, 1, Path(album[1].file_path), "other_size")
+
+    response = files.write(album, genre="Rock")
+
+    assert response.json()["detail"]["uuid_id"] == album[1].uuid_id
+    assert files.writer.sources == [Path(album[0].file_path)]
+
+
 def test_an_edit_of_many_tracks_keeps_a_file_replaced_between_the_save_and_its_swap(
     files: FileRig,
 ) -> None:
