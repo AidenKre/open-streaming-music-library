@@ -481,10 +481,19 @@ class UploadPreparation {
   /// queued again; its digest joins the held set and it counts once. A row
   /// waiting for bytes takes the file again when its length and modification
   /// time are unchanged; a changed file is left to its row, whose transfer
-  /// verifies the content.
+  /// verifies the content. A file that the server let expire is not held: its
+  /// row leaves the list, and the file is prepared as a new one.
   Future<bool> _heldBefore(FileUploadSource source) async {
-    final row = await _intents.findInRunByPath(_token, _runId, source.path);
+    var row = await _intents.findInRunByPath(_token, _runId, source.path);
+    if (row != null && UploadStateGroup.waitingForBytes.contains(row.state)) {
+      await _reattach.writeEnded(row);
+      row = await _intents.find(_token, row.itemUuid);
+    }
     if (row == null) return false;
+    if (row.state == UploadItemState.expired) {
+      await _intents.dismiss(_token, row.itemUuid);
+      return false;
+    }
     final sha256 = row.expectedSha256;
     final length = row.expectedLength;
     if (sha256 != null && length != null) {

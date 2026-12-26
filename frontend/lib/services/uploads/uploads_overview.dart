@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart'
-    show UploadBatch, UploadTally, UploadUsage;
+    show UploadBatch, UploadTally;
 import 'package:frontend/models/facts_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
@@ -18,39 +18,6 @@ import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart'
     show UploadRun, UploadRunStore;
 import 'package:frontend/services/uploads/upload_status_text.dart';
-import 'package:frontend/services/uploads/upload_storage_use.dart';
-
-/// The storage line: what the library and the uploads waiting on
-/// the server take, against the limit. Null while a field it needs is
-/// unknown, so an unknown size is never shown as zero. When the bytes queued
-/// to upload are known and above 0, ", {size} queued to upload" follows;
-/// an unknown or 0 figure adds nothing.
-String? usageLineText(UploadUsage? usage) {
-  final used = usage?.usedText;
-  if (used == null) return null;
-  final line = '$used used';
-  final queued = usage!.queuedBytes;
-  if (queued == null || queued <= 0) return line;
-  return '$line, ${formatBytes(queued)} queued to upload';
-}
-
-/// How many files wait to be checked by the server; null at 0
-/// and while the count is unknown.
-String? waitingToCheckText(UploadUsage? usage) {
-  final n = usage?.waitingToCheck;
-  if (n == null || n <= 0) return null;
-  return '${countText(n, '1 file', 'files')} waiting to be checked';
-}
-
-/// Said while the server holds its background work back and files wait to be
-/// checked; null otherwise and while either is unknown.
-String? serverBusyText(UploadUsage? usage) {
-  final waiting = usage?.waitingToCheck;
-  if (usage?.backgroundPaused != true || waiting == null || waiting <= 0) {
-    return null;
-  }
-  return 'The server is busy. Checking is slower until it is quieter.';
-}
 
 /// The line over one tally: "{n} files", then the groups that are above 0,
 /// joined with " · ", and the run's files left out. A null [total] (the run
@@ -371,6 +338,7 @@ class UploadRunSummary {
     this.reviewBatchUuids = const [],
     int? tallyNeedBytes,
     int? tallyKept,
+    int? tallyAwaitingReview,
     this.waitingForServer = false,
   }) : runId = run.runId,
        label = run.label,
@@ -386,6 +354,9 @@ class UploadRunSummary {
        waitingForBytes = UploadStateGroup.needsBytesHere.countIn(byState),
        unsent = UploadStateGroup.unsent.countIn(byState),
        hasFilesToReview = UploadStateGroup.reviewable.countIn(byState) > 0,
+       zipMayAwaitReview =
+           (byState[UploadItemState.expanded] ?? 0) > 0 &&
+           tallyAwaitingReview != 0,
        nothingLeftToDo =
            run.state != UploadRunState.preparing &&
            run.state != UploadRunState.needsFolder &&
@@ -494,6 +465,10 @@ class UploadRunSummary {
   final int waitingForBytes;
   final bool hasFilesToReview;
 
+  /// Files of an unpacked ZIP, which are in no run's counts, may still wait
+  /// for review: the server's tally has some, or is not known.
+  final bool zipMayAwaitReview;
+
   final String runId;
   final String label;
   final String state;
@@ -523,28 +498,20 @@ class UploadRunSummary {
   final String? reviewBatchUuid;
 
   /// The run's listed batches with files that need review, oldest first
-  /// (equal times by batch uuid, which is the order this device made the
-  /// batches: `OrderedBatchIds`, upload_batch_ids.dart): the batches whose
-  /// counts the line's need-review figure adds up; empty when none. The first
-  /// is [reviewBatchUuid].
+  /// (equal times by batch uuid, the order this device made them:
+  /// `OrderedBatchIds`); empty when none. The first is [reviewBatchUuid].
   final List<String> reviewBatchUuids;
 
   /// The run's tally line and failed imports from [heldBatches] (its batches
-  /// the list holds), the run's own [byState] counts and the self-cancelled
-  /// rows [own] of the run.
-  /// While no batch of the run is held and the server has taken a file of it
-  /// past its bytes ([UploadStateGroup.pastTheirBytes]), the line is the file
-  /// count alone, or null when that is unknown: the groups of the run's own
-  /// rows would be partial. A run whose rows are all unsent keeps its own-rows
-  /// line.
-  /// [needBytes]: the files of the tally that still need their bytes
-  /// (queued or partly received), null while the tally is not known or no
-  /// batch of the run is read.
-  /// [kept]: the files of the server's groups a Cancel keeps (see
-  /// [keptCount]), null while the tally is unknown or no batch is read.
-  /// [unseenBatches]: batches of the run with files waiting here that
-  /// [heldBatches] does not hold: their files are in no tally, so [needBytes]
-  /// is unknown while there is one.
+  /// the list holds), its own [byState] counts and its self-cancelled rows
+  /// [own]. With no batch held and a file past its bytes on the server
+  /// ([UploadStateGroup.pastTheirBytes]), the line is the file count alone,
+  /// or null when unknown: its own rows' groups would be partial.
+  /// Null while the tally is not known or no batch is read: [needBytes]
+  /// (queued or partly received), [kept] (see [keptCount]) and
+  /// [awaitingReview] (to be reviewed or still checked). [unseenBatches],
+  /// with files waiting here but not in [heldBatches], are in no tally and
+  /// make [needBytes] and [awaitingReview] unknown.
   /// [skippedUnsent]: files in no batch's tally; [byState] leaves them out.
   static ({
     String? line,
@@ -552,6 +519,7 @@ class UploadRunSummary {
     List<String> reviewBatchUuids,
     int? needBytes,
     int? kept,
+    int? awaitingReview,
   })
   tallyOf(
     UploadRun run,
@@ -590,6 +558,7 @@ class UploadRunSummary {
         reviewBatchUuids: reviewBatchUuids,
         needBytes: null,
         kept: null,
+        awaitingReview: null,
       );
     }
     // No batch of the run is read, yet the server has taken a file of it past
@@ -610,6 +579,7 @@ class UploadRunSummary {
         reviewBatchUuids: const [],
         needBytes: null,
         kept: null,
+        awaitingReview: null,
       );
     }
     // Files a Cancel ended before the server had them are in no batch's
@@ -707,6 +677,9 @@ class UploadRunSummary {
                 sum.failed +
                 sum.waitingToCheck +
                 sum.importing,
+      awaitingReview: heldBatches.isEmpty || unseenBatches.isNotEmpty
+          ? null
+          : sum.needReview + sum.waitingToCheck,
     );
   }
 }
@@ -819,6 +792,7 @@ class UploadsOverview {
       reviewBatchUuids: tally.reviewBatchUuids,
       tallyNeedBytes: tally.needBytes,
       tallyKept: tally.kept,
+      tallyAwaitingReview: tally.awaitingReview,
       waitingForServer: waitingForServer,
     );
   }

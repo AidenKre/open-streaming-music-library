@@ -11,6 +11,10 @@ import 'package:riverpod/riverpod.dart';
 /// storage limit, which its entry and its notice say until then. Not while
 /// files of it are to be reviewed, as only its entry offers all of them.
 bool offersDismissRun(UploadRunSummary run) =>
+    _endedOverLimit(run) && !run.zipMayAwaitReview;
+
+/// What this device's own rows of [run] say of it.
+bool _endedOverLimit(UploadRunSummary run) =>
     run.nothingLeftToDo &&
     !run.hasFilesToReview &&
     notUploadedText(run) != null;
@@ -48,8 +52,9 @@ List<UploadRun> watchNotDismissed(
   List<UploadRun> runs,
   Map<String, Map<UploadItemState, int>>? counts,
 ) {
+  // Without the server's tally: a run dismissed before stays away.
   bool canBeDismissed(UploadRun run) =>
-      offersDismissRun(UploadRunSummary(run, counts?[run.runId] ?? const {}));
+      _endedOverLimit(UploadRunSummary(run, counts?[run.runId] ?? const {}));
   if (!runs.any(canBeDismissed)) return runs;
   final dismissed = ref.watch(dismissedUploadsProvider).value;
   return [

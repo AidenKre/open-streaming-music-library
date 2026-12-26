@@ -2,6 +2,7 @@ import 'package:frontend/models/count_text.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
+import 'package:frontend/services/uploads/upload_loss_reporter.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -64,15 +65,13 @@ class LogoutLosses {
       "1 upload that didn't finish",
       "uploads that didn't finish",
     );
-    if (reviewDrafts case final n? when n > 0) {
-      out.add('Tags typed for ${countText(n, '1 upload', 'uploads')}');
-    }
-    add(
-      unsentReviews,
-      '1 upload confirmed in Review, not yet answered',
-      'uploads confirmed in Review, not yet answered',
+    out.addAll(
+      reviewAndCancelLossLines(
+        reviewDrafts: reviewDrafts,
+        unsentReviews: unsentReviews,
+        unsentCancels: unsentCancels,
+      ),
     );
-    add(unsentCancels, '1 upload being cancelled', 'uploads being cancelled');
     add(unsentDeletions, '1 track deletion', 'track deletions');
     add(
       unconfirmedDeletions,

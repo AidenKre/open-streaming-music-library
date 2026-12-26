@@ -81,8 +81,8 @@ class LocalResetService {
   int get generation => _generation;
   int _generation = 0;
 
-  /// The Disconnect confirmation's "will be lost" lines, one per
-  /// [LossReporter] that has something pending, in registry order. A
+  /// The Disconnect confirmation's "will be lost" lines: those of each
+  /// [LossReporter], in registry order. A
   /// reporter that fails is unknown, not zero: it contributes
   /// [uncountedLossSummary] (once per call) instead of being dropped, so this
   /// never throws because of a reporter.
@@ -191,7 +191,9 @@ class LocalResetService {
   /// Logout: not a reset, so no marker and no wipe. Bumps the
   /// generation, quiesces (playback admission first, then listens and
   /// history, so the last checkpoint lands), rotates the binding token so
-  /// late writes from the old scope are no-ops, stops the gate, revokes the
+  /// late writes from the old scope are no-ops (not when [keepUnsent] and the
+  /// token could not be noted: its records then stay the current token's, for
+  /// the next login), stops the gate, revokes the
   /// session best effort, and deletes the stored credentials. Right after the
   /// rotation, earlier sign-ins' upload and deletion records are removed
   /// (best effort, local only), unless [keepUnsent]: then they stay for the
@@ -206,6 +208,7 @@ class LocalResetService {
     final failures = <LocalResetFailure>[];
     await _quiesceAll(failures);
     // The kept records are found again by their token after the rotation.
+    var rotates = true;
     try {
       final dead = _ref.read(deadSignInRecordsProvider);
       if (keepUnsent) {
@@ -215,13 +218,16 @@ class LocalResetService {
         await dead.forgetKept();
       }
     } catch (e) {
+      rotates = !keepUnsent;
       developer.log(
         'kept sign-in token not updated: ${e.runtimeType}',
         name: 'LocalResetService',
       );
     }
     try {
-      final record = await _ref.read(serverBindingRepositoryProvider).rotate();
+      final record = rotates
+          ? await _ref.read(serverBindingRepositoryProvider).rotate()
+          : null;
       if (record != null && !keepUnsent) {
         // Earlier sign-ins' upload and deletion records are fenced for good;
         // dropping them must never fail the log-out.

@@ -29,10 +29,33 @@ class UploadLossCounts {
   final int unsentCancels;
 }
 
-/// The Disconnect confirmation's "unsent uploads" line: the files on this
-/// device (kept ones of an ended sign-in included) whose bytes the server
-/// doesn't have yet. [counts] is the one read of the intents; Log out reuses
-/// it for its extra categories.
+/// The lines of a confirmation for what only this device holds of its uploads,
+/// beside the files not yet sent. A count that is null or 0 has no line.
+List<String> reviewAndCancelLossLines({
+  required int? reviewDrafts,
+  required int? unsentReviews,
+  required int? unsentCancels,
+}) => [
+  if (reviewDrafts != null && reviewDrafts > 0)
+    'Tags typed for ${countText(reviewDrafts, '1 upload', 'uploads')}',
+  if (unsentReviews != null && unsentReviews > 0)
+    countText(
+      unsentReviews,
+      '1 upload confirmed in Review, not yet answered',
+      'uploads confirmed in Review, not yet answered',
+    ),
+  if (unsentCancels != null && unsentCancels > 0)
+    countText(
+      unsentCancels,
+      '1 upload being cancelled',
+      'uploads being cancelled',
+    ),
+];
+
+/// The Disconnect confirmation's upload lines, over the rows on this device
+/// (kept ones of an ended sign-in included): the files whose bytes the server
+/// doesn't have yet, and [reviewAndCancelLossLines]. [counts] is the one read
+/// of the intents, which Log out reuses.
 class UploadLossReporter implements LossReporter {
   UploadLossReporter({
     required UploadIntentStore intents,
@@ -62,6 +85,16 @@ class UploadLossReporter implements LossReporter {
 
   @override
   Future<List<String>> pendingLosses() async {
-    throw UnimplementedError();
+    final c = await counts();
+    if (c == null) return const [];
+    return [
+      if (c.unsent > 0)
+        countText(c.unsent, '1 upload not yet sent', 'uploads not yet sent'),
+      ...reviewAndCancelLossLines(
+        reviewDrafts: c.reviewDrafts,
+        unsentReviews: c.unsentReviews,
+        unsentCancels: c.unsentCancels,
+      ),
+    ];
   }
 }
