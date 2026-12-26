@@ -747,7 +747,7 @@ void main() {
       expect(await stateOf(r.runId), UploadRunState.needsFolder);
       await h.verify();
 
-      expect(await h.manager.continueFolderRun(r.runId, link.path), isTrue);
+      expect(await h.manager.continueFolderRun(r.runId, link.path), isNotNull);
       await h.api.putEntered(itemUuid: waitingItem);
 
       expect(reading.read, isEmpty);
@@ -772,7 +772,7 @@ void main() {
         await relaunch();
         expect(await stateOf(r.runId), UploadRunState.needsFolder);
 
-        expect(await h.manager.continueFolderRun(r.runId, other.path), isFalse);
+        expect(await h.manager.continueFolderRun(r.runId, other.path), isNull);
         await h.pump();
 
         expect(await stateOf(r.runId), UploadRunState.needsFolder);
@@ -803,7 +803,7 @@ void main() {
           r.root.path,
           stopped: () => true,
         ),
-        isFalse,
+        isNull,
       );
       await h.pump();
 
@@ -823,14 +823,13 @@ void main() {
       expect(await stateOf(r.runId), UploadRunState.needsFolder);
       final told = <int>[];
 
-      expect(
-        await h.manager.continueFolderRun(
-          r.runId,
-          r.root.path,
-          onProgress: told.add,
-        ),
-        isTrue,
+      final walk = await h.manager.continueFolderRun(
+        r.runId,
+        r.root.path,
+        onProgress: told.add,
       );
+
+      expect(walk!.audioFiles, hasLength(2));
 
       expect(told.last, 2);
     });

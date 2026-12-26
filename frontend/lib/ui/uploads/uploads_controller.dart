@@ -668,7 +668,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
               _notify();
             },
           );
-      return continued || !current();
+      return continued != null || !current();
     } on UploadSourceUnavailable {
       if (!_disposed && current()) {
         _notice = UploadsNotice(folderUnreadableText(name));
@@ -748,7 +748,7 @@ class UploadsController extends ChangeNotifier implements UploadsControls {
       path,
       walk,
       autoImport: _importWithoutReview,
-      onRunStored: runStored,
+      onRunStored: (_) => runStored(),
     );
     if (!_disposed) {
       _notice = leftOutNotice(leftOut: result.leftOut) ?? _notice;
