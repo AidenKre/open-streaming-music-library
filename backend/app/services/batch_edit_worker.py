@@ -219,6 +219,9 @@ class BatchEditWorker(PollingWorkerThread):
             raise
         # Reason: Whatever else ends the edit ends the batch, as it ends an inline request.
         except Exception as exc:
+            if self._stop.is_set():
+                # A stop can end a tool too: what it leaves is no answer about the file.
+                raise _Stopped from exc
             answer = batch_edit_answer(exc)
             if answer is not None:
                 return RefusedBatch(answer.status_code, answer.detail)

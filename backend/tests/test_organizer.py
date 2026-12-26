@@ -26,7 +26,7 @@ from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot
 from tests.name_clash_rig import Rig
 from tests.owned_database import OwnedTestDatabase
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.sqlite_helpers import sql_rows, sqlite_error
 
 
@@ -267,15 +267,6 @@ class TestOrganizer:
             add_cover_art=add_cover_art,
             release_cover_art=release_cover_art,
             owner_id=7,
-        )
-        return organizer.Organizer(ctx)
-
-    def _create_nonorganizing_organizer(self, music_dir: Path) -> Organizer:
-        ctx = organizer.OrganizerContext(
-            music_library_dir=music_dir,
-            should_organize_files=False,
-            should_copy_files=False,
-            add_to_database=lambda x: True,
         )
         return organizer.Organizer(ctx)
 
@@ -1056,7 +1047,7 @@ class TestImportedTextIsNfc:
 
         assert self._rows(db, "SELECT name FROM artists") == [(self.NFC,)]
         assert len(self._rows(db, "SELECT id FROM albums")) == 1
-        folders = {t.file_path.parent for t in db.get_tracks(owner_id=db.owner_id)}
+        folders = {t.file_path.parent for t in stored_tracks(db)}
         assert folders == {org.ctx.music_library_dir / self.NFC / "I Am"}
 
     def test_every_text_tag_is_stored_nfc(self, tmp_path: Path) -> None:
@@ -1076,7 +1067,7 @@ class TestImportedTextIsNfc:
 
         self._import(org, tmp_path, "cafe.mp3", meta)
 
-        [track] = db.get_tracks(owner_id=db.owner_id)
+        [track] = stored_tracks(db)
         stored = track.metadata
         for value in (
             stored.title,
@@ -1575,7 +1566,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         from tests.pending_deletion import mark_pending_deletion
 
         rig.seed_track("song.flac", b"one|t")
-        [track] = rig.db.get_tracks(owner_id=rig.db.owner_id)
+        [track] = stored_tracks(rig.db)
         mark_pending_deletion(rig.tmp / "db.sqlite", track.uuid_id)
         incoming = rig.source("b", "song.flac", b"one|t")
 
@@ -1634,7 +1625,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         assert not archive.exists() and not (imported_dir / "a.zip").exists()
         assert rig.names() == ["a.flac"] and rig.track_names() == ["a.flac"]
         assert leftover.read_bytes() == b"one|tags"
-        [track] = rig.db.get_tracks(owner_id=rig.db.owner_id)
+        [track] = stored_tracks(rig.db)
         assert must(rig.db.get_track_file(track.uuid_id, owner_id=rig.db.owner_id)).size == 8
 
     def test_a_leftover_with_other_bytes_sets_the_archive_aside(

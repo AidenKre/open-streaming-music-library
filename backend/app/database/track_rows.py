@@ -113,10 +113,3 @@ CONVERSION_JOB_COLUMNS = (
     "id, uuid_id, target_codec, target_container, target_bitrate, "
     "base_revision, status, error_text, retryable, batch_id, created_at, updated_at, owner_id"
 )
-
-
-def _track_select_columns(*extra_columns: str) -> str:
-    columns = TRACK_SELECT_COLUMNS
-    if extra_columns:
-        columns += ", " + ", ".join(extra_columns)
-    return columns

@@ -2,9 +2,12 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 
+import '../helpers/download_job.dart';
+
 void main() {
   _connectedTest();
   _newerSessionTest();
+  _titleTest();
 }
 
 class _Heard implements MediaCommands {
@@ -75,5 +78,21 @@ void _newerSessionTest() {
     await bridge.play();
     expect(older.calls, isEmpty);
     expect(newer.calls, ['play']);
+  });
+}
+
+void _titleTest() {
+  test('a track without a title and one with a blank title are called Unknown '
+      'track by the media controls, and any other keeps its title', () {
+    final bridge = AudioServiceBridge();
+    for (final (title, expected) in [
+      (null, 'Unknown track'),
+      ('', 'Unknown track'),
+      ('   ', 'Unknown track'),
+      (' One ', ' One '),
+    ]) {
+      bridge.updateNowPlaying(trackJob('t1', title: title).track);
+      expect(bridge.mediaItem.value?.title, expected, reason: 'of "$title"');
+    }
   });
 }

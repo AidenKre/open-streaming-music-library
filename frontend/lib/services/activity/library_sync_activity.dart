@@ -69,7 +69,7 @@ class _LibrarySyncItem extends Notifier<ActivityItem?> {
 final _librarySyncItemProvider =
     NotifierProvider<_LibrarySyncItem, ActivityItem?>(_LibrarySyncItem.new);
 
-ActivityItem _item(_SyncProblem problem, String? detail) => ActivityItem(
+ActivityItem _item(_SyncProblem problem, String detail) => ActivityItem(
   id: problem.id,
   kind: ActivityKind.librarySync,
   severity: ActivitySeverity.error,

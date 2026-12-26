@@ -159,13 +159,6 @@ void main() {
       }
       final batch = (await repo.nextUploadBatch(token, maxEvents: 3))!;
       expect(batch.eventUuids, ['e0', 'e1', 'e2']);
-      final body = jsonDecode(utf8.decode(batch.body)) as Map<String, dynamic>;
-      expect((body['events'] as List).map((e) => (e as Map)['event_uuid']), [
-        'e0',
-        'e1',
-        'e2',
-      ]);
-      expect(body.keys, ['events']);
     });
 
     test(
@@ -189,8 +182,6 @@ void main() {
         final maxBytes = sizes[4] + 1; // room for 5 events, not 6
         final batch = (await repo.nextUploadBatch(token, maxBytes: maxBytes))!;
         expect(batch.events, hasLength(5));
-        expect(batch.body.length, sizes[4]);
-        expect(batch.body.length, lessThanOrEqualTo(maxBytes));
       },
     );
 

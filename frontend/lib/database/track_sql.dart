@@ -107,13 +107,14 @@ String _foundJoin(String matches, String id) =>
     ' INNER JOIN ($matches LIMIT -1) AS found ON found.match_id = $id';
 
 /// Joins as `played` the `last_played_at` of [id]: the time of the newest
-/// listen of the tracks whose `trackmetadata.[column]` it is, or null.
+/// listen of the tracks whose `trackmetadata.[column]` it is, or null. The
+/// listens are grouped by track first, so a track is looked up once.
 String _playedJoin(String column, String id) =>
     ' LEFT JOIN (SELECT tm.$column AS owner, '
-    'MAX(h.occurred_at) AS last_played_at '
-    'FROM history_events AS h '
+    'MAX(h.last_played_at) AS last_played_at '
+    'FROM (SELECT entity_ref, MAX(occurred_at) AS last_played_at '
+    'FROM history_events WHERE $listenPredicate GROUP BY entity_ref) AS h '
     'INNER JOIN trackmetadata AS tm ON tm.uuid_id = h.entity_ref '
-    'WHERE $listenPredicate '
     'GROUP BY tm.$column) AS played ON played.owner = $id';
 
 /// Joins as `newest` the `added_at` of [id]: the newest `created_at` among
@@ -129,8 +130,7 @@ String _newestJoin(String column, String id) =>
 /// art. With [downloadedOnly] only downloaded tracks qualify; otherwise the
 /// chosen `cover_art_id` may belong to a streaming-only track and resolving
 /// it needs a network round trip. Shared by browse and search so an artist or
-/// album shows the same cover in both. The `+` keeps SQLite from reading every
-/// track with art, through that column's index, for each owner.
+/// album shows the same cover in both.
 String _coverArtSubquery(
   String column,
   String owner, {
@@ -139,7 +139,7 @@ String _coverArtSubquery(
     'SELECT tm.cover_art_id FROM trackmetadata tm '
     '${downloadedOnly ? 'INNER JOIN tracks t ON tm.uuid_id = t.uuid_id ' : ''}'
     'WHERE tm.$column = $owner '
-    'AND +tm.has_album_art = 1 '
+    'AND tm.has_album_art = 1 '
     'AND tm.cover_art_id IS NOT NULL '
     '${downloadedOnly ? 'AND $usableDownloadPredicate ' : ''}'
     'ORDER BY tm.track_number ASC, tm.uuid_id ASC '

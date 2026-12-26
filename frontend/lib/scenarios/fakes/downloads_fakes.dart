@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/models/downloads_usage.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -76,13 +75,9 @@ class ScenarioDownloads implements DownloadManager {
     damagedDownloadsProvider.overrideWith((_) => _damaged.watch()),
     downloadedStatsProvider.overrideWith((_) => _usage.watch()),
     downloadsVolumeBytesProvider.overrideWith((_) => volumeBytes),
-    albumDownloadCountsProvider.overrideWith((_, id) {
-      final tracks = sampleLibrary.tracks.where((it) => it.albumId == id);
-      return AsyncData((
-        downloaded: tracks.where((it) => it.isDownloaded).length,
-        total: tracks.length,
-      ));
-    }),
+    albumTrackTotalProvider.overrideWith(
+      (_, id) => sampleLibrary.tracks.where((it) => it.albumId == id).length,
+    ),
   ];
 
   /// The worker takes up [track].

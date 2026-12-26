@@ -68,7 +68,6 @@ DuplicatePairDto pair(
   band: band,
   score: score,
   status: status,
-  detectedAt: 1,
   trackA: track(a),
   trackB: track(b),
 );

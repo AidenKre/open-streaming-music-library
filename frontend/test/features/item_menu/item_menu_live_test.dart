@@ -53,7 +53,7 @@ class _LiveMenu extends ItemMenuApp {
 
   final ScenarioItems library;
 
-  Future<void> open(LibraryScope scope) async {
+  Future<void> open(ItemScope scope) async {
     await openMenuOf(LibraryItemSubject(scope));
     await tester.pumpAndSettle();
   }

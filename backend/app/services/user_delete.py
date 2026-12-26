@@ -158,10 +158,7 @@ def remove_files(db: Database, user: dict, paths: DeletePaths) -> None:
             remove_encoded_files(cache_dir, uuid_id)
 
 
-def _remove_cover(stored: Path, cover_art_dir: Path) -> None:
-    """Only the name of the stored path is used: the data folder may have moved since
-    it was written, and nothing outside the cover art folder is ever touched."""
-    cover = cover_art_dir / stored.name
+def _remove_cover(cover: Path) -> None:
     if cover.is_symlink() or (cover.exists() and not cover.is_file()):
         operator_logger.warning("Cover art %s was not removed: it is not a file", cover.name)
         return
@@ -173,7 +170,7 @@ def delete_rows(db: Database, user: dict, paths: DeletePaths) -> None:
     db.purge_user_rows(
         user["id"],
         delete_order(),
-        remove_cover=lambda stored: _remove_cover(stored, paths.cover_art_dir),
+        remove_cover=lambda file_name: _remove_cover(paths.cover_art_dir / file_name),
     )
 
 

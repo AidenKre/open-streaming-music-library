@@ -2,7 +2,6 @@
 // window of the Tracks list nor a tap sorts the whole library,
 // and no album or artist reads the tracks of all the others.
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_sort.dart';
@@ -96,13 +95,7 @@ Future<List<String>> _planOf(String text) async {
   final statement = _recorder.statements.singleWhere(
     (s) => s.sql.contains(text),
   );
-  final plan = await _db
-      .customSelect(
-        'EXPLAIN QUERY PLAN ${statement.sql}',
-        variables: [for (final a in statement.args) Variable(a)],
-      )
-      .get();
-  return [for (final r in plan) r.read<String>('detail')];
+  return _db.planTextsOf(statement);
 }
 
 /// Expects that the one recorded statement with [text] reads the tracks in

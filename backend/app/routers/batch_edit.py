@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from app.core.bounded_body import json_body
 from app.database.batch_edit_jobs import RefusedBatch, UnendedBatch
 from app.database.batch_edits import batch_answer
-from app.library import Library, current_library
+from app.library import Library, current_library, writable_library
 from app.models.batch_edit import (
     BatchEditAccepted,
     BatchEditRefused,
@@ -39,7 +39,7 @@ router = APIRouter()
 )
 def batch_edit_tracks(
     http_request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     request: TrackBatchEditRequest = Depends(
         json_body(TrackBatchEditRequest, BATCH_EDIT_BODY_LIMIT)
     ),
@@ -56,9 +56,9 @@ def batch_edit_tracks(
     batch id, before any check of its tracks; ``GET /tracks/batch-edit/{batch_id}``
     says where it stands. The same request again gets the same 202 until the batch
     has ended, and its result once it is saved. It takes a slot and one track's lock for
-    each of its files, and the lock of every listed track only for the save. It is never
-    refused with ``server_busy``: it waits for a track in use, and is planned again when
-    the merge's names changed.
+    each of its files, and the lock of every listed track for the save and to look again at
+    a new path where a file lies. It is never refused with ``server_busy``: it waits for a
+    track in use, and is planned again when the merge's names changed.
 
     Errors, each saving nothing:
 
@@ -88,7 +88,9 @@ def batch_edit_tracks(
     - 507 ``insufficient_storage`` (retryable): no room for the copies of the
       files, or the disk filled;
     - 500 ``track_file_unreadable`` (not retryable): the server may not read a file;
-    - 500 ``master_write_failed`` (retryable): a file could not be written.
+    - 500 ``track_folder_not_writable`` (not retryable): no right to write to the new folder;
+    - 422 ``master_write_failed`` (not retryable): a file never takes the new tags;
+    - 500 ``master_write_failed`` (retryable): a file could not be written this time.
 
     When the file of one track stops the batch, the answer has its ``uuid_id``."""
     with batch_edit_errors():

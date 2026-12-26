@@ -1,61 +1,24 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/download/worker_pool.dart';
-import 'package:frontend/services/local_cover_art_store.dart';
 
 import '../../helpers/download_job.dart';
-import '../../helpers/no_server_api.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/driven_downloader.dart';
 
 void main() {
   _stepTests();
   _jobTests();
 }
 
-final _nowhere = Directory('/nowhere');
-
-/// One download the pool asked for, which the test drives.
-class _Run {
-  _Run(this.report);
-
-  final void Function(double progress) report;
-  final end = Completer<DownloadOutcome>();
-}
-
-/// Downloads nothing: each download runs until the test ends it.
-class _DrivenDownloader extends TrackDownloader {
-  _DrivenDownloader()
-    : super(
-        db: testDatabase(),
-        coverArtStore: LocalCoverArtStore(_nowhere, noServerApi()),
-        directoryProvider: () async => _nowhere,
-        apiClient: noServerApi(),
-      );
-
-  /// The newest download of each track.
-  final runs = <String, _Run>{};
-
-  @override
-  Future<DownloadOutcome> download({
-    required DownloadJob job,
-    required bool Function() generationCheck,
-    required void Function(double progress) onProgress,
-    required void Function(Future<void> Function() canceller) registerCanceller,
-    required void Function() unregisterCanceller,
-    bool Function()? isCancelled,
-  }) => (runs[job.uuidId] = _Run(onProgress)).end.future;
-}
-
 /// A pool that downloads [uuids], and its queue.
-(DownloadQueue, _DrivenDownloader) _started(List<String> uuids) {
+(DownloadQueue, DrivenDownloader) _started(List<String> uuids) {
   final queue = DownloadQueue()
     ..addAll([for (final uuid in uuids) trackJob(uuid)]);
   addTearDown(queue.dispose);
-  final downloader = _DrivenDownloader();
+  final downloader = DrivenDownloader();
   WorkerPool(
     queue: queue,
     downloader: downloader,

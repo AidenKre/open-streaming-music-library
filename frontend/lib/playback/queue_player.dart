@@ -628,14 +628,13 @@ class QueuePlayer extends Notifier<AudioState>
         QueueRepeatMode.one => QueueRepeatMode.off,
       };
 
-      await _syncLoopModeForCurrent(mode: nextMode);
-
       final sessionId = state.queue.sessionId;
       if (sessionId != null) {
         await _queueRepo.updateRepeatMode(sessionId, nextMode);
       }
 
       state = state.copyWith(queue: state.queue.copyWith(repeatMode: nextMode));
+      await _syncLoopModeForCurrent();
     });
   }
 
@@ -1917,13 +1916,10 @@ class QueuePlayer extends Notifier<AudioState>
   );
 
   /// The engine loops as the queue committed in [state] asks for.
-  Future<void> _syncLoopModeForCurrent({QueueRepeatMode? mode}) {
+  Future<void> _syncLoopModeForCurrent() {
     final QueueSlice(:sessionId, :totalCount, :repeatMode) = state.queue;
     return _player.setLoopMode(
-      _window.loopModeFor(
-        mode ?? repeatMode,
-        sessionId == null ? null : totalCount,
-      ),
+      _window.loopModeFor(repeatMode, sessionId == null ? null : totalCount),
     );
   }
 
