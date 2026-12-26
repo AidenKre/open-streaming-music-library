@@ -17,12 +17,10 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any, cast
 
-from app.database.browse import SearchResults, TrackChange
+from app.database.browse import TrackChange
 from app.database.database import Database
-from app.database.track_writes import JournalRow, StagedMaster
+from app.database.track_writes import JournalRow
 from app.database.tracks import EditApplied
-from app.models.album import Album
-from app.models.artist import Artist
 from app.models.lastfm import BindResult, EnableOutcome
 from app.models.track import Track
 from tests.track_removal import delete_track
@@ -51,8 +49,6 @@ class OwnedTestDatabase(Database):
     insert_history_events: Callable[..., list[str]] = _with_default_owner(
         Database.insert_history_events
     )
-    get_tracks: Callable[..., list[Track]] = _with_default_owner(Database.get_tracks)
-    get_tracks_count: Callable[..., int | None] = _with_default_owner(Database.get_tracks_count)
     get_track_by_uuid: Callable[..., Track | None] = _with_default_owner(Database.get_track_by_uuid)
     apply_track_metadata_edit: Callable[..., EditApplied] = _with_default_owner(
         Database.apply_track_metadata_edit
@@ -65,13 +61,6 @@ class OwnedTestDatabase(Database):
     )
     get_changes: Callable[..., tuple[list[TrackChange], int, int | None]] = _with_default_owner(
         Database.get_changes
-    )
-    get_artists: Callable[..., list[Artist] | None] = _with_default_owner(Database.get_artists)
-    get_artists_count: Callable[..., int | None] = _with_default_owner(Database.get_artists_count)
-    get_albums: Callable[..., list[Album] | None] = _with_default_owner(Database.get_albums)
-    get_albums_count: Callable[..., int | None] = _with_default_owner(Database.get_albums_count)
-    get_search_results: Callable[..., SearchResults] = _with_default_owner(
-        Database.get_search_results
     )
     get_history_changes: Callable[..., tuple[list[dict[str, Any]], int, int | None]] = (
         _with_default_owner(Database.get_history_changes)
@@ -106,12 +95,8 @@ class OwnedTestDatabase(Database):
     list_journal_entries: Callable[..., list[dict]] = _with_default_owner(
         Database.list_journal_entries
     )
-    get_journal_entry: Callable[..., dict | None] = _with_default_owner(Database.get_journal_entry)
     has_journal_entry_for_uuid: Callable[..., bool] = _with_default_owner(
         Database.has_journal_entry_for_uuid
-    )
-    staged_master_copy: Callable[..., StagedMaster | None] = _with_default_owner(
-        Database.staged_master_copy
     )
     delete_journal_entry: Callable[..., None] = _with_default_owner(Database.delete_journal_entry)
     get_tracks_missing_cover_art: Callable[..., list[Track]] = _with_default_owner(

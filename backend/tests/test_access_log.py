@@ -175,10 +175,10 @@ def test_every_spelling_of_the_parameter_is_redacted(
 def test_other_query_values_are_left_alone(
     app_client: AppClient, access_records: list[logging.LogRecord]
 ) -> None:
-    _serve_one_request(app_client.app, "/tracks?limit=5&access=yes&token=abc")
+    _serve_one_request(app_client.app, "/changes?limit=5&access=yes&token=abc")
 
     [record] = access_records
-    assert "/tracks?limit=5&access=yes&token=abc" in _formatted(record)
+    assert "/changes?limit=5&access=yes&token=abc" in _formatted(record)
 
 
 def test_the_filter_is_attached_once_even_after_repeated_startups(
