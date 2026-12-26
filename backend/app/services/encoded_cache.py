@@ -7,6 +7,7 @@ budget, oldest files (by mtime) are evicted.
 
 import contextlib
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -21,6 +22,26 @@ CACHE_FILE_SUFFIX = ".m4a"
 class EncodedCacheContext:
     cache_dir: Path
     max_size_bytes: int
+
+
+def _quality_ending(quality: str) -> str:
+    return f"__q{quality}{CACHE_FILE_SUFFIX}"
+
+
+def _encoded_path(cache_dir: Path, uuid_id: str, quality: str) -> Path:
+    # uuid_id and quality are constrained values; use directly to keep cache
+    # files debuggable.
+    safe_uuid = uuid_id.replace("/", "_")
+    return cache_dir / f"{safe_uuid}{_quality_ending(quality)}"
+
+
+def remove_encoded_files(cache_dir: Path, uuid_id: str) -> None:
+    """Remove every cached quality of one track.
+
+    Names the files instead of listing the folder: insert's only caller
+    caches only the qualities of QUALITY_BITRATES_KBPS."""
+    for quality in QUALITY_BITRATES_KBPS:
+        _encoded_path(cache_dir, uuid_id, quality).unlink(missing_ok=True)
 
 
 class TrackCaches(Protocol):
@@ -45,14 +66,8 @@ class EncodedCache:
         # which matters most for the never-pruned default cache.
         self._uuid_generations: dict[str, int] = {}
 
-    def _key_filename(self, uuid_id: str, quality: str) -> str:
-        # uuid_id and quality are constrained values; use directly to keep cache
-        # files debuggable.
-        safe_uuid = uuid_id.replace("/", "_")
-        return f"{safe_uuid}__q{quality}{CACHE_FILE_SUFFIX}"
-
     def path_for(self, uuid_id: str, quality: str) -> Path:
-        return self.ctx.cache_dir / self._key_filename(uuid_id, quality)
+        return _encoded_path(self.ctx.cache_dir, uuid_id, quality)
 
     def get(self, uuid_id: str, quality: str) -> Path | None:
         path = self.path_for(uuid_id, quality)
@@ -104,20 +119,30 @@ class EncodedCache:
 
     def remove_all_for_uuid(self, uuid_id: str) -> None:
         """Remove every cached quality for a single uuid (e.g. after that
-        track's master changed and all its encodes are now stale).
-
-        Names the files instead of listing the folder: insert's only caller
-        caches only the qualities of QUALITY_BITRATES_KBPS."""
+        track's master changed and all its encodes are now stale)."""
         with self._lock:
             self._uuid_generations[uuid_id] = self._uuid_generations.get(uuid_id, 0) + 1
-            for quality in QUALITY_BITRATES_KBPS:
-                self.path_for(uuid_id, quality).unlink(missing_ok=True)
+            remove_encoded_files(self.ctx.cache_dir, uuid_id)
 
     def clear(self) -> None:
         with self._lock:
             for entry in self.ctx.cache_dir.iterdir():
                 if entry.is_file() and entry.name.endswith(CACHE_FILE_SUFFIX):
                     entry.unlink(missing_ok=True)
+
+    def remove_other_qualities(self, current: Callable[[], str | None]) -> None:
+        """Delete every file of another quality than ``current()``, all of them when
+        it gives None. It is asked again for each file, so a change during the scan
+        never deletes a file of the newer quality. A file that cannot be deleted is
+        skipped."""
+        for entry in self.ctx.cache_dir.iterdir():
+            if not entry.is_file() or not entry.name.endswith(CACHE_FILE_SUFFIX):
+                continue
+            quality = current()
+            if quality is not None and entry.name.endswith(_quality_ending(quality)):
+                continue
+            with contextlib.suppress(OSError):
+                entry.unlink()
 
     def total_size_bytes(self) -> int:
         total = 0

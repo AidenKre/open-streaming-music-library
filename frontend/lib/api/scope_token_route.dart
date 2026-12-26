@@ -1,6 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:http/http.dart' as http;
+import 'package:riverpod/riverpod.dart';
 
 /// A process-wide route to the live scope's token client. The cover-art disk
 /// cache queues downloads process-wide and sends them later, so the token

@@ -1,0 +1,233 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
+import 'package:frontend/features/deletion_review/deletion_review.dart';
+import 'package:frontend/features/downloads/downloads.dart';
+import 'package:frontend/features/item_menu/item_menu.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/destination_payloads.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/app/toast_message.dart';
+import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/services/lastfm/lastfm_links.dart';
+import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/conversions_page.dart';
+import 'package:frontend/ui/convert_flow.dart';
+import 'package:frontend/ui/downloaded_tracks_page.dart';
+import 'package:frontend/ui/duplicates/duplicates_page.dart';
+import 'package:frontend/ui/feed/see_all_recents_page.dart';
+import 'package:frontend/ui/get_info_page.dart';
+import 'package:frontend/ui/integrations/integrations_page.dart';
+import 'package:frontend/ui/listening_stats_page.dart';
+import 'package:frontend/ui/manage_library/manage_library_page.dart';
+import 'package:frontend/ui/search_page.dart';
+import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
+import 'package:frontend/ui/settings_page.dart';
+import 'package:frontend/ui/shell/app_root.dart';
+import 'package:frontend/ui/shell/destination_answer.dart';
+import 'package:frontend/ui/shell/frame_top_bar.dart';
+import 'package:frontend/ui/uploads/upload_review_page.dart';
+import 'package:frontend/ui/uploads/uploads_page.dart';
+import 'package:frontend/ui/widgets/full_player.dart';
+import 'package:frontend/ui/widgets/pending_edits_banner.dart';
+
+/// Answers every [Destination]: the one place that knows its page. Where there
+/// is no new page yet, the answer is the old one.
+typedef DestinationSwitch = DestinationAnswer Function(Destination destination);
+
+/// The app's [DestinationSwitch]. It only answers: it opens nothing and looks
+/// nothing up.
+DestinationAnswer answerTo(Destination destination) => switch (destination) {
+  OpenLibrary() => _answerToLibrary(destination),
+  OpenAlbum(:final album) => _scopePage(album),
+  OpenArtist(:final artist) => _scopePage(artist),
+  OpenGetInfo(subject: TrackScope(:final track)) => _oldPage(
+    GetInfoPage(track: track),
+  ),
+  OpenGetInfo(:final subject) => _scopePage(subject),
+  OpenConvert(scope: TrackScope(:final track)) => _above(
+    (above, ref) => unawaited(startConversion(above, ref, track.uuidId)),
+  ),
+  OpenConvert(:final scope) => _scopePage(scope),
+  OpenRecentlyPlayed(:final downloadedOnly) => _oldPage(
+    SeeAllRecentsPage(initialDownloaded: downloadedOnly),
+  ),
+  OpenRecentlyAdded() => _oldPage(const TracksBrowsePage()),
+  OpenSearch() => const ShowsTabRoot(ShellTab.search),
+  OpenSeeAll() => _oldPage(_seeAllPage(destination)),
+  OpenStats() || OpenRanking() => _oldPage(const ListeningStatsPage()),
+  OpenQueue() => const ShowsTabRoot(ShellTab.queue),
+  OpenPlayer() => _above(
+    (above, _) => showFullPlayer(above),
+    takesPlaceOfScreen: true,
+  ),
+  OpenEditConflict() => _above((above, _) => showEditIssues(above)),
+  OpenSettings() || OpenChangeServer() => const OpensAboveFrame(SettingsPage()),
+  OpenSyncDiagnostics() => const OpensAboveFrame(SyncDiagnosticsPage()),
+  OpenLicences() => const OpensAboveFrame(LicensePage()),
+  OpenIntegrations() => const OpensAboveFrame(IntegrationsPage()),
+  OpenUploads() || OpenUploadChildren() => const OpensAboveFrame(UploadsPage()),
+  OpenUploadReview() => OpensAboveFrame(_uploadReview(destination)),
+  OpenManageLibrary() ||
+  OpenDeletionJobs() => const OpensAboveFrame(ManageLibraryPage()),
+  OpenDeletionReview(:final request) => RunsAction(
+    openDeletionReview(request),
+    takesPlaceOfScreen: false,
+  ),
+  OpenDuplicates() => const OpensAboveFrame(DuplicatesPage()),
+  OpenDownloads() => const OpensPage(DownloadsPage()),
+  OpenConversions() => const OpensAboveFrame(ConversionsPage()),
+  OpenItemMenu(:final subject, :final anchor) => RunsAction(
+    openItemMenu(subject, anchor),
+    takesPlaceOfScreen: false,
+  ),
+  OpenExternalLink(:final link) => RunsAction(
+    (_, ref) => unawaited(_openLink(ref, link)),
+    takesPlaceOfScreen: false,
+  ),
+};
+
+/// The switch that opens destinations and builds the pages of the tabs.
+final destinationSwitchProvider = Provider<DestinationSwitch>(
+  (ref) => answerTo,
+);
+
+/// Does at once what the switch answers to [destination]: opens a page through
+/// the shared navigation, shows a tab at its root, puts an old page on top of
+/// all that is on the session host, or runs an action. A page that is on top of
+/// the tab it belongs to already is shown there and not opened once more.
+/// Before a page or the root of a tab is shown, all that lies above the frame
+/// is closed.
+///
+/// [context] is below the session host and below the frame's `PageFrameScope`,
+/// whose panel area the item menu and the deletion review open in. [ref]
+/// outlives the actions started here.
+void openDestination(
+  BuildContext context,
+  WidgetRef ref,
+  Destination destination,
+) {
+  final navigation = ref.read(navigationCommandsProvider);
+  switch (ref.read(destinationSwitchProvider)(destination)) {
+    case OpensPage(:final tab):
+      SessionHost.closeAboveRoot(context);
+      final isOnTop =
+          tab != null &&
+          ref.read(navigationProvider).stackOf(tab).lastOrNull == destination;
+      if (isOnTop) {
+        navigation.selectTab(tab);
+      } else {
+        navigation.open(destination, tab: tab);
+      }
+    case OpensAboveFrame(:final page):
+      SessionHost.push(context, page);
+    case ShowsTabRoot(:final tab):
+      SessionHost.closeAboveRoot(context);
+      navigation
+        ..popToRoot(tab)
+        ..selectTab(tab);
+    case RunsAction(:final run):
+      run(context, ref);
+  }
+}
+
+/// Opens destinations as the app's [DestinationSwitch] answers them. Its
+/// [context] and [ref] are passed on to [openDestination]: the context is below
+/// the session host and below the frame's `PageFrameScope`.
+class SwitchOpener implements DestinationOpener {
+  const SwitchOpener(this.context, this.ref);
+
+  final BuildContext context;
+  final WidgetRef ref;
+
+  @override
+  bool takesPlaceOfScreen(Destination destination) =>
+      ref.read(destinationSwitchProvider)(destination).takesPlaceOfScreen;
+
+  @override
+  void open(Destination destination) =>
+      openDestination(context, ref, destination);
+}
+
+/// The page of [destination], for a caller above the frame that puts it on top
+/// of itself: whether the switch names a tab does not matter. An answer that is
+/// no page throws a [StateError].
+Widget pageToPush(BuildContext context, Destination destination) {
+  final answerOf = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(destinationSwitchProvider);
+  return switch (answerOf(destination)) {
+    OpensPage(:final page) || OpensAboveFrame(:final page) => page,
+    ShowsTabRoot() || RunsAction() => throw StateError(
+      '${destination.runtimeType} is no page and cannot be pushed.',
+    ),
+  };
+}
+
+/// A page with an `AppBar` of its own, in a tab.
+OpensPage _oldPage(Widget page, {ShellTab? tab}) =>
+    OpensPage(page, tab: tab, topBar: FrameTopBar.never);
+
+/// An action whose sheets and dialogs open above the frame, on the session's
+/// navigator.
+RunsAction _above(
+  void Function(BuildContext above, WidgetRef ref) run, {
+  bool takesPlaceOfScreen = false,
+}) => RunsAction(
+  (context, ref) => run(SessionHost.sheetContext(context), ref),
+  takesPlaceOfScreen: takesPlaceOfScreen,
+);
+
+/// Opens [link] in the browser of the system, or says that none has opened.
+Future<void> _openLink(WidgetRef ref, LastfmLink link) async {
+  final effects = ref.read(effectsCommandsProvider);
+  if (await ref.read(lastfmLinksProvider).open(link)) return;
+  effects.showToast(const ToastMessage(lastfmLinkNotOpenedText));
+}
+
+/// Picking goes to the tracks, where the old per-track actions are.
+DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
+  OpenLibrary(pick: PickPurpose()) => _inLibrary(const TracksBrowsePage()),
+  OpenLibrary(downloadedOnly: true) => _inLibrary(const DownloadedTracksPage()),
+  // The tab starts with this list, so it stacks no page.
+  OpenLibrary(tab: MediaKind.artists) => const ShowsTabRoot(ShellTab.library),
+  // The old albums grid is where singles are listed.
+  OpenLibrary(tab: MediaKind.albums || MediaKind.singles) => _inLibrary(
+    const AlbumsBrowsePage(),
+  ),
+  OpenLibrary(tab: MediaKind.tracks) => _inLibrary(const TracksBrowsePage()),
+};
+
+OpensPage _inLibrary(Widget page) => _oldPage(page, tab: ShellTab.library);
+
+Widget _seeAllPage(OpenSeeAll seeAll) => switch (seeAll.kind) {
+  RecentlyPlayedSeeAll() => SeeAllRecentsPage(
+    initialDownloaded: seeAll.downloadedOnly,
+  ),
+  RecentlyAddedSeeAll() => const TracksBrowsePage(),
+  SearchSeeAll() => Scaffold(
+    appBar: AppBar(title: const Text('Search')),
+    body: const SearchPage(underAppBar: true),
+  ),
+};
+
+/// The page showing [scope]; loose tracks are in the old track list.
+OpensPage _scopePage(LibraryScope scope) => switch (scope) {
+  AlbumScope() => OpensPage(AlbumPage(album: scope)),
+  ArtistScope() => OpensPage(ArtistPage(artist: scope)),
+  TrackScope() || TracksScope() => _oldPage(const TracksBrowsePage()),
+};
+
+UploadReviewPage _uploadReview(OpenUploadReview review) => UploadReviewPage(
+  batchUuid: review.batchUuid,
+  runId: review.runId,
+  startAt: review.startAt,
+  moreBatches: review.moreBatches,
+);

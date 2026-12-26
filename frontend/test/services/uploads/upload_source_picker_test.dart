@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/uploads/upload_source_picker.dart';
 
+import '../../helpers/fake_upload_source_picker.dart';
+
 void main() {
   late Directory dir;
 
