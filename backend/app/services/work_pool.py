@@ -1,7 +1,6 @@
 """The work pool: one budget of slots for the server's background work.
 
-It holds the ceiling of that budget (the hard maximum), its base value, and the
-pool that grants slots by level under the budget.
+Its pool grants slots by level under the budget, whose sizes are in ``work_budget``.
 
 Two layers: ``WorkPool.acquire`` and ``submit`` are the mechanism, which grants any
 level to any source (its tests may use any level); product code asks through the
@@ -10,19 +9,18 @@ kind layer, ``acquire_for`` and ``submit_for``, which takes the level from ``WOR
 
 import logging
 import math
-import os
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from app.core.invariant import not_none
-from app.core.operator_log import operator_logger
+from app.services.work_budget import budget_from
 
 if TYPE_CHECKING:
     from app.services.load_probe import LoadProbe
@@ -119,59 +117,6 @@ def needs_wide_decode(codec: str | None) -> bool:
     """True for a codec whose decode runs on several cores: FLAC, ALAC and an
     unknown codec (None). Not media_types.is_lossless, which counts WAV."""
     return codec is None or codec in _WIDE_CODECS
-
-
-def hard_maximum(
-    setting: int | None,
-    *,
-    affinity: Callable[[], set[int]] | None = None,
-    cpu_count: Callable[[], int | None] = os.cpu_count,
-    cpu_max: Callable[[], int | None] = lambda: None,
-) -> int:
-    """The usable cores, at least 1; lowered to the cgroup quota when that is
-    known. A setting above the result is clamped to it, with one WARNING."""
-    if affinity is None:
-        sched_getaffinity = getattr(os, "sched_getaffinity", None)
-        if sched_getaffinity is not None:
-            affinity = lambda: sched_getaffinity(0)  # noqa: E731
-    cores = len(affinity()) if affinity is not None else (cpu_count() or 1)
-    result = max(1, cores)
-    quota = cpu_max()
-    if quota is not None:
-        result = max(1, min(result, quota))
-    if setting is not None and setting > result:
-        operator_logger.warning(
-            "WORK_POOL_MAX_SLOTS=%d is above the %d usable cores; using %d",
-            setting,
-            result,
-            result,
-        )
-        return result
-    return result if setting is None else setting
-
-
-def budget_from(base: int, playback: int, other_load: float, hard_max: int) -> int:
-    """The adaptive budget: the base less the playback transcodes and the rest
-    of the machine's load (rounded half up), kept from 0 up to the hard
-    maximum."""
-    return max(0, min(base - playback - math.floor(other_load + 0.5), hard_max))
-
-
-def base_budget(setting: int | None, hard_max: int) -> int:
-    """The budget on a quiet server: the setting, else one less than the hard
-    maximum, never below 1. A setting above the hard maximum is clamped, with
-    one WARNING."""
-    if setting is None:
-        return max(1, hard_max - 1)
-    if setting > hard_max:
-        operator_logger.warning(
-            "WORK_POOL_SLOTS=%d is above the work pool's maximum of %d slots; using %d",
-            setting,
-            hard_max,
-            hard_max,
-        )
-        return hard_max
-    return setting
 
 
 class Slot:
@@ -325,6 +270,7 @@ class WorkPool:
         self._since_turn = 0
         # Granted submitted jobs whose threads are not started yet; never started under the lock.
         self._to_start: deque[tuple[Slot, _Job]] = deque()
+        self._running_jobs: set[Future[Any]] = set()  # granted submitted jobs not yet ended
 
     @property
     def budget(self) -> int:
@@ -461,6 +407,7 @@ class WorkPool:
             self._seq += 1
             request = _Request(level, None, source, 1, self._seq)
             request.job = (fn, args, future)
+            future.add_done_callback(self._running_jobs.discard)
             self._queues[level][source].append(request)
             self._evaluate_locked()
         self._start_granted()
@@ -507,6 +454,13 @@ class WorkPool:
                 raise
         else:
             future.set_result(result)
+
+    def unfinished_jobs(self, timeout: float) -> set[Future[Any]]:
+        """Wait up to ``timeout`` seconds for the granted submitted jobs to end; answer the
+        futures of those still running."""
+        with self._cond:
+            jobs = set(self._running_jobs)
+        return wait(jobs, timeout).not_done
 
     def wait_idle(self, timeout: float) -> bool:
         """True when nothing waits and nothing runs, waiting up to ``timeout``
@@ -815,6 +769,7 @@ class WorkPool:
             if request.job is not None:
                 # Started once the pool's lock is released (_start_granted).
                 self._to_start.append((request.slot, request.job))
+                self._running_jobs.add(request.job[2])
             granted = True
         if granted:
             self._cond.notify_all()

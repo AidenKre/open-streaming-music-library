@@ -133,6 +133,7 @@ from app.services.user_delete import (
 )
 from app.services.waiting_work import WaitingWork
 from app.services.warm_up_room import WarmUpRoom
+from app.services.work_budget import base_budget, hard_maximum
 from app.services.work_monitor import BacklogThresholds, WorkMonitor
 from app.services.work_pool import (
     SourceLevel,
@@ -140,8 +141,6 @@ from app.services.work_pool import (
     WorkLevel,
     WorkPool,
     WorkSource,
-    base_budget,
-    hard_maximum,
 )
 from app.services.worker_thread import PoolClock
 
@@ -775,7 +774,7 @@ def _start_cover_art_pass() -> None:
     # Cover art a backfill could not store waits in the list and is run again on
     # the pool, until the import stop flag is set; the start-up pass may have left some owed.
     # Its extraction runs under the identity registry, which the teardown closes.
-    app.state.cover_art_pass = app.state.cover_art_manager.wait_when_owed(
+    app.state.cover_art_manager.wait_when_owed(
         waiting_work=app.state.waiting_work,
         pool=app.state.work_pool,
         should_stop=app.state.import_stop.is_set,
@@ -1209,9 +1208,6 @@ _BACKGROUND_WORKERS: tuple[tuple[str, str | None], ...] = (
     ("identity_worker", None),
     # Records the sizes that are unknown; it owns no kill registry.
     ("size_pass", None),
-    # The cover art backfill run again on the pool: stopped by the import stop
-    # flag; its extraction's registry is the identity one, closed with it.
-    ("cover_art_pass", None),
 )
 
 
@@ -1249,11 +1245,10 @@ def _request_stop(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]])
                 logger.warning("kill registry close failed: %s", type(e).__name__)
 
 
-def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> None:
+def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]], deadline: float) -> None:
     # One deadline for all workers: every one was asked to stop first, so each has
     # had the whole time. A worker still running at the deadline is left; the
     # instance lock is kept until it ends.
-    deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
     for worker, _ in workers:
         try:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
@@ -1264,6 +1259,18 @@ def _join(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> None
 
 def _still_running(workers: list[tuple[_BackgroundWorker, _KillRegistry | None]]) -> set:
     return {worker.done for worker, _ in workers if worker.is_alive()}
+
+
+def _watchers(state: State) -> list[FileWatcher]:
+    held = (getattr(state, name, None) for name in ("file_watcher", "user_file_watcher"))
+    return [watcher for watcher in held if watcher]
+
+
+def _unfinished_jobs(state: State, deadline: float) -> set[Future[Any]]:
+    pool = getattr(state, "work_pool", None)
+    if pool is None:
+        return set()
+    return pool.unfinished_jobs(max(0.0, deadline - time.monotonic()))
 
 
 def _release_instance_lock(instance_lock: InstanceLock, not_done: set[Future[Any]]) -> None:
@@ -1305,6 +1312,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
     when a step raised."""
     workers = _background_workers(state)
     leftover_imports: set[Future[Any]] = set()
+    unfinished_jobs: set[Future[Any]] = set()
     errors: list[Exception] = []
 
     def step[**P, R](fn: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R | None:
@@ -1325,14 +1333,7 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         coordinator = getattr(state, "encoder_coordinator", None)
         if coordinator:
             step(coordinator.shutdown)
-        watchers = [
-            w
-            for w in (
-                getattr(state, "file_watcher", None),
-                getattr(state, "user_file_watcher", None),
-            )
-            if w
-        ]
+        watchers = _watchers(state)
         # Order matters: set the import stop flag, ask every worker to stop (each
         # closes its own registry), then close the identity registry. Closing the
         # registry kills every running hash (one that starts later is killed on
@@ -1353,16 +1354,21 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
             if held is not None:
                 step(held.close)
         leftover_imports = set(step(stop_watchers, watchers, WATCHER_STOP_TIMEOUT_S) or ())
-        _join(workers)
+        deadline = time.monotonic() + IDENTITY_JOIN_TIMEOUT_S
+        _join(workers, deadline)
         # Closing the conversion registry kills a running conversion's ffmpeg (it
         # runs in its own session and would outlive this process) and kills on
         # arrival one that starts later; the job's own thread then puts that job
         # back to 'queued', and a job that was only queued stays queued for the next
-        # start. Every job still 'running' is then put back to 'queued' before the
-        # database closes, so the outcome does not depend on which write comes first.
+        # start. A job past its ffmpeg is moving files: the pool's jobs get what the
+        # workers leave of the one deadline. Every job still 'running' is then put
+        # back to 'queued' before the database closes, so the outcome does not depend
+        # on which write comes first.
         orchestrator = getattr(state, "conversion_orchestrator", None)
         if orchestrator:
             step(orchestrator.shutdown)
+        unfinished_jobs = step(_unfinished_jobs, state, deadline) or set()
+        if orchestrator:
             step(orchestrator.requeue_running)
         step(_close_lastfm_client_when_sender_ends, state)
         # Last of the stop steps, after everything that was asked to stop, so this
@@ -1383,8 +1389,9 @@ def _teardown(state: State, *, before_lock_release: Callable[[], None] | None = 
         finally:
             instance_lock = getattr(state, "instance_lock", None)
             if instance_lock is not None:
-                # Kept while an import or any worker still runs; released after the last.
-                _release_instance_lock(instance_lock, leftover_imports | _still_running(workers))
+                # Kept while an import, worker or pool job runs; released after the last.
+                still = leftover_imports | _still_running(workers) | unfinished_jobs
+                _release_instance_lock(instance_lock, still)
 
 
 def shutdown_event() -> None:
@@ -1394,7 +1401,7 @@ def shutdown_event() -> None:
 
 
 def _release_lock_when_done(instance_lock: InstanceLock, futures: set[Future[Any]]) -> None:
-    """Keep the lock while imports or workers outlive the shutdown
+    """Keep the lock while imports, workers or pool jobs outlive the shutdown
     bound; release it once the last of them ends."""
     if len(futures) == 1:
         operator_logger.warning(
