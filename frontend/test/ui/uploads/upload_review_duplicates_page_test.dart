@@ -23,10 +23,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_summary.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
-import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -535,7 +536,7 @@ void main() {
   // An item closed as a duplicate (Use existing track, Don't import) was not
   // imported; the page says it is already in the library and still offers
   // View track for that existing track.
-  testWidgets('r1 #1 an item closed as a duplicate is not called imported', (
+  testWidgets('an item closed as a duplicate is not called imported', (
     tester,
   ) async {
     fake.lastImported = const ReviewImported(
@@ -552,7 +553,7 @@ void main() {
 
   // An existing track still playing after the item was sent (its rows are
   // gone) can still be paused from the page's preview control.
-  testWidgets('r1 #2 a playing existing track can be paused after the item '
+  testWidgets('a playing existing track can be paused after the item '
       'was sent', (tester) async {
     fake.show(fakeReviewView('a', state: 'review_submitted', check: exact));
     await pump(
@@ -569,7 +570,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('r1 #7 Play this file turns into Pause this file while it '
+  testWidgets('Play this file turns into Pause this file while it '
       'plays', (tester) async {
     fake.show(fakeReviewView('a', check: exact));
     await pump(
@@ -584,7 +585,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('r1 #8 a new review version folds the "+N more" list again', (
+  testWidgets('a new review version folds the "+N more" list again', (
     tester,
   ) async {
     final eight = duplicateCheckJson(
@@ -602,7 +603,7 @@ void main() {
 
   // A preview that is still loading can always be stopped, from every
   // control that would show Pause while it plays.
-  group('7-R1-36 a loading preview can be stopped', () {
+  group('a loading preview can be stopped', () {
     testWidgets('this item, no longer previewable (sent): Pause preview', (
       tester,
     ) async {

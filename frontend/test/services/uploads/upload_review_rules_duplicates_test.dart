@@ -10,7 +10,7 @@
 // while its banner is on screen offers none.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart';
 
