@@ -22,6 +22,7 @@ import 'activity_fakes.dart';
 import 'fake_library_actions.dart';
 import 'recording_queue_player.dart';
 import 'run_async_until.dart';
+import 'server_binding.dart';
 import 'stub_track_sync.dart';
 import 'sync_tombstone.dart';
 import 'test_container.dart';
@@ -184,6 +185,12 @@ abstract class LibraryHarness {
               ..where((t) => t.albumId.equals(album.albumId)))
             .write(TrackmetadataCompanion(artistId: artistId));
       });
+
+  /// The first complete sync of the library ends.
+  Future<void> endFirstSync() async {
+    await seedTestBinding(db, reconciled: true);
+    sync.set(const TrackSyncState());
+  }
 
   /// A sync takes [uuids] out of the library.
   Future<void> removeFromLibrary(List<String> uuids) async {
