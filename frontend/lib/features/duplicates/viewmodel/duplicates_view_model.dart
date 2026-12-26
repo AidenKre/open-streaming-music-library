@@ -92,20 +92,17 @@ class DuplicatesViewModel extends ViewModel<DuplicatesState>
 
   /// Everything but the library, which only a sync brings. What is on screen
   /// stays until the answers are there.
-  void _readAgain() {
+  void _readAgain({bool fromFirstPage = true}) {
     if (_reading.isOffline) return;
     _isUnsure = false;
     unawaited(_readSummary());
     unawaited(_readUnfinished());
-    unawaited(_readList(again: true));
+    unawaited(_readList(again: fromFirstPage));
   }
 
   void _onReconnect() {
     final owesPage = _listError != null && !_isReadingAgain;
-    if (_isUnsure || !owesPage) return _readAgain();
-    unawaited(_readSummary());
-    unawaited(_readUnfinished());
-    unawaited(_readList(again: false));
+    _readAgain(fromFirstPage: _isUnsure || !owesPage);
   }
 
   void _onVerified() {
