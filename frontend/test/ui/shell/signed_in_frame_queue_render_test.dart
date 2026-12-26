@@ -1,6 +1,9 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/queue/queue.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
+import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -64,8 +67,21 @@ void _renderTests() {
         );
         expect(tester.getSize(find.byType(HomePage)).width, 866);
         expect(rowOf('Glass Harbour').hitTestable(), findsOneWidget);
+        _expectReadableTitleInBar(tester);
       },
     );
     await teardownTree(tester);
   });
+}
+
+/// Its ink is that of the theme, not the one of the old pages.
+void _expectReadableTitleInBar(WidgetTester tester) {
+  final title = find.descendant(
+    of: find.byType(PlayerBarSection),
+    matching: find.text('Night Drive'),
+  );
+  expect(
+    tester.widget<Text>(title).style!.color,
+    tester.element(title).osml.color(.text),
+  );
 }

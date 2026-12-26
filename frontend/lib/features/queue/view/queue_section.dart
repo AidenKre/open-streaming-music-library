@@ -24,9 +24,9 @@ class QueueSection extends ConsumerStatefulWidget {
 
   final QueuePlacement placement;
 
-  /// How much of the top of the scroll view is covered once it has scrolled. Of
-  /// what the slivers before this one keep there it learns only by then, too
-  /// late for the first place.
+  /// How much of the top of the scroll view is covered, at least. A pinned
+  /// sliver before this one covers it only once the view has scrolled, so its
+  /// height belongs in here for the first place to stand right below it.
   final double topInset;
 
   @override

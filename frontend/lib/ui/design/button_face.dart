@@ -172,7 +172,7 @@ class ButtonFace extends StatelessWidget {
   /// the letters.
   bool get _isLetter => _isLastLetter || sign == .back || sign == .closeDown;
 
-  /// Whether [sign] points to the right, and so is set after the label.
+  /// Whether [sign] is such a letter and stands after the label.
   bool get _isLastLetter => sign == .forward || sign == .closeRight;
 
   /// How wide it is at [context] with its label in one line.

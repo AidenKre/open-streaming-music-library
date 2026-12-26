@@ -33,6 +33,10 @@ void _headTests() {
 
     await tester.tap(buttonNamed('Hide'));
     expect(stage.commands.calls, ['toggle docked']);
+
+    stage.scroll.jumpTo(0);
+    await tester.pump();
+    expect(find.text('62 tracks  ·  28 min'), findsOneWidget);
   });
 }
 

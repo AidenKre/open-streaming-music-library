@@ -76,7 +76,7 @@ class _Head extends ConsumerWidget {
             ),
             Positioned(
               right: measures.right,
-              top: 19,
+              top: 21,
               child: Button(
                 label: 'Hide',
                 sign: .closeRight,
@@ -87,7 +87,7 @@ class _Head extends ConsumerWidget {
             Positioned(
               left: left,
               right: measures.right,
-              bottom: 5,
+              bottom: 2.5,
               child: QueueToCome(ref.watch(queueStateProvider(.docked))),
             ),
           ],
@@ -116,7 +116,7 @@ class _PaperPainter extends CustomPainter {
     );
     InkMarks.kept(canvas, weight: .w400)
       ..strikeLine(
-        const MarkLine(":.:'|:", gap: 9, size: 9.5, missing: 0.2),
+        MarkLine.sideEdge,
         const Offset(3, 8),
         Offset(3, size.height - 8),
         ink: edgeInk,

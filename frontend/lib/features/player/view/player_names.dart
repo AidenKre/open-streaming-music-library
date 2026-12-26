@@ -37,7 +37,9 @@ class PlayerNames extends StatelessWidget {
           lines: [
             MarqueeLine(
               title,
-              style: osml.type(.body).copyWith(fontWeight: .w600),
+              style: osml
+                  .type(.body)
+                  .copyWith(color: osml.color(.text), fontWeight: .w600),
             ),
             if (below case final below?)
               MarqueeLine(
