@@ -347,41 +347,10 @@ void _unreadChangesTests(_App app, _Server server) {
   });
 }
 
-/// Counts how often the queue was told to send its batches.
-class _CountedOutbox extends EditOutbox {
-  _CountedOutbox(Ref ref)
-    : super(
-        db: ref.read(databaseProvider),
-        api: ref.read(tracksApiProvider),
-        mutex: ref.read(editSyncMutexProvider),
-        ref: ref,
-      );
-
-  int sends = 0;
-
-  @override
-  Future<void> sendBatches() {
-    sends++;
-    return super.sendBatches();
-  }
-}
-
 void _failedPullTest(_App app, _Server server) {
   test('a read of the changes that fails while the batches are sent does not '
       'start the sending again', () async {
-    final db = app().db;
-    final h = EditOutboxHarness(
-      db,
-      container: testContainer(
-        db: db,
-        api: server().http.client,
-        offline: false,
-        overrides: [
-          autoVerifiedGateOverride(),
-          editOutboxProvider.overrideWith(_CountedOutbox.new),
-        ],
-      ),
-    );
+    final h = EditOutboxHarness.counted(app().db, server());
     await h.editTrack('a', {'album': 'Other'});
     await h.editAll(firstAlbum, ['b', 'a'], {'genre': 'Jazz'});
     await h.editTrack('c', {'album': 'Other'});
@@ -390,7 +359,7 @@ void _failedPullTest(_App app, _Server server) {
     await h.outbox.flush();
     expect(await h.entries(), hasLength(2));
     expect(server().http.requestsMatching('GET /changes'), hasLength(1));
-    expect((h.outbox as _CountedOutbox).sends, 0);
+    expect((h.outbox as CountedOutbox).sends, 0);
   });
 }
 

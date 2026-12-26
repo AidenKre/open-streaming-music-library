@@ -64,6 +64,13 @@ mixin _MovedTrackQueries
     );
   }
 
+  /// Whether an edit of this device that can have moved its tracks was saved
+  /// after [syncedTo], the revision up to which this device has read the
+  /// server's changes.
+  Future<bool> hasUnreadMove({required int syncedTo}) async {
+    throw UnimplementedError();
+  }
+
   /// Whether [edit] moves a track into the album or artist of a batch queued
   /// before it that is still open. That batch does not list the track, so the
   /// server would refuse it if the track were there first.
