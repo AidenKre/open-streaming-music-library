@@ -72,15 +72,7 @@ final _states = {
       'b.flac: The file is empty.',
     ]),
     rows: [
-      uploadRow(
-        '$longTitle.flac',
-        .needsReselect,
-        status: 'Reselect file to retry',
-        detail: overLimitText,
-        size: '123.4 MB',
-        needsAttention: true,
-        actions: const [.reselectFile, .showFile, .cancel],
-      ),
+      uploadRow('$longTitle.flac', .needsReselect, megabytes: 123.4),
       for (var i = 0; i < 40; i++)
         i.isEven ? const UploadRowLoading() : const UploadRowUnreadable(),
     ],

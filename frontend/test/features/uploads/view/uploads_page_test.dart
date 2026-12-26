@@ -200,15 +200,7 @@ void _rowTests() {
   ) async {
     final stage = UploadsStage(
       state: uploadsState(counts: const {.all: 1}),
-      rows: [
-        uploadRow(
-          'Late Rain.mp3',
-          .reviewReady,
-          status: 'Ready for review',
-          actions: const [.reviewTags],
-          isOn: false,
-        ),
-      ],
+      rows: [uploadRow('Late Rain.mp3', .reviewReady, availability: .offline)],
     );
     await stage.show(tester);
     await tester.tap(buttonNamed('Review tags'));
@@ -239,6 +231,17 @@ void _rowTests() {
     ]) {
       expect(tester.widget<JobRow>(rowOf(name)).status, status, reason: name);
     }
+  });
+
+  testWidgets('a file that the server refuses to import has not the sign of '
+      'one that is done', (tester) async {
+    await UploadsStage(
+      state: uploadsState(counts: const {.all: 1}),
+      rows: [
+        uploadRow('a.flac', .reviewReady, errorCode: 'upload_library_changed'),
+      ],
+    ).show(tester);
+    expect(tester.widget<JobRow>(rowOf('a.flac')).status, JobStatus.incomplete);
   });
 
   testWidgets('a file that takes the place of another does not get the focus '

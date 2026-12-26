@@ -2,8 +2,8 @@ import 'dart:async';
 
 /// A value that tells its listeners each new one, as a watch of the database
 /// does.
-class Told<T> {
-  Told(this._value);
+class WatchedValue<T> {
+  WatchedValue(this._value);
 
   T _value;
   final _changes = StreamController<T>.broadcast();

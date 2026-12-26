@@ -25,9 +25,6 @@ typedef UploadsReading = ({
 
   /// Null while unknown.
   UploadUsage? usage,
-
-  /// Null while unknown.
-  String? usageText,
 });
 
 final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
@@ -40,7 +37,6 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
     ].any((read) => read.hasError && !read.hasValue),
     runCounts: ref.watch(uploadRunCountsProvider).value ?? const {},
     usage: ref.watch(uploadUsageProvider),
-    usageText: usageLineText(ref.watch(uploadUsageProvider)),
   ),
 );
 

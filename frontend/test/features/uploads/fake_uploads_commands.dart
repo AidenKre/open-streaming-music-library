@@ -2,8 +2,7 @@ import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/upload_filter.dart';
 
 /// Records every command the Uploads page sends, for widget tests that override
-/// the providers of its commands. Those of the parts that the page does not
-/// draw yet fail.
+/// the providers of its commands. A command that it does not record fails.
 class FakeUploadsCommands
     implements
         UploadsCommands,

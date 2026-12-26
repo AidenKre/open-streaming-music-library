@@ -24,7 +24,7 @@ import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_notices.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart'
-    show serverBusyText, waitingToCheckText;
+    show serverBusyText, usageLineText, waitingToCheckText;
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -78,7 +78,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
         ?serverBusyText(_reading.usage),
       ],
       offReason: _reading.overview?.actionsOffText,
-      usageText: _reading.usageText,
+      usageText: usageLineText(_reading.usage),
     );
   }
 

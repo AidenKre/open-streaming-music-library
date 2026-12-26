@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,7 @@ import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/dialog.dart';
@@ -20,6 +22,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   _approvedTests();
+  _besideQueueTests();
   _everyRowTests();
   _statusTests();
   _offTests();
@@ -36,6 +39,7 @@ Future<void> _draw(
   String theme = 'dark',
   List<Size> windows = const [compactWindow, wideWindow],
   bool isOffline = false,
+  bool isQueueOpen = false,
   Future<void> Function()? prepare,
   required void Function(Size window) expectDrawn,
 }) => drawInSampleFrame(
@@ -47,6 +51,7 @@ Future<void> _draw(
   windows: windows,
   overrides: stage.overrides,
   isOffline: isOffline,
+  isQueueOpen: isQueueOpen,
   prepare: (_) async {
     // As opened from Settings: a wide frame marks that then, and a compact one
     // no tab.
@@ -164,14 +169,35 @@ void _approvedTests() {
   });
 }
 
+void _besideQueueTests() {
+  testWidgets('beside the docked queue the chips are closer and the rows '
+      'narrower', (tester) async {
+    await _draw(
+      tester,
+      UploadsStage(),
+      name: 'docked',
+      windows: const [wideWindow],
+      isQueueOpen: true,
+      expectDrawn: (_) {
+        expectButtonsAt(
+          tester,
+          _lowered(const {
+            'All 7': Rect.fromLTWH(110, 122, 61, 44),
+            'Uploading 2': Rect.fromLTWH(179, 122, 117.4, 44),
+            'Waiting 1': Rect.fromLTWH(304.4, 122, 98.6, 44),
+            'Cancel Still Air.flac': Rect.fromLTWH(413.6, 246, 86.4, 44),
+          }, _wideLine),
+        );
+        expectTextsAt(tester, const {'Off': Offset(462, 204 + _wideLine)});
+      },
+    );
+  });
+}
+
 const _keepOpen = 'Keep the app open while files upload.';
 
 void _everyRowTests() {
-  for (final (part, rows) in [
-    everyRow.sublist(0, 8),
-    everyRow.sublist(8, 13),
-    everyRow.sublist(13),
-  ].indexed) {
+  for (final (part, rows) in everyRow.indexed) {
     testWidgets('a file in each state stands with its buttons, part '
         '${part + 1}', (tester) async {
       await _draw(
@@ -182,7 +208,12 @@ void _everyRowTests() {
         ),
         name: 'every_state_${part + 1}',
         prepare: () => _scrollToEnd(tester),
-        expectDrawn: (_) => rows.forEach(_expectWithButtons),
+        expectDrawn: (_) {
+          expect({
+            for (final row in everyRow.flattened) row.state,
+          }, UploadItemState.values.toSet());
+          rows.forEach(_expectWithButtons);
+        },
       );
     });
   }
@@ -223,7 +254,11 @@ void _statusTests() {
     testWidgets('the page with a list that is "$name" says so', (tester) async {
       await _draw(
         tester,
-        UploadsStage(state: state),
+        UploadsStage(
+          state: state,
+          // Nothing can be added before the uploads are read.
+          adding: addingState(canAdd: state.rowCount != null),
+        ),
         name: name,
         expectDrawn: (_) {
           expect(uploadsText(tester), contains(text));
@@ -244,22 +279,14 @@ void _offTests() {
           isUploading: true,
         ),
         adding: addingState(canAdd: false),
-        rows: [
-          for (final name in ['Still Air.flac', 'Open Light.flac'])
-            uploadRow(
-              name,
-              .transferring,
-              status: 'Paused',
-              size: '18.0 MB',
-              actions: const [.cancel],
-            ),
-          ...approvedRows.skip(2),
-        ],
+        rows: approvedRowsWhen(.offline),
       ),
       name: 'offline',
       isOffline: true,
-      expectDrawn: (_) =>
-          expect(linesWith(tester, 'Unavailable while offline'), 1),
+      expectDrawn: (_) {
+        expect(linesWith(tester, 'Unavailable while offline'), 1);
+        expect(uploadButton(tester, 'Review tags').enabled, isFalse);
+      },
     );
   });
 

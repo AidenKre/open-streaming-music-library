@@ -4,10 +4,14 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/features/uploads/uploads_viewmodel.dart';
+import 'package:frontend/features/uploads/viewmodel/upload_row_buttons.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/models/uploads_notice.dart';
+import 'package:frontend/scenarios/fakes/uploads_fakes.dart' show uploadedFile;
+import 'package:frontend/services/uploads/uploads_overview.dart'
+    show UploadsAvailability, UploadsOverview;
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
 
@@ -23,92 +27,77 @@ import '../fake_uploads_commands.dart';
 
 export '../../../ui/design/page_stage.dart' show compactWindow, wideWindow;
 
-const overLimitText =
-    'This upload would take your library past its storage limit. Delete '
-    "tracks or ask the server's admin to raise it.";
-
+/// The row of the file called [name], with the words and the buttons that the
+/// app gives it on a computer. One that is [isSentElsewhere] comes from another
+/// device, which sends it now.
 UploadRowReady uploadRow(
   String name,
   UploadItemState state, {
-  required String status,
-  String? detail,
-  String? size,
-  bool isSending = false,
-  bool needsAttention = false,
-  List<UploadRowAction> actions = const [],
-  bool isOn = true,
-}) => UploadRowReady(
-  id: 'id of $name',
-  name: name,
-  state: state,
-  statusText: status,
-  detailText: detail,
-  sizeText: size,
-  isSending: isSending,
-  needsAttention: needsAttention,
-  buttons: [for (final action in actions) UploadRowButton(action, isOn: isOn)],
-);
+  double? megabytes,
+  String? errorCode,
+  bool isSentElsewhere = false,
+  UploadsAvailability availability = .available,
+}) {
+  final file = uploadedFile(
+    name,
+    state,
+    megabytes: megabytes,
+    errorCode: errorCode,
+    isPickedHere: !isSentElsewhere,
+  );
+  final overview = UploadsOverview.of(
+    availability: availability,
+    otherDeviceSending: {if (isSentElsewhere) file.batchUuid},
+  );
+  final row = overview.rowFor(file);
+  return UploadRowReady(
+    id: 'id of $name',
+    name: name,
+    state: state,
+    statusText: row.statusText,
+    detailText: row.detailText,
+    sizeText: row.sizeText,
+    isSending: row.sending,
+    needsAttention: row.needsAttention,
+    buttons: uploadRowButtons(file, overview, hasFileManager: true),
+  );
+}
 
-UploadRowReady sendingRow(String name) => uploadRow(
-  name,
-  .transferring,
-  status: 'Uploading',
-  isSending: true,
-  actions: const [.cancel],
-);
+UploadRowReady waitingRow(String name) =>
+    uploadRow(name, .allocated, megabytes: 30);
 
-UploadRowReady waitingRow(String name, {String size = '30.0 MB'}) => uploadRow(
-  name,
-  .allocated,
-  status: 'Queued',
-  size: size,
-  actions: const [.cancel],
-);
-
-final reviewRow = uploadRow(
-  'Late Rain.mp3',
-  .reviewReady,
-  status: 'Ready for review',
-  size: '5.4 MB',
-  actions: const [.reviewTags, .cancel],
-);
+final reviewRow = uploadRow('Late Rain.mp3', .reviewReady, megabytes: 5.4);
 
 /// The files of the approved pages, as the app words them and with every button
 /// that they have.
-final approvedRows = <UploadRowSlot>[
-  sendingRow('Still Air.flac'),
-  sendingRow('Open Light.flac'),
-  waitingRow('Lantern Bus.flac'),
-  reviewRow,
-  uploadRow(
-    'Winter Gate.flac',
-    .failed,
-    status: 'Failed',
-    detail: overLimitText,
-    size: '41.0 MB',
-    needsAttention: true,
-    actions: const [.showFile, .cancel],
-  ),
-  uploadRow(
-    'Low Hour.flac',
-    .imported,
-    status: 'Imported',
-    size: '29.0 MB',
-    actions: const [.dismiss],
-  ),
-  uploadRow(
-    'Copper Sky.flac',
-    .duplicate,
-    status: 'Already in your library',
-    size: '26.0 MB',
-    actions: const [.uploadAnyway, .dismiss],
-  ),
+List<UploadRowSlot> approvedRowsWhen(UploadsAvailability availability) => [
+  for (final (name, state, megabytes, errorCode)
+      in const <(String, UploadItemState, double, String?)>[
+        ('Still Air.flac', .transferring, 18, null),
+        ('Open Light.flac', .transferring, 24, null),
+        ('Lantern Bus.flac', .allocated, 30, null),
+        ('Late Rain.mp3', .reviewReady, 5.4, null),
+        ('Winter Gate.flac', .failed, 41, 'storage_limit_exceeded'),
+        ('Low Hour.flac', .imported, 29, null),
+        ('Copper Sky.flac', .duplicate, 26, null),
+      ])
+    uploadRow(
+      name,
+      state,
+      megabytes: megabytes,
+      errorCode: errorCode,
+      availability: availability,
+    ),
 ];
+
+final approvedRows = approvedRowsWhen(.available);
 
 const _sent = {
   0: UploadSent(sizeText: '5.3 MB of 18.0 MB', fraction: 0.3),
   1: UploadSent(sizeText: '19.0 MB of 24.0 MB', fraction: 0.78),
 };
+
+const _unknownSent = UploadSent(sizeText: null, fraction: null);
 
 const _approvedCounts = <UploadFilter, int>{
   .all: 7,
@@ -210,7 +199,8 @@ class UploadsStage {
       (ref, place) => ref.watch(rows.select((rows) => rows[place.index])),
     ),
     uploadSentProvider.overrideWith(
-      (ref, place) => ref.watch(sent.select((sent) => sent[place.index]!)),
+      (ref, place) =>
+          ref.watch(sent.select((sent) => sent[place.index] ?? _unknownSent)),
     ),
     uploadsCommandsProvider.overrideWithValue(commands),
     uploadAddingCommandsProvider.overrideWithValue(commands),

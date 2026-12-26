@@ -6,7 +6,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
-import 'package:frontend/scenarios/fakes/told.dart';
+import 'package:frontend/scenarios/fakes/watched_value.dart';
 import 'package:frontend/services/damaged_downloads_provider.dart';
 import 'package:frontend/services/device_storage.dart';
 import 'package:frontend/services/download/download_queue.dart';
@@ -33,9 +33,9 @@ class ScenarioDownloads implements DownloadManager {
     ),
     this.volumeBytes,
   }) : _queue = queue ?? DownloadQueue(),
-       _changed = Told(changed),
-       _damaged = Told(damaged),
-       _usage = Told(usage) {
+       _changed = WatchedValue(changed),
+       _damaged = WatchedValue(damaged),
+       _usage = WatchedValue(usage) {
     _queue.addAll([
       for (final MapEntry(key: track, value: status) in jobs.entries)
         DownloadJob(track: track, quality: _quality, status: status),
@@ -50,9 +50,9 @@ class ScenarioDownloads implements DownloadManager {
   /// Null while the device does not say.
   final int? volumeBytes;
   final DownloadQueue _queue;
-  final Told<List<TrackUI>> _changed;
-  final Told<List<TrackUI>> _damaged;
-  final Told<DownloadsUsage> _usage;
+  final WatchedValue<List<TrackUI>> _changed;
+  final WatchedValue<List<TrackUI>> _damaged;
+  final WatchedValue<DownloadsUsage> _usage;
 
   /// The quality that is set for new downloads from here on.
   set defaultQuality(String value) => _default.value = value;
@@ -166,7 +166,7 @@ class ScenarioDownloads implements DownloadManager {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-extension on Told<List<TrackUI>> {
+extension on WatchedValue<List<TrackUI>> {
   void remove(Set<String> ids) => value = [
     for (final track in value)
       if (!ids.contains(track.uuidId)) track,

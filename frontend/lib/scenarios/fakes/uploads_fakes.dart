@@ -11,7 +11,7 @@ import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/scenarios/fakes/told.dart';
+import 'package:frontend/scenarios/fakes/watched_value.dart';
 import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/file_location.dart';
@@ -109,7 +109,7 @@ class ScenarioUploads implements UploadManager {
     this.isUnreadable = false,
     this.usage = const UploadUsage(limit: SizeLimitUnknown()),
     Set<String> sendingElsewhere = const {},
-  }) : _files = Told(files),
+  }) : _files = WatchedValue(files),
        _runs = runs,
        otherDeviceSending = ValueNotifier({
          for (final name in sendingElsewhere) 'batch of $name',
@@ -117,7 +117,7 @@ class ScenarioUploads implements UploadManager {
     sentMegabytes.forEach(send);
   }
 
-  final Told<List<UploadIntentRecord>> _files;
+  final WatchedValue<List<UploadIntentRecord>> _files;
   final List<UploadRun> _runs;
   final _sent = <String, ValueNotifier<int?>>{};
 
