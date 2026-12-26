@@ -136,6 +136,8 @@ class _FileRow extends ConsumerWidget {
         ?row.detailText,
       ],
       status: _statusOf(row),
+      // One that waits for the review is drawn as done and is not.
+      speaksStatus: row.state != .reviewReady || row.needsAttention,
       progress: sent == null ? null : (part: sent.fraction),
       buttons: [
         for (final UploadRowButton(:action, :isOn) in row.buttons)

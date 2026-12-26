@@ -234,6 +234,14 @@ void _rowTests() {
     }
   });
 
+  testWidgets('a screen reader does not hear that a file is done while it '
+      'waits for the review', (tester) async {
+    await UploadsStage().show(tester);
+    final spoken = spokenLabels(tester);
+    expect(spoken, contains('Late Rain.mp3, Ready for review, 5.4 MB'));
+    expect(spoken, contains('Low Hour.flac, Done, Imported, 29 MB'));
+  });
+
   testWidgets('a file that the server refuses to import has not the sign of '
       'one that is done', (tester) async {
     await UploadsStage(
