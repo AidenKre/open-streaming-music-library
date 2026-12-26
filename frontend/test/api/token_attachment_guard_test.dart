@@ -98,11 +98,11 @@ const _allowed = <String, Map<String, int>>{
     'session token': 2,
     'revoke exemption': 1,
   },
-  // Builds the scope's token client with the gate permit; the shared
-  // transport.
+  // Builds the scope's token client with the gate permit; makes the one kind
+  // of transport to the network.
   'lib/api/api_client_provider.dart': {
     'new AuthenticatedClient': 1,
-    'raw HTTP client': 1,
+    'raw HTTP client': 2,
   },
   // The log-out/Disconnect exemption, taken while the revoke rule holds.
   'lib/api/api_client.dart': {'revoke exemption': 2},
@@ -138,8 +138,6 @@ const _allowed = <String, Map<String, int>>{
     'mediaToken read': 1,
     'mediaToken: argument': 3,
   },
-  // The process-lifetime transport.
-  'lib/main.dart': {'raw HTTP client': 1},
 };
 
 /// Counts per file and pattern over `lib/`, comments removed. Generated

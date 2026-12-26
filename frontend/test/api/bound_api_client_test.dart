@@ -137,7 +137,7 @@ void main() {
         answer = (_) => stamped({'ok': true}, 200, _other);
 
         await expectLater(
-          bound().send(() => http.Request('PUT', Uri.parse('http://s/x'))),
+          bound().getStream(Uri.parse('http://s/x')),
           throwsA(isA<ServerInstanceChangedException>()),
         );
         expect(sent, hasLength(1));

@@ -65,6 +65,9 @@ class _ReattachOf implements ReattachLookup {
   final Map<String, String> rows;
 
   @override
+  Future<void> writeEnded(UploadIntentRecord intent) async {}
+
+  @override
   Future<String?> waitingIntentFor(String sha256, int length) async =>
       rows[sha256];
 }

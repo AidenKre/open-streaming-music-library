@@ -664,19 +664,16 @@ class _Edits {
       uuid: (names[artist], names[albumArtist]),
   };
 
-  /// Some edits without a connection. A track is moved only to an artist who
-  /// has no new name yet.
+  /// Some edits without a connection.
   Future<void> makeSome(int round) async {
     refused = _random.nextBool() ? ['q', 'p', 'o'][_random.nextInt(3)] : null;
     final home = artistsOf[refused];
-    final renamed = <int>{};
     for (var step = 0; step < 8; step++) {
       final artist = _random.nextInt(2);
       if (_random.nextInt(4) == 0) {
-        renamed.add(artist);
         names[artist] = 'N$round$step';
         await h.rename(ArtistScope(artistId: [4, 5][artist]), names[artist]);
-      } else if (!renamed.contains(artist)) {
+      } else {
         final uuid = artistsOf.keys.elementAt(_random.nextInt(3));
         final (first, second) = artistsOf[uuid]!;
         final (moves, movesAlbum) = [
