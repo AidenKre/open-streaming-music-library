@@ -18,6 +18,7 @@ from tests.archive_builders import write_tar
 from tests.import_startup_fixtures import _MARKER, _marker_title
 from tests.manual_clock import ManualClock
 from tests.name_clash_rig import Rig
+from tests.rows import stored_tracks
 from tests.test_file_watcher_events import _settle
 
 CHANGED_AT = 1_700_000_000
@@ -121,7 +122,7 @@ def test_a_song_whose_copy_pauses_is_imported_once_the_rest_has_come(
         copy.write(whole[6:])
     folder.dispatch(FileModifiedEvent(str(song)))
 
-    assert [t.metadata.title for t in library.db.get_tracks()] == ["Lucky"]
+    assert [t.metadata.title for t in stored_tracks(library.db)] == ["Lucky"]
     assert folder.files() == []
     assert folder.attempts == [
         ("song.mp3", ImportOutcome.STILL_ARRIVING),

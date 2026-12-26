@@ -304,10 +304,6 @@ Finder approvedRowOf(int number) => albumRowOf(approvedRows[number - 1].id);
 /// The row of the track [id].
 Finder albumRowOf(String id) => find.byKey(AlbumPage.rowKey(id));
 
-/// What a screen reader calls [label], where a press meets it.
-Finder spokenPart(String label) =>
-    find.bySemanticsLabel(label).hitTestable().first;
-
 ScrollPosition albumScroll(WidgetTester tester) => tester
     .state<ScrollableState>(
       find

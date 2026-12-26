@@ -14,6 +14,7 @@ from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from tests.import_startup_fixtures import _MARKER
 from tests.name_clash_rig import Rig
+from tests.rows import stored_tracks
 
 # Reason: an autouse fixture applies to a module that imports its name
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
@@ -77,14 +78,14 @@ def test_a_song_deleted_while_its_archive_waits_for_another_does_not_come_back(
     with monkeypatch.context() as slow:
         slow.setattr(ingestion, "does_music_pass_quick_check", second_song_unreadable)
         assert _ingest(library.ingestor, archive) is ImportOutcome.TOOL_UNAVAILABLE
-    (lucky,) = library.db.get_tracks()
+    (lucky,) = stored_tracks(library.db)
     assert lucky.metadata.title == "Lucky"
     assert library.db.delete_track(lucky.uuid_id)
     lucky.file_path.unlink()
 
     assert _ingest(library.ingestor, archive) is IMPORTED
 
-    assert [t.metadata.title for t in library.db.get_tracks()] == ["Airbag"]
+    assert [t.metadata.title for t in stored_tracks(library.db)] == ["Airbag"]
     assert not archive.exists()
 
 

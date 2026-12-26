@@ -12,7 +12,7 @@ from app.database import (
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.library import Library, current_library, permission_folder_error
+from app.library import Library, current_library, permission_folder_error, writable_library
 from app.models import DeleteJobResponse, GetJobsResponse, JobResponse
 from app.services.conversion import (
     ConversionJobStatus,
@@ -51,7 +51,7 @@ def _job_to_response(job: dict) -> JobResponse:
 @router.post("/jobs", response_model=JobResponse)
 def post_job(
     http_request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     request: PostJobRequest = Depends(json_body(PostJobRequest, JSON_BODY_LIMIT)),
 ) -> JobResponse:
     """Create an async job. Only ``type="conversion"`` exists today (the
