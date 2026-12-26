@@ -38,7 +38,7 @@ void _factTests() {
       ('Length', '40:37'),
       ('Format', 'FLAC 9, MP3 2'),
       ('Size', '292 MB on the server'),
-      ('On this device', '4 of 11 tracks'),
+      ('On this device', '4 of 11 · 192 kbps'),
       ('Added', '14 Mar 2025'),
     ]);
 
@@ -64,6 +64,16 @@ void _factTests() {
       await showCollection(tester, albumState(facts: facts));
       expect(factsOn(tester).first, ('Tracks', text));
     }
+  });
+
+  testWidgets('downloads without one known quality are counted as tracks', (
+    tester,
+  ) async {
+    await showCollection(
+      tester,
+      albumState(facts: albumFacts(downloadedQuality: null)),
+    );
+    expect(factsOn(tester), contains(('On this device', '4 of 11 tracks')));
   });
 
   testWidgets('a total that is not known has no row', (tester) async {

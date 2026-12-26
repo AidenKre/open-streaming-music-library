@@ -273,6 +273,7 @@ void _drawnFactTests() {
             addedAt: 0,
             format: null,
             discCount: null,
+            downloadedQuality: null,
           ),
         ),
         tags: const [],

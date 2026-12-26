@@ -30,6 +30,7 @@ AlbumInfoFacts albumFacts({
   int downloadedCount = 4,
   String? format = 'FLAC · 16 bit · 44.1 kHz (all 11)',
   int? discCount = 1,
+  String? downloadedQuality = '192 kbps',
 }) => AlbumInfoFacts(
   trackCount: trackCount,
   length: length,
@@ -38,6 +39,7 @@ AlbumInfoFacts albumFacts({
   addedAt: addedInMarch,
   format: format,
   discCount: discCount,
+  downloadedQuality: downloadedQuality,
 );
 
 /// Of Mira Velde, as the approved pages have them.

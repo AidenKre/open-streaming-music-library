@@ -51,6 +51,7 @@ Future<void> _track(
   int createdAt = 500,
   bool downloaded = false,
   bool damaged = false,
+  String? quality,
   int disc = 1,
   int? sampleRate = 44100,
   int? bitDepth = 16,
@@ -66,6 +67,7 @@ Future<void> _track(
   createdAt: createdAt,
   downloaded: downloaded,
   damaged: damaged,
+  quality: quality,
   discNumber: disc,
   sampleRate: sampleRate,
   bitDepth: bitDepth,
@@ -91,6 +93,7 @@ void _albumFactTests() {
           addedAt: 900,
           format: 'WAV 3, FLAC 1, MP3 1',
           discCount: 1,
+          downloadedQuality: null,
         ),
       );
     });
@@ -137,6 +140,7 @@ AlbumInfoFacts _factsOfTwo({required String format}) => AlbumInfoFacts(
   addedAt: 500,
   format: format,
   discCount: 1,
+  downloadedQuality: null,
 );
 
 void _artistFactTests() {

@@ -64,6 +64,7 @@ class ScenarioCollections implements ArtistMergePreviews {
         addedAt: tracks.first.createdAt,
         format: 'FLAC · 16 bit · 44.1 kHz (all ${tracks.length})',
         discCount: 1,
+        downloadedQuality: '192 kbps',
       ),
     );
   }

@@ -35,7 +35,7 @@ List<FactLine> collectionFactLines(CollectionFacts facts) => switch (facts) {
     if (facts.length case final length?) ('Length', formatTrackTime(length)),
     if (facts.format case final format?) ('Format', format),
     ?_sizeLine(facts),
-    _onDeviceLine(facts),
+    _onDeviceLine(facts, quality: facts.downloadedQuality),
     ('Added', _day(facts.addedAt)),
   ],
   ArtistInfoFacts() => [
@@ -94,11 +94,16 @@ FactLine? _sizeLine(CollectionFacts facts) => switch (facts.serverBytes) {
   final bytes => ('Size', '${formatBytesBriefly(bytes)} on the server'),
 };
 
-FactLine _onDeviceLine(CollectionFacts facts) => (
-  'On this device',
-  '${formatCount(facts.downloadedCount)} of '
-      '${MediaKind.tracks.countLine(facts.trackCount)}',
-);
+/// With [quality] that of the downloads stands in the place of 'tracks'.
+FactLine _onDeviceLine(CollectionFacts facts, {String? quality}) {
+  final count = '${formatCount(facts.downloadedCount)} of ';
+  return (
+    'On this device',
+    quality == null
+        ? '$count${MediaKind.tracks.countLine(facts.trackCount)}'
+        : '$count${formatCount(facts.trackCount)} · $quality',
+  );
+}
 
 String _day(int addedAt) =>
     const DeviceTimeFormatter().date(addedAt * Duration.millisecondsPerSecond);

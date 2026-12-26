@@ -15,6 +15,7 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
+import 'package:frontend/services/quality_presets.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Reads an album or an artist for its Get info page.
@@ -87,6 +88,12 @@ class CollectionInfoRepository {
         addedAt: tracks.map((track) => track.createdAt).max,
         format: _formatOf(tracks),
         discCount: _discsOf(tracks),
+        downloadedQuality: qualityLabelOrNull(
+          _sharedBy(
+            tracks.where((track) => track.isDownloaded),
+            (track) => track.downloadedQuality,
+          ),
+        ),
       ),
     );
   }

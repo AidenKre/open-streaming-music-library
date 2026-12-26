@@ -44,6 +44,7 @@ final class AlbumInfoFacts extends CollectionFacts {
     required super.addedAt,
     required this.format,
     required this.discCount,
+    required this.downloadedQuality,
   });
 
   /// When all tracks have one codec, that with the bit depth and sample rate
@@ -54,8 +55,17 @@ final class AlbumInfoFacts extends CollectionFacts {
   /// How many discs the tracks are on; null while one has no disc number.
   final int? discCount;
 
+  /// The quality that all downloaded tracks were downloaded in, as a person
+  /// reads it ('192 kbps'); null when there is no such one.
+  final String? downloadedQuality;
+
   @override
-  List<Object?> get fields => [...super.fields, format, discCount];
+  List<Object?> get fields => [
+    ...super.fields,
+    format,
+    discCount,
+    downloadedQuality,
+  ];
 }
 
 final class ArtistInfoFacts extends CollectionFacts {
