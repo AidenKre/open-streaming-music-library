@@ -11,11 +11,15 @@ class PageSlide extends PageTransitionsBuilder {
 
   static const _curve = Curves.fastEaseInToSlowEaseOut;
 
-  static final theme = PageTransitionsTheme(
-    builders: {
-      for (final platform in TargetPlatform.values) platform: const PageSlide(),
-    },
-  );
+  /// The theme at [context], in which every page moves like this.
+  static ThemeData themeAt(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.copyWith(
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {theme.platform: const PageSlide()},
+      ),
+    );
+  }
 
   @override
   Duration get transitionDuration =>

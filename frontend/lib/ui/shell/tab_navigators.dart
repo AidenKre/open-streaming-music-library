@@ -125,9 +125,7 @@ class TabNavigatorsState extends ConsumerState<TabNavigators> {
             tab: shown,
             page: ref.read(navigationProvider).openPagesOf(shown).lastOrNull,
             child: Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(pageTransitionsTheme: PageSlide.theme),
+              data: PageSlide.themeAt(context),
               child: Stack(
                 fit: StackFit.expand,
                 children: [

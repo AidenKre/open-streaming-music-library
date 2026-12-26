@@ -25,14 +25,11 @@ class PlayerNames extends StatelessWidget {
   static double heightAt(BuildContext context) => 38 * textScaleOf(context);
 
   /// The room at [context] in which twelve letters of a longer title are seen,
-  /// before a '…'. All letters are equally wide.
+  /// before a '…'. All letters are equally wide, whatever their weight.
   static double leastWidthAt(BuildContext context) => typedWidth(
     context,
-    TextSpan(text: '…' * 13, style: _titleStyle(context.osml)),
+    TextSpan(text: '…' * 13, style: context.osml.type(.body)),
   ).ceilToDouble();
-
-  static TextStyle _titleStyle(OsmlTokens osml) =>
-      osml.type(.body).copyWith(color: osml.color(.text), fontWeight: .w600);
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +43,12 @@ class PlayerNames extends StatelessWidget {
         child: Marquee(
           spacing: 1,
           lines: [
-            MarqueeLine(title, style: _titleStyle(osml)),
+            MarqueeLine(
+              title,
+              style: osml
+                  .type(.body)
+                  .copyWith(color: osml.color(.text), fontWeight: .w600),
+            ),
             if (below case final below?)
               MarqueeLine(
                 below,
