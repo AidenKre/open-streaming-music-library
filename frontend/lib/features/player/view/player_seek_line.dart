@@ -7,6 +7,7 @@ import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/seekable_length.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/slider.dart';
+import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/typed_width.dart';
 
 /// The position in the [track], a slider that moves it, and the length, in one
@@ -18,13 +19,15 @@ class PlayerSeekLine extends ConsumerStatefulWidget {
 
   static const _beforeSlider = 12.0;
   static const _afterSlider = 14.0;
-  static const _leastSlider = 40.0;
+
+  /// With plain text. Larger text takes room from the slider too.
+  static const _leastSlider = 61.0;
 
   /// The room at [context] in which the slider can still be used.
   static double leastWidthAt(BuildContext context, {Duration? length}) =>
       2 * _widthOf(context, length ?? Duration.zero) +
       _beforeSlider +
-      _leastSlider +
+      _leastSlider / textScaleOf(context) +
       _afterSlider;
 
   @override

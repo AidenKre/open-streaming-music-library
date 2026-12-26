@@ -64,7 +64,7 @@ NO_OUTPUT = "no output"
 TOO_MUCH_OUTPUT = "too much output"
 
 
-def _exit_category(returncode: int) -> str:
+def exit_category(returncode: int) -> str:
     return KILLED if returncode < 0 else f"exit {returncode}"
 
 
@@ -408,7 +408,7 @@ def run_ffmpeg(
         if output_says_disk_full(stderr):
             category = DISK_FULL_CATEGORY
         else:
-            category = _exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
+            category = exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
         raise FfmpegError(f"ffmpeg exited {proc.returncode}: {stderr}", stderr, category=category)
 
 

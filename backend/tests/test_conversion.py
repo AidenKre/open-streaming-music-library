@@ -42,6 +42,7 @@ from app.services.conversion import (
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import MoveResult
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.load_probe import LoadProbe
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
@@ -3138,10 +3139,8 @@ class TestSameFileSwapRefused:
     def test_the_running_server_never_puts_the_file_in_place(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The idle pass leaves the row to the next start, also when its staged
+        """The regular pass leaves the row to the next start, also when its staged
         file has gone missing meanwhile."""
-        from app.services.track_editor import finish_kept_journal_rows
-
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         committed = must(db.get_track_by_uuid(track.uuid_id))
 
