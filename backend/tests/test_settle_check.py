@@ -47,6 +47,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.pool_rig import spy_pool_condition
+from tests.rows import stored_tracks
 from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.track_editor_fixtures import _add_track, _db
@@ -595,7 +596,7 @@ def test_an_organized_file_reports_its_track_owner_library_path_and_read_signatu
     with patch("app.services.organizer.get_track_metadata", return_value=_META):
         assert organizer.organize(source) is ImportOutcome.IMPORTED
 
-    (track,) = db.get_tracks(owner_id=sam)
+    (track,) = stored_tracks(db, owner_id=sam)
     on_imported.assert_called_once()
     uuid_id, owner_id, path, signature = on_imported.call_args.args
     assert (uuid_id, owner_id) == (track.uuid_id, sam)
