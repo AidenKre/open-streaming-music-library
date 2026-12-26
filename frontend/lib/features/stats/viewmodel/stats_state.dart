@@ -13,8 +13,6 @@ const noListensMessage = 'Play music to start building your listening history.';
 /// before the first history sync of this device has ended.
 const historyNotSyncedYetMessage = 'Your listening history has not synced yet.';
 
-const historyNotSyncedMessage = "Couldn't sync your listening history.";
-
 /// Shown at a row whose item has left the library.
 const rowGoneMessage = 'No longer available';
 

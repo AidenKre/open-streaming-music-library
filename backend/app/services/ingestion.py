@@ -94,12 +94,12 @@ _LOOSE_SET_ASIDE = frozenset(
     {ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN, ImportOutcome.FAILS_CHECK}
 )
 
-# The one line of a loose file left behind because a tool could not run (or the
-# library file under its name could not be read) while the watcher tries it again.
+# The one line of a loose file left behind because a tool could not run (or a
+# library file or track could not be checked) while the watcher tries it again.
 TOOL_UNAVAILABLE_LINE = (
     "A file in an import folder was not imported now: "
-    "a tool it needs could not run or did not finish in time, "
-    "or the library file already under its name could not be read. "
+    "a tool it needs could not run or did not finish in time, the library file already under "
+    "its name could not be read, or a track's lost file could not be replaced yet. "
     f"It is tried again every {LOOK_INTERVAL_S // 60} minutes while it stays unchanged."
 )
 

@@ -10,6 +10,7 @@ import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
@@ -67,9 +68,12 @@ final libraryTrackProvider = StreamProvider.autoDispose
     );
 
 /// One artist as the library holds them now, by their id; null while the
-/// library does not have them.
+/// library does not have them. Offline their cover is one on the device if
+/// there is any, as in [albumSummaryProvider] and [artistSummaryProvider].
 final libraryArtistProvider = StreamProvider.autoDispose.family<ArtistUI?, int>(
-  (ref, id) => ref.watch(browseRepositoryProvider).watchArtist(id),
+  (ref, id) => ref
+      .watch(browseRepositoryProvider)
+      .watchArtist(id, downloadedArtFirst: ref.watch(offlineModeProvider)),
 );
 
 /// The number of rows of a whole library list, live.
@@ -81,8 +85,12 @@ final listCountProvider = StreamProvider.autoDispose.family<int, ListQuery>(
 /// while the library does not have it.
 final albumSummaryProvider = StreamProvider.autoDispose
     .family<AlbumSummary?, AlbumScope>(
-      (ref, album) =>
-          ref.watch(browseRepositoryProvider).watchAlbumSummary(album),
+      (ref, album) => ref
+          .watch(browseRepositoryProvider)
+          .watchAlbumSummary(
+            album,
+            downloadedArtFirst: ref.watch(offlineModeProvider),
+          ),
     );
 
 /// An artist as the library holds them now, with the numbers of their albums
@@ -90,11 +98,14 @@ final albumSummaryProvider = StreamProvider.autoDispose
 final artistSummaryProvider = StreamProvider.autoDispose
     .family<({ArtistUI artist, int albums, int singles})?, int>((ref, id) {
       final library = ref.watch(browseRepositoryProvider);
+      final isOffline = ref.watch(offlineModeProvider);
       // The facts are sent again after every write to the catalog, also one
       // that changes only the artist's name.
       return library.watchArtistFacts([id]).asyncMap((facts) async {
         final own = facts[id];
-        final artist = (await library.getArtistsByIds([id])).firstOrNull;
+        final artist = await library
+            .watchArtist(id, downloadedArtFirst: isOffline)
+            .first;
         if (own == null || artist == null) return null;
         return (
           artist: artist,

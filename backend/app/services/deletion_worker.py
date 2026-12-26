@@ -5,7 +5,6 @@ import enum
 import logging
 import os
 import re
-import stat
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -14,6 +13,7 @@ from typing import ClassVar, Protocol
 
 from app.core.durable_fs import fsync_dir
 from app.core.invariant import not_none
+from app.core.journaled_file import JournaledFile
 from app.core.owner import ANY_OWNER
 from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
@@ -74,7 +74,7 @@ class _Deletion:
     key: dict  # the journal row's key: the same three values
     original: Path  # the master's path, as the track row stores it
     quarantine: Path | None  # where the master is moved to; None: the master is missing
-    identity: tuple | None  # (device, inode, size) of the journaled master; None: missing
+    identity: JournaledFile | None  # None: the master is missing
     cause: Exception | None = None  # the error that made the commit fail, once it has
 
 
@@ -358,8 +358,7 @@ class DeletionExecutor:
                 assert_within(target, owner_quarantine)
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
-            st = not_none(verdict.st, "an OK master's stat")
-            identity = (st.st_dev, st.st_ino, st.st_size)
+            identity = JournaledFile.of(not_none(verdict.st, "an OK master's stat"))
             quarantine = target
         key = {
             "owner_id": owner,
@@ -542,7 +541,7 @@ class DeletionExecutor:
         return self._put_back(deletion, reason, prove_identity=deletion.identity)
 
     def _put_back(
-        self, deletion: _Deletion, reason: str, *, prove_identity: Sequence[int] | None
+        self, deletion: _Deletion, reason: str, *, prove_identity: JournaledFile | None
     ) -> str:
         """The one link-back: return the quarantined file to the original path
         without replacing anything. After a failed commit the quarantined file
@@ -575,15 +574,12 @@ class DeletionExecutor:
             "operation_uuid": row["operation_uuid"],
             "uuid_id": row["uuid_id"],
         }
-        identity = (
-            None if row["src_dev"] is None else (row["src_dev"], row["src_ino"], row["src_size"])
-        )
         deletion = _Deletion(
             item=dict(key),
             key=key,
             original=Path(row["original_path"]),
             quarantine=None if missing else Path(row["quarantine_path"]),
-            identity=identity,
+            identity=None if missing else JournaledFile.in_row(row),
         )
         self._cleanup(deletion, row["cover_art_id"], user, ["master_missing"] if missing else [])
 
@@ -608,11 +604,7 @@ class DeletionExecutor:
                 except FileNotFoundError:
                     pass
                 else:
-                    if (
-                        not stat.S_ISREG(st.st_mode)
-                        or (st.st_dev, st.st_ino, st.st_size)
-                        != not_none(deletion.identity, "the master's identity")[:3]
-                    ):
+                    if not not_none(deletion.identity, "the master's identity").matches(st):
                         return
                     os.unlink(quarantine)
                 self._at("after_unlink")

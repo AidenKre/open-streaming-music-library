@@ -4,6 +4,7 @@ import 'package:frontend/models/metadata_edit.dart';
 void main() {
   _changesFromTests();
   _yearAndDateTests();
+  _shortYearTests();
   group('MetadataEdit', () {
     test('empty has no touched fields', () {
       const e = MetadataEdit.empty();
@@ -151,5 +152,24 @@ void _yearAndDateTests() {
       expect(payload, submitted, reason: '$typed');
       expect(withYearAndDate(payload)['year'], savedYear, reason: '$typed');
     }
+  });
+}
+
+void _shortYearTests() {
+  test('a year before 1000 becomes a date of four digits and stays the same '
+      'year when that date is read again; year 0 is no year', () {
+    for (final (year, saved) in [
+      (850, {'year': 850, 'date': '0850'}),
+      (999, {'year': 999, 'date': '0999'}),
+      (5, {'year': 5, 'date': '0005'}),
+      (0, {'year': null, 'date': null}),
+    ]) {
+      final once = withYearAndDate({'year': year});
+      expect(once, saved, reason: '$year');
+      expect(withYearAndDate(once), saved, reason: '$year');
+    }
+
+    final emptied = const MetadataEdit.empty().set('year', 0).set('date', null);
+    expect(emptied.submitted.toPayload(), {'year': 0, 'date': null});
   });
 }

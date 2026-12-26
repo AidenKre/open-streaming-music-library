@@ -51,6 +51,7 @@ void main() {
   _pressTests();
   _endTests();
   _offTests();
+  _restoredListensTests();
 }
 
 void _pressTests() {
@@ -165,5 +166,19 @@ void _offTests() {
 
     rig.offline.set(false);
     expect(rig.line, const NoSyncLine());
+  });
+}
+
+void _restoredListensTests() {
+  test('while the listens on the server are those of a backup, the library '
+      'still syncs on a press and says when it could not', () async {
+    final rig = await _Rig.create(const ListensRestoredLine());
+    expect(rig.line, const ListensRestoredLine());
+
+    final pressed = rig.press();
+    expect(rig.line, const SyncingLine());
+    rig.sync.userSyncs.single.complete(null);
+    await pressed;
+    expect(rig.line, const SyncFailedLine());
   });
 }

@@ -971,7 +971,7 @@ def _publish_in_a_world(
                 owner_id=owner,
                 operation_uuid=commit["op"],
                 track=track,
-                stat=(1000, 1, 1),
+                file_size=1000,
                 fingerprinter_present=True,
                 work_removed=True,
                 now=1_700_000_100,

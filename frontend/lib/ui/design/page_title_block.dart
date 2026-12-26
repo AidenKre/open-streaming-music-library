@@ -8,7 +8,6 @@ import 'page_head_line.dart';
 import 'page_spec.dart';
 import 'page_title_line.dart';
 import 'small_title.dart';
-import 'spaced_capitals.dart';
 import 'tokens.dart';
 import 'toner_patch.dart';
 
@@ -37,9 +36,7 @@ typedef TitleBlockPlace = ({
 /// these and its search.
 typedef TitleTools = ({Widget? tabs, Widget? tabsLine, Widget? search});
 
-/// The title of a page with its line above, the refresh button, the tools and
-/// the toner patch. Below the name of an item it has the line that belongs to
-/// it.
+/// The title of a page with the refresh button, the tools and the toner patch.
 class PageTitleBlock extends StatelessWidget {
   const PageTitleBlock({
     super.key,
@@ -48,7 +45,6 @@ class PageTitleBlock extends StatelessWidget {
     required this.refresh,
     required this.tools,
     required this.patch,
-    required this.showsLineBelow,
   });
 
   final TitleBlockPlace place;
@@ -57,41 +53,25 @@ class PageTitleBlock extends StatelessWidget {
   final TitleTools? tools;
   final TonerPatch? patch;
 
-  /// Whether [PageTitle.lineBelow] stands here.
-  final bool showsLineBelow;
-
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: .stretch,
-    children: [
-      if (title?.lineAbove case final line?)
-        Padding(
-          padding: EdgeInsets.only(left: context.osml.space(.xxs)),
-          child: SpacedCapitals(line, ink: .secondInk),
-        ),
-      PageTitleLine(
-        measures: _measuresOf(context),
-        parts: {
-          if (title case final title?)
-            .title: switch (title.kind) {
-              .page || .item => Display(title.text, step: _stepOf(title.kind)),
-              .small => Semantics(header: true, child: SmallTitle(title.text)),
-            },
-          .refresh: ?refresh,
-          .tabs: ?tools?.tabs,
-          .tabsLine: ?tools?.tabsLine,
-          .search: ?tools?.search,
-          .patch: ?patch,
+  Widget build(BuildContext context) => PageTitleLine(
+    measures: _measuresOf(context),
+    parts: {
+      if (title case final title?)
+        .title: switch (title.kind) {
+          .page => Display(title.text, step: _stepOf(title.kind)),
+          .small => Semantics(header: true, child: SmallTitle(title.text)),
         },
-      ),
-      if (title?.lineBelow case final line? when showsLineBelow)
-        _ItemLine(line, isWide: place.isWide),
-    ],
+      .refresh: ?refresh,
+      .tabs: ?tools?.tabs,
+      .tabsLine: ?tools?.tabsLine,
+      .search: ?tools?.search,
+      .patch: ?patch,
+    },
   );
 
   OsmlType _stepOf(PageTitleKind kind) => switch (kind) {
     .page => place.isWide ? .display : .displayCompact,
-    .item => place.isWide ? .displayLarge : .displaySmall,
     .small => .body,
   };
 
@@ -144,31 +124,4 @@ class PageTitleBlock extends StatelessWidget {
       reach: margin == null || place.isWide ? 0 : 4,
     );
   }
-}
-
-/// The line below the name of an item, such as the artist of an album. It lies
-/// a little over the room that the letters of the name leave below them.
-class _ItemLine extends StatelessWidget {
-  const _ItemLine(this.line, {required this.isWide});
-
-  final String line;
-  final bool isWide;
-
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.bottomLeft,
-    heightFactor: isWide ? 0.76 : 0.84,
-    child: Padding(
-      padding: EdgeInsets.only(left: context.osml.space(.xxs)),
-      child: Text(
-        line,
-        style: context.osml
-            .type(isWide ? .title : .body)
-            .copyWith(
-              color: context.osml.color(.text),
-              fontWeight: OsmlWeight.medium,
-            ),
-      ),
-    ),
-  );
 }
