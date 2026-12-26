@@ -213,6 +213,7 @@ void _addWhileAnotherIsShownTests() {
         expect(accepted.addition, isNotNull);
         expect(queue.shown, (shown, Duration.zero, false));
         expect(queue.state.queue.totalCount, 4);
+        await queue.expectLoadedAsStored();
         expect(await queue.storedPlace(), (saved, 12345));
         await queue.goOnline();
         expect(queue.shown, (saved, _place, false));

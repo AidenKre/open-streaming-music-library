@@ -247,8 +247,9 @@ class LoadedQueue {
     await refreshMetadata(sessionId);
   }
 
-  /// Takes out what is gone from the store, and leaves the rest, the playing
-  /// entry included, as it is loaded. That one has to be in the store.
+  /// Takes out what is gone from the store, loads what it has between the
+  /// loaded entries, and leaves the rest, the playing entry included, as it is.
+  /// That one has to be in the store.
   Future<void> removeDeleted(int sessionId) async {
     if (stopped != null) return;
     final stored = await _stored(sessionId);

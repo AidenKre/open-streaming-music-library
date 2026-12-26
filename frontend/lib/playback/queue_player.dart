@@ -694,9 +694,7 @@ class QueuePlayer extends Notifier<AudioState>
     return result;
   }
 
-  /// Adds around the saved entry of the queue [sessionId] while that is not the
-  /// shown one. A shown stand-in stays; with none, the queue is shown paused if
-  /// it can play now (at start-up the restore still does that).
+  /// Adds around the saved entry of [sessionId]. A shown stand-in stays.
   Future<EnqueueResult> _enqueueToSaved(
     int sessionId,
     List<String> uuids,
@@ -705,7 +703,11 @@ class QueuePlayer extends Notifier<AudioState>
     final added = await _saved.add(sessionId, uuids, position);
     if (added == null) return const EnqueueSuperseded();
     if (state.queue.sessionId != null) {
-      Future<void> follow() => _loadStoredFuture(sessionId);
+      Future<void> follow() async {
+        await _loaded.removeDeleted(sessionId); // loads what went behind
+        await _loadStoredFuture(sessionId);
+      }
+
       await _followStoredEdit(sessionId, follow, again: follow);
     } else {
       try {
