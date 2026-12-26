@@ -50,7 +50,7 @@ void _standingTests() {
     final aEntry2 = await h.editTrack('a', {'genre': 'Jazz'});
     expect(await h.outbox.sendTrackEdit(aEntry2!), EditStanding.held);
     h.offline = true;
-    expect(await h.outbox.sendTrackEdit(aEntry2!), EditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit(aEntry2), EditStanding.waiting);
   });
 
   test('an edit is told as saved while the edit of an album is still being '
@@ -96,7 +96,7 @@ void _standingTests() {
     final aEntry4 = await h.editTrack('a', {'title': 'One'});
     expect(await h.outbox.sendTrackEdit(aEntry4!), EditStanding.waiting);
     h.offline = true;
-    expect(await h.outbox.sendTrackEdit(aEntry4!), EditStanding.waiting);
+    expect(await h.outbox.sendTrackEdit(aEntry4), EditStanding.waiting);
     expect(server.patched, isEmpty);
   });
 }

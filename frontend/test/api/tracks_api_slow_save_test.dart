@@ -1,4 +1,5 @@
 // A save the server needs long for is one save, not an app that is offline.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,9 +23,11 @@ void main() {
     )..addNetworkFailureListener(() => failures++);
 
     Object? answer;
-    TracksApi(api: client)
-        .patchTrack('u', {'title': 'X'})
-        .then((value) => answer = value, onError: (Object e) => answer = e);
+    unawaited(
+      TracksApi(api: client)
+          .patchTrack('u', {'title': 'X'})
+          .then((value) => answer = value, onError: (Object e) => answer = e),
+    );
     // Past every attempt and wait of the ordinary policy.
     for (var second = 0; second < 90; second++) {
       await tester.pump(const Duration(seconds: 1));

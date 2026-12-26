@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart' show OrderingTerm, SimpleSelectStatement;
+import 'package:drift/drift.dart' show SimpleSelectStatement;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';

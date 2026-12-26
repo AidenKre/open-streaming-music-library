@@ -1,7 +1,6 @@
 // An edit of one track that waits with a sentence of the server can be given
 // up, as one in conflict.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';

@@ -18,7 +18,8 @@ import 'package:riverpod/riverpod.dart';
 /// version. Else the row is in conflict, and the version read here is stored,
 /// so the person sees what they are asked about. Throws when the server cannot
 /// be asked now: the row then stays as it was sent. Returns whether the row is
-/// to be sent once more, and the server's track when the row is settled with it.
+/// to be sent once more, and the server's track when the row is settled with
+/// it.
 Future<({bool sendAgain, ClientTrackDto? saved})> recordTrackConflict(
   PendingEdit row,
   ApiException refusal,
