@@ -65,6 +65,14 @@ void _reasonTests() {
     expect(server.valuesOf('title')['a'], 'Noon');
     expect(await _title(h, 'a'), 'Noon');
     expect(_toasts(h), isEmpty);
+
+    // A batch with a reason is not sent by itself again, so it gets none.
+    server.answerOnce(_unwritable);
+    final batch = await h.editAll(singles, ['s'], {'genre': 'Jazz'});
+    await h.outbox.flush();
+    expect((await h.batchEntry(batch)).rejectionReason, isNull);
+    await h.outbox.flush();
+    expect(await h.entries(), isEmpty);
   });
 
   test(
