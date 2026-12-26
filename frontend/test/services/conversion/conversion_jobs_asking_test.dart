@@ -200,8 +200,11 @@ void _anyOrderTests() {
     final refreshes = <Future<ConversionsRead>>[];
     final finished = <int>{};
     var lastId = 0;
+    // Released in time: the client gives up on an answer after 10 s.
+    var stepsHeld = 0;
 
     void release() {
+      stepsHeld = 0;
       h.server.holdGets?.complete();
       h.server.holdGets = null;
     }
@@ -227,6 +230,7 @@ void _anyOrderTests() {
         case _:
           release();
       }
+      if (h.server.holdGets != null && ++stepsHeld > 3) release();
       await tester.pump(_s * random.nextInt(3));
     }
     release();

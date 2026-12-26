@@ -19,17 +19,23 @@ import 'package:frontend/services/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/revoked_session.dart';
+import '../helpers/upload_manager_harness.dart' show ManualTimers;
 
 void main() {
   late RevokedSession s;
   late Directory dir;
+  late ManualTimers conversionTimers;
 
   setUp(() async {
-    final originalPoll = ConversionJobsNotifier.pollInterval;
-    addTearDown(() => ConversionJobsNotifier.pollInterval = originalPoll);
+    conversionTimers = ManualTimers();
     dir = await Directory.systemTemp.createTemp('runners_wait_on_401_');
     s = await RevokedSession.create(
-      overrides: [coverArtDirectoryProvider.overrideWithValue(dir)],
+      overrides: [
+        coverArtDirectoryProvider.overrideWithValue(dir),
+        conversionJobsProvider.overrideWith(
+          () => ConversionJobsNotifier(timer: conversionTimers.call),
+        ),
+      ],
     );
     // Offline mode is read by most runners: keep it alive (Riverpod 3
     // pauses unlistened providers).
@@ -99,12 +105,6 @@ void main() {
 
   test('conversion polls stop: one 401, then no poll '
       'while signed out', () async {
-    // No wall clock. A zero interval makes every reschedule a zero-delay timer,
-    // which pumpEventQueue runs in order, so a reschedule that should not
-    // happen deterministically shows up.
-    final interval = ConversionJobsNotifier.pollInterval;
-    addTearDown(() => ConversionJobsNotifier.pollInterval = interval);
-    ConversionJobsNotifier.pollInterval = Duration.zero;
     final sub = s.container.listen(conversionJobsProvider, (_, _) {});
     addTearDown(sub.close);
     await s.container.read(conversionJobsProvider.notifier).refreshAll();
@@ -113,7 +113,9 @@ void main() {
     await pumpEventQueue(); // the bound server's identity is read again first
     expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
 
-    // A reschedule would have fired by now; a recovery refresh too.
+    // Neither the retry nor a recovery refresh asks.
+    expect(conversionTimers.active, hasLength(1));
+    conversionTimers.fire();
     await pumpEventQueue();
     await s.container.read(conversionJobsProvider.notifier).refreshAll();
     expect(s.server.private.length, polls);

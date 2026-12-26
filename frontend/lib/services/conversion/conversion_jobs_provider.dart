@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:frontend/api/api_client.dart';
@@ -7,6 +6,8 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/conversion/dismissed_conversion_failures.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -15,10 +16,9 @@ final conversionJobsProvider =
       ConversionJobsNotifier.new,
     );
 
-/// What the last poll of the current [ConversionJobsNotifier.refreshAll]
-/// generation read from the server: an empty list means "none" only after
-/// [loaded]; [unknown] before the first successful read, [failed] after a
-/// poll that threw.
+/// How the last read of the server's list went since
+/// [ConversionJobsNotifier.refreshAll]: an empty list means "none" only after
+/// [loaded]; [unknown] until the first answer.
 enum ConversionsRead { unknown, loaded, failed }
 
 /// The read status beside the job list, kept by [ConversionJobsNotifier].
@@ -42,53 +42,41 @@ const activeJobStatuses = 'queued,running';
 /// app was closed is shown.
 const failedJobStatus = 'failed';
 
+/// The conversions the app knows of. While one is active it asks the server
+/// about them every few seconds; offline or signed out it stops, and
+/// [refreshAll] or [enqueue] starts it again.
 class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
-  @visibleForTesting
-  static Duration pollInterval = const Duration(seconds: 3);
+  ConversionJobsNotifier({
+    Timer Function(Duration, void Function()) timer = Timer.new,
+  }) {
+    _runner = SingleFlightRunner(
+      name: 'conversions',
+      pass: _pass,
+      backoff: BackoffSchedule(),
+      timer: timer,
+    );
+  }
 
-  /// Ceiling for the failure backoff (the interval doubles per consecutive
-  /// failed poll and resets on the next success).
-  @visibleForTesting
-  static Duration maxPollBackoff = const Duration(seconds: 30);
+  /// The time between two questions while a conversion is active, and the
+  /// least after one that failed.
+  static const _pollInterval = Duration(seconds: 3);
 
-  /// Page size for the active-set fetch. Mutable so tests can exercise the
-  /// cursor-following path without minting 50+ jobs.
-  @visibleForTesting
-  static int activePageSize = 50;
-
-  /// Upper bound on active-set pages per poll (guards a misbehaving cursor).
+  static const _activePageSize = 50;
   static const _maxActivePages = 20;
 
-  /// Page size for the failed-conversion lookup: the server's largest page
-  /// (`GET /jobs` allows up to 200). Mutable so tests can exercise the
-  /// cursor-following path.
-  @visibleForTesting
-  static int failedLookupPageSize = 200;
-
-  /// Upper bound on failed-lookup pages (5 x 200 = at most 1,000 jobs).
+  /// The server's largest page.
+  static const _failedPageSize = 200;
   static const _maxFailedPages = 5;
 
-  Timer? _pollTimer;
-  bool _pollInFlight = false;
-  bool _disposed = false;
-  int _consecutiveFailures = 0;
+  late final SingleFlightRunner _runner;
 
-  /// Set by [refreshAll] until an active-set fetch that STARTED after it
-  /// succeeds. While set, polling keeps rescheduling (with backoff) even with
-  /// no locally-known active job -- otherwise a discovery poll that fails on
-  /// a cold start/resume (empty local state, e.g. a 503) would never retry
-  /// and server-side jobs would stay invisible until the next recovery edge.
-  bool _discoveryPending = false;
+  /// Set by [refreshAll] until a pass begins: the answers of one that began
+  /// before it do not count.
+  bool _refreshWanted = false;
 
-  /// Bumped per [refreshAll]; a poll only satisfies discovery if it began at
-  /// the current generation (one already in flight when [refreshAll] was
-  /// called may predate the gap it's meant to cover).
-  int _discoveryGeneration = 0;
-
-  /// Set by [refreshAll] until a failure lookup of the current generation
-  /// succeeds: the failed jobs are fetched once per [refreshAll], so a job
-  /// that failed while the app was closed is shown.
-  bool _failureLookupPending = false;
+  /// Whether the failed jobs are still to be read. They are read once for each
+  /// refresh, so that one which failed while the app was closed is shown.
+  bool _failuresUnread = false;
 
   /// The failed jobs dismissed in this run (also when saving the dismissal
   /// failed, so the row stays hidden until the app restarts).
@@ -96,15 +84,11 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
 
   @override
   List<ConversionJob> build() {
-    ref.onDispose(() {
-      _disposed = true;
-      _pollTimer?.cancel();
-      _pollTimer = null;
-    });
+    ref.onDispose(_runner.quiesce);
     return const [];
   }
 
-  /// Enqueues a conversion and starts polling for it. Throws the
+  /// Enqueues a conversion and asks about it from now on. Throws the
   /// `ApiException`/`NetworkException` from the POST unchanged -- the
   /// caller maps it to user-facing text.
   Future<ConversionJob> enqueue({
@@ -121,10 +105,9 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
           targetBitrateKbps: targetBitrateKbps,
           baseRevision: baseRevision,
         );
-    if (_disposed) return job;
+    if (!ref.mounted) return job;
     _publish(_merge(state, [job]));
-    _consecutiveFailures = 0;
-    _scheduleNextPoll();
+    _runner.request('enqueue', bypassBackoff: true);
     // The accepted conversion supersedes this track's earlier failures,
     // whichever button started it.
     final superseded = [
@@ -144,7 +127,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// terminal local job back to an active status.
   Future<void> cancel(int jobId) async {
     final cancelled = await ref.read(jobsApiProvider).cancelJob(jobId);
-    if (!cancelled || _disposed) return;
+    if (!cancelled || !ref.mounted) return;
     final existing = _findByJobId(jobId);
     if (existing != null) {
       _publish(
@@ -159,14 +142,11 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// (offline, backgrounded), and resumes polling while any is active.
   /// Called from recovery (reconnect/cold start/resume). Never throws.
   Future<void> refreshAll() async {
-    if (_disposed) return;
-    _discoveryPending = true;
-    _failureLookupPending = true;
-    _discoveryGeneration++;
+    if (!ref.mounted) return;
+    _refreshWanted = true;
     ref.read(conversionsReadProvider.notifier).set(ConversionsRead.unknown);
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    await _poll();
+    _runner.request('refresh', bypassBackoff: true);
+    await _runner.whenIdle();
   }
 
   /// Hides a failed job from the list, also after a restart (the id is
@@ -174,7 +154,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// alone. Never throws: a dismissal that could not be saved is only
   /// logged, and the row may come back after a restart.
   Future<void> dismiss(int jobId) async {
-    if (_disposed) return;
+    if (!ref.mounted) return;
     final job = _findByJobId(jobId);
     if (job == null || !job.isFailed) return;
     _dismissed.add(jobId);
@@ -182,7 +162,6 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
       for (final j in state)
         if (j.jobId != jobId) j,
     ]);
-    if (_disposed) return;
     await _saveDismissal(jobId);
   }
 
@@ -227,72 +206,59 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// Assigns [next] only if it differs, so an unchanged poll doesn't rebuild
   /// every watcher (each track row and the Conversions page).
   void _publish(List<ConversionJob> next) {
-    if (_disposed) return;
     if (listEquals(next, state)) return;
     state = next;
   }
 
-  void _scheduleNextPoll() {
-    if (_disposed) return;
-    _pollTimer?.cancel();
-    final backoff = pollInterval * math.pow(2, _consecutiveFailures).toInt();
-    final delay = backoff > maxPollBackoff ? maxPollBackoff : backoff;
-    _pollTimer = Timer(delay, _poll);
-  }
-
-  /// One poll. Self-reschedules only while a job is active (or a
-  /// [refreshAll] discovery is still pending) -- the next poll is queued
-  /// after this one finishes, so polls never overlap. Gated on online: while
-  /// offline it neither fetches nor reschedules; the recovery registry's
-  /// `networkRecovered` edge calls [refreshAll] to restart it. Also a no-op
-  /// with no server configured (first install / after Disconnect): the
-  /// request would fail as a NetworkException, which the API client treats
-  /// as "server unreachable" and flips the app into offline mode. Failures
-  /// are logged and retried with exponential backoff; nothing escapes (this
-  /// runs from a bare Timer callback).
-  Future<void> _poll() async {
-    if (_disposed || _pollInFlight) return;
-    if (ref.read(offlineModeProvider)) return;
-    if (!ref.read(hasSessionProvider)) return;
-    _pollInFlight = true;
-    var ok = false;
-    final generation = _discoveryGeneration;
+  /// Asks once. It does nothing offline, where a request would only fail, and
+  /// without a session, where a failed one would turn the app offline.
+  Future<PassOutcome> _pass(Set<String> _) async {
+    if (ref.read(offlineModeProvider) || !ref.read(hasSessionProvider)) {
+      return const PassDone();
+    }
+    if (_refreshWanted) {
+      _refreshWanted = false;
+      _failuresUnread = true;
+    }
+    var isComplete = false;
     try {
-      ok = await _pollOnce(generation);
+      isComplete = await _askAndPublish();
     } catch (e, st) {
       debugPrint('Conversion job poll failed: $e\n$st');
-      if (!_disposed && generation == _discoveryGeneration) {
-        ref.read(conversionsReadProvider.notifier).set(ConversionsRead.failed);
-      }
-    } finally {
-      _pollInFlight = false;
+      if (ref.mounted) _tellRead(ConversionsRead.failed);
     }
-    if (_disposed) return;
-    _consecutiveFailures = ok ? 0 : math.min(_consecutiveFailures + 1, 16);
-    if (_discoveryPending ||
-        _failureLookupPending ||
-        state.any((j) => j.isActive)) {
-      _scheduleNextPoll();
+    if (!ref.mounted) return const PassDone();
+    if (!isComplete) {
+      return const PassFailed(
+        BackoffReason.transient,
+        retryAfter: _pollInterval,
+      );
     }
+    final isAnyActive = state.any((job) => job.isActive);
+    return PassDone(rerunAfter: isAnyActive ? _pollInterval : null);
   }
 
-  /// One poll's fetches and merge. False when something of it could not be
-  /// read; what was read is still published.
-  Future<bool> _pollOnce(int generation) async {
+  void _tellRead(ConversionsRead read) {
+    if (_refreshWanted) return;
+    ref.read(conversionsReadProvider.notifier).set(read);
+  }
+
+  /// False when something of it could not be read; what was read is still
+  /// published.
+  Future<bool> _askAndPublish() async {
     final active = await _readPages(
       activeJobStatuses,
-      pageSize: activePageSize,
+      pageSize: _activePageSize,
       maxPages: _maxActivePages,
     );
-    if (_disposed) return true;
-    if (generation == _discoveryGeneration) _discoveryPending = false;
-    final failed = await _readNewFailures(generation);
-    if (_disposed) return true;
+    if (!ref.mounted) return false;
+    final failed = await _readNewFailures();
+    if (!ref.mounted) return false;
     final ended = await _lookUpEnded(active);
-    if (_disposed) return true;
+    if (!ref.mounted) return false;
 
-    // No await from here to the publish: a conversion accepted while this poll
-    // waited supersedes a failure it fetched.
+    // No await from here to the publish: a conversion accepted while the
+    // answers were out supersedes a failure among them.
     final superseded = [
       for (final job in failed ?? const <ConversionJob>[])
         if (!_dismissed.contains(job.jobId) && _isSuperseded(job, active))
@@ -315,19 +281,13 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     _publish(next);
     // After the publish, so the page never says there are none before its rows
     // show.
-    if (generation == _discoveryGeneration) {
-      ref
-          .read(conversionsReadProvider.notifier)
-          .set(
-            failed == null ? ConversionsRead.failed : ConversionsRead.loaded,
-          );
-    }
+    _tellRead(failed == null ? ConversionsRead.failed : ConversionsRead.loaded);
     if (next.any((job) => job.isDone && _isActiveIn(before, job.jobId))) {
       _syncLibrary();
     }
     // One after another: each save reads the stored list and writes it back.
     for (final id in superseded) {
-      if (_disposed) break;
+      if (!ref.mounted) break;
       await _saveDismissal(id);
     }
     return ended.isComplete && failed != null;
@@ -360,7 +320,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
       );
       jobs.addAll(result.jobs);
       final next = result.nextCursor;
-      if (_disposed || next == null || (cursor != null && next <= cursor)) {
+      if (!ref.mounted || next == null || (cursor != null && next <= cursor)) {
         break;
       }
       cursor = next;
@@ -370,21 +330,19 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
 
   /// The failed jobs that were not dismissed, when they are still to be read;
   /// null when they could not be.
-  Future<List<ConversionJob>?> _readNewFailures(int generation) async {
-    if (!_failureLookupPending || generation != _discoveryGeneration) {
-      return const [];
-    }
+  Future<List<ConversionJob>?> _readNewFailures() async {
+    if (!_failuresUnread) return const [];
     try {
       final failed = await _readPages(
         failedJobStatus,
-        pageSize: failedLookupPageSize,
+        pageSize: _failedPageSize,
         maxPages: _maxFailedPages,
       );
-      if (_disposed) return null;
+      if (!ref.mounted) return null;
       final dismissed = failed.isEmpty
           ? const <int>{}
           : await ref.read(dismissedConversionFailuresProvider).read();
-      if (generation == _discoveryGeneration) _failureLookupPending = false;
+      _failuresUnread = false;
       return [
         for (final job in failed)
           if (job.isFailed && !dismissed.contains(job.jobId)) job,
@@ -405,7 +363,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     final vanished = <int>{};
     var isComplete = true;
     for (final job in state) {
-      if (_disposed) break;
+      if (!ref.mounted) break;
       if (!job.isActive || _isActiveIn(active, job.jobId)) continue;
       try {
         // The cursor is exclusive: this is the job itself, if it still exists.
@@ -421,7 +379,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
         debugPrint('Conversion job settle lookup failed: $e');
         isComplete = false;
         // The other lookups would fail the same way.
-        if (_disposed || e is NetworkException) break;
+        if (!ref.mounted || e is NetworkException) break;
         if (ref.read(offlineModeProvider)) break;
       }
     }

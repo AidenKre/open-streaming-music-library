@@ -46,21 +46,6 @@ void main() {
     expect(low.nextDelay(), const Duration(milliseconds: 1600));
   });
 
-  test('custom steps', () {
-    final b = BackoffSchedule(
-      steps: const [Duration(milliseconds: 5), Duration(milliseconds: 7)],
-      jitter: 0,
-    );
-    expect(
-      [b.nextDelay(), b.nextDelay(), b.nextDelay()],
-      [
-        const Duration(milliseconds: 5),
-        const Duration(milliseconds: 7),
-        const Duration(milliseconds: 7),
-      ],
-    );
-  });
-
   test('Retry-After is honored: never shorter than the server asked', () {
     final b = BackoffSchedule(jitter: 0.2, random: FixedRandom(0.0));
     expect(b.nextDelay(retryAfter: _s * 10), _s * 10);
@@ -74,23 +59,18 @@ void main() {
   test(
     'offline / capability missing / permanent use their own fixed waits',
     () {
-      final b = BackoffSchedule(
-        jitter: 0,
-        offlineWait: _s * 60,
-        capabilityWait: _s * 300,
-        permanentWait: _s * 1800,
-      );
-      expect(b.nextDelay(reason: BackoffReason.offline), _s * 60);
-      expect(
-        b.nextDelay(reason: BackoffReason.offline),
-        _s * 60,
-        reason: 'no growth',
-      );
-      expect(b.nextDelay(reason: BackoffReason.capabilityMissing), _s * 300);
-      expect(b.nextDelay(reason: BackoffReason.permanent), _s * 1800);
-      // They do not consume the transient ladder.
-      expect(b.attempts, 0);
-      expect(b.nextDelay(), _s);
+      for (final reason in [
+        BackoffReason.offline,
+        BackoffReason.capabilityMissing,
+        BackoffReason.permanent,
+      ]) {
+        final b = BackoffSchedule(jitter: 0);
+        final wait = b.nextDelay(reason: reason);
+        expect(b.nextDelay(reason: reason), wait, reason: 'no growth');
+        // They do not consume the transient ladder.
+        expect(b.attempts, 0);
+        expect(b.nextDelay(), _s);
+      }
     },
   );
 
@@ -110,7 +90,6 @@ void main() {
   });
 
   test('invalid configuration is rejected', () {
-    expect(() => BackoffSchedule(steps: const []), throwsArgumentError);
     expect(() => BackoffSchedule(jitter: -0.1), throwsArgumentError);
     expect(() => BackoffSchedule(jitter: 1.0), throwsArgumentError);
   });

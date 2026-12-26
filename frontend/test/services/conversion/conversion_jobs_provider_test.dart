@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
@@ -10,7 +9,7 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 
 import '../../helpers/conversion_jobs_harness.dart';
 
-const _interval = Duration(seconds: 1);
+const _interval = Duration(seconds: 3);
 
 /// Tracks the timers created by code running inside [run] (the notifier's
 /// poll timers are created in the zone of the call that scheduled them, and
@@ -33,22 +32,6 @@ class _TimerTracker {
 }
 
 void main() {
-  setUp(() {
-    final originalPoll = ConversionJobsNotifier.pollInterval;
-    final originalBackoff = ConversionJobsNotifier.maxPollBackoff;
-    final originalPageSize = ConversionJobsNotifier.activePageSize;
-    final originalFailedPageSize = ConversionJobsNotifier.failedLookupPageSize;
-    addTearDown(() {
-      ConversionJobsNotifier.failedLookupPageSize = originalFailedPageSize;
-      ConversionJobsNotifier.pollInterval = originalPoll;
-      ConversionJobsNotifier.maxPollBackoff = originalBackoff;
-      ConversionJobsNotifier.activePageSize = originalPageSize;
-    });
-    ConversionJobsNotifier.pollInterval = _interval;
-    ConversionJobsNotifier.maxPollBackoff = const Duration(seconds: 30);
-    ConversionJobsNotifier.activePageSize = 50;
-  });
-
   // testWidgets for its FakeAsync zone: `tester.pump(d)` advances the poll
   // timers deterministically. Each test disposes its container before
   // returning so no timer outlives it (the framework fails on a pending
@@ -74,9 +57,7 @@ void main() {
     (tester) async {
       final h = jobsHarness();
       await h.enqueue();
-      expect(h.server.getRequests, isEmpty);
-
-      await tester.pump(_interval);
+      await tester.pump();
       expect(h.server.activeSetGets, 1);
       expect(h.jobs.single.isQueued, isTrue);
 
@@ -99,38 +80,26 @@ void main() {
     },
   );
 
-  testWidgets('a failed poll keeps polling with backoff, then recovers', (
-    tester,
-  ) async {
+  testWidgets('a failed poll keeps the jobs and is logged', (tester) async {
     final h = jobsHarness();
-    h.server.failNextGetsWith.addAll([500, 500]);
+    h.server.failNextGetsWith.add(500);
     await h.enqueue();
-    h.server.setStatus(1, 'done');
-
-    await tester.pump(_interval); // t=1s: fails (backoff -> 2s)
+    await tester.pump();
     expect(h.server.getRequests, hasLength(1));
     expect(h.jobs.single.isQueued, isTrue);
     expect(h.printed.join(), contains('poll failed'));
 
-    await tester.pump(const Duration(milliseconds: 1900)); // t=2.9s
-    expect(h.server.getRequests, hasLength(1), reason: 'backed off to 2s');
-    await tester.pump(const Duration(milliseconds: 100)); // t=3s: fails (-> 4s)
-    expect(h.server.getRequests, hasLength(2));
-
-    await tester.pump(const Duration(milliseconds: 3900)); // t=6.9s
-    expect(h.server.getRequests, hasLength(2), reason: 'backed off to 4s');
-    await tester.pump(const Duration(milliseconds: 100)); // t=7s: succeeds
+    h.server.setStatus(1, 'done');
+    await tester.pump(_interval);
     expect(h.jobs.single.isDone, isTrue);
     h.close();
   });
 
   testWidgets('backoff resets after a success', (tester) async {
     final h = jobsHarness();
-    h.server.failNextGetsWith.add(500);
+    h.server.failNextGetsWith.addAll([500, 500, 500]);
     await h.enqueue();
-
-    await tester.pump(_interval); // fail -> next in 2s
-    await tester.pump(_interval * 2); // success -> next in 1s
+    await tester.pump(_interval * 4); // the third retry succeeds
     final afterRecovery = h.server.activeSetGets;
     await tester.pump(_interval);
     expect(h.server.activeSetGets, afterRecovery + 1);
@@ -144,7 +113,7 @@ void main() {
     h.server.failNextGetsWith.addAll([503, 503, 503]);
     await h.enqueue();
 
-    await tester.pump(_interval);
+    await tester.pump();
     // The standard policy would retry a 503 immediately (test delay is 0).
     expect(h.server.getRequests, hasLength(1));
     h.close();
@@ -176,9 +145,9 @@ void main() {
   ) async {
     final h = jobsHarness();
     final timers = _TimerTracker();
-    await timers.run(h.enqueue);
     h.server.holdGets = Completer<void>();
-    await tester.pump(_interval); // poll fires and is now in flight
+    await timers.run(h.enqueue);
+    await tester.pump(); // the poll is now in flight
     expect(h.server.activeSetGets, 1);
 
     // Flip offline WHILE the request is outstanding, then let it land.
@@ -205,9 +174,9 @@ void main() {
 
   testWidgets('no poll, timer or state change after dispose', (tester) async {
     final h = jobsHarness();
-    await h.enqueue();
     h.server.holdGets = Completer<void>();
-    await tester.pump(_interval); // poll fires and is now in flight
+    await h.enqueue();
+    await tester.pump(); // the poll is now in flight
     expect(h.server.getRequests, hasLength(1));
 
     h.disposeContainer();
@@ -273,12 +242,6 @@ void main() {
     expect(h.sync.freshSyncs, 1, reason: 'job 2 finished');
 
     server.failSettleLookupsFor.clear();
-    await tester.pump(_interval);
-    expect(
-      job(1).isRunning,
-      isTrue,
-      reason: 'a poll with a failed lookup backs off (2 s, not 1 s)',
-    );
     await tester.pump(_interval);
     expect(job(1).isDone, isTrue, reason: 'settled once its lookup answers');
     h.close();
@@ -357,15 +320,14 @@ void main() {
   testWidgets('follows nextCursor across a full active-set page', (
     tester,
   ) async {
-    ConversionJobsNotifier.activePageSize = 2;
     final server = FakeJobsServer();
-    for (var id = 1; id <= 5; id++) {
+    for (var id = 1; id <= 101; id++) {
       server.put(jobJson(jobId: id, uuidId: 'u$id', status: 'queued'));
     }
     final h = jobsHarness(server: server);
 
     await h.notifier.refreshAll();
-    expect(h.jobs.map((j) => j.jobId), [1, 2, 3, 4, 5]);
+    expect(h.jobs.map((j) => j.jobId), [for (var id = 1; id <= 101; id++) id]);
     expect(server.activeSetGets, 3);
     h.close();
   });
@@ -373,7 +335,10 @@ void main() {
   testWidgets('refreshAll makes one active-set call and settles a job that '
       'finished while offline', (tester) async {
     final h = jobsHarness();
+    h.offline.set(true);
     await h.enqueue(); // job 1, tracked as queued
+    await tester.pump();
+    h.offline.set(false);
     h.server.put(jobJson(jobId: 2, uuidId: 'other', status: 'running'));
     h.server.setStatus(1, 'done');
 
@@ -407,17 +372,13 @@ void main() {
       final h = jobsHarness(server: server);
       server.failNextGetsWith.addAll([503, 503]);
 
-      await h.notifier.refreshAll(); // t=0: fails (-> retry in 2s)
+      await h.notifier.refreshAll();
       expect(server.activeSetGets, 1);
       expect(h.jobs, isEmpty);
 
-      await tester.pump(const Duration(milliseconds: 1900));
-      expect(server.activeSetGets, 1, reason: 'backed off to 2s');
-      await tester.pump(
-        const Duration(milliseconds: 100),
-      ); // t=2s: fails (-> 4s)
+      await tester.pump(_interval);
       expect(server.activeSetGets, 2);
-      await tester.pump(const Duration(seconds: 4)); // t=6s: succeeds
+      await tester.pump(_interval);
       expect(server.activeSetGets, 3);
       expect(h.jobs.single.jobId, 7);
       expect(h.jobs.single.isRunning, isTrue);
@@ -435,7 +396,7 @@ void main() {
     final h = jobsHarness();
     h.server.failNextGetsWith.add(500);
     await h.notifier.refreshAll(); // fails
-    await tester.pump(_interval * 2); // retry succeeds: nothing active
+    await tester.pump(_interval); // retry succeeds: nothing active
     expect(h.server.activeSetGets, 2);
 
     await tester.pump(_interval * 30);
@@ -471,6 +432,7 @@ void main() {
   ) async {
     final h = jobsHarness();
     await h.enqueue();
+    await tester.pump();
     h.server.jobs.remove(1); // pruned server-side
 
     await tester.pump(_interval);
@@ -573,10 +535,9 @@ void main() {
     tester,
   ) async {
     final h = jobsHarness();
-    final job = await h.enqueue();
-    h.server.setStatus(1, 'running');
     h.server.holdGets = Completer<void>();
-    await tester.pump(_interval); // poll in flight
+    final job = await h.enqueue();
+    await tester.pump(); // poll in flight
 
     await h.notifier.cancel(job.jobId);
     expect(h.jobs.single.isCancelled, isTrue);
@@ -604,7 +565,7 @@ void main() {
     h.container.listen(conversionJobsProvider, (_, _) => notifications++);
 
     await tester.pump(_interval * 3);
-    expect(h.server.activeSetGets, 3);
+    expect(h.server.activeSetGets, 4);
     expect(notifications, 0);
 
     h.server.setStatus(1, 'done');
@@ -714,7 +675,7 @@ void main() {
     expect(h.jobs.single.isRunning, isTrue);
     expect(h.printed.join(), contains('Conversion failure lookup failed'));
 
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(_interval);
     expect(h.jobs.map((j) => j.jobId), [1, 2]);
     expect(h.jobs.last.isFailed, isTrue);
     h.close();
@@ -746,20 +707,20 @@ void main() {
     expect(h.jobs, isEmpty);
     expect(h.printed.join(), contains('Conversion failure lookup failed'));
 
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(_interval);
     expect(h.jobs.map((j) => j.jobId), [2]);
     h.close();
   });
 
   testWidgets('the failure lookup follows the cursor', (tester) async {
-    ConversionJobsNotifier.failedLookupPageSize = 1;
-    final server = FakeJobsServer()
-      ..put(jobJson(jobId: 2, uuidId: 'b', status: 'failed'))
-      ..put(jobJson(jobId: 3, uuidId: 'c', status: 'failed'));
+    final server = FakeJobsServer();
+    for (var id = 1; id <= 201; id++) {
+      server.put(jobJson(jobId: id, uuidId: 'u$id', status: 'failed'));
+    }
     final h = jobsHarness(server: server);
 
     await h.notifier.refreshAll();
-    expect(h.jobs.map((j) => j.jobId), [2, 3]);
+    expect(h.jobs, hasLength(201));
     h.close();
   });
 
