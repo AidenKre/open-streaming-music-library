@@ -109,6 +109,7 @@ void main() {
   _shownTests();
   _refusalTests();
   _syncTests();
+  _heldUpTests();
   _deletionTests();
   _conflictTests();
   _propertyTests();
@@ -291,18 +292,22 @@ void _refusalTests() {
     expect(await h.catalog(), before);
   });
 
-  for (final (what, edit, status) in [
+  for (final (what, edit, status, left, album) in [
     // With the refusal the old name is taken again: a merge nobody agreed to.
     (
       'rename',
       (EditOutboxHarness h) => h.rename(theBand, 'Octet'),
       PendingEditStatus.conflicted,
+      {4: 'Quintet', 5: 'Various', 7: 'The Band'},
+      'morning by Quintet',
     ),
     (
       'album edit',
       (EditOutboxHarness h) =>
           h.editAll(firstAlbum, ['a', 'b'], {'album': 'Noon'}),
       null,
+      {5: 'Various', 7: 'The Band'},
+      'morning (Quintet) by The Band',
     ),
   ]) {
     test('a rename is sent after an earlier $what that the server keeps '
@@ -317,11 +322,8 @@ void _refusalTests() {
       expect([for (final sent in server.batches) sent['batch_id']], [first]);
 
       await h.refuse(first);
-      expect(await h.artists(), {5: 'Various', 7: 'The Band'});
-      expect(
-        (await h.catalog())['albums'],
-        containsPair(1, 'morning (Quintet) by The Band'),
-      );
+      expect(await h.artists(), left);
+      expect((await h.catalog())['albums'], containsPair(1, album));
       expect(await h.foundArtists('Octet'), isEmpty);
       server.answerOnce(serverBusy);
       await h.outbox.flush();
@@ -347,15 +349,20 @@ void _syncTests() {
     });
   });
 
-  test('a rename that waits becomes a merge when a sync brings an artist of '
-      'that name', () async {
+  test('a rename that waits stays beside an artist of that name that a sync '
+      'brings, until the person agrees to merge them', () async {
     final h = await _app();
     final id = await h.rename(theBand, 'Nonet');
     await h.syncTracks([_nonet]);
-    expect(await h.artists(), {3: 'Nonet', 4: 'Quintet', 5: 'Various'});
+    expect(await h.artists(), {
+      3: 'Nonet',
+      4: 'Quintet',
+      5: 'Various',
+      7: 'The Band',
+    });
     expect(
       (await h.catalog())['albums'],
-      containsPair(2, 'Evening (The Band) by Nonet'),
+      containsPair(2, 'Evening by The Band'),
     );
 
     await h.takeBack(id);
@@ -565,4 +572,34 @@ void _propertyTests() {
       expect(await h.catalog(), _seeded);
     });
   }
+}
+
+void _heldUpTests() {
+  group('a rename behind an edit that the server keeps waiting', () {
+    test('is sent when that edit can change no name', () async {
+      final server = EditServer()..answerOnce(diskFull);
+      final h = await EditOutboxHarness.onServer(testDatabase(), server);
+      final quintet = [
+        placedTrack('q', (4, 'Quintet'), (1, 'morning')),
+        placedTrack('p', (4, 'Quintet'), (13, 'Noon')),
+      ];
+      quintet.forEach(server.add);
+      await seedLibrary(h.db, quintet);
+      final genre = await h.editAll(
+        const AlbumScope(artistId: 4, albumId: 1),
+        ['q'],
+        {'genre': 'Jazz'},
+      );
+      server.patches.answerOnce(diskFull);
+      await h.editTrack('p', {'album': 'Nine'});
+      final rename = await h.rename(theBand, 'Octet');
+
+      await h.outbox.flush();
+      expect(
+        [for (final sent in server.batches) sent['batch_id']],
+        [genre, rename],
+      );
+      expect(server.saved, [rename]);
+    });
+  });
 }

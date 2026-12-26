@@ -35,6 +35,7 @@ from app.services.track_edit_errors import (
     NewFolderRefused,
     TagEditDiskFull,
     TrackEditError,
+    TrackOutsideLibrary,
     album_name_in_use,
     batch_earlier_change_unfinished,
     batch_edit_disk_full,
@@ -59,6 +60,7 @@ from app.services.track_edit_errors import (
     tag_edit_storage_refused,
     tags_never_written,
     track_not_found,
+    track_outside_library,
     unexpected_artist_merge,
 )
 from app.services.track_editor import (
@@ -102,6 +104,7 @@ _EITHER_EDIT: _Answers = {
     TrackPendingDeletion: lambda _: track_pending_deletion_error(409),
     EmptyTrackEdit: lambda _: empty_edit(),
     LibraryFolderUnusable: lambda _: permission_folder_error(),
+    TrackOutsideLibrary: lambda err: track_outside_library(err).to_http(),
 }
 
 _SINGLE_EDIT: _Answers = {

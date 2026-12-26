@@ -269,6 +269,18 @@ def _name_on_tracks(conn: Connection, artist_id: int) -> str | None:
     return None if track is None else effective_artist(track["album_artist"], track["artist"])
 
 
+def _album_name_on_tracks(conn: Connection, album_id: int) -> str | None:
+    """The album's name as its live track that was saved last spells it; the album's own
+    row keeps the first spelling it had. None when no live track is on the album."""
+    track = conn.execute(
+        "SELECT m.album FROM trackmetadata m "
+        "JOIN live_tracks l ON l.id = m.track_id JOIN tracks t ON t.id = l.id "
+        "WHERE m.album_id = ? ORDER BY t.revision DESC LIMIT 1",
+        (album_id,),
+    ).fetchone()
+    return None if track is None else track["album"].strip()
+
+
 def _names_of_shared_albums(
     conn: Connection, artist_id: int, artist_name: str, other_id: int
 ) -> dict[int, str]:
@@ -279,7 +291,10 @@ def _names_of_shared_albums(
         "AND a.is_single_grouping = 0 AND b.is_single_grouping = 0 ORDER BY a.id",
         (artist_id, other_id),
     ).fetchall()
-    names = {album["id"]: f"{album['name']} ({artist_name})" for album in shared}
+    names = {
+        album["id"]: f"{_album_name_on_tracks(conn, album['id']) or album['name']} ({artist_name})"
+        for album in shared
+    }
     for name in names.values():
         taken = conn.execute(
             "SELECT 1 FROM albums WHERE name_lower = LOWER(?) AND artist_id IN (?, ?)",

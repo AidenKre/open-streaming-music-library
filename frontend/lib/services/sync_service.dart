@@ -154,6 +154,7 @@ class SyncService {
             searchBefore,
             parentsPruned: page.parentRowsPruned > 0,
           );
+          await _db.spellWaitingRenames();
           // Without a change the mark stays too: this device holds nothing that
           // an older copy of the server could lack.
           if (newCursor != null) {
@@ -223,19 +224,14 @@ class SyncService {
       if (!e.isGoneOnServer) rethrow;
     }
     await _binding.runFenced(_bindingToken, () async {
-      final before = await _readSearchBefore(
-        {uuidId},
-        upserted: [if (rebuildParentFts) ?dto],
-      );
       if (dto != null) {
-        effects.parentRowsPruned += await _upsertTracks([
-          dto,
-        ], rebuildParentFts: rebuildParentFts);
+        await _store(dto, effects, rebuildParentFts: rebuildParentFts);
         await _db.buildOnTakenServerVersion(uuidId, dto.revision);
-      } else {
-        await _removeFromQueues([uuidId], effects);
-        await _deleteTracks([uuidId], effects);
+        return;
       }
+      final before = await _readSearchBefore({uuidId}, upserted: const []);
+      await _removeFromQueues([uuidId], effects);
+      await _deleteTracks([uuidId], effects);
       await _updateSearchIndex(
         before,
         parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
@@ -249,6 +245,35 @@ class SyncService {
       deletedTrackUuids: effects.deletedTrackUuids,
       endedQueueSessionIds: effects.endedSessionIds,
     );
+  }
+
+  /// Writes [track] as the server has it now, as a page of changes would. It
+  /// takes no turn: the caller holds the edit mutex.
+  Future<void> storeTrack(ClientTrackDto track) =>
+      _binding.runFenced(_bindingToken, () => _store(track, _SyncEffects()));
+
+  Future<void> _store(
+    ClientTrackDto track,
+    _SyncEffects effects, {
+    bool rebuildParentFts = true,
+  }) async {
+    final before = await _readSearchBefore(
+      {track.uuidId},
+      upserted: [if (rebuildParentFts) track],
+    );
+    // A version this device has read already may spell its artist or album as
+    // they were before a later change of another track.
+    final isKnown = await _db.revisionOf(track.uuidId) == track.revision;
+    effects.parentRowsPruned += await _upsertTracks(
+      [track],
+      rebuildParentFts: rebuildParentFts,
+      keepsParentRows: isKnown,
+    );
+    await _updateSearchIndex(
+      before,
+      parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
+    );
+    await _db.spellWaitingRenames();
   }
 
   /// The search state of what a write of [trackIds] changes. The artists and
@@ -319,10 +344,12 @@ class SyncService {
     }
   }
 
-  /// Returns how many artist and album rows the orphan prune removed.
+  /// Returns how many artist and album rows the orphan prune removed. With
+  /// [keepsParentRows], an artist or album that is here keeps its row.
   Future<int> _upsertTracks(
     List<ClientTrackDto> tracks, {
     bool rebuildParentFts = true,
+    bool keepsParentRows = false,
   }) async {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
@@ -345,7 +372,9 @@ class SyncService {
             batch.insert(
               _db.artists,
               artistRow,
-              mode: InsertMode.insertOrReplace,
+              mode: keepsParentRows
+                  ? InsertMode.insertOrIgnore
+                  : InsertMode.insertOrReplace,
             );
           }
         }
@@ -366,7 +395,9 @@ class SyncService {
             batch.insert(
               _db.albums,
               albumRow,
-              mode: InsertMode.insertOrReplace,
+              mode: keepsParentRows
+                  ? InsertMode.insertOrIgnore
+                  : InsertMode.insertOrReplace,
             );
           }
         }

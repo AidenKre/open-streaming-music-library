@@ -31,6 +31,7 @@ from app.models.track import Track
 from app.models.write_mode import WriteMode
 from app.services.audio_identity import snapshot_size, stat_snapshot
 from app.services.conversion import TrackFileUnreadable, master_is_there
+from app.services.edit_paths import assert_track_within
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.file_ops import is_another_spelling_of, is_occupied
 from app.services.identity_wakeup import Notifier
@@ -520,8 +521,7 @@ class TrackEditor:
         dest = sanitized_destination_path(source.name, merged, root)
         # Before anything touches the disk (explicit raises, hold under -O).
         assert_within(root, self._library)
-        assert_within(source, root)
-        assert_within(dest, root)
+        assert_track_within(track, source, dest, root)
 
         # A file the system refuses to open is refused before any tool starts.
         refused = read_refusal(source)

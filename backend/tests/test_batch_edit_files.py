@@ -982,3 +982,64 @@ def test_a_resend_is_answered_from_the_receipt_without_touching_a_file(rig: File
     assert (again.status_code, again.json()) == (200, first.json())
     assert rig.writer.sources == copies
     assert rig.state() == before
+
+
+# --- a link out of the library ----------------------------------------------------
+
+
+def _linked_out(rig: FileRig, tmp_path: Path, track: Track) -> None:
+    """Moves the track's file out of the library and leaves a linked folder to reach it."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    source = rig.path(track)
+    source.rename(outside / source.name)
+    linked = rig.folder / "Linked"
+    linked.symlink_to(outside, target_is_directory=True)
+    rig.sql(
+        f"UPDATE tracks SET file_path = '{linked / source.name}' WHERE uuid_id = '{track.uuid_id}'"
+    )
+
+
+@pytest.mark.parametrize("route", ["batch", "single"])
+def test_a_file_behind_a_link_out_of_the_library_is_refused_by_name(
+    rig: FileRig, tmp_path: Path, route: str
+) -> None:
+    tracks = _album(rig)
+    linked = tracks[1]
+    _linked_out(rig, tmp_path, linked)
+    before = rig.state()
+
+    if route == "batch":
+        response = rig.write(tracks, genre="Rock")
+    else:
+        edit = {"base_revision": linked.revision, "write_mode": "db_and_master", "genre": "Rock"}
+        response = rig.client.patch(f"/tracks/{linked.uuid_id}", json=edit)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == _stopped_by(
+        linked,
+        "track_outside_library",
+        f'The file of "{linked.metadata.title}" is outside the library folder.'
+        " Nothing was changed.",
+    )
+    assert rig.state() == before
+
+
+def test_a_new_folder_that_is_a_link_out_of_the_library_is_refused_by_name(
+    rig: FileRig, tmp_path: Path
+) -> None:
+    tracks = _album(rig)
+    (tmp_path / "outside").mkdir()
+    (rig.folder / "Radiohead" / "Kid A").symlink_to(tmp_path / "outside", target_is_directory=True)
+    before = rig.state()
+
+    response = rig.write(tracks, album="Kid A")
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == _stopped_by(
+        tracks[0],
+        "track_outside_library",
+        f'The place where the file of "{tracks[0].metadata.title}" would go is outside the '
+        "library folder. Nothing was changed.",
+    )
+    assert rig.state() == before
