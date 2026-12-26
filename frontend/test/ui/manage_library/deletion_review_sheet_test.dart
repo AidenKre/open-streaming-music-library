@@ -218,7 +218,7 @@ void main() {
     }
 
     testWidgets('a file the server could not check gets its own line instead '
-        'of "Ready to delete." (sign-off OPEN-8-07 row 2)', (tester) async {
+        'of "Ready to delete."', (tester) async {
       final preview = previewOf([
         (
           uuid: 'a',
@@ -647,7 +647,7 @@ void main() {
     });
   });
 
-  group('8-V01 narrow screen, large text, long names', () {
+  group('narrow screen, large text, long names', () {
     testWidgets('sheet and dialog render and stay reachable', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -694,7 +694,7 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('the confirmation, look-alike targets and Review again', () {
     // While the deletion is being handed over, the dialog cannot be
     // dismissed (a dismissal would look like Cancel while it is sent).
     testWidgets('the confirmation cannot be dismissed by tapping outside', (

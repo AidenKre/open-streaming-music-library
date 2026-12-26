@@ -44,6 +44,7 @@ from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, 
 from app.services.track_editor import reconcile_journal
 from tests.crash import Crash
 from tests.owned_database import OwnedTestDatabase
+from tests.sqlite_helpers import sqlite_error
 from tests.test_conversion import _second_owner
 from tests.track_editor_fixtures import _db
 
@@ -270,6 +271,7 @@ def world(
         str(path_o),
         new_path,
         str(temp) if temp_recorded else None,
+        conversion_job_id=7 if journal_intent == "convert" else None,
         **kwargs,
     )
     paths["R"] = (path_n or path_o).with_name(f"song (recovered {entry_id}){ext}")
@@ -1054,7 +1056,7 @@ def test_f1_a_track_that_moved_on_never_loses_an_older_old_master_by_proof(tmp_p
 
 def _fail(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase, name: str) -> None:
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, name, boom)
 
@@ -1424,7 +1426,7 @@ def test_d1_rev_a_failure_after_the_track_points_at_the_placed_copy_never_takes_
     real = w.db.delete_journal_entry
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(w.db, "delete_journal_entry", locked)
     reconcile_journal(w.db, w.tmp, read_audio=fake_read)
@@ -1482,7 +1484,7 @@ def test_r2_a_leftover_nothing_can_read_survives_a_failed_row_delete_after_adopt
     data = leftover.read_bytes()
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     real = w.db.delete_journal_entry
     monkeypatch.setattr(w.db, "delete_journal_entry", locked)

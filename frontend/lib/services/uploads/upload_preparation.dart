@@ -21,6 +21,7 @@ import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -43,16 +44,19 @@ const knownFilesRetryDelay = Duration(seconds: 30);
 /// from the stored intents after a kill between the two, so the two never
 /// differ. The items are listed by their selection index. [run] may be
 /// absent (an intent with no run, or a run whose row is gone): the body is
-/// then that of an upload that is reviewed.
+/// then that of an upload that is reviewed. [importDuplicates]: an upload of
+/// a file the library is known to have.
 AllocationRequest allocationRequestOf(
   UploadRun? run,
-  List<UploadIntentRecord> intents,
-) {
+  List<UploadIntentRecord> intents, {
+  bool importDuplicates = false,
+}) {
   final sorted = [...intents]
     ..sort((a, b) => a.selectionIndex.compareTo(b.selectionIndex));
   return AllocationRequest(
     batchUuid: sorted.first.batchUuid,
-    autoImport: run?.autoImport ?? false,
+    autoImport: importDuplicates || (run?.autoImport ?? false),
+    importDuplicates: importDuplicates,
     items: [
       for (final i in sorted)
         AllocationItem(
@@ -64,6 +68,19 @@ AllocationRequest allocationRequestOf(
     ],
   );
 }
+
+/// Stores [request] as the batch's allocation still to be sent. The same body
+/// stored before is left as it is; another one throws [SubmissionConflict].
+Future<void> freezeAllocation(
+  DurableSubmission submissions,
+  String bindingToken,
+  AllocationRequest request,
+) => submissions.prepare(
+  kind: uploadAllocationSubmissionKind,
+  operationUuid: request.batchUuid,
+  frozenBodyJson: request.toFrozenJson(),
+  bindingToken: bindingToken,
+);
 
 /// Step 1: a local intent of this binding with the same path, length and
 /// modification time whose digest is stored. Its digest and length stand
@@ -373,6 +390,9 @@ class UploadPreparation {
     if (_resumed && !_stopping) await _writeCounts(always: true);
   }
 
+  /// Completes with [stop].
+  Future<void> get stopped => _stopped.future;
+
   /// Ends preparation after the current file's step, and a wait to ask the
   /// server again at once: nothing more is asked or queued.
   void stop() {
@@ -432,18 +452,20 @@ class UploadPreparation {
     }
     if (!_held.add(key)) return _leaveOut(source, null);
     final waiting = await _reattach.waitingIntentFor(key.sha256, key.length);
-    if (waiting != null) {
-      await _reattachTo(waiting, source, key);
-      // The row it took belongs to another run: this run counts the file as
-      // one left out, and its notice says it is sent with the earlier upload.
-      _onLeftOut?.call(
-        LeftOutFile(source.displayName, LeftOutReason.sentWithEarlierUpload),
-      );
-      _leftOut++;
-      _prepared++;
-      return _writeCounts();
-    }
+    if (waiting != null) return _joinEarlier(waiting, source, key);
     _pending.add(_Prepared(source, key));
+  }
+
+  /// [source] is sent with the earlier upload that [itemUuid] belongs to: this
+  /// run counts it as one left out, and its notice says so.
+  Future<void> _joinEarlier(
+    String itemUuid,
+    FileUploadSource source,
+    ({String sha256, int length}) key,
+  ) async {
+    if (_stopping) return;
+    await _reattachTo(itemUuid, source, key);
+    await _leaveOut(source, LeftOutReason.sentWithEarlierUpload);
   }
 
   /// A resumed run's file it already holds: not read, asked about or
@@ -460,7 +482,7 @@ class UploadPreparation {
       final key = (sha256: sha256, length: length);
       _held.add(key);
       final descriptor = row.descriptor;
-      if (waitingForBytesStates.contains(row.lastState) &&
+      if (UploadStateGroup.waitingForBytes.contains(row.state) &&
           descriptor != null &&
           descriptor.length == source.length &&
           descriptor.mtimeMs == source.mtimeMs) {
@@ -483,23 +505,16 @@ class UploadPreparation {
     await _intents.update(
       _token,
       [itemUuid],
-      source: Value(
-        UploadSourceDescriptor(
-          path: source.path,
-          length: key.length,
-          sha256: key.sha256,
-          mtimeMs: source.mtimeMs,
-        ),
-      ),
-      onlyIfStateIn: waitingForBytesStates,
+      source: Value(_descriptorOf(source, key)),
+      onlyIfStateIn: UploadStateGroup.waitingForBytes.states,
     );
     await _intents.update(
       _token,
       [itemUuid],
-      lastState: const Value(UploadIntentState.allocated),
+      lastState: Value(UploadItemState.allocated.wireName),
       lastErrorCode: const Value(null),
       transferOperationUuid: Value(_newUuid()),
-      onlyIfStateIn: {UploadIntentState.needsReselect},
+      onlyIfStateIn: {UploadItemState.needsReselect},
     );
     _onBatchStored();
   }
@@ -582,13 +597,14 @@ class UploadPreparation {
         return !_stopping;
       }
       if (_stopping) return false;
+      await _skip([
+        ...call.where((p) => answer[p.key] == KnownFileStatus.inLibrary),
+      ]);
       var counted = false;
       for (final p in call) {
         switch (answer[p.key]) {
           case KnownFileStatus.inLibrary:
-            _alreadyOnServer = (_alreadyOnServer ?? 0) + 1;
-            _prepared++;
-            counted = true;
+            break; // counted by _skip
           case KnownFileStatus.waiting || KnownFileStatus.failedBefore:
             _onLeftOut?.call(
               LeftOutFile(
@@ -608,6 +624,25 @@ class UploadPreparation {
       if (counted) await _writeCounts();
     }
     return true;
+  }
+
+  /// The library has [files]: each picked one gets a finished row, so that the
+  /// person can act on it, and is counted by it; those of a folder are only
+  /// counted. The counts are written at once: a stop never leaves a row that
+  /// counts as not prepared.
+  Future<void> _skip(List<_Prepared> files) async {
+    if (files.isEmpty) return;
+    if (_run.kind == UploadRunKind.folder) {
+      _alreadyOnServer = (_alreadyOnServer ?? 0) + files.length;
+    } else {
+      await _intents.insertAll(
+        _token,
+        _intentsOf(_newBatchUuid(), files),
+        state: UploadItemState.duplicate,
+      );
+    }
+    _prepared += files.length;
+    await _writeCounts();
   }
 
   void _holdBack(List<_Prepared> files, {required bool withheld}) {
@@ -676,6 +711,29 @@ class UploadPreparation {
     return true;
   }
 
+  /// The rows of [files] as the batch [batchUuid] of the run.
+  List<NewUploadIntent> _intentsOf(String batchUuid, List<_Prepared> files) => [
+    for (final (i, file) in files.indexed)
+      NewUploadIntent(
+        itemUuid: _newUuid(),
+        batchUuid: batchUuid,
+        selectionIndex: i,
+        displayName: file.source.displayName,
+        descriptor: _descriptorOf(file.source, file.key),
+        runId: _runId,
+      ),
+  ];
+
+  static UploadSourceDescriptor _descriptorOf(
+    FileUploadSource source,
+    ({String sha256, int length}) key,
+  ) => UploadSourceDescriptor(
+    path: source.path,
+    length: key.length,
+    sha256: key.sha256,
+    mtimeMs: source.mtimeMs,
+  );
+
   /// Stores the batch's intents, then its frozen allocation, then requests a
   /// pass so sending starts.
   Future<void> _storeBatch() async {
@@ -683,27 +741,11 @@ class UploadPreparation {
     _batch.clear();
     _batchBytes = 0;
     final batchUuid = _newBatchUuid();
-    final itemUuids = [for (final _ in batch) _newUuid()];
-    final intents = [
-      for (var i = 0; i < batch.length; i++)
-        NewUploadIntent(
-          itemUuid: itemUuids[i],
-          batchUuid: batchUuid,
-          selectionIndex: i,
-          displayName: batch[i].source.displayName,
-          descriptor: UploadSourceDescriptor(
-            path: batch[i].source.path,
-            length: batch[i].key.length,
-            sha256: batch[i].key.sha256,
-            mtimeMs: batch[i].source.mtimeMs,
-          ),
-          runId: _runId,
-        ),
-    ];
+    final intents = _intentsOf(batchUuid, batch);
     await _intents.insertAll(
       _token,
       intents,
-      state: UploadIntentState.allocating,
+      state: UploadItemState.allocating,
     );
     final now = _clock.nowUtcMs();
     final request = allocationRequestOf(_run, [
@@ -714,7 +756,7 @@ class UploadPreparation {
           parentItemUuid: null,
           selectionIndex: i.selectionIndex,
           displayName: i.displayName,
-          lastState: UploadIntentState.allocating,
+          lastState: UploadItemState.allocating.wireName,
           lastErrorCode: null,
           operationUuid: null,
           transferOperationUuid: null,
@@ -730,12 +772,7 @@ class UploadPreparation {
           sourcePath: i.descriptor.path,
         ),
     ]);
-    await _submissions.prepare(
-      kind: 'upload_allocation',
-      operationUuid: batchUuid,
-      frozenBodyJson: request.toFrozenJson(),
-      bindingToken: _token,
-    );
+    await freezeAllocation(_submissions, _token, request);
     _prepared += batch.length;
     await _writeCounts();
     _onBatchUuid?.call(batchUuid);

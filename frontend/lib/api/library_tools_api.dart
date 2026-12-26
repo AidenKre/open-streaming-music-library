@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// A request's abort trigger fired before it was sent: nothing went out.
 class LibraryToolsRequestAborted implements Exception {
@@ -31,6 +30,32 @@ class DeletionReceiptUnreadable implements Exception {
 /// nothing was sent.
 typedef LibraryToolsNotConnected = BindingNotVerified;
 
+/// The part of [LibraryToolsApi] that reads the duplicate summary: who holds
+/// only this cannot delete.
+abstract interface class DuplicateSummaryApi {
+  Future<DuplicateSummaryDto> duplicateSummary({Future<void>? abortTrigger});
+}
+
+/// The part of [LibraryToolsApi] that reads and decides the pairs of possible
+/// duplicates: who holds only this cannot delete.
+abstract interface class DuplicatePairsApi {
+  /// See [LibraryToolsApi.whenVerified].
+  Future<void> whenVerified();
+
+  Future<DuplicatePairPageDto> listDuplicates({
+    String? status,
+    String? after,
+    int? limit,
+    bool waitForBinding = true,
+  });
+
+  Future<DuplicateSummaryDto> duplicateSummary({bool waitForBinding = true});
+
+  Future<DuplicatePairStatusDto> dismissPair(String uuidA, String uuidB);
+
+  Future<DuplicatePairStatusDto> restorePair(String uuidA, String uuidB);
+}
+
 /// The /tracks/deletions and /tracks/duplicates transport.
 ///
 /// Every call first waits for the binding gate
@@ -43,7 +68,7 @@ typedef LibraryToolsNotConnected = BindingNotVerified;
 ///
 /// Errors otherwise: [ApiException] (error envelope) and [NetworkException].
 /// No call retries a mutation on its own.
-class LibraryToolsApi {
+class LibraryToolsApi implements DuplicateSummaryApi, DuplicatePairsApi {
   LibraryToolsApi({required ApiClient api, required ServerBindingGate gate})
     : _api = api,
       _gate = gate;
@@ -88,6 +113,7 @@ class LibraryToolsApi {
   /// Completes when the binding is (or becomes) verified; a page that
   /// failed fast as not connected reloads then, by itself. Errors when the
   /// gate closes.
+  @override
   Future<void> whenVerified() => _gate.awaitVerified().then<void>((_) {});
 
   Map<String, String> _query({
@@ -172,6 +198,7 @@ class LibraryToolsApi {
   );
 
   /// `GET /tracks/duplicates?status=&after=&limit=`.
+  @override
   Future<DuplicatePairPageDto> listDuplicates({
     String? status,
     String? after,
@@ -191,6 +218,7 @@ class LibraryToolsApi {
   );
 
   /// `GET /tracks/duplicates/summary`.
+  @override
   Future<DuplicateSummaryDto> duplicateSummary({
     Future<void>? abortTrigger,
     bool waitForBinding = true,
@@ -204,6 +232,7 @@ class LibraryToolsApi {
   );
 
   /// `POST /tracks/duplicates/dismiss`.
+  @override
   Future<DuplicatePairStatusDto> dismissPair(
     String uuidA,
     String uuidB, {
@@ -211,6 +240,7 @@ class LibraryToolsApi {
   }) => _pairAction('dismiss', uuidA, uuidB, abortTrigger);
 
   /// `POST /tracks/duplicates/restore`.
+  @override
   Future<DuplicatePairStatusDto> restorePair(
     String uuidA,
     String uuidB, {
@@ -236,4 +266,12 @@ final libraryToolsApiProvider = Provider<LibraryToolsApi>(
     api: ref.read(boundApiClientProvider),
     gate: ref.read(serverBindingGateProvider),
   ),
+);
+
+final duplicateSummaryApiProvider = Provider<DuplicateSummaryApi>(
+  (ref) => ref.watch(libraryToolsApiProvider),
+);
+
+final duplicatePairsApiProvider = Provider<DuplicatePairsApi>(
+  (ref) => ref.watch(libraryToolsApiProvider),
 );

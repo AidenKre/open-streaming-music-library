@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// Value object describing how a single [ApiClient] request should retry on
 /// transient failures.
@@ -18,8 +18,7 @@ import 'package:flutter/foundation.dart';
 /// [triggerOfflineHook] is the policy-level opt-out for the global
 /// network-failure listeners: probes (health check, cover art) want their
 /// own failure to NOT flip the app into offline mode.
-@immutable
-class RetryPolicy {
+class RetryPolicy extends ValueEqual {
   final int maxAttempts;
   final Duration baseDelay;
   final Duration maxRetryAfter;
@@ -64,27 +63,14 @@ class RetryPolicy {
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! RetryPolicy) return false;
-    return maxAttempts == other.maxAttempts &&
-        baseDelay == other.baseDelay &&
-        maxRetryAfter == other.maxRetryAfter &&
-        perAttemptTimeout == other.perAttemptTimeout &&
-        triggerOfflineHook == other.triggerOfflineHook &&
-        _setEquals(retryableStatusCodes, other.retryableStatusCodes);
-  }
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     maxAttempts,
     baseDelay,
     maxRetryAfter,
     perAttemptTimeout,
+    retryableStatusCodes,
     triggerOfflineHook,
-    // Order-independent hash for the status-code set.
-    Object.hashAllUnordered(retryableStatusCodes),
-  );
+  ];
 
   @override
   String toString() =>
@@ -92,13 +78,4 @@ class RetryPolicy {
       'maxRetryAfter: $maxRetryAfter, perAttemptTimeout: $perAttemptTimeout, '
       'retryableStatusCodes: $retryableStatusCodes, '
       'triggerOfflineHook: $triggerOfflineHook)';
-
-  static bool _setEquals(Set<int> a, Set<int> b) {
-    if (identical(a, b)) return true;
-    if (a.length != b.length) return false;
-    for (final v in a) {
-      if (!b.contains(v)) return false;
-    }
-    return true;
-  }
 }

@@ -13,6 +13,7 @@ import sqlite3
 
 import pytest
 
+from app.database.track_writes import JournalRow
 from app.library import Library
 from app.models import Track, TrackMetaData
 from tests.database_fixtures import OwnedTestDatabase
@@ -123,7 +124,7 @@ def test_an_active_conversion_makes_the_track_busy(me: Library, status: str, bus
 
 def test_an_edit_journal_row_makes_the_track_busy(me: Library) -> None:
     uuid_id = _add(me, "Editing")
-    me.insert_journal_entry("relocate", uuid_id, old_path="/a", new_path="/b")
+    me.insert_journal_entries([JournalRow("relocate", uuid_id, old_path="/a", new_path="/b")])
 
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is True
 

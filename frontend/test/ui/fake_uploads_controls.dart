@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
+import 'package:frontend/models/dto/upload_dtos.dart'
+    show UploadBatch, UploadUsage;
+import 'package:frontend/models/uploads_notice.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show FolderWalkResult;
 import 'package:frontend/services/uploads/upload_manager.dart';
@@ -144,6 +146,7 @@ class FakeUploadManager implements UploadManager {
   Future<RetryOutcome> retry(String itemUuid) async {
     calls.add('retry $itemUuid');
     retried.add(itemUuid);
+    await retryGate?.future;
     return retryOutcomes[itemUuid] ?? RetryOutcome.accepted;
   }
 
@@ -165,6 +168,7 @@ class FakeUploadManager implements UploadManager {
   @override
   Future<void> cancel(String itemUuid) async {
     calls.add('cancel $itemUuid');
+    await cancelGate?.future;
     if (cancelError != null) {
       Error.throwWithStackTrace(cancelError!, StackTrace.current);
     }
@@ -173,9 +177,30 @@ class FakeUploadManager implements UploadManager {
   @override
   Future<void> cancelRun(String runId) async {
     calls.add('cancelRun $runId');
+    await cancelGate?.future;
     if (cancelError != null) {
       Error.throwWithStackTrace(cancelError!, StackTrace.current);
     }
+  }
+
+  /// While set, [cancel] and [cancelRun] wait for it.
+  Completer<void>? cancelGate;
+
+  @override
+  Future<void> dismiss(String itemUuid) async => calls.add('dismiss $itemUuid');
+
+  /// The answers of [uploadAnyway], one per call; accepted when there is none.
+  final uploadAnywayOutcomes = <ReselectOutcome>[];
+
+  @override
+  Future<ReselectOutcome> uploadAnyway(
+    String itemUuid, {
+    FileUploadSource? picked,
+  }) async {
+    calls.add(['uploadAnyway', itemUuid, ?picked?.displayName].join(' '));
+    return uploadAnywayOutcomes.isEmpty
+        ? ReselectOutcome.accepted
+        : uploadAnywayOutcomes.removeAt(0);
   }
 
   @override
@@ -193,6 +218,23 @@ class FakeUploadManager implements UploadManager {
     return reselectOutcome;
   }
 
+  // What the overview reads: nothing from the server, nothing on its way.
+  final _batches = ValueNotifier<Map<String, UploadBatch>>(const {});
+  final _none = ValueNotifier<Set<String>>(const {});
+
+  @override
+  ValueListenable<Map<String, UploadBatch>> get batches => _batches;
+
+  @override
+  ValueListenable<Set<String>> get otherDeviceSending => _none;
+
+  @override
+  ValueListenable<Set<String>> get preparationsWaitingForServer => _none;
+
+  @override
+  ValueListenable<Map<String, int>> get progress => _noProgress;
+  final _noProgress = ValueNotifier<Map<String, int>>(const {});
+
   @override
   Future<void> quiesce() async => calls.add('quiesce');
 
@@ -209,6 +251,9 @@ class FakeUploadManager implements UploadManager {
       n.dispose();
     }
     itemProgress.clear();
+    _batches.dispose();
+    _none.dispose();
+    _noProgress.dispose();
   }
 
   @override

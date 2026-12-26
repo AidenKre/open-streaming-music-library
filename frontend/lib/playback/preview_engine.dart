@@ -21,10 +21,15 @@ abstract interface class PreviewEngine {
   /// Returns once issued, never awaiting playback.
   Future<void> play();
   Future<void> pause();
+  Future<void> seek(Duration position);
   Future<void> stop();
 
   /// Desired transport and processing state, as the plugin reports them.
   Stream<EngineTransportState> get transportStates;
+
+  /// Where the loaded source is, several times a second while it plays and
+  /// after each seek.
+  Stream<Duration> get positions;
 
   void dispose();
 }

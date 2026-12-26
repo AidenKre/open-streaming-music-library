@@ -4,12 +4,6 @@ import 'package:frontend/ui/downloads_controller.dart';
 class FakeDownloadsControls implements DownloadsControls {
   final calls = <String>[];
   @override
-  void clearFinished() => calls.add('clearFinished');
-  @override
-  void cancelQueued(String uuidId) => calls.add('cancel $uuidId');
-  @override
-  void cancelActive(String uuidId) => calls.add('cancelActive $uuidId');
-  @override
   Future<void> dismissStale(String uuidId) async =>
       calls.add('dismiss $uuidId');
   @override

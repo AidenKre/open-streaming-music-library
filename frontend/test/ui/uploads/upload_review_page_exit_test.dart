@@ -4,7 +4,6 @@
 // engine, audio focus session).
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,11 +11,12 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/preview_player.dart';
+import 'package:frontend/providers/providers.dart' show libraryTrackProvider;
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
@@ -25,6 +25,7 @@ import 'package:frontend/ui/uploads/upload_review_page.dart';
 import '../../helpers/fake_audio_focus.dart' show FakeTimers;
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
 import '../../helpers/fake_uploads_api.dart' show itemJson;
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_uploads_controls.dart';
 
@@ -106,7 +107,7 @@ void main() {
   late StreamController<List<UploadIntentRecord>> intents;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = AppDatabase(memoryExecutor());
     harness = await BrowseHarness.create(db);
     timers = FakeTimers();
     focus = AudioFocus(_NoSession(), timer: timers.create);
@@ -135,7 +136,7 @@ void main() {
           uploadsOverviewProvider.overrideWith(
             (ref) => fakeUploadsOverview(const []),
           ),
-          uploadedTrackProvider.overrideWith(
+          libraryTrackProvider.overrideWith(
             (ref, uuid) => const Stream<TrackUI?>.empty(),
           ),
           audioFocusProvider.overrideWithValue(focus),
@@ -164,7 +165,7 @@ void main() {
     );
   }
 
-  testWidgets('7-L-10 leaving the review page with no preview raises nothing', (
+  testWidgets('leaving the review page with no preview raises nothing', (
     tester,
   ) async {
     await openReview(tester);
