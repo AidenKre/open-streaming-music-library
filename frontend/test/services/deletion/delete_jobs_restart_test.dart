@@ -1,17 +1,20 @@
 // What a restart of the app tells of the deletions sent before it.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/services/activity/activity_feed.dart';
 import 'package:frontend/services/activity/activity_registration.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/deletion/deletion_activity.dart';
+import 'package:frontend/services/duplicates/duplicates_delete_rules.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_record_pruner.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
+import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
@@ -139,7 +142,6 @@ void _toldAgainTests() {
     (DeleteJobPhase.failed, 'Could not delete 3 tracks'),
     (DeleteJobPhase.rejected, 'Could not delete 3 tracks'),
     (DeleteJobPhase.partial, 'Some of 3 tracks were not deleted'),
-    (DeleteJobPhase.unknown, 'Result unknown for a deletion of 3 tracks'),
   ]) {
     test('a deletion that ended as ${phase.name} is told after every restart '
         'until it is dismissed; closing its banner is not enough', () async {
@@ -207,6 +209,70 @@ void _toldAgainTests() {
   });
 }
 
+void _refusalTests() {
+  test('a deletion that the server refused with a sentence of its own says it '
+      'before and after a restart', () async {
+    const sentence = 'Ask the owner of the music folder to let the server in.';
+    final app = await _App.start();
+    app.h.api.onCreateJob = (_) async => throw ApiException(
+      503,
+      '{"detail": {"error": "library_folder_unusable", '
+      '"message": "$sentence", "retryable": false}}',
+    );
+    await app.h.submitAll([('t0', 1)]);
+    await app.h.settlePass();
+    (DeleteJobPhase, String?, String?) refusal() {
+      final job = app.h.job('op-1')!;
+      return (job.phase, job.rejectionCode, job.rejectionMessage);
+    }
+
+    const refused = (
+      DeleteJobPhase.rejected,
+      'library_folder_unusable',
+      sentence,
+    );
+    expect(refusal(), refused);
+    await app.restart();
+    expect(refusal(), refused);
+    expect(app.h.api.calls, isEmpty);
+  });
+}
+
+void _forgottenTests() {
+  for (final (name, foundBefore) in [
+    ('found so before it', true),
+    ('found so after it', false),
+  ]) {
+    test('a deletion that the server has forgotten, $name, is told once after '
+        'a restart and then lets the other copy be deleted', () async {
+      const title = 'Result unknown for a deletion of 1 track';
+      final pair = dupPair('t0', 'other');
+      final app = await _App.start();
+      bool isBlocked() => duplicateDeleteBlocked(
+        pair,
+        jobs: app.h.manager.jobs.value,
+        submitted: const [],
+        unfinishedKnown: true,
+      );
+      await app.delete(
+        1,
+        foundBefore ? DeleteJobPhase.unknown : DeleteJobPhase.accepted,
+      );
+      app.h.api.serverJobs.clear();
+      expect(isBlocked(), isTrue);
+
+      await app.restart();
+      expect(await app.titles(), [title]);
+      expect(isBlocked(), isFalse);
+
+      await app.restart();
+      expect(await app.titles(), isEmpty);
+      expect(isBlocked(), isFalse);
+      expect(app.h.api.calls, isEmpty);
+    });
+  }
+}
+
 void _othersTests() {
   test('after a restart the server is not asked about a deletion that worked, '
       'and one of another sign-in is not told', () async {
@@ -251,5 +317,7 @@ void _othersTests() {
 
 void main() {
   _toldAgainTests();
+  _refusalTests();
+  _forgottenTests();
   _othersTests();
 }

@@ -38,11 +38,11 @@ DeleteJobItem? _itemOf(DeleteJob job, String uuid) {
   return null;
 }
 
-/// Only a rejection, or a finished job that positively says this copy was
-/// not deleted (conflict, busy, failed), frees the pair. Anything else,
-/// unrecognised outcomes included, keeps it blocked.
+/// Only a rejection, a job that is given up, or a finished one that positively
+/// says this copy was not deleted (conflict, busy, failed), frees the pair.
+/// Anything else, unrecognised outcomes included, keeps it blocked.
 bool jobFreesCopy(DeleteJob job, String uuid) {
-  if (job.phase == DeleteJobPhase.rejected) return true;
+  if (job.phase == DeleteJobPhase.rejected || job.isGivenUp) return true;
   if (!job.phase.isTerminal) return false;
   final item = _itemOf(job, uuid);
   return item != null &&
