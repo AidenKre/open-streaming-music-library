@@ -347,7 +347,7 @@ def settle_old_masters(
             except (OSError, DatabaseError) as e:
                 logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
         if refused:
-            _remember_old_masters(library, refused, pending_old_masters)
+            _remember_old_masters(library, refused, pending_old_masters, deletion_refused=True)
         return
     _remember_old_masters(library, entries, pending_old_masters)
     for move, entry_id in entries.items():
@@ -359,13 +359,19 @@ def settle_old_masters(
 
 
 def _remember_old_masters(
-    library: Library, entries: Mapping[Move, int], pending_old_masters: PendingOldMasters
+    library: Library,
+    entries: Mapping[Move, int],
+    pending_old_masters: PendingOldMasters,
+    *,
+    deletion_refused: bool = False,
 ) -> None:
     try:
         rows = {row["id"]: row for row in library.list_journal_entries()}
         for move, entry_id in entries.items():
             if entry_id in rows:
                 pending_old_masters.remember(rows[entry_id], move.source)
+                if deletion_refused:
+                    pending_old_masters.deletion_refused(rows[entry_id])
     # Reason: The old files stay with their rows either way; a failed remember is only logged.
     except Exception as e:  # noqa: BLE001
         for move in entries:

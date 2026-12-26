@@ -3,6 +3,7 @@ copy is prepared before the one database save, and a failure changes nothing."""
 
 import errno
 import os
+import shutil
 import sqlite3
 import uuid
 from collections import Counter
@@ -897,12 +898,53 @@ def test_an_old_file_that_may_not_be_deleted_goes_with_the_next_edit_that_may(
 
     assert (refused.status_code, refused.json()["detail"]) == (500, _no_right_to_write(kept))
 
+    # The admin repairs the rights of the folder and its files, which changes ctime.
+    os.chmod(kept.file_path, 0o640)
     rig.patch.setattr(Path, "unlink", unlink)
     after = rig.write(_now(rig, album), genre="Rock")
 
     assert written(after) == {t.uuid_id: True for t in album}
     assert not Path(kept.file_path).exists()
     assert rig.sql("SELECT * FROM edit_journal") == []
+
+
+def _other_size(path: Path) -> None:
+    path.write_bytes(b"someone else's file")
+
+
+def _other_time(path: Path) -> None:
+    os.utime(path, ns=(0, 0))
+
+
+def _other_file(path: Path) -> None:
+    other = path.with_name("other-" + path.name)
+    shutil.copy2(path, other)
+    other.replace(path)
+
+
+@pytest.mark.parametrize("change", [_other_size, _other_time, _other_file])
+def test_another_file_in_place_of_one_that_could_not_be_deleted_is_never_deleted(
+    rig: FileRig, change: Callable[[Path], None]
+) -> None:
+    album = _album(rig)
+    kept = Path(album[0].file_path)
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path == kept:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        unlink(path, missing_ok)
+
+    rig.patch.setattr(Path, "unlink", refuse)
+    rig.write(album, album="OKNOTOK")
+    rig.patch.setattr(Path, "unlink", unlink)
+    change(kept)
+
+    refused = rig.write(_now(rig, album), genre="Rock")
+
+    assert refused.status_code == 500, refused.text
+    assert kept.exists()
+    assert len(rig.sql("SELECT * FROM edit_journal")) == 1
 
 
 def test_a_resend_is_answered_from_the_receipt_without_touching_a_file(rig: FileRig) -> None:

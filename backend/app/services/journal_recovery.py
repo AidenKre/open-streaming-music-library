@@ -188,7 +188,7 @@ class PendingOldMasters:
     """Old masters this process kept because the commit that replaced them was not
     yet durable or their deletion was refused, keyed by journal row. Runtime
     recovery deletes one only while the file at its path is still that same file
-    object."""
+    object. After a refused deletion its ctime does not count."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -200,6 +200,14 @@ class PendingOldMasters:
             with self._lock:
                 self._files[_row_key(entry)] = identity
 
+    def deletion_refused(self, entry: dict) -> None:
+        """Leave ctime out of this file's identity: the repair of the rights that
+        allows the deletion (chown, chmod) changes it."""
+        with self._lock:
+            identity = self._files.get(_row_key(entry))
+            if identity is not None:
+                self._files[_row_key(entry)] = identity[:4]  # all but ctime
+
     def holds(self, entry: dict) -> bool:
         with self._lock:
             return _row_key(entry) in self._files
@@ -207,7 +215,8 @@ class PendingOldMasters:
     def is_same_file(self, entry: dict, path: str | Path) -> bool:
         with self._lock:
             identity = self._files.get(_row_key(entry))
-        return identity is not None and file_identity(path) == identity
+        found = file_identity(path)
+        return identity is not None and found is not None and found[: len(identity)] == identity
 
     def forget(self, entry: dict) -> None:
         with self._lock:
@@ -270,7 +279,11 @@ def _finish_old_master_at_runtime(
                 )
             # Again after the point: an outside change during the checkpoint.
             if pending_old_masters.is_same_file(entry, old_path):
-                Path(old_path).unlink(missing_ok=True)  # a link: only its name
+                try:
+                    Path(old_path).unlink(missing_ok=True)  # a link: only its name
+                except PermissionError:
+                    pending_old_masters.deletion_refused(entry)
+                    raise
                 prune_empty_dirs(Path(old_path).parent, root)
                 return
         pending_old_masters.forget(entry)
