@@ -265,7 +265,6 @@ class ScenarioUploads implements UploadManager {
         for (final MapEntry(key: state, value: n) in counts.entries)
           state.wireName: n,
       },
-      itemsPath: '',
       tally: UploadTally(
         imported: count([.imported]),
         skipped: count([.duplicate]),

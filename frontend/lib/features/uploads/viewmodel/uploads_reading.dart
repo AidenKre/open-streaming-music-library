@@ -1,6 +1,7 @@
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadUsage;
 import 'package:frontend/models/upload_group.dart';
 import 'package:frontend/models/upload_item_state.dart';
+import 'package:frontend/services/uploads/ignored_files.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
 import 'package:frontend/services/uploads/uploads_overview.dart';
@@ -25,6 +26,9 @@ typedef UploadsReading = ({
 
   /// Null while unknown.
   UploadUsage? usage,
+
+  /// By upload, where it is known.
+  Map<String, int> ignoredFiles,
 });
 
 final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
@@ -37,6 +41,7 @@ final uploadsReadingProvider = Provider.autoDispose<UploadsReading>(
     ].any((read) => read.hasError && !read.hasValue),
     runCounts: ref.watch(uploadRunCountsProvider).value ?? const {},
     usage: ref.watch(uploadUsageProvider),
+    ignoredFiles: ref.watch(ignoredFilesProvider),
   ),
 );
 

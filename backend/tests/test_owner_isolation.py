@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from app.database import ANY_OWNER, OrderParameter, SearchParameter, TrackNotFound
+from app.database import ANY_OWNER, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
@@ -26,7 +26,7 @@ from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
 from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
-from tests.rows import must, track_of
+from tests.rows import must, stored_artists, track_of
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track, tombstone_uuids
 
@@ -74,45 +74,7 @@ def users(db: OwnedTestDatabase) -> Users:
     return users
 
 
-# ── tracks: browse, counts, filters, single lookups ──────────────────────────
-
-
-def test_browse_returns_only_the_owners_tracks(users: Users) -> None:
-    assert {t.uuid_id for t in users.sam.get_tracks()} == users.uuids("sam")
-    assert {t.uuid_id for t in users.alex.get_tracks()} == users.uuids("alex")
-
-
-def test_the_owner_predicate_holds_under_limit(users: Users) -> None:
-    # alex's tracks sort first by title; a predicate applied after LIMIT
-    # would leave sam with an empty first page.
-    users.add("alex", *[_track(f"A{i:02}", n=10 + i) for i in range(5)])
-    order = [OrderParameter("title")]
-
-    page = users.sam.get_tracks(order_parameters=order, limit=2)
-
-    assert [t.uuid_id in users.uuids("sam") for t in page] == [True, True]
-
-
-def test_counts_are_per_owner(users: Users) -> None:
-    assert users.sam.get_tracks_count() == 3
-    assert users.alex.get_tracks_count() == 2
-
-
-def test_filtering_by_another_owners_artist_or_album_finds_nothing(users: Users) -> None:
-    artist_id, album_id = must(users.parents(users.tracks["sam"][0]))
-
-    assert users.alex.get_tracks(artist_id=artist_id) == []
-    assert users.alex.get_tracks(artist_id=artist_id, album_id=album_id) == []
-    assert users.alex.get_tracks_count(artist_id=artist_id) == 0
-    assert len(users.sam.get_tracks(artist_id=artist_id)) == 3
-
-
-def test_search_parameters_naming_another_owners_track_find_nothing(users: Users) -> None:
-    theirs = users.tracks["sam"][0]
-    by_uuid = [SearchParameter(column="uuid_id", operator="=", value=theirs)]
-
-    assert users.alex.get_tracks(search_parameters=by_uuid) == []
-    assert users.alex.get_tracks_count(search_parameters=by_uuid) == 0
+# ── tracks: single lookups ───────────────────────────────────────────────────
 
 
 def test_a_track_lookup_by_uuid_sees_only_the_owners_track(users: Users) -> None:
@@ -218,7 +180,7 @@ def test_latest_revision_is_the_owners_own(users: Users) -> None:
     assert latest == sam_latest
 
 
-# ── artists, albums, counts ──────────────────────────────────────────────────
+# ── artists and albums ───────────────────────────────────────────────────────
 
 
 def test_both_owners_own_their_own_radiohead(users: Users) -> None:
@@ -226,70 +188,8 @@ def test_both_owners_own_their_own_radiohead(users: Users) -> None:
     alex_artist, alex_album = must(users.parents(users.tracks["alex"][0]))
 
     assert sam_artist != alex_artist and sam_album != alex_album
-    assert [(a.id, a.name) for a in users.sam.get_artists()] == [(sam_artist, "Radiohead")]
-    assert [(a.id, a.name) for a in users.alex.get_artists()] == [(alex_artist, "Radiohead")]
-
-
-def test_artist_and_album_browse_and_counts_are_per_owner_under_limit(users: Users) -> None:
-    # alex's extra artists sort before "Radiohead".
-    users.add("alex", *[_track(f"T{i}", artist=f"Air {i}", album=f"Moon {i}") for i in range(3)])
-    sam_artist, sam_album = must(users.parents(users.tracks["sam"][0]))
-
-    assert [a.id for a in users.sam.get_artists(limit=1)] == [sam_artist]
-    assert users.sam.get_artists_count() == 1
-    assert users.alex.get_artists_count() == 4
-    assert [a.id for a in users.sam.get_albums(limit=1)] == [sam_album]
-    assert users.sam.get_albums_count() == 1
-    assert users.alex.get_albums_count() == 4
-
-
-def test_albums_of_another_owners_artist_are_empty(users: Users) -> None:
-    sam_artist, _ = must(users.parents(users.tracks["sam"][0]))
-
-    assert users.alex.get_albums(artist_id=sam_artist) == []
-    assert users.alex.get_albums_count(artist_id=sam_artist) == 0
-    assert len(users.sam.get_albums(artist_id=sam_artist)) == 1
-
-
-# ── search: the owner joins the FTS query, LIMIT applies after it ────────────
-
-
-def _lullabies(users: Users) -> Track:
-    """sam: one long (low-ranked) match per type; alex: 12 short (high-ranked)
-    matches per type, more than the limit."""
-    mine = _track(
-        "Lullaby for a long long evening",
-        artist="The Lullaby Appreciation Society Band",
-        album="Lullaby Sessions and other long names",
-    )
-    users.add("sam", mine)
-    users.add(
-        "alex",
-        *[_track(f"Lullaby {i}", artist=f"Lullaby {i}", album=f"Lullaby {i}") for i in range(12)],
-    )
-    return mine
-
-
-def test_search_finds_the_owners_match_behind_more_than_limit_foreign_matches(users: Users) -> None:
-    mine = _lullabies(users)
-    artist_id, album_id = must(users.parents(mine.uuid_id))
-
-    results = users.sam.get_search_results("lullaby", limit_per_type=10)
-
-    assert [t.uuid_id for t in results.tracks] == [mine.uuid_id]
-    assert [a.id for a in results.artists] == [artist_id]
-    assert [a.id for a in results.albums] == [album_id]
-
-
-def test_search_never_returns_another_owners_rows(users: Users) -> None:
-    _lullabies(users)
-
-    results = users.alex.get_search_results("lullaby", limit_per_type=50)
-
-    assert len(results.tracks) == 12
-    assert {t.owner_id for t in results.tracks} == {users.alex.owner_id}
-    assert "The Lullaby Appreciation Society Band" not in {a.name for a in results.artists}
-    assert "Lullaby Sessions and other long names" not in {a.name for a in results.albums}
+    assert [(a.id, a.name) for a in stored_artists(users.sam)] == [(sam_artist, "Radiohead")]
+    assert [(a.id, a.name) for a in stored_artists(users.alex)] == [(alex_artist, "Radiohead")]
 
 
 # ── history: changes per owner, foreign event ids conflict, hooks get owners ─

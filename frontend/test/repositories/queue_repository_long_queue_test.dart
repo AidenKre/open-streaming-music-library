@@ -19,21 +19,28 @@ void main() {
 final _manyTracks = [for (var i = 0; i < 5000; i++) 't$i'];
 
 class _Store {
-  _Store._(this.db, this.inserts);
+  _Store._(this.db, this._log);
 
   static Future<_Store> create() async {
-    final inserts = InsertCounter();
-    final db = testDatabase(interceptor: inserts);
+    final log = StatementLog();
+    final db = testDatabase(interceptor: log);
     await seedTestBinding(db);
     // Only the entry a queue starts at has to be in the library.
     await LibraryFixture(db).insertSingles(['a', 'b', 'c', 't1']);
-    inserts.take();
-    return _Store._(db, inserts);
+    log.statements.clear();
+    return _Store._(db, log);
   }
 
   final AppDatabase db;
-  final InsertCounter inserts;
+  final StatementLog _log;
   late final repo = QueueRepository(db, random: FixedRandom(0));
+
+  /// How many INSERTs were run since the last call.
+  int takeInserts() {
+    final count = _log.countMatching((sql) => sql.startsWith('INSERT'));
+    _log.statements.clear();
+    return count;
+  }
 
   /// A queue of [uuids] that starts at the second one.
   Future<int> start(
@@ -92,7 +99,7 @@ void _newQueueTests() {
         shuffle: shuffle,
         playOrder: small,
       );
-      final statements = store.inserts.take();
+      final statements = store.takeInserts();
       expect(await store.order(four), order);
 
       final many = await store.start(
@@ -100,7 +107,7 @@ void _newQueueTests() {
         shuffle: shuffle,
         playOrder: large,
       );
-      expect(store.inserts.take(), statements);
+      expect(store.takeInserts(), statements);
       expect(await store.listed(many), _manyTracks);
       expect(
         (await store.repo.itemIdsInPlayOrder(many)).toSet(),
@@ -117,11 +124,11 @@ void _orderTests() {
       final store = await _Store.create();
       final sessionId = await store.start(_manyTracks);
       final listed = await store.repo.itemIdsInPlayOrder(sessionId);
-      store.inserts.take();
+      store.takeInserts();
 
       final backwards = listed.reversed.toList();
       await store.repo.replacePlayOrder(sessionId, backwards);
-      expect(store.inserts.take(), 1);
+      expect(store.takeInserts(), 1);
       expect(await store.repo.itemIdsInPlayOrder(sessionId), backwards);
     },
   );
@@ -132,14 +139,14 @@ void _addedTests() {
       'two, before or behind the others', () async {
     final store = await _Store.create();
     final sessionId = await store.start(['a', 'b']);
-    store.inserts.take();
+    store.takeInserts();
     await store.repo.appendManualItems(sessionId, ['c', 'a']);
-    final statements = store.inserts.take();
+    final statements = store.takeInserts();
 
     await store.repo.appendManualItems(sessionId, _manyTracks);
-    expect(store.inserts.take(), statements);
+    expect(store.takeInserts(), statements);
     await store.repo.prependManualItems(sessionId, ['b', 'c']);
-    expect(store.inserts.take(), statements);
+    expect(store.takeInserts(), statements);
     expect((await store.order(sessionId)).take(4), [
       ('a', 0),
       ('b', 1),

@@ -54,8 +54,8 @@ class UploadsHarness {
 
   /// How often the storage used was read again.
   int usageReads = 0;
-  final _overview = testValue<UploadsOverview?>(uploadsOverview(const []));
   final _usage = testValue<UploadUsage?>(null);
+  final _overview = testValue<UploadsOverview?>(uploadsOverview(const []));
   ProviderSubscription<Object?>? _page;
 
   /// One of the app: that of a sign-in.
@@ -84,6 +84,7 @@ class UploadsHarness {
   set overview(UploadsOverview? value) =>
       container.read(_overview.notifier).set(value);
 
+  /// What the server last said of the storage used.
   set usage(UploadUsage? value) => container.read(_usage.notifier).set(value);
 
   UploadsCommands get commands => container.read(uploadsCommandsProvider);
@@ -113,28 +114,10 @@ class UploadsHarness {
       if (queued.effect case DestinationEffect(:final destination)) destination,
   ];
 
-  /// The first state of [provider] that [matches]. Fails at once when the
-  /// provider cannot be built.
   Future<S> shows<S>(
     ProviderListenable<S> provider,
     bool Function(S state) matches,
-  ) {
-    final threw = Completer<S>();
-    final shown = waitForEmission<S>(
-      subscribe: (onValue) => container
-          .listen(
-            provider,
-            (_, state) => onValue(state),
-            fireImmediately: true,
-            onError: (error, stack) {
-              if (!threw.isCompleted) threw.completeError(error, stack);
-            },
-          )
-          .close,
-      matches: matches,
-    );
-    return Future.any([threw.future, shown]);
-  }
+  ) => container.shows(provider, matches);
 
   Future<UploadsState> showsList(bool Function(UploadsState state) matches) =>
       shows(uploadsStateProvider, matches);
@@ -216,6 +199,29 @@ class UploadsHarness {
 
   Future<void> remove(String id) =>
       (db.delete(db.uploadIntents)..where((t) => t.itemUuid.equals(id))).go();
+}
+
+extension ShownStates on ProviderContainer {
+  /// The first state of [provider] that [matches]. Fails at once when the
+  /// provider cannot be built.
+  Future<S> shows<S>(
+    ProviderListenable<S> provider,
+    bool Function(S state) matches,
+  ) {
+    final threw = Completer<S>();
+    final shown = waitForEmission<S>(
+      subscribe: (onValue) => listen(
+        provider,
+        (_, state) => onValue(state),
+        fireImmediately: true,
+        onError: (error, stack) {
+          if (!threw.isCompleted) threw.completeError(error, stack);
+        },
+      ).close,
+      matches: matches,
+    );
+    return Future.any([threw.future, shown]);
+  }
 }
 
 /// A file of the panel that need not be on disk.

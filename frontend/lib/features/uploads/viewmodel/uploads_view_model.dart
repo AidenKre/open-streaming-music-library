@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:frontend/features/uploads/viewmodel/upload_row_buttons.dart';
 import 'package:frontend/features/uploads/viewmodel/upload_rows.dart';
+import 'package:frontend/features/uploads/viewmodel/upload_storage.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_commands.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_notice_view_model.dart';
 import 'package:frontend/features/uploads/viewmodel/uploads_page_presence.dart';
@@ -24,7 +25,7 @@ import 'package:frontend/services/uploads/upload_source_picker.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_notices.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart'
-    show serverBusyText, usageLineText, waitingToCheckText;
+    show serverBusyText, waitingToCheckText;
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -78,7 +79,7 @@ class UploadsViewModel extends ViewModel<UploadsState>
         ?serverBusyText(_reading.usage),
       ],
       offReason: _reading.overview?.actionsOffText,
-      usageText: usageLineText(_reading.usage),
+      storage: uploadStorageOf(_reading.usage),
     );
   }
 

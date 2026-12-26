@@ -47,11 +47,14 @@ final _model = Layer(
 );
 
 final _packages = Layer('packages', (target) => target.contains(':'));
+final _ioFreePackages = Layer(
+  'packages without files, network or database',
+  (target) => _packages.holds(target) && !_io.holds(target),
+);
 final _viewPackages = Layer(
   'packages without a ready-made look, files, network or database',
   (target) =>
-      _packages.holds(target) &&
-      !_io.holds(target) &&
+      _ioFreePackages.holds(target) &&
       !const {
         'package:flutter/cupertino.dart',
         'package:flutter/material.dart',
@@ -68,6 +71,10 @@ final _headlessPackages = Layer(
         'package:flutter/widgets.dart',
       }.contains(target) &&
       !target.startsWith('package:flutter_riverpod/'),
+);
+final _handedPackages = Layer(
+  'packages without widgets, files, network or database',
+  (target) => _headlessPackages.holds(target) && _ioFreePackages.holds(target),
 );
 final _modelPackages = Layer(
   'packages without widgets, or the legacy Riverpod',
@@ -134,13 +141,13 @@ List<Rule> layeringRules(SourceTree lib) {
     LayerRule(
       _models,
       mayImport: [Layer.anything()],
-      mayExport: [_plainModels(lib), _packages],
+      mayExport: [_plainModels(lib), _ioFreePackages],
       because: 'what a view may import of models/ hands it nothing else',
     ),
     ..._playbackRules(lib),
-    for (final (:importer, :target, :because) in soleImporters)
+    for (final (:importers, :target, :because) in soleImporters)
       LayerRule(
-        Layer.anythingBut(Layer.files(importer, [importer])),
+        Layer.anythingBut(Layer.files('its importers', importers)),
         mayImport: [Layer.anythingBut(Layer.folder(target))],
         because: because,
       ),
@@ -242,10 +249,10 @@ List<Rule> _featureRules(SourceTree lib) {
     LayerRule(
       viewModels,
       mayImport: [viewModels, _model, _headlessPackages],
-      mayExport: [viewModels, plainModels, _headlessPackages],
+      mayExport: [viewModels, plainModels, _handedPackages],
       because:
           'a ViewModel, with what it imports of its feature, uses no widgets '
-          'and hands no view the model',
+          'and hands no view the model, files, the network or a database',
     ),
     PrivateSubfoldersRule(
       'features/',
@@ -278,7 +285,10 @@ List<Rule> _viewModelElsewhereRules(SourceTree lib) {
     LayerRule(
       viewModels,
       mayImport: [viewModels, _model, _headlessPackages],
-      because: 'a ViewModel uses no widgets, wherever it is',
+      mayExport: [viewModels, _model, _handedPackages],
+      because:
+          'a ViewModel uses no widgets and hands on no files, network or '
+          'database, wherever it is',
     ),
   ];
 }
@@ -516,31 +526,42 @@ List<Rule> _oldPageRules(SourceTree lib) {
 /// Answers which tracks, albums and artists the library holds.
 const libraryQueries = 'repositories/browse_repository.dart';
 
-/// What a single file of lib/ may import: a file, or everything whose URI
-/// starts with [target].
+/// What only the files `importers` of lib/ may import: a file, or everything
+/// whose URI starts with `target`.
 const soleImporters = [
   (
-    importer: 'playback/just_audio_engine.dart',
+    importers: {'playback/just_audio_engine.dart'},
     target: 'package:just_audio/',
     because: 'the app plays through PlaybackEngine',
   ),
   (
-    importer: 'playback/audio_session_port.dart',
+    importers: {'playback/audio_session_port.dart'},
     target: 'package:audio_session/',
     because: 'the app reaches the audio session through AudioSessionPort',
   ),
   (
-    importer: 'services/external_browser.dart',
+    importers: {
+      'main.dart',
+      'playback/audio_service_bridge.dart',
+      'playback/playback_wiring.dart',
+    },
+    target: 'package:audio_service/',
+    because:
+        'it brings a widget, and the app reaches the media controls of the '
+        'system through MediaCommands',
+  ),
+  (
+    importers: {'services/external_browser.dart'},
     target: 'package:url_launcher',
     because: 'the app opens links through ExternalBrowser',
   ),
   (
-    importer: 'services/lastfm/lastfm_links.dart',
+    importers: {'services/lastfm/lastfm_links.dart'},
     target: 'services/external_browser.dart',
     because: 'the only links the app opens are the checked Last.fm ones',
   ),
   (
-    importer: 'services/download_providers.dart',
+    importers: {'services/download_providers.dart'},
     target: 'package:flutter_riverpod/legacy.dart',
     because: 'the download manager is still a ChangeNotifier',
   ),
@@ -580,7 +601,7 @@ Set<String> viewModelFiles(SourceTree lib) {
         (target) =>
             found.contains(target) ||
             plainModels.holds(target) ||
-            (_headlessPackages.holds(target) && !_io.holds(target)),
+            _handedPackages.holds(target),
       );
       if (isHeadless) found.add(file.path);
     }

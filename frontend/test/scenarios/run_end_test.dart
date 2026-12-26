@@ -3,12 +3,20 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/scenarios/runner.dart';
 import 'package:frontend/scenarios/scenario.dart';
 
 import '../helpers/app_lifecycle.dart';
 import 'scenario_harness.dart';
 
 const _opened = ScenarioStep(label: 'Opened', action: 'open');
+
+List<Scenario> _sampleOf(List<ScenarioStep> steps) => [
+  Scenario(
+    name: 'sample',
+    open: () => ScenarioScreen(home: const SizedBox(), steps: steps),
+  ),
+];
 
 ScenarioProbe _run(
   WidgetTester tester,
@@ -17,15 +25,7 @@ ScenarioProbe _run(
 }) {
   final probe = ScenarioProbe(tester);
   if (painted != null) probe.painted = painted;
-  return probe..run(
-    ['sample'],
-    [
-      Scenario(
-        name: 'sample',
-        open: () => ScenarioScreen(home: const SizedBox(), steps: steps),
-      ),
-    ],
-  );
+  return probe..run(['sample'], _sampleOf(steps));
 }
 
 /// Hands the app an error that no code caught, as the engine does. In a widget
@@ -37,6 +37,7 @@ void main() {
   _uncaughtErrorTests();
   _noFrameTests();
   _paintingTests();
+  _realPaintingTests();
   _endlessStepTests();
 }
 
@@ -160,6 +161,26 @@ void _paintingTests() {
     final probe = _run(tester, [
       _opened,
     ], painted: (_) => Completer<void>().future);
+    await probe.pumpToEnd();
+
+    expect(probe.lines.single, startsWith('SCENARIO_FAILED '));
+    expect(probe.lines.single, contains('No frame was painted'));
+  });
+}
+
+void _realPaintingTests() {
+  testWidgets("a frame the engine never reports ends a run with the app's own "
+      'wait for painting with one failed line and no shot', (tester) async {
+    final probe = ScenarioProbe(tester);
+    probe.capture(() {
+      unawaited(
+        runScenario(
+          ['sample'],
+          scenarios: _sampleOf([_opened]),
+          start: probe.attach,
+        ).whenComplete(() => probe.finished = true),
+      );
+    });
     await probe.pumpToEnd();
 
     expect(probe.lines.single, startsWith('SCENARIO_FAILED '));

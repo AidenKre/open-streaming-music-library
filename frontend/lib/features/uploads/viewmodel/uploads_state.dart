@@ -1,3 +1,4 @@
+import 'package:frontend/features/uploads/viewmodel/upload_storage_state.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/upload_filter.dart';
@@ -14,7 +15,7 @@ class UploadsState extends ValueEqual {
     this.isUploading = false,
     List<String> checkLines = const [],
     this.offReason,
-    this.usageText,
+    this.storage,
   }) : chips = List.unmodifiable(chips),
        checkLines = List.unmodifiable(checkLines);
 
@@ -41,8 +42,8 @@ class UploadsState extends ValueEqual {
   /// Why what needs the server is off now; null when it is on.
   final String? offReason;
 
-  /// The storage used; null while unknown.
-  final String? usageText;
+  /// The storage-limit card; null while it has no line.
+  final UploadStorageState? storage;
 
   @override
   List<Object?> get fields => [
@@ -53,7 +54,7 @@ class UploadsState extends ValueEqual {
     isUploading,
     checkLines,
     offReason,
-    usageText,
+    storage,
   ];
 }
 

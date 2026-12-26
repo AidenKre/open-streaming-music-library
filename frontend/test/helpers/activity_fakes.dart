@@ -310,7 +310,7 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
 /// [queued] ones, which wait for the server to get their bytes, or
 /// [serverNeeds] of them, when the server's last list says that. [toPickAgain]
 /// wait for the person to pick them again; [serverKeeps] are those a cancel
-/// keeps.
+/// keeps. The server is [receiving] some more.
 UploadRunSummary uploadRun(
   String runId, {
   String label = 'Album',
@@ -319,8 +319,11 @@ UploadRunSummary uploadRun(
   int? filesPrepared,
   int? notSentLimit,
   int queued = 0,
+  int receiving = 0,
   int toPickAgain = 0,
   int imported = 0,
+  int? leftOut,
+  int? alreadyOnServer,
   int? serverNeeds,
   int? serverKeeps,
   int? importFailed,
@@ -337,14 +340,15 @@ UploadRunSummary uploadRun(
     filesFound: filesFound,
     bytesFound: null,
     filesPrepared: filesPrepared,
-    alreadyOnServer: null,
-    leftOut: null,
+    alreadyOnServer: alreadyOnServer,
+    leftOut: leftOut,
     notSentLimit: notSentLimit,
     createdAt: 0,
     updatedAt: 0,
   ),
   {
     if (queued > 0) UploadItemState.allocated: queued,
+    if (receiving > 0) UploadItemState.receiving: receiving,
     if (toPickAgain > 0) UploadItemState.needsReselect: toPickAgain,
     if (imported > 0) UploadItemState.imported: imported,
   },

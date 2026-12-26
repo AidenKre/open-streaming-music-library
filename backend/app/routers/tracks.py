@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.core.api_errors import server_busy
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
-from app.library import Library, current_library
+from app.library import Library, current_library, writable_library
 from app.models import ClientTrack, PatchTrackResponse
 from app.models.write_mode import WriteMode
 from app.routers.request_slot import request_slot
@@ -95,7 +95,7 @@ def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> Cli
 def patch_track(
     uuid_id: UUID,
     http_request: Request,
-    library: Library = Depends(current_library),
+    library: Library = Depends(writable_library),
     request: TrackPatchRequest = Depends(json_body(TrackPatchRequest, JSON_BODY_LIMIT)),
 ) -> PatchTrackResponse:
     """Partial track metadata edit. Non-allowlisted fields + type/range are

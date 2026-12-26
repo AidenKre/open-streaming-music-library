@@ -11,6 +11,7 @@ import 'package:frontend/ui/shell/app_root.dart';
 import '../../../helpers/app_fonts.dart';
 import '../../../helpers/osml_app.dart';
 import '../../../helpers/pump_app.dart';
+import '../../../helpers/typed_parts.dart';
 import '../settings_harness.dart';
 import 'settings_page_stage.dart';
 

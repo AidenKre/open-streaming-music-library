@@ -137,7 +137,7 @@ class ArtistListRows extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(
             _left + _emptyLeft,
             _aboveEmpty,
-            _left + _emptyRight,
+            _right + _emptyRight,
             0,
           ),
           child: EmptyArtistSection(list.section),

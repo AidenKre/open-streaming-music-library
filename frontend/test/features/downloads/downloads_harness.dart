@@ -128,7 +128,7 @@ class DownloadsHarness extends LibraryHarness {
       staleDownloadsProvider,
       damagedDownloadsProvider,
       downloadedStatsProvider,
-      albumDownloadCountsProvider(9),
+      albumTrackTotalProvider(9),
     ]) {
       await firstState(
         provider,
