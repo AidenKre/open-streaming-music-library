@@ -12,8 +12,13 @@ class TracksApi {
   final ApiClient _apiClient;
 
   /// The server can wait for its turn twice before it rewrites the file, which
-  /// takes longer than one ordinary attempt may.
-  static const _editPolicy = RetryPolicy(silenceLimit: Duration(seconds: 30));
+  /// takes longer than one ordinary attempt may. The edit outbox holds a
+  /// waiting sync meanwhile and sends the edit again itself, so a silent server
+  /// is not tried again at once.
+  static const _editPolicy = RetryPolicy(
+    silenceLimit: Duration(seconds: 30),
+    retryAfterSilence: false,
+  );
 
   /// 200 tracks whose files are rewritten took 29 to 37 seconds on a fast
   /// server. A server that is still at work is not an app that is offline, and

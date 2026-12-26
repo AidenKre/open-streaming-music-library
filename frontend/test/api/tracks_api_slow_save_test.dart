@@ -36,4 +36,31 @@ void main() {
     expect(answer, {'uuid_id': 'u', 'revision': 2});
     expect((requests, failures), (1, 0));
   });
+
+  testWidgets('a save that gets no answer is not sent again at once, and the '
+      'server is taken for unreachable', (tester) async {
+    var requests = 0;
+    var failures = 0;
+    final client = testApiClient(
+      'http://localhost:8000',
+      MockClient((req) {
+        requests++;
+        return Completer<Response>().future;
+      }),
+    )..addNetworkFailureListener(() => failures++);
+
+    Object? answer;
+    unawaited(
+      TracksApi(api: client)
+          .patchTrack('u', {'title': 'X'})
+          .then((value) => answer = value, onError: (Object e) => answer = e),
+    );
+    // Past the silence limit of three attempts.
+    for (var second = 0; second < 100; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    expect((requests, failures), (1, 1));
+    expect(answer, isA<NetworkException>());
+  });
 }
