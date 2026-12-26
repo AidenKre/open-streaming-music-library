@@ -4,11 +4,13 @@ import 'package:frontend/features/downloads/view/download_rows.dart';
 import 'package:frontend/features/downloads/view/downloads_measures.dart';
 import 'package:frontend/ui/common/job_row.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/keeps_focus_within.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/rows_with_kept_focus.dart';
 import 'package:frontend/ui/design/rule.dart';
 import 'package:frontend/ui/design/section.dart';
+import 'package:frontend/ui/design/steady_columns.dart';
 
 /// The lists of the page that have a row, as one sliver. On a wide layout
 /// Finished has a column of its own, whether or not another list is there, so
@@ -33,24 +35,26 @@ class DownloadsLists extends StatelessWidget {
     final finished = _finished(context);
     return SliverPadding(
       padding: EdgeInsets.only(left: measures.left, right: measures.right),
-      sliver: measures == .wide
-          ? SliverCrossAxisGroup(
-              slivers: [
-                SliverCrossAxisExpanded(
-                  flex: 572,
-                  sliver: SliverMainAxisGroup(slivers: underWay),
-                ),
-                const SliverCrossAxisExpanded(
-                  flex: 70,
-                  sliver: SliverToBoxAdapter(),
-                ),
-                SliverCrossAxisExpanded(
-                  flex: 526,
-                  sliver: SliverMainAxisGroup(slivers: finished),
-                ),
-              ],
-            )
-          : SliverMainAxisGroup(slivers: [...underWay, ...finished]),
+      sliver: KeepsFocusWithin(
+        child: measures == .wide
+            ? SteadyColumns(
+                slivers: [
+                  SliverCrossAxisExpanded(
+                    flex: 572,
+                    sliver: SliverMainAxisGroup(slivers: underWay),
+                  ),
+                  const SliverCrossAxisExpanded(
+                    flex: 70,
+                    sliver: SliverToBoxAdapter(),
+                  ),
+                  SliverCrossAxisExpanded(
+                    flex: 526,
+                    sliver: SliverMainAxisGroup(slivers: finished),
+                  ),
+                ],
+              )
+            : SliverMainAxisGroup(slivers: [...underWay, ...finished]),
+      ),
     );
   }
 

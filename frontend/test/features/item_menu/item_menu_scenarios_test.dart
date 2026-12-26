@@ -2,11 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/scenarios/all_scenarios.dart';
 import 'package:frontend/scenarios/log_lines.dart';
 import 'package:frontend/ui/design/dialog.dart';
+import 'package:frontend/ui/design/display.dart';
 import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/page_frame_scope.dart';
 import 'package:frontend/ui/design/page_template.dart';
 import 'package:frontend/ui/design/sheet.dart';
 import 'package:frontend/ui/design/toast.dart';
+import 'package:frontend/ui/design/tokens.dart';
 
 import '../../scenarios/scenario_harness.dart';
 import '../../ui/design/panel_stage.dart';
@@ -94,6 +96,18 @@ void _runTests() {
         'Paper Hearts, 0 off, deletes',
         'Static Bloom, 5 off, deletes',
       ]);
+    });
+
+    testWidgets('opens over a page with a title as large as that of a page', (
+      tester,
+    ) async {
+      await _run(tester, 'item_menu_offline');
+
+      final title = find.descendant(
+        of: find.byType(PageTemplate),
+        matching: find.byType(Display),
+      );
+      expect(tester.widget<Display>(title).step, OsmlType.displayCompact);
     });
   });
 }

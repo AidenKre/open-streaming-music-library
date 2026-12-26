@@ -391,7 +391,6 @@ def test_a_failing_commit_never_signals(
         identity: AudioIdentity | None,
         *,
         fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None = None,
     ) -> NoReturn:
         crashed.append(uuid_id)
         raise sqlite3.OperationalError("disk I/O error")

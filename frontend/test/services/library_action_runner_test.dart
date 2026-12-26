@@ -6,6 +6,7 @@ import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/library_action_runner.dart';
 import 'package:frontend/services/library_actions.dart';
@@ -104,6 +105,7 @@ void main() {
   _busyTests();
   _tryAgainTests();
   _downloadTests();
+  _pickedDownloadTests();
   _pickedDeleteTests();
   _endedTests();
 }
@@ -269,6 +271,37 @@ void _tryAgainTests() {
     expect(runs, 2);
     expect(_toastTexts().last, (_startFailed, 'Try again'));
     expect(_busy, [true, false]);
+  });
+}
+
+void _pickedDownloadTests() {
+  test('picked tracks are downloaded once: what is pressed while they are read '
+      'or queued is ignored', () async {
+    final read = Completer<List<TrackUI>>();
+    final first = _runner.downloadPicked(() => read.future);
+    expect(await _runner.downloadPicked(() async => [track('b')]), isFalse);
+    expect(_actions.calls, isEmpty);
+
+    read.complete([track('c'), track('a')]);
+    expect(await first, isTrue);
+    expect(_actions.calls, ['download tracks(c,a)']);
+    expect(_toastTexts(), [('Downloads queued.', null)]);
+    expect(_busy, [true, false]);
+  });
+
+  test('picked tracks that cannot be read, or are gone, are told as not '
+      'queued', () async {
+    expect(
+      await _runner.downloadPicked(() async => throw StateError('disk')),
+      isFalse,
+    );
+    expect(_actions.calls, isEmpty);
+    _actions.downloadResult = null;
+    expect(await _runner.downloadPicked(() async => []), isFalse);
+    expect(_toastTexts(), [
+      ("Couldn't queue the downloads.", null),
+      ("Couldn't queue the downloads.", null),
+    ]);
   });
 }
 
