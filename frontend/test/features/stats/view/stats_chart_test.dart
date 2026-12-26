@@ -216,7 +216,7 @@ StatsChart _years(int count, {String number = '9.5'}) => chartOf(
       statsBar('${2027 - count + year}', number, 0.95),
   ],
   title: 'Days per year',
-  scale: const ['0', '5.0', '10.0'],
+  scale: const ['0', '5', '10'],
 );
 
 void _formTests() {
@@ -273,10 +273,10 @@ void _roomTests() {
       chartOf(
         [statsBar('2026', '364.9', 0.92)],
         title: 'Days per year',
-        scale: const ['0', '200.0', '400.0'],
+        scale: const ['0', '200', '400'],
       ),
     );
-    final [top] = linesReading(tester, '400.0');
+    final [top] = linesReading(tester, '400');
     expect(top.left, greaterThanOrEqualTo(0));
     expect(top.right, lessThan(barsOnPage(tester).single.rect.left));
   });

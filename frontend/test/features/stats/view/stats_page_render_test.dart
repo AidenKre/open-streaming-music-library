@@ -218,7 +218,7 @@ void _heavyTests() {
       expectDrawn: (_) {
         expect(linesReading(tester, 'HOURS PER DAY'), hasLength(1));
         expect(linesReading(tester, '7.9'), hasLength(1));
-        expect(linesReading(tester, '8.0'), hasLength(1));
+        expect(linesReading(tester, '8'), hasLength(1));
       },
     );
   });

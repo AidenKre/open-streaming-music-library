@@ -68,7 +68,7 @@ final _states = {
             statsBar('$year', '104.5', 0.52),
         ],
         title: 'Days per year',
-        scale: const ['0', '100.0', '200.0'],
+        scale: const ['0', '100', '200'],
       ),
       since: 'Since 14 Mar 1996',
     ),
