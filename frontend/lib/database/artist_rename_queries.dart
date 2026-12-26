@@ -45,13 +45,12 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
       (select(artists)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   /// The artists whose name has this [tagMatchKey], in the order of their ids.
-  Future<List<Artist>> _artistsNamed(String key) async {
-    final byId = select(artists)..orderBy([(t) => OrderingTerm.asc(t.id)]);
-    return [
-      for (final artist in await byId.get())
-        if (tagMatchKey(artist.name) == key) artist,
-    ];
-  }
+  /// Their rows hold [savedName]s, so `name_lower` is that key.
+  Future<List<Artist>> _artistsNamed(String key) =>
+      (select(artists)
+            ..where((t) => t.nameLower.equals(key))
+            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
 
   /// Null when artist [artistId] keeps its rows and gets the name [newName]: no
   /// other artist has it, or it is the artist's own in other letter case. Of
@@ -260,19 +259,19 @@ mixin _ArtistRenameQueries on _$AppDatabase, _SearchIndex {
     final key = tagMatchKey(artist.name);
     final merge = await artistMergeOf(artistId, newName, rename: rename);
     final name = merge?.name ?? savedName(newName);
-    final albumNames = <String, String>{
+    // By the tags, as the server will have them: a queued edit changes those
+    // and leaves the track on the row of its old album.
+    final albumNames = {
       for (final album in merge?.renamedAlbums ?? const <RenamedAlbum>[])
-        for (final track in await (select(
-          trackmetadata,
-        )..where((t) => t.albumId.equals(album.albumId))).get())
-          track.uuidId: album.newName,
+        tagMatchKey(album.oldName): album.newName,
     };
     return {
       for (final MapEntry(key: uuid, value: tags) in shown.entries)
         uuid: {
           for (final field in const ['artist', 'album_artist'])
             if (tagMatchKey(tags[field] as String?) == key) field: name,
-          'album': ?albumNames[uuid],
+          if (_AlbumEditRows._listedArtistKey(tags) == key)
+            'album': ?albumNames[tagMatchKey(tags['album'] as String?)],
         },
     };
   }

@@ -238,13 +238,17 @@ mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
       final original = track.originalValuesJson;
       if (original == null) return false;
       final before = _decodeFields(original);
-      return _listedArtist(before) != _listedArtist({...before, ...values});
+      return _listedArtistKey(before) !=
+          _listedArtistKey({...before, ...values});
     });
   }
 
-  /// The artist a track is listed under, as the server picks it.
-  static String? _listedArtist(Map<String, Object?> fields) => listedArtistName(
-    albumArtist: fields['album_artist'] as String?,
-    artist: fields['artist'] as String?,
+  /// The [tagMatchKey] of the artist a track is listed under, as the server
+  /// picks and compares it.
+  static String? _listedArtistKey(Map<String, Object?> fields) => tagMatchKey(
+    listedArtistName(
+      albumArtist: fields['album_artist'] as String?,
+      artist: fields['artist'] as String?,
+    ),
   );
 }

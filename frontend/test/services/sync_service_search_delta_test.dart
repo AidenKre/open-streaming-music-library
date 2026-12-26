@@ -1367,7 +1367,7 @@ class _ThrowingSearchDb extends AppDatabase {
   Object? error;
 
   @override
-  Future<void> applySearchDelta(
+  Future<void> writeSearchDelta(
     SearchBeforeWrite before, {
     required bool parentsPruned,
   }) async {
@@ -1376,6 +1376,6 @@ class _ThrowingSearchDb extends AppDatabase {
       error = null;
       Error.throwWithStackTrace(e, StackTrace.current);
     }
-    return super.applySearchDelta(before, parentsPruned: parentsPruned);
+    return super.writeSearchDelta(before, parentsPruned: parentsPruned);
   }
 }
