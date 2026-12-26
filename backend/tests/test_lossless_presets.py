@@ -2,6 +2,7 @@
 above: a device may not play its codec. An MP3 or AAC file is then sent as it is."""
 
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -68,6 +69,20 @@ def test_a_stream_converts_a_lossless_file_of_a_low_bitrate_and_sends_a_lossy_on
         "mp3": ("mp3", b"original"),
         "aac": ("aac", b"original"),
     }
+
+
+def test_a_stream_judges_the_file_by_the_row_it_has_read_and_asks_the_library_no_more(
+    rig: PresetRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def asked(uuid_id: str) -> NoReturn:
+        raise AssertionError(f"the library was asked about {uuid_id} again")
+
+    monkeypatch.setattr(rig.encoder, "stored_audio_lookup", asked)
+    tracks = rig.add_low()
+
+    for codec, content in [("mp3", b"original"), ("flac", b"encoded")]:
+        stream = f"/tracks/{tracks[codec].uuid_id}/stream"
+        assert rig.client.get(stream, params={"quality": "320"}).content == content
 
 
 @pytest.mark.parametrize("ahead", ["prefetch", "warm-up"])
