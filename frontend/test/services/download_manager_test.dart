@@ -2285,7 +2285,8 @@ void main() {
   }
 
   test('deleteDownload tolerates a missing file on disk', () async {
-    final missingPath = p.join(tempDir.path, 'missing.audio');
+    final missingPath = p.join(tempDir.path, 'tracks', 'missing.audio');
+    await Directory(p.dirname(missingPath)).create();
     await _insertTrack(db, 'abc', filePath: missingPath);
 
     final manager = buildManager(
@@ -2295,10 +2296,8 @@ void main() {
 
     await manager.deleteDownload('abc');
 
-    final row = await (db.select(
-      db.tracks,
-    )..where((t) => t.uuidId.equals('abc'))).getSingle();
-    expect(row.filePath, isNull);
+    expect((await db.select(db.tracks).getSingle()).filePath, isNull);
+    expect(await db.select(db.ownedFileCleanupEntries).get(), isEmpty);
   });
 
   test('deleteDownload removes a queued job before it can start', () async {
