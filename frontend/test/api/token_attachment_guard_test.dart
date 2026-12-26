@@ -128,11 +128,11 @@ const _allowed = <String, Map<String, int>>{
   // Media-token URL builders and log redaction.
   'lib/playback/stream_uris.dart': {'access_token': 4},
   // The player: the one stream-URL build with the media token, after the
-  // gate's permit; reads the token back for redaction.
-  'lib/playback/just_audio_engine.dart': {
-    'access_token': 1,
-    'mediaToken: argument': 1,
-  },
+  // gate's permit.
+  'lib/playback/just_audio_engine.dart': {'mediaToken: argument': 1},
+  // The preview's player: reads the token back from its URL for redaction,
+  // and sends none itself.
+  'lib/playback/just_audio_preview_engine.dart': {'access_token': 1},
   // The upload preview: the media token only after whenMaySendTokenTo.
   'lib/playback/preview_player.dart': {
     'mediaToken read': 1,

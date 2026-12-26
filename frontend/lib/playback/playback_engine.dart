@@ -348,6 +348,9 @@ abstract interface class PlaybackEngine {
   /// replaced since, by what [stored] says.
   bool streamsOldFileOf(QueuePlaybackEntry stored);
 
+  /// After a failure the audio player starts nothing until it is seeded again.
+  bool get needsSeed;
+
   /// Bumped by every structural playlist change the engine issues.
   int get playlistRevision;
   Duration get position;

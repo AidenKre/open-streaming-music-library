@@ -30,6 +30,8 @@ import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 
+part 'asked_since.dart';
+
 /// The playback core. Invariants:
 ///  1. It alone writes playback state; each publication is coherent
 ///     (identity, position and duration belong to the same item).
@@ -70,9 +72,9 @@ import 'package:riverpod/riverpod.dart';
 ///    publishes the position; behind `_admissionClosed` it restarts
 ///    `_sinceCursorSave` and queues the cursor save on the lane.
 ///  * `_onObservation`, behind [_reportsIgnored] and `uncertain`:
-///    `_lastSettledItemId`, takes a confirmed suspicion off [DownloadFaults],
-///    may end the failure run, and publishes the measured duration of the
-///    current item only.
+///    `LoadedQueue.settledItemId`, takes a confirmed suspicion off
+///    [DownloadFaults], may end the failure run, and publishes the measured
+///    duration of the current item only.
 ///  * `_onSourceFailure` (off-lane task): before its awaits, behind the
 ///    session and `_recoveryExhausted` check, `_attemptedSources` and a drop
 ///    of the suspicion in [DownloadFaults]; after them, behind the session and
@@ -188,13 +190,21 @@ class QueuePlayer extends Notifier<AudioState>
   /// Monotonic time since the last throttled cursor save.
   MonotonicStopwatch? _sinceCursorSave;
 
+  final _startedUp = Completer<void>();
+
+  /// Completes once the start has shown the saved queue, or has none to show.
+  Future<void> get startedUp => _startedUp.future;
+
+  Future<void> _startUp() =>
+      _restoreStartupState().whenComplete(_startedUp.complete);
+
   @override
   AudioState build() {
     _player = ref.read(playbackEngineProvider);
     _queueRepo = ref.read(queueRepositoryProvider);
     _targetResolver = ref.read(playbackTargetResolverProvider);
     _orderManager = ref.read(queueOrderManagerProvider);
-    _saved = SavedQueue(_queueRepo, _orderManager);
+    _saved = SavedQueue(_queueRepo, _orderManager, _reportTaskFailure);
     _downloadFaults = DownloadFaults(ref);
     _window = ref.read(queueWindowProvider);
     _loaded = LoadedQueue(_queueRepo, _player, _window, _targetResolver);
@@ -332,9 +342,7 @@ class QueuePlayer extends Notifier<AudioState>
     });
 
     unawaited(
-      Future.microtask(
-        () => _offLaneTask('startup restore', _restoreStartupState),
-      ),
+      Future.microtask(() => _offLaneTask('startup restore', _startUp)),
     );
     return const AudioState();
   }
@@ -606,7 +614,7 @@ class QueuePlayer extends Notifier<AudioState>
   ) async {
     // An untrusted engine is reseeded onto the item: no seek on it.
     _leaveMove();
-    final reseeding = _engineDiverged;
+    final reseeding = _mustSeed;
     await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind);
     if (!reseeding) await _loaded.seekToItem(entry.itemId);
     _newestCommandPlays = true;
@@ -651,7 +659,7 @@ class QueuePlayer extends Notifier<AudioState>
     await _serialize(() async {
       final QueueSlice(:sessionId, :currentItemId) = state.queue;
       if (uuids.isEmpty) return;
-      if (sessionId == null) {
+      if (sessionId == null || _saved.waitingItemId != null) {
         result = await _enqueueToSaved(expectedSessionId, uuids, position);
         return;
       }
@@ -688,8 +696,7 @@ class QueuePlayer extends Notifier<AudioState>
     return result;
   }
 
-  /// Adds to the saved queue [sessionId], which is not shown yet, and shows it
-  /// paused if it can play now (at start-up the restore still does that).
+  /// Adds around the saved entry of [sessionId]. A shown stand-in stays.
   Future<EnqueueResult> _enqueueToSaved(
     int sessionId,
     List<String> uuids,
@@ -697,14 +704,23 @@ class QueuePlayer extends Notifier<AudioState>
   ) async {
     final added = await _saved.add(sessionId, uuids, position);
     if (added == null) return const EnqueueSuperseded();
-    try {
-      if (ref.mounted &&
-          !_admissionClosed &&
-          ref.read(sessionReadinessProvider).isReady) {
-        await _showSavedQueue();
+    if (state.queue.sessionId != null) {
+      Future<void> follow() async {
+        await _loaded.removeDeleted(sessionId); // loads what went behind
+        await _loadStoredFuture(sessionId);
       }
-    } catch (error, stack) {
-      _reportTaskFailure('saved queue', error, stack);
+
+      await _followStoredEdit(sessionId, follow, again: follow);
+    } else {
+      try {
+        if (ref.mounted &&
+            !_admissionClosed &&
+            ref.read(sessionReadinessProvider).isReady) {
+          await _showSavedQueue();
+        }
+      } catch (error, stack) {
+        _reportTaskFailure('saved queue', error, stack);
+      }
     }
     final shown = added.itemIds.contains(state.queue.currentItemId);
     return EnqueueApplied(addition: shown ? null : added.description);
@@ -911,14 +927,15 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  Future<void> resume() {
-    return _serialize(() async {
-      if (state.queue.sessionId == null) return;
-      await _keepShownPlace();
-      _startRebuildRun();
-      await _resumeInLane(user: true);
-    });
-  }
+  Future<void> resume() => resumeIf(() => true);
+
+  /// [resume], unless [isWanted] says no when the lane comes to it.
+  Future<void> resumeIf(bool Function() isWanted) => _serialize(() async {
+    if (!isWanted() || state.queue.sessionId == null) return;
+    await _keepShownPlace();
+    _startRebuildRun();
+    await _resumeInLane(user: true);
+  });
 
   Future<void> pause() => _serialize(() async {
     await _keepShownPlace();
@@ -968,14 +985,14 @@ class QueuePlayer extends Notifier<AudioState>
     _setPlayWhenReady(true);
     final sessionId = state.queue.sessionId;
     if (_stopped != null && sessionId != null) await _standOnStored(sessionId);
-    final entry = _engineDiverged && sessionId != null
+    final entry = _mustSeed && sessionId != null
         ? await _engineCurrentEntry(sessionId)
         : null;
     if (entry != null) {
       await _reseedCurrent(
         sessionId!,
         entry,
-        _rebuildPosition(entry.itemId, null),
+        _loaded.resumePlaceOf(entry.itemId),
         PlaybackTransitionCause.reconcileContinuation,
         wantPlay: true,
         takeFocus: user,
@@ -1024,12 +1041,9 @@ class QueuePlayer extends Notifier<AudioState>
         // A transfer refused at the bound leaves the library the holder.
         if (!_focus.yieldedBy(AudioOutput.queue)) return;
         final wasPlaying = state.playback.playWhenReady;
-        try {
-          await _pauseInLane();
-        } finally {
-          // Remembered until the next pause or play of the library.
-          _resumeWhenFocusReturns = wasPlaying;
-        }
+        await _pauseInLane();
+        // Remembered until the next pause or play of the library.
+        _resumeWhenFocusReturns = wasPlaying;
       });
     } catch (error, stack) {
       _reportTaskFailure('relinquish', error, stack);
@@ -1090,39 +1104,50 @@ class QueuePlayer extends Notifier<AudioState>
   Future<void> stop() {
     _requestRevision++; // supersedes pending replacement requests
     return _serialize(() async {
-      _stopInProgress = true;
-      try {
-        // Nothing that was to happen by itself still happens.
-        _resumeAfterInterruption = false;
-        _resumeWhenFocusReturns = false;
-        _transportCommands++;
-        _newestCommandPlays = false;
-        _resetFailureRun();
-        _recoveryExhausted = true; // until the next seed
-        final ended = _queueHasEnded;
-        await _player.stop();
-        final itemId = state.queue.currentItemId;
-        if (itemId == null) return;
-        final blocked = _stoppedForServerBlock;
-        final position = blocked?.itemId == itemId
-            ? blocked!.position
-            : (ended ? Duration.zero : state.playback.position);
-        _stoppedForServerBlock = null;
-        _loaded.stopped = (itemId: itemId, position: position);
-        _engineDiverged = true;
-        state = state.copyWith(
-          playback: state.playback.copyWith(
-            status: PlayerStatus.idle,
-            playWhenReady: false,
-            processing: EngineProcessingState.idle,
-            position: position,
-          ),
-        );
-        await _persistPlaybackCursor();
-      } finally {
-        _stopInProgress = false;
-      }
+      // Nothing that was to happen by itself still happens.
+      _resumeAfterInterruption = false;
+      _resumeWhenFocusReturns = false;
+      _transportCommands++;
+      _newestCommandPlays = false;
+      _resetFailureRun();
+      _recoveryExhausted = true; // until the next seed
+      final blocked = _stoppedForServerBlock;
+      await _endSound(
+        blocked != null && blocked.itemId == state.queue.currentItemId
+            ? blocked.position
+            : (_queueHasEnded ? Duration.zero : state.playback.position),
+        EngineProcessingState.idle,
+      );
     });
+  }
+
+  /// Ends the sound and saves [position] of the shown entry: the next play
+  /// seeds it again there.
+  Future<void> _endSound(
+    Duration position,
+    EngineProcessingState processing,
+  ) async {
+    _stopInProgress = true;
+    try {
+      await _player.stop();
+      final itemId = state.queue.currentItemId;
+      if (itemId == null) return;
+      _stoppedForServerBlock = null;
+      _loaded.stopped = (itemId: itemId, position: position);
+      _engineDiverged = true;
+      state = state.copyWith(
+        playback: state.playback.copyWith(
+          status: PlayerStatus.idle,
+          playWhenReady: false,
+          processing: processing,
+          position: position,
+          isStopped: true,
+        ),
+      );
+      await _persistPlaybackCursor();
+    } finally {
+      _stopInProgress = false;
+    }
   }
 
   @visibleForTesting
@@ -1609,19 +1634,15 @@ class QueuePlayer extends Notifier<AudioState>
       offline: true,
     );
     if (target == null) {
-      await _player.stop();
-      return;
+      // The engine stands on the entry it could not play.
+      return _endSound(
+        event.itemId == state.queue.currentItemId
+            ? state.playback.position
+            : Duration.zero,
+        EngineProcessingState.completed,
+      );
     }
-    await _ensureItemLoaded(
-      sessionId,
-      target.entry,
-      sourceKind: target.sourceKind,
-      cause: PlaybackTransitionCause.naturalAdvance,
-    );
-    await _loaded.seekToItem(
-      target.entry.itemId,
-      cause: PlaybackTransitionCause.naturalAdvance,
-    );
+    await _moveOnTo(sessionId, target);
     if (_focus.yieldedBy(AudioOutput.queue) || pausedRescue || !plays) return;
     await _player.play();
   }
@@ -1710,7 +1731,7 @@ class QueuePlayer extends Notifier<AudioState>
     final applied = _player.sourceKindOf(entry.itemId);
     reseed =
         reseed ||
-        _engineDiverged ||
+        _mustSeed ||
         (sourceKind != null && applied != null && applied != sourceKind);
     if (!reseed && _player.hasItem(entry.itemId)) return;
     final entries = await _window.seedEntriesForPlayPosition(
@@ -1766,7 +1787,7 @@ class QueuePlayer extends Notifier<AudioState>
     final item = entry.itemId;
     final wantPlay = state.playback.playWhenReady;
     final isSeek = failure.command == EngineCommand.seek;
-    final position = _rebuildPosition(item, failure);
+    final position = _loaded.resumePlaceOf(item, failure);
     final cause =
         isSeek &&
             failure.target?.itemId == item &&
@@ -1787,7 +1808,7 @@ class QueuePlayer extends Notifier<AudioState>
     // server no longer applies.
     _stoppedForServerBlock = null;
     final sessionId = state.queue.sessionId;
-    final entry = _engineDiverged && sessionId != null
+    final entry = _mustSeed && sessionId != null
         ? await _engineCurrentEntry(sessionId)
         : null;
     if (entry != null) {
@@ -1809,24 +1830,6 @@ class QueuePlayer extends Notifier<AudioState>
     );
     _sinceCursorSave = _clock.stopwatch();
     await _persistPlaybackCursor();
-  }
-
-  /// Where a reseed of [item] resumes: a failed seek's position for its own
-  /// item; where a Stop left it; the engine's when it belongs to [item] (the
-  /// last settled one, or nothing settled yet); else the start.
-  Duration _rebuildPosition(int item, EngineCommandFailure? failure) {
-    if (failure != null &&
-        failure.command == EngineCommand.seek &&
-        failure.position != null &&
-        failure.target?.itemId == item) {
-      return failure.position!;
-    }
-    if (_stopped case final stopped?) {
-      return stopped.itemId == item ? stopped.position : Duration.zero;
-    }
-    return _lastSettledItemId == null || item == _lastSettledItemId
-        ? _player.position
-        : Duration.zero;
   }
 
   /// The queue entry of the item the engine was last asked for.
@@ -1949,16 +1952,8 @@ class QueuePlayer extends Notifier<AudioState>
     }
   }
 
-  /// Moves the engine forward from the current item as a natural advance:
-  /// resolves the target (offline aware, issues published), loads it and
-  /// seeks to it. Plays only with [play], and not while another output holds
-  /// focus. Returns false, changing nothing, when there is no target.
-  Future<bool> _advanceFromCurrent(int sessionId, {required bool play}) async {
-    final target = await _resolveAdvanceTarget(
-      sessionId: sessionId,
-      direction: PlayOrderDirection.forward,
-    );
-    if (target == null) return false;
+  /// Loads [target] and goes to it, as a natural advance does.
+  Future<void> _moveOnTo(int sessionId, PlaybackTarget target) async {
     await _ensureItemLoaded(
       sessionId,
       target.entry,
@@ -1969,16 +1964,23 @@ class QueuePlayer extends Notifier<AudioState>
       target.entry.itemId,
       cause: PlaybackTransitionCause.naturalAdvance,
     );
+  }
+
+  /// Moves the engine forward from the current item as a natural advance:
+  /// resolves the target (offline aware, issues published), loads it and
+  /// seeks to it. Plays only with [play], and not while another output holds
+  /// focus. Returns false, changing nothing, when there is no target.
+  Future<bool> _advanceFromCurrent(int sessionId, {required bool play}) async {
+    final target = await _resolveAdvanceTarget(
+      sessionId: sessionId,
+      direction: PlayOrderDirection.forward,
+    );
+    if (target == null) return false;
+    await _moveOnTo(sessionId, target);
     if (!play || _focus.yieldedBy(AudioOutput.queue)) return true;
     await _resumeInLane();
     return true;
   }
-
-  /// Whether an advance the engine reported plays when the lane carries it
-  /// out: the newest pause or play run in the lane since the report decides;
-  /// with none, what held at the report ([atReport]).
-  bool _advancePlays({required int commandsAtReport, required bool atReport}) =>
-      _transportCommands == commandsAtReport ? atReport : _newestCommandPlays;
 
   void _scheduleForwardHydration() {
     final sessionId = state.queue.sessionId;
@@ -2089,9 +2091,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// the next command seeds it again.
   bool _engineDiverged = false;
 
-  /// The item the last certain engine observation named: the engine's
-  /// position belongs to it.
-  int? _lastSettledItemId;
+  /// The next command seeds the engine instead of commanding what it holds.
+  bool get _mustSeed => _engineDiverged || _player.needsSeed;
 
   /// Where a streamed current track stood when another server answering at
   /// the address stopped it: the engine's position does not survive that
@@ -2100,7 +2101,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// void. Written only in the lane.
   ({int sessionId, int itemId, Duration position})? _stoppedForServerBlock;
 
-  /// Where [stop] left the current entry, null while the engine is seeded.
+  /// Where the sound of the shown entry ended, null while the engine is seeded.
   ({int itemId, Duration position})? get _stopped => _loaded.stopped;
 
   void _engineSeeded() {
@@ -2315,10 +2316,7 @@ class QueuePlayer extends Notifier<AudioState>
       );
       return;
     }
-    // Re-seeded, not seeked: after a failed load the
-    // plugin sits idle with its platform deactivated, and on macOS a seek
-    // (or a later play) never loads the target. A new seed replaces the
-    // playlist, does not wait behind the failed native work, and loads.
+    // Seeded, not seeked: see [PlaybackEngine.needsSeed].
     await _ensureItemLoaded(
       sessionId,
       target.entry,
@@ -2331,7 +2329,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   void _onObservation(PlaybackObservation observation) {
     if (_reportsIgnored || observation.uncertain) return;
-    _lastSettledItemId = observation.source?.itemId;
+    _loaded.settledItemId = observation.source?.itemId;
     _downloadFaults.observe(
       observation,
       state.queue.sessionId,
