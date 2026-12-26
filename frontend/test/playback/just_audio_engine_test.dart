@@ -244,37 +244,32 @@ void main() {
     }
 
     test(
-      'setSeed returns while the load is stalled; the load reports later',
+      'setSeed returns while the load is stalled; its end is no failure',
       () async {
-        final events = <EngineLoadEvent>[];
-        final sub = controller!.loadEvents.listen(events.add);
+        final loadFailures = <EngineLoadFailure>[];
+        final sub = controller!.loadFailures.listen(loadFailures.add);
         expect(
           await returned(controller!.setSeed(seed(), currentItemId: 2)),
           isTrue,
           reason: 'the lane must not wait for the load',
         );
-        expect(events, isEmpty);
         load.complete(const Duration(minutes: 3));
         await pumpEventQueue();
-        expect(events.single.outcome, EngineLoadOutcome.loaded);
-        expect(events.single.duration, const Duration(minutes: 3));
-        expect(events.single.playlistRevision, controller!.playlistRevision);
+        expect(loadFailures, isEmpty);
         await sub.cancel();
       },
     );
 
     test('a failed load is reported, never thrown into the lane', () async {
-      final events = <EngineLoadEvent>[];
-      final sub = controller!.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = controller!.loadFailures.listen(loadFailures.add);
       expect(
         await returned(controller!.setSeed(seed(), currentItemId: 2)),
         isTrue,
       );
       load.completeError(ja.PlayerException(7, 'boom', 1));
       await pumpEventQueue();
-      expect(events.single.outcome, EngineLoadOutcome.failed);
-      expect(events.single.errorCode, 7);
-      expect(events.single.errorMessage, 'boom');
+      expect(loadFailures.single.errorCode, 7);
       await sub.cancel();
     });
 
@@ -355,8 +350,8 @@ void main() {
           initialPosition: any(named: 'initialPosition'),
         ),
       ).thenAnswer((_) => second.future);
-      final events = <EngineLoadEvent>[];
-      final sub = controller!.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = controller!.loadFailures.listen(loadFailures.add);
       expect(
         await returned(
           controller!.setSeed([
@@ -388,10 +383,7 @@ void main() {
       load.complete(null);
       await pumpEventQueue();
       expect(inserted, [1], reason: "the old seed's queued insert is dropped");
-      expect(events.map((e) => e.outcome), [
-        EngineLoadOutcome.loaded,
-        EngineLoadOutcome.superseded,
-      ]);
+      expect(loadFailures, isEmpty);
       await sub.cancel();
     });
 
@@ -1055,8 +1047,6 @@ void main() {
       expect(failures.single.source?.sessionId, 4);
       expect(failures.single.uncertain, isFalse);
       expect(failures.single.errorCode, 404);
-      expect(failures.single.errorMessage, 'not found');
-      expect(failures.single.playlistRevision, controller!.playlistRevision);
       // While an edit is being applied the index may name the old playlist.
       final insert = Completer<void>();
       when(
@@ -1250,13 +1240,13 @@ void main() {
       });
 
       test(
-        "a seed whose load fails reports it once, as the load event",
+        "a seed whose load fails reports it once, as the load failure",
         () async {
           final failures = <EngineSourceFailure>[];
-          final loads = <EngineLoadEvent>[];
+          final loads = <EngineLoadFailure>[];
           final subs = [
             controller!.sourceFailures.listen(failures.add),
-            controller!.loadEvents.listen(loads.add),
+            controller!.loadFailures.listen(loads.add),
           ];
           when(
             () => player.setAudioSources(
@@ -1278,7 +1268,7 @@ void main() {
             _entry(itemId: 1, playPosition: 0),
           ], currentItemId: 1);
           await pumpEventQueue();
-          expect(loads.map((e) => e.outcome), [EngineLoadOutcome.failed]);
+          expect(loads, hasLength(1));
           expect(
             failures.where((f) => !f.uncertain),
             isEmpty,
@@ -1508,14 +1498,14 @@ void main() {
           initialPosition: any(named: 'initialPosition'),
         ),
       ).thenAnswer((_) async => throw ja.PlayerInterruptedException('stop'));
-      final events = <EngineLoadEvent>[];
-      final sub = controller!.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = controller!.loadFailures.listen(loadFailures.add);
       await controller!.setSeed([
         _entry(itemId: 1, playPosition: 0),
         _entry(itemId: 2, playPosition: 1),
       ], currentItemId: 1);
       await pumpEventQueue();
-      expect(events.single.outcome, EngineLoadOutcome.interrupted);
+      expect(loadFailures, isEmpty);
       await controller!.seekToItem(2);
       await pumpEventQueue();
       verify(() => player.seek(Duration.zero, index: 1)).called(1);
@@ -1615,7 +1605,7 @@ void main() {
         when(() => player.play()).thenAnswer((_) async {});
         final engine = JustAudioEngine(player);
         final events = <Object>[];
-        engine.loadEvents.listen(events.add);
+        engine.loadFailures.listen(events.add);
         engine.observations.listen(events.add);
         engine.sourceFailures.listen(events.add);
         await engine.setSeed(
@@ -1790,13 +1780,13 @@ void main() {
   });
 
   // Player errors can quote the stream URL; the engine redacts the access_token
-  // value from what it logs and from the messages it reports onward.
+  // value from what it logs, and reports no error text onward.
   group('redacted player errors', () {
     const leaky =
         'Could not load http://scope:9/tracks/abc/stream'
         '?quality=256&access_token=media-token-A (404)';
 
-    test('a source failure is logged and reported without the token', () async {
+    test('a source failure is logged without the token', () async {
       final logs = <String>[];
       final engine = JustAudioEngine(
         player,
@@ -1810,9 +1800,6 @@ void main() {
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
-      final failures = <EngineSourceFailure>[];
-      final sub = engine.sourceFailures.listen(failures.add);
-      addTearDown(sub.cancel);
       errorController.add(ja.PlayerException(404, leaky, 0));
       await pumpEventQueue();
 
@@ -1821,8 +1808,7 @@ void main() {
         expect(line, isNot(contains('media-token-A')));
       }
       expect(logs.join('\n'), contains('access_token='));
-      expect(failures.single.errorMessage, isNot(contains('media-token-A')));
-      expect(failures.single.errorMessage, contains('/tracks/abc/stream'));
+      expect(logs.join('\n'), contains('/tracks/abc/stream'));
     });
 
     test('the literal media token is redacted wherever it appears', () async {
@@ -1839,9 +1825,6 @@ void main() {
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
-      final failures = <EngineSourceFailure>[];
-      final sub = engine.sourceFailures.listen(failures.add);
-      addTearDown(sub.cancel);
       errorController.add(
         ja.PlayerException(
           401,
@@ -1854,12 +1837,12 @@ void main() {
       for (final line in logs) {
         expect(line, isNot(contains('media-token-A')));
       }
-      expect(failures.single.errorMessage, isNot(contains('media-token-A')));
     });
 
     // Two more sites: a load error that is not a PlayerException and a held
     // failure re-reported at settle.
-    test('a non-player load error is reported without the token', () async {
+    test('a non-player load error is logged without the token', () async {
+      final logs = <String>[];
       when(
         () => player.setAudioSources(
           any(),
@@ -1871,57 +1854,59 @@ void main() {
         player,
         streamBaseUrl: 'http://scope:9',
         streamMediaToken: 'media-token-A',
-        log: (_) {},
+        log: logs.add,
       );
       addTearDown(engine.dispose);
-      final events = <EngineLoadEvent>[];
-      final sub = engine.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = engine.loadFailures.listen(loadFailures.add);
       addTearDown(sub.cancel);
       await engine.setSeed([
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
 
-      expect(events.single.outcome, EngineLoadOutcome.failed);
-      expect(events.single.errorMessage, isNot(contains('media-token-A')));
-      expect(events.single.errorMessage, contains('/tracks/abc/stream'));
+      expect(loadFailures, hasLength(1));
+      expect(logs.single, isNot(contains('media-token-A')));
+      expect(logs.single, contains('/tracks/abc/stream'));
     });
 
-    test('a held failure re-reported at settle carries no token', () async {
-      when(() => player.play()).thenAnswer((_) async {});
-      final engine = JustAudioEngine(
-        player,
-        streamBaseUrl: 'http://scope:9',
-        streamMediaToken: 'media-token-A',
-        log: (_) {},
-      );
-      addTearDown(engine.dispose);
-      await engine.setSeed([
-        _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
-        _entry(itemId: 2, playPosition: 1, uuidId: 'def'),
-      ], currentItemId: 1);
-      await pumpEventQueue();
-      final failures = <EngineSourceFailure>[];
-      final sub = engine.sourceFailures.listen(failures.add);
-      addTearDown(sub.cancel);
-      final insert = Completer<void>();
-      when(
-        () => player.insertAudioSource(any(), any()),
-      ).thenAnswer((_) => insert.future);
-      await engine.addEntries([_entry(itemId: 3, playPosition: 2)]);
-      errorController.add(ja.PlayerException(404, leaky, 0));
-      await pumpEventQueue();
-      when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
-      insert.complete();
-      await pumpEventQueue();
+    test(
+      'a held failure re-reported at settle is logged without the token',
+      () async {
+        final logs = <String>[];
+        when(() => player.play()).thenAnswer((_) async {});
+        final engine = JustAudioEngine(
+          player,
+          streamBaseUrl: 'http://scope:9',
+          streamMediaToken: 'media-token-A',
+          log: logs.add,
+        );
+        addTearDown(engine.dispose);
+        await engine.setSeed([
+          _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
+          _entry(itemId: 2, playPosition: 1, uuidId: 'def'),
+        ], currentItemId: 1);
+        await pumpEventQueue();
+        final failures = <EngineSourceFailure>[];
+        final sub = engine.sourceFailures.listen(failures.add);
+        addTearDown(sub.cancel);
+        final insert = Completer<void>();
+        when(
+          () => player.insertAudioSource(any(), any()),
+        ).thenAnswer((_) => insert.future);
+        await engine.addEntries([_entry(itemId: 3, playPosition: 2)]);
+        errorController.add(ja.PlayerException(404, leaky, 0));
+        await pumpEventQueue();
+        when(() => player.processingState).thenReturn(ja.ProcessingState.idle);
+        insert.complete();
+        await pumpEventQueue();
 
-      expect(failures, hasLength(2), reason: 'held, then re-reported');
-      for (final failure in failures) {
-        expect(failure.errorMessage, isNot(contains('media-token-A')));
-      }
-    });
+        expect(failures, hasLength(2), reason: 'held, then re-reported');
+        expect(logs.single, isNot(contains('media-token-A')));
+      },
+    );
 
-    test('a failed load is logged and reported without the token', () async {
+    test('a failed load is logged without the token', () async {
       final logs = <String>[];
       when(
         () => player.setAudioSources(
@@ -1937,16 +1922,15 @@ void main() {
         log: logs.add,
       );
       addTearDown(engine.dispose);
-      final events = <EngineLoadEvent>[];
-      final sub = engine.loadEvents.listen(events.add);
+      final loadFailures = <EngineLoadFailure>[];
+      final sub = engine.loadFailures.listen(loadFailures.add);
       addTearDown(sub.cancel);
       await engine.setSeed([
         _entry(itemId: 1, playPosition: 0, uuidId: 'abc'),
       ], currentItemId: 1);
       await pumpEventQueue();
 
-      expect(events.single.outcome, EngineLoadOutcome.failed);
-      expect(events.single.errorMessage, isNot(contains('media-token-A')));
+      expect(loadFailures, hasLength(1));
       expect(logs, isNotEmpty);
       for (final line in logs) {
         expect(line, isNot(contains('media-token-A')));
@@ -2016,8 +2000,6 @@ void main() {
         ),
       );
       expect(failure.seedRevision, seedRevision);
-      expect(failure.playlistRevision, controller!.playlistRevision);
-      expect(failure.runtimeId, controller!.runtimeId);
       expect(failure.errorCode, 7);
       expect(failure.cause, PlaybackTransitionCause.queueEdit);
       for (final text in ['$failure', '${failure.target}']) {
@@ -3870,7 +3852,7 @@ void main() {
     });
 
     // A failed load is classified by the source the engine built, so the
-    // load event names it.
+    // load failure names it.
     for (final (kind, path) in [
       (PlaybackSourceKind.remote, null),
       (null, '/dl/u1'),
@@ -3884,8 +3866,8 @@ void main() {
             initialPosition: any(named: 'initialPosition'),
           ),
         ).thenThrow(ja.PlayerException(0, 'cannot load', 0));
-        final events = <EngineLoadEvent>[];
-        final sub = controller!.loadEvents.listen(events.add);
+        final loadFailures = <EngineLoadFailure>[];
+        final sub = controller!.loadFailures.listen(loadFailures.add);
         await controller!.setSeed(
           [
             _entry(
@@ -3901,13 +3883,11 @@ void main() {
           currentSourceKind: kind,
         );
         await pumpEventQueue();
-        final failed = events
-            .where((e) => e.outcome == EngineLoadOutcome.failed)
-            .single;
-        expect(failed.source?.itemId, 1);
-        expect(failed.source?.trackUuid, 'u1');
-        expect(failed.source?.sessionId, 3);
-        expect(failed.source?.localPath, path);
+        final failed = loadFailures.single;
+        expect(failed.source.itemId, 1);
+        expect(failed.source.trackUuid, 'u1');
+        expect(failed.source.sessionId, 3);
+        expect(failed.source.localPath, path);
         await sub.cancel();
       });
     }

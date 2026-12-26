@@ -63,6 +63,7 @@ class DeletionReceiptRequest(BaseModel):
 
     targets: list[DeletionTarget]
     confirmed_count: int
+    must_remain: UUID | None
 
 
 class DeletionJobRequest(BaseModel):
@@ -71,12 +72,15 @@ class DeletionJobRequest(BaseModel):
     operation_uuid: UUID
     targets: list[DeletionTarget] = Field(min_length=1, max_length=100)
     confirmed_count: StrictInt
+    must_remain: UUID | None = None
 
     @model_validator(mode="after")
     def _valid_job(self) -> Self:
         _require_unique_targets(self.targets)
         if self.confirmed_count != len(self.targets):
             raise ValueError("confirmed_count must equal the number of targets")
+        if any(target.uuid_id == self.must_remain for target in self.targets):
+            raise ValueError("must_remain must not be one of the targets")
         return self
 
     def receipt_model(self) -> DeletionReceiptRequest:
@@ -85,6 +89,7 @@ class DeletionJobRequest(BaseModel):
         return DeletionReceiptRequest(
             targets=sorted(self.targets, key=lambda t: (str(t.uuid_id), t.base_revision)),
             confirmed_count=self.confirmed_count,
+            must_remain=self.must_remain,
         )
 
 

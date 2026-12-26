@@ -15,12 +15,12 @@ class _Binding extends ServerBindingRepository {
   String token = 'b1';
   @override
   Future<ServerBindingRecord?> current() async => ServerBindingRecord(
-    instanceId: null,
+    instanceId: 'inst-1',
     localBindingId: token,
     lastBaseUrl: 'http://x',
     boundAtMs: 0,
     catalogReconciled: false,
-    userId: null,
+    userId: 1,
   );
 }
 

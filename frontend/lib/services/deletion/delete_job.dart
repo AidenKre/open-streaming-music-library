@@ -135,8 +135,8 @@ class DeleteJobItem {
   final String rawStatus;
 
   /// The server's closed error code (`not_found`, `conflict`, `busy`,
-  /// `path_rejected`, `rename`, `recovery_required`, `internal_error`) or
-  /// null.
+  /// `path_rejected`, `rename`, `recovery_required`, `internal_error`,
+  /// `other_copy_gone`) or null.
   final String? errorCode;
   final int? tombstoneRevision;
   final List<String> details;

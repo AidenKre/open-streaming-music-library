@@ -435,7 +435,6 @@ def _warm(w: World) -> None:
             "POST",
             "/tracks/warm",
             json={
-                "current_index": 0,
                 "quality": "128",
                 "count": 3,
                 "track_uuids": [w.theirs.uuid_id, w.mine.uuid_id, "no-such-track"],

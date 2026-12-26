@@ -25,6 +25,18 @@ import '../repositories/listening_stats_workbook.dart';
 
 const _dir = 'test/fixtures/annual_recap';
 
+const _bareTrack = TrackUI(
+  uuidId: 't-x',
+  createdAt: 0,
+  lastUpdated: 0,
+  revision: 1,
+  duration: null,
+  bitrateKbps: null,
+  sampleRateHz: null,
+  channels: null,
+  hasAlbumArt: false,
+);
+
 void main() {
   final fixture = Workbook.load('$_dir/recap_fixture.json');
   const export = RecapExportService();
@@ -201,16 +213,7 @@ void main() {
       ],
       topTracks: const [
         RankedEntry(
-          entity: TrackUI(
-            uuidId: 't-x',
-            createdAt: 0,
-            lastUpdated: 0,
-            duration: null,
-            bitrateKbps: null,
-            sampleRateHz: null,
-            channels: null,
-            hasAlbumArt: false,
-          ),
+          entity: _bareTrack,
           listeningSeconds: 40,
           qualifiedPlays: 1,
         ),

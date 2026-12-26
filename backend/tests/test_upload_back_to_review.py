@@ -28,15 +28,20 @@ NEXT_BOOT = "boot-next"
 
 
 def _met_a_copy(
-    db: OwnedTestDatabase, music: Path, *, content: bytes, title: str | None = "Airbag"
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    content: bytes,
+    title: str | None = "Airbag",
+    typed: dict[str, str] | None = None,
 ) -> tuple[dict, str]:
-    """A file the person confirmed under another title and whose import then met a library
-    copy with the file's own tags: the staged item and the copy."""
+    """A file the person confirmed with the ``typed`` tags (another title) and whose import
+    then met a library copy with the file's own tags: the staged item and the copy."""
     meta = detected(title=title)
     staged = import_without_review(
         db, ready_item(db, music / ".uploads", meta=meta, content=content)
     )
-    accept(db, staged, edits={"title": "My title"})
+    accept(db, staged, edits=typed or {"title": "My title"})
     copy = library_copy(db, music, content)
     sql(db, "UPDATE trackmetadata SET title = ? WHERE uuid_id = ?", (title, copy))
     importer = make_commit_worker(
@@ -75,7 +80,8 @@ def test_a_confirmed_file_that_met_a_copy_goes_back_to_review_with_its_file(
 
     assert make_worker(db, music / ".uploads").process_one() == "review_ready"
 
-    _waits_for_the_person(db, staged, reason=None)
+    # The typed title counts now, and the copy has another one.
+    _waits_for_the_person(db, staged, reason=None if copy_deleted else "same_audio_other_tags")
     report = must(report_of(db, staged))
     assert [m["id"] for m in report["matches"]] == ([] if copy_deleted else [copy])
     # As at the first check, the fingerprint is left to the identity worker.
@@ -85,8 +91,9 @@ def test_a_confirmed_file_that_met_a_copy_goes_back_to_review_with_its_file(
 def test_a_file_without_a_title_goes_back_to_review_as_missing_its_tags(
     db: OwnedTestDatabase, music: Path
 ) -> None:
-    beside_its_copy, _ = _met_a_copy(db, music, content=b"untitled 1", title=None)
-    copy_gone, copy = _met_a_copy(db, music, content=b"untitled 2", title=None)
+    typed = {"genre": "Rock"}
+    beside_its_copy, _ = _met_a_copy(db, music, content=b"untitled 1", title=None, typed=typed)
+    copy_gone, copy = _met_a_copy(db, music, content=b"untitled 2", title=None, typed=typed)
     mark_pending_deletion(db.context.database_path, copy)
 
     for staged in (beside_its_copy, copy_gone):

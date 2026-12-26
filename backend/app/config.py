@@ -158,7 +158,7 @@ class Settings(BaseSettings):
 
     # Work pool. None means the default: the usable cores for the hard maximum,
     # the hard maximum minus one (at least 1) for the base budget. A value above
-    # the hard maximum is clamped at start, with a warning (services/work_pool).
+    # the hard maximum is clamped at start, with a warning (services/work_budget).
     work_pool_max_slots: int | None = Field(default=None, ge=1)
     work_pool_slots: int | None = Field(default=None, ge=1)
     # The budget follows playback and the machine's load (services/work_pool);

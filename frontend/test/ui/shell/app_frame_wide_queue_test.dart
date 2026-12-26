@@ -6,6 +6,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/shell/queue_place.dart';
 
+import '../../helpers/album_destination.dart';
 import '../../helpers/app_fonts.dart';
 import '../../helpers/pressables.dart';
 import '../design/buttons.dart';
@@ -173,6 +174,26 @@ void _queueTabTests() {
     _expectHomeTab(tester, stage);
     expect(stage.heard, ['ask for the queue']);
     expect(stage.pagesMade, 1);
+  });
+
+  testWidgets('a window that grows with a page open on the Queue tab takes it '
+      'to Home, closes the sheet over it and asks for no queue', (
+    tester,
+  ) async {
+    setWindow(tester, _phone);
+    final stage = FrameStage(tester)
+      ..navigation.open(albumDestination(3), tab: .queue);
+    await stage.show();
+    await stage.openSheet();
+    stage.heard.clear();
+
+    await _resize(tester, stage, _desktop);
+    expect(stage.heard, ['cancel']);
+    expect(stage.tab, ShellTab.home);
+    final navigation = stage.container.read(navigationProvider);
+    expect(navigation.pages, [albumDestination(3)]);
+    expect(navigation.stackOf(.queue), isEmpty);
+    expect(named('docked queue'), findsNothing);
   });
 
   testWidgets('a window that grows with a sheet open on the Queue tab closes '

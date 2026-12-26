@@ -9,6 +9,7 @@ TrackUI _track({String? title, String? artist}) => TrackUI(
   uuidId: '3f2c9a00-0000-4000-8000-000000000001',
   createdAt: 0,
   lastUpdated: 0,
+  revision: 1,
   title: title,
   artist: artist,
   duration: 1,

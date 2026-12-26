@@ -23,11 +23,11 @@ final _longList = linksIn(sectionsWithoutServer, count: 14);
 /// names low enough to stay while the page scrolls.
 final _longListWithServer = SettingsState(
   searchText: '',
-  sections: [
-    ..._longList.sections,
-    ...linksIn(const [.serverAndAccount], count: 1).sections,
-  ],
+  sections: [..._longList.sections, ..._server.sections],
+  serverRows: _server.serverRows,
 );
+
+final _server = linksIn(const [.serverAndAccount], count: 1);
 
 void _searchTests() {
   testWidgets('with motion a press on a name during a search ends the search '

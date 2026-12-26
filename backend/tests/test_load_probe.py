@@ -10,7 +10,8 @@ import pytest
 
 import app
 from app.services.load_probe import LoadProbe, read_cpu_max
-from app.services.work_pool import TICK_S, Slot, WorkLevel, WorkPool, hard_maximum
+from app.services.work_budget import hard_maximum
+from app.services.work_pool import TICK_S, Slot, WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
 from tests.rows import must
 

@@ -151,6 +151,7 @@ class _Player extends QueuePlayer {
         uuidId: track,
         createdAt: 0,
         lastUpdated: 0,
+        revision: 1,
         duration: 300,
         bitrateKbps: null,
         sampleRateHz: null,
