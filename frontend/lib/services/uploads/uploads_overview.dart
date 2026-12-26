@@ -776,18 +776,20 @@ class UploadsOverview {
     final heldIds = {for (final b in held) b.batchUuid};
     final skippedUnsent = reads.skippedUnsent[run.runId] ?? 0;
     const skipped = UploadItemState.duplicate;
+    // A batch with files waiting here that is not listed is in no tally.
+    final unseen = {
+      for (final e in reads.unsentBatchRuns.entries)
+        if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
+    };
     final tally = UploadRunSummary.tallyOf(
       run,
       {...byState, skipped: (byState[skipped] ?? 0) - skippedUnsent},
       held,
       reads.selfCancelled[run.runId] ?? (all: 0, failed: 0),
-      unseenBatches: {
-        for (final e in reads.unsentBatchRuns.entries)
-          if (e.value == run.runId && !heldIds.contains(e.key)) e.key,
-      },
+      unseenBatches: unseen,
       skippedUnsent: skippedUnsent,
     );
-    final sum = held.isEmpty ? null : _sumOf(held);
+    final sum = held.isEmpty || unseen.isNotEmpty ? null : _sumOf(held);
     return UploadRunSummary(
       run,
       byState,

@@ -128,5 +128,14 @@ void _expiredFolderTests() {
     expect(again.filesPrepared, 3);
     expect(again.leftOut ?? 0, 0, reason: 'the newer rows are the ones found');
     expect(await _rows(h), hasLength(5));
+
+    for (final name in ['a', 'b']) {
+      File('${folder.path}/$name.flac').deleteSync();
+    }
+    await h.runs.update(h.token, runId, state: UploadRunState.needsFolder);
+    final fewer = await chooseAgain();
+    final left = await h.store.runCounts(h.token);
+    expect(fewer.filesFound, 1);
+    expect(UploadRunSummary(fewer, left[runId]!).filesDone, 0);
   });
 }

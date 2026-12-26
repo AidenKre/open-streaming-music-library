@@ -57,7 +57,8 @@ UploadBatch _batch(String? group) => UploadBatch.fromJson({
 });
 
 /// Whether the run can be dismissed; [batch] null: it is not read yet.
-bool _offersDismiss(UploadBatch? batch) => offersDismissRun(
+/// [unlisted]: a batch of the run with files waiting here that is not listed.
+bool _offersDismiss(UploadBatch? batch, {String? unlisted}) => offersDismissRun(
   UploadsOverview.of(
     availability: UploadsAvailability.available,
     runs: [_run],
@@ -67,6 +68,7 @@ bool _offersDismiss(UploadBatch? batch) => offersDismissRun(
       batchRuns: {if (batch != null) 'b': 'r'},
       selfCancelled: const {},
       batchesRead: {if (batch != null) 'b'},
+      unsentBatchRuns: {if (unlisted != null) unlisted: 'r'},
     ),
   ).runs.single,
 );
@@ -85,6 +87,11 @@ void _zipDismissTests() {
       expect(_offersDismiss(null), isFalse);
       expect(_offersDismiss(_batch(null)), isFalse);
       expect(_offersDismiss(_batch('imported')), isTrue);
+      expect(
+        _offersDismiss(_batch('imported'), unlisted: 'other'),
+        isFalse,
+        reason: 'the tally of the unlisted batch is not known',
+      );
 
       // The list of runs is filtered without any tally.
       SharedPreferences.setMockInitialValues({
