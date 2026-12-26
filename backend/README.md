@@ -312,6 +312,7 @@ The admin's tracks are pre-encoded at the admin's streaming quality as they are 
 | `ENABLE_UPLOAD_VALIDATION_WORKER` | `true` | `true`, `false` | Checks received uploads and finds duplicates; off leaves them validating |
 | `ENABLE_UPLOAD_COMMIT_WORKER` | `true` | `true`, `false` | Commits accepted uploads to the library; off leaves them committing |
 | `ENABLE_UPLOAD_JANITOR` | `true` | `true`, `false` | Off: nothing expires, and ended uploads are cleaned only at the next start |
+| `ENABLE_BATCH_EDIT_WORKER` | `true` | `true`, `false` | Runs the edits of more than 200 tracks; off leaves them waiting until a start with it on |
 | `ENABLE_IDENTITY_WORKER` | `true` | `true`, `false` | The background scan that computes each track's audio hash and fingerprint and finds duplicates; off stops it |
 
 ### Work pool

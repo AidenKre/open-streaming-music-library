@@ -1,5 +1,6 @@
 // What Disconnect and Log out would drop from the upload intents. Model
 // code: nothing from ui/.
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
@@ -63,10 +64,7 @@ class UploadLossReporter implements LossReporter {
   Future<String?> pendingLossSummary() async {
     final c = await counts();
     final count = c?.unsent ?? 0;
-    return switch (count) {
-      0 => null,
-      1 => '1 upload not yet sent',
-      _ => '$count uploads not yet sent',
-    };
+    if (count == 0) return null;
+    return countText(count, '1 upload not yet sent', 'uploads not yet sent');
   }
 }

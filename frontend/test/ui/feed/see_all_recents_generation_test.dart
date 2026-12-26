@@ -24,14 +24,14 @@ import '../../helpers/test_database.dart';
 List<String>? keysOf(SeeAllRecentsControls c) =>
     c.entities?.map((e) => (e.key as ValueKey<String>).value).toList();
 
-void main() {
-  late AppDatabase db;
-  late FakePager pager;
-  late FakeFreshness freshness;
-  late ProviderContainer container;
-  late SeeAllRecentsControls c;
-  var disposed = false;
+late AppDatabase db;
+late FakePager pager;
+late FakeFreshness freshness;
+late ProviderContainer container;
+late SeeAllRecentsControls c;
+bool disposed = false;
 
+void _setUp() {
   setUp(() {
     db = testDatabase();
     pager = FakePager();
@@ -57,17 +57,19 @@ void main() {
       container.dispose();
     });
   });
+}
 
-  /// Captures and answers the first page of the entry snapshot.
-  Future<HistorySnapshotToken> enter(
-    List<String> uuids, {
-    bool more = true,
-  }) async {
-    final t = await pager.grant(0);
-    await pager.answer(0, pageOf(uuids, more: more));
-    return t;
-  }
+/// Captures and answers the first page of the entry snapshot.
+Future<HistorySnapshotToken> enter(
+  List<String> uuids, {
+  bool more = true,
+}) async {
+  final t = await pager.grant(0);
+  await pager.answer(0, pageOf(uuids, more: more));
+  return t;
+}
 
+void _generationTests() {
   group('final generation wins', () {
     test('a chip flip during hydration: the newer page lands, the older one '
         'arriving later is ignored', () async {
@@ -101,7 +103,10 @@ void main() {
         await pager.grant(1);
         await pager.grant(0);
         expect(pager.pages, hasLength(1));
-        expect(pager.pages.single.token.filterKey, (downloadedOnly: true));
+        expect(pager.pages.single.token.filterKey, (
+          downloadedOnly: true,
+          kind: null,
+        ));
       },
     );
 
@@ -151,7 +156,9 @@ void main() {
       expect(c.notice, SnapshotStaleness.fresh);
     });
   });
+}
 
+void _liveTests() {
   group('live and notices', () {
     test('a live emission updates rows in place and keeps hasMore', () async {
       await enter(['a', 'b']);
@@ -203,7 +210,9 @@ void main() {
       expect(pager.pages, hasLength(2));
     });
   });
+}
 
+void _pagingTests() {
   group('paging guards and retry', () {
     test('loadMore is a no-op before the first page, while a page is in '
         'flight, and after the last page', () async {
@@ -262,7 +271,9 @@ void main() {
       expect(keysOf(c), ['track:a']);
     });
   });
+}
 
+void _disposalTests() {
   test('dispose cancels the watches; late results change nothing', () async {
     await enter(['a', 'b']);
     c.loadMore();
@@ -301,4 +312,12 @@ void main() {
       expect(pager.pages, isEmpty);
     },
   );
+}
+
+void main() {
+  _setUp();
+  _generationTests();
+  _liveTests();
+  _pagingTests();
+  _disposalTests();
 }
