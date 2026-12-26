@@ -38,6 +38,7 @@ from tests.sqlite_helpers import sql_dicts
 from tests.tool_call_capture import ToolCalls, choices
 
 PROBE_STREAM_FIELDS = "stream=sample_rate,channels,bits_per_raw_sample,bits_per_sample"
+INDEX_FIRST = ["-movflags", "+faststart"]
 WHITELIST_FLAC = ["-protocol_whitelist", "file", "-f", "flac"]
 
 _ANSWERS = Path(__file__).parent / "fixtures" / "tool_call_answers.json"
@@ -447,8 +448,7 @@ def test_transcoder_transcode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
                 "aac",
                 "-f",
                 "mp4",
-                "-movflags",
-                "+faststart",
+                *INDEX_FIRST,
                 "-b:a",
                 "128k",
                 "<tmp>/b.m4a.partial",
@@ -763,8 +763,7 @@ def test_conversion_lossless_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
                 "alac",
                 "-f",
                 "mp4",
-                "-movflags",
-                "+faststart",
+                *INDEX_FIRST,
                 "-sample_fmt",
                 "s32p",
                 "-ar",
@@ -800,6 +799,7 @@ def test_conversion_lossless_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
                 "title=T",
                 "-metadata",
                 "artist=Art",
+                *INDEX_FIRST,
                 *threads,
                 tagged,
             ],

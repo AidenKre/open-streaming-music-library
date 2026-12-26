@@ -236,7 +236,7 @@ void main() {
     });
   });
 
-  group('with a kept binding row and no credentials (O1)', () {
+  group('with a kept binding row and no credentials', () {
     test(
       'the same instance saves the URL and leaves the row as it was',
       () async {

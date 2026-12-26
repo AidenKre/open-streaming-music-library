@@ -25,6 +25,7 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
@@ -35,6 +36,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/cover_load.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/session_parts.dart';
@@ -59,7 +61,7 @@ class _Seen {
 
 /// The cover-art disk cache: records each network fetch's headers and never
 /// has anything cached; every fetch fails like an unreachable server.
-class _SpyArtCache extends Fake implements BaseCacheManager {
+class _SpyArtCache extends Fake implements CoverDiskCache {
   final calls = <({String url, Map<String, String>? headers})>[];
 
   Iterable<({String url, Map<String, String>? headers})> withToken() =>
@@ -127,7 +129,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
     db = testDatabase(closeAtEnd: false);
     dir = await Directory.systemTemp.createTemp('osml-token-verify-');
-    store = CredentialStore(secure: FakeSecureBackend(), directory: dir);
+    store = FakeKeychainStore(FakeSecureBackend(), dir);
     await store.save(testCredentials);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-A');
     server = (_) async => throw const SocketException('connection refused');
@@ -317,7 +319,7 @@ void main() {
       final c = artScope();
       final covers = c.read(coverArtCacheProvider);
 
-      covers.prefetch([1]); // before the verdict
+      startCoverLoad(covers, 1); // before the verdict
       final early = covers.resolveArtUri(hasAlbumArt: true, coverArtId: 2);
       await launch(c);
       await pumpEventQueue(times: 50);
@@ -326,7 +328,7 @@ void main() {
         isA<BindingDifferentServer>(),
       );
 
-      covers.prefetch([3]); // after the verdict
+      startCoverLoad(covers, 3); // after the verdict
       final late = await covers.resolveArtUri(hasAlbumArt: true, coverArtId: 4);
       await pumpEventQueue(times: 20);
 
@@ -344,11 +346,11 @@ void main() {
       final c = artScope();
       final covers = c.read(coverArtCacheProvider);
 
-      covers.prefetch([1]);
+      startCoverLoad(covers, 1);
       await launch(c);
       await pumpEventQueue(times: 50);
       expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
-      covers.prefetch([2]);
+      startCoverLoad(covers, 2);
       final uri = await covers.resolveArtUri(hasAlbumArt: true, coverArtId: 3);
       await pumpEventQueue(times: 20);
 
@@ -366,7 +368,7 @@ void main() {
       final covers = c.read(coverArtCacheProvider);
 
       await launch(c); // the check is running, its probe held
-      covers.prefetch([1]);
+      startCoverLoad(covers, 1);
       await pumpEventQueue();
       expect(art.calls, isEmpty, reason: 'no verdict yet: it waits');
 
@@ -383,7 +385,7 @@ void main() {
 
   // The scope's token client attaches the token only while this connection is
   // verified and the app is online.
-  group('the token client (sign-off OPEN-M-11)', () {
+  group('the token client', () {
     test('resume, then a request at once: it waits for that probe, the probe '
         'passes, the request goes with the token', () async {
       var hold = Completer<void>()..complete();

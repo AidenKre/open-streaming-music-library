@@ -1,66 +1,9 @@
 from __future__ import annotations
 
-from enum import StrEnum
+from pydantic import ConfigDict, Field
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from app.database.tracks import EDITABLE_METADATA_COLUMNS
-from app.models.edit_fields import EDIT_FIELD_SPECS
-
-# (label, valueType) per editable column, in display order — derived from the
-# single field-spec table (app/models/edit_fields.py).
-EDITABLE_FIELD_META: dict[str, tuple[str, str]] = {
-    spec.key: (spec.label, spec.value_type) for spec in EDIT_FIELD_SPECS
-}
-
-
-class WriteMode(StrEnum):
-    """Where a metadata edit is persisted: ``db_only`` writes the database
-    row; ``db_and_master`` also rewrites the master file's tags. The value is
-    part of the request shape."""
-
-    db_only = "db_only"
-    db_and_master = "db_and_master"
-
-
-class EditableFields(BaseModel):
-    """The editable metadata columns with their shared field rules. Present
-    fields are changed; an explicit ``null`` clears; a missing field is
-    untouched."""
-
-    title: str | None = None
-    artist: str | None = None
-    album: str | None = None
-    album_artist: str | None = None
-    year: int | None = None
-    date: str | None = None
-    genre: str | None = None
-    track_number: int | None = None
-    disc_number: int | None = None
-
-    @field_validator("year")
-    @classmethod
-    def _year_in_range(cls, v: int | None) -> int | None:
-        if v is not None and not (0 <= v <= 9999):
-            raise ValueError("year must be between 0 and 9999")
-        return v
-
-    @field_validator("track_number", "disc_number")
-    @classmethod
-    def _non_negative(cls, v: int | None) -> int | None:
-        if v is not None and v < 0:
-            raise ValueError("must be non-negative")
-        return v
-
-    def edit_fields(self) -> dict:
-        """The present subset of editable columns (preserving an explicit
-        ``None`` so 'clear' is distinguishable from 'untouched'). Control fields
-        of subclasses are not columns, so they are excluded."""
-        return {
-            col: getattr(self, col)
-            for col in EDITABLE_METADATA_COLUMNS
-            if col in self.model_fields_set
-        }
+from app.models.edit_fields import EditableFields
+from app.models.write_mode import WriteMode
 
 
 class TrackPatchRequest(EditableFields):
@@ -79,14 +22,3 @@ class TrackPatchRequest(EditableFields):
     # 422 (malformed request, not an unknown base).
     base_revision: int | None = Field(...)
     write_mode: WriteMode = WriteMode.db_only
-
-
-# The request model's typed fields must exactly mirror the field-spec table:
-# a spec without a model field would be advertised by /app/info but 422 on
-# PATCH (extra='forbid'), and a model field without a spec would be accepted
-# but never advertised. Fail at import, not at request time.
-_CONTROL_FIELDS = {"base_revision", "write_mode"}
-# Reason: An import-time check that the request model mirrors the field table.
-assert set(TrackPatchRequest.model_fields) - _CONTROL_FIELDS == {  # noqa: S101
-    spec.key for spec in EDIT_FIELD_SPECS
-}, "TrackPatchRequest fields out of sync with EDIT_FIELD_SPECS"

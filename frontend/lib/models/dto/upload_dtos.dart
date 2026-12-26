@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/upload_item_state.dart';
 
 /// An item's last error (`{code, message?, retryable?}`).
 class UploadItemError {
@@ -83,15 +84,13 @@ class UploadItem {
 
   factory UploadItem.fromJson(Object? json) {
     final m = jsonObject(json, 'upload item');
-    final errorJson = m['error'];
-    final Map<String, dynamic>? err = errorJson == null
+    final Map<String, dynamic>? err = m['error'] == null
         ? null
-        : jsonObject(errorJson, 'error');
+        : jsonObject(m['error'], 'error');
     final retryable = err?['retryable'];
     if (retryable != null && retryable is! bool) {
       throw const FormatException('retryable must be a boolean or null');
     }
-    final duplicate = m['duplicate_check'];
     final detected = m['detected_metadata'];
     final conflicts = m['conflict_matches'];
     return UploadItem(
@@ -115,9 +114,9 @@ class UploadItem {
             ),
       createdAt: jsonInt(m, 'created_at'),
       updatedAt: jsonInt(m, 'updated_at'),
-      duplicateCheck: duplicate == null
+      duplicateCheck: m['duplicate_check'] == null
           ? null
-          : DuplicateCheck.fromJson(duplicate),
+          : DuplicateCheck.fromJson(m['duplicate_check']),
       kind: jsonStringOrNull(m, 'kind'),
       skippedMembers: jsonIntOrNull(m, 'skipped_members'),
       detectedMetadata: detected == null
@@ -146,6 +145,7 @@ class UploadItem {
 
   /// The state exactly as the server sent it.
   final String rawState;
+  UploadItemState get state => UploadItemState.of(rawState);
   final int? expectedBytes;
   final String? expectedSha256;
   final int receivedBytes;
@@ -303,17 +303,7 @@ class UploadTally {
   };
 
   /// The sum of the ten groups.
-  int get total =>
-      imported +
-      skipped +
-      needReview +
-      failed +
-      waitingToCheck +
-      queued +
-      uploading +
-      importing +
-      cancelled +
-      expired;
+  int get total => toJson().values.reduce((a, b) => a + b);
 
   UploadTally operator +(UploadTally o) => UploadTally(
     imported: imported + o.imported,
@@ -484,7 +474,8 @@ class AllocationRequest {
     this.label,
     required this.items,
     this.autoImport = false,
-  });
+    this.importDuplicates = false,
+  }) : assert(autoImport || !importDuplicates, 'the server refuses it');
   final String batchUuid;
   final String? label;
   final List<AllocationItem> items;
@@ -493,10 +484,15 @@ class AllocationRequest {
   /// request as absent, so it is left out.
   final bool autoImport;
 
+  /// Import also a file the library already has, as a second track; only
+  /// with [autoImport]. Left out when false, as [autoImport] is.
+  final bool importDuplicates;
+
   Map<String, dynamic> toJson() => {
     'batch_uuid': batchUuid,
     if (label != null) 'label': label,
     if (autoImport) 'auto_import': true,
+    if (importDuplicates) 'import_duplicates': true,
     'items': [
       for (final i in items)
         {
@@ -511,6 +507,10 @@ class AllocationRequest {
   /// The body frozen by `DurableSubmission.prepare`: `jsonEncode` of
   /// [toJson], stable for the same request.
   String toFrozenJson() => jsonEncode(toJson());
+
+  /// The [importDuplicates] of a body [toFrozenJson] made.
+  static bool frozenImportsDuplicates(String frozenJson) =>
+      (jsonDecode(frozenJson) as Map)['import_duplicates'] == true;
 }
 
 /// A duplicate-check layer.

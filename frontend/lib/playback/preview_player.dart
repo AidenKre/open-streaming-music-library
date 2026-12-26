@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/seekable_length.dart';
+import 'package:frontend/models/server_file.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
@@ -10,64 +12,25 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/preview_engine.dart';
+import 'package:frontend/playback/source_failure_classifier.dart';
 import 'package:frontend/playback/stream_uris.dart';
-import 'package:frontend/providers/track_codec_lookup_provider.dart';
+import 'package:frontend/providers/providers.dart';
+import 'package:frontend/providers/track_server_file_lookup_provider.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-
-/// What the preview player plays: one source, never a queue row.
-sealed class PreviewSource {
-  const PreviewSource();
-}
-
-/// A staged upload's original audio (its preview route).
-final class StagedUploadPreview extends PreviewSource {
-  const StagedUploadPreview(this.itemUuid);
-  final String itemUuid;
-
-  @override
-  bool operator ==(Object other) =>
-      other is StagedUploadPreview && other.itemUuid == itemUuid;
-
-  @override
-  int get hashCode => Object.hash(StagedUploadPreview, itemUuid);
-}
-
-/// A library track through its normal stream URL (duplicate audition).
-final class LibraryTrackPreview extends PreviewSource {
-  const LibraryTrackPreview(this.trackUuid);
-  final String trackUuid;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LibraryTrackPreview && other.trackUuid == trackUuid;
-
-  @override
-  int get hashCode => Object.hash(LibraryTrackPreview, trackUuid);
-}
-
-/// The preview player's state. [needsConnection]: offline (no cache);
-/// [unavailable]: the token may not go to this server, or there is none.
-enum PreviewStatus {
-  idle,
-  loading,
-  playing,
-  paused,
-  completed,
-  needsConnection,
-  unavailable,
-  failed,
-}
-
-/// Whether a preview is active: playing, or still loading (it can be stopped).
-bool previewIsActive(PreviewStatus s) =>
-    s == PreviewStatus.playing || s == PreviewStatus.loading;
+import 'package:riverpod/riverpod.dart';
 
 /// Where a preview source can be heard ([uri]), or why not ([refusal]).
 class PreviewUriResolution {
-  const PreviewUriResolution.playable(Uri this.uri) : refusal = null;
-  const PreviewUriResolution.refused(PreviewStatus this.refusal) : uri = null;
+  const PreviewUriResolution.playable(Uri this.uri, {this.fileVersion})
+    : refusal = null;
+  const PreviewUriResolution.refused(PreviewStatus this.refusal)
+    : uri = null,
+      fileVersion = null;
   final Uri? uri;
+
+  /// The version of the track's file that [uri] names, if it names one.
+  final int? fileVersion;
   final PreviewStatus? refusal;
 }
 
@@ -75,7 +38,7 @@ class PreviewUriResolution {
 /// gate allows the token to go to this server. Never logs it.
 /// A library preview prefers original but follows the device codec rule
 /// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a
-/// codec.
+/// file.
 class PreviewSourceUris {
   PreviewSourceUris({
     required String baseUrl,
@@ -83,16 +46,16 @@ class PreviewSourceUris {
     required Future<bool> Function() mayAttachToken,
     required bool Function() isOffline,
     LocalSourcePolicy? localSources,
-    Future<String?> Function(String trackUuid)? sourceCodecOf,
+    Future<ServerFile?> Function(String trackUuid)? serverFileOf,
   }) : _baseUrl = baseUrl,
        _mediaToken = mediaToken,
        _mayAttachToken = mayAttachToken,
        _isOffline = isOffline,
        _localSources = localSources ?? LocalSourcePolicy(),
-       _sourceCodecOf = sourceCodecOf ?? ((_) async => null);
+       _serverFileOf = serverFileOf ?? ((_) async => null);
 
   final LocalSourcePolicy _localSources;
-  final Future<String?> Function(String trackUuid) _sourceCodecOf;
+  final Future<ServerFile?> Function(String trackUuid) _serverFileOf;
   final String _baseUrl;
   final String? _mediaToken;
   final Future<bool> Function() _mayAttachToken;
@@ -109,6 +72,10 @@ class PreviewSourceUris {
     if (!await _mayAttachToken()) {
       return const PreviewUriResolution.refused(PreviewStatus.unavailable);
     }
+    final file = switch (source) {
+      LibraryTrackPreview(:final trackUuid) => await _fileOf(trackUuid),
+      StagedUploadPreview() => null,
+    };
     return PreviewUriResolution.playable(switch (source) {
       StagedUploadPreview(:final itemUuid) => buildStagedPreviewUri(
         _baseUrl,
@@ -119,21 +86,23 @@ class PreviewSourceUris {
         _baseUrl,
         trackUuid,
         mediaToken: token,
+        // The server refuses the address once the track has another file.
+        fileVersion: file?.version,
         quality: _localSources.streamQualityForCodec(
-          await _codecOf(trackUuid),
+          file?.codec,
           originalQuality,
         ),
       ),
-    });
+    }, fileVersion: file?.version);
   }
 
-  /// The track's source codec; a failed lookup is an unknown codec (the
-  /// original plays), never a failed preview.
-  Future<String?> _codecOf(String trackUuid) async {
+  /// What is known of the track's file; a failed lookup is an unknown file
+  /// (the original plays, whichever it is), never a failed preview.
+  Future<ServerFile?> _fileOf(String trackUuid) async {
     try {
-      return await _sourceCodecOf(trackUuid);
+      return await _serverFileOf(trackUuid);
     } catch (error) {
-      developer.log('Codec lookup failed: $error', name: 'PreviewSourceUris');
+      developer.log('File lookup failed: $error', name: 'PreviewSourceUris');
       return null;
     }
   }
@@ -149,21 +118,9 @@ final previewSourceUrisProvider = Provider<PreviewSourceUris>((ref) {
     // Offline, or the server check failed (as playback).
     isOffline: () => ref.read(streamsUnavailableProvider)(),
     localSources: ref.read(localSourcePolicyProvider),
-    sourceCodecOf: ref.read(trackSourceCodecLookupProvider),
+    serverFileOf: ref.read(trackServerFileLookupProvider),
   );
 });
-
-/// What the preview player is doing. [duration]: null = unknown.
-class PreviewState {
-  const PreviewState({
-    this.source,
-    this.status = PreviewStatus.idle,
-    this.duration,
-  });
-  final PreviewSource? source;
-  final PreviewStatus status;
-  final Duration? duration;
-}
 
 /// Builds the preview player's own engine, on demand.
 final previewEngineFactoryProvider = Provider<PreviewEngine Function()>(
@@ -190,12 +147,20 @@ class PreviewPlayer extends Notifier<PreviewState>
   late PreviewEngine Function() _newEngine;
   PreviewEngine? _engine;
   StreamSubscription<EngineTransportState>? _engineSub;
+  StreamSubscription<Duration>? _positionSub;
   int _generation = 0;
   bool _disposed = false;
   bool _quiesced = false;
   bool _wantPlaying = false;
   bool _loaded = false;
   bool _engineReportsPlaying = false;
+
+  /// The version of the file that the last address named, if it named one.
+  int? _fileVersion;
+
+  /// Whether the server can be asked for a newer file: once for each press of
+  /// Play, so that files it refuses are not loaded without an end.
+  bool _mayAskServer = false;
 
   /// Whether a pause or a close by the person, or a failed load, gives the
   /// output back to the library, so that the music is never left paused for
@@ -204,8 +169,8 @@ class PreviewPlayer extends Notifier<PreviewState>
   /// headphones reach it (the library must not start by itself after those).
   bool _handsBack = false;
 
-  /// Set when an OS interruption paused playing preview; any later command
-  /// clears it, so the user's choice is never undone.
+  /// Set when an OS interruption paused playing preview; a later play,
+  /// pause, resume or close clears it, so the user's choice is never undone.
   bool _resumeAfterInterruption = false;
 
   @override
@@ -228,14 +193,29 @@ class PreviewPlayer extends Notifier<PreviewState>
 
   void _set(
     PreviewSource? source,
-    PreviewStatus status, [
+    PreviewStatus status, {
     Duration? duration,
-  ]) =>
-      state = PreviewState(source: source, status: status, duration: duration);
+    Duration? position,
+  }) => state = PreviewState(
+    source: source,
+    status: status,
+    duration: duration,
+    position: position == null ? null : Duration(seconds: position.inSeconds),
+  );
+
+  /// The same preview, in another [status] or at another [position].
+  void _update({PreviewStatus? status, Duration? position}) => _set(
+    state.source,
+    status ?? state.status,
+    duration: state.duration,
+    position: position ?? state.position,
+  );
 
   void _disposeEngine() {
     unawaited(_engineSub?.cancel());
     _engineSub = null;
+    unawaited(_positionSub?.cancel());
+    _positionSub = null;
     final engine = _engine;
     _engine = null;
     _loaded = false;
@@ -253,22 +233,50 @@ class PreviewPlayer extends Notifier<PreviewState>
     _engineSub = engine.transportStates.listen((report) {
       if (_disposed) return;
       _engineReportsPlaying = report.playing;
+      // A loaded engine goes idle by itself only when it cannot read on, as
+      // when the server has replaced the file.
+      if (report.processingState == EngineProcessingState.idle &&
+          _loaded &&
+          (state.status == PreviewStatus.playing ||
+              state.status == PreviewStatus.paused)) {
+        _loaded = false;
+        _resumeAfterInterruption = false;
+        unawaited(
+          _failed(
+            state.source!,
+            from: state.position ?? Duration.zero,
+            generation: _generation,
+          ),
+        );
+        return;
+      }
       // A stale completed report (an earlier track's end) is ignored unless
       // this preview is playing.
       if (report.processingState == EngineProcessingState.completed &&
           state.status == PreviewStatus.playing) {
         _wantPlaying = false;
-        _set(state.source, PreviewStatus.completed, state.duration);
+        _update(status: PreviewStatus.completed);
       }
+    });
+    _positionSub = engine.positions.listen((position) {
+      // Until the next source is loaded, it is still where the last one was.
+      if (!_disposed && _loaded) _update(position: position);
     });
     return engine;
   }
 
-  Future<void> play(PreviewSource source) async {
+  Future<void> play(PreviewSource source) => _play(source);
+
+  /// Loads [source] and plays it, starting at [from].
+  Future<void> _play(
+    PreviewSource source, {
+    Duration from = Duration.zero,
+  }) async {
     if (_quiesced) return;
     _resumeAfterInterruption = false;
     final generation = ++_generation;
     _wantPlaying = true;
+    _mayAskServer = true;
     _loaded = false;
     unawaited(_engine?.stop());
     _set(source, PreviewStatus.loading);
@@ -291,27 +299,89 @@ class PreviewPlayer extends Notifier<PreviewState>
       if (_wantPlaying) _set(source, PreviewStatus.failed);
       return;
     }
+    await _load(source, resolution, from: from, generation: generation);
+  }
+
+  Future<void> _load(
+    PreviewSource source,
+    PreviewUriResolution resolution, {
+    required Duration from,
+    required int generation,
+  }) async {
     final engine = _ensureEngine();
+    _fileVersion = resolution.fileVersion;
     Duration? duration;
     try {
       duration = await engine.load(resolution.uri!);
     } catch (_) {
       if (_current(generation)) {
-        _set(source, PreviewStatus.failed);
-        // Nothing sounded: the music the hand-over paused plays on.
-        if (_handsBack) _focus.handBack(AudioOutput.preview);
+        await _failed(source, from: from, generation: generation);
       }
       return;
     }
     if (!_current(generation)) return;
     _loaded = true;
+    if (from > Duration.zero) unawaited(engine.seek(from));
     if (!_wantPlaying || _focus.holder != AudioOutput.preview) {
-      _set(source, state.status, duration);
+      _set(source, state.status, duration: duration, position: from);
       return;
     }
     _handsBack = false;
     unawaited(engine.play());
-    _set(source, PreviewStatus.playing, duration);
+    _set(source, PreviewStatus.playing, duration: duration, position: from);
+  }
+
+  /// [source] cannot be loaded or read on. One that is to play goes on [from]
+  /// there in the file that the server has by now, if that is a newer one.
+  Future<void> _failed(
+    PreviewSource source, {
+    required Duration from,
+    required int generation,
+  }) async {
+    if (_wantPlaying) {
+      final newer = await _askForNewerFile(source, generation);
+      if (!_current(generation) || !_wantPlaying) return;
+      if (newer?.uri != null) {
+        unawaited(_engine?.stop());
+        return _load(source, newer!, from: from, generation: generation);
+      }
+    }
+    _wantPlaying = false;
+    _set(source, PreviewStatus.failed);
+    // Nothing sounded: the music the hand-over paused plays on.
+    if (_handsBack) _focus.handBack(AudioOutput.preview);
+  }
+
+  /// The address of the file that the server has of [source], once it is
+  /// stored. Null when that is not newer than the refused one, or not known.
+  Future<PreviewUriResolution?> _askForNewerFile(
+    PreviewSource source,
+    int generation,
+  ) async {
+    final version = _fileVersion;
+    if (source is! LibraryTrackPreview || version == null || !_mayAskServer) {
+      return null;
+    }
+    _mayAskServer = false;
+    _update(status: PreviewStatus.loading);
+    try {
+      final (kind: _, :newFile) = await ref
+          .read(sourceFailureClassifierProvider)
+          .classify(
+            trackUuid: source.trackUuid,
+            filePath: null,
+            streamedVersion: version,
+            uncertain: false,
+          );
+      if (newFile == null || !_current(generation)) return null;
+      await ref
+          .read(trackSyncProvider.notifier)
+          .storeServerFile(source.trackUuid, newFile);
+      return _current(generation) ? await _uris.resolve(source) : null;
+    } catch (error) {
+      developer.log('New file not found: $error', name: 'PreviewPlayer');
+      return null;
+    }
   }
 
   /// Pauses. A preview the person pauses before it sounded also gives the
@@ -323,10 +393,12 @@ class PreviewPlayer extends Notifier<PreviewState>
     if (_quiesced) return;
     _resumeAfterInterruption = false;
     _wantPlaying = false;
-    unawaited(_engine?.pause());
     final status = state.status;
+    // A finished engine is silent. Paused, it would report its end once more
+    // when a seek back plays it again.
+    if (status != PreviewStatus.completed) unawaited(_engine?.pause());
     if (status == PreviewStatus.playing || status == PreviewStatus.loading) {
-      _set(state.source, PreviewStatus.paused, state.duration);
+      _update(status: PreviewStatus.paused);
     }
     if (_handsBack) _focus.handBack(AudioOutput.preview);
   }
@@ -341,12 +413,35 @@ class PreviewPlayer extends Notifier<PreviewState>
         status == PreviewStatus.paused &&
         _focus.holder == AudioOutput.preview) {
       _wantPlaying = true;
+      _mayAskServer = true;
       unawaited(engine.play());
-      _set(state.source, PreviewStatus.playing, state.duration);
+      _update(status: PreviewStatus.playing);
       return;
     }
     final source = state.source;
-    if (source != null) await play(source);
+    if (source == null) return;
+    // Paused after the output went back to the library: it goes on from where
+    // it was, though its source is loaded again.
+    final from = status == PreviewStatus.paused ? state.position : null;
+    await _play(source, from: from ?? Duration.zero);
+  }
+
+  /// Goes to [requested], or to the nearer end of the file. Does nothing unless
+  /// a source is loaded. A finished preview plays on, as just_audio does by
+  /// itself after a seek.
+  Future<void> seek(Duration requested) async {
+    final engine = _engine;
+    if (engine == null || !_loaded) return;
+    final duration = state.duration;
+    final position = positionWithin(requested, duration);
+    final isToEnd = isSeekableLength(duration) && position == duration;
+    unawaited(engine.seek(position));
+    final playsOn = state.status == PreviewStatus.completed && !isToEnd;
+    if (playsOn) {
+      _wantPlaying = true;
+      unawaited(engine.play());
+    }
+    _update(status: playsOn ? PreviewStatus.playing : null, position: position);
   }
 
   /// Reset participant: closes admission synchronously, cancels
@@ -392,10 +487,14 @@ class PreviewPlayer extends Notifier<PreviewState>
     _wantPlaying = false;
     final status = state.status;
     if (!_disposed &&
-        (status == PreviewStatus.loading ||
-            status == PreviewStatus.playing ||
-            status == PreviewStatus.paused)) {
-      _set(state.source, PreviewStatus.idle, state.duration);
+        (previewIsActive(status) ||
+            status == PreviewStatus.paused ||
+            status == PreviewStatus.completed)) {
+      _set(
+        state.source,
+        status == PreviewStatus.completed ? status : PreviewStatus.idle,
+        duration: state.duration,
+      );
     }
     _loaded = false;
     final engine = _engine;

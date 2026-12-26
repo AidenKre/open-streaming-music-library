@@ -32,7 +32,7 @@ class _FakeRecorder implements ListenRecorder {
 
 void main() {
   test('a reset quiesces the listen recorder after playback and before '
-      'preview and history (SC-15)', () {
+      'preview and history', () {
     final c = testContainer();
     // Only this participant's place; the full list is pinned once, in
     // local_reset_service_test.dart.
@@ -108,8 +108,8 @@ void main() {
     expect(c.read(listenRecordingErrorProvider).value, contains('disk full'));
   });
 
-  test('the playback issue bus is not a listen recording sink (SC-27: '
-      'appliers only)', () {
+  test('the playback issue bus is not a listen recording sink '
+      '(appliers only)', () {
     final source = File(
       'lib/services/history/listen_recorder.dart',
     ).readAsStringSync();

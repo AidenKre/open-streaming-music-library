@@ -285,7 +285,7 @@ void main() {
   // The library identity is (instance_id, user_id). Login creates the row
   // with both IDs; a row without a user (NULL) is an unknown user, never user
   // 0.
-  group('Phase M: the binding carries the user', () {
+  group('the binding carries the user', () {
     test('ensureProvisional with both ids stores them in the row', () async {
       final b = await repo.ensureProvisional(
         'http://a:8000',

@@ -37,6 +37,7 @@ from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     zip_of_marker,
 )
 from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
 pytestmark = pytest.mark.usefixtures("import_marker_media")
@@ -149,7 +150,7 @@ def test_an_archive_whose_track_hits_a_locked_database_stays_for_the_next_scan(
             *args: object, **kwargs: Unpack[_ConnectionOptions]
         ) -> Iterator[sqlite3.Connection]:
             if kwargs.get("commit"):
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
             with real_connection(*args, **kwargs) as conn:
                 yield conn
 
