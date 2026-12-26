@@ -547,6 +547,7 @@ void main() {
       var deleted = false;
       delete = pool.fenceUuid('b').then((_) => deleted = true);
       expect(pool.isFenced('b'), isTrue);
+      await pumpEventQueue();
       expect(
         deleted,
         isFalse,
