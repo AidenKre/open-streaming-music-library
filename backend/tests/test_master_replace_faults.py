@@ -143,7 +143,7 @@ CASES = [
         (("fs.replace T -> N", "raise", {"error": refused()}),),
         MasterWriteError,
         E_OLD,
-        steps=("db.delete_journal_entry", "fs.unlink T"),
+        steps=("db.delete_journal_entries", "fs.unlink T"),
     ),
     # The commit raises: the file goes back to staging, the row and the copy go.
     Case(
@@ -152,7 +152,7 @@ CASES = [
         (("db.apply_track_metadata_edit", "raise", {"error": busy()}),),
         sqlite3.OperationalError,
         E_OLD,
-        steps=("fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"),
+        steps=("fs.replace N -> T", "db.delete_journal_entries", "fs.unlink T"),
     ),
     Case(
         "W1",
@@ -163,7 +163,7 @@ CASES = [
         ),
         sqlite3.OperationalError,
         E_OLD,
-        steps=("fs.unlink N", "db.delete_journal_entry"),
+        steps=("fs.unlink N", "db.delete_journal_entries"),
     ),
     # The staged copy stays while the row does: it shows the move was undone.
     Case(
@@ -171,7 +171,7 @@ CASES = [
         "the commit is refused and then the row's deletion",
         (
             ("db.apply_track_metadata_edit", "raise", {"error": busy()}),
-            ("db.delete_journal_entry", "raise", {"error": busy()}),
+            ("db.delete_journal_entries", "raise", {"error": busy()}),
         ),
         sqlite3.OperationalError,
         E_OLD,
@@ -182,7 +182,7 @@ CASES = [
         "the move is refused and then the row's deletion",
         (
             ("fs.replace T -> N", "raise", {"error": refused()}),
-            ("db.delete_journal_entry", "raise", {"error": busy()}),
+            ("db.delete_journal_entries", "raise", {"error": busy()}),
         ),
         sqlite3.OperationalError,
         E_OLD,
@@ -262,7 +262,7 @@ CASES = [
     Case(
         "W1",
         "the row's deletion is refused after the old file went",
-        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        (("db.delete_journal_entries", "raise", {"error": busy()}),),
         None,
         E_NEW,
         rows=1,
@@ -283,7 +283,7 @@ CASES = [
         (("fs.replace T -> N", "raise", {"error": refused()}),),
         "failed",
         C_OLD,
-        steps=("db.delete_journal_entry", "fs.unlink T"),
+        steps=("db.delete_journal_entries", "fs.unlink T"),
     ),
     Case(
         "W2",
@@ -291,7 +291,7 @@ CASES = [
         (("db.complete_conversion_job", "raise", {"error": busy()}),),
         "failed",
         C_OLD,
-        steps=("fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"),
+        steps=("fs.replace N -> T", "db.delete_journal_entries", "fs.unlink T"),
     ),
     Case(
         "W2",
@@ -302,14 +302,14 @@ CASES = [
         ),
         "failed",
         C_OLD,
-        steps=("fs.unlink N", "db.delete_journal_entry"),
+        steps=("fs.unlink N", "db.delete_journal_entries"),
     ),
     Case(
         "W2",
         "the move is refused and then the row's deletion",
         (
             ("fs.replace T -> N", "raise", {"error": refused()}),
-            ("db.delete_journal_entry", "raise", {"error": busy()}),
+            ("db.delete_journal_entries", "raise", {"error": busy()}),
         ),
         "failed",
         C_OLD,
@@ -320,7 +320,7 @@ CASES = [
         "the commit is refused and then the row's deletion",
         (
             ("db.complete_conversion_job", "raise", {"error": busy()}),
-            ("db.delete_journal_entry", "raise", {"error": busy()}),
+            ("db.delete_journal_entries", "raise", {"error": busy()}),
         ),
         "failed",
         C_OLD,
@@ -373,7 +373,7 @@ CASES = [
     Case(
         "W2",
         "the row's deletion is refused after the old file went",
-        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        (("db.delete_journal_entries", "raise", {"error": busy()}),),
         "done",
         C_NEW,
         rows=1,
@@ -411,19 +411,11 @@ CASES = [
         E_NEW,
         rows=1,
     ),
-    # A failed identity mark keeps the row and the edit still succeeds.
+    # A refused finishing commit keeps the row and the edit still succeeds.
     Case(
         "W3",
-        "the identity mark is refused",
-        (("db.mark_audio_identity_stale", "raise", {"error": busy()}),),
-        None,
-        E_NEW,
-        rows=1,
-    ),
-    Case(
-        "W3",
-        "the row's deletion is refused",
-        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        "the finishing commit is refused",
+        (("db.finish_swaps", "raise", {"error": busy()}),),
         None,
         E_NEW,
         rows=1,
@@ -872,7 +864,7 @@ def test_the_next_start_killed_at_any_step_over_a_kept_row(
         ("W2", "db.complete_conversion_job", C_OLD),
     ],
 )
-@pytest.mark.parametrize("step", ["fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"])
+@pytest.mark.parametrize("step", ["fs.replace N -> T", "db.delete_journal_entries", "fs.unlink T"])
 def test_a_kill_inside_the_undo_of_a_refused_commit(
     tmp_path: Path,
     replace_worlds: ReplaceWorlds,
@@ -1716,7 +1708,7 @@ def test_a_power_cut_after_the_old_file_went_finds_the_commit(
     a power cut leaves already names the new file."""
     world = replace_worlds(tmp_path, WRITERS[name])
     try:
-        _killed_then_power_cut(world, "db.delete_journal_entry")
+        _killed_then_power_cut(world, "db.delete_journal_entries")
 
         check_settled(world, expect)
     finally:
@@ -1863,7 +1855,7 @@ def test_a_power_cut_after_an_edit_in_place_leaves_the_same_audio_with_newer_tag
     the new tags, the catalog the old ones; nothing else differs."""
     world = replace_worlds(tmp_path, WRITERS["W3"])
     try:
-        _killed_then_power_cut(world, "db.delete_journal_entry")
+        _killed_then_power_cut(world, "db.finish_swaps")
 
         files = bystander_files()
         files[world.writer.old_rel] = world.writer.new_bytes
@@ -1944,7 +1936,7 @@ def _case_insensitive(folder: Path) -> bool:
         probe.unlink()
 
 
-@pytest.mark.parametrize("step", [None, "fs.replace T -> O", "db.mark_audio_identity_stale"])
+@pytest.mark.parametrize("step", [None, "fs.replace T -> O", "db.finish_swaps"])
 def test_a_rename_that_differs_only_in_case_is_an_edit_in_place(
     tmp_path: Path, replace_worlds: ReplaceWorlds, step: str | None
 ) -> None:

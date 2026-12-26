@@ -66,9 +66,7 @@ def finish_track_journal_rows(
     The caller holds the track lock; a row that cannot finish stays. Returns the
     first refusal of access that kept one."""
     refusal = None
-    for entry in library.list_journal_entries():
-        if entry["uuid_id"] != uuid_id:
-            continue
+    for entry in library.list_journal_entries(uuid_id=uuid_id):
         try:
             reconcile_one(
                 library.unbound_database,
@@ -461,8 +459,8 @@ def swap_waits_for_start(library: Library, uuid_id: str) -> bool:
     """Whether a kept row of this track is one ``_swap_job_failed`` leaves to
     the next start."""
     return any(
-        entry["uuid_id"] == uuid_id and _swap_job_failed(library.unbound_database, entry)
-        for entry in library.list_journal_entries()
+        _swap_job_failed(library.unbound_database, entry)
+        for entry in library.list_journal_entries(uuid_id=uuid_id)
     )
 
 
@@ -477,9 +475,10 @@ def finish_kept_journal_rows(
 ) -> int:
     """Finish journal rows kept after a failed identity mark, in a running server.
 
-    Only a row whose staged temp is gone (empty or missing: the file operation is
-    over) is considered, or an in-place (tag edit) row whose staged copy is still
-    there (its swap was refused: runtime recovery replays it), and only while no
+    A conversion's row whose staged copy is still there is left to the next start.
+    Any other row is considered (a tag edit whose swap was refused is replayed; a
+    move that was not made, or was taken back, loses its row and then its copy),
+    but only while no
     writer holds the track's lock (every journal writer holds it, so a held lock
     means one is in flight and the row is skipped). Under the lock the row is
     re-read and re-checked, then finished through runtime recovery
@@ -498,12 +497,12 @@ def finish_kept_journal_rows(
         # The note of an import: under way, or the next start finishes it.
         if entry["intent"] == "relocate" and entry["old_path"] is None:
             continue
-        if _temp_present(entry) and entry["intent"] != "inplace":
+        if _waits_with_its_copy(entry):
             continue
         try:
             with track_locks.lock_all((entry["uuid_id"],), 0):
                 current = database.get_journal_entry(entry["id"], owner_id=ANY_OWNER)
-                if current is None or (_temp_present(current) and current["intent"] != "inplace"):
+                if current is None or _waits_with_its_copy(current):
                     continue
                 if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
                     continue
@@ -560,6 +559,11 @@ def _conversion_file_unproven(database: Database, entry: dict) -> bool:
 
 def _row_key(entry: dict) -> tuple:
     return (entry["id"], entry["uuid_id"], entry["created_at"])
+
+
+def _waits_with_its_copy(entry: dict) -> bool:
+    """Whether only the next start may act on the row: converted bytes are staged."""
+    return entry["intent"] == "convert" and _temp_present(entry)
 
 
 def _temp_present(entry: dict) -> bool:

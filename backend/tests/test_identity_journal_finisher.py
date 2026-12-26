@@ -44,7 +44,7 @@ def _edit_with_a_failing_mark(
     def locked(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite_error("database is locked")
 
-    monkeypatch.setattr(db, "mark_audio_identity_stale", locked)
+    monkeypatch.setattr(db, "finish_swaps", locked)
     _editor(library, wakeup).apply_edit(
         _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
     )

@@ -39,8 +39,9 @@ each caller does its own.
 
 import logging
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path, PurePath
 from typing import TypeVar
 
@@ -72,6 +73,11 @@ T = TypeVar("T")
 
 # How many files an edit finishes with one commit and one flush of their folders.
 FILES_PER_GROUP = 100
+
+
+def groups[T](items: Iterable[T]) -> Iterator[tuple[T, ...]]:
+    """``items`` in runs of ``FILES_PER_GROUP``."""
+    return batched(items, FILES_PER_GROUP)
 
 
 @dataclass(frozen=True)
@@ -174,12 +180,12 @@ def refuse_taken_paths(library: Library, paths: Iterable[tuple[str, Path]]) -> N
     Any owner's row counts, and any spelling a caseless disk reads as the same
     name, even when no file is there: that track's master is missing, and a
     later deletion of either track would take the other's file."""
+    claims = [(uuid_id, str(path)) for uuid_id, path in paths]
+    taken = library.unbound_database.uuids_with_path_in_use(claims, owner_id=ANY_OWNER)
     wanted: set[str] = set()
-    for uuid_id, path in paths:
-        name = _fold_path(str(path))
-        if name in wanted or library.unbound_database.track_path_in_use(
-            str(path), owner_id=ANY_OWNER, exclude_uuid=uuid_id
-        ):
+    for uuid_id, path in claims:
+        name = _fold_path(path)
+        if name in wanted or uuid_id in taken:
             raise MoveRefused(MoveRefused.PATH_RECORDED, uuid_id=uuid_id)
         wanted.add(name)
 
@@ -283,13 +289,12 @@ def _undo_moves(
     for move in placed:
         prune_empty_dirs(move.dest.parent, root)
     # Each staged copy stays until its row is gone: while the row exists it shows
-    # recovery that the move never happened, or was undone.
-    for move in moves:
-        if move in stuck:
-            continue
-        if move in entries:
-            library.delete_journal_entry(entries[move])
-        release_staged(move)
+    # recovery that the move never happened, or was undone. Rows that cannot be
+    # deleted are left, with their copies, to the running server's next pass.
+    for group in groups(move for move in moves if move not in stuck):
+        library.delete_journal_entries([entries[move] for move in group if move in entries])
+        for move in group:
+            release_staged(move)
     if stuck:
         raise next(iter(stuck.values()))
 
@@ -328,27 +333,35 @@ def settle_old_masters(
         return
     if reached_durable_point(library.unbound_database, wait=wait):
         refused: dict[Move, int] = {}
-        for move, entry_id in entries.items():
-            # A failing step keeps the row (and the old file);
-            # the journal finisher or start-up settles both.
+        for group in groups(entries.items()):
+            settled: dict[Move, int] = {}
+            for move, entry_id in group:
+                # A failing step keeps the row (and the old file);
+                # the journal finisher or start-up settles both.
+                try:
+                    # Never delete the new master through another spelling of its path.
+                    if not is_current_master(str(move.source), str(move.dest)):
+                        move.source.unlink(missing_ok=True)
+                        prune_empty_dirs(move.source.parent, root)
+                    settled[move] = entry_id
+                except PermissionError as e:
+                    # The operator is told which file: the next edit's answer names
+                    # only the track.
+                    report_permission_refusal(
+                        user_id=library.owner_id,
+                        root=root,
+                        path=move.source,
+                        attempt=OPEN_FOR_WRITING,
+                        exc=e,
+                    )
+                    refused[move] = entry_id
+                except OSError as e:
+                    logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
             try:
-                # Never delete the new master through another spelling of its path.
-                if not is_current_master(str(move.source), str(move.dest)):
-                    move.source.unlink(missing_ok=True)
-                    prune_empty_dirs(move.source.parent, root)
-                library.delete_journal_entry(entry_id)
-            except PermissionError as e:
-                # The operator is told which file: the next edit's answer names only the track.
-                report_permission_refusal(
-                    user_id=library.owner_id,
-                    root=root,
-                    path=move.source,
-                    attempt=OPEN_FOR_WRITING,
-                    exc=e,
-                )
-                refused[move] = entry_id
-            except (OSError, DatabaseError) as e:
-                logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
+                library.delete_journal_entries(list(settled.values()))
+            except DatabaseError as e:
+                for move in settled:
+                    logger.warning("journal row kept for %s: %s", move.uuid_id, type(e).__name__)
         if refused:
             _remember_old_masters(library, refused, pending_old_masters, deletion_refused=True)
         return

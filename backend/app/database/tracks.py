@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 
 from app.core.invariant import not_none
 from app.core.operator_log import operator_logger
-from app.core.owner import Owner, _and_owner, _owner_predicate, _require_owner
+from app.core.owner import Owner, _and_owner, _require_owner
 from app.database.batch_edits import (
     BATCH_EDIT_KIND,
     BatchPlanChanged,
@@ -44,7 +44,6 @@ from app.database.track_writes import (
     ConversionJobActive,
     ConversionJobNotRunning,
     JournalRow,
-    StagedMaster,
     _SizeUnchanged,
 )
 from app.models.batch_edit import TrackBatchEditRequest
@@ -517,77 +516,6 @@ class TracksPart(DatabaseCore):
         )
         return not_none(cursor.lastrowid, "the journal row's id")
 
-    _JOURNAL_COLUMNS = (
-        "id, intent, uuid_id, old_path, new_path, temp_path, "
-        "conversion_job_id, created_at, owner_id"
-    )
-
-    def list_journal_entries(self, *, owner_id: Owner) -> list[dict]:
-        """All outstanding journal rows, oldest first."""
-        clause, params = _owner_predicate("owner_id", owner_id)
-        with self._connection() as conn:
-            rows = conn.execute(
-                # Reason: only fixed columns and owner terms are spliced; values are bound.
-                f"SELECT {self._JOURNAL_COLUMNS} FROM edit_journal"  # noqa: S608
-                + (f" WHERE {clause}" if clause else "")
-                + " ORDER BY id",
-                params,
-            ).fetchall()
-            return [dict(row) for row in rows]
-
-    def get_journal_entry(self, entry_id: int, *, owner_id: Owner) -> dict | None:
-        """One outstanding journal row, or None when it is finished."""
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection() as conn:
-            row = conn.execute(
-                # Reason: only fixed columns and owner terms are spliced; values are bound.
-                f"SELECT {self._JOURNAL_COLUMNS} FROM edit_journal WHERE id = ?" + suffix,  # noqa: S608
-                (entry_id, *params),
-            ).fetchone()
-            return dict(row) if row is not None else None
-
-    def has_journal_entry_for_uuid(self, uuid_id: str, *, owner_id: Owner) -> bool:
-        """Whether a file of this track is still to be replaced or removed."""
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection() as conn:
-            return (
-                conn.execute(
-                    # Reason: only the fixed owner suffix is spliced; values are bound.
-                    "SELECT 1 FROM edit_journal WHERE uuid_id = ?" + suffix + " LIMIT 1",  # noqa: S608
-                    (uuid_id, *params),
-                ).fetchone()
-                is not None
-            )
-
-    def staged_master_copy(self, uuid_id: str, *, owner_id: Owner) -> StagedMaster | None:
-        """The file that the row already describes but that is not in the master's
-        place yet: the copy a same-path replace has still to move there."""
-        suffix, params = _and_owner("owner_id", owner_id)
-        with self._connection() as conn:
-            row = conn.execute(
-                # Reason: only the fixed owner suffix is spliced; values are bound.
-                "SELECT temp_path, intent FROM edit_journal WHERE uuid_id = ? "  # noqa: S608
-                "AND new_path IS NULL AND temp_path IS NOT NULL"
-                + suffix
-                + " ORDER BY id DESC LIMIT 1",
-                (uuid_id, *params),
-            ).fetchone()
-        return None if row is None else StagedMaster(row[0], converted=row[1] == "convert")
-
-    def delete_journal_entry(
-        self, entry_id: int, *, owner_id: int, late_file: bool = False
-    ) -> None:
-        """``late_file``: the row's new file came into place after requests may have
-        got the old one under its version, so its version goes up in the same commit."""
-        _require_owner(owner_id)
-        with self._connection(commit=True) as conn:
-            if late_file:
-                self._count_late_file_in(conn, entry_id, owner_id=owner_id)
-            conn.execute(
-                "DELETE FROM edit_journal WHERE id = ? AND owner_id = ?",
-                (entry_id, owner_id),
-            )
-
     def get_track_by_uuid(self, uuid_id: str, *, owner_id: Owner) -> Track | None:
         """The hydrated track for a uuid, or None. A database error raises; it is
         never read as "no such track"."""
@@ -645,7 +573,18 @@ class TracksPart(DatabaseCore):
             )
 
     def uuids_with_path_in_use(self, claims: list[tuple[str, str]], *, owner_id: Owner) -> set[str]:
-        raise NotImplementedError
+        """The uuids of ``claims`` (track, path) for whose path ``track_path_in_use``
+        would answer yes, with that track excluded: one read for all of them."""
+        suffix, params = _and_owner("t.owner_id", owner_id)
+        folded = json.dumps([(uuid_id, _fold_path(path)) for uuid_id, path in claims])
+        with self._connection() as conn:
+            rows = conn.execute(
+                # Reason: only the fixed owner suffix is spliced; values are bound.
+                "SELECT c.value ->> 0 FROM json_each(?) AS c CROSS JOIN tracks AS t "  # noqa: S608
+                "ON t.file_path_fold = c.value ->> 1 AND t.uuid_id != c.value ->> 0" + suffix,
+                (folded, *params),
+            ).fetchall()
+            return {row[0] for row in rows}
 
     def track_identities_in_folder(self, folder: str, *, owner_id: Owner) -> list[dict]:
         """Every track (of ``owner_id``, or of any owner with ``ANY_OWNER``) whose

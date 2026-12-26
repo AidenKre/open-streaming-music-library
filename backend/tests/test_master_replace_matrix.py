@@ -125,7 +125,7 @@ CLEAN_STEPS = {
         "db.make_durable",  # the old file goes only after a durable point
         "fs.unlink O",
         "fs.rmdir dir(O)",
-        "db.delete_journal_entry",
+        "db.delete_journal_entries",
         "signal.notify",
     ],
     "W2": [
@@ -144,7 +144,7 @@ CLEAN_STEPS = {
         "default_cache.evict",
         "db.make_durable",
         "fs.unlink O",
-        "db.delete_journal_entry",
+        "db.delete_journal_entries",
         "signal.notify",
         "ledger.release",  # once
     ],
@@ -155,8 +155,7 @@ CLEAN_STEPS = {
         "fs.replace T -> O",
         "fs.flush dir(O)",
         "fs.flush staging",
-        "db.mark_audio_identity_stale",
-        "db.delete_journal_entry",
+        "db.finish_swaps",
         "signal.notify",
     ],
     "W4": [
@@ -184,6 +183,13 @@ FIRST_JOURNALED_STEP = {
     "W3": "db.apply_track_metadata_edit",
     "W4": "db.complete_conversion_job",
 }
+# The step that ends the writer's journal row.
+END_STEP = {
+    "W1": "db.delete_journal_entries",
+    "W2": "db.delete_journal_entries",
+    "W3": "db.finish_swaps",
+    "W4": "db.delete_journal_entry",
+}
 CLEAN_END = {
     "W1": Expect(NEW, 1, "stale"),
     "W2": Expect(NEW, 1, "written", job=("done", None)),
@@ -203,7 +209,7 @@ def test_an_undisturbed_run_takes_its_steps_in_this_order(
     steps = world.recorder.steps
     assert steps == CLEAN_STEPS[name]
     first = steps.index(FIRST_JOURNALED_STEP[name])
-    last = steps.index("db.delete_journal_entry")
+    last = steps.index(END_STEP[name])
     assert all(world.recorder.locked[first : last + 1]), "G1: the track's lock is held"
     assert world.wakeup.saw_pending == [True], "G8: woken only after the mark committed"
     assert world.cache.evicted == world.default_cache.evicted
@@ -333,7 +339,7 @@ CELLS = {
         Cell("db.make_durable", E_NEW, held=True, nth=2),
         Cell("fs.unlink O", E_NEW, held=True),
         Cell("fs.rmdir dir(O)", E_NEW),
-        Cell("db.delete_journal_entry", E_NEW),
+        Cell("db.delete_journal_entries", E_NEW),
         Cell("signal.notify", E_NEW),
     ],
     "W2": [
@@ -350,7 +356,7 @@ CELLS = {
         Cell("db.complete_conversion_job", C_OLD),
         Cell("db.make_durable", C_NEW, held=True, nth=2),
         Cell("fs.unlink O", C_NEW, held=True),
-        Cell("db.delete_journal_entry", C_NEW),
+        Cell("db.delete_journal_entries", C_NEW),
         # No row is left for the next start to evict the caches by: the eviction
         # must already have happened.
         Cell("signal.notify", C_DONE),
@@ -365,8 +371,7 @@ CELLS = {
         Cell("fs.replace T -> O", E_NEW),
         Cell("fs.flush dir(O)", E_NEW),
         Cell("fs.flush staging", E_NEW, same_as_previous=True),
-        Cell("db.mark_audio_identity_stale", E_NEW),
-        Cell("db.delete_journal_entry", E_NEW),
+        Cell("db.finish_swaps", E_NEW),
         Cell("signal.notify", E_NEW),
     ],
     "W4": [
@@ -557,7 +562,7 @@ def test_a_kill_while_the_running_server_takes_a_move_back(
         world.recorder.thaw()
 
 
-@pytest.mark.parametrize("step", ["db.delete_journal_entry", "fs.unlink T"])
+@pytest.mark.parametrize("step", ["db.delete_journal_entries", "fs.unlink T"])
 def test_a_kill_while_a_refused_move_is_taken_back_leaves_no_folder(
     tmp_path: Path, replace_worlds: ReplaceWorlds, step: str
 ) -> None:

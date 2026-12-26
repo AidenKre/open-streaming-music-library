@@ -206,7 +206,7 @@ def test_a_request_that_gave_up_its_wait_for_a_retag_has_the_file_of_an_older_ve
     rig.patch.setattr(rig.client.app.state.encoder_coordinator, "transcode_fn", fake_encode)
     now = [100.0]
     rig.patch.setattr(track_editor, "monotonic", lambda: now[0])
-    replace, flush = os.replace, track_editor.flush_move
+    replace, flush = os.replace, track_editor.flush_moves
     original: list[httpx.Response] = []
     converted: list[httpx.Response] = []
 
@@ -217,12 +217,12 @@ def test_a_request_that_gave_up_its_wait_for_a_retag_has_the_file_of_an_older_ve
             now[0] += rig.waits[0]
         replace(source, dest)
 
-    def in_place(dest: Path, source: Path) -> None:
+    def in_place(moves: list[tuple[Path, Path]]) -> None:
         converted.append(_converted(rig, track, 2))
-        flush(dest, source)
+        flush(moves)
 
     rig.patch.setattr(os, "replace", after_the_wait)
-    rig.patch.setattr(track_editor, "flush_move", in_place)
+    rig.patch.setattr(track_editor, "flush_moves", in_place)
     _retitle(rig, track, "A longer title than before", write_mode="db_and_master")
 
     [response] = original

@@ -60,18 +60,30 @@ def test_an_in_place_row_with_its_staged_copy_is_replayed_in_one_idle_pass(tmp_p
     assert wakeup.seen == [must(before)["generation"] + 1]
 
 
-@pytest.mark.parametrize("intent", ["relocate", "convert"])
-def test_a_relocate_or_convert_row_with_its_staged_copy_is_still_kept(
-    tmp_path: Path, intent: str
-) -> None:
+def test_a_convert_row_with_its_staged_copy_is_still_kept(tmp_path: Path) -> None:
     db, music, master, temp, track, before = _world(tmp_path)
-    new_path = str(master.with_suffix(".flac")) if intent == "relocate" else None
-    db.insert_journal_entry(intent, track.uuid_id, str(master), new_path, str(temp))
+    db.insert_journal_entry("convert", track.uuid_id, str(master), None, str(temp))
 
     assert finish_kept_journal_rows(db, music, TrackLocks()) == 0
 
-    assert [e["intent"] for e in db.list_journal_entries()] == [intent]
+    assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
     assert temp.read_bytes() == STAGED
+    assert master.read_bytes() == ORIGINAL
+    assert _identity(db, track.uuid_id) == before
+
+
+def test_a_move_that_was_not_made_loses_its_row_and_its_copy_in_one_idle_pass(
+    tmp_path: Path,
+) -> None:
+    db, music, master, temp, track, before = _world(tmp_path)
+    new_path = master.with_suffix(".flac")
+    db.insert_journal_entry("relocate", track.uuid_id, str(master), str(new_path), str(temp))
+
+    assert finish_kept_journal_rows(db, music, TrackLocks()) == 1
+
+    assert db.list_journal_entries() == []
+    assert not temp.exists()
+    assert not new_path.exists()
     assert master.read_bytes() == ORIGINAL
     assert _identity(db, track.uuid_id) == before
 

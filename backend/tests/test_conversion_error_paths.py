@@ -547,14 +547,14 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
     db, coordinator, source, job_id, _original, track = _flac_job_with_original(
         tmp_path, monkeypatch
     )
-    real_delete = db.delete_journal_entry
+    real_delete = db.delete_journal_entries
     calls = []
 
     def full(*a: object, **k: object) -> NoReturn:
         calls.append(a)
         raise sqlite_error("database or disk is full")
 
-    monkeypatch.setattr(db, "delete_journal_entry", full)
+    monkeypatch.setattr(db, "delete_journal_entries", full)
 
     conv._run_submitted(coordinator)
 
@@ -578,7 +578,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
     assert _reservation_count(db) == 0
 
     # What start-up recovery does with the kept row: clears it, track unchanged.
-    monkeypatch.setattr(db, "delete_journal_entry", real_delete)
+    monkeypatch.setattr(db, "delete_journal_entries", real_delete)
     converted_bytes = converted.read_bytes()
     reconcile_journal(db, tmp_path, read_audio=_read_as_the_converted_aac)
 
@@ -603,7 +603,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
     def busy(*a: object, **k: object) -> NoReturn:
         raise sqlite_error("database is locked")
 
-    monkeypatch.setattr(db, "delete_journal_entry", busy)
+    monkeypatch.setattr(db, "delete_journal_entries", busy)
 
     conv._run_submitted(coordinator)
 

@@ -20,7 +20,7 @@ from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.routers import request_slot
 from app.routers import tracks as tracks_router
-from app.services import file_ops, track_editor
+from app.services import file_ops, master_replace, track_editor
 from app.services.conversion import LibraryFolderUnusable
 from app.services.disk_marks import MARK_FILE
 from app.services.metadata import TagWriteError
@@ -253,6 +253,8 @@ def test_the_room_held_falls_by_the_size_of_each_finished_copy(rig: FileRig) -> 
         [("tag_write", TAG_WRITE_HEADROOM_BYTES + size)]
         for size in (first + second + third, second + third, third)
     ]
+    # Room is given back for a group of files at a time: here one each.
+    rig.patch.setattr(master_replace, "FILES_PER_GROUP", 1)
     held = _held_at_each_copy(rig)
     save = cast("Callable[..., object]", rig.db.apply_batch_metadata_edit)
 
@@ -749,8 +751,8 @@ def _fail_nth_write(rig: FileRig, nth: int) -> list[str]:
     for name in (
         "insert_journal_entries",
         "apply_batch_metadata_edit",
-        "mark_audio_identity_stale",
-        "delete_journal_entry",
+        "finish_swaps",
+        "delete_journal_entries",
         "make_durable",
     ):
         rig.patch.setattr(rig.db, name, failing(name, getattr(type(rig.db), name).__get__(rig.db)))

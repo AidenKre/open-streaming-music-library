@@ -57,7 +57,7 @@ def _replace_fails_once(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
 
 
 def _delete_locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None:
-    real = db.delete_journal_entry
+    real = db.delete_journal_entries
     calls = []
 
     def flaky(*args: object, **kwargs: object) -> None:
@@ -66,7 +66,7 @@ def _delete_locked_once(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) 
             raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(db, "delete_journal_entry", flaky)
+    monkeypatch.setattr(db, "delete_journal_entries", flaky)
 
 
 def _inplace_edit_whose_replace_failed(
