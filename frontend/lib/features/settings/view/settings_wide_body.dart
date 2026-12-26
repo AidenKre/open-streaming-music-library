@@ -12,6 +12,9 @@ import 'package:frontend/ui/design/scrolling_content.dart';
 import 'package:frontend/ui/design/toner_patch.dart';
 
 const _left = 40.0;
+
+/// Room for the scrollbar between the names and the side line.
+const _afterNames = 24.0;
 const _columnWidth = 304.0;
 
 /// The least width of a page with two columns of rows.
@@ -112,7 +115,7 @@ class _NamesColumn extends StatelessWidget {
               padding: const EdgeInsets.only(
                 left: _left,
                 top: _above,
-                right: 24,
+                right: _afterNames,
               ),
               child: _content(),
             ),
