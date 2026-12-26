@@ -239,15 +239,18 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   }
 
   /// What an album's or artist's own row says now, by the names of the
-  /// editable fields.
+  /// editable fields. An album's artist is the one its row has now.
   Future<Map<String, Object?>> _rowOf(CollectionScope target) async {
+    final album = target is AlbumScope
+        ? await (select(
+            albums,
+          )..where((t) => t.id.equals(target.albumId))).getSingleOrNull()
+        : null;
+    final artistId = album?.artistId ?? target.artistId;
     final artist = await (select(
       artists,
-    )..where((t) => t.id.equals(target.artistId))).getSingleOrNull();
+    )..where((t) => t.id.equals(artistId))).getSingleOrNull();
     if (target is! AlbumScope) return {'artist': artist?.name};
-    final album = await (select(
-      albums,
-    )..where((t) => t.id.equals(target.albumId))).getSingleOrNull();
     return {'album': album?.name, 'artist': artist?.name, 'year': album?.year};
   }
 
@@ -307,8 +310,7 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// albums and artists stay as they are.
   Future<void> _takeBackOnTracks(int id, {Set<String>? only}) =>
       transaction(() async {
-        final (own, later) = await _trackEditsFrom(id);
-        if (only != null) own.removeWhere((uuid, _) => !only.contains(uuid));
+        final (own, later) = await _trackEditsFrom(id, only: only);
         final now = await readEditableColumnsOf(own.keys.toSet());
         final restored = <String, Map<String, Object?>>{};
         for (final edit in own.values) {
@@ -338,16 +340,20 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
 
   /// What entry [id] did to each of its tracks, and what the entries after it
   /// that are not rejected did to the same tracks, in order; both by track. A
-  /// rejected one was undone already.
+  /// rejected one was undone already. With [only], of those tracks alone.
   Future<(Map<String, _TrackEdit>, Map<String, List<_TrackEdit>>)>
-  _trackEditsFrom(int id) async {
+  _trackEditsFrom(int id, {Set<String>? only}) async {
     final rows = await customSelect(
       'SELECT * FROM ($_editedTracks) WHERE original_values_json IS NOT NULL '
       'AND uuid_id IN (SELECT uuid_id FROM pending_edits WHERE id = ?1 '
       'UNION ALL SELECT uuid_id FROM pending_batch_tracks WHERE edit_id = ?1) '
+      'AND (?2 IS NULL OR uuid_id IN (SELECT value FROM json_each(?2))) '
       "AND (id = ?1 OR (id > ?1 AND status <> '${PendingEditStatus.rejected}'))"
       ' ORDER BY id',
-      variables: [Variable.withInt(id)],
+      variables: [
+        Variable.withInt(id),
+        Variable<String>(only == null ? null : jsonEncode([...only])),
+      ],
       readsFrom: {pendingEdits, pendingBatchTracks},
     ).get();
     final own = <String, _TrackEdit>{};

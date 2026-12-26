@@ -48,10 +48,10 @@ String changedTracksSentence(List<String> titles) {
 /// by the same rule, else [unknownTrackName]. Never the track's internal ID.
 String editTrackName({TrackUI? track, String? originalValuesJson}) {
   final title = track?.title;
-  if (title != null && title.isNotEmpty) return _name(title, track?.artist);
+  if (namesTitle(title)) return _name(title!, track?.artist);
   final original = _decodeObject(originalValuesJson);
   final originalTitle = original?['title'];
-  if (originalTitle is String && originalTitle.isNotEmpty) {
+  if (originalTitle is String && namesTitle(originalTitle)) {
     final artist = original?['artist'];
     return _name(originalTitle, artist is String ? artist : null);
   }
@@ -68,11 +68,12 @@ String editCollectionName({
   final original = _decodeObject(originalValuesJson);
   final artist = original?['artist'] as String?;
   if (!isAlbum) return artist ?? unknownArtistName;
-  return _name(original?['album'] as String? ?? 'Singles', artist);
+  final album = original?['album'] as String?;
+  return _name(namesAlbum(album) ? album! : 'Singles', artist);
 }
 
 String _name(String title, String? artist) =>
-    artist == null || artist.isEmpty ? title : '$title — $artist';
+    artist == null || artist.trim().isEmpty ? title : '$title — $artist';
 
 Map<String, dynamic>? _decodeObject(String? json) {
   if (json == null) return null;

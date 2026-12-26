@@ -1,8 +1,7 @@
 // Safety net: what SQLite's FTS5 does when a contentless search
 // table is told to delete a row with values other than the ones it indexed,
 // and what state a transaction is in after FTS5 refuses such a delete. The
-// sync's per-page search update relies on both (SyncService
-// _updateSearchIndex): a refusal is SQLITE_CORRUPT_VTAB, recognised by
+// search update of a write relies on both (applySearchDelta): a refusal is SQLITE_CORRUPT_VTAB, recognised by
 // isSearchIndexMismatch, and is repaired by a full rebuild in the same
 // transaction; a mismatch FTS5 accepts silently leaves wrong terms behind.
 import 'dart:io';
