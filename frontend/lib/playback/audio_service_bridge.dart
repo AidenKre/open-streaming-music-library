@@ -92,7 +92,7 @@ class AudioServiceBridge extends BaseAudioHandler {
   }
 
   /// What the system is told of [state]. On `idle` it takes the media
-  /// controls away, so that is told only when nothing is left to play.
+  /// controls away, so that is told only after a Stop or without a queue.
   static AudioProcessingState processingStateFrom(AudioState state) {
     final playback = state.playback;
     return switch (playback.status) {
@@ -104,8 +104,10 @@ class AudioServiceBridge extends BaseAudioHandler {
       PlayerStatus.idle
           when playback.processing == EngineProcessingState.completed =>
         AudioProcessingState.completed,
-      // A source failed while play is still wanted.
-      PlayerStatus.idle => AudioProcessingState.loading,
+      // A source failed, with play still wanted or not.
+      PlayerStatus.idle when playback.playWhenReady =>
+        AudioProcessingState.loading,
+      PlayerStatus.idle => AudioProcessingState.ready,
     };
   }
 

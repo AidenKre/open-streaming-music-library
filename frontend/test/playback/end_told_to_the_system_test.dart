@@ -12,6 +12,7 @@ import '../helpers/running_queue.dart';
 void main() {
   _queueEndTests();
   _noEndTests();
+  _failedStreamTests();
   _noQueueTest();
 }
 
@@ -91,6 +92,54 @@ void _noEndTests() {
     await pumpEventQueue();
 
     expect(_last(queue), AudioProcessingState.loading);
+  });
+}
+
+void _failedStreamTests() {
+  const failed = EngineTransportState(true, EngineProcessingState.idle);
+
+  void expectPlayOffered(RunningQueue queue) {
+    expect(_last(queue), AudioProcessingState.ready);
+    expect(queue.mediaSession.playbackState.value.playing, isFalse);
+    expect(queue.mediaSession.mediaItem.value?.id, 'a');
+  }
+
+  for (final stoppedBefore in [false, true]) {
+    test(
+      'a pause after a stream failed${stoppedBefore ? ', in a queue that '
+                'was stopped before,' : ''} keeps the media controls',
+      () async {
+        final (queue, _) = await _told(['a', 'b'], at: 'a');
+        if (stoppedBefore) {
+          await queue.player.stop();
+          await queue.player.resume();
+        }
+        queue.engine.emitPlayerState(failed);
+        await pumpEventQueue();
+
+        await queue.player.pause();
+        await pumpEventQueue();
+
+        expectPlayOffered(queue);
+      },
+    );
+  }
+
+  test('a failure that leaves nothing to skip to keeps the media '
+      'controls', () async {
+    final (queue, _) = await _told(['a'], at: 'a');
+    queue.goOffline();
+    queue.engine.emitPlayerState(failed);
+    final heard = queue.nextTask('source failure');
+    final stops = queue.engine.stopCalls;
+
+    queue.engine.emitSourceFailure();
+    await (await heard).settled;
+    await queue.settled();
+    await pumpEventQueue();
+
+    expect(queue.engine.stopCalls, stops + 1);
+    expectPlayOffered(queue);
   });
 }
 

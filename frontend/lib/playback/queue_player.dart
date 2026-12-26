@@ -1141,6 +1141,7 @@ class QueuePlayer extends Notifier<AudioState>
           playWhenReady: false,
           processing: processing,
           position: position,
+          isStopped: true,
         ),
       );
       await _persistPlaybackCursor();
