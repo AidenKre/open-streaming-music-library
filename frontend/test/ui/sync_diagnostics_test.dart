@@ -8,13 +8,13 @@ import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_controller.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/signed_in_app.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
 import 'browse_harness.dart' show teardownTree;
@@ -69,16 +69,16 @@ void main() {
         ],
         child: MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
-          home: home ?? const SessionHost(root: SettingsPage()),
+          home: home ?? signedInApp(root: const SettingsPage()),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  Future<void> toRow(WidgetTester tester) async {
+  Future<void> scrollTo(WidgetTester tester, String text) async {
     await tester.scrollUntilVisible(
-      find.text('History sync'),
+      find.text(text),
       200,
       scrollable: find.byType(Scrollable).first,
     );
@@ -131,9 +131,8 @@ void main() {
     ]) {
       testWidgets('summarizes: $label', (tester) async {
         await pump(tester, diag);
-        // The Home section sits above: bring the row into the lazy list
-        // before looking for its section title.
-        await toRow(tester);
+        // The list is lazy, and other sections stand above and below.
+        await scrollTo(tester, 'Sync & storage');
         expect(find.text('Sync & storage'), findsOneWidget);
         expect(find.text(summary), findsOneWidget);
       });
@@ -141,7 +140,7 @@ void main() {
 
     testWidgets('opens the diagnostics page', (tester) async {
       await pump(tester, const HistoryDiagnostics(pending: 3));
-      await toRow(tester);
+      await scrollTo(tester, 'History sync');
       await tester.tap(find.text('History sync'));
       await tester.pumpAndSettle();
       expect(find.byType(SyncDiagnosticsPage), findsOneWidget);
@@ -174,7 +173,7 @@ void main() {
     });
 
     testWidgets('listen recording failures and the checkpoint limitation are '
-        'shown (Phase 5 §7)', (tester) async {
+        'shown', (tester) async {
       await page(
         tester,
         const HistoryDiagnostics(
@@ -206,9 +205,7 @@ void main() {
       expect(find.textContaining('offline'), findsNothing);
     });
 
-    testWidgets('a restored server explains the recovery path (D17)', (
-      tester,
-    ) async {
+    testWidgets('a restored server explains the recovery path', (tester) async {
       await page(tester, const HistoryDiagnostics(serverRegressed: true));
       expect(find.textContaining('restored'), findsWidgets);
       expect(find.textContaining('Disconnect'), findsOneWidget);

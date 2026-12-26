@@ -1,13 +1,14 @@
 import 'package:drift/drift.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// An immutable marker of "what history looked like" when a view
 /// captured it. Compared by value; a token is never mutated, a new one is
 /// captured on entry, refresh or filter change.
-class HistorySnapshotToken {
+class HistorySnapshotToken extends ValueEqual {
   const HistorySnapshotToken({
     required this.boundaryLocalId,
     required this.historyContentVersion,
@@ -36,23 +37,13 @@ class HistorySnapshotToken {
   final Object filterKey;
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is HistorySnapshotToken &&
-          other.boundaryLocalId == boundaryLocalId &&
-          other.historyContentVersion == historyContentVersion &&
-          other.catalogAttributionVersion == catalogAttributionVersion &&
-          other.capturedNowUtcMs == capturedNowUtcMs &&
-          other.filterKey == filterKey;
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     boundaryLocalId,
     historyContentVersion,
     catalogAttributionVersion,
     capturedNowUtcMs,
     filterKey,
-  );
+  ];
 
   @override
   String toString() =>
@@ -209,21 +200,35 @@ class HistorySnapshotService {
     if (limit <= 0) {
       throw ArgumentError.value(limit, 'limit', 'must be positive');
     }
-    return _db.transaction<SnapshotPageResult<T, K>>(() async {
-      final row = await _snapshotSelect(
-        _db,
-        boundary: false,
-        attribution: token.catalogAttributionVersion != null,
-      ).getSingle();
-      if (_countersChanged(token, row)) return SnapshotExpired<T, K>();
+    return readUnder([token], () async {
       final rows = await fetch(limit + 1);
       final items = List<T>.unmodifiable(rows.take(limit));
       return SnapshotPage<T, K>(
         items,
         rows.length > limit ? cursorOf(items.last) : null,
       );
-    });
+    }, expired: SnapshotExpired<T, K>.new);
   }
+
+  /// Runs [read] while every one of [tokens] holds: in ONE read transaction
+  /// the counters are read again first, and on any mismatch the answer is that
+  /// of [expired], without calling [read].
+  ///
+  /// [read] runs inside that transaction, as `fetch` of [readPage] does.
+  Future<R> readUnder<R>(
+    List<HistorySnapshotToken> tokens,
+    Future<R> Function() read, {
+    required R Function() expired,
+  }) => _db.transaction(() async {
+    final row = await _snapshotSelect(
+      _db,
+      boundary: false,
+      attribution: true,
+    ).getSingle();
+    return tokens.any((token) => _countersChanged(token, row))
+        ? expired()
+        : read();
+  });
 }
 
 final historySnapshotServiceProvider = Provider<HistorySnapshotService>(

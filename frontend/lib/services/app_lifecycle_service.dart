@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:ui' show AppLifecycleState;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:frontend/services/capabilities.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The one place app lifecycle changes reach the models; the app's
 /// binding observer only forwards. App lifecycle is not player lifecycle:
@@ -25,7 +24,9 @@ class AppLifecycleService {
   final Ref _ref;
 
   void changed(AppLifecycleState state) {
-    _ref.read(historySyncTriggersProvider).setForeground(_isForeground(state));
+    final isInFront = _isForeground(state);
+    _ref.read(historySyncTriggersProvider).setForeground(isInFront);
+    _ref.read(appIsInFrontProvider.notifier).changed(isInFront);
     if (state == AppLifecycleState.resumed) {
       unawaited(
         _ref.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume),
@@ -35,22 +36,29 @@ class AppLifecycleService {
       unawaited(_ref.read(listenRecorderProvider).appLifecycleChanged(state));
     }
   }
+
+  bool _isForeground(AppLifecycleState state) => switch (state) {
+    AppLifecycleState.resumed => true,
+    AppLifecycleState.inactive =>
+      _ref.read(capabilitiesProvider).unfocusedWindowIsInFront,
+    AppLifecycleState.hidden ||
+    AppLifecycleState.paused ||
+    AppLifecycleState.detached => false,
+  };
 }
 
-bool _isForeground(AppLifecycleState state) => switch (state) {
-  AppLifecycleState.resumed => true,
-  AppLifecycleState.inactive => _isDesktop,
-  AppLifecycleState.hidden ||
-  AppLifecycleState.paused ||
-  AppLifecycleState.detached => false,
-};
+/// Whether the app is in the foreground, as [AppLifecycleService] tells it.
+class AppIsInFront extends Notifier<bool> {
+  /// A scope starts in the foreground.
+  @override
+  bool build() => true;
 
-bool get _isDesktop => switch (defaultTargetPlatform) {
-  TargetPlatform.macOS ||
-  TargetPlatform.windows ||
-  TargetPlatform.linux => true,
-  _ => false,
-};
+  void changed(bool isInFront) => state = isInFront;
+}
+
+final appIsInFrontProvider = NotifierProvider<AppIsInFront, bool>(
+  AppIsInFront.new,
+);
 
 final appLifecycleServiceProvider = Provider<AppLifecycleService>(
   AppLifecycleService.new,

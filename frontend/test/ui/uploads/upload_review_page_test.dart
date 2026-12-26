@@ -12,16 +12,20 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/destination.dart';
+import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/models/library_permission_text.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
-import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -308,7 +312,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('7-R1-01 the sheet confirms the item and version it was '
+  testWidgets('the sheet confirms the item and version it was '
       'opened for, even after the review moved on', (tester) async {
     fake.show(fakeReviewView('a', version: 3));
     await pump(tester);
@@ -485,8 +489,7 @@ void main() {
     fake.changed();
     await tester.pump();
     await tester.tap(find.text('View track'));
-    await tester.pumpAndSettle();
-    expect(find.byType(GetInfoPage), findsOneWidget);
+    expect(_openedPages(tester), const [OpenGetInfo(TrackScope(_track))]);
     await teardownTree(tester);
   });
 
@@ -659,7 +662,7 @@ void main() {
 
   // While this item's preview plays, Pause stays reachable even when the
   // item can no longer be previewed (after Confirm, offline).
-  testWidgets('r1 #9 Pause preview stays available while this item plays', (
+  testWidgets('Pause preview stays available while this item plays', (
     tester,
   ) async {
     fake.show(fakeReviewView('a', state: 'review_submitted'));
@@ -692,3 +695,9 @@ void main() {
     await teardownTree(tester);
   });
 }
+
+/// The pages that are open on the shown tab.
+List<Destination> _openedPages(WidgetTester tester) =>
+    ProviderScope.containerOf(
+      tester.element(find.byType(UploadReviewPage)),
+    ).read(navigationProvider).pages;

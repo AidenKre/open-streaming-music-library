@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
-import 'package:frontend/playback/audio_providers.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// A conversion target the user picked (or a still-valid preset): the
 /// target codec, plus a bitrate when the codec is lossy (null for a lossless
@@ -83,9 +83,25 @@ class ConversionService {
   /// server's `job_active` guard makes a repeat harmless).
   static const _busyResends = 2;
 
-  /// Online + not loaded in the player + a fresh completed sync + no pending
-  /// edit for the track + the track still exists + the server advertises
-  /// convert with an allowed target. A valid preset skips the target pick.
+  /// Why nothing is converted after a fresh sync that ended with [end]; null
+  /// when the library is up to date.
+  static ConversionRefused? _refusalBySync(SyncLine? end) => switch (end) {
+    NoSyncLine() => null,
+    // Another try cannot help.
+    SyncRefusedLine(message: final sentence?) ||
+    ServerRestoredLine(message: final sentence?) => ConversionRefused(sentence),
+    null ||
+    SyncingLine() ||
+    SyncFailedLine() ||
+    SyncRefusedLine() ||
+    ServerRestoredLine() => const ConversionRefused(
+      "Couldn't sync with the server. Try again.",
+    ),
+  };
+
+  /// Online + a fresh completed sync + no pending edit for the track + the
+  /// track still exists + the server advertises convert with an allowed target.
+  /// A valid preset skips the target pick.
   ///
   /// Never trusts a possibly-stale in-memory track: the revision the job is
   /// based on is only read after the fresh sync.
@@ -104,28 +120,14 @@ class ConversionService {
         "You're offline. Converting needs the server.",
       );
     }
-    if (_isLoadedInPlayer(uuidId)) {
-      return const ConversionRefused(convertWhilePlayingMessage);
-    }
     // Also read before the first wait, for when the ref is
     // disposed by the time the capabilities are checked; while it is alive
     // they are re-read there, so a refresh during the sync counts. Riverpod
     // ignores an unawaited `.future`: an early refusal leaves no stray error.
     final appInfoBeforeSync = _ref.read(appInfoProvider.future);
 
-    final outcome = await syncNotifier.syncFreshForUserAction();
-    if (outcome != SyncFreshOutcome.ok) {
-      // The server's own sentence when this call's library sync was refused
-      // for good (such as an unusable library folder): trying again cannot
-      // help. When no sync ran, an earlier sentence is not this call's reason.
-      final refusal = outcome == SyncFreshOutcome.refused && _ref.mounted
-          ? _ref.read(trackSyncProvider).value?.libraryRefusal
-          : null;
-      if (refusal != null) return ConversionRefused(refusal);
-      return const ConversionRefused(
-        "Couldn't sync with the server. Try again.",
-      );
-    }
+    final end = await syncNotifier.syncFreshForUserAction();
+    if (_refusalBySync(end) case final refusal?) return refusal;
 
     if (await db.pendingWriteMode(uuidId) != null) {
       return const ConversionRefused(
@@ -135,9 +137,7 @@ class ConversionService {
 
     final current = await browse.getTrack(uuidId);
     if (current == null) {
-      return const ConversionRefused(
-        'This track is no longer in your library.',
-      );
+      return const ConversionRefused(trackGoneMessage);
     }
 
     final appInfo = await (_ref.mounted
@@ -173,13 +173,11 @@ class ConversionService {
   }
 
   /// Enqueue the confirmed conversion. Null when enqueued, else the message
-  /// to show (the player-loaded rule is re-checked here).
+  /// to show.
   Future<String?> submit(
     ConversionDraft draft,
     ConvertTargetChoice choice,
   ) async {
-    // Re-checked: playback may have started while the sheets were open.
-    if (_isLoadedInPlayer(draft.uuidId)) return convertWhilePlayingMessage;
     final jobsNotifier = _ref.read(conversionJobsProvider.notifier);
     for (var resends = 0; ; resends++) {
       try {
@@ -202,10 +200,6 @@ class ConversionService {
           final wait = e.retryAfter ?? const Duration(seconds: 1);
           if (wait <= RetryPolicy.standard.maxRetryAfter) {
             await _delay(wait);
-            // Playback may have started during the wait.
-            if (_isLoadedInPlayer(draft.uuidId)) {
-              return convertWhilePlayingMessage;
-            }
             continue;
           }
         }
@@ -237,21 +231,6 @@ class ConversionService {
   /// Retry after a read that failed).
   Future<void> refreshAll() =>
       _ref.read(conversionJobsProvider.notifier).refreshAll();
-
-  /// TEMPORARY GUARD -- NOT A PERMANENT FIX. Converting the track this
-  /// device is playing swaps its master file mid-stream: the player keeps
-  /// issuing byte-range requests for offsets in the OLD file, which the
-  /// server then answers from the NEW one (416s, or bytes from the middle of
-  /// a different encoding -> noise/skips). Refusing to convert the current
-  /// track (playing or paused -- a paused track resumes with more range
-  /// requests) covers the common case only. It does NOT cover: another
-  /// device streaming the track, a job queued before playback started, the
-  /// player's preloaded next track, or master-file tag edits (same
-  /// swap problem). The real fix is versioned stream URLs (`?v=<revision>`,
-  /// server rejects stale versions) plus the player reloading the current
-  /// source when its revision changes. Remove this guard once that lands.
-  bool _isLoadedInPlayer(String uuidId) =>
-      _ref.read(currentTrackProvider)?.uuidId == uuidId;
 }
 
 /// Whether the per-track "Convert…" entry should be offered at all: online,
@@ -271,10 +250,6 @@ bool canConvertTrack({
 
 bool _advertisesConvert(AppInfo appInfo) =>
     appInfo.entity('track')?.actions.contains('convert') ?? false;
-
-@visibleForTesting
-const convertWhilePlayingMessage =
-    'This track is loaded in the player. Stop or skip it before converting.';
 
 /// [presetCodec]/[presetBitrateKbps] as a choice, if still valid for this
 /// track and server; null means "ask the user".
@@ -303,20 +278,15 @@ ConvertTargetChoice? _presetChoice(
 /// earlier change before it answered and looks again at its next start, so
 /// trying again sooner does not help. Where it knows the job's own sentence
 /// it sends it as `message`.
-String _pendingRecoveryMessage(ApiException error) {
-  final message = error.details?['message'];
-  if (message is String && message.isNotEmpty) return message;
-  return 'The server has not finished an earlier change to this track. '
-      'The server checks this track at its next start.';
-}
+String _pendingRecoveryMessage(ApiException error) =>
+    error.serverSentence ??
+    'The server has not finished an earlier change to this track. '
+        'The server checks this track at its next start.';
 
 /// The text for a 409 `track_pending_deletion`: the server's own sentence
 /// when it sent one, else the same words.
-String _pendingDeletionMessage(ApiException error) {
-  final message = error.details?['message'];
-  if (message is String && message.isNotEmpty) return message;
-  return 'This track is being deleted.';
-}
+String _pendingDeletionMessage(ApiException error) =>
+    error.serverSentence ?? 'This track is being deleted.';
 
 /// User-facing text for a failed `POST /jobs`. Never shows the raw
 /// `ApiException(...)` string.

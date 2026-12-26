@@ -223,6 +223,11 @@ class StorageLedger:
         )
         self._admitter(nbytes, counts, credit)(totals)
 
+    def lower(self, reservation_id: int, nbytes: int) -> None:
+        """Give back ``nbytes`` of a reservation, or all it still holds when that is less."""
+        _non_negative_int("nbytes", nbytes)
+        self._database.lower_storage(reservation_id, nbytes)
+
     def release(self, reservation_id: int) -> bool:
         return self._database.release_storage(reservation_id)
 

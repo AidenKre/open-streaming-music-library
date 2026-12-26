@@ -561,7 +561,7 @@ void main() {
       },
     );
 
-    test('review: a 409 handled after Keep server version quarantines '
+    test('a 409 handled after Keep server version quarantines '
         'nothing', () async {
       await repo.insertLocal(token, _event('mine', seconds: 30.5));
       // The user resolves while a POST of the old payload is in flight…
