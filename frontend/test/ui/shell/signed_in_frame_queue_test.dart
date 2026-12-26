@@ -225,6 +225,23 @@ void _coveredTests() {
     await teardownTree(tester);
   });
 
+  testWidgets('a window that grows wide on the Queue tab without room for the '
+      'panel opens the player, but no second one over it', (tester) async {
+    await _stage.show(tester);
+    await _stage.play(tester);
+    for (final isOpen in [false, true]) {
+      await tapFrameTab(tester, 'Queue');
+      if (isOpen) effectsOf(tester).open(const OpenPlayer());
+      await drawMotion(tester);
+
+      await _resize(tester, _narrowWideWindow);
+      expect(_player, findsOneWidget, reason: 'player open before: $isOpen');
+      await _closePlayer(tester);
+      await _resize(tester, phoneWindow);
+    }
+    await teardownTree(tester);
+  });
+
   testWidgets('a window that grows wide on the Queue tab under a dialog over '
       'the app leaves it open and unanswered', (tester) async {
     await _stage.show(tester);

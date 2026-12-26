@@ -145,9 +145,15 @@ class _SignedInFrameState extends ConsumerState<SignedInFrame>
     }
   }
 
-  /// For a window that grew wide on the Queue tab.
-  void _replaceQueueTab() =>
-      _queuePlace == .docked ? _showDocked() : _openQueue();
+  /// For a window that grew wide on the Queue tab. Without room for the queue
+  /// the player takes its place, but not over what covers the frame already.
+  void _replaceQueueTab() {
+    if (_queuePlace == .docked) {
+      _showDocked();
+    } else if (ModalRoute.of(context)!.isCurrent) {
+      _openQueue();
+    }
+  }
 
   void _showDocked() {
     if (!ref.read(queueDockedProvider)) _toggleDocked();
