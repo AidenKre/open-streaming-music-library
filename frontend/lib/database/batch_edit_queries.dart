@@ -323,6 +323,7 @@ mixin _BatchEditQueries
     entryId,
     const PendingEditsCompanion(
       status: Value(PendingEditStatus.sent),
+      sent: Value(true),
       rejectionReason: Value(null),
     ),
   );
