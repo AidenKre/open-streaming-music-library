@@ -68,5 +68,12 @@ void main() {
         );
       }
     });
+
+    test('a source in PCM is called WAV', () {
+      expect(
+        warn(source: 'pcm_s16le').body,
+        contains('lossless WAV original to lossy AAC'),
+      );
+    });
   });
 }

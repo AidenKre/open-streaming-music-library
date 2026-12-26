@@ -4,15 +4,14 @@ mixin _AutocompleteQueries on _$AppDatabase {
   // ── Metadata autocomplete ─────────────────────────────────────────────
   //
   // Case-insensitive prefix suggestions drawn from the synced library, for the
-  // Get Info form. Artist / album match `name_lower` with LIKE, which is
-  // case-insensitive while the `name_lower` indexes are not, so they scan the
-  // (small) entity tables; genre has no entity table so it rides the NOCASE
-  // `idx_genre_nocase`.
+  // Get Info form. Artist / album match `name_lower` with LIKE, which cannot
+  // use a plain index, so they scan the (small) entity tables; genre has no
+  // entity table so it rides the NOCASE `idx_genre_nocase`.
 
   /// Suggestions for the `artist` and `album_artist` fields.
   Future<List<String>> artistSuggestions(String prefix, {int limit = 8}) {
     return _prefixSuggestions(
-      "SELECT name FROM artists WHERE name_lower LIKE ? ESCAPE '\\' "
+      "SELECT DISTINCT name FROM artists WHERE name_lower LIKE ? ESCAPE '\\' "
       'ORDER BY name LIMIT ?',
       column: 'name',
       pattern: '${_escapeLike(prefix.trim().toLowerCase())}%',
