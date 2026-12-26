@@ -2,6 +2,7 @@
 // was made on: it asks the person, and writes nothing over what they never saw.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/metadata_edit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
@@ -14,6 +15,7 @@ void main() {
   _hiddenChangeTests();
   _syncWhileReadingTests();
   _unknownFieldTests();
+  _oldFormAnswerTests();
 }
 
 Future<EditOutboxHarness> _offlineApp(EditServer server) async {
@@ -174,6 +176,40 @@ void _unknownFieldTests() {
       await _send(h);
       expect(server.tracks['b']!.fields['composer'], 'Theirs');
       expect((await h.entries()).single.status, PendingEditStatus.conflicted);
+    });
+  }
+}
+
+/// A form that was open before a question and is saved as its answer.
+void _oldFormAnswerTests() {
+  for (final hasLaterEdit in [false, true]) {
+    test('a form that did not show a changed tag asks again when saved as the '
+        'answer${hasLaterEdit ? ', joined with a later edit' : ''}', () async {
+      final server = EditServer();
+      final h = await _offlineApp(server);
+      await h.editTrack('b', {'title': 'Mine'});
+      if (hasLaterEdit) {
+        server.patches.loseAnswerOnce(saved: false);
+        await _send(h);
+        h.offline = true;
+        await h.editTrack('b', {'track_number': 7});
+      }
+      final seen = await h.db.readEditableColumns('b');
+      server.change('b', {'genre': 'Pop'});
+      await _send(h);
+
+      await h.outbox.enqueue(
+        uuidId: 'b',
+        edit: const MetadataEdit.empty()
+            .set('title', 'Mine 2')
+            .set('genre', 'Rock'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 1,
+        seenTags: seen,
+      );
+      await _send(h);
+      expect(server.valuesOf('genre')['b'], 'Pop');
+      expect((await h.entries()).first.status, PendingEditStatus.conflicted);
     });
   }
 }

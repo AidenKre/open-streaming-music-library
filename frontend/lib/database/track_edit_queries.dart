@@ -55,7 +55,8 @@ mixin _TrackEditQueries
   /// ones as one of its own. One that replaces every field of the edit in
   /// conflict answers that question, and builds on the version it was about; a
   /// year or a date replaces both. A rejected edit was undone and is not shown
-  /// any more.
+  /// any more. An answer from a form that shows a field it writes with another
+  /// value than the track has now was opened before that: it asks again.
   ///
   /// [baseRevision] is the version the person saw, with the tags [seenTags].
   /// If it is one that their own edits have replaced since, the edit builds on
@@ -71,6 +72,11 @@ mixin _TrackEditQueries
     final taken = await _takenInBy(uuid, edit);
     final (:answered, :rejected, joined: _) = taken;
     var joined = taken.joined;
+    // Read before anything is undone: a form opened now shows these.
+    final isUnseen =
+        answered != null &&
+        seenTags != null &&
+        await _showsOther(uuid, edit, seenTags);
     final mode = Value(_modeWith(writeMode, [joined, answered]).wire);
     if (answered != null) await _undoEdit(answered);
     for (final over in [?answered, ?rejected]) {
@@ -119,8 +125,34 @@ mixin _TrackEditQueries
         now: {uuid: original},
       );
     }
+    if (isUnseen) {
+      await _askAgain(joined?.id ?? added!.$1, answered.serverRevision);
+    }
     await applyOptimisticTrackEdit(uuid, withYearAndDate(edit.toPayload()));
   });
+
+  /// Whether a field that [edit] writes on the track [uuid] shows another value
+  /// now than [seen], on the form it was made on.
+  Future<bool> _showsOther(
+    String uuid,
+    MetadataEdit edit,
+    Map<String, Object?> seen,
+  ) async {
+    final shown = await readEditableColumns(uuid);
+    return withYearAndDate(
+      edit.toPayload(),
+    ).keys.any((field) => seen[field] != shown[field]);
+  }
+
+  /// The edit [entryId] answers a question from a form that did not show what
+  /// it writes over: it asks in turn.
+  Future<void> _askAgain(int entryId, int? serverRevision) async {
+    await setTrackEditInConflict(entryId, serverRevision);
+    await _writeEntry(
+      entryId,
+      const PendingEditsCompanion(tagsChanged: Value(true)),
+    );
+  }
 
   /// The write mode [edit] of the track [uuid] is queued with when the person
   /// asks for [requested].
