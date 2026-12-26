@@ -21,11 +21,6 @@ from app.models.track import Track
 class CoverArtPart(DatabaseCore):
     """The shared ``cover_arts`` rows and a track's reference to one."""
 
-    def get_cover_art_file_paths(self) -> set[str]:
-        with self._connection() as conn:
-            rows = conn.execute("SELECT file_path FROM cover_arts").fetchall()
-        return {row[0] for row in rows}
-
     _COVER_ART_SELECT = "SELECT id, sha256, phash, phash_prefix, file_path FROM cover_arts"
 
     @staticmethod

@@ -1,12 +1,18 @@
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/recently_added_item.dart';
+import 'package:frontend/models/ui/album_downloads.dart';
+import 'package:frontend/models/ui/album_file_facts.dart';
+import 'package:frontend/models/ui/album_summary.dart';
 import 'package:frontend/models/ui/album_ui.dart';
+import 'package:frontend/models/ui/artist_facts.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
-
-/// Entity kinds a [BrowseRepository.search] can be asked for.
-enum SearchType { artists, albums, tracks }
 
 /// What a search answers: at most the requested number of rows per kind, and
 /// per kind whether MORE matches exist than the rows returned (the
@@ -64,6 +70,55 @@ class BrowseRepository {
         .map((rows) => rows.map(AlbumUI.fromQueryRow).toList(growable: false));
   }
 
+  /// The live summary of [album], over the tracks [watchTracks] lists for it.
+  /// An album that got another artist is found by the one it had. Null while
+  /// the library has no such album or no track of it.
+  Stream<AlbumSummary?> watchAlbumSummary(AlbumScope album) {
+    return _db
+        .watchAlbumSummary(album.albumId)
+        .map(
+          (rows) => rows.isEmpty ? null : AlbumSummary.fromQueryRow(rows.first),
+        );
+  }
+
+  /// The live [AlbumFileFacts] of each of [albumIds], by album id, read in one
+  /// statement however many there are, over the tracks [watchTracks] lists for
+  /// the album. An album without such a track is absent.
+  Stream<Map<int, AlbumFileFacts>> watchAlbumFileFacts(Iterable<int> albumIds) {
+    return _db
+        .watchAlbumFileFacts(albumIds)
+        .map(
+          (rows) => {
+            for (final row in rows)
+              row.read<int>('id'): AlbumFileFacts.fromQueryRow(row),
+          },
+        );
+  }
+
+  /// The live downloads of every album that has one, or only of [albumIds]: at
+  /// most the first [limit] by the room they take on this device, the largest
+  /// first and an unknown room last, then [CollectionOrdering.albumsByTitle].
+  /// Counts the tracks [LibraryFilter.downloaded] keeps.
+  Stream<DownloadsByAlbum> watchDownloadsByAlbum({
+    Iterable<int>? albumIds,
+    int? limit,
+  }) {
+    return _db
+        .watchDownloadsByAlbum(
+          albumIds: albumIds,
+          equalSizes: CollectionOrdering.albumsByTitle,
+          limit: limit,
+        )
+        .map(
+          (rows) => (
+            albums: rows
+                .map(AlbumDownloads.fromQueryRow)
+                .toList(growable: false),
+            albumCount: rows.isEmpty ? 0 : rows.first.read<int>('album_count'),
+          ),
+        );
+  }
+
   // ── Artists ─────────────────────────────────────────────────────────────
 
   Stream<List<ArtistUI>> watchArtists({
@@ -73,12 +128,249 @@ class BrowseRepository {
   }) {
     return _db
         .watchArtists(
-          orderBy: CollectionOrdering.artists,
+          orderBy: CollectionOrdering.artistsByName,
           limit: limit,
           downloadedOnly: _gridDownloadedOnly(downloadedOnly, offline),
         )
         .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
   }
+
+  /// The artist [id], live. Null while the library does not have them; one
+  /// without a track is there.
+  Stream<ArtistUI?> watchArtist(int id) => _db
+      .watchArtist(id)
+      .map((rows) => rows.isEmpty ? null : ArtistUI.fromQueryRow(rows.first));
+
+  /// The live facts of each of [artistIds], by artist id, read in one
+  /// statement however many there are. The numbers are those of [watchCount]
+  /// for the artist with the same filter. An id the library does not have is
+  /// absent; an artist of whom the filter keeps nothing has zeros.
+  Stream<Map<int, ArtistFacts>> watchArtistFacts(
+    Iterable<int> artistIds, {
+    bool downloadedOnly = false,
+  }) {
+    return _db
+        .watchArtistFacts(
+          artistIds,
+          albumOrder: CollectionOrdering.artistAlbums,
+          maxCovers: ArtistFacts.maxCovers,
+          downloadedOnly: downloadedOnly,
+        )
+        .map(
+          (rows) => {
+            for (final row in rows)
+              row.read<int>('id'): ArtistFacts.fromQueryRow(row),
+          },
+        );
+  }
+
+  // ── Library lists ───────────────────────────────────────────────────────
+
+  // Each list is live and holds the rows of its [ListQuery] in its order:
+  // [offset] rows are skipped, then at most [limit] returned (null: all the
+  // rest). An artist or album without a track is not listed, and albums leave
+  // single groupings out. A query of a kind the list does not hold is an
+  // [ArgumentError].
+
+  Stream<List<ArtistUI>> watchArtistRows(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) {
+    _checkKind(query, const {MediaKind.artists});
+    return _db
+        .selectArtistList(
+          query,
+          orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+          limit: limit,
+          offset: offset,
+        )
+        .watch()
+        .map((rows) => rows.map(ArtistUI.fromQueryRow).toList(growable: false));
+  }
+
+  Stream<List<AlbumUI>> watchAlbumRows(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) {
+    _checkKind(query, const {MediaKind.albums});
+    return _db
+        .selectAlbumList(
+          query,
+          orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+          limit: limit,
+          offset: offset,
+        )
+        .watch()
+        .map((rows) => rows.map(AlbumUI.fromQueryRow).toList(growable: false));
+  }
+
+  /// Tracks or singles; a single is a track of a single grouping.
+  Stream<List<TrackUI>> watchTrackRows(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) {
+    _checkKind(query, const {MediaKind.singles, MediaKind.tracks});
+    final order = CollectionOrdering.tracksListedBy(query);
+    return _db
+        .watchTrackList(
+          query,
+          albumOrder: order.albums,
+          orderBy: order.tracks,
+          limit: limit,
+          offset: offset,
+        )
+        .map((rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false));
+  }
+
+  static void _checkKind(ListQuery query, Set<MediaKind> held) {
+    if (!held.contains(query.kind)) {
+      throw ArgumentError.value(query.kind, 'query.kind', 'not in this list');
+    }
+  }
+
+  /// Live number of rows of the whole list of [query], of any kind.
+  Stream<int> watchCount(ListQuery query) => _db.watchListCount(query);
+
+  /// The rows of the list of [query], of any kind, each with the time it was
+  /// added.
+  Stream<List<RecentlyAddedItem>> watchRecentlyAdded(
+    ListQuery query, {
+    int? limit,
+    int offset = 0,
+  }) => switch (query.kind) {
+    MediaKind.artists =>
+      _db
+          .selectArtistList(
+            query,
+            orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+            withAddedAt: true,
+            limit: limit,
+            offset: offset,
+          )
+          .watch()
+          .map(
+            (rows) => [
+              for (final row in rows)
+                RecentlyAddedArtist(
+                  ArtistUI.fromQueryRow(row),
+                  addedAt: row.read<int>('added_at'),
+                ),
+            ],
+          ),
+    MediaKind.albums =>
+      _db
+          .selectAlbumList(
+            query,
+            orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+            withAddedAt: true,
+            limit: limit,
+            offset: offset,
+          )
+          .watch()
+          .map(
+            (rows) => [
+              for (final row in rows)
+                RecentlyAddedAlbum(
+                  AlbumUI.fromQueryRow(row),
+                  addedAt: row.read<int>('added_at'),
+                ),
+            ],
+          ),
+    MediaKind.singles || MediaKind.tracks => watchTrackRows(
+      query,
+      limit: limit,
+      offset: offset,
+    ).map((rows) => [for (final track in rows) RecentlyAddedTrack(track)]),
+  };
+
+  /// What the list of [query] has to play, live.
+  Stream<TracksInList> watchTracksInList(ListQuery query) =>
+      _db.watchTracksInList(query);
+
+  /// The uuids of the whole list of [query], of tracks or singles.
+  Future<List<String>> getListTrackUuids(ListQuery query) {
+    _checkKind(query, const {MediaKind.singles, MediaKind.tracks});
+    final order = CollectionOrdering.tracksListedBy(query);
+    return _db.getListTrackUuids(
+      query,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+    );
+  }
+
+  /// The ids of the whole list of [query], of artists.
+  Future<List<int>> getListArtistIds(ListQuery query) async {
+    _checkKind(query, const {MediaKind.artists});
+    final rows = await _db
+        .selectArtistList(
+          query,
+          orderBy: CollectionOrdering.artistsSortedBy(query.sort),
+          idsOnly: true,
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  /// The ids of the whole list of [query], of albums.
+  Future<List<int>> getListAlbumIds(ListQuery query) async {
+    _checkKind(query, const {MediaKind.albums});
+    final rows = await _db
+        .selectAlbumList(
+          query,
+          orderBy: CollectionOrdering.albumsSortedBy(query.sort),
+          idsOnly: true,
+        )
+        .get();
+    return [for (final row in rows) row.read<int>('id')];
+  }
+
+  /// For each of [artistIds] the uuids of those tracks [getTracksForScope]
+  /// gives for that artist that all [filters] keep, in its order; an artist
+  /// without one is left out.
+  Future<Map<int, List<String>>> getTrackUuidsByArtist(
+    List<int> artistIds, {
+    required Set<LibraryFilter> filters,
+  }) {
+    final order = CollectionOrdering.artistTracks;
+    return _db.getTrackUuidsByArtist(
+      artistIds,
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+      filters: filters,
+    );
+  }
+
+  /// [getTrackUuidsByArtist] for albums, each with its own artist.
+  Future<Map<int, List<String>>> getTrackUuidsByAlbum(
+    List<int> albumIds, {
+    required Set<LibraryFilter> filters,
+  }) => _db.getTrackUuidsByAlbum(
+    albumIds,
+    orderBy: CollectionOrdering.albumTracks,
+    filters: filters,
+  );
+
+  /// Whether [filter] keeps any of the tracks that [getTrackUuidsByArtist]
+  /// gives for [artistIds] or [getTrackUuidsByAlbum] for [albumIds], or any of
+  /// [uuids]. It reads none of them.
+  Future<bool> hasTrackAmong({
+    required List<int> artistIds,
+    required List<int> albumIds,
+    required List<String> uuids,
+    required LibraryFilter filter,
+  }) => _db.hasTrackAmong(
+    artistIds: artistIds,
+    albumIds: albumIds,
+    uuids: uuids,
+    filter: filter,
+  );
+
+  /// Those of [uuids] whose tracks have a usable file on this device.
+  Future<Set<String>> getDownloadedUuids(List<String> uuids) =>
+      _db.getDownloadedUuids(uuids);
 
   // ── Tracks ──────────────────────────────────────────────────────────────
 
@@ -175,37 +467,19 @@ class BrowseRepository {
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
-  /// An artist's tracks: the albums in the artist grid's order
-  /// ([CollectionOrdering.artistAlbums]), each album's tracks in
-  /// [CollectionOrdering.albumTracks]. Both orders are SQL; this only groups
-  /// the ordered track rows by album, so neither is re-implemented in Dart.
+  /// An artist's tracks in [CollectionOrdering.artistTracks].
   Future<List<TrackUI>> _tracksForArtist(
     int artistId, {
     required bool downloadedOnly,
-  }) {
-    return _db.transaction(() async {
-      final albumRows = await _db.getAlbums(
-        artistId: artistId,
-        orderBy: CollectionOrdering.artistAlbums,
-      );
-      final trackRows = await _db.getTracks(
-        orderBy: CollectionOrdering.albumTracks,
-        artistId: artistId,
-        downloadedOnly: downloadedOnly,
-      );
-      final byAlbum = <int?, List<TrackUI>>{};
-      for (final row in trackRows) {
-        final track = TrackUI.fromQueryRow(row);
-        (byAlbum[track.albumId] ??= []).add(track);
-      }
-      return [
-        for (final album in albumRows)
-          ...?byAlbum.remove(album.read<int>('id')),
-        // A track whose album is not among the artist's own albums (should
-        // not happen with server-assigned ids) still plays, after them.
-        for (final rest in byAlbum.values) ...rest,
-      ];
-    });
+  }) async {
+    final order = CollectionOrdering.artistTracks;
+    final rows = await _db.getTracks(
+      albumOrder: order.albums,
+      orderBy: order.tracks,
+      artistId: artistId,
+      downloadedOnly: downloadedOnly,
+    );
+    return rows.map(TrackUI.fromQueryRow).toList(growable: false);
   }
 
   /// [tracks] read again whole from the DB (one query, bounded by the list's
@@ -257,33 +531,33 @@ class BrowseRepository {
 
   // ── Search ──────────────────────────────────────────────────────────────
 
-  /// The one FTS search used by every search surface: the global Search page
+  /// The one search used by every search surface: the global Search page
   /// asks for all [types], an in-page browse search for just its own, and
-  /// Home reuses the same call. [downloadedOnly] is applied inside
-  /// the FTS query (before the per-type LIMIT), so a low-ranked downloaded
-  /// match is never cut off. Keep [limitPerType] well under 999: hydration
-  /// binds one SQL variable per hit.
+  /// Home reuses the same call. [downloadedOnly] is applied inside the query
+  /// of the matches (before the per-type LIMIT), so a low-ranked downloaded
+  /// match is never cut off. [limitPerType] is at most [idsPerStatement]: one
+  /// statement reads the rows of the hits.
   Future<LibrarySearchResults> search(
     String query, {
-    Set<SearchType> types = const {
-      SearchType.artists,
-      SearchType.albums,
-      SearchType.tracks,
+    Set<ItemKind> types = const {
+      ItemKind.artist,
+      ItemKind.album,
+      ItemKind.track,
     },
     int limitPerType = 5,
     bool downloadedOnly = false,
   }) async {
     // SQLite reads a negative LIMIT as "no limit".
     assert(
-      limitPerType > 0 && limitPerType < 999,
-      'limitPerType must be in 1..998, got $limitPerType',
+      limitPerType > 0 && limitPerType <= idsPerStatement,
+      'limitPerType must be in 1..$idsPerStatement, got $limitPerType',
     );
     if (types.isEmpty) return emptySearchResults;
     final results = await _db.getSearchResults(
       query,
-      searchArtists: types.contains(SearchType.artists),
-      searchAlbums: types.contains(SearchType.albums),
-      searchTracks: types.contains(SearchType.tracks),
+      searchArtists: types.contains(ItemKind.artist),
+      searchAlbums: types.contains(ItemKind.album),
+      searchTracks: types.contains(ItemKind.track),
       limitPerType: limitPerType,
       downloadedOnly: downloadedOnly,
     );
