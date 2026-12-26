@@ -25,15 +25,18 @@ mixin _NewerVersionQueries
         _MovedTrackQueries,
         _BatchEditQueries {
   /// Whether [server] is a newer version than [base] that still has every tag
-  /// in [originalJson], those the edit was made on.
+  /// in [originalJson], those the edit was made on. Of an edit that writes a
+  /// field this app does not compare, that is never known.
   static bool _hasNewVersionOnly(
     ClientTrackDto server, {
     required int? base,
     required String? originalJson,
     required bool tagsChanged,
+    required Iterable<String> written,
   }) {
     final original = _decodeFields(originalJson ?? '{}');
     return !tagsChanged &&
+        written.every(editableMetadataColumns.contains) &&
         base != null &&
         server.revision > base &&
         original.isNotEmpty &&
@@ -48,6 +51,7 @@ mixin _NewerVersionQueries
       base: entry.baseRevision,
       originalJson: entry.originalValuesJson,
       tagsChanged: entry.tagsChanged,
+      written: entry.values.keys,
     );
     if (!isUnchanged) return false;
     await _writeEntry(
@@ -82,13 +86,17 @@ mixin _NewerVersionQueries
               (t) => t.editId.equals(entryId) & t.uuidId.equals(server.uuidId),
             ))
             .getSingleOrNull();
-    return track != null &&
-        _hasNewVersionOnly(
-          server,
-          base: track.baseRevision,
-          originalJson: track.originalValuesJson,
-          tagsChanged: track.tagsChanged,
-        );
+    if (track == null) return false;
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(entryId))).getSingle();
+    return _hasNewVersionOnly(
+      server,
+      base: track.baseRevision,
+      originalJson: track.originalValuesJson,
+      tagsChanged: track.tagsChanged,
+      written: _decodeFields(track.valuesJson ?? entry.valuesJson).keys,
+    );
   }
 
   /// The batch [entryId] waits to be sent again on [versions] of its tracks,

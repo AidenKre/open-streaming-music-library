@@ -13,6 +13,7 @@ void main() {
   _leftBatchTests();
   _hiddenChangeTests();
   _syncWhileReadingTests();
+  _unknownFieldTests();
 }
 
 Future<EditOutboxHarness> _offlineApp(EditServer server) async {
@@ -156,4 +157,23 @@ void _syncWhileReadingTests() {
     expect(await h.db.revisionOf(uuid), server.tracks[uuid]!.revision);
     expect(server.batches.last['tracks'], hasLength(2));
   });
+}
+
+/// A field that the server offers and this app does not know.
+void _unknownFieldTests() {
+  for (final isAlbum in [false, true]) {
+    test('${isAlbum ? 'an album edit' : 'an edit'} of a field that this app '
+        'does not know asks about a newer version', () async {
+      final server = EditServer();
+      final h = await _offlineApp(server);
+      isAlbum
+          ? await h.editAll(firstAlbum, ['b', 'a'], {'composer': 'Mine'})
+          : await h.editTrack('b', {'composer': 'Mine'});
+      server.change('b', {'composer': 'Theirs'});
+
+      await _send(h);
+      expect(server.tracks['b']!.fields['composer'], 'Theirs');
+      expect((await h.entries()).single.status, PendingEditStatus.conflicted);
+    });
+  }
 }
