@@ -14,11 +14,8 @@ void main() {
     final lines = <String>[];
     api.setLogSinkForTest(lines.add);
 
-    final response = await api.send(
-      () => http.Request(
-        'GET',
-        Uri.parse('http://srv:1/tracks/abc/stream?quality=256&secret=s3'),
-      ),
+    final response = await api.getStream(
+      Uri.parse('http://srv:1/tracks/abc/stream?quality=256&secret=s3'),
     );
     await response.stream.drain<void>();
 

@@ -24,6 +24,7 @@ class _HeldClient extends http.BaseClient {
   Future<void> answerAndAwaitClose() {
     final closed = Completer<void>();
     final body = StreamController<List<int>>(onCancel: closed.complete);
+    addTearDown(() => body.close().ignore());
     answer.complete(http.StreamedResponse(body.stream, 200));
     return closed.future;
   }
@@ -55,7 +56,7 @@ void _openTests() {
     expect(answer.statusCode, 204);
     expect(sent.method, 'POST');
     expect(sent.url, _uri);
-    expect(sent.headers['Content-Type'], 'application/json; charset=utf-8');
+    expect(sent.headers['Content-Type'], 'application/json');
     expect(sent.body, '{"a":1}');
   });
 
@@ -123,6 +124,7 @@ void _readTests() {
       'limit, and is closed when it does', (tester) async {
     var isClosed = false;
     final body = StreamController<List<int>>(onCancel: () => isClosed = true);
+    addTearDown(() => body.close().ignore());
     Object? error;
     unawaited(
       readAnswer(

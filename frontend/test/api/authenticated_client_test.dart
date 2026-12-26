@@ -94,11 +94,8 @@ void main() {
     });
 
     test('on send()', () async {
-      final response = await api.send(
-        () => http.Request(
-          'GET',
-          Uri.parse('http://srv:1/tracks/u1/stream?quality=256'),
-        ),
+      final response = await api.getStream(
+        Uri.parse('http://srv:1/tracks/u1/stream?quality=256'),
       );
       await response.stream.drain<void>();
       expect(_auth(inner.requests.single), 'Bearer api-token-A');
@@ -326,10 +323,7 @@ void main() {
           throwsA(isA<TokenWithheldException>()),
         );
         await expectLater(
-          api.send(
-            () =>
-                http.Request('GET', Uri.parse('http://srv:1/tracks/u1/stream')),
-          ),
+          api.getStream(Uri.parse('http://srv:1/tracks/u1/stream')),
           throwsA(isA<TokenWithheldException>()),
         );
         await expectLater(

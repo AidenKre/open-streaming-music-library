@@ -11,9 +11,8 @@ import 'package:frontend/models/app/value_equal.dart';
 /// a `Retry-After` header (seconds or HTTP-date) overrides the backoff up to
 /// [maxRetryAfter].
 ///
-/// [silenceLimit] bounds how long any single attempt may wait for the
-/// HTTP response (the underlying request is not actually cancelled — see the
-/// note at `ApiClient._runAttempt`).
+/// [silenceLimit] is how long the server may send nothing, before its answer
+/// begins and between two parts of it; an attempt that reaches it has failed.
 ///
 /// [triggerOfflineHook] is the policy-level opt-out for the global
 /// network-failure listeners: probes (health check, cover art) want their

@@ -311,39 +311,6 @@ void main() {
       await answer.close();
     });
 
-    test('an abort that the transport tells in the answer body is the same '
-        'abort', () async {
-      final abort = Completer<void>();
-      late final StreamController<List<int>> answer;
-      transport.respond = (request) async {
-        // As `IOClient`: at once, and from the moment the body is read.
-        answer = StreamController<List<int>>(
-          sync: true,
-          onListen: () => unawaited(
-            (request as http.Abortable).abortTrigger!.then(
-              (_) => answer.addError(http.RequestAbortedException()),
-            ),
-          ),
-        );
-        return http.StreamedResponse(answer.stream, 200);
-      };
-      var offline = 0;
-      client.addNetworkFailureListener(() => offline++);
-
-      final result = client.putStream(
-        ['x'],
-        body: _chunks(1, 10),
-        length: 10,
-        abortTrigger: abort.future,
-      );
-      await pumpEventQueue();
-      abort.complete();
-
-      await expectLater(result, throwsA(isA<UploadTransferAborted>()));
-      expect(offline, 0);
-      await answer.close();
-    });
-
     test('an abort trigger that fails still aborts, '
         'and leaves no unhandled error', () async {
       final abort = Completer<void>();

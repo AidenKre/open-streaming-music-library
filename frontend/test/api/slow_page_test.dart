@@ -69,6 +69,7 @@ void _silentTests() {
       MockClient.streaming((request, _) async {
         requests++;
         final body = StreamController<List<int>>(onCancel: () => closed++);
+        addTearDown(() => body.close().ignore());
         body.add(_parts().first);
         return http.StreamedResponse(body.stream, 200);
       }),
