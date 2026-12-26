@@ -1,10 +1,5 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-
-/// The queue `source_type` of a browse list's session: one album's list, or
-/// (null) the whole library.
-String browseQueueSource(AlbumScope? album) =>
-    album == null ? 'library' : 'album';
 
 /// What a library action acts on: one album, one artist, one track,
 /// or an explicit list of tracks. The single source of "which tracks" for
@@ -13,41 +8,56 @@ String browseQueueSource(AlbumScope? album) =>
 ///
 /// Scopes are value-equal so they can key auto-dispose provider families
 /// without leaking an element per rebuild.
-@immutable
-sealed class LibraryScope {
+sealed class LibraryScope extends ValueEqual {
   const LibraryScope();
+
+  /// The album this is a track of; null for anything else and while unknown.
+  AlbumScope? get album;
+
+  /// The artist this album or track is by; null for anything else and while
+  /// unknown.
+  ArtistScope? get artist;
 }
 
-@immutable
-final class AlbumScope extends LibraryScope {
+/// A whole album or a whole artist.
+sealed class CollectionScope extends LibraryScope {
+  const CollectionScope();
+
+  int get artistId;
+}
+
+final class AlbumScope extends CollectionScope {
+  @override
   final int artistId;
   final int albumId;
   const AlbumScope({required this.artistId, required this.albumId});
 
   @override
-  bool operator ==(Object other) =>
-      other is AlbumScope &&
-      other.artistId == artistId &&
-      other.albumId == albumId;
+  AlbumScope? get album => null;
 
   @override
-  int get hashCode => Object.hash(AlbumScope, artistId, albumId);
+  ArtistScope get artist => ArtistScope(artistId: artistId);
+
+  @override
+  List<Object?> get fields => [artistId, albumId];
 
   @override
   String toString() => 'AlbumScope(artist: $artistId, album: $albumId)';
 }
 
-@immutable
-final class ArtistScope extends LibraryScope {
+final class ArtistScope extends CollectionScope {
+  @override
   final int artistId;
   const ArtistScope({required this.artistId});
 
   @override
-  bool operator ==(Object other) =>
-      other is ArtistScope && other.artistId == artistId;
+  AlbumScope? get album => null;
 
   @override
-  int get hashCode => Object.hash(ArtistScope, artistId);
+  ArtistScope? get artist => null;
+
+  @override
+  List<Object?> get fields => [artistId];
 
   @override
   String toString() => 'ArtistScope(artist: $artistId)';
@@ -55,25 +65,31 @@ final class ArtistScope extends LibraryScope {
 
 /// One track. Equal by uuid and download state: a download changes what the
 /// scope can do offline, so it must be a new key for availability.
-@immutable
 final class TrackScope extends LibraryScope {
   final TrackUI track;
   const TrackScope(this.track);
 
   @override
-  bool operator ==(Object other) =>
-      other is TrackScope &&
-      other.track.uuidId == track.uuidId &&
-      other.track.isDownloaded == track.isDownloaded &&
-      other.track.isDownloadDamaged == track.isDownloadDamaged;
+  AlbumScope? get album => switch (track) {
+    TrackUI(:final artistId?, :final albumId?) => AlbumScope(
+      artistId: artistId,
+      albumId: albumId,
+    ),
+    _ => null,
+  };
 
   @override
-  int get hashCode => Object.hash(
-    TrackScope,
+  ArtistScope? get artist => switch (track.artistId) {
+    final artistId? => ArtistScope(artistId: artistId),
+    null => null,
+  };
+
+  @override
+  List<Object?> get fields => [
     track.uuidId,
     track.isDownloaded,
     track.isDownloadDamaged,
-  );
+  ];
 
   @override
   String toString() => 'TrackScope(${track.uuidId})';
@@ -84,32 +100,20 @@ final class TrackScope extends LibraryScope {
 /// damaged clears `isDownloaded`, which already makes a new key. Only the
 /// one-track key ([TrackScope]) keeps a damage term, for the track menu's
 /// damaged-copy actions.
-@immutable
 final class TracksScope extends LibraryScope {
   final List<TrackUI> tracks;
   const TracksScope(this.tracks);
 
   @override
-  bool operator ==(Object other) {
-    if (other is! TracksScope || other.tracks.length != tracks.length) {
-      return false;
-    }
-    for (var i = 0; i < tracks.length; i++) {
-      if (other.tracks[i].uuidId != tracks[i].uuidId ||
-          other.tracks[i].isDownloaded != tracks[i].isDownloaded) {
-        return false;
-      }
-    }
-    return true;
-  }
+  AlbumScope? get album => null;
 
   @override
-  int get hashCode => Object.hash(
-    TracksScope,
-    Object.hashAll([
-      for (final t in tracks) Object.hash(t.uuidId, t.isDownloaded),
-    ]),
-  );
+  ArtistScope? get artist => null;
+
+  @override
+  List<Object?> get fields => [
+    for (final track in tracks) (track.uuidId, track.isDownloaded),
+  ];
 
   @override
   String toString() => 'TracksScope(${tracks.length} tracks)';

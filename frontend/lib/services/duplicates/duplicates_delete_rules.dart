@@ -9,6 +9,10 @@ import 'package:frontend/services/deletion/deletion_text.dart';
 /// The one key of a pair: its two copies' UUIDs, in the server's order.
 String pairKey(String uuidA, String uuidB) => '$uuidA|$uuidB';
 
+extension PairKey on DuplicatePairDto {
+  String get key => pairKey(uuidA, uuidB);
+}
+
 /// A deletion of copy [uuid] submitted from the review of pair [pairKey];
 /// [operation] is the submitted operation's ID.
 typedef SubmittedCopyDeletion = ({
@@ -34,11 +38,11 @@ DeleteJobItem? _itemOf(DeleteJob job, String uuid) {
   return null;
 }
 
-/// Only a rejection, or a finished job that positively says this copy was
-/// not deleted (conflict, busy, failed), frees the pair. Anything else,
-/// unrecognised outcomes included, keeps it blocked.
+/// Only a rejection, a job that is given up, or a finished one that positively
+/// says this copy was not deleted (conflict, busy, failed), frees the pair.
+/// Anything else, unrecognised outcomes included, keeps it blocked.
 bool jobFreesCopy(DeleteJob job, String uuid) {
-  if (job.phase == DeleteJobPhase.rejected) return true;
+  if (job.phase == DeleteJobPhase.rejected || job.isGivenUp) return true;
   if (!job.phase.isTerminal) return false;
   final item = _itemOf(job, uuid);
   return item != null &&
@@ -77,9 +81,7 @@ String? duplicateDeleteStatus(DuplicatePairDto pair, Iterable<DeleteJob> jobs) {
 /// A submitted deletion concerns a pair when it was started on it or
 /// deletes one of its copies (a track can be in several pairs).
 bool _concerns(SubmittedCopyDeletion o, DuplicatePairDto pair) =>
-    o.pairKey == pairKey(pair.uuidA, pair.uuidB) ||
-    o.uuid == pair.uuidA ||
-    o.uuid == pair.uuidB;
+    o.pairKey == pair.key || o.uuid == pair.uuidA || o.uuid == pair.uuidB;
 
 /// A copy of [pair] is being deleted, or was: neither copy may be deleted
 /// again (the other may be the last copy). [jobs] are the session's jobs by

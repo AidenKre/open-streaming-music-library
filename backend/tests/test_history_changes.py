@@ -62,7 +62,13 @@ def _changes(client: AppClient, **params: int) -> dict[str, Any]:
 def test_empty_history(client: AppClient) -> None:
     _track_mutation(client)
     page = _changes(client, after=0)
-    assert page == {"events": [], "nextCursor": None, "latestRevision": 0}
+    assert page == {
+        "events": [],
+        "nextCursor": None,
+        "latestRevision": 0,
+        "startMark": page["startMark"],
+        "restored": False,
+    }
 
 
 def test_one_event_round_trips_every_field(client: AppClient) -> None:
@@ -105,6 +111,8 @@ def test_paging_with_sparse_revisions_and_track_mutations(client: AppClient) -> 
         "events": [],
         "nextCursor": None,
         "latestRevision": latest,
+        "startMark": first["startMark"],
+        "restored": False,
     }
 
 

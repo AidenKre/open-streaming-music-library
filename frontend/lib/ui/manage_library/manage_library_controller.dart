@@ -21,6 +21,7 @@ import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/deletion/server_delete_availability.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 
@@ -188,12 +189,7 @@ class ManageLibraryController extends ChangeNotifier
         }
       }),
     );
-    _subs.add(
-      _ref.container.listen(
-        libraryToolsServerBlockedProvider,
-        (_, _) => _poke(),
-      ),
-    );
+    _subs.add(_ref.container.listen(serverBlockedProvider, (_, _) => _poke()));
     unawaited(_onSelection());
     unawaited(_onJobs());
   }
@@ -269,14 +265,14 @@ class ManageLibraryController extends ChangeNotifier
   @override
   String get receiptsUnreachableText => deletionHistoryUnreachableText(
     libraryToolsUnreachable(
-      blocked: _ref.read(libraryToolsServerBlockedProvider),
+      blocked: _ref.read(serverBlockedProvider),
       refusal: _receiptsRefusal,
     ),
   );
 
   @override
   bool get receiptsRetryHelps =>
-      libraryToolsRetryHelps(_ref.read(libraryToolsServerBlockedProvider));
+      libraryToolsRetryHelps(_ref.read(serverBlockedProvider));
 
   @override
   List<ReceiptView> get receipts => _receipts;
@@ -385,7 +381,7 @@ class ManageLibraryController extends ChangeNotifier
     final shown = {for (final j in ordered) ...idsOf(j)};
     _jobLocal.removeWhere((u, _) => !shown.contains(u));
     final local = _jobLocal;
-    ({String title, String? artist}) names(DeleteJob j, String u) {
+    ({String? title, String? artist}) names(DeleteJob j, String u) {
       DeleteJobItem? item;
       for (final i in j.items) {
         if (i.uuid == u) item = i;
@@ -415,7 +411,7 @@ class ManageLibraryController extends ChangeNotifier
 
   DeleteJobView _viewOf(
     DeleteJob job,
-    ({String title, String? artist}) Function(String) names,
+    ({String? title, String? artist}) Function(String) names,
   ) {
     final rows = job.items.isNotEmpty
         ? [
@@ -445,7 +441,7 @@ class ManageLibraryController extends ChangeNotifier
         for (final r in rows)
           JobTargetView(
             uuid: r.uuid,
-            title: names(r.uuid).title,
+            title: trackTitleOrUnknown(names(r.uuid).title),
             artist: names(r.uuid).artist,
             outcome: r.outcome,
             deleted: r.deleted,

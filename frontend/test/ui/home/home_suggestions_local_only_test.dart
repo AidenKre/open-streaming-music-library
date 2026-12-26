@@ -6,9 +6,9 @@
 // track (a select over QueuePlayer state) and the Home chip controller.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/models/suggestions.dart' show SuggestionRail;
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
@@ -40,9 +40,9 @@ void main() {
           currentTrackProvider.overrideWithValue(null),
         ],
       );
-      final prefs = container.listen(homeLayoutPreferencesProvider, (_, _) {});
+      final prefs = container.listen(settingsProvider, (_, _) {});
       addTearDown(prefs.close);
-      await container.read(homeLayoutPreferencesProvider.future);
+      await container.read(settingsProvider.future);
 
       final controls = container.read(homeSuggestionsControlsProvider);
       await pumpEventQueue();
@@ -69,8 +69,8 @@ void main() {
       await seed.track('t3', artistId: 1, title: 'c', downloaded: true);
       await pumpEventQueue();
       await container
-          .read(homeLayoutPreferencesProvider.notifier)
-          .setHidden('home.rediscover', true);
+          .read(settingsProvider.notifier)
+          .set(Setting.showRediscover, false);
       await pumpEventQueue();
 
       expect(container.exists(httpClientProvider), isFalse);
