@@ -10,7 +10,6 @@
 //    / different-server sheet counts the kept records among what it removes,
 //    and its reset wipes them before the other sign-in is stored.
 // A deliberate Settings log-out still removes them (nothing to take over).
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 
@@ -110,20 +110,11 @@ void main() {
     _log.add('${req.method} ${req.url.path}');
     const json = {'content-type': 'application/json'};
     if ('${req.method} ${req.url.path}' == 'POST /auth/login') {
-      return http.Response(
-        jsonEncode({
-          'token': 'tok-new',
-          'media_token': 'med-new',
-          'server_instance_id': loginInstance,
-          'user': {
-            'id': loginUserId,
-            'username': loginUsername,
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
-        headers: json,
+      return signedInAnswer(
+        userId: loginUserId,
+        username: loginUsername,
+        instanceId: loginInstance,
+        suffix: '-new',
       );
     }
     if ('${req.method} ${req.url.path}' == 'POST /auth/logout') {

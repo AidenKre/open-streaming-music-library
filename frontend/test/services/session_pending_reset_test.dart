@@ -9,8 +9,6 @@
 //  * finishing a pending reset fails: today's sentence, without the raw
 //    error; the reason goes to the session event log as a fixed name. The
 //    marker is kept, so the next launch, connect or sign-in finishes it.
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -120,20 +118,7 @@ void main() {
   http.Client transport() => MockClient((req) async {
     requests.add('${req.method} ${req.url.path}');
     if (req.url.path == '/auth/login') {
-      return http.Response(
-        jsonEncode({
-          'token': 'tok',
-          'media_token': 'med',
-          'server_instance_id': 'inst-1',
-          'user': {
-            'id': testUserId,
-            'username': 'tester',
-            'is_admin': false,
-            'is_master_admin': false,
-          },
-        }),
-        200,
-      );
+      return signedInAnswer();
     }
     if (req.url.path.endsWith('/app/info')) {
       return http.Response(
