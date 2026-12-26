@@ -82,8 +82,8 @@ class LoadedQueue {
   }
 
   /// Has the engine build its streams again.
-  Future<void> rebuildStreams() async {
-    await _engine.rebuildStreams();
+  Future<void> rebuildStreams({required bool keepCurrent}) async {
+    await _engine.rebuildStreams(keepCurrent: keepCurrent);
     _follow();
   }
 

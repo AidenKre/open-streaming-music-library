@@ -1004,12 +1004,13 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   }
 
   @override
-  Future<void> rebuildStreams() async {
+  Future<void> rebuildStreams({bool keepCurrent = false}) async {
     if (_isDisposed) return;
     final currentItemId = _committedCurrentItemId;
     final changes = <_Replacement>[
       for (final old in _issued)
-        if (old.identity.localPath == null)
+        if (old.identity.localPath == null &&
+            !(keepCurrent && old.entry.itemId == currentItemId))
           (old: old, replacement: _rebuilt(old, old.entry)),
     ];
     if (changes.isEmpty) return;

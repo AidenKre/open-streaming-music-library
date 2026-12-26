@@ -59,7 +59,7 @@ class FakePlaybackEngine implements PlaybackEngine {
   }
 
   @override
-  Future<void> rebuildStreams() async =>
+  Future<void> rebuildStreams({bool keepCurrent = false}) async =>
       rebuilds.add((lastStreamQuality!, _position, currentItemId));
 
   final rebuilds = <(String, Duration, int?)>[];

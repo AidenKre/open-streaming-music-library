@@ -179,6 +179,21 @@ void _qualityTests() {
       expect(plugin.places, seeks);
     });
 
+    test('for this session, offline, it leaves the playing stream to its '
+        'buffer and builds the others anew', () async {
+      final (queue, plugin) = await _streamingB();
+      final seeks = [...plugin.places];
+      queue.goOffline();
+
+      await _rebuilt(
+        queue,
+        (settings) async => settings.setStreamQualityTemporary('320'),
+      );
+
+      expect(plugin.inserted, [('c', '320'), ('a', '320')]);
+      expect(plugin.places, seeks);
+    });
+
     test('for this session it changes the playing stream and those loaded '
         'ahead at once', () async {
       final (queue, plugin) = await _streamingB();

@@ -400,9 +400,10 @@ class QueuePlayer extends Notifier<AudioState>
     );
   }
 
+  /// While streams can't play, the current one is left to its buffer.
   Future<void> _rebuildForQuality() async {
     if (state.queue.sessionId == null || _stopped != null) return;
-    await _loaded.rebuildStreams();
+    await _loaded.rebuildStreams(keepCurrent: _streamsUnavailable);
   }
 
   // ---- request entry points (used by PlaybackRequests) ------------------

@@ -318,8 +318,9 @@ abstract interface class PlaybackEngine {
   void setStreamQuality(String quality);
 
   /// Builds every loaded stream anew at the present stream quality and goes on
-  /// where the current track stands. A download is left as it is.
-  Future<void> rebuildStreams();
+  /// where the current track stands. A download is left as it is, and with
+  /// [keepCurrent] the current stream as well.
+  Future<void> rebuildStreams({bool keepCurrent = false});
 
   Future<void> seekToItem(
     int itemId, {
