@@ -8,7 +8,10 @@ import 'package:frontend/models/app/destination_payloads.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/library_item.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/library_sort.dart';
+import 'package:frontend/models/list_query.dart';
 import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/playable_list.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/row_download.dart';
@@ -23,6 +26,9 @@ import '../../helpers/fake_library_actions.dart';
 import '../../helpers/fake_recents_pager.dart' show track;
 import '../../helpers/queued_destinations.dart';
 import '../../helpers/queued_toasts.dart';
+import '../../helpers/short_timers.dart';
+import '../recently_added/recently_added_harness.dart';
+import '../search/search_harness.dart';
 
 const _anchor = Rect.fromLTWH(10, 20, 300, 56);
 const _artist = ArtistItem(ArtistUI(id: 9, name: 'Ann'));
@@ -128,6 +134,9 @@ void main() {
   _canPlayTests();
   _tryAgainTests();
   _downloadTests();
+  _searchTryAgainTests();
+  _seeAllTryAgainTests();
+  _recentlyAddedTryAgainTests();
 }
 
 void _openTests() {
@@ -230,5 +239,63 @@ void _downloadTests() {
       () => h.page.pressRowDownload(MediaKind.tracks, 'm1'),
     );
     expect(h.actions.calls, ['download track(m1)']);
+  });
+}
+
+void _searchTryAgainTests() {
+  test(
+    'Try again on Search plays the section as it was tapped, also after '
+    'another search',
+    withoutShortWaits(() async {
+      final h = await SearchHarness.create();
+      h.actions.playOutcome = Failed(StateError('no queue'));
+      await h.search('moth');
+      await h.run(() => h.commands.tapRow(MediaKind.tracks, 'm1'));
+      await h.search('glow');
+      await h.run(queuedToasts(h.container).last.action!.onPressed);
+      const call = 'playFromList m1,m2,s1,a1 @0 search';
+      expect(h.actions.calls, [call, call]);
+    }),
+  );
+}
+
+void _seeAllTryAgainTests() {
+  test(
+    'Try again on a See all page plays the list that was tapped, also after '
+    'the filter changed',
+    withoutShortWaits(() async {
+      const all = (
+        search: SearchSeeAll(MediaKind.tracks, query: 'moth'),
+        downloadedOnly: false,
+        isFilteredByOffline: false,
+      );
+      final h = await SearchHarness.create();
+      h.actions.playOutcome = Failed(StateError('no queue'));
+      await h.open(all);
+      await h.run(() => h.on(all).tapRow(MediaKind.tracks, 'm1'));
+      h.on(all).pressDownloaded();
+      await h.pageShows(all, (state) => state.isDownloadedOnly && state.isRead);
+      await h.run(queuedToasts(h.container).last.action!.onPressed);
+      expect(h.actions.lists, hasLength(2));
+      expect(h.actions.lists.last, h.actions.lists.first);
+    }),
+  );
+}
+
+void _recentlyAddedTryAgainTests() {
+  test('Try again on Recently added plays the list that was tapped, also after '
+      'the filter changed', () async {
+    final h = await RecentlyAddedHarness.create();
+    h.actions.playOutcome = Failed(StateError('no queue'));
+    await h.open();
+    await h.run((commands) => commands.tapRow(MediaKind.tracks, 's1'));
+    h.commands().pressDownloaded();
+    await h.shows((state) => state.isDownloadedOnly && state.isRead);
+    final retry = queuedToasts(h.container).last.action!.onPressed;
+    await h.run((_) => retry());
+    final tapped = QueryList(
+      ListQuery(kind: MediaKind.tracks, sort: LibrarySort.dateAdded),
+    );
+    expect(h.actions.lists, [tapped, tapped]);
   });
 }

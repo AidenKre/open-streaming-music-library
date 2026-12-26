@@ -24,7 +24,7 @@ typedef PlaybackStart =
 typedef RowsOfKind = ({
   Iterable<LibraryItem> items,
 
-  /// Those of the artists or albums in [items], by their id.
+  /// The marks of the artists or albums in [items], by their id.
   Map<String, CollectionMarks> collections,
 });
 
@@ -48,12 +48,12 @@ mixin LibraryRowPresses<S> on ViewModel<S> {
   @protected
   RowsOfKind? rowsOf(MediaKind kind);
 
-  /// Those of the shown tracks and singles, by their uuid.
+  /// The marks of the shown tracks and singles, by their uuid.
   @protected
   Map<String, TrackMarks> get trackMarks;
 
-  /// Plays the list of [kind] from its shown [track] on. The start can run
-  /// again when another list is shown, so it holds the list of now.
+  /// A start that plays the list of [kind] from its shown [track] on. It can
+  /// run again when another list is shown, so it holds the list of now.
   @protected
   PlaybackStart startFrom(MediaKind kind, TrackUI track);
 
