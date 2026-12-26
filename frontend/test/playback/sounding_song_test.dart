@@ -24,6 +24,7 @@ void main() {
   _offlineSyncTests();
   _qualityTests();
   _endTests();
+  _playedAgainTests();
   _moveTests();
 }
 
@@ -244,6 +245,27 @@ void _endTests() {
       await pumpEventQueue();
       await queue.addToQueue(['b']);
       expect(queue.shown.$1, 'x');
+    });
+  });
+}
+
+void _playedAgainTests() {
+  group('the ended track, played again and not yet heard', () {
+    test('stays the current one when a track is added', () async {
+      final queue = await RunningQueue.create(['b', 'a', 'x']);
+      await queue.start(['b', 'a'], at: 'a');
+      await queue.playTo(const Duration(minutes: 3));
+      await queue.playToTheEnd();
+
+      await queue.player.skipToTrack((await queue.itemIds()).last);
+      queue.engine.emitPlayerState(
+        const EngineTransportState(true, EngineProcessingState.buffering),
+      );
+      await pumpEventQueue();
+      await queue.addToQueue(['x']);
+
+      expect(queue.shown.$1, 'a');
+      expect(await queue.uuids(), ['b', 'a', 'x']);
     });
   });
 }

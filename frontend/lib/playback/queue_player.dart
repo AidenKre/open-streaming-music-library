@@ -159,9 +159,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// The queue's real end, recorded by [_onEngineEnded] when no next item
   /// was found (no wrap). [since] started when the engine reported the end.
   /// The record only counts while [_queueHasEnded] holds. A report that the
-  /// track plays again, a newly accepted end, a seek back into it, another
-  /// track or a Stop clears it, so only the end being handled now can set it.
-  /// Something loaded anew at the end leaves it.
+  /// track plays again, a newly accepted end, a play of an entry, a seek back
+  /// into it, another track or a Stop clears it. A load at the end leaves it.
   ({int sessionId, int itemId, MonotonicStopwatch since})? _queueEnd;
 
   /// Whether the recorded end still stands: same session and same current
@@ -610,6 +609,7 @@ class QueuePlayer extends Notifier<AudioState>
     if (!await _ensureItemLoaded(sessionId, entry, sourceKind: sourceKind)) {
       await _loaded.seekToItem(entry.itemId);
     }
+    _queueEnd = null; // it plays anew, the ended track as well
     _newestCommandPlays = true;
     await _player.play();
     // The next press counts from here, not from the engine's later report.
