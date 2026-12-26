@@ -381,7 +381,7 @@ class DeletionExecutor:
         )
         if begun == "gone":
             return "gone", None
-        if begun in _UNDONE_OUTCOME:
+        if begun != "ok":
             return self._finish_undone(item, begun), None
         self._at("after_journal")
         final_details = ["master_missing"] if missing else []

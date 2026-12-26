@@ -69,7 +69,7 @@ class DeletionNotConfirmable implements Exception {
   String toString() => 'DeletionNotConfirmable($message)';
 }
 
-/// A [DeleteJobsManager.submit] naming an unanswered track wrote nothing.
+/// Thrown, with nothing written, for a track of an unanswered deletion.
 class DeletionAwaitingAnswer implements Exception {
   const DeletionAwaitingAnswer();
 
@@ -285,8 +285,8 @@ class DeleteJobsManager {
   /// finished there (pending, running, or a status this app does not know) that
   /// [jobs] does not hold yet: a deletion accepted before a relaunch, or
   /// started on another device. Before that, it loads this device's own that
-  /// the server has not answered. The server lists a track until its deletion
-  /// runs, so only this list says it is on its way out. True when the list
+  /// the server has not answered. The library has a track until its deletion
+  /// runs; these jobs say which ones are on their way out. True when the list
   /// and each such job were read; a read the binding does not allow now
   /// fails at once (false). Sends nothing that changes the server.
   Future<bool> loadUnfinished() async {

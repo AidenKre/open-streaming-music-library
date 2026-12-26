@@ -91,8 +91,8 @@ class DeletionPart(DatabaseCore):
 
     @staticmethod
     def _stays_in(conn: sqlite3.Connection, uuid_id: str, owner: int) -> bool:
-        """True when the owner's track is in the library and on no deletion's
-        list."""
+        """True when the owner's track is in the library and no accepted deletion
+        of it waits or runs."""
         live = conn.execute(
             "SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner)
         ).fetchone()
