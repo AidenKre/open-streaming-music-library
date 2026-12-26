@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/uploads/upload_diagnostics.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 
 import '../../helpers/pump_app.dart';

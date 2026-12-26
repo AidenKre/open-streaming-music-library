@@ -1,4 +1,3 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/scope_token_route.dart';
@@ -6,6 +5,7 @@ import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
+import 'package:riverpod/riverpod.dart';
 
 /// The signed-in session's credentials, null when signed out. FrontendApp
 /// overrides it when it builds the keyed scope; immutable for the scope's
