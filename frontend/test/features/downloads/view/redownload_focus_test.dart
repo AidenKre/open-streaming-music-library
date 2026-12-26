@@ -18,6 +18,7 @@ void main() {
   _changedRowTests();
   _changedAllTests();
   _listTests();
+  _lastRowTests();
 }
 
 /// Goes on with Tab until [button] has the focus, so that the buttons before it
@@ -176,4 +177,28 @@ void _listTests() {
       }
     });
   }
+}
+
+void _lastRowTests() {
+  testWidgets('Enter twice on Cancel of the only download under way deletes '
+      'no damaged file, and twice on Delete file of the only damaged one '
+      'cancels no download', (tester) async {
+    final damaged = [twoDamaged.first];
+    final queued = [queuedRow('q1', 'Open Signal')];
+    final before = downloadsState(damaged: damaged, queued: queued);
+    final deleteFile = downloadButton('Slow Light', 'Delete file');
+    final cancel = downloadButton('Open Signal', 'Cancel');
+    for (final (first, button, after, call) in [
+      (deleteFile, cancel, downloadsState(damaged: damaged), 'cancel q1'),
+      (cancel, deleteFile, downloadsState(queued: queued), 'delete damaged d7'),
+    ]) {
+      final commands = await showDownloads(tester, before, width: 1280);
+      await focusButton(tester, first);
+      await focusButton(tester, button);
+      await pressKey(tester, LogicalKeyboardKey.enter);
+      await changeDownloads(tester, after);
+      await pressKey(tester, LogicalKeyboardKey.enter);
+      expect(commands.calls, [call]);
+    }
+  });
 }
