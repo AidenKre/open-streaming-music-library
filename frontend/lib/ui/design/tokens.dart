@@ -198,6 +198,10 @@ enum OsmlTypeSize {
   /// The words of a tab, and the name of a page in the bar at the top.
   tab(15.03),
 
+  /// The title of a track that heads its panel, where two stand beside each
+  /// other.
+  copyTitle(17.5),
+
   /// The tick of a chosen row.
   tick(20),
 

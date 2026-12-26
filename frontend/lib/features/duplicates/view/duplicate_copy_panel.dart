@@ -155,7 +155,15 @@ class DuplicateCopyPanel extends ConsumerWidget {
                 crossAxisAlignment: .start,
                 spacing: osml.space(.xs),
                 children: [
-                  Text(copy.title, style: osml.type(.title)),
+                  Text(
+                    copy.title,
+                    style: osml
+                        .type(.title)
+                        .copyWith(
+                          fontSize: osml.typeSize(.copyTitle),
+                          fontWeight: OsmlWeight.strong,
+                        ),
+                  ),
                   Text(
                     album,
                     style: osml

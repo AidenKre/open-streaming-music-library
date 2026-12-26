@@ -5,6 +5,7 @@ import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/duplicates_header.dart';
 import 'package:frontend/ui/common/value_line.dart';
 import 'package:frontend/ui/design/button.dart';
+import 'package:frontend/ui/design/round_button.dart';
 
 import '../../../helpers/app_fonts.dart';
 import '../../../ui/design/buttons.dart' show buttonNamed;
@@ -143,6 +144,11 @@ void _copyTests() {
       ),
       copies: copyState(hasTrackB: false, canPreview: false),
     );
+    for (final button in tester.widgetList<RoundButton>(
+      find.byType(RoundButton),
+    )) {
+      expect(button.enabled, isFalse);
+    }
     const name = 'Glass Harbour, FLAC';
     expect(
       targetNames(tester),

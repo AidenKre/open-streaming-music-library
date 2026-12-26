@@ -5,7 +5,6 @@ import 'package:frontend/features/duplicates/view/duplicate_copy_panel.dart';
 import 'package:frontend/features/duplicates/view/duplicate_pair_buttons.dart';
 import 'package:frontend/features/duplicates/view/duplicate_pair_head.dart';
 import 'package:frontend/features/duplicates/view/duplicates_measures.dart';
-import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
 /// The pair on screen: its place, the two copies and what can be done.
@@ -40,7 +39,7 @@ class DuplicatePairView extends ConsumerWidget {
           letter == .a ? pair.a : pair.b,
           letter: letter,
           track: own,
-          fileFacts: _fileFacts(own, other),
+          fileFacts: fileFactsOf(own, other),
           showsName: isWide || differInName,
           measures: measures,
         );
@@ -75,28 +74,5 @@ class DuplicatePairView extends ConsumerWidget {
         DuplicatePairButtons(state, commands, pair: pair, measures: measures),
       ],
     );
-  }
-
-  /// The bit depth and the size of the file of [own], each only when it is
-  /// known, and marked only when that of [other] is known and reads otherwise.
-  static List<DuplicateFact> _fileFacts(TrackUI? own, TrackUI? other) {
-    DuplicateFact fact(String label, String value, String? otherValue) =>
-        DuplicateFact(
-          label: label,
-          value: value,
-          isDifferent: otherValue != null && otherValue != value,
-        );
-    String? bits(TrackUI? track) => switch (track?.bitDepth) {
-      null => null,
-      final bits => '$bits bit',
-    };
-    String? size(TrackUI? track) => switch (track?.masterSizeBytes) {
-      null => null,
-      final bytes => formatBytesBriefly(bytes),
-    };
-    return [
-      if (bits(own) case final value?) fact('Bit depth', value, bits(other)),
-      if (size(own) case final value?) fact('Size', value, size(other)),
-    ];
   }
 }

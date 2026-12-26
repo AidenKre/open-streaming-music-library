@@ -9,6 +9,7 @@ import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/ui/design/round_button.dart';
 
 import '../../../helpers/app_fonts.dart';
+import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/shell/sample_app_frame.dart';
 import '../../player/view/player_stage.dart' show playerWith;
 import 'duplicates_page_stage.dart' hide linesReading;
@@ -32,6 +33,7 @@ Future<void> _draw(
   DuplicatesState? state,
   CopyActionsState? copies,
   required void Function(Size window) expectDrawn,
+  bool showsEndOnWide = false,
 }) {
   final shown = state ?? duplicatesState();
   return drawInSampleFrame(
@@ -40,6 +42,7 @@ Future<void> _draw(
     page: 'duplicates',
     name: name,
     overrides: duplicatesFakes(shown, copies ?? copyState(previewed: 'a')),
+    covers: const {0, copyCover},
     isOffline: shown.isOffline,
     player: playerWith(
       coverArtId: 0,
@@ -48,13 +51,25 @@ Future<void> _draw(
       repeatMode: .all,
     ),
     // The approved pages have the page above Settings.
-    prepare: (_) async {
+    prepare: (window) async {
       ProviderScope.containerOf(
           tester.element(find.byType(DuplicatesPage)),
         ).read(navigationCommandsProvider)
         ..open(const OpenSettings(), tab: .library)
         ..open(const OpenDuplicates());
       await tester.pump();
+      if (showsEndOnWide && window == wideWindow) {
+        final scroll = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(DuplicatesPage),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        scroll.position.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+      }
     },
     expectDrawn: expectDrawn,
   );
@@ -98,7 +113,19 @@ void _expectInPanel(
   expect(button.top - panel.top, closeTo(round.dy, 3));
 }
 
+/// Where each tab of the filter begins, and how wide it is.
+void _expectTabs(WidgetTester tester, List<(double, double)> approved) {
+  final page = tester.getTopLeft(find.byType(DuplicatesPage)).dx;
+  final names = ['tab Open 2', 'tab Dismissed 0'];
+  for (final (index, (left, width)) in approved.indexed) {
+    final tab = placesOf(tester, names[index]).single;
+    expect(tab.left + page, closeTo(left, 3), reason: names[index]);
+    expect(tab.width, closeTo(width, 3), reason: names[index]);
+  }
+}
+
 void _expectCompact(WidgetTester tester) {
+  _expectTabs(tester, const [(14, 90.4), (116.4, 137.4)]);
   expectButtonsAt(tester, const {
     'Back': Rect.fromLTWH(10, 4, 95.8, 44),
     'Previous pair': Rect.fromLTWH(280, 184, 44, 44),
@@ -119,6 +146,7 @@ void _expectCompact(WidgetTester tester) {
 }
 
 void _expectWide(WidgetTester tester) {
+  _expectTabs(tester, const [(926, 90.4), (1028.4, 137.4)]);
   expectButtonsAt(tester, const {'Back': Rect.fromLTWH(40, 72, 103.6, 44)});
   expectTextsAt(tester, const {
     '2 pairs to review  ·  a preview pauses your music': Offset(48, 143),
@@ -205,10 +233,18 @@ void _stateTests() {
         tester,
         name,
         state: state,
-        expectDrawn: (_) => expect(
-          find.textContaining(RegExp(words.split(' ').last)),
-          findsWidgets,
-        ),
+        expectDrawn: (_) {
+          expect(
+            find.textContaining(
+              RegExp(RegExp.escape(words), caseSensitive: false),
+            ),
+            findsWidgets,
+          );
+          if (name == 'dismissed') {
+            expect(buttonNamed('Restore'), findsOneWidget);
+            expect(buttonNamed('Not duplicates'), findsNothing);
+          }
+        },
       );
     });
   }
@@ -260,11 +296,15 @@ void _copyStateTests() {
         name,
         state: state,
         copies: copies,
+        showsEndOnWide: true,
         expectDrawn: (_) {
           expect(
             find.textContaining(RegExp(words), skipOffstage: false),
             findsWidgets,
           );
+          if (name == 'no_delete') {
+            expect(buttonNamed('Delete this copy'), findsNothing);
+          }
           if (name == 'unknown_size') {
             expect(find.text('Size', skipOffstage: false), findsNothing);
           }

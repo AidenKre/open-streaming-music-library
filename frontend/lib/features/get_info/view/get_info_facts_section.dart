@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/get_info/view/get_info_measures.dart';
+import 'package:frontend/models/bit_depth_text.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/facts_text.dart';
@@ -53,7 +54,7 @@ class GetInfoFactsSection extends StatelessWidget {
     ('Codec', facts.codec ?? _unknown),
     ('Bitrate', _known(facts.bitrateKbps, (kbps) => '$kbps kbps')),
     ('Sample rate', _known(facts.sampleRateHz, formatSampleRate)),
-    if (facts.bitDepth case final bits?) ('Bit depth', '$bits bit'),
+    if (facts.bitDepth case final bits?) ('Bit depth', formatBitDepth(bits)),
     ('Duration', _known(facts.length, formatTrackTime)),
     ('Channels', _known(facts.channels, _channelsText)),
     if (facts.serverBytes case final bytes?)

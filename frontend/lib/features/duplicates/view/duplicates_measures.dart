@@ -19,23 +19,6 @@ enum DuplicatesMeasures {
     belowButtons: 4,
     editWidth: 120,
   ),
-  medium(
-    headLeft: 14,
-    headRight: 14,
-    panelLeft: 10,
-    panelRight: 10,
-    betweenPanels: 6,
-    betweenFacts: 7.5,
-    playerTop: 3.5,
-    playerLeft: 12,
-    playerRight: 14,
-    factsSide: 16,
-    aboveFacts: 4,
-    aboveButtons: 0,
-    buttonsSide: 12,
-    belowButtons: 4,
-    editWidth: 120,
-  ),
   wide(
     headLeft: 48,
     headRight: 64,
@@ -73,7 +56,7 @@ enum DuplicatesMeasures {
   });
 
   factory DuplicatesMeasures.of(OsmlLayout layout) =>
-      layout.responsive(compact: compact, medium: medium, wide: wide);
+      layout.responsive(compact: compact, wide: wide);
 
   /// The margins of what stands above the pair.
   final double headLeft;
@@ -100,8 +83,7 @@ enum DuplicatesMeasures {
   /// The least width of 'Edit tags'.
   final double editWidth;
 
-  /// The least width of the buttons below the panels on wide: a deletion, and
-  /// what sets the pair aside.
+  /// The least widths of a Delete, and of what sets the pair aside.
   static const deleteWidth = 220.0;
   static const decideWidth = 260.0;
   static const buttonHeight = 48.0;

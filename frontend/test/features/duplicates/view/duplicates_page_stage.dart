@@ -114,12 +114,16 @@ DuplicatesState duplicatesState({
   areDeletionsKnown: true,
 );
 
-/// A copy as the library on this device has it.
+/// The number of the album 'Glass Harbour' among the approved covers.
+const copyCover = 10;
+
 /// The tracks of the copies where a test gives none, the same each time, as
 /// the library hands them out.
 final _trackA = libraryCopy('a');
 final _trackB = libraryCopy('b', size: 9100000);
 
+/// A copy as the library on this device has it, with the cover of the
+/// approved pages.
 TrackUI libraryCopy(String id, {int? size = 27000000, int? bitDepth = 16}) =>
     TrackUI(
       uuidId: id,
@@ -137,7 +141,7 @@ TrackUI libraryCopy(String id, {int? size = 27000000, int? bitDepth = 16}) =>
       bitDepth: bitDepth,
       masterSizeBytes: size,
       hasAlbumArt: true,
-      coverArtId: 0,
+      coverArtId: copyCover,
     );
 
 /// What can be done with the copies 'a' and 'b'. The preview is on [previewed].

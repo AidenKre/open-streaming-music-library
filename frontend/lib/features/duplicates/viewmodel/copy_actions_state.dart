@@ -1,5 +1,8 @@
+import 'package:frontend/features/duplicates/viewmodel/duplicates_state.dart';
 import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/audio_preview.dart';
+import 'package:frontend/models/bit_depth_text.dart';
+import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
 /// What can be done with the two copies of the pair on screen.
@@ -48,4 +51,27 @@ final class CopyActions extends ValueEqual {
 
   @override
   List<Object?> get fields => [track, preview, canPreview];
+}
+
+/// The bit depth and the size of the file of [own], each only when it is
+/// known, and marked only when that of [other] is known and reads otherwise.
+List<DuplicateFact> fileFactsOf(TrackUI? own, TrackUI? other) {
+  DuplicateFact fact(String label, String value, String? otherValue) =>
+      DuplicateFact(
+        label: label,
+        value: value,
+        isDifferent: otherValue != null && otherValue != value,
+      );
+  String? bits(TrackUI? track) => switch (track?.bitDepth) {
+    null => null,
+    final bits => formatBitDepth(bits),
+  };
+  String? size(TrackUI? track) => switch (track?.masterSizeBytes) {
+    null => null,
+    final bytes => formatBytesBriefly(bytes),
+  };
+  return [
+    if (bits(own) case final value?) fact('Bit depth', value, bits(other)),
+    if (size(own) case final value?) fact('Size', value, size(other)),
+  ];
 }
