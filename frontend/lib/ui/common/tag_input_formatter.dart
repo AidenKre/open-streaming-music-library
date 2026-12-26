@@ -26,5 +26,43 @@ class TagInputFormatter extends TextInputFormatter {
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
-  ) => throw UnimplementedError();
+  ) {
+    final (before, after) = _keptRound(oldValue, newValue.text);
+    final inserted = newValue.text.substring(
+      before.length,
+      newValue.text.length - after.length,
+    );
+    if (inserted.isEmpty) return newValue;
+
+    var taken = inserted;
+    if (_runs.isNotEmpty) {
+      final found = _runs.map((run) => run.firstMatch(inserted)).nonNulls;
+      if (found.isEmpty) return oldValue;
+      taken = found.first[0]!;
+    }
+    final room = _most - before.runes.length - after.runes.length;
+    if (taken.runes.length > room) {
+      if (room <= 0) return oldValue;
+      taken = String.fromCharCodes(taken.runes.take(room));
+    }
+    if (taken == inserted) return newValue;
+    return TextEditingValue(
+      text: '$before$taken$after',
+      selection: .collapsed(offset: before.length + taken.length),
+    );
+  }
+
+  /// What stood before and after the selection that [text] was put into; two
+  /// empty texts where it is no such insertion, as after a deletion.
+  static (String, String) _keptRound(TextEditingValue old, String text) {
+    final selection = old.selection;
+    if (!selection.isValid) return ('', '');
+    final before = selection.textBefore(old.text);
+    final after = selection.textAfter(old.text);
+    final isInsertion =
+        text.length >= before.length + after.length &&
+        text.startsWith(before) &&
+        text.endsWith(after);
+    return isInsertion ? (before, after) : ('', '');
+  }
 }

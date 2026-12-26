@@ -246,7 +246,7 @@ class EditServer {
     if (fields.containsKey('date'))
       'year': int.tryParse('${fields['date']}'.split('-').first)
     else if (fields.containsKey('year'))
-      'date': fields['year']?.toString(),
+      'date': fields['year']?.toString().padLeft(4, '0'),
   };
 
   void add(SeedTrack seed) =>

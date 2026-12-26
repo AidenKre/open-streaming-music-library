@@ -390,7 +390,7 @@ void _pasteTests() {
     (trackField, 'Track', 7, 0, 1, '2/11', '2'),
     (discField, 'Disc', 1, 0, 1, 'Disc 3 of 12', '3'),
     (trackField, 'Track', 15, 1, 1, '2/11', '125'),
-    (yearField, 'Year', 2019, 0, 4, '8 March 2019', '2019'),
+    (yearField, 'Year', 2001, 0, 4, '8 March 2019', '2019'),
     (yearField, 'Year', 1984, 0, 4, '03/08/2019', '2019'),
     (yearField, 'Year', 1984, 0, 4, '20190308', '2019'),
     (yearField, 'Year', 19, 2, 2, ', 8 May 84', '198'),
