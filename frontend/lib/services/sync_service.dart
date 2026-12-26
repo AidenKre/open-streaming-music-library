@@ -261,9 +261,14 @@ class SyncService {
       {track.uuidId},
       upserted: [if (rebuildParentFts) track],
     );
-    effects.parentRowsPruned += await _upsertTracks([
-      track,
-    ], rebuildParentFts: rebuildParentFts);
+    // A version this device has read already may spell its artist or album as
+    // they were before a later change of another track.
+    final isKnown = await _db.revisionOf(track.uuidId) == track.revision;
+    effects.parentRowsPruned += await _upsertTracks(
+      [track],
+      rebuildParentFts: rebuildParentFts,
+      keepsParentRows: isKnown,
+    );
     await _updateSearchIndex(
       before,
       parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,
@@ -339,10 +344,12 @@ class SyncService {
     }
   }
 
-  /// Returns how many artist and album rows the orphan prune removed.
+  /// Returns how many artist and album rows the orphan prune removed. With
+  /// [keepsParentRows], an artist or album that is here keeps its row.
   Future<int> _upsertTracks(
     List<ClientTrackDto> tracks, {
     bool rebuildParentFts = true,
+    bool keepsParentRows = false,
   }) async {
     // A name a queued edit shows may be another album's or artist's by now.
     return _db.withRowEditsLifted(() async {
@@ -365,7 +372,9 @@ class SyncService {
             batch.insert(
               _db.artists,
               artistRow,
-              mode: InsertMode.insertOrReplace,
+              mode: keepsParentRows
+                  ? InsertMode.insertOrIgnore
+                  : InsertMode.insertOrReplace,
             );
           }
         }
@@ -386,7 +395,9 @@ class SyncService {
             batch.insert(
               _db.albums,
               albumRow,
-              mode: InsertMode.insertOrReplace,
+              mode: keepsParentRows
+                  ? InsertMode.insertOrIgnore
+                  : InsertMode.insertOrReplace,
             );
           }
         }

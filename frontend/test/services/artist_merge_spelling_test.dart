@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart';
 import 'package:frontend/models/artist_merge_preview.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
@@ -77,6 +78,7 @@ void main() {
   _serverTableTests();
   _orderTests();
   _queuedRenameTests();
+  _conflictTests();
 }
 
 void _serverTableTests() {
@@ -237,5 +239,28 @@ void _queuedRenameTests() {
         .readWaiting(entry);
 
     expect(_newNames(preview), ['MORNING (The Band)']);
+  });
+}
+
+void _conflictTests() {
+  test('a conflict does not put an older spelling back on the artist, and '
+      'neither does Take server', () async {
+    final server = EditServer()
+      ..change('a', {'artist': 'the band', 'album_artist': 'the band'})
+      ..change('b', {'genre': 'Jazz'});
+    final h = await EditOutboxHarness.onServer(testDatabase(), server);
+    await h.sync();
+    expect((await h.artists())[7], 'The Band');
+
+    await h.editTrack('a', {'genre': 'Rock'});
+    await h.outbox.flush();
+    final entry = (await h.entries()).single;
+    expect(entry.status, PendingEditStatus.conflicted);
+    expect((await h.artists())[7], 'The Band');
+
+    await h.outbox.resolveTakeServer(entry.id);
+    expect(await h.entries(), isEmpty);
+    expect(await h.shown('a', 'genre'), isNull);
+    expect((await h.artists())[7], 'The Band');
   });
 }
