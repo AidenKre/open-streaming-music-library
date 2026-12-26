@@ -59,7 +59,7 @@ void _listsPlayedAfterADeletion() {
       expect(outcome, const RejectedEmpty());
       expect(await queue.storedQueues(), ['ac']);
       expect(queue.sound(), sound);
-      expect(queue.loggedErrors, isEmpty);
+      expect(queue.failures.errors, isEmpty);
     });
 
     const starts = [
@@ -202,7 +202,7 @@ void _additionsWithNothingLeft() {
         );
         expect(await queue.stored(), stored);
         expect(queue.engine.loadedItemIds, loaded);
-        expect(queue.loggedErrors, isEmpty);
+        expect(queue.failures.errors, isEmpty);
       });
     }
   });

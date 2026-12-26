@@ -320,6 +320,7 @@ void _refusedTests() {
 
     expect(page.isOn(Setting.rain), isTrue);
     expect(queuedToasts(page.container), [_notSaved]);
+    expect(page.failures.lines, ["Couldn't save this setting. StateError"]);
 
     page.commands.toggle('settings.rain');
     expect(page.settings.writes, hasLength(2));

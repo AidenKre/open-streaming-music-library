@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import logging
 import os
 import stat
@@ -19,14 +18,14 @@ from app.services import file_ops
 from app.services.audio_identity import AudioIdentity
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
 from app.services.ffmpeg_runner import CaptureResult
-from app.services.file_ops import MoveResult, OpenedSource
+from app.services.file_ops import MoveResult
 from app.services.import_outcome import ImportOutcome
 from app.services.keyed_locks import KeyedLocks
 from app.services.organizer import Organizer
 from app.services.path_sanitize import PathEscapesRoot
 from tests.name_clash_rig import Rig
 from tests.owned_database import OwnedTestDatabase
-from tests.rows import must, stored_tracks
+from tests.rows import stored_tracks
 from tests.sqlite_helpers import sql_rows, sqlite_error
 
 
@@ -1434,60 +1433,6 @@ class TestNamesNeverReplaceAFile:
 
         assert len(calls) == 1 and released == [5]
 
-    def _placing_seen_by_rollback(self, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
-        seen = []
-        real_rollback = organizer.rollback_move
-
-        def recording(
-            destination_path: Path, original_path: Path, source: OpenedSource | None = None
-        ) -> bool:
-            seen.append(organizer._is_being_placed(destination_path))
-            return real_rollback(
-                destination_path=destination_path, original_path=original_path, source=source
-            )
-
-        monkeypatch.setattr(organizer, "rollback_move", recording)
-        return seen
-
-    def test_a_refused_row_is_taken_back_while_its_name_is_still_being_placed(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from app.services.import_outcome import ImportOutcome
-
-        org, _ = self._organizer(tmp_path)
-        org = organizer.Organizer(dataclasses.replace(org.ctx, add_to_database=lambda track: False))
-        seen = self._placing_seen_by_rollback(monkeypatch)
-        destination = tmp_path / "music" / "Artist" / "Album" / "song.flac"
-
-        assert self._organize(org, self._source(tmp_path)) is ImportOutcome.DATABASE_ERROR
-
-        assert seen == [True]
-        assert not organizer._is_being_placed(destination)
-
-    def test_a_taken_path_is_taken_back_while_its_name_is_still_being_placed(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from app.database.core import TrackPathTaken
-        from app.services.import_outcome import ImportOutcome
-
-        refused = []
-
-        def taken_once(track: Track) -> bool:
-            if not refused:
-                refused.append(track)
-                raise TrackPathTaken(track.uuid_id)
-            return True
-
-        org, _ = self._organizer(tmp_path)
-        org = organizer.Organizer(dataclasses.replace(org.ctx, add_to_database=taken_once))
-        seen = self._placing_seen_by_rollback(monkeypatch)
-        destination = tmp_path / "music" / "Artist" / "Album" / "song.flac"
-
-        assert self._organize(org, self._source(tmp_path)) is ImportOutcome.IMPORTED
-
-        assert seen == [True]
-        assert not organizer._is_being_placed(destination)
-
     def test_rounds_of_refused_moves_end_as_move_failed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1543,11 +1488,7 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
     """A library file with the very same bytes counts as already in only when a
     live track stands behind it. A file with no row or a track being deleted is
     a duplicate: an archive is then set aside, never deleted, so the person's
-    copy is not lost. One exception: an archive member that meets the file an
-    interrupted import of its own left under the name (a kill between the move
-    and the row's commit: the very same bytes, no row, no journal and no import
-    of this process placing it) makes that file its track, so the archive can
-    be deleted once every song is in."""
+    copy is not lost."""
 
     @pytest.fixture
     def rig(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
@@ -1615,18 +1556,15 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         assert (imported_dir / "a.zip").exists()
         assert rig.track_names() == []
 
-    def test_an_archive_whose_member_meets_its_own_leftover_makes_it_a_track(
+    def test_a_library_file_that_no_track_names_sets_the_archive_aside(
         self, rig: Rig, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         leftover = self._leftover(rig)
 
         archive, imported_dir = self._ingest_archive(rig, monkeypatch)
 
-        assert not archive.exists() and not (imported_dir / "a.zip").exists()
-        assert rig.names() == ["a.flac"] and rig.track_names() == ["a.flac"]
-        assert leftover.read_bytes() == b"one|tags"
-        [track] = stored_tracks(rig.db)
-        assert must(rig.db.get_track_file(track.uuid_id, owner_id=rig.db.owner_id)).size == 8
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert rig.names() == ["a.flac"] and leftover.read_bytes() == b"one|tags"
 
     def test_a_leftover_with_other_bytes_sets_the_archive_aside(
         self, rig: Rig, monkeypatch: pytest.MonkeyPatch
@@ -1637,43 +1575,6 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
 
         self._set_aside_with_no_track(rig, archive, imported_dir)
         assert leftover.read_bytes() == b"one|other tags"
-
-    def test_a_leftover_an_edit_journal_names_is_not_made_a_track(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        leftover = self._leftover(rig)
-        rig.db.insert_journal_entry(
-            "relocate", "some-uuid", new_path=str(leftover), owner_id=rig.db.owner_id
-        )
-
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        self._set_aside_with_no_track(rig, archive, imported_dir)
-        assert leftover.read_bytes() == b"one|tags"
-
-    def test_a_leftover_an_upload_commit_names_is_not_made_a_track(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        leftover = self._leftover(rig)
-        asked = []
-        monkeypatch.setattr(
-            rig.db, "library_path_claimed", lambda path, *, owner_id: asked.append(path) or True
-        )
-
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        self._set_aside_with_no_track(rig, archive, imported_dir)
-        assert asked == [str(leftover)]
-
-    def test_a_name_this_process_is_placing_is_not_made_a_track(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        leftover = self._leftover(rig)
-
-        with organizer._being_placed(leftover):
-            archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        self._set_aside_with_no_track(rig, archive, imported_dir)
 
     def test_a_hard_linked_leftover_is_not_made_a_track(
         self, rig: Rig, monkeypatch: pytest.MonkeyPatch
@@ -1703,105 +1604,16 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
         assert link.is_symlink() and os.readlink(link) == str(outside)
         assert outside.read_bytes() == b"one|tags"
 
-    def test_a_live_track_of_the_same_audio_in_the_family_wins(
+    def test_a_library_file_no_track_names_sets_the_archive_aside_also_beside_a_live_track(
         self, rig: Rig, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self._leftover(rig)
+        leftover = self._leftover(rig)
         rig.seed_track("a (2).flac", b"one|tags")
 
         archive, imported_dir = self._ingest_archive(rig, monkeypatch)
 
-        assert not archive.exists() and not (imported_dir / "a.zip").exists()
+        assert not archive.exists() and (imported_dir / "a.zip").exists()
         assert rig.track_names() == ["a (2).flac"]
-
-    def test_a_row_that_lands_first_makes_the_member_already_in(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from app.models import Track
-        from tests.name_clash_rig import META, identity_of
-
-        leftover = self._leftover(rig)
-        real_add: Callable[..., bool] = rig.db.add_track
-        competed = []
-
-        def competing_first(track: Track, *args: object, **kwargs: object) -> bool:
-            if not competed:
-                competed.append(track)
-                assert real_add(
-                    Track(file_path=leftover, metadata=META, audio_identity=identity_of("one")),
-                    owner_id=rig.db.owner_id,
-                )
-            return real_add(track, *args, **kwargs)
-
-        monkeypatch.setattr(rig.db, "add_track", competing_first)
-
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        assert len(competed) == 1
-        assert not archive.exists() and not (imported_dir / "a.zip").exists()
-        assert rig.track_names() == ["a.flac"]
-
-    def test_a_row_that_keeps_refusing_the_leftover_makes_the_member_a_duplicate_once(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # A row of another spelling (letter case, Unicode form) that the folder's
-        # rows do not show for this name: the unique folded-path index refuses
-        # every write for the leftover's path.
-        from app.database.core import TrackPathTaken
-
-        leftover = self._leftover(rig)
-        real_add: Callable[..., bool] = rig.db.add_track
-        refused = []
-
-        def refusing(track: Track, *args: object, **kwargs: object) -> bool:
-            if Path(track.file_path) == leftover:
-                refused.append(track)
-                raise TrackPathTaken(track.uuid_id)
-            return real_add(track, *args, **kwargs)
-
-        monkeypatch.setattr(rig.db, "add_track", refusing)
-
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        self._set_aside_with_no_track(rig, archive, imported_dir)
-        assert leftover.read_bytes() == b"one|tags"
-        assert len(refused) == 1
-
-    def test_the_leftovers_own_bytes_reach_the_disk_before_its_row(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        leftover = self._leftover(rig)
-        calls = []
-        real_flush = organizer.flush_move
-        monkeypatch.setattr(
-            organizer, "fsync_file", lambda path: calls.append(("fsync_file", Path(path)))
-        )
-        monkeypatch.setattr(
-            organizer,
-            "flush_move",
-            lambda *args, **kwargs: (
-                calls.append(("flush_move", Path(args[0]))) or real_flush(*args, **kwargs)
-            ),
-        )
-
-        _archive, _imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        assert rig.track_names() == ["a.flac"]
-        assert calls[:2] == [("fsync_file", leftover), ("flush_move", leftover)]
-
-    def test_a_leftover_whose_bytes_cannot_be_flushed_is_not_made_a_track(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        leftover = self._leftover(rig)
-
-        def failing(path: Path) -> NoReturn:
-            raise OSError("the disk refused the flush")
-
-        monkeypatch.setattr(organizer, "fsync_file", failing)
-
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        self._set_aside_with_no_track(rig, archive, imported_dir)
         assert leftover.read_bytes() == b"one|tags"
 
     def test_two_row_less_files_with_the_members_bytes_are_a_duplicate(
@@ -1815,21 +1627,6 @@ class TestTheSameBytesCountAsInOnlyForALiveTrack:
 
         self._set_aside_with_no_track(rig, archive, imported_dir)
         assert leftover.read_bytes() == b"one|tags" and second.read_bytes() == b"one|tags"
-        assert rig.names() == ["a (2).flac", "a.flac"]
-
-    def test_a_leftover_beside_audio_that_cannot_be_read_now_defers_the_member(
-        self, rig: Rig, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        leftover = self._leftover(rig)
-        unreadable = rig.folder / "a (2).flac"
-        unreadable.write_bytes(b"two|untracked")
-        rig.failures[unreadable] = "tool_missing"
-
-        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
-
-        assert archive.exists() and not (imported_dir / "a.zip").exists()
-        assert rig.track_names() == []
-        assert leftover.read_bytes() == b"one|tags"
         assert rig.names() == ["a (2).flac", "a.flac"]
 
 

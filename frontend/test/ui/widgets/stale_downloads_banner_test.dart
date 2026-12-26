@@ -389,31 +389,23 @@ void main() {
       );
     });
 
-    test(
-      'same lossless codec is "audio unchanged" even with unknown bitrates',
-      () {
-        expect(
-          staleDownloadDiffLabel(
-            _downloadedTrack(
-              downloadedCodec: 'flac',
-              codec: 'flac',
-              bitrateKbps: null,
-            ),
-          ),
-          'Audio unchanged — tags or artwork updated',
-        );
-        expect(
-          staleDownloadDiffLabel(
-            _downloadedTrack(
-              downloadedCodec: 'flac',
-              codec: 'flac',
-              bitrateKbps: 912.4,
-            ),
-          ),
-          'Audio unchanged — tags or artwork updated',
-        );
-      },
-    );
+    test('a lossless codec with an unknown or another bitrate does not read as '
+        'unchanged audio', () {
+      String label(double? bitrateKbps) => staleDownloadDiffLabel(
+        _downloadedTrack(
+          downloadedCodec: 'flac',
+          downloadedBitrateKbps: 900,
+          codec: 'flac',
+          bitrateKbps: bitrateKbps,
+        ),
+      );
+
+      expect(label(null), 'Your download: flac, 900 kbps  →  Server: flac');
+      expect(
+        label(640),
+        'Your download: flac, 900 kbps  →  Server: flac, 640 kbps',
+      );
+    });
 
     test(
       'same lossy codec needs matching bitrates to be "audio unchanged"',

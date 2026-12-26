@@ -2,12 +2,10 @@ import 'dart:async';
 
 import 'package:frontend/features/downloads/viewmodel/download_quality_prompt.dart';
 import 'package:frontend/features/downloads/viewmodel/downloads_commands.dart';
-import 'package:frontend/models/app/effects_queue.dart';
-import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/services/library_action_runner.dart';
-import 'package:frontend/services/library_actions.dart' show failureMessageOf;
 import 'package:frontend/services/quality_presets.dart';
+import 'package:frontend/services/run_or_tell.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -94,16 +92,12 @@ class DownloadQualityViewModel extends ViewModel<DownloadQualityPrompt?>
     return isDone ? QualityAnswer.done : QualityAnswer.failed;
   }
 
-  Future<bool> _setDefault(String quality) async {
-    final effects = ref.read(effectsCommandsProvider);
-    final settings = ref.read(settingsProvider.notifier);
-    final failure = await failureMessageOf(
-      () => settings.set(Setting.downloadQuality, quality),
-      settingNotSavedMessage,
-    );
-    if (failure != null) effects.showToast(ToastMessage(failure));
-    return failure == null;
-  }
+  Future<bool> _setDefault(String quality) => ref.read(runOrTellProvider)(
+    () => ref
+        .read(settingsProvider.notifier)
+        .set(Setting.downloadQuality, quality),
+    failure: settingNotSavedMessage,
+  );
 }
 
 final downloadQualityPromptProvider =

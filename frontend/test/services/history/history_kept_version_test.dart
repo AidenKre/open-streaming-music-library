@@ -44,7 +44,7 @@ void main() {
 
     await repository.keepServerVersion(token, server);
     expect((await read()).conflicts, isEmpty);
-    expect((await read()).summary, 'Up to date');
+    expect((await read()).summary(isOffline: false), 'Up to date');
   });
 }
 

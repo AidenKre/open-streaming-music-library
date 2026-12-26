@@ -69,11 +69,8 @@ void main() {
     db = testDatabase();
     token = await seedTestBinding(db);
     repo = HistoryRepository(db);
-    api = FakeHistoryApi(
-      onPost: (batch) async => batch.eventUuids,
-      onChanges: (_, _) async =>
-          const HistoryPage(events: [], nextCursor: null, latestRevision: 0),
-    );
+    api = FakeHistoryApi(onPost: (batch) async => batch.eventUuids);
+    api.onChanges = api.readBack;
     cursors = SyncCursorStore(db);
     offline = false;
     verified = true;
@@ -293,8 +290,7 @@ void main() {
       );
       serverSupports = true; // the server gained support
       api.onPost = (batch) async => batch.eventUuids;
-      api.onChanges = (_, _) async =>
-          const HistoryPage(events: [], nextCursor: null, latestRevision: 0);
+      api.onChanges = api.readBack;
       expect(await s.runPass({'appResume'}), isA<PassDone>());
       expect(s.status.value.waitingForServerSupport, isFalse);
       expect(await pending(), {
@@ -845,8 +841,7 @@ void main() {
         'message': sentence,
         'retryable': false,
       });
-      api.onChanges = (_, _) async =>
-          const HistoryPage(events: [], nextCursor: null, latestRevision: 0);
+      api.onChanges = api.readBack;
       await s.runPass({'timer'});
       expect(s.status.value.syncRefusal, sentence);
 

@@ -21,8 +21,6 @@ const approvedUsage = DownloadsUsage(
 const cleanupSentence =
     'Downloaded files that could not be deleted yet are retried automatically; '
     'a local reset removes them.';
-const uploadsSentence =
-    'Uploads from an earlier sign-in are never sent; Disconnect clears them.';
 
 final _details = <SyncPart, SyncPartDetails>{
   .history: SyncPartDetails(
@@ -48,7 +46,6 @@ final _details = <SyncPart, SyncPartDetails>{
       LabelledFacts('Need your attention', const ['0']),
       LabelledFacts('Uploads being prepared', const ['0']),
       LabelledFacts('Uploads waiting for their folder', const ['0']),
-      LabelledFacts('From an earlier sign-in', const ['0']),
     ],
   ),
   .cleanup: SyncPartDetails(
@@ -112,7 +109,6 @@ final _troubled = <SyncPart, SyncPartDetails>{
       LabelledFacts('Need your attention', const ['2']),
       LabelledFacts('Uploads being prepared', const ['5']),
       LabelledFacts('Uploads waiting for their folder', const ['1']),
-      LabelledFacts('From an earlier sign-in', const ['4']),
     ],
   ),
   .cleanup: SyncPartDetails(

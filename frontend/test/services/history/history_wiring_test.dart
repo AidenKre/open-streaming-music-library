@@ -31,6 +31,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/server_binding.dart';
+import '../../helpers/taken_history.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
@@ -66,6 +67,28 @@ HistoryEventPayload _event(String uuid) => HistoryEventPayload(
   entityRef: 't-1',
   occurredAt: 1000,
 );
+
+/// A /history server that records the UUIDs of each batch it takes in
+/// [posted].
+MockClient _historyServer(List<List<String>> posted) {
+  final history = TakenHistory();
+  return MockClient((req) async {
+    final Map<String, Object?> body;
+    if (req.method == 'POST' && req.url.path == '/history') {
+      body = history.post(req.body);
+      posted.add((body['acknowledged']! as List).cast<String>());
+    } else if (req.url.path == '/history/changes') {
+      body = history.changes(int.parse(req.url.queryParameters['after']!));
+    } else {
+      return http.Response('not found', 404);
+    }
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+}
 
 /// An API client that fails every request: the scope's default for a case
 /// that must not reach the network; a case that needs answers passes its own.
@@ -228,36 +251,7 @@ void main() {
       final db = testDatabase();
       final token = await seedTestBinding(db);
       final posted = <List<String>>[];
-      final api = testApiClient(
-        'http://test',
-        MockClient((req) async {
-          if (req.method == 'POST' && req.url.path == '/history') {
-            final events =
-                ((jsonDecode(req.body) as Map<String, Object?>)['events']
-                        as List)
-                    .map((e) => (e as Map)['event_uuid'] as String)
-                    .toList();
-            posted.add(events);
-            return http.Response(
-              jsonEncode({'acknowledged': events}),
-              200,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          if (req.url.path == '/history/changes') {
-            return http.Response(
-              jsonEncode({
-                'events': <dynamic>[],
-                'nextCursor': null,
-                'latestRevision': 0,
-              }),
-              200,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          return http.Response('not found', 404);
-        }),
-      );
+      final api = testApiClient('http://test', _historyServer(posted));
       // The insert arms the 1 s debounce; it is held, so the one requested
       // pass below is the only one that can run.
       final timers = ManualTimers();

@@ -153,7 +153,7 @@ void _phoneTests() {
               'APPEARANCE': Offset(18, 170),
               'Cover style': Offset(20, 206),
               'Reduce motion': Offset(20, 260),
-              'Stops drift and moving bars': Offset(20, 281),
+              'Stops rain and moving bars': Offset(20, 281),
               'Theme': Offset(20, 314),
             });
             _expectMarked(
@@ -189,7 +189,7 @@ void _wideTests() {
               'APPEARANCE': Offset(798, 86),
               'Cover style': Offset(800, 122),
               'Reduce motion': Offset(800, 176),
-              'Stops the drift and the moving bars': Offset(800, 197),
+              'Stops the rain and the moving bars': Offset(800, 197),
               'Theme': Offset(800, 230),
             });
             expectButtonsAt(tester, const {

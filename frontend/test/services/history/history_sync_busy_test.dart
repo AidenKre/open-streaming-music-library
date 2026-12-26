@@ -146,8 +146,8 @@ void main() {
       var busy = true;
       final api = FakeHistoryApi(
         onPost: (b) async => busy ? throw _busy(30) : acknowledgeAll(b),
-        onChanges: emptyPage,
       );
+      api.onChanges = api.readBack;
       final runner = runnerFor(api);
       runner.request('timer');
       await runner.whenIdle();

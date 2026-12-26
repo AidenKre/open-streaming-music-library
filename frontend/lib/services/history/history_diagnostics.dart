@@ -62,8 +62,9 @@ class HistoryDiagnostics {
   /// shown as `unknownTrackName`, never as the reference itself.
   final Map<String, String> trackNames;
 
-  /// The state in one line. Of several that hold, the most serious one.
-  String get summary {
+  /// The state in one line. Of several that hold, the most serious one. While
+  /// [isOffline], a failed sync is no news as long as something waits.
+  String summary({required bool isOffline}) {
     if (serverRegressed) return 'Server history looks restored';
     if (conflicts.isNotEmpty) {
       return countText(
@@ -76,19 +77,21 @@ class HistoryDiagnostics {
     if (quarantined > 0) {
       return countText(quarantined, '1 event held back', 'events held back');
     }
-    if (pending > 0) {
-      return countText(
-        pending,
-        '1 event waiting to upload',
-        'events waiting to upload',
-      );
+    if (lastError != null && !(isOffline && pending > 0)) {
+      return 'Last sync failed';
     }
-    if (lastError != null) return 'Last sync failed';
     if (frozenListens > 0) {
       return countText(
         frozenListens,
         '1 listen waiting to be saved',
         'listens waiting to be saved',
+      );
+    }
+    if (pending > 0) {
+      return countText(
+        pending,
+        '1 event waiting to upload',
+        'events waiting to upload',
       );
     }
     if (listenError != null) return 'A listen could not be saved';
