@@ -18,6 +18,7 @@ import '../../helpers/test_database.dart';
 void main() {
   _sendAgainTests();
   _putBackTests();
+  _unreadListenTests();
   _failureTests();
   _lossTests();
 }
@@ -34,6 +35,9 @@ class _Server {
 
   /// What the next posts throw, in order; null: the post is taken.
   final failures = <Exception?>[];
+
+  /// Posts are taken, but no page can be read.
+  var cannotBeRead = false;
 
   late final api = FakeHistoryApi(onPost: _take, onChanges: _answer);
 
@@ -69,6 +73,7 @@ class _Server {
   }
 
   Future<HistoryPage> _answer(int after, int limit) async {
+    if (cannotBeRead) throw NetworkException('down', attemptsMade: 1);
     final mark = api.startMarks.last;
     final isRestored = mark != null && !_runs.contains(mark);
     final events = [
@@ -115,15 +120,35 @@ class _Device {
 
   bool get saysRestored => service.status.value.serverRegressed;
 
-  Future<void> listen(String uuid) => _repository.insertLocal(
+  Future<void> listen(String uuid) =>
+      _repository.insertLocal(_token, _play(uuid));
+
+  /// The server takes [uuid], and nothing is read back.
+  Future<void> sendUnread(String uuid) async {
+    await listen(uuid);
+    await _repository.applyAck(_token, [uuid], [uuid]);
+  }
+
+  /// Applies a page with [uuid] at [revision]; returns whether a listen then
+  /// waits to be sent again.
+  Future<bool> read(
+    String uuid, {
+    required int after,
+    required int revision,
+    required bool isLast,
+  }) => _repository.applyPage(
     _token,
-    HistoryEventPayload(
-      eventUuid: uuid,
-      kind: 'play',
-      entityType: 'track',
-      entityRef: 't-1',
-      occurredAt: 1000,
-      secondsPlayed: 30.5,
+    requestedAfter: after,
+    page: HistoryPage(
+      events: [
+        HistoryServerEvent(
+          payload: _play(uuid),
+          revision: revision,
+          receivedAt: 9,
+        ),
+      ],
+      nextCursor: isLast ? null : revision,
+      latestRevision: 2,
     ),
   );
 
@@ -141,6 +166,65 @@ class _Device {
   };
 
   Future<int> waiting() async => (await _repository.counts()).pending;
+}
+
+HistoryEventPayload _play(String uuid) => HistoryEventPayload(
+  eventUuid: uuid,
+  kind: 'play',
+  entityType: 'track',
+  entityRef: 't-1',
+  occurredAt: 1000,
+  secondsPlayed: 30.5,
+);
+
+void _unreadListenTests() {
+  group('a listen that the server took and was not read back', () {
+    test('is sent again when an older copy is put back, without the ones '
+        'that were read', () async {
+      final server = _Server();
+      final device = await _Device.open(server);
+      await device.listen('c');
+      await device.sync();
+      final putBack = server.backUp();
+      server.cannotBeRead = true;
+      await device.listen('b');
+      await device.listen('a');
+      await device.sync();
+      expect(await device.waiting(), 0);
+      putBack();
+      server.cannotBeRead = false;
+
+      await device.sync();
+
+      expect(server.listens, ['c', 'b', 'a']);
+      expect(server.api.postedUuids, [
+        ['c'],
+        ['b', 'a'],
+        ['b', 'a'],
+      ]);
+      expect(device.saysRestored, isFalse);
+      expect(await device.waiting(), 0);
+    });
+
+    test('waits for upload again only once the last page lacks it', () async {
+      final device = await _Device.open(_Server());
+      for (final uuid in ['c', 'b', 'a']) {
+        await device.sendUnread(uuid);
+      }
+
+      expect(
+        await device.read('c', after: 0, revision: 1, isLast: false),
+        isFalse,
+      );
+      expect(await device.waiting(), 0);
+
+      expect(
+        await device.read('b', after: 1, revision: 2, isLast: true),
+        isTrue,
+      );
+      expect(await device.waiting(), 1);
+    });
+  });
 }
 
 void _sendAgainTests() {

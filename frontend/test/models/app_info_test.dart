@@ -253,17 +253,18 @@ void main() {
           bitrateKbps: kbps,
         );
 
-    test('a lossless codec matches whatever the bitrates; a lossy one within '
-        '1 kbps', () {
-      expect(same('FLAC', 'flac', 600, 950), isTrue);
-      expect(same('flac', 'flac', null, null), isTrue);
+    test('the same codec matches with bitrates within 1 kbps, a lossless one '
+        'too', () {
+      expect(same('FLAC', 'flac', 600, 950), isFalse);
+      expect(same('FLAC', 'flac', 899, 899.7), isTrue);
       expect(same('mp3', 'mp3', 319, 319.9), isTrue);
       expect(same('mp3', 'mp3', 318, 319.5), isFalse);
       expect(same('mp3', 'aac', 320, 320), isFalse);
     });
 
-    test('a missing codec, or a missing bitrate of a codec not known as '
-        'lossless, never matches', () {
+    test('a missing codec or bitrate never matches', () {
+      expect(same('flac', 'flac', null, null), isFalse);
+      expect(same('flac', 'flac', 900, null), isFalse);
       expect(same(null, 'flac', 900, 900), isFalse);
       expect(same('flac', null, 900, 900), isFalse);
       expect(same('mp3', 'mp3', null, 320), isFalse);
