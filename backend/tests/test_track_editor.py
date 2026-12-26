@@ -10,7 +10,7 @@ from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.models.write_mode import WriteMode
-from app.services import ffmpeg_runner
+from app.services import audio_identity, ffmpeg_runner
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
 from app.services.audio_identity import KIND_PACKETS, ExactAudioHash
@@ -24,7 +24,7 @@ from tests.rows import must, stored_tracks
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_editor_fixtures import _add_track, _db, _lib
-from tests.upload_commit_fixtures import FakeTagWriter
+from tests.upload_commit_fixtures import FakeExact, FakeTagWriter
 
 FIXTURES = Path(__file__).parent / "fixtures"
 # What ffprobe printed once for a 0.3 s AAC file tagged by ffmpeg 9.1 (its
@@ -67,6 +67,7 @@ class _TagTools:
         self.probe = CaptureRunner({"ffprobe": _probe_answer()})
         monkeypatch.setattr(metadata_mod, "run_ffmpeg", self._run_ffmpeg)
         monkeypatch.setattr(metadata_mod, "run_capture", self.probe)
+        monkeypatch.setattr(audio_identity, "compute_exact", FakeExact())
 
     def answer(self, result: CaptureResult) -> None:
         self.probe.answers["ffprobe"] = result

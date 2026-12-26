@@ -262,6 +262,7 @@ def _write_tags(
     tags: Mapping[str, str | None],
     *,
     unedited: Collection[str] = (),
+    audio_codec: str | None = None,
     options: ToolOptions | None = None,
 ) -> None:
     marker = _read_marker(source)
@@ -357,6 +358,9 @@ def install_real_tag_writer(monkeypatch: pytest.MonkeyPatch) -> None:
     run = bound_to(ffmpeg_runner.run_ffmpeg)(_run_tag_write)
     monkeypatch.setattr(metadata, "run_ffmpeg", run)
     monkeypatch.setattr(metadata, "ffprobe_for_metadata", _probe)
+    monkeypatch.setattr(
+        audio_identity, "compute_exact", bound_to(audio_identity.compute_exact)(_exact)
+    )
     for module in (conversion, track_editor):
         monkeypatch.setattr(module, "write_metadata_tags", metadata.write_metadata_tags)
 

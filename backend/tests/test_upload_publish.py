@@ -135,7 +135,7 @@ def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(
     db: OwnedTestDatabase, music: Path
 ) -> None:
     exact = FakeExact()
-    exact.result = ExactUnavailable("failed", "decode_error")
+    exact.result = ExactUnavailable("failed", "timeout")
 
     commit, outcome = _publish(
         db, music, edits={"title": "T"}, write_tags=True, worker={"exact": exact}

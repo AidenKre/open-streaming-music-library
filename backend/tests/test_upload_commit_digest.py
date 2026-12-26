@@ -21,6 +21,7 @@ import pytest
 from app.services import upload_commit, upload_recovery
 from app.services.audio_identity import (
     AudioIdentity,
+    ExactAudioHash,
     ExactUnavailable,
     FingerprintIdentity,
     FingerprintUnavailable,
@@ -255,6 +256,36 @@ def test_an_unhashable_work_file_carries_the_staged_identity_unverified(
     row = journal(db, commit)
     assert row["digest_check"] == "unverified"
     assert _journal_identity(row) == staged_identity
+
+
+@pytest.mark.parametrize("reason", ["decode_error", "probe_error", "output_error"])
+@pytest.mark.parametrize(
+    "staged_exact",
+    [exact_for(b"audio-A"), ExactUnavailable("failed", "timeout")],
+    ids=["hashed", "unhashed"],
+)
+def test_a_tagged_copy_that_does_not_decode_returns_the_item_to_review(
+    db: OwnedTestDatabase, music: Path, staged_exact: ExactAudioHash | ExactUnavailable, reason: str
+) -> None:
+    staged_identity = AudioIdentity(exact=staged_exact, tool_versions=None, computed_at=1700)
+    staged = _ready(db, music, content=b"audio-A", identity=staged_identity)
+    commit = accept(db, staged, write_tags=True, edits={"title": "T"})
+    exact = FakeExact()
+    exact.result = ExactUnavailable("failed", reason)
+
+    assert make_commit_worker(db, music, exact=exact).process_one() == "failed"
+
+    item = item_row(db, commit)
+    assert (item["state"], item["error_code"]) == ("review_ready", "tag_write_failed")
+    assert commit["source"].read_bytes() == b"audio-A"
+    assert not commit["work"].exists()
+
+    # A copy no tag was written into is the received file: its import goes on.
+    untagged = accept(
+        db, _ready(db, music, content=b"audio-B", identity=staged_identity), write_tags=True
+    )
+    assert make_commit_worker(db, music, exact=exact).process_one() == "prepared"
+    assert journal(db, untagged)["state"] != "failed"
 
 
 def test_a_malformed_staged_print_never_reaches_the_journal(
