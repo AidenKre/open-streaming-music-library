@@ -13,6 +13,7 @@ from typing import NoReturn, cast
 import httpx
 import pytest
 
+from app.core import permission_refusal
 from app.database.track_writes import JournalRow
 from app.models.track import Track
 from app.routers import request_slot
@@ -134,6 +135,8 @@ def test_a_wav_and_a_missing_file_are_edited_in_the_database_only(rig: FileRig) 
     response = rig.write(tracks, album="OKNOTOK")
 
     assert written(response) == {flac.uuid_id: True, wav.uuid_id: False, missing.uuid_id: False}
+    # Neither of the two is still to be written.
+    assert response.json()["files_pending"] == 0
     assert {rig.track(t.uuid_id).metadata.album for t in tracks} == {"OKNOTOK"}
     assert [rig.path(t) for t in (wav, missing)] == [wav.file_path, missing.file_path]
     assert rig.tags(wav) == {}
@@ -806,14 +809,100 @@ def test_a_failed_swap_is_finished_by_the_running_server(rig: FileRig) -> None:
     assert written(response) == {t.uuid_id: t != late for t in album}
     assert {rig.track(t.uuid_id).metadata.genre for t in album} == {"Rock"}
     assert rig.tags(late) == {}
+    assert response.json()["files_pending"] == 1
     assert rig.post(body).json() == response.json()
     rig.patch.setattr(os, "replace", replace)
 
     rig.recover()
 
     assert [rig.tags(t)["genre"] for t in album] == ["Rock"] * 3
-    assert written(rig.post(body)) == {t.uuid_id: True for t in album}
+    finished = rig.post(body)
+    assert written(finished) == {t.uuid_id: True for t in album}
+    assert finished.json()["files_pending"] == 0
     assert len(rig.writer.sources) == 3
+
+
+def _no_right_to_write(track: Track) -> dict[str, object]:
+    return _stopped_by(
+        track,
+        "track_folder_not_writable",
+        "The server doesn't have permission to write to the folder where the file of "
+        f'"{track.metadata.title}" would go. The server\'s admin needs to fix it.'
+        " Nothing was changed.",
+    )
+
+
+def _now(rig: FileRig, tracks: list[Track]) -> list[Track]:
+    return [rig.track(t.uuid_id) for t in tracks]
+
+
+def test_a_swap_refused_for_lack_of_permission_is_told_until_the_server_may_write(
+    rig: FileRig, caplog: pytest.LogCaptureFixture
+) -> None:
+    album = _album(rig)
+    late = album[0]
+    replace = cast("Callable[..., None]", os.replace)
+
+    def refuse(source: Path, target: Path, **kwargs: object) -> None:
+        if Path(target) == late.file_path:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        replace(source, target, **kwargs)
+
+    rig.patch.setattr(os, "replace", refuse)
+    assert written(rig.write(album, genre="Rock")) == {t.uuid_id: t != late for t in album}
+    # As after a restart: the operator has not been told of the file.
+    rig.patch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=10))
+    caplog.clear()
+
+    batch = rig.write(_now(rig, album), genre="Jazz")
+    body = {"base_revision": rig.track(late.uuid_id).revision, "write_mode": "db_and_master"}
+    single = rig.client.patch(f"/tracks/{late.uuid_id}", json=body | {"genre": "Jazz"})
+
+    assert (batch.status_code, batch.json()["detail"]) == (500, _no_right_to_write(late))
+    detail = single.json()["detail"]
+    assert (single.status_code, detail["error"], detail["retryable"]) == (
+        500,
+        "track_folder_not_writable",
+        False,
+    )
+    assert "Permission refused" in caplog.text and Path(late.file_path).name in caplog.text
+    assert {t.metadata.genre for t in _now(rig, album)} == {"Rock"}
+
+    rig.patch.setattr(os, "replace", replace)
+    after = rig.write(_now(rig, album), genre="Jazz")
+
+    assert written(after) == {t.uuid_id: True for t in album}
+    assert [rig.tags(t)["genre"] for t in album] == ["Jazz"] * 3
+    assert rig.staged() == []
+    assert rig.sql("SELECT * FROM edit_journal") == []
+
+
+def test_an_old_file_that_may_not_be_deleted_goes_with_the_next_edit_that_may(
+    rig: FileRig,
+) -> None:
+    album = _album(rig)
+    kept = album[0]
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path == kept.file_path:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        unlink(path, missing_ok)
+
+    rig.patch.setattr(Path, "unlink", refuse)
+    moved = rig.write(album, album="OKNOTOK")
+    assert written(moved) == {t.uuid_id: t != kept for t in album}
+
+    refused = rig.write(_now(rig, album), genre="Rock")
+
+    assert (refused.status_code, refused.json()["detail"]) == (500, _no_right_to_write(kept))
+
+    rig.patch.setattr(Path, "unlink", unlink)
+    after = rig.write(_now(rig, album), genre="Rock")
+
+    assert written(after) == {t.uuid_id: True for t in album}
+    assert not Path(kept.file_path).exists()
+    assert rig.sql("SELECT * FROM edit_journal") == []
 
 
 def test_a_resend_is_answered_from_the_receipt_without_touching_a_file(rig: FileRig) -> None:

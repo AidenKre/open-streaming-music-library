@@ -62,6 +62,7 @@ class _Rig {
       firstAlbum,
       ['b', 'a'],
       {'album': 'Sunrise', 'genre': 'Jazz'},
+      mode: EditWriteMode.dbAndMaster,
     );
     final background = server.acceptOnce();
     final asked = timers.nextStart;
@@ -546,20 +547,19 @@ void _filesTests(_GetRig get) {
       expect(rig.server.asked.skip(before), [running]);
     });
 
-    test('after a batch saved at once have no number before the server gave '
-        'one', () async {
+    test('after a batch saved at once have their number at once, and are '
+        'asked about later', () async {
       final rig = get();
       final id = await editFiles(rig);
-      rig.server
-        ..filesLeft[id] = 1
-        ..statusAnswers.add(batchNotFound);
+      rig.server.filesLeft[id] = 1;
       final asked = rig.timers.nextStart;
       await rig.app.outbox.flush();
       await asked;
-      expect(rig.told.filesLeft, {id: null});
+      expect(rig.told.filesLeft, {id: 1});
+      expect(rig.server.asked, isEmpty);
 
       await rig.askAgain();
-      expect(rig.told.filesLeft, {id: 1});
+      expect(rig.server.asked, [id]);
     });
 
     test('are none after an edit that leaves the files alone, or whose tracks '
