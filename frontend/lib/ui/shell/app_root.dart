@@ -298,6 +298,7 @@ class _AppRootState extends ConsumerState<AppRoot> {
   void dispose() {
     _removeToast();
     _focus.dispose();
+    _areaWithoutFrame.dispose();
     super.dispose();
   }
 
