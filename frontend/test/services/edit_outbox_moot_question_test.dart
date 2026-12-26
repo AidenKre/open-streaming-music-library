@@ -17,6 +17,7 @@ void main() {
   _mergedElsewhereTests();
   _anotherArtistTests();
   _notDoneTests();
+  _partlyElsewhereTests();
 }
 
 SeedTrack _trackOf(int id, String name, String uuid) =>
@@ -119,4 +120,31 @@ void _notDoneTests() {
       expect(server.saved, [later]);
     });
   }
+}
+
+void _partlyElsewhereTests() {
+  test('a rename whose tracks another device moved by their album artist alone '
+      'is rejected and the app shows the artist they still have', () async {
+    final (:h, :server, :id, later: _) = await _asking();
+    for (final uuid in ['a', 'b', 'c', 's']) {
+      server.change(uuid, {'album_artist': 'Nonet'});
+    }
+
+    await _syncAndSend(h);
+    await h.sync();
+    expect((await h.batchEntry(id)).status, PendingEditStatus.rejected);
+    expect(await h.shownOnAll('artist'), containsPair('a', 'The Band'));
+  });
+
+  test('a rename that another device finished in its own spelling leaves that '
+      'spelling shown', () async {
+    final (:h, :server, id: _, later: _) = await _asking();
+    for (final uuid in ['a', 'b', 'c', 's']) {
+      server.change(uuid, {'artist': 'NONET', 'album_artist': 'NONET'});
+    }
+
+    await _syncAndSend(h);
+    await h.sync();
+    expect(await h.shownOnAll('artist'), containsPair('a', 'NONET'));
+  });
 }

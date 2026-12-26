@@ -116,7 +116,8 @@ mixin _NewerVersionQueries
   });
 
   /// The rename [entry] is finished when its artist is gone and its tracks
-  /// have the new name, unless it was to write their files too. It waits to be
+  /// have the new name, unless it was to write their files too; what it showed
+  /// on them is taken back, so they show the server's spelling. It waits to be
   /// sent when the artist it asks about does not have that name any more. With
   /// the row edits lifted.
   Future<void> _closeIfMoot(PendingEdit entry) async {
@@ -124,6 +125,7 @@ mixin _NewerVersionQueries
     if (entry.writeMode == EditWriteMode.dbOnly.wire &&
         await _artist(entry.artistId!) == null &&
         await _allNamed(entry.id, newName)) {
+      await _takeBackOnTracks(entry.id);
       return deleteEdit(entry.id);
     }
     final merge = await artistMergeOf(
@@ -142,13 +144,17 @@ mixin _NewerVersionQueries
     );
   }
 
-  /// Whether every track of batch [id] has the artist name [name] on the
-  /// server, as far as a sync has brought its tags.
+  /// Whether every artist field that batch [id] writes on its tracks has the
+  /// name [name] on the server, as far as a sync has brought their tags.
   Future<bool> _allNamed(int id, String name) async {
     final key = tagMatchKey(name);
     return (await _tracksOfBatch(id)).every((track) {
       final tags = _decodeFields(track.originalValuesJson ?? '{}');
-      return tags.isEmpty || _MovedTrackQueries._namesArtist(tags, key);
+      final written = _decodeFields(track.valuesJson ?? '{}');
+      return tags.isEmpty ||
+          const ['artist', 'album_artist']
+              .where(written.containsKey)
+              .every((field) => tagMatchKey(tags[field] as String?) == key);
     });
   }
 }
