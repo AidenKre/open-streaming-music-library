@@ -273,7 +273,7 @@ void _folderLimitTests() {
     expect(await h.submissions(), isEmpty);
 
     h.api.onAllocate = accept;
-    expect(await h.manager.continueFolderRun(stopped.runId, folder), isTrue);
+    expect(await h.manager.continueFolderRun(stopped.runId, folder), isNotNull);
     final run = await _reaches(h, UploadRunState.sending);
     await h.api.putEntered();
     await h.settlePass();
@@ -287,7 +287,7 @@ void _folderLimitTests() {
       'files once', () async {
     final (:h, run: stopped, :folder) = await _folderOverTheLimit();
 
-    expect(await h.manager.continueFolderRun(stopped.runId, folder), isTrue);
+    expect(await h.manager.continueFolderRun(stopped.runId, folder), isNotNull);
     final run = await _reaches(h, UploadRunState.stoppedAtLimit);
 
     expect(run.notSentLimit, 5);
@@ -306,7 +306,7 @@ void _folderLimitTests() {
     );
 
     h.api.onAllocate = accept;
-    expect(await h.manager.continueFolderRun(stopped.runId, folder), isTrue);
+    expect(await h.manager.continueFolderRun(stopped.runId, folder), isNotNull);
     final run = await _reaches(h, UploadRunState.sending);
     await h.settlePass();
 

@@ -136,6 +136,36 @@ void _changeTests() {
     },
   );
 
+  test('a year typed while the release date is emptied is kept on the page, on '
+      'this device and on the server', () async {
+    final h = await GetInfoHarness.create();
+    await h.writeMetadata(
+      'a',
+      const TrackmetadataCompanion(
+        year: Value(1999),
+        date: Value('1999-05-01'),
+      ),
+    );
+    await h.edit();
+    await h.shows((state) => state.stored['year'] == 1999);
+    h.type({'year': 2001, 'date': null});
+    final read = Completer<void>();
+    h.reads.trackGate = read.future;
+    final held = h.server.patches.holdOnce();
+    await h.save();
+    await held.arrived;
+    expect(h.state.stored['year'], 2001);
+    final row = await (h.db.select(
+      h.db.trackmetadata,
+    )..where((track) => track.uuidId.equals('a'))).getSingle();
+    expect((row.year, row.date), (2001, '2001'));
+    read.complete();
+    held.release();
+    expect(await h.told(1), ['Saved']);
+    expect(h.server.valuesOf('year')['a'], 2001);
+    expect(h.server.valuesOf('date')['a'], '2001');
+  });
+
   test('a value typed over a newer one is a change, also when it is the one '
       'from before', () async {
     final h = await GetInfoHarness.create();

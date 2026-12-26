@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_state.dart';
 
@@ -38,7 +39,7 @@ class AudioServiceBridge extends BaseAudioHandler {
     mediaItem.add(
       MediaItem(
         id: track.uuidId,
-        title: track.title ?? 'Unknown',
+        title: trackTitleOrUnknown(track.title),
         artist: track.artist ?? '',
         album: track.album ?? '',
         duration: duration,

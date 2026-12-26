@@ -26,7 +26,6 @@ from app.database.batch_edits import BatchPlanChanged, PreparedCopy, SavedBatch,
 from app.database.core import TrackNotFound
 from app.database.errors import TrackPendingDeletion
 from app.database.tracks import (
-    EDITABLE_METADATA_COLUMNS,
     SIZE_UNCHANGED,
     RevisionConflict,
     normalize_edit_fields,
@@ -66,7 +65,7 @@ from app.services.organizer import flush_move, sanitized_destination_path
 from app.services.path_sanitize import assert_within
 from app.services.staged_files import StagedKind, staged_name
 from app.services.storage_ledger import TAG_WRITE, StorageLedger
-from app.services.track_edit_errors import TagEditDiskFull
+from app.services.track_edit_errors import MasterFileRefused, NewFolderRefused, TagEditDiskFull
 from app.services.track_locks import FILE_SWAP_WAIT_S
 from app.services.work_pool import Slot
 
@@ -74,10 +73,6 @@ from app.services.work_pool import Slot
 class MasterWriteError(Exception):
     """A ``db_and_master`` edit could not place the master on disk (staging or
     move failed). The DB is left unchanged so the caller can surface a 5xx."""
-
-
-class MasterFileRefused(Exception):
-    """The track's file could not be examined: permission refused; nothing was written."""
 
 
 class NameInUse(Exception):
@@ -130,7 +125,8 @@ class _PlannedCopy:
     title: str | None  # before the edit
     source: Path
     dest: Path  # ``source`` itself when the edit keeps the path
-    tag_fields: dict
+    tags: dict[str, str | None]
+    unedited_tags: frozenset[str]
     size: int
 
     @property
@@ -182,7 +178,8 @@ class BatchTurns(Protocol):
         ...
 
     def saving(self) -> AbstractContextManager[object]:
-        """Around the save: the lock of every listed track that is the library's."""
+        """Around the save, and a look none of the tracks may change during: the lock of
+        every listed track that is the library's."""
         ...
 
 
@@ -268,7 +265,7 @@ class TrackEditor:
         degrade to DB-only with ``master_written=False``. Raises
         ``TrackPendingDeletion`` (writing nothing) for a track whose deletion
         is pending. ``slot`` is the pool slot the caller took for the file write;
-        it goes to the tag write and its re-probe."""
+        it goes to the tag write and its probes."""
         # The caller holds the track lock, and the deletion worker writes its
         # journal row only under that same lock, so this check holds for the
         # whole edit.
@@ -385,8 +382,11 @@ class TrackEditor:
             raise self._stopped_by_a_move(plan.library, copies, refused) from refused
         for copy in moving:
             if is_occupied(copy.dest):
-                plan.refuse_if_changed()
-                raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
+                # The file may be a listed track's, placed by an edit that is not saved yet.
+                with turns.saving():
+                    plan.refuse_if_changed()
+                    if is_occupied(copy.dest):
+                        raise TrackStopsBatch(copy.uuid_id, copy.title, NewPathOccupied())
         return copies
 
     def _stopped_by_a_move(
@@ -550,8 +550,8 @@ class TrackEditor:
         # resolves on both kinds of disk, so the next edit takes this branch).
         if _another_spelling_of(dest, source):
             dest = source
-        tag_fields = _reconcile_fields(merged, fields)
-        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, tag_fields, size)
+        tags = _tags_of_edit(merged, fields)
+        return _PlannedCopy(track.uuid_id, track.metadata.title, source, dest, *tags, size)
 
     def _apply_with_master(
         self,
@@ -585,7 +585,8 @@ class TrackEditor:
             write_metadata_tags(
                 copy.source,
                 temp,
-                build_ffmpeg_tags(copy.tag_fields),
+                copy.tags,
+                unedited=copy.unedited_tags,
                 options=ToolOptions(held=slot),
             )
         except TagWriteError as e:
@@ -767,21 +768,20 @@ class TrackEditor:
         move = not_none(refused.move, "the move that was refused")
         if refused.refusal is not None:
             report_move_refusal(library, root, move.dest, refused.refusal)
-            return MasterFileRefused()
+            return NewFolderRefused()
         logger.warning("could not place the master of %s at its new location", move.uuid_id)
         return MasterWriteError("could not place the master at its new location")
 
 
-def _reconcile_fields(merged: TrackMetaData, fields: dict) -> dict:
-    """What the file's tags are written from: every edited field (None clears
-    it) and every field the database holds. An untouched empty column is left
-    out: the database cannot tell "cleared" from "never read", so the file's
-    tag is kept."""
-    return {
-        col: getattr(merged, col)
-        for col in EDITABLE_METADATA_COLUMNS
-        if col in fields or getattr(merged, col) is not None
-    }
+def _tags_of_edit(
+    merged: TrackMetaData, fields: dict
+) -> tuple[dict[str, str | None], frozenset[str]]:
+    """The tags of every edited field (None clears it) and of every field the library
+    holds, and which of them were not edited. An untouched empty field may be "never
+    read": it is left out, so the file's tag stays."""
+    edited = build_ffmpeg_tags(fields)
+    held = build_ffmpeg_tags(merged.model_dump(exclude_none=True))
+    return held | edited, frozenset(held.keys() - edited.keys())
 
 
 def _another_spelling_of(dest: Path, source: Path) -> bool:

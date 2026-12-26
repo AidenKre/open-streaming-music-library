@@ -10,11 +10,20 @@ fails a test. This test never writes the file unless
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
 from app.core.api_errors import database_busy_error, server_busy
 from app.models.api_return_models import UploadLimitsInfo, UploadsCapabilities
+from app.models.batch_edit import (
+    BatchEditAccepted,
+    BatchEditedTrack,
+    BatchEditRefused,
+    BatchEditResponse,
+    BatchEditStatus,
+    RenamedAlbum,
+)
 from app.models.deletions import DeletionJobItemOut
 from app.models.uploads import (
     KnownFileOut,
@@ -25,16 +34,26 @@ from app.models.uploads import (
     UploadUsageOut,
 )
 from app.services.storage_ledger import InsufficientStorage
-from app.services.track_edit_errors import name_in_use
+from app.services.track_edit_errors import (
+    batch_revision_conflict,
+    name_in_use,
+    unexpected_artist_merge,
+)
 from app.services.upload_errors import upload_storage_refused
 
 ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
 
 # A response model's class name -> the model. Keys are the aliases.
 ANSWER_KEY_MODELS: dict[str, type[BaseModel]] = {
+    "BatchEditAccepted": BatchEditAccepted,
+    "BatchEditRefused": BatchEditRefused,
+    "BatchEditResponse": BatchEditResponse,
+    "BatchEditStatus": BatchEditStatus,
+    "BatchEditedTrack": BatchEditedTrack,
     "DeletionJobItemOut": DeletionJobItemOut,
     "KnownFileOut": KnownFileOut,
     "KnownFilesOut": KnownFilesOut,
+    "RenamedAlbum": RenamedAlbum,
     "UploadBatchOut": UploadBatchOut,
     "UploadItemOut": UploadItemOut,
     "UploadLimitsInfo": UploadLimitsInfo,
@@ -43,8 +62,12 @@ ANSWER_KEY_MODELS: dict[str, type[BaseModel]] = {
     "UploadsCapabilities": UploadsCapabilities,
 }
 
-# An error code -> the sorted keys of its body.
+# An error code -> the sorted keys of its body. The conflict of a batch edit, and
+# a track in it, have names of their own: a single edit answers the same code with
+# another body.
 ANSWER_KEY_BODIES: dict[str, list[str]] = {
+    "batch_revision_conflict": ["conflicts", "error"],
+    "batch_revision_conflict_track": ["current_revision", "uuid_id"],
     "database_busy": ["error", "message", "retry_after_s", "retryable"],
     "name_in_use": ["error", "message", "retryable"],
     "server_busy": ["error", "message", "retry_after_s", "retryable"],
@@ -57,6 +80,7 @@ ANSWER_KEY_BODIES: dict[str, list[str]] = {
         "sizes_unknown",
         "used_bytes",
     ],
+    "unexpected_artist_merge": ["artist_id", "artist_name", "error", "message", "retryable"],
 }
 
 
@@ -114,6 +138,13 @@ def test_a_changed_key_list_fails() -> None:
     stale["database_busy"] = ["error", "message", "retry_after", "retryable"]
     assert len(differences(stale)) == 1
 
+    stale = expected_answer_keys()
+    stale["BatchEditedTrack"] = ["file_written", "revision", "uuid_id"]
+    assert differences(stale) == [
+        "BatchEditedTrack: file ['file_written', 'revision', 'uuid_id']"
+        " != tables ['master_written', 'revision', 'uuid_id']"
+    ]
+
 
 def test_the_busy_answer_has_the_listed_keys() -> None:
     assert sorted(database_busy_error().detail) == ANSWER_KEY_BODIES["database_busy"]
@@ -142,3 +173,16 @@ def test_the_name_in_use_body_has_the_keys_of_the_error_the_edit_builds() -> Non
 
 def test_the_server_busy_body_has_the_keys_of_the_error_the_edit_builds() -> None:
     assert sorted(server_busy().to_http().detail) == ANSWER_KEY_BODIES["server_busy"]
+
+
+def test_the_conflict_of_a_batch_edit_has_the_listed_keys_as_has_each_track_in_it() -> None:
+    detail: Any = batch_revision_conflict([("uuid-1", 5)]).detail
+
+    assert sorted(detail) == ANSWER_KEY_BODIES["batch_revision_conflict"]
+    [track] = detail["conflicts"]
+    assert sorted(track) == ANSWER_KEY_BODIES["batch_revision_conflict_track"]
+
+
+def test_the_refused_merge_body_has_the_keys_of_the_error_the_edit_builds() -> None:
+    detail = unexpected_artist_merge(4, "Nonet").to_http().detail
+    assert sorted(detail) == ANSWER_KEY_BODIES["unexpected_artist_merge"]
