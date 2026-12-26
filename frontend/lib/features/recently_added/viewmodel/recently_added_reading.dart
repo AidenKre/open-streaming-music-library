@@ -1,5 +1,3 @@
-import 'package:frontend/models/app/destination.dart';
-import 'package:frontend/models/app/navigation.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/library_sort.dart';
 import 'package:frontend/models/list_query.dart';
@@ -9,12 +7,13 @@ import 'package:frontend/models/recently_added_item.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/app_lifecycle_service.dart';
 import 'package:frontend/services/browse/paged_window.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/collection_marks.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/library_shuffle.dart';
 import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/today.dart';
 import 'package:frontend/services/track_marks.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -56,6 +55,10 @@ typedef RecentlyAddedReading = ({
   /// cannot be read. Null while it is not known.
   bool? hasMusic,
 
+  /// Whether a whole library sync has ended on this device. Null while that is
+  /// not known.
+  bool? hasSynced,
+
   /// Whether anything Play would play can play now. Null while that is not
   /// known.
   bool? canPlay,
@@ -64,6 +67,7 @@ typedef RecentlyAddedReading = ({
   /// Offline, or the server gives this device nothing.
   bool onlyDownloadsPlay,
   SyncLine syncLine,
+  int nowUtcMs,
 });
 
 extension RecentlyAddedPlayed on RecentlyAddedReading {
@@ -71,9 +75,8 @@ extension RecentlyAddedPlayed on RecentlyAddedReading {
   ListQuery get playedQuery => lists[shown.tab ?? MediaKind.tracks]!.key.query;
 }
 
-/// The view model watches this, [recentlyAddedOfflineProvider] and
-/// [recentlyAddedFrontProvider] only, beside the clock, so that no change
-/// reaches it while its page is not drawn (see `keepWhileOpen`).
+/// The view model watches this and [recentlyAddedOfflineProvider] only, so that
+/// no change reaches it while its page is not drawn (see `keepWhileOpen`).
 final recentlyAddedReadingProvider = Provider.autoDispose
     .family<RecentlyAddedReading, RecentlyAddedShown>((ref, shown) {
       final (:tab, :sort, :filter, :hasOnlyFirstRows) = shown;
@@ -86,6 +89,8 @@ final recentlyAddedReadingProvider = Provider.autoDispose
       };
       // The order does not matter to a number, nor to whether anything plays.
       ListQuery every(MediaKind kind) => ListQuery(kind: kind, filter: filter);
+      // The words for a time change with the day.
+      ref.watch(todayProvider);
       return (
         shown: shown,
         lists: lists,
@@ -97,17 +102,15 @@ final recentlyAddedReadingProvider = Provider.autoDispose
         count: ref
             .watch(listCountProvider(every(tab ?? MediaKind.albums)))
             .value,
-        hasMusic: switch (ref.watch(libraryTrackCountProvider)) {
-          AsyncValue(value: final count?) => count > 0,
-          AsyncValue(hasError: true) => true,
-          _ => null,
-        },
+        hasMusic: ref.watch(libraryHasMusicProvider),
+        hasSynced: ref.watch(libraryCatalogSyncedProvider).value,
         canPlay: ref.watch(
           canPlayListProvider(QueryList(every(tab ?? MediaKind.tracks))),
         ),
         isOffline: ref.watch(recentlyAddedOfflineProvider),
         onlyDownloadsPlay: ref.watch(streamsUnavailableNowProvider),
         syncLine: ref.watch(syncLineProvider),
+        nowUtcMs: ref.watch(clockProvider).nowUtcMs(),
       );
     });
 
@@ -147,19 +150,3 @@ final recentlyAddedRowsProvider = Provider.autoDispose
 final recentlyAddedOfflineProvider = Provider.autoDispose<bool>(
   (ref) => ref.watch(offlineModeProvider),
 );
-
-/// Another value each time [page], or Home when it is null, comes back to the
-/// front, on its own or with the app.
-final recentlyAddedFrontProvider = Provider.autoDispose
-    .family<Object, Destination?>(
-      (ref, page) => (
-        isAppInFront: ref.watch(appIsInFrontProvider),
-        count: ref.watch(
-          navigationProvider.select(
-            (navigation) => page == null
-                ? navigation.rootFrontCountOf(ShellTab.home)
-                : navigation.frontCountOf(page),
-          ),
-        ),
-      ),
-    );

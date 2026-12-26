@@ -16,7 +16,7 @@ from app.auth.principal import Principal, current_principal
 
 
 def _request(state: dict[str, object] | None = None) -> Request:
-    scope = {"type": "http", "method": "GET", "path": "/tracks", "headers": []}
+    scope = {"type": "http", "method": "GET", "path": "/changes", "headers": []}
     if state is not None:
         scope["state"] = state
     return Request(scope)

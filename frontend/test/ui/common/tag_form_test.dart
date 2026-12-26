@@ -82,9 +82,11 @@ void main() {
   _suggestionTests();
   _rebuildTests();
   _numberTests();
+  _numberKeyboardTests();
   _hintTests();
   _readOnlyTests();
   _longTagTests();
+  _levelTests();
   _undoTests();
 }
 
@@ -368,6 +370,29 @@ void _numberTests() {
   });
 }
 
+void _numberKeyboardTests() {
+  testWidgets('the keyboard of a year and of a number has a Done key on an '
+      'iPhone, and the key closes it', (tester) async {
+    await _show(tester, TagFormPage(fields: const [yearField, trackField]));
+    for (final field in [_year, _track]) {
+      await tester.showKeyboard(field);
+      await tester.pump();
+      final keyboard = tester.testTextInput;
+      expect(keyboard.isVisible, isTrue);
+      expect(keyboard.setClientArgs!['inputType'], {
+        'name': 'TextInputType.number',
+        // Without it an iPhone shows digits and no other key.
+        'signed': true,
+        'decimal': false,
+      });
+
+      await keyboard.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(keyboard.isVisible, isFalse);
+    }
+  });
+}
+
 void _hintTests() {
   testWidgets('a hint stands in an untouched field without a value, and not '
       'in one that was cleared', (tester) async {
@@ -493,6 +518,62 @@ void _longTagTests() {
     expectReadable(_title);
     expectReadable(_artist);
     expect(tester.getSize(album).height, moreOrLessEquals(height, epsilon: .1));
+  });
+}
+
+void _levelTests() {
+  testWidgets('the frames of a line are level beside a long value that can '
+      'only be read, and beside a label of two lines', (tester) async {
+    final date = fieldLabelled('Release date');
+    Rect frameOf(Finder field) =>
+        tester.getRect(find.descendant(of: field, matching: find.byType(Box)));
+    void expectLevel(Finder short, Finder long) =>
+        expect(frameOf(short).top, closeTo(frameOf(long).top, 0.1));
+
+    final page = TagFormPage(
+      fields: const [yearField, dateField],
+      stored: const {'year': 2019, 'date': '2019-03-08T07:00:00Z'},
+      compact: const TagLayout([
+        TagLine(['year', 'date']),
+      ]),
+      isReadOnly: true,
+    );
+    await _show(tester, page);
+    expect(frameOf(date).height, greaterThan(frameOf(_year).height + 10));
+    expectLevel(_year, date);
+
+    // One that the server lists as fixed, beside one that is edited.
+    page.rebuild(() {
+      page
+        ..isReadOnly = false
+        ..fields = const [
+          yearField,
+          FieldDescriptor(
+            key: 'date',
+            label: 'Release date',
+            valueType: 'text',
+            editable: false,
+          ),
+        ];
+    });
+    await tester.pump();
+    expect(frameOf(date).height, greaterThan(frameOf(_year).height + 10));
+    expectLevel(_year, date);
+
+    const label = 'Release date of the first edition';
+    page.rebuild(() {
+      page.fields = const [
+        yearField,
+        FieldDescriptor(key: 'date', label: label, valueType: 'text'),
+      ];
+    });
+    await tester.pump();
+    final labelled = fieldLabelled(label);
+    expect(
+      tester.getSize(labelled).height,
+      greaterThan(tester.getSize(_year).height + 10),
+    );
+    expectLevel(_year, labelled);
   });
 }
 

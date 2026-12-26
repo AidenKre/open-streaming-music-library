@@ -164,7 +164,7 @@ class UploadReview {
     UploadItem item,
     MetadataEdit edits, {
     required bool writeTags,
-  }) => _send(item, edits.toPayload(), writeTags);
+  }) => _send(item, edits.submitted.toPayload(), writeTags);
 
   /// Imports as is: empty edits, no tag writing; the draft is ignored.
   Future<void> skip(UploadItem item) => _send(item, const {}, false);
