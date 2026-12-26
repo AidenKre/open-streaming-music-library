@@ -7,7 +7,8 @@ import shutil
 import sqlite3
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn, cast
 
@@ -877,34 +878,59 @@ def test_a_swap_refused_for_lack_of_permission_is_told_until_the_server_may_writ
     assert rig.sql("SELECT * FROM edit_journal") == []
 
 
+@contextmanager
+def _deletion_refused(kept: Path) -> Iterator[None]:
+    """The server may not delete the file at ``kept``."""
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path == kept:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        unlink(path, missing_ok)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        yield
+
+
 def test_an_old_file_that_may_not_be_deleted_goes_with_the_next_edit_that_may(
     rig: FileRig,
 ) -> None:
     album = _album(rig)
     kept = album[0]
-    unlink = Path.unlink
 
-    def refuse(path: Path, missing_ok: bool = False) -> None:
-        if path == kept.file_path:
-            raise PermissionError(errno.EACCES, "Permission denied")
-        unlink(path, missing_ok)
+    with _deletion_refused(Path(kept.file_path)):
+        moved = rig.write(album, album="OKNOTOK")
+        assert written(moved) == {t.uuid_id: t != kept for t in album}
 
-    rig.patch.setattr(Path, "unlink", refuse)
-    moved = rig.write(album, album="OKNOTOK")
-    assert written(moved) == {t.uuid_id: t != kept for t in album}
-
-    refused = rig.write(_now(rig, album), genre="Rock")
+        refused = rig.write(_now(rig, album), genre="Rock")
 
     assert (refused.status_code, refused.json()["detail"]) == (500, _earlier_change_refused(kept))
 
     # The admin repairs the rights of the folder and its files, which changes ctime.
     os.chmod(kept.file_path, 0o640)
-    rig.patch.setattr(Path, "unlink", unlink)
     after = rig.write(_now(rig, album), genre="Rock")
 
     assert written(after) == {t.uuid_id: True for t in album}
     assert not Path(kept.file_path).exists()
     assert rig.sql("SELECT * FROM edit_journal") == []
+
+
+def test_an_old_file_goes_when_its_rights_were_repaired_before_the_next_edit(
+    rig: FileRig,
+) -> None:
+    album = _album(rig)
+    kept = album[0]
+
+    with _deletion_refused(Path(kept.file_path)):
+        rig.write(album, album="OKNOTOK")
+
+    # The repair changes ctime. No edit has been refused in between.
+    os.chmod(kept.file_path, 0o640)
+    after = rig.write(_now(rig, album), genre="Rock")
+
+    assert written(after) == {t.uuid_id: True for t in album}
+    assert not Path(kept.file_path).exists()
 
 
 def _other_size(path: Path) -> None:
@@ -927,16 +953,9 @@ def test_another_file_in_place_of_one_that_could_not_be_deleted_is_never_deleted
 ) -> None:
     album = _album(rig)
     kept = Path(album[0].file_path)
-    unlink = Path.unlink
 
-    def refuse(path: Path, missing_ok: bool = False) -> None:
-        if path == kept:
-            raise PermissionError(errno.EACCES, "Permission denied")
-        unlink(path, missing_ok)
-
-    rig.patch.setattr(Path, "unlink", refuse)
-    rig.write(album, album="OKNOTOK")
-    rig.patch.setattr(Path, "unlink", unlink)
+    with _deletion_refused(kept):
+        rig.write(album, album="OKNOTOK")
     change(kept)
 
     refused = rig.write(_now(rig, album), genre="Rock")
