@@ -43,14 +43,15 @@ class NativeFileLocation implements FileLocation {
   static Future<bool> _isOnDisk(String path) async =>
       await FileSystemEntity.type(path) != FileSystemEntityType.notFound;
 
-  /// To the macOS runner. `markFile` and `openFolder` take a path and answer
-  /// whether Finder did it.
+  /// To the macOS and Windows runners. `markFile` and `openFolder` take a path
+  /// and answer whether the file manager did it.
   @visibleForTesting
   static const channel = MethodChannel('osml/file_location');
 
-  /// `xdg-open` reports a failure sooner than this. On a desktop it does not
-  /// know, it ends only with the file manager.
-  static const _openLimit = Duration(seconds: 3);
+  /// How long a program of a Linux desktop is waited for. `xdg-open` reports a
+  /// failure sooner than this; on a desktop it does not know, it ends only with
+  /// the file manager.
+  static const _programLimit = Duration(seconds: 3);
 
   final Capabilities _capabilities;
   final Future<ProcessResult> Function(String, List<String>) _runProcess;
@@ -84,8 +85,8 @@ class NativeFileLocation implements FileLocation {
 
   Future<bool> _markFile(FileManager manager, String path) async =>
       switch (manager) {
-        FileManager.finder => await _askFinder('markFile', path),
-        FileManager.explorer => await _startExplorer(path, mark: true),
+        FileManager.finder ||
+        FileManager.explorer => await _askRunner('markFile', path),
         FileManager.freedesktop =>
           await _exists(path) &&
               await _run('dbus-send', [
@@ -97,7 +98,7 @@ class NativeFileLocation implements FileLocation {
                 'org.freedesktop.FileManager1.ShowItems',
                 'array:string:${_uriInList(path)}',
                 'string:',
-              ]),
+              ]).timeout(_programLimit, onTimeout: () => false),
       };
 
   /// `dbus-send` starts the next entry of an array at a comma.
@@ -106,33 +107,22 @@ class NativeFileLocation implements FileLocation {
 
   Future<bool> _openFolder(FileManager manager, String folder) async =>
       switch (manager) {
-        FileManager.finder => await _askFinder('openFolder', folder),
-        FileManager.explorer => await _startExplorer(folder, mark: false),
+        FileManager.finder ||
+        FileManager.explorer => await _askRunner('openFolder', folder),
         FileManager.freedesktop =>
           await _exists(folder) &&
               await _run('xdg-open', [
                 folder,
-              ]).timeout(_openLimit, onTimeout: () => true),
+              ]).timeout(_programLimit, onTimeout: () => true),
       };
 
-  /// The sandbox may hide [path] from the app, so only Finder can tell whether
-  /// it is there.
-  static Future<bool> _askFinder(String method, String path) async =>
+  /// The runner checks whether [path] is there, not the app: the macOS sandbox
+  /// may hide it from the app.
+  static Future<bool> _askRunner(String method, String path) async =>
       await channel.invokeMethod<bool>(method, path) ?? false;
 
   Future<bool> _run(String executable, List<String> arguments) async =>
       (await _runProcess(executable, arguments)).exitCode == 0;
-
-  /// Explorer opens some other folder for a path it cannot use and its exit
-  /// code never says so, so the path is checked here.
-  Future<bool> _startExplorer(String path, {required bool mark}) async {
-    // It splits its arguments at a comma outside quotes, and Dart quotes only
-    // an argument with a space (a Windows path holds no tab and no quote).
-    if (path.contains(',') && !path.contains(' ')) return false;
-    if (!await _exists(path)) return false;
-    await _runProcess('explorer.exe', [if (mark) '/select,', path]);
-    return true;
-  }
 }
 
 final fileLocationProvider = Provider<FileLocation>(

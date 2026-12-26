@@ -16,6 +16,7 @@ import 'package:frontend/services/uploads/uploads_visibility.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 
 import '../../helpers/activity_fakes.dart';
+import '../../helpers/devices.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/seed_intents.dart';
 import '../../helpers/server_binding.dart';
@@ -335,6 +336,17 @@ void _visibilityTests() {
     h.commands.setPageVisible('home', isVisible: true);
     await h.closePage();
     expect(h.isAskingServer, isFalse);
+  });
+
+  test('on Android the server is still asked while another app on the screen '
+      'is used', () async {
+    final h = await UploadsHarness.create(device: androidDevice);
+    h.openPage();
+    h.commands.setPageVisible('home', isVisible: true);
+    h.container
+        .read(appLifecycleServiceProvider)
+        .changed(AppLifecycleState.inactive);
+    expect(h.isAskingServer, isTrue);
   });
 
   test('the page stays visible while the list and the chip change', () async {
