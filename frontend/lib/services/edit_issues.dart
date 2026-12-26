@@ -22,8 +22,8 @@ final editIssuesProvider = StreamProvider.autoDispose<List<EditIssue>>((ref) {
   ], issues.read).distinct(const ListEquality<EditIssue>().equals);
 });
 
-/// A track of the edit of an album or artist.
-typedef _BatchTrack = ({int editId, String uuid, bool isNewerOnServer});
+/// A track of the edit of an album or artist that is newer on the server.
+typedef _ChangedTrack = ({int editId, String uuid});
 
 class _EditIssues {
   const _EditIssues(this._db, this._library);
@@ -32,19 +32,26 @@ class _EditIssues {
   final BrowseRepository _library;
 
   Future<List<EditIssue>> read() async {
-    final (edits, batchTracks) = await _db.transaction(() async {
-      final edits = await _edits();
-      return (edits, edits.isEmpty ? <_BatchTrack>[] : await _batchTracks());
-    });
+    final edits = await _edits();
+    final batches = [
+      for (final edit in edits)
+        if (edit.batchId != null) edit.id,
+    ];
+    final trackCounts = await _trackCounts(batches);
+    final changed = await _changedTracks(batches);
     final tracks = await _tracksByUuid({
       for (final edit in edits) ?edit.uuidId,
-      for (final track in batchTracks)
-        if (track.isNewerOnServer) track.uuid,
+      for (final track in changed) track.uuid,
     });
-    final tracksOf = batchTracks.groupListsBy((track) => track.editId);
+    final changedOf = changed.groupListsBy((track) => track.editId);
     return [
       for (final edit in edits)
-        _issueOf(edit, tracksOf[edit.id] ?? const [], tracks),
+        _issueOf(
+          edit,
+          tracks,
+          trackCount: trackCounts[edit.id],
+          changed: changedOf[edit.id] ?? const [],
+        ),
     ];
   }
 
@@ -62,18 +69,27 @@ class _EditIssues {
             ..orderBy([(t) => OrderingTerm.asc(t.id)]))
           .get();
 
-  Future<List<_BatchTrack>> _batchTracks() {
+  /// How many tracks each of [batches] has; one without any is left out.
+  Future<Map<int, int>> _trackCounts(List<int> batches) async {
+    final t = _db.pendingBatchTracks;
+    final count = countAll();
+    final query = _db.selectOnly(t)
+      ..addColumns([t.editId, count])
+      ..where(t.editId.isIn(batches))
+      ..groupBy([t.editId]);
+    return {
+      for (final row in await query.get())
+        row.read(t.editId)!: row.read(count)!,
+    };
+  }
+
+  Future<List<_ChangedTrack>> _changedTracks(List<int> batches) {
     final t = _db.pendingBatchTracks;
     final query = _db.selectOnly(t)
-      ..addColumns([t.editId, t.uuidId, t.serverRevision]);
+      ..addColumns([t.editId, t.uuidId])
+      ..where(t.editId.isIn(batches) & t.serverRevision.isNotNull());
     return query
-        .map(
-          (row) => (
-            editId: row.read(t.editId)!,
-            uuid: row.read(t.uuidId)!,
-            isNewerOnServer: row.read(t.serverRevision) != null,
-          ),
-        )
+        .map((row) => (editId: row.read(t.editId)!, uuid: row.read(t.uuidId)!))
         .get();
   }
 
@@ -91,9 +107,10 @@ class _EditIssues {
 
   static EditIssue _issueOf(
     PendingEdit edit,
-    List<_BatchTrack> batchTracks,
-    Map<String, TrackUI> tracks,
-  ) {
+    Map<String, TrackUI> tracks, {
+    required int? trackCount,
+    required List<_ChangedTrack> changed,
+  }) {
     final subject = edit.batchId == null
         ? editedTrack(
             track: tracks[edit.uuidId],
@@ -103,7 +120,6 @@ class _EditIssues {
             isAlbum: edit.albumId != null,
             originalValuesJson: edit.originalValuesJson,
           );
-    final trackCount = batchTracks.isEmpty ? null : batchTracks.length;
     final reason = edit.rejectionReason;
     return switch (edit.status) {
       PendingEditStatus.rejected => RejectedEdit(
@@ -133,16 +149,11 @@ class _EditIssues {
         name: subject.name,
         artist: subject.artist,
         trackCount: trackCount,
-        changedTracks: _changedTracks(batchTracks, tracks),
+        changedTracks: [
+          for (final track in changed)
+            editedTrack(track: tracks[track.uuid]).name,
+        ].sortedBy(orderText),
       ),
     };
   }
-
-  static List<String> _changedTracks(
-    List<_BatchTrack> batchTracks,
-    Map<String, TrackUI> tracks,
-  ) => [
-    for (final track in batchTracks)
-      if (track.isNewerOnServer) editedTrack(track: tracks[track.uuid]).name,
-  ].sortedBy(orderText);
 }

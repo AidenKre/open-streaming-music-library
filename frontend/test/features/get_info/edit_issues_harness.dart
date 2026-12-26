@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart' show expect;
 import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/edit_issue.dart';
+import 'package:frontend/playback/media_token_binding.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/edit_outbox_harness.dart';
@@ -15,12 +16,22 @@ import '../../helpers/test_database.dart';
 class EditIssuesHarness {
   EditIssuesHarness._(this.server, this.app);
 
-  static Future<EditIssuesHarness> create() async {
+  /// [isServerBlocked]: the app is online, but the server could not be checked.
+  static Future<EditIssuesHarness> create({
+    bool isServerBlocked = false,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final server = EditServer();
     return EditIssuesHarness._(
       server,
-      await EditOutboxHarness.onServer(testDatabase(), server),
+      await EditOutboxHarness.onServer(
+        testDatabase(),
+        server,
+        overrides: [
+          if (isServerBlocked)
+            streamsUnavailableNowProvider.overrideWithValue(true),
+        ],
+      ),
     );
   }
 

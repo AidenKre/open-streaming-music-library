@@ -7,11 +7,13 @@ import 'package:frontend/models/edit_issue.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/artist_merge_preview.dart';
+import 'package:frontend/services/edit_issues.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/edit_outbox_harness.dart';
 import '../helpers/edit_server.dart';
 import '../helpers/library_seed.dart';
+import '../helpers/query_probes.dart';
 import '../helpers/steered_reads.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -20,6 +22,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   _groupTests();
   _batchTests();
+  _readTests();
   _nameTests();
   _mergeTests();
 }
@@ -114,6 +117,7 @@ void _batchTests() {
       {'album': 'Sunrise', 'genre': 'Jazz'},
     );
     server
+      ..change('a', {'genre': 'Theirs'})
       ..change('b', {'genre': 'Theirs'})
       ..add(
         const SeedTrack(
@@ -133,7 +137,7 @@ void _batchTests() {
         name: 'Morning',
         artist: 'The Band',
         trackCount: 3,
-        changedTracks: const ['Dawn', 'Unknown track'],
+        changedTracks: const ['Dawn', 'Noon', 'Unknown track'],
       ),
     ]);
   });
@@ -179,6 +183,34 @@ void _batchTests() {
     final issue = (await h.editIssues()).single;
     expect(issue, isA<RejectedEdit>());
     expect((issue.name, issue.trackCount), ('Morning', null));
+  });
+}
+
+void _readTests() {
+  test('no list of tracks is read for an edit that only waits, and of one in '
+      'conflict only the tracks that changed', () async {
+    final counter = RowCounter(
+      where: (sql) => sql.contains('pending_batch_tracks'),
+    );
+    final server = EditServer();
+    final h = await EditOutboxHarness.onServer(
+      testDatabase(interceptor: counter),
+      server,
+    );
+    await h.editAll(firstAlbum, ['a', 'b'], {'genre': 'Mine'});
+    server.change('b', {'genre': 'Theirs'});
+    await h.outbox.flush();
+    h.offline = true;
+    await h.editAll(theBand, ['a', 'b', 'c', 's'], {'year': 2001});
+
+    counter.counting = true;
+    h.container.listen(editIssuesProvider, (_, _) {});
+    final issues = await h.container.read(editIssuesProvider.future);
+    counter.counting = false;
+    final issue = issues.single as EditConflict;
+    expect(issue.trackCount, 2);
+    expect(issue.changedTracks, ['Dawn']);
+    expect(counter.rows, 2, reason: 'the number of tracks and the one track');
   });
 }
 

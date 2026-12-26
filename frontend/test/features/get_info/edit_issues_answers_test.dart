@@ -15,6 +15,7 @@ void main() {
   _mergeTests();
   _rejectedTests();
   _unsavedTests();
+  _blockedServerTests();
   _failureTests();
 }
 
@@ -243,6 +244,20 @@ void _unsavedTests() {
 
     h.app.offline = true;
     expect(h.state.sendOffReason, 'Unavailable while offline');
+    h.commands.pressTryAgain(issue.entryId);
+    expect(h.state.sending, isEmpty);
+  });
+}
+
+void _blockedServerTests() {
+  test('while the server does not answer nothing can be sent again, and the '
+      'state says why', () async {
+    final h = await EditIssuesHarness.create(isServerBlocked: true);
+    await h.app.editAll(firstAlbum, ['a', 'b'], {'genre': 'Mine'});
+    h.server.answerOnce(diskFull);
+    await h.app.outbox.flush();
+    final issue = (await h.open(count: 1)).issues.single;
+    expect(h.state.sendOffReason, 'Unavailable until the server answers');
     h.commands.pressTryAgain(issue.entryId);
     expect(h.state.sending, isEmpty);
   });

@@ -16,7 +16,7 @@ import 'package:frontend/services/edit_outbox.dart';
 
 /// Edits of single tracks of the sample library, which are kept nowhere, and
 /// [issues], those that need the person. The server takes each edit at once,
-/// or never while [isOffline], and with it every answer to an issue.
+/// or never while [isOffline]. Any answer to an issue settles it.
 class ScenarioEdits implements EditOutbox {
   ScenarioEdits({this.isOffline = false, List<EditIssue> issues = const []})
     : _issues = issues;
