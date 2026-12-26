@@ -347,6 +347,24 @@ mixin _BatchEditQueries
     ..where((t) => t.status.equals(PendingEditStatus.sent))
     ..orderBy([(t) => OrderingTerm.asc(t.id)]);
 
+  /// The batches whose unchanged files the person has not been told of.
+  Future<List<({String batchId, Set<String> unwritten, int stillToWrite})>>
+  noticesToTell() async => [
+    for (final notice in await select(unchangedFileNotices).get())
+      (
+        batchId: notice.batchId,
+        unwritten: {
+          for (final uuid in jsonDecode(notice.unwrittenJson) as List)
+            uuid as String,
+        },
+        stillToWrite: notice.stillToWrite,
+      ),
+  ];
+
+  Future<void> dropNotice(String batchId) => (delete(
+    unchangedFileNotices,
+  )..where((t) => t.batchId.equals(batchId))).go();
+
   /// The server saved a batch: [revisions] are its tracks' new ones. A track
   /// that a sync has brought at that revision or a newer one shows what the
   /// server has: the names a rename gets there can differ from those worked out
@@ -354,38 +372,55 @@ mixin _BatchEditQueries
   /// has brought only some of the tracks: the others are not the old artist's
   /// any more either. The new name of an artist stays on their own row until a
   /// sync has written that row, which it does with a track listed under them.
-  Future<void> settleSavedBatch(int entryId, Map<String, int> revisions) =>
-      transaction(() async {
-        final entry = await (select(
-          pendingEdits,
-        )..where((t) => t.id.equals(entryId))).getSingleOrNull();
-        if (entry == null) return;
-        final synced = await _syncedSince(revisions);
-        if (synced.isNotEmpty) {
-          final keepsRows =
-              entry.newArtistName != null &&
-              (_showsMerge(entry)
-                  ? synced.length < revisions.length
-                  : !await _listsAnyOf(entry.artistId!, synced));
-          if (keepsRows) {
-            await _takeBackOnTracks(entryId, only: synced);
-          } else {
-            await takeBackEdit(entry, only: synced);
-          }
-        }
-        final sentAt = {
-          for (final track in await _tracksOfBatch(entryId))
-            track.uuidId: track.baseRevision,
-        };
-        final steps = [
-          for (final MapEntry(key: uuid, value: revision) in revisions.entries)
-            (uuid: uuid, from: sentAt[uuid], to: revision),
-        ];
-        await _recordOwnEdits(steps);
-        await _buildLaterEditsOn(steps, after: entryId);
-        await _noteOwnMove(entry, revisions.values);
-        await deleteEdit(entryId);
-      });
+  /// A batch that was to change files leaves a notice of those of [unwritten]
+  /// that the server is not to write any more, of which it has [filesLeft] to
+  /// go.
+  Future<void> settleSavedBatch(
+    int entryId,
+    Map<String, int> revisions, {
+    Set<String> unwritten = const {},
+    int filesLeft = 0,
+  }) => transaction(() async {
+    final entry = await (select(
+      pendingEdits,
+    )..where((t) => t.id.equals(entryId))).getSingleOrNull();
+    if (entry == null) return;
+    if (entry.writeMode == EditWriteMode.dbAndMaster.wire &&
+        unwritten.length > filesLeft) {
+      await into(unchangedFileNotices).insert(
+        UnchangedFileNoticesCompanion.insert(
+          batchId: entry.batchId!,
+          unwrittenJson: jsonEncode([...unwritten]),
+          stillToWrite: filesLeft,
+        ),
+      );
+    }
+    final synced = await _syncedSince(revisions);
+    if (synced.isNotEmpty) {
+      final keepsRows =
+          entry.newArtistName != null &&
+          (_showsMerge(entry)
+              ? synced.length < revisions.length
+              : !await _listsAnyOf(entry.artistId!, synced));
+      if (keepsRows) {
+        await _takeBackOnTracks(entryId, only: synced);
+      } else {
+        await takeBackEdit(entry, only: synced);
+      }
+    }
+    final sentAt = {
+      for (final track in await _tracksOfBatch(entryId))
+        track.uuidId: track.baseRevision,
+    };
+    final steps = [
+      for (final MapEntry(key: uuid, value: revision) in revisions.entries)
+        (uuid: uuid, from: sentAt[uuid], to: revision),
+    ];
+    await _recordOwnEdits(steps);
+    await _buildLaterEditsOn(steps, after: entryId);
+    await _noteOwnMove(entry, revisions.values);
+    await deleteEdit(entryId);
+  });
 
   /// Whether one of [uuids] is listed under artist [artistId], leaving aside
   /// the merges that are not saved yet.

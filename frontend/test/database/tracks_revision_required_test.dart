@@ -48,10 +48,10 @@ class _TracksApi extends Fake implements TracksApi {
   final requested = <String>[];
 
   @override
-  Future<ClientTrackDto> getTrack(String uuidId) async {
-    requested.add(uuidId);
-    if (_answers.isEmpty) fail('unexpected getTrack($uuidId)');
-    return _answers.removeAt(0);
+  Future<List<ClientTrackDto>> getTracks(Iterable<String> uuidIds) async {
+    requested.addAll(uuidIds);
+    if (_answers.isEmpty) fail('unexpected getTracks($uuidIds)');
+    return [_answers.removeAt(0)];
   }
 }
 
@@ -110,10 +110,10 @@ void main() {
     final tracksApi = _TracksApi([_dto('u1', 3), _dto('u1', 5)]);
     final sync = testSyncService(db, tracksApi, token);
 
-    await sync.refetchAndApplyTrack('u1');
+    await sync.refetchAndApplyTracks({'u1'});
     expect(await _revisionOf(db, 'u1'), 3);
 
-    await sync.refetchAndApplyTrack('u1');
+    await sync.refetchAndApplyTracks({'u1'});
     expect(await _revisionOf(db, 'u1'), 5);
     expect(tracksApi.requested, ['u1', 'u1']);
   });

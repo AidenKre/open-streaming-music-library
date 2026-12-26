@@ -1,4 +1,4 @@
-"""One track: its current state, and the metadata edit."""
+"""Single tracks: their current state, and the metadata edit."""
 
 import threading
 from collections.abc import Iterator
@@ -10,7 +10,12 @@ from fastapi import APIRouter, Depends, Request
 from app.core.api_errors import server_busy
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
 from app.library import Library, current_library, writable_library
-from app.models import ClientTrack, PatchTrackResponse
+from app.models import (
+    ClientTrack,
+    PatchTrackResponse,
+    TrackLookupRequest,
+    TrackLookupResponse,
+)
 from app.models.write_mode import WriteMode
 from app.routers.request_slot import request_slot
 from app.services.tag_edit_answers import single_edit_errors
@@ -89,6 +94,17 @@ def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> Cli
     if track is None:
         raise track_not_found()
     return ClientTrack.from_track(track=track)
+
+
+@router.post("/tracks/lookup", response_model=TrackLookupResponse)
+def lookup_tracks(
+    library: Library = Depends(current_library),
+    request: TrackLookupRequest = Depends(json_body(TrackLookupRequest, JSON_BODY_LIMIT)),
+) -> TrackLookupResponse:
+    """:func:`get_track` for many tracks in one request. One that is gone is left
+    out of the answer."""
+    tracks = library.get_tracks_by_uuids([str(uuid_id) for uuid_id in request.uuid_ids])
+    return TrackLookupResponse(tracks=[ClientTrack.from_track(track=t) for t in tracks])
 
 
 @router.patch("/tracks/{uuid_id:uuid}", response_model=PatchTrackResponse)

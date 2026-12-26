@@ -53,7 +53,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return const TrackSyncState();
   }
 
-  /// The currently running guarded operation (a [sync] or [refreshTrack]),
+  /// The currently running guarded operation (a [sync] or [refreshTracks]),
   /// so [syncFresh] can wait it out. Set/cleared in lockstep with
   /// `isSyncing`.
   Future<SyncLine?>? _inFlightRun;
@@ -148,7 +148,7 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     final isGood = end is NoSyncLine;
     if (isGood) await pull?.endedWell();
     // Finish take-server resolutions deferred while offline or mid-sync —
-    // outside the critical section; refreshTrack re-takes the guards itself.
+    // outside the critical section; refreshTracks re-takes the guards itself.
     if (isGood && ref.mounted) {
       await ref.read(editOutboxProvider).retryTakeServerResolutions();
     }
@@ -164,35 +164,29 @@ class TrackSyncNotifier extends AsyncNotifier<TrackSyncState> {
     return isGood && pull == null ? null : end;
   }
 
-  /// Reconcile a single track to current server truth (refetch + apply, or
-  /// local-delete if gone). Used by conflict "take server" resolution, where
-  /// the watermark may already have advanced past the conflicting revision so
-  /// a `/changes` pull would fetch nothing. Returns true when the track was
-  /// reconciled; false when skipped (offline, or a sync is in flight) or the
-  /// refetch failed — the caller keeps its resolution marker and retries
-  /// after the next sync.
-  Future<bool> refreshTrack(
-    String uuidId, {
+  /// Reconciles the tracks [uuidIds] to current server truth
+  /// ([SyncService.refetchAndApplyTracks]). Used by conflict "take server"
+  /// resolution, where the watermark may already have advanced past the
+  /// conflicting revision so a `/changes` pull would fetch nothing. Returns
+  /// true when they were reconciled; false when skipped (offline, or a sync is
+  /// in flight) or the read failed — the caller keeps its resolution marker
+  /// and retries after the next sync.
+  Future<bool> refreshTracks(
+    Set<String> uuidIds, {
     bool rebuildParentFts = true,
   }) async {
     final end = await _runGuarded(
       (service) => ref
           .read(editSyncMutexProvider)
           .run(
-            () => service.refetchAndApplyTrack(
-              uuidId,
+            () => service.refetchAndApplyTracks(
+              uuidIds,
               rebuildParentFts: rebuildParentFts,
             ),
           ),
     );
     return end is NoSyncLine;
   }
-
-  /// [refreshTrack] for all of [uuidIds], read in one request.
-  Future<bool> refreshTracks(
-    Set<String> uuidIds, {
-    bool rebuildParentFts = true,
-  }) async => throw UnimplementedError();
 
   /// Writes [track], read from the server by a caller that holds the edit
   /// mutex. So it claims no run.

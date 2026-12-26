@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:frontend/api/api_client.dart';
@@ -12,6 +13,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -50,6 +52,8 @@ class BatchEditSender {
     required this.sendTrackEdits,
     required this.onSaving,
     required this.onFilesSaved,
+    required this.onWaitOver,
+    required this.timer,
   });
 
   final AppDatabase db;
@@ -69,6 +73,16 @@ class BatchEditSender {
   /// A batch that was to change files is saved, as [saved] tells.
   final void Function(String batchId, BatchEditSaved saved) onFilesSaved;
 
+  /// The wait after a batch that could not be saved is over, and what waits
+  /// may be sent again.
+  final void Function() onWaitOver;
+
+  final Timer Function(Duration, void Function()) timer;
+
+  final _backoff = BackoffSchedule();
+  Timer? _retry;
+  bool _closed = false;
+
   /// The entries the server refused for a state of its own, such as a full
   /// disk. They are not sent until something released them.
   final _held = <int>{};
@@ -82,6 +96,19 @@ class BatchEditSender {
 
   /// The person edited again.
   void releaseAll() => _held.clear();
+
+  /// Nothing is sent again by itself any more.
+  void close() {
+    _closed = true;
+    _retry?.cancel();
+  }
+
+  /// Sends again once the backoff, and at least [asked], has passed; a wait
+  /// that already runs stays as it is.
+  void _sendAgainLater([Duration? asked]) {
+    if (_closed || !ref.mounted || (_retry?.isActive ?? false)) return;
+    _retry = timer(_backoff.nextDelay(retryAfter: asked), onWaitOver);
+  }
 
   /// Sends every batch that may go, each once; one that lost deleted tracks
   /// goes again. A call during a pass runs another one after it, since what may
@@ -120,6 +147,7 @@ class BatchEditSender {
             return;
           case OutdatedBatch(:final entryId):
             canSync = canSync && await _sync();
+            if (!canSync) _sendAgainLater();
             (canSync ? syncedFor : tried).add(entryId);
             continue;
           case EmptiedBatch():
@@ -128,13 +156,8 @@ class BatchEditSender {
             continue; // the edits behind it wait for the answer too
           case ReadyBatch(:final entryId):
             tried.add(entryId);
-            switch (await _send(next, token)) {
-              case RefusedBatch.waits:
-                continue;
-              case RefusedBatch.goesAgain:
-                tried.remove(entryId);
-              case RefusedBatch.rejected || null:
-                break;
+            if (await _send(next, token) == RefusedBatch.goesAgain) {
+              tried.remove(entryId);
             }
         }
         if (!mayAsk(token) || !await sendTrackEdits(token)) return;
@@ -145,6 +168,7 @@ class BatchEditSender {
       // The server is unreachable or takes too long; the batch keeps its
       // request for the next pass.
       developer.log('batches wait: $e', name: 'BatchEditSender');
+      _sendAgainLater();
     } on BindingFencedException {
       // A reset or a new sign-in: nothing here is this queue's any more.
     } catch (e) {
@@ -238,8 +262,22 @@ class BatchEditSender {
       mutex.run(() => binding.runFenced(token, write));
 
   /// The server saved the batch [entryId].
-  Future<void> recordSaved(int entryId, BatchEditSaved saved, String token) =>
-      _record(token, () => db.settleSavedBatch(entryId, saved.revisions));
+  Future<void> recordSaved(
+    int entryId,
+    BatchEditSaved saved,
+    String token,
+  ) async {
+    await _record(
+      token,
+      () => db.settleSavedBatch(
+        entryId,
+        saved.revisions,
+        unwritten: saved.unwritten,
+        filesLeft: saved.filesLeft,
+      ),
+    );
+    _backoff.reset();
+  }
 
   /// The server refused [batch] with [e]. [maybeSaved]: a request for it was
   /// sent whose outcome is not known. Throws, with nothing recorded, when this
@@ -292,6 +330,7 @@ class BatchEditSender {
         await _record(token, () => db.askAboutMerge(batch.entryId, merge));
       case EditWaits(:final sentence):
         if (sentence != null) _held.add(batch.entryId);
+        if (e.retryAfter case final asked?) _sendAgainLater(asked);
         await _record(
           token,
           () => db.keepEditWaiting(
@@ -301,7 +340,7 @@ class BatchEditSender {
           ),
         );
     }
-    return RefusedBatch.waits;
+    return isUnknownBatch(e) ? RefusedBatch.goesAgain : RefusedBatch.waits;
   }
 
   /// Reads the tracks [uuids] that batch [entryId] is behind on, up to the

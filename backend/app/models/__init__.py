@@ -19,6 +19,7 @@ from .api_return_models import (
 from .client_track import ClientTrack
 from .cover_art import CoverArt
 from .track import Track
+from .track_lookup import TrackLookupRequest, TrackLookupResponse
 from .track_meta_data import TrackMetaData
 
 __all__ = [
@@ -39,6 +40,8 @@ __all__ = [
     "SetQualityRequest",
     "SetQualityResponse",
     "Track",
+    "TrackLookupRequest",
+    "TrackLookupResponse",
     "TrackMetaData",
     "WarmRequest",
     "WarmResponse",

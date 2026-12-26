@@ -8,7 +8,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from sqlite3 import Connection
 from typing import Any, NamedTuple
@@ -530,6 +530,20 @@ class TracksPart(DatabaseCore):
                 (uuid_id, *owner_values),
             ).fetchone()
         return _row_to_track(row) if row is not None else None
+
+    def get_tracks_by_uuids(self, uuid_ids: Sequence[str], *, owner_id: Owner) -> list[Track]:
+        """Those of the listed tracks there are, hydrated, in no order."""
+        owner_clause, owner_values = _and_owner("t.owner_id", owner_id)
+        with self._connection(timeout=5) as conn:
+            rows = conn.execute(
+                # Reason: spliced text is a module constant and the owner clause; values are bound.
+                f"SELECT {TRACK_SELECT_COLUMNS} "  # noqa: S608
+                "FROM trackmetadata AS tm "
+                "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
+                f"WHERE t.uuid_id IN (SELECT value FROM json_each(?)){owner_clause}",
+                (json.dumps(list(uuid_ids)), *owner_values),
+            ).fetchall()
+        return [_row_to_track(row) for row in rows]
 
     def get_track_file(self, uuid_id: str, *, owner_id: Owner) -> TrackFile | None:
         """A track's recorded file path and size in one read, or None if the

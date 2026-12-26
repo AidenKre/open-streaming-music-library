@@ -127,6 +127,8 @@ class EditOutbox implements LossReporter {
     sendTrackEdits: _flushTrackEdits,
     onSaving: () => _follower.wake(),
     onFilesSaved: (batchId, saved) => _follower.followFiles(batchId, saved),
+    onWaitOver: () => unawaited(flush()),
+    timer: timer,
   );
 
   late final BatchEditFollower _follower = BatchEditFollower(
@@ -412,8 +414,12 @@ class EditOutbox implements LossReporter {
     (token) => Future.wait([_follower.ask(), _batches.send(token)]),
   );
 
-  /// No question about a batch is asked any more.
-  Future<void> dispose() => _follower.quiesce();
+  /// No batch is sent again by itself and no question about one is asked any
+  /// more.
+  Future<void> dispose() {
+    _batches.close();
+    return _follower.quiesce();
+  }
 
   /// Sends the edit [entryId], which waits with the server's sentence, again
   /// now. A batch is otherwise not sent again until the next start of the app
@@ -471,7 +477,9 @@ class EditOutbox implements LossReporter {
         if (step != _FlushStep.triedOne) return result;
       }
     } finally {
-      if (ref.mounted) ref.read(unchangedFilesToastProvider)(unchangedFiles);
+      if (ref.mounted) {
+        unawaited(ref.read(unchangedFilesToastProvider)(unchangedFiles));
+      }
     }
   }
 
@@ -651,17 +659,18 @@ class EditOutbox implements LossReporter {
     if (isFinished || await _finishTakeServer(entryId: entryId)) await flush();
   }
 
-  /// How many tracks are read before those of them that were read are finished:
-  /// what an app that is stopped on the way asks for again.
+  /// How many tracks are read in one request and then finished together: what
+  /// an app that is stopped on the way asks for again. The server takes no
+  /// more.
   static const takeServerChunk = 50;
 
   /// Refetch server truth for the tracks of every take-server marker, or of
   /// [entryId]'s. A marker is deleted only when each refetch actually ran
-  /// (refreshTrack returns false when offline, when a sync is in flight, or on
+  /// (refreshTracks returns false when offline, when a sync is in flight, or on
   /// failure); it survives with the tracks that are left. The tracks of a chunk
   /// are finished together with the search entries of their artists and albums,
   /// so an app that is stopped leaves none that the search does not find.
-  /// Returns whether a marker was finished. One run at a time: `refreshTrack`
+  /// Returns whether a marker was finished. One run at a time: `refreshTracks`
   /// does not read beside another.
   Future<bool> _finishTakeServer({int? entryId}) =>
       _takingServer.run(() => _readAndFinishTakeServer(entryId));
@@ -678,15 +687,12 @@ class EditOutbox implements LossReporter {
     var finished = false;
     try {
       for (final chunk in uuids.slices(takeServerChunk)) {
-        final read = <String>{};
-        for (final uuid in chunk) {
-          if (!ref.mounted) break;
-          final isRefreshed = await ref
-              .read(trackSyncProvider.notifier)
-              .refreshTrack(uuid, rebuildParentFts: false);
-          if (isRefreshed) read.add(uuid);
-        }
-        if (read.isEmpty) continue;
+        if (!ref.mounted) break;
+        final read = chunk.toSet();
+        final isRefreshed = await ref
+            .read(trackSyncProvider.notifier)
+            .refreshTracks(read, rebuildParentFts: false);
+        if (!isRefreshed) continue;
         final entries = open
             .where((track) => read.contains(track.uuidId))
             .groupSetsBy((track) => track.entryId);
@@ -710,7 +716,7 @@ class EditOutbox implements LossReporter {
 
   /// Finish take-server resolutions whose refetch couldn't run when the user
   /// made them. Called after each sync completes, outside its critical
-  /// section (refreshTrack re-takes the shared guards itself), and before it
+  /// section (refreshTracks re-takes the shared guards itself), and before it
   /// sends the batches.
   Future<void> retryTakeServerResolutions() async {
     if (await _finishTakeServer()) {

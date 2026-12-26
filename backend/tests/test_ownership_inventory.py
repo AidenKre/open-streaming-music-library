@@ -40,6 +40,7 @@ OWNED = {
     "insert_history_events",
     "seed_user_setting",
     "get_track_by_uuid",
+    "get_tracks_by_uuids",
     "apply_track_metadata_edit",
     "apply_batch_metadata_edit",
     # The batch edit's receipt and checks, read before any file is copied.

@@ -26,6 +26,7 @@ import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart' show seedTrackRow;
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
+import '../helpers/track_lookup.dart';
 
 /// Counts calls to the (small, cheap, but redundant-when-batched)
 /// parent-FTS rebuild so a test can assert it runs once per batch, not
@@ -103,7 +104,7 @@ ProviderContainer _container(
   final api = testApiClient(
     'http://localhost:8000',
     transport ??
-        MockClient((req) async {
+        lookupClient((req) async {
           if (req.method == 'PATCH') {
             final body = jsonDecode(req.body) as Map<String, dynamic>;
             _patchCalls.add((method: req.method, body: body));

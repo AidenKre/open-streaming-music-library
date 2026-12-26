@@ -3,6 +3,7 @@ import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/dto/batch_edit_dtos.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/dto/get_changes_response_dto.dart';
+import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/instance_stamp.dart';
 import 'package:frontend/models/library_scope.dart';
 
@@ -27,6 +28,21 @@ class TracksApi {
   Future<ClientTrackDto> getTrack(String uuidId) async {
     final json = await _apiClient.getJson(['tracks', uuidId], retry: false);
     return ClientTrackDto.fromJson(json);
+  }
+
+  /// [getTrack] for many tracks, at most 50, in one request. One that is gone
+  /// on the server is left out.
+  Future<List<ClientTrackDto>> getTracks(Iterable<String> uuidIds) async {
+    final json = await _apiClient.postJson(
+      ['tracks', 'lookup'],
+      body: {
+        'uuid_ids': [...uuidIds],
+      },
+    );
+    return [
+      for (final track in jsonList(json, 'tracks'))
+        ClientTrackDto.fromJson(jsonObject(track, 'a tracks entry')),
+    ];
   }
 
   /// Fetches one page of the revision-based change stream for incremental

@@ -388,7 +388,7 @@ void _recordedRefusalTests(_GetRig get) {
 void _failedQuestionTests(_GetRig get) {
   test('an error of the question itself, with a sentence or without, leaves '
       'the batch running and is asked again, and only an unknown id sends the '
-      'batch again, as it was', () async {
+      'batch again', () async {
     final rig = get();
     final (id, background) = await rig.sendAccepted();
     background.prepare(1, of: 4);

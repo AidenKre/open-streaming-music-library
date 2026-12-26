@@ -180,6 +180,7 @@ abstract final class PendingEditStatus {
     QueueSessionPlayOrder,
     PendingEdits,
     PendingBatchTracks,
+    UnchangedFileNotices,
     ServerBinding,
     SyncCursors,
     HistoryEvents,

@@ -1,5 +1,6 @@
 // A sync tombstone (`SyncService._deleteTracks`, fenced, serving `/changes`
-// pages and `refetchAndApplyTrack`) enqueues the track's downloaded and damaged
+// pages and `refetchAndApplyTracks`) enqueues the track's downloaded and
+// damaged
 // files into `owned_file_cleanup` in the same fenced transaction that deletes
 // the row, then tries the delete after the commit. A failed delete keeps a
 // durable row instead of being swallowed; a fenced (late) sync writes nothing
@@ -26,6 +27,7 @@ import '../../helpers/owned_file_cleanup_rows.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_sync_service.dart';
+import '../../helpers/track_lookup.dart';
 
 Map<String, Object?> _delete(String uuid, int rev) => {
   'type': 'delete',
@@ -90,7 +92,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final api = testApiClient(
       'http://test:8080',
-      MockClient((req) async {
+      lookupClient((req) async {
         requestArrived?.complete();
         requestArrived = null;
         if (holdResponses != null) await holdResponses!.future;
@@ -361,7 +363,7 @@ void main() {
         final cover = storedCover(5);
         await track('u1', 5, file: true);
         await db.rebuildFtsIndexes(); // the refetch applies a search delta
-        await (await service(covers: covers)).refetchAndApplyTrack('u1');
+        await (await service(covers: covers)).refetchAndApplyTracks({'u1'});
         expect(await trackUuids(), isEmpty);
         expect(cover.existsSync(), isFalse);
       },
@@ -418,11 +420,11 @@ void main() {
     });
   });
 
-  group('refetchAndApplyTrack on a 404', () {
+  group('refetchAndApplyTracks of a gone track', () {
     test('deletes the file through the cleanup', () async {
       final f = download('u1.m4a');
       await insertTrack('u1', filePath: f.path);
-      await (await service()).refetchAndApplyTrack('u1');
+      await (await service()).refetchAndApplyTracks({'u1'});
       expect(await trackUuids(), isEmpty);
       expect(f.existsSync(), isFalse);
       expect(await _cleanupRows(db), isEmpty);
@@ -432,7 +434,7 @@ void main() {
       final f = download('u1.m4a');
       await insertTrack('u1', filePath: f.path);
       unlinkError = const FileSystemException('Cannot delete file');
-      await (await service()).refetchAndApplyTrack('u1');
+      await (await service()).refetchAndApplyTracks({'u1'});
       expect(await trackUuids(), isEmpty);
       expect(f.existsSync(), isTrue);
       expect(await _cleanupRows(db), [

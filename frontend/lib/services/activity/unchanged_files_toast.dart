@@ -1,23 +1,20 @@
-import 'dart:async';
-
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/services/activity/track_toast.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Tells the person, in one toast, that edits meant for the files of these
 /// tracks are saved in the library only. The files of `stillToWrite` of them,
-/// it is not known which, are written later and do not count.
+/// it is not known which, are written later and do not count. Completes once
+/// the toast is queued.
 final unchangedFilesToastProvider =
-    Provider<void Function(Set<String> trackUuids, {int stillToWrite})>(
-      (ref) => (trackUuids, {stillToWrite = 0}) {
+    Provider<Future<void> Function(Set<String> trackUuids, {int stillToWrite})>(
+      (ref) => (trackUuids, {stillToWrite = 0}) async {
         final count = trackUuids.length - stillToWrite;
         if (count <= 0) return;
-        unawaited(
-          showTrackToast(
-            ref,
-            trackUuids.length == 1 ? trackUuids.single : null,
-            (name) => _text(count, name ?? 'a track'),
-          ),
+        await showTrackToast(
+          ref,
+          trackUuids.length == 1 ? trackUuids.single : null,
+          (name) => _text(count, name ?? 'a track'),
         );
       },
     );

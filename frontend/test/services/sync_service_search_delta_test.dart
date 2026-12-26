@@ -18,12 +18,12 @@ import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
+import '../helpers/track_lookup.dart';
 
 const _ftsTables = ['fts_tracks', 'fts_artists', 'fts_albums'];
 
@@ -237,7 +237,7 @@ class _Harness {
     SharedPreferences.setMockInitialValues({});
     final api = testApiClient(
       'http://test:8080',
-      MockClient((req) async {
+      lookupClient((req) async {
         if (tracks[req.url.pathSegments.last] case final track?) {
           return http.Response(
             jsonEncode(track),
@@ -1224,7 +1224,7 @@ void _refetchTests() {
     Future<List<String>> refetch(_T track) async {
       h.tracks[track.uuid] = _upsert(track, ++h.revision)['track'];
       h.recorder!.reset();
-      await h.service().refetchAndApplyTrack(track.uuid);
+      await h.service().refetchAndApplyTracks({track.uuid});
       return [
         for (final table in ['fts_artists', 'fts_albums'])
           if (h.recorder!.statements.any(

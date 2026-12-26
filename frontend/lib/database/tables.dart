@@ -365,6 +365,22 @@ class PendingBatchTracks extends Table {
   Set<Column> get primaryKey => {editId, uuidId};
 }
 
+/// A saved batch that was to change files, until the person has been told
+/// which of them stayed unchanged.
+class UnchangedFileNotices extends Table {
+  TextColumn get batchId => text()();
+
+  /// The tracks whose files were not written when the batch was saved, as a
+  /// JSON list.
+  TextColumn get unwrittenJson => text()();
+
+  /// How many of those files the server was still to write.
+  IntColumn get stillToWrite => integer()();
+
+  @override
+  Set<Column> get primaryKey => {batchId};
+}
+
 /// The server this database's catalog belongs to. Holds exactly one row
 /// whenever a session URL exists; [id] is pinned to 1 so a second row can
 /// never be inserted.

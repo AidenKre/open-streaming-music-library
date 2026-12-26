@@ -34,6 +34,7 @@ import '../helpers/spy_inner_client.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
+import '../helpers/track_lookup.dart';
 
 Future<List<int>> _playPositions(AppDatabase db, int sessionId) async {
   final rows = await db
@@ -250,7 +251,7 @@ void main() {
 
   group('TrackSyncNotifier', () {
     // A 401 is a wait, not a failure. The session is already signed out (the
-    // gate closed); sync and refreshTrack publish no error, keep the cursor
+    // gate closed); sync and refreshTracks publish no error, keep the cursor
     // and the track, and the next run waits at the gate.
     group('a 401 waits', () {
       Response unauthorized() => Response(
@@ -293,28 +294,32 @@ void main() {
         expect(_libraryOf(c), before);
       });
 
-      test('refreshTrack: the track stays and no error is published', () async {
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse([_upsert(1, _trackJson('uuid-1'))]),
-          ),
-        );
-        final c = createContainer();
-        await waitForBuild(c);
-        final notifier = c.read(trackSyncProvider.notifier);
-        await notifier.sync();
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async => unauthorized()),
-        );
-        final refreshed = await notifier.refreshTrack('uuid-1');
-        expect(refreshed, isFalse);
-        expect(c.read(trackSyncProvider).value!.error, isNull);
-        expect((await db.select(db.tracks).get()).map((t) => t.uuidId), [
-          'uuid-1',
-        ]);
-      });
+      test(
+        'refreshTracks: the track stays and no error is published',
+        () async {
+          installClient(
+            'http://localhost:8000',
+            MockClient(
+              (req) async =>
+                  _changesResponse([_upsert(1, _trackJson('uuid-1'))]),
+            ),
+          );
+          final c = createContainer();
+          await waitForBuild(c);
+          final notifier = c.read(trackSyncProvider.notifier);
+          await notifier.sync();
+          installClient(
+            'http://localhost:8000',
+            MockClient((req) async => unauthorized()),
+          );
+          final refreshed = await notifier.refreshTracks({'uuid-1'});
+          expect(refreshed, isFalse);
+          expect(c.read(trackSyncProvider).value!.error, isNull);
+          expect((await db.select(db.tracks).get()).map((t) => t.uuidId), [
+            'uuid-1',
+          ]);
+        },
+      );
     });
 
     test('first sync requests after_revision=0, upserts, saves the catalog '
@@ -657,13 +662,13 @@ void main() {
       expect(state.downloadMutationVersion, 2);
     });
 
-    test('refreshTrack cannot publish the same mutation version as a '
+    test('refreshTracks cannot publish the same mutation version as a '
         'concurrent sync', () async {
       // Both operations locally delete a track, so each publishes a
       // mutation-version bump. The queue player drops any state whose
       // version is <= the last one it saw, so two concurrent operations
       // publishing the SAME version silently lose one reconciliation.
-      // refreshTrack must serialize with sync via the isSyncing guard.
+      // refreshTracks must serialize with sync via the isSyncing guard.
       installClient(
         'http://localhost:8000',
         MockClient(
@@ -693,7 +698,7 @@ void main() {
       final releaseChanges = Completer<void>();
       installClient(
         'http://localhost:8000',
-        MockClient((req) async {
+        lookupClient((req) async {
           if (req.url.path.endsWith('/changes')) {
             if (!changesEntered.isCompleted) changesEntered.complete();
             await releaseChanges.future;
@@ -705,7 +710,7 @@ void main() {
 
       final syncFuture = notifier.sync();
       await changesEntered.future; // the sync is in flight
-      final refreshedDuringSync = await notifier.refreshTrack('uuid-b');
+      final refreshedDuringSync = await notifier.refreshTracks({'uuid-b'});
       releaseChanges.complete();
       await syncFuture;
 
@@ -714,7 +719,7 @@ void main() {
       expect(refreshedDuringSync, isFalse);
       expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 1);
 
-      final refreshedAfterSync = await notifier.refreshTrack('uuid-b');
+      final refreshedAfterSync = await notifier.refreshTracks({'uuid-b'});
       expect(refreshedAfterSync, isTrue);
       expect(c.read(trackSyncProvider).value!.downloadMutationVersion, 2);
       expect(await db.getTrackByUuid('uuid-b'), isEmpty);
@@ -754,7 +759,7 @@ void main() {
         expect(_libraryOf(c), const SyncFailedLine());
 
         seenLibrarySyncing.clear();
-        await notifier.refreshTrack('uuid-1'); // fails (500)
+        await notifier.refreshTracks({'uuid-1'}); // fails (500)
         expect(seenLibrarySyncing, isNot(contains(true)));
         expect(
           _libraryOf(c),
@@ -764,7 +769,7 @@ void main() {
 
         installClient(
           'http://localhost:8000',
-          MockClient(
+          lookupClient(
             // Caught up at revision 1 (a lower latestRevision would be a
             // restored server).
             (req) async => req.url.path.endsWith('/changes')
@@ -772,7 +777,7 @@ void main() {
                 : Response(jsonEncode(_trackJson('uuid-1')), 200),
           ),
         );
-        await notifier.refreshTrack('uuid-1'); // succeeds
+        await notifier.refreshTracks({'uuid-1'}); // succeeds
         expect(
           _libraryOf(c),
           const SyncFailedLine(),
@@ -838,7 +843,7 @@ void main() {
           'http://localhost:8000',
           MockClient((req) async => Response('server error', 500)),
         );
-        await notifier.refreshTrack('uuid-1');
+        await notifier.refreshTracks({'uuid-1'});
         expect(_libraryOf(c), const ServerRestoredLine());
 
         installClient(
@@ -895,7 +900,7 @@ void main() {
         'http://localhost:8000',
         MockClient((req) async => Response('server error', 500)),
       );
-      await notifier.refreshTrack('uuid-1');
+      await notifier.refreshTracks({'uuid-1'});
       expect(
         _libraryOf(c),
         const SyncRefusedLine(sentence),
@@ -1018,13 +1023,13 @@ void main() {
         final release = Completer<void>();
         installClient(
           'http://localhost:8000',
-          MockClient((req) async {
+          lookupClient((req) async {
             if (!requestArrived.isCompleted) requestArrived.complete();
             await release.future;
             return Response(jsonEncode(_trackJson('uuid-1')), 200);
           }),
         );
-        final refresh = notifier.refreshTrack('uuid-1');
+        final refresh = notifier.refreshTracks({'uuid-1'});
         await requestArrived.future;
         final running = c.read(trackSyncProvider).value!;
         expect(running.isSyncing, isTrue);
@@ -1038,11 +1043,11 @@ void main() {
         final notifier = await refusedLibrary(c);
         installClient(
           'http://localhost:8000',
-          MockClient(
+          lookupClient(
             (req) async => Response(jsonEncode(_trackJson('uuid-1')), 200),
           ),
         );
-        expect(await notifier.refreshTrack('uuid-1'), isTrue);
+        expect(await notifier.refreshTracks({'uuid-1'}), isTrue);
         final state = c.read(trackSyncProvider).value!;
         expect(state.library, const SyncRefusedLine(sentence));
       });

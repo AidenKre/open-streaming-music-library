@@ -130,7 +130,9 @@ void main() {
     final notifier = c.read(trackSyncProvider.notifier);
     final sync = notifier.sync(); // waits for verification
     var done = false;
-    final refresh = notifier.refreshTrack('u1').whenComplete(() => done = true);
+    final refresh = notifier
+        .refreshTracks({'u1'})
+        .whenComplete(() => done = true);
     await pumpEventQueue();
     expect(done, isTrue, reason: 'refused without waiting for the verdict');
     expect(await refresh, isFalse);

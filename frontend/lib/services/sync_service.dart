@@ -2,7 +2,6 @@ import 'dart:developer' as developer;
 
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
-import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/database/statement_ids.dart';
@@ -201,37 +200,32 @@ class SyncService {
     );
   }
 
-  /// Reconcile a single track to current server truth: refetch it and upsert
-  /// locally, or delete it locally if the music server itself reports it gone.
-  /// Unlike [syncChanges] this does not consult the watermark, so it can
-  /// recover a track even after the watermark has advanced past the change
-  /// that needs re-applying (the conflict "take server" case). Does not move
-  /// the watermark — a later `/changes` pull is still authoritative.
-  /// [rebuildParentFts]: false lets a caller batching several single-track
-  /// refetches in a row (e.g. retrying multiple queued take-server markers)
-  /// defer this to one rebuild after the whole batch instead of paying it
-  /// once per track.
-  Future<SyncResult> refetchAndApplyTrack(
-    String uuidId, {
+  /// Reconciles the tracks [uuidIds], at most 50, to current server truth:
+  /// reads them in one request and upserts them locally, or deletes locally
+  /// those the server has no more. Unlike [syncChanges] this does not consult
+  /// the watermark, so it can recover a track even after the watermark has
+  /// advanced past the change that needs re-applying (the conflict "take
+  /// server" case). Does not move the watermark — a later `/changes` pull is
+  /// still authoritative. [rebuildParentFts]: false lets a caller of several
+  /// such reads in a row defer this to one rebuild after all of them.
+  Future<SyncResult> refetchAndApplyTracks(
+    Set<String> uuidIds, {
     bool rebuildParentFts = true,
   }) async {
     final effects = _SyncEffects();
-    ClientTrackDto? dto;
-    try {
-      dto = await _api.getTrack(uuidId);
-    } on ApiException catch (e) {
-      // Gone on the server: deleted here too (dto stays null).
-      if (!e.isGoneOnServer) rethrow;
-    }
+    final found = await _api.getTracks(uuidIds);
+    final gone = uuidIds.difference({for (final track in found) track.uuidId});
     await _binding.runFenced(_bindingToken, () async {
-      if (dto != null) {
-        await _store([dto], effects, rebuildParentFts: rebuildParentFts);
-        await _db.buildOnTakenServerVersion(uuidId, dto.revision);
-        return;
+      if (found.isNotEmpty) {
+        await _store(found, effects, rebuildParentFts: rebuildParentFts);
+        for (final track in found) {
+          await _db.buildOnTakenServerVersion(track.uuidId, track.revision);
+        }
       }
-      final before = await _readSearchBefore({uuidId}, upserted: const []);
-      await _removeFromQueues([uuidId], effects);
-      await _deleteTracks([uuidId], effects);
+      if (gone.isEmpty) return;
+      final before = await _readSearchBefore(gone, upserted: const []);
+      await _removeFromQueues([...gone], effects);
+      await _deleteTracks([...gone], effects);
       await _db.applySearchDelta(
         before,
         parentsPruned: rebuildParentFts && effects.parentRowsPruned > 0,

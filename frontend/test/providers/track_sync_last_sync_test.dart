@@ -66,7 +66,7 @@ void _endTests() {
     _server.onGetTrack = (uuid) => (200, trackJson(uuid));
     await _syncOnceWell();
 
-    expect(await _sync.refreshTrack('u1'), isTrue);
+    expect(await _sync.refreshTracks({'u1'}), isTrue);
     expect(await _libraryEnd(), _firstEnd);
 
     await _sync.sync();

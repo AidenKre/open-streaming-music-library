@@ -4,7 +4,7 @@
 //
 //  * the catalog sync's page apply (`SyncService.syncChanges`: insert, the
 //    `DoUpdate` upsert that rewrites every column, and tombstone deletes);
-//  * the take-server single-track refetch (`refetchAndApplyTrack`: upsert,
+//  * the take-server single-track refetch (`refetchAndApplyTracks`: upsert,
 //    and delete on 404);
 //  * the optimistic edit and its revert (`EditOutbox.enqueue`, and a 422
 //    flush that reverts to the pre-edit snapshot);
@@ -29,13 +29,13 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
+import '../helpers/track_lookup.dart';
 
 /// Server-side metadata of one track. Absent keys are sent as null.
 Map<String, Object?> _meta({
@@ -113,7 +113,7 @@ void main() {
         _json({'uuid_id': 'u1', 'revision': 99, 'master_written': false});
     api = testApiClient(
       'http://test',
-      MockClient((req) async {
+      lookupClient((req) async {
         final segs = req.url.pathSegments;
         if (req.method == 'PATCH') {
           return onPatch(jsonDecode(req.body) as Map<String, dynamic>);
@@ -240,7 +240,7 @@ void main() {
     test('a 404 deletes the local track and bumps the counter', () async {
       await upsert('u1', _meta());
       expect(
-        await bumps(() async => (await sync()).refetchAndApplyTrack('u1')),
+        await bumps(() async => (await sync()).refetchAndApplyTracks({'u1'})),
         isTrue,
       );
       expect(
@@ -401,12 +401,12 @@ void main() {
       await upsert('u1', _meta());
       serverTracks['u1'] = _track('u1', ++rev, _meta());
       expect(
-        await bumps(() async => (await sync()).refetchAndApplyTrack('u1')),
+        await bumps(() async => (await sync()).refetchAndApplyTracks({'u1'})),
         isFalse,
       );
       serverTracks['u1'] = _track('u1', ++rev, _meta(title: 'Server'));
       expect(
-        await bumps(() async => (await sync()).refetchAndApplyTrack('u1')),
+        await bumps(() async => (await sync()).refetchAndApplyTracks({'u1'})),
         isTrue,
       );
     });

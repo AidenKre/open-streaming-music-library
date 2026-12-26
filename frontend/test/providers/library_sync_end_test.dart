@@ -93,7 +93,7 @@ class _Library {
 
   Future<void> refreshAnswered(http.Response answer) {
     _answer = () => answer;
-    return sync.refreshTrack('t');
+    return sync.refreshTracks({'t'});
   }
 }
 

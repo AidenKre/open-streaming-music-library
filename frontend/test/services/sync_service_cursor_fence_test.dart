@@ -8,7 +8,7 @@
 //  * a leftover `lastRevision` pref is ignored;
 //  * best-effort restore detection compares latestRevision with the `after`
 //    the client REQUESTED.
-//  * refetchAndApplyTrack (take-server) is fenced too.
+//  * refetchAndApplyTracks (take-server) is fenced too.
 import 'dart:async';
 import 'dart:convert';
 
@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
+import '../helpers/track_lookup.dart';
 
 Map<String, Object?> _track(
   String uuid,
@@ -108,7 +109,7 @@ void main() {
     trackResponse = null;
     api = testApiClient(
       'http://test:8080',
-      MockClient((req) async {
+      lookupClient((req) async {
         final segs = req.url.pathSegments;
         requestArrived?.complete();
         requestArrived = null;
@@ -240,7 +241,7 @@ void main() {
       holdResponses = Completer<void>();
       requestArrived = Completer<void>();
       final arrived = requestArrived!.future;
-      final refetch = s.refetchAndApplyTrack('u1');
+      final refetch = s.refetchAndApplyTracks({'u1'});
       await arrived;
       await binding.fence();
       holdResponses!.complete();
@@ -250,7 +251,7 @@ void main() {
 
     test('a take-server refetch applies while bound', () async {
       trackResponse = _track('u1', 4);
-      await (await service()).refetchAndApplyTrack('u1');
+      await (await service()).refetchAndApplyTracks({'u1'});
       expect(await trackUuids(), ['u1']);
     });
   });

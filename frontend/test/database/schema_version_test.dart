@@ -252,6 +252,7 @@ const _tables = {
   'queue_session_play_order',
   'pending_edits',
   'pending_batch_tracks',
+  'unchanged_file_notices',
   'server_binding',
   'sync_cursors',
   'history_events',

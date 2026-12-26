@@ -12,6 +12,7 @@ import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/batch_edit_sender.dart';
 import 'package:frontend/services/edit_refusals.dart';
+import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// What the server last said of the batches this app asks about, by batch id.
@@ -50,7 +51,8 @@ final followedBatchEditsProvider =
 /// stops, and [ask] or [wake] starts it again.
 ///
 /// The queue holds the batches, so a restart of the app goes on asking about
-/// them. The files left are known in memory only.
+/// them. The files left are known in memory only; the database keeps which
+/// files stayed unchanged until the person is told.
 class BatchEditFollower {
   BatchEditFollower({
     required this.sender,
@@ -125,7 +127,8 @@ class BatchEditFollower {
   /// The batch [batchId], which was to change files, is saved, as [saved]
   /// tells. While files are left, asks about them when their time has come.
   void followFiles(String batchId, BatchEditSaved saved) {
-    _tellSaved(batchId, saved);
+    unawaited(_tellUnchanged());
+    _tellFiles(batchId, saved.filesLeft);
     if (saved.filesLeft > 0) wake();
   }
 
@@ -133,11 +136,15 @@ class BatchEditFollower {
 
   Future<PassOutcome> _pass(Set<String> reasons) async {
     _countDownFilesWaits(reasons);
+    await _tellUnchanged();
     PassOutcome outcome = const PassDone();
     await onVerifiedConnection((token) async {
       // For when the server turns out to be another one.
       outcome = const PassFailed(BackoffReason.transient);
-      outcome = await _askAboutAll(token);
+      outcome = await _askAboutAll(
+        token,
+        isAsked: reasons.contains(_askReason),
+      );
     });
     return outcome;
   }
@@ -150,9 +157,7 @@ class BatchEditFollower {
     _filesWaits.updateAll(
       (_, wait) => (
         interval: wait.interval,
-        left: reasons.contains(_askReason)
-            ? Duration.zero
-            : wait.left - (passed ?? Duration.zero),
+        left: wait.left - (passed ?? Duration.zero),
       ),
     );
   }
@@ -160,13 +165,17 @@ class BatchEditFollower {
   Duration _filesWaitOf(String batchId) =>
       _filesWaits[batchId]?.left ?? Duration.zero;
 
-  Future<PassOutcome> _askAboutAll(String token) async {
+  /// With [isAsked], the files of every saved batch are asked about now.
+  Future<PassOutcome> _askAboutAll(
+    String token, {
+    required bool isAsked,
+  }) async {
     const again = PassFailed(BackoffReason.transient);
     var isRunning = false;
     var isUnread = false;
     final filesDue = [
       for (final batchId in _told.filesLeft.keys)
-        if (_filesWaitOf(batchId) <= Duration.zero) batchId,
+        if (isAsked || _filesWaitOf(batchId) <= Duration.zero) batchId,
     ];
     final sent = await sender.binding.runFenced(token, sender.db.sentBatches);
     for (final batch in sent) {
@@ -180,17 +189,31 @@ class BatchEditFollower {
     }
     for (final batchId in filesDue) {
       if (!sender.mayAsk(token)) return again;
-      final answer = await _read(() => sender.api.batchEditStatus(batchId));
-      if (answer case BatchEditSaved(:final filesLeft)) {
-        _tellFiles(batchId, filesLeft);
-      } else {
-        isUnread = true;
+      switch (await _read(() => _filesLeftOf(batchId))) {
+        case null:
+          isUnread = true;
+        case final left:
+          _tellFiles(batchId, left);
       }
     }
     if (isUnread) return again;
     final filesWaits = _told.filesLeft.keys.map(_filesWaitOf).toList()..sort();
     _rerunAfter = isRunning ? _batchInterval : filesWaits.firstOrNull;
     return PassDone(rerunAfter: _rerunAfter);
+  }
+
+  /// How many files of the saved batch [batchId] are still to be written; 0
+  /// for one the server knows nothing of any more.
+  Future<int> _filesLeftOf(String batchId) async {
+    try {
+      return switch (await sender.api.batchEditStatus(batchId)) {
+        BatchEditSaved(:final filesLeft) => filesLeft,
+        final status => throw FormatException('not saved: $status'),
+      };
+    } on ApiException catch (e) {
+      if (!isUnknownBatch(e)) rethrow;
+      return 0;
+    }
   }
 
   /// What [question] gives; null when the answer says nothing of the batch, so
@@ -230,7 +253,8 @@ class BatchEditFollower {
         await sender.recordSaved(batch.entryId, answer, token);
         _tellEnded(batchId);
         if (batch.writeMode == EditWriteMode.dbAndMaster) {
-          _tellSaved(batchId, answer);
+          await _tellUnchanged();
+          _tellFiles(batchId, answer.filesLeft);
         }
         onOutOfTheWay();
         return true;
@@ -257,16 +281,20 @@ class BatchEditFollower {
   void _tellEnded(String batchId) =>
       _tell(progress: {..._told.progress}..remove(batchId));
 
-  /// Tells of the files that the saved batch was to change and never will, and
-  /// keeps the number of those still to be written.
-  void _tellSaved(String batchId, BatchEditSaved saved) {
-    if (!sender.ref.mounted) return;
-    sender.ref.read(unchangedFilesToastProvider)(
-      saved.unwritten,
-      stillToWrite: saved.filesLeft,
-    );
-    _tellFiles(batchId, saved.filesLeft);
-  }
+  final _telling = AsyncMutex();
+
+  /// Tells of the files that saved batches were to change and never will.
+  Future<void> _tellUnchanged() => _telling.run(() async {
+    for (final notice in await sender.db.noticesToTell()) {
+      if (!sender.ref.mounted) return;
+      await sender.ref.read(unchangedFilesToastProvider)(
+        notice.unwritten,
+        stillToWrite: notice.stillToWrite,
+      );
+      if (!sender.ref.mounted) return;
+      await sender.db.dropNotice(notice.batchId);
+    }
+  });
 
   void _tellFiles(String batchId, int left) {
     final before = _told.filesLeft[batchId];
@@ -275,10 +303,14 @@ class BatchEditFollower {
       _tell(filesLeft: {..._told.filesLeft}..remove(batchId));
       return;
     }
-    final last = _filesWaits[batchId]?.interval;
+    final wait = _filesWaits[batchId];
     var interval = _filesInterval;
-    if (last != null && before != null && left >= before) {
-      interval = last * 2 > _maxFilesInterval ? _maxFilesInterval : last * 2;
+    if (wait != null && before != null && left >= before) {
+      // A question before its time says nothing of how long none was written.
+      final next = wait.left > Duration.zero
+          ? wait.interval
+          : wait.interval * 2;
+      interval = next > _maxFilesInterval ? _maxFilesInterval : next;
     }
     _filesWaits[batchId] = (interval: interval, left: interval);
     _tell(filesLeft: {..._told.filesLeft, batchId: left});

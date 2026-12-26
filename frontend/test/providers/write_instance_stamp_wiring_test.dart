@@ -61,9 +61,9 @@ void main() {
       server.onGetTrack = (uuid) => (200, trackJson(uuid, title: 'Foreign'));
       final before = await catalogAndOutboxSnapshot(db);
 
-      final refreshed = await c
-          .read(trackSyncProvider.notifier)
-          .refreshTrack('u1');
+      final refreshed = await c.read(trackSyncProvider.notifier).refreshTracks({
+        'u1',
+      });
       await pumpEventQueue();
 
       expect(refreshed, isFalse);
@@ -87,7 +87,7 @@ void main() {
     server.onGetTrack = (_) => (404, {'detail': 'gone'});
     final before = await catalogAndOutboxSnapshot(db);
 
-    await c.read(trackSyncProvider.notifier).refreshTrack('u1');
+    await c.read(trackSyncProvider.notifier).refreshTracks({'u1'});
     await pumpEventQueue();
 
     expect(await catalogAndOutboxSnapshot(db), before);
@@ -98,9 +98,9 @@ void main() {
     server.stamp = boundInstance.toUpperCase();
     server.onGetTrack = (uuid) => (200, trackJson(uuid, title: 'Server'));
 
-    final refreshed = await c
-        .read(trackSyncProvider.notifier)
-        .refreshTrack('u1');
+    final refreshed = await c.read(trackSyncProvider.notifier).refreshTracks({
+      'u1',
+    });
 
     expect(refreshed, isTrue);
     final meta = await db.select(db.trackmetadata).getSingle();
@@ -109,13 +109,12 @@ void main() {
   });
 
   test('a 404 without a stamp does not delete the local track', () async {
-    server.stamp = null;
-    server.onGetTrack = (_) => (404, {'detail': 'gone'});
+    server.proxyPage = 'Not Found';
     final before = await catalogAndOutboxSnapshot(db);
 
-    final refreshed = await c
-        .read(trackSyncProvider.notifier)
-        .refreshTrack('u1');
+    final refreshed = await c.read(trackSyncProvider.notifier).refreshTracks({
+      'u1',
+    });
 
     expect(refreshed, isFalse);
     expect(await catalogAndOutboxSnapshot(db), before);
@@ -126,9 +125,9 @@ void main() {
     server.stamp = null;
     server.onGetTrack = (uuid) => (200, trackJson(uuid, title: 'Server'));
 
-    final refreshed = await c
-        .read(trackSyncProvider.notifier)
-        .refreshTrack('u1');
+    final refreshed = await c.read(trackSyncProvider.notifier).refreshTracks({
+      'u1',
+    });
 
     expect(refreshed, isTrue);
     expect((await db.select(db.trackmetadata).getSingle()).title, 'Server');

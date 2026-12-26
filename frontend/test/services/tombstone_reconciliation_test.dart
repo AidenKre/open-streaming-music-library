@@ -23,12 +23,12 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_sync_service.dart';
+import '../helpers/track_lookup.dart';
 import '../repositories/catalog_seed.dart';
 
 Map<String, Object?> _delete(String uuid, int rev) => {
@@ -74,7 +74,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final api = testApiClient(
       'http://test:8080',
-      MockClient((req) async {
+      lookupClient((req) async {
         requests.add('${req.method} ${req.url.path}');
         requestArrived?.complete();
         requestArrived = null;
@@ -161,7 +161,7 @@ void main() {
     test('a single-track refetch answering 404 rejects the same way', () async {
       await edit('u4', 'pending');
       await db.rebuildFtsIndexes(); // the refetch applies an FTS delta
-      await (await service()).refetchAndApplyTrack('u4');
+      await (await service()).refetchAndApplyTracks({'u4'});
       expect(await edits(), {'u4': ('rejected', _gone, null)});
       expect(requests.where((r) => r.startsWith('PATCH')), isEmpty);
     });
