@@ -260,7 +260,11 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
     EffectsCommands effects,
   ) async {
     try {
-      await _manager.submit(preview, confirmedCount: preview.count);
+      await _manager.submit(
+        preview,
+        confirmedCount: preview.count,
+        mustRemain: request.mustRemain?.uuid,
+      );
       if (!ref.mounted) return;
       _isOpen = false;
       effects.showToast(
@@ -273,7 +277,9 @@ class DeletionReviewViewModel extends ViewModel<DeletionReviewState>
         ),
       );
     } on DeletionAwaitingAnswer {
-      _refusal = awaitingAnswerText();
+      _refusal = request.mustRemain == null
+          ? awaitingAnswerText()
+          : pairChangedText;
     } on DeletionNotConfirmable {
       _dropPreview(why: reviewOutOfDateText());
     } on DeleteJobsUnavailable catch (error) {

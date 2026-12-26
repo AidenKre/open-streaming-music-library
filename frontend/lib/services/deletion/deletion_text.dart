@@ -54,6 +54,9 @@ String deleteItemOutcomeText(DeleteJobItem item) => switch (item.status) {
   DeleteItemStatus.busy => 'Not deleted: the server was working on it',
   DeleteItemStatus.failed => switch (item.errorCode) {
     'not_found' => 'Not deleted: the track was not found',
+    'other_copy_gone' =>
+      'Not deleted: the other copy is gone or is being deleted, so this one '
+          'was kept',
     libraryPermissionDeniedCode => libraryPermissionText,
     'path_rejected' =>
       'Not deleted: the server refused to remove the file from where it is '

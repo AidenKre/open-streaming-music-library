@@ -5,8 +5,8 @@ tombstone's revision. Another user's live track or tombstone is absent from
 the result, exactly like a UUID nobody has. It writes nothing.
 
 Busy: an active (queued or running) conversion, an edit journal row, a
-non-terminal upload commit journal row naming the track, or a pending deletion
-(a deletion journal row).
+non-terminal upload commit journal row naming the track, a pending deletion
+(a deletion journal row), or an accepted deletion that still waits or runs.
 """
 
 import sqlite3

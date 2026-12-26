@@ -49,12 +49,12 @@ _EXTENSION = re.compile(r"^\.[A-Za-z0-9]{1,16}$")
 
 _MAX_RELEASES = 3
 
-# The outcome of a target whose deletion was undone (the file put back), by
-# reason: (status, error code).
+# The outcome of a target that was not deleted, by reason: (status, error code).
 _UNDONE_OUTCOME = {
     "conflict": ("conflict", "conflict"),
     "busy": ("busy", "busy"),
     "internal_error": ("failed", "internal_error"),
+    "other_copy_gone": ("failed", "other_copy_gone"),
 }
 
 
@@ -381,8 +381,8 @@ class DeletionExecutor:
         )
         if begun == "gone":
             return "gone", None
-        if begun in ("conflict", "busy"):
-            return self._finish(item, begun, error=begun), None
+        if begun in _UNDONE_OUTCOME:
+            return self._finish_undone(item, begun), None
         self._at("after_journal")
         final_details = ["master_missing"] if missing else []
         try:

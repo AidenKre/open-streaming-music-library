@@ -69,8 +69,7 @@ class DeletionNotConfirmable implements Exception {
   String toString() => 'DeletionNotConfirmable($message)';
 }
 
-/// [DeleteJobsManager.submit] of a preview naming a track whose earlier
-/// submission is still waiting for the server's answer: nothing was written.
+/// A [DeleteJobsManager.submit] naming an unanswered track wrote nothing.
 class DeletionAwaitingAnswer implements Exception {
   const DeletionAwaitingAnswer();
 
@@ -206,8 +205,8 @@ class DeleteJobsManager {
   }
 
   /// Freezes and submits the deletion of [preview]'s targets; returns the
-  /// operation UUID. One operation per preview: a second call with the
-  /// same preview returns the same operation and sends nothing new.
+  /// operation UUID, the same for every call with that preview. The server
+  /// deletes only while the track [mustRemain] is in the library.
   Future<String> submit(
     DeletionPreview preview, {
     required int confirmedCount,
@@ -231,7 +230,7 @@ class DeleteJobsManager {
     }
     final existing = _submitting[preview];
     if (existing != null) return existing;
-    final future = _submitNew(preview, confirmedCount);
+    final future = _submitNew(preview, mustRemain);
     _submitting[preview] = future;
     try {
       return await future;
@@ -452,17 +451,15 @@ class DeleteJobsManager {
     return _feature();
   }
 
-  Future<String> _submitNew(DeletionPreview preview, int confirmedCount) {
-    final run = _submitChain.then(
-      (_) => _submitNewSerial(preview, confirmedCount),
-    );
+  Future<String> _submitNew(DeletionPreview preview, String? mustRemain) {
+    final run = _submitChain.then((_) => _submitNewSerial(preview, mustRemain));
     _submitChain = run.then<void>((_) {}, onError: (_) {});
     return run;
   }
 
   Future<String> _submitNewSerial(
     DeletionPreview preview,
-    int confirmedCount,
+    String? mustRemain,
   ) async {
     final token = await _requireAvailable();
     if (_producedUnder[preview] != token) {
@@ -482,9 +479,8 @@ class DeleteJobsManager {
       for (final row in await _unresolved(token))
         for (final t in frozenDeletionTargets(row.frozenBodyJson)) t.uuidId,
     };
-    if (preview.targets.any((t) => pending.contains(t.uuid))) {
-      throw const DeletionAwaitingAnswer();
-    }
+    final named = [for (final t in preview.targets) t.uuid, ?mustRemain];
+    if (named.any(pending.contains)) throw const DeletionAwaitingAnswer();
     final targets = [
       for (final t in preview.targets)
         DeletionTargetDto(uuidId: t.uuid, baseRevision: t.baseRevision!),
@@ -493,7 +489,8 @@ class DeleteJobsManager {
     final body = DeletionJobRequestDto(
       operationUuid: op,
       targets: targets,
-      confirmedCount: confirmedCount,
+      confirmedCount: targets.length,
+      mustRemain: mustRemain,
     ).toFrozenJson();
     final stored = await _submissions.prepare(
       kind: submissionKind,

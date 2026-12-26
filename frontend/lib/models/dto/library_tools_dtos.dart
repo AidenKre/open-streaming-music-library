@@ -56,6 +56,7 @@ class DeletionJobRequestDto {
     'operation_uuid': operationUuid,
     'targets': [for (final t in targets) t.toJson()],
     'confirmed_count': confirmedCount,
+    'must_remain': ?mustRemain,
   };
 
   /// The exact request text, encoded once and reused on every retry.
