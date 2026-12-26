@@ -1,7 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/features/settings/settings.dart';
 import 'package:frontend/features/settings/settings_viewmodel.dart';
 
 import '../../../helpers/app_fonts.dart';
@@ -186,6 +185,13 @@ void _stripTests() {
   });
 }
 
+/// The word of the name of [section], which is what a pointer hits.
+Finder _word(SettingsSection section) => find.descendant(
+  of: sectionName(section),
+  matching: find.byType(RichText),
+  skipOffstage: false,
+);
+
 void _lowWindowTests() {
   // What the bars of the app leave of a 1280x600 window, and of a 1280x800 one
   // with a banner, which the frame hands on as bottom padding.
@@ -213,18 +219,15 @@ void _lowWindowTests() {
       scroll.jumpTo(900);
       await tester.pumpAndSettle();
       expect(find.byType(EditableText).hitTestable(), findsOneWidget);
-      expect(sectionName(.playback).hitTestable(), findsOneWidget);
-      await tester.tap(sectionName(.syncAndStorage));
+      expect(_word(.playback).hitTestable(), findsOneWidget);
+      await tester.tap(_word(.syncAndStorage));
       await tester.pumpAndSettle();
       expect(markedSections(tester), ['Sync & storage']);
 
       final stands = scroll.pixels;
-      await tester.drag(sectionName(.home), const Offset(0, -400));
+      await tester.drag(_word(.home), const Offset(0, -400));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(settingsRowKey('serverAndAccount 4')).hitTestable(),
-        findsOneWidget,
-      );
+      expect(find.text('serverAndAccount 4').hitTestable(), findsOneWidget);
       expect(scroll.pixels, stands);
     });
   }

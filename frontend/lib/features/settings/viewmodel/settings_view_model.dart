@@ -43,8 +43,8 @@ class SettingsViewModel extends ViewModel<SettingsState>
       searchText: _searchText,
       sections: [
         for (final MapEntry(key: section, value: rows) in rows.entries)
-          if (rows.where(_isShown).toList() case final shown
-              when shown.isNotEmpty)
+          if (rows.where((row) => _isShown(section, row)).toList()
+              case final shown when shown.isNotEmpty)
             SettingsSectionState(section, [
               for (final row in shown) _stateOf(row, settings),
             ]),
@@ -57,11 +57,15 @@ class SettingsViewModel extends ViewModel<SettingsState>
     );
   }
 
-  bool _isShown(SettingsRow row) {
+  bool _isShown(SettingsSection section, SettingsRow row) {
     final wanted = _searchText.trim().toLowerCase();
     return [
-      for (final SettingsRow(:title, :keywords) in _withLink(row)) ...[
+      section.title,
+      for (final SettingsRow(:title, :subtitle, :compactSubtitle, :keywords)
+          in _withLink(row)) ...[
         title,
+        ?subtitle,
+        ?compactSubtitle,
         ...keywords,
       ],
     ].any((text) => text.toLowerCase().contains(wanted));

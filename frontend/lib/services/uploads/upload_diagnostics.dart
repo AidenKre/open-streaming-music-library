@@ -35,14 +35,11 @@ class UploadDiagnostics {
   final int preparing;
 
   /// The counts in one line: the one that a person most needs to see.
-  String get summary {
-    if (quarantined > 0) {
-      return countText(
-        quarantined,
-        '1 upload needs your attention',
-        'uploads need your attention',
-      );
-    }
+  String get summary =>
+      quarantined > 0 ? uploadsNeedYouText(quarantined) : toSendText;
+
+  /// What there is to send, in one line, without the files held back.
+  String get toSendText {
     if (pending > 0) {
       return countText(
         pending,
@@ -67,6 +64,12 @@ class UploadDiagnostics {
     return 'Nothing waiting to send';
   }
 }
+
+String uploadsNeedYouText(int count) => countText(
+  count,
+  '1 upload needs your attention',
+  'uploads need your attention',
+);
 
 /// Emits on every change to the upload intents; zeros without a binding.
 final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(

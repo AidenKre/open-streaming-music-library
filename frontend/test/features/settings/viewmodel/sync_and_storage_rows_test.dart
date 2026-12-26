@@ -374,6 +374,7 @@ void _failedHistoryTests() {
     ]) {
       final sources = SyncAndStorageSources(offline: offline);
       final page = await _open(sources);
+      expect(_row(page, _historyId).subtitle, isNull);
 
       sources.history = const HistoryDiagnostics(pending: 3, lastError: 'boom');
       await page.container.pump();
