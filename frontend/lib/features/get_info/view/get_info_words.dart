@@ -15,12 +15,16 @@ const _unknown = 'Unknown';
 
 /// Of a track. 'Size' is that of the file on the server; the size of a download
 /// stands with 'On this device'. A size and a bit depth that are not known have
-/// no line.
-List<FactLine> trackFactLines(GetInfoFacts facts) => [
+/// no line. A single has its audio in one line, 'Quality'.
+List<FactLine> trackFactLines(GetInfoFacts facts, {required bool isSingle}) => [
   ('Codec', facts.codec ?? _unknown),
-  ('Bitrate', _known(facts.bitrateKbps, (kbps) => '$kbps kbps')),
-  ('Sample rate', _known(facts.sampleRateHz, formatSampleRate)),
-  if (facts.bitDepth case final bits?) ('Bit depth', formatBitDepth(bits)),
+  if (isSingle)
+    ('Quality', _qualityText(facts))
+  else ...[
+    ('Bitrate', _known(facts.bitrateKbps, _bitrateText)),
+    ('Sample rate', _known(facts.sampleRateHz, formatSampleRate)),
+    if (facts.bitDepth case final bits?) ('Bit depth', formatBitDepth(bits)),
+  ],
   ('Duration', _known(facts.length, formatTrackTime)),
   ('Channels', _known(facts.channels, _channelsText)),
   if (facts.serverBytes case final bytes?) ('Size', formatBytesBriefly(bytes)),
@@ -115,6 +119,20 @@ String _day(int addedAt) =>
 
 String _known<T extends Object>(T? value, String Function(T value) textOf) =>
     value == null ? _unknown : textOf(value);
+
+String _bitrateText(int kbps) => '$kbps kbps';
+
+/// A lossy file has no bit depth: its bitrate stands in that place.
+String _qualityText(GetInfoFacts facts) =>
+    joinKnownFacts([
+      facts.codec,
+      if (facts.bitDepth case final bits?)
+        formatBitDepth(bits)
+      else if (facts.bitrateKbps case final kbps?)
+        _bitrateText(kbps),
+      if (facts.sampleRateHz case final hz?) formatSampleRate(hz),
+    ]) ??
+    _unknown;
 
 String _channelsText(int channels) => switch (channels) {
   1 => '1 (mono)',

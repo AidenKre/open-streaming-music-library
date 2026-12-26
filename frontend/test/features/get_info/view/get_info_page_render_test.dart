@@ -124,19 +124,34 @@ void _singleTests() {
       tester,
       _single,
       name: 'single',
-      expectDrawn: (window) => expectTextsAt(
-        tester,
-        window == compactWindow
-            ? const {
-                'Tin Lantern  ·  single': Offset(18, 108),
-                'No track or disc number: a single has no': Offset(18, 678),
-              }
-            : const {
-                'TRACK  ·  DISC': Offset(64, 574),
-                'None: a single has no album, so no track or disc number. Type':
-                    Offset(64, 600),
-              },
-      ),
+      expectDrawn: (window) {
+        expect(factsOn(tester).map((row) => row.$1), const [
+          'Codec',
+          'Quality',
+          'Duration',
+          'Channels',
+          'Size',
+          'On this device',
+          'Path',
+        ]);
+        expectTextsAt(
+          tester,
+          window == compactWindow
+              ? const {
+                  'Tin Lantern  ·  single': Offset(18, 108),
+                  'No track or disc number: a single has no': Offset(18, 678),
+                }
+              : const {
+                  'TRACK  ·  DISC': Offset(64, 574),
+                  'None: a single has no album, so no track or disc number. '
+                      'Type': Offset(
+                    64,
+                    600,
+                  ),
+                  'Path': Offset(662, 474),
+                },
+        );
+      },
     );
   });
 }

@@ -328,6 +328,36 @@ void _backTests() {
 }
 
 void _singleTests() {
+  testWidgets('a single has its audio in one row, with the bitrate where the '
+      'file has no bit depth, and without what is not known', (tester) async {
+    const lossy = GetInfoFacts(
+      codec: 'AAC',
+      bitrateKbps: 256,
+      sampleRateHz: 44100,
+      bitDepth: null,
+      length: null,
+      channels: null,
+      serverBytes: null,
+      isOnDevice: false,
+      deviceBytes: null,
+      deviceQuality: null,
+      path: '—',
+    );
+    for (final (facts, quality) in [
+      (streamedFacts, 'FLAC · 16 bit · 44.1 kHz'),
+      (lossy, 'AAC · 256 kbps · 44.1 kHz'),
+      (unknownFacts, 'Unknown'),
+    ]) {
+      await showInfo(tester, infoState(isSingle: true, facts: facts));
+      final rows = factsOn(tester);
+      expect(rows[1], ('Quality', quality));
+      expect(
+        rows.map((row) => row.$1),
+        isNot(anyOf(contains('Bitrate'), contains('Sample rate'))),
+      );
+    }
+  });
+
   testWidgets('a single says that it is one, what stands in the fields it has '
       'no value for, and why it has no numbers', (tester) async {
     final tags = [

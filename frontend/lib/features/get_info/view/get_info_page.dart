@@ -26,7 +26,7 @@ class GetInfoPage extends ConsumerWidget {
           ? '${state.title}${RowWords.betweenFacts}single'
           : state.title,
       tags: TrackTags(track, state, commands),
-      facts: trackFactLines(state.facts),
+      facts: trackFactLines(state.facts, isSingle: state.isSingle),
       convertSentence: convertSentence(1),
       editedCount: 1,
       fileCount: 1,
