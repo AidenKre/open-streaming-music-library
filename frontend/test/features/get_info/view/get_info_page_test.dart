@@ -340,7 +340,7 @@ void _singleTests() {
       stored: {...nightDrive, 'album': null, 'date': null},
     );
     await showInfo(tester, state);
-    expect(find.text('Night Drive · single'), findsOneWidget);
+    expect(find.text('Night Drive  ·  single'), findsOneWidget);
     expect(tester.widget<TagForm>(find.byType(TagForm)).hints, const {
       'album': 'No album',
       'date': 'unknown',

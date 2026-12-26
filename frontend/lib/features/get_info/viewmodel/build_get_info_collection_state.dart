@@ -19,8 +19,8 @@ GetInfoCollectionState buildGetInfoCollectionState(
     status: reading.status,
     tabName: reading.tabName,
     title: info == null ? null : _titleOf(info, editing.justSaved),
-    artist: null,
-    fileCount: 0,
+    artist: info is AlbumInfo ? _artistOf(info, editing.justSaved) : null,
+    fileCount: info == null ? 0 : writableFilesOf(info),
     facts: info?.facts,
     tags: tags,
     stored: stored,
@@ -48,6 +48,9 @@ String _titleOf(CollectionInfo info, MetadataEdit justSaved) {
   };
   return savedName(justSaved.values[key] as String?) ?? info.title;
 }
+
+String? _artistOf(AlbumInfo info, MetadataEdit justSaved) =>
+    savedName(justSaved.values['album_artist'] as String?) ?? info.album.artist;
 
 String _reachOf(CollectionInfo info) {
   final count = info.editedTracks.length;

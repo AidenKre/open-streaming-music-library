@@ -22,7 +22,7 @@ GetInfoState buildGetInfoState(GetInfoReading reading, TagEditing editing) {
     status: reading.status,
     tabName: reading.tabName,
     title: trackTitleOrUnknown(valueOf('title') as String?),
-    isSingle: false,
+    isSingle: !namesAlbum(track.album),
     facts: _factsOf(track),
     tags: tags,
     stored: stored,

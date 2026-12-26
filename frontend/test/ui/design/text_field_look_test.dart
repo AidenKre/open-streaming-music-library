@@ -795,6 +795,7 @@ void _contentHintTests() {
     ]);
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump();
+    await tester.pump();
     expect(box().color, OsmlColor.borderStrong);
   });
 }

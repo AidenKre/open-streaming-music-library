@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/models/app/load_status.dart';
@@ -156,7 +155,7 @@ void _tagTests() {
       'artist': line,
     });
     expect(tester.widget<TagForm>(find.byType(TagForm)).isReadOnly, isFalse);
-    expect(find.text('Halcyon Pier'), findsNothing);
+    expect(find.textContaining('read “Halcyon'), findsNothing);
 
     await showCollection(
       tester,
@@ -195,7 +194,7 @@ void _placeTests() {
       await showCollection(tester, artistState(), width: 1280);
       expect(find.textContaining('On 5 albums'), findsNothing);
       expect(find.byType(ItemCover), findsNWidgets(5));
-      expect(find.text('2019 · 11 tracks'), findsOneWidget);
+      expect(find.text('2019  ·  11 tracks'), findsOneWidget);
       expect(find.text('Singles'), findsNWidgets(2));
       expect(find.text('7 tracks'), findsOneWidget);
       expect(

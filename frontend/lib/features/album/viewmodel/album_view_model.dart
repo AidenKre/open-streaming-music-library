@@ -190,7 +190,9 @@ class AlbumViewModel extends ViewModel<AlbumState> implements AlbumCommands {
   }
 
   @override
-  void pressGetInfo() => throw UnimplementedError();
+  void pressGetInfo() {
+    if (state.header != null) _goTo(OpenGetInfo(_albumNow));
+  }
 
   @override
   void pressMore(Rect anchor) {

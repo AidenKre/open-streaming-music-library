@@ -153,8 +153,13 @@ class _TagFormState extends State<TagForm> {
   Widget _buildLine(List<FieldDescriptor> fields, {required double spacing}) =>
       Row(
         // The frames are level beside a long value, which wraps where it can
-        // only be read, and elsewhere beside a label of two lines.
-        crossAxisAlignment: fields.any(_isReadOnly) ? .start : .end,
+        // only be read, and beside a line below a field, and elsewhere beside
+        // a label of two lines.
+        crossAxisAlignment:
+            fields.any(_isReadOnly) ||
+                fields.any((field) => widget.helpers.containsKey(field.key))
+            ? .start
+            : .end,
         spacing: spacing,
         children: [
           for (final field in fields) Expanded(child: _buildField(field)),
@@ -172,7 +177,9 @@ class _TagFormState extends State<TagForm> {
       field: field,
       value: widget.edit.effective(key, widget.stored[key]),
       isEdited: widget.edit.isTouched(key),
-      hint: widget.hints[key],
+      hint: widget.mixed[key] ?? widget.hints[key],
+      isHintContent: widget.mixed.containsKey(key),
+      helper: widget.helpers[key],
       suggestions: suggestions != null && suggestions.key == key
           ? suggestions.texts
           : const [],
@@ -190,6 +197,8 @@ class _TagField extends StatefulWidget {
     required this.value,
     required this.isEdited,
     required this.hint,
+    required this.isHintContent,
+    required this.helper,
     required this.suggestions,
     required this.enabled,
     required this.isReadOnly,
@@ -200,6 +209,8 @@ class _TagField extends StatefulWidget {
   final Object? value;
   final bool isEdited;
   final String? hint;
+  final bool isHintContent;
+  final String? helper;
   final List<String> suggestions;
   final bool enabled;
   final bool isReadOnly;
@@ -248,6 +259,8 @@ class _TagFieldState extends State<_TagField> {
     return TextField(
       label: widget.field.label,
       hint: widget.isEdited ? null : widget.hint,
+      hintIsContent: widget.isHintContent && !widget.isEdited,
+      helper: widget.helper,
       text: _text,
       onChanged: _change,
       enabled: widget.enabled,

@@ -287,6 +287,8 @@ class _TextFieldState extends State<TextField> {
 
   bool get _isEmpty => _controller.text.isEmpty;
 
+  bool get _isFaint => widget.hintIsContent && _isEmpty && !_focusNode.hasFocus;
+
   bool get _canType => widget.enabled && !widget.isReadOnly;
 
   bool get _wraps =>
@@ -489,6 +491,7 @@ class _TextFieldState extends State<TextField> {
     final hasFocus = _focusNode.hasFocus;
     final (marks, seed, hasPatch) = switch (widget.label) {
       _ when hasFocus => (FrameMarks.closed, 23, true),
+      _ when _isFaint => (FrameMarks.sparse, 21, false),
       null => (FrameMarks.broken, 21, false),
       final label => (
         measures.marksUnderLabel,
@@ -535,7 +538,7 @@ class _TextFieldState extends State<TextField> {
 
   OsmlColor get _frameInk {
     if (widget.error != null) return .error;
-    if (!widget.enabled) return .border;
+    if (!widget.enabled || _isFaint) return .border;
     final isSearching = widget.sign != null && !_isEmpty;
     return _focusNode.hasFocus || isSearching ? .firstInk : .borderStrong;
   }
@@ -630,7 +633,7 @@ class _TextFieldState extends State<TextField> {
       crossAxisAlignment: _crossAxisAlignment,
       children: [
         Expanded(
-          child: _wraps
+          child: _wraps || widget.hintIsContent
               // Its first line stands where that of a field of one line does.
               ? Padding(
                   padding: .symmetric(vertical: (measures.height - line) / 2),
@@ -675,15 +678,16 @@ class _TextFieldState extends State<TextField> {
       hint: hint == null ? null : TextSpan(text: hint, style: untyped),
     );
 
+    final isHintWhole = widget.isMultiLine || widget.hintIsContent;
     return Stack(
-      alignment: widget.isMultiLine ? .topLeft : .centerLeft,
+      alignment: isHintWhole ? .topLeft : .centerLeft,
       children: [
         if (_isEmpty && hint != null)
           ExcludeSemantics(
             child: Text(
               hint,
-              maxLines: widget.isMultiLine ? null : 1,
-              overflow: widget.isMultiLine ? null : .ellipsis,
+              maxLines: isHintWhole ? null : 1,
+              overflow: isHintWhole ? null : .ellipsis,
               style: untyped,
             ),
           ),

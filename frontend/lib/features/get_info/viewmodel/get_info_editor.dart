@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:frontend/features/get_info/viewmodel/get_info_collection_state.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_commands.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_prompts.dart';
 import 'package:frontend/features/get_info/viewmodel/get_info_state.dart';
@@ -223,7 +224,7 @@ const noChangesToast = ToastMessage('No changes to save');
 /// What the user is told of a stored edit; null where the edit needs an answer.
 String? standingMessage(EditStanding standing) => switch (standing) {
   .saved => 'Saved',
-  .saving => 'The server is saving the changes.',
+  .saving => serverIsSavingText,
   .waiting => 'Saved — will sync when online',
   .held => 'Saved on this device. Not on the server yet.',
   .unresolved => null,
