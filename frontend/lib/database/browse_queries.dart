@@ -397,17 +397,25 @@ mixin _BrowseQueries on _$AppDatabase {
     ];
   }
 
-  /// Live form of [getArtistsByIds] for one artist.
-  Stream<List<QueryRow>> watchArtist(int id) =>
-      _selectArtists([id], downloadedArtOnly: false).watch();
+  /// Live form of [getArtistsByIds] for one artist. With [downloadedArtFirst]
+  /// a usable download with a cover gives it, if there is one.
+  Stream<List<QueryRow>> watchArtist(
+    int id, {
+    required bool downloadedArtFirst,
+  }) => _selectArtists([id], downloadedArtFirst: downloadedArtFirst).watch();
 
   Selectable<QueryRow> _selectArtists(
     List<int> ids, {
-    required bool downloadedArtOnly,
+    bool downloadedArtOnly = false,
+    bool downloadedArtFirst = false,
   }) {
     final placeholders = List.filled(ids.length, '?').join(', ');
+    final projection = _artistProjection(
+      downloadedOnly: downloadedArtOnly,
+      downloadedArtFirst: downloadedArtFirst,
+    );
     return customSelect(
-      '${_artistProjection(downloadedOnly: downloadedArtOnly)} '
+      '$projection '
       'WHERE id IN ($placeholders)',
       variables: ids.map(Variable.withInt).toList(),
       readsFrom: {artists, trackmetadata, tracks},
@@ -623,11 +631,16 @@ mixin _BrowseQueries on _$AppDatabase {
 
   /// Reactive row of one album with the facts of its tracks, for
   /// `AlbumSummary.fromQueryRow`; no row for an album without a track.
-  Stream<List<QueryRow>> watchAlbumSummary(int albumId) {
+  /// [downloadedArtFirst] as in [watchArtist].
+  Stream<List<QueryRow>> watchAlbumSummary(
+    int albumId, {
+    required bool downloadedArtFirst,
+  }) {
     const onDevice = 'FILTER (WHERE $usableDownloadPredicate)';
     return customSelect(
       'SELECT listed.*, facts.* FROM ('
-      '${_albumProjection(downloadedOnly: false)} WHERE a.id = ?) AS listed '
+      '${_albumProjection(downloadedArtFirst: downloadedArtFirst)} '
+      'WHERE a.id = ?) AS listed '
       'INNER JOIN (SELECT COUNT(*) AS track_count, '
       '${_completeSum('tm.duration')} AS duration, '
       '${_sharedValue('tm.codec')} AS codec, '
