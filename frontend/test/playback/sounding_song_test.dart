@@ -195,7 +195,7 @@ void _endTests() {
     test('plays from its start at Play and is saved so; played again and '
         'paused, Play goes on where it was', () async {
       const nearTheEnd = Duration(minutes: 3);
-      final queue = await RunningQueue.create(['b', 'a']);
+      final queue = await RunningQueue.create(['b', 'a', 'x']);
       await queue.start(['b', 'a'], at: 'a');
       await queue.playTo(nearTheEnd);
       await queue.playToTheEnd();
@@ -218,6 +218,15 @@ void _endTests() {
       await queue.player.pause();
       await queue.player.resume();
       expect(queue.engine.playedFrom.last, _place);
+
+      // A Stop ends the matter: a track added after it loads and plays nothing.
+      await queue.playTo(nearTheEnd);
+      await queue.playToTheEnd();
+      await queue.player.stop();
+      final loads = queue.engine.seedCalls.length;
+      await queue.addToQueue(['x']);
+      expect(queue.shown, ('a', Duration.zero, false));
+      expect(queue.engine.seedCalls, hasLength(loads));
     });
   });
 }

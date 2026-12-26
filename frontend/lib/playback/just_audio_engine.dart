@@ -146,8 +146,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   final LocalSourcePolicy _localSources;
 
   /// Quality preset applied to NEW source URIs. Existing in-flight sources
-  /// keep whatever quality they were created with — quality switches take
-  /// effect at the next track boundary.
+  /// keep the quality they were created with until [rebuildStreams].
   String _streamQuality = originalQuality;
 
   /// The scope's media token, sent as `access_token` on stream URIs only;
@@ -996,9 +995,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     unawaited(_player.dispose());
   }
 
-  /// Update the quality applied to subsequent source builds. Existing
-  /// in-flight sources are not rebuilt — the change takes effect on the next
-  /// track loaded into the queue.
+  /// Update the quality applied to subsequent source builds. Existing sources
+  /// are not rebuilt: that is [rebuildStreams].
   @override
   void setStreamQuality(String quality) {
     _streamQuality = quality;
@@ -1797,7 +1795,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // Offline: don't go on to an item without a verified local file. Report it
     // upward so the queue player can search the full queue (not just what we
     // currently have loaded) for the next locally playable entry. The current
-    // item plays on, wherever it has moved to.
+    // item plays on, also at a new index.
     final itemId = _itemIdForIndex(index);
     if (itemId != null &&
         itemId != _committedCurrentItemId &&

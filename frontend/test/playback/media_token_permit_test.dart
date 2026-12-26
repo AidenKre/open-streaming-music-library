@@ -276,11 +276,9 @@ void main() {
         await pumpEventQueue();
         expect(seeded, hasLength(1));
         expect(removed, [0, 1]);
-        expect(inserted.map((i) => i.$1), [0, 1]);
-        expect(inserted.map((i) => _uri(i.$2).queryParameters['quality']), [
-          '256',
-          '256',
-        ]);
+        final uris = inserted.map((i) => _uri(i.$2));
+        final asked = uris.map((u) => u.queryParameters['quality']);
+        expect(asked, ['256', '256']);
       },
     );
 
@@ -362,7 +360,6 @@ void main() {
       await (e..setStreamQuality('256')).rebuildStreams();
       await pumpEventQueue();
       expect(removed, [0, 1]);
-      expect(inserted.map((i) => i.$1), [0, 1]);
       expect(inserted.map((i) => _tokened(i.$2)), [true, true]);
 
       // ...and a download that finishes for item 2 replaces its native

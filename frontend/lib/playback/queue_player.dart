@@ -1126,6 +1126,7 @@ class QueuePlayer extends Notifier<AudioState>
       final itemId = state.queue.currentItemId;
       if (itemId == null) return;
       _stoppedForServerBlock = null;
+      _queueEnd = null; // a stopped queue is not moved on by an add
       _loaded.stopped = (itemId: itemId, position: position);
       _engineDiverged = true;
       state = state.copyWith(
