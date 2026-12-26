@@ -43,6 +43,7 @@ from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     zip_of_marker,
 )
 from tests.owned_database import add_test_user
+from tests.rows import stored_tracks
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 from tests.upload_zip_fixtures import (
     Entry,
@@ -407,7 +408,7 @@ def test_raising_a_setting_admits_an_archive_the_lower_limit_refused(
     with caplog.at_level(logging.INFO):
         db = _boot_and_drain(configure_app, {"ARCHIVE_MAX_ENTRIES": "1"})
 
-    assert Library(db, sam).get_tracks() == []
+    assert stored_tracks(Library(db, sam)) == []
     assert archive.exists()
     assert (
         f"An archive in an import folder of user {sam} was not unpacked (too_many_members);"
@@ -416,7 +417,7 @@ def test_raising_a_setting_admits_an_archive_the_lower_limit_refused(
 
     db = _boot_and_drain(configure_app, {"ARCHIVE_MAX_ENTRIES": "2"})
 
-    assert [t.metadata.title for t in Library(db, sam).get_tracks()] == ["Lucky"]
+    assert [t.metadata.title for t in stored_tracks(Library(db, sam))] == ["Lucky"]
     assert not archive.exists()
 
 
