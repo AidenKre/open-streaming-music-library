@@ -85,7 +85,10 @@ class ScenarioEdits implements EditOutbox {
   Future<void> dismissRejected(int entryId) async => _settle(entryId);
 
   @override
-  Future<void> retry(int entryId) async => _settle(entryId);
+  Future<bool> retry(int entryId) async {
+    _settle(entryId);
+    return true;
+  }
 
   void _settle(int entryId) {
     _issues = [

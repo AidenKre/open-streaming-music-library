@@ -141,6 +141,8 @@ void _movedTogetherTests(_App app, _Server server) {
     expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/z']);
 
     await h.outbox.retry((await h.batchEntry(id)).id);
+    // The edits behind it go after it.
+    await h.outbox.flush();
     expect(server().conflicts, 0);
     expect(await h.entries(), isEmpty);
     expect(await _saved(h, server(), 'album_artist', ['q']), {'q': 'solo'});

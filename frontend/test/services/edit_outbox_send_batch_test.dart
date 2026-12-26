@@ -374,6 +374,8 @@ void _keptTests(_App app, _Server server) {
       expect(server().http.requestsMatching('PATCH'), ['PATCH /tracks/s']);
 
       await h.outbox.retry((await h.batchEntry(kept)).id);
+      // The edits behind it go after it.
+      await h.outbox.flush();
       expect(server().saved, [kept, behind]);
       expect(server().valuesOf('title'), {
         'b': 'Dawn',

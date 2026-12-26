@@ -50,6 +50,7 @@ class BatchEditSender {
     required this.sendTrackEdits,
     required this.onSaving,
     required this.onFilesLeft,
+    required this.onTried,
   });
 
   final AppDatabase db;
@@ -68,6 +69,10 @@ class BatchEditSender {
 
   /// The batch is saved, and files of it may still have to be written.
   final void Function(String batchId) onFilesLeft;
+
+  /// The entry had its turn; [isAnswered] when that left it saved, running, or
+  /// with a question or a reason for the person.
+  final void Function(int entryId, {required bool isAnswered}) onTried;
 
   /// The entries the server refused for a state of its own, such as a full
   /// disk. They are not sent until something released them.
@@ -118,10 +123,12 @@ class BatchEditSender {
           case OutdatedBatch(:final entryId):
             canSync = canSync && await _sync();
             (canSync ? syncedFor : tried).add(entryId);
+            if (!canSync) onTried(entryId, isAnswered: false);
             continue;
-          case EmptiedBatch():
-            break;
-          case UnagreedMerge():
+          case EmptiedBatch(:final entryId):
+            onTried(entryId, isAnswered: true);
+          case UnagreedMerge(:final entryId):
+            onTried(entryId, isAnswered: true);
             continue; // the edits behind it wait for the answer too
           case ReadyBatch(:final entryId):
             tried.add(entryId);
@@ -170,6 +177,7 @@ class BatchEditSender {
     } on ServerInstanceChangedException {
       rethrow;
     } on NetworkException {
+      onTried(next.entryId, isAnswered: false);
       rethrow;
     } on BindingFencedException {
       rethrow;
@@ -180,6 +188,7 @@ class BatchEditSender {
         'batch ${next.batch.batchId} skipped: $e',
         name: 'BatchEditSender',
       );
+      onTried(next.entryId, isAnswered: false);
       return RefusedBatch.waits;
     }
   }
@@ -190,10 +199,12 @@ class BatchEditSender {
       switch (await api.batchEdit(batch)) {
         case BatchEditRunning():
           await _record(token, () => db.keepBatchSent(next.entryId));
+          onTried(next.entryId, isAnswered: true);
           onSaving();
           return RefusedBatch.waits;
         case final BatchEditSaved saved:
           await recordSaved(next.entryId, saved, token);
+          onTried(next.entryId, isAnswered: true);
           if (batch.writeMode == EditWriteMode.dbAndMaster) {
             await _mayHaveFilesLeft(saved)
                 ? onFilesLeft(batch.batchId)
@@ -264,11 +275,13 @@ class BatchEditSender {
       );
       if (goesAgain) return RefusedBatch.goesAgain;
     }
-    switch (isUpToDate ? refusal : const EditWaits(null)) {
+    final settled = isUpToDate ? refusal : const EditWaits(null);
+    switch (settled) {
       case EditRejected(:final reason):
         await _record(token, () => db.rejectEdit(batch.entryId, reason));
         // What may be edited can have changed on the server.
         if (e.statusCode == 422 && ref.mounted) ref.invalidate(appInfoProvider);
+        onTried(batch.entryId, isAnswered: true);
         return RefusedBatch.rejected;
       case EditInConflict():
         final conflicts = batchEditConflictsFromJson(e.details!);
@@ -290,6 +303,7 @@ class BatchEditSender {
           ),
         );
     }
+    onTried(batch.entryId, isAnswered: settled.saysWhy);
     return RefusedBatch.waits;
   }
 

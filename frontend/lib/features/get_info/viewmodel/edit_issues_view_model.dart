@@ -147,10 +147,11 @@ class EditIssuesViewModel extends ViewModel<EditIssuesState>
 
   Future<void> _sendAgain(int id) async {
     ref.invalidateSelf();
-    await _tell(
-      () => ref.read(editOutboxProvider).retry(id),
-      "Couldn't send the edit. Try again.",
-    );
+    final outbox = ref.read(editOutboxProvider);
+    await _tell(() async {
+      if (await outbox.retry(id)) return;
+      throw StateError('edit $id could not be sent');
+    }, "Couldn't send the edit. Try again.");
     _sending.remove(id);
     if (ref.mounted) ref.invalidateSelf();
   }

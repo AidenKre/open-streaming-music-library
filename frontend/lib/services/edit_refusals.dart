@@ -14,6 +14,9 @@ bool isUnknownBatch(ApiException e) =>
 /// What an error answer of the server means for the queued edit it is about.
 sealed class EditRefusal {
   const EditRefusal();
+
+  /// Whether the answer says why the edit is not saved.
+  bool get saysWhy => true;
 }
 
 /// The server never accepts this edit, for [reason].
@@ -47,6 +50,9 @@ final class EditWaits extends EditRefusal {
 
   /// What the server says the edit waits for; null when it does not say.
   final String? sentence;
+
+  @override
+  bool get saysWhy => sentence != null;
 }
 
 /// The server answered the edit of [collection], or of a single track when that

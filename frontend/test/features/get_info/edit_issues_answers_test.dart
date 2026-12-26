@@ -231,11 +231,52 @@ void _unsavedTests() {
     await h.shows((state) => state.sending.isEmpty, 'the answer');
     expect(h.server.batches, hasLength(2));
     expect(h.state.issues, [issue]);
+    expect(h.messages, isEmpty, reason: 'the row says why');
 
     h.commands.pressTryAgain(issue.entryId);
     await h.isDone();
     expect(h.server.batches, hasLength(3));
     expect(h.state.sending, isEmpty);
+  });
+
+  for (final (what, fail) in [
+    ('a lost connection', (EditServer s) => s.loseAnswerOnce(saved: false)),
+    ('a gateway that fails', (EditServer s) => s.answerOnce((502, 'Bad'))),
+  ]) {
+    test('Try again that ends in $what says that the edit could not be '
+        'sent', () async {
+      final h = await EditIssuesHarness.create();
+      await h.app.editAll(firstAlbum, ['a', 'b'], {'genre': 'Mine'});
+      h.server.answerOnce(diskFull);
+      await h.app.outbox.flush();
+      final issue = (await h.open(count: 1)).issues.single;
+
+      fail(h.server);
+      h.commands.pressTryAgain(issue.entryId);
+      await turnsUntil(() => h.messages.isNotEmpty, reason: 'a message');
+      expect(h.messages, ["Couldn't send the edit. Try again."]);
+      expect(h.state.sending, isEmpty);
+      expect(h.state.issues, [issue]);
+    });
+  }
+
+  test('Try again of a track ends with its own answer, while the edit of an '
+      'album is still being sent', () async {
+    final h = await EditIssuesHarness.create();
+    h.server.patches.answerOnce(diskFull);
+    await h.app.editTrack('a', {'title': 'Midday'});
+    await h.app.outbox.flush();
+    final issue = (await h.open(count: 1)).issues.single as UnsavedEdit;
+
+    final album = h.server.holdOnce();
+    await h.app.editAll(otherAlbum, ['c'], {'genre': 'Jazz'});
+    h.server.patches.answerOnce(diskFull);
+    h.commands.pressTryAgain(issue.entryId);
+    await album.arrived;
+    await h.shows((state) => state.sending.isEmpty, 'the answer');
+    expect(h.messages, isEmpty);
+    expect(h.server.patched, hasLength(2));
+    album.release();
   });
 
   test('offline nothing can be sent again, and the state says why', () async {
