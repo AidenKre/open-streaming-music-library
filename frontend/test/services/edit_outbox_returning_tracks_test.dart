@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
-import 'package:frontend/services/edit_outbox.dart';
+import 'package:frontend/services/take_server.dart';
 import 'package:frontend/services/track_sync.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -508,7 +508,7 @@ void _rebuildTests() {
     'rebuilds the search entries of artists and albums once for each group',
     () async {
       expect(
-        await _rebuildsOfTakeServer(2 * EditOutbox.takeServerChunk + 1),
+        await _rebuildsOfTakeServer(2 * TakeServer.chunkSize + 1),
         // Two groups more, each with a statement for artists and one for
         // albums.
         await _rebuildsOfTakeServer(5) + 2 * 2,
@@ -557,8 +557,7 @@ Future<EditOutboxHarness> _stopAfterFirstGroup(
   final read = http.onGetTrack;
   var isGone = false;
   http.onGetTrack = (uuid) {
-    if (http.requestsMatching('GET /tracks/t').length >
-        EditOutbox.takeServerChunk) {
+    if (http.requestsMatching('GET /tracks/t').length > TakeServer.chunkSize) {
       h.container.dispose();
       isGone = true;
     }
@@ -576,9 +575,7 @@ void _stoppedRunTests(_App app, _Server server) {
   test("an app that is stopped while it takes the server's version of many "
       'tracks does not read those it has finished again', () async {
     final h = app();
-    final uuids = [
-      for (var i = 0; i < EditOutbox.takeServerChunk + 3; i++) 't$i',
-    ];
+    final uuids = [for (var i = 0; i < TakeServer.chunkSize + 3; i++) 't$i'];
     final edit = await _longAlbumConflict(h, server(), uuids, {
       'title': 'Theirs',
     });
@@ -600,9 +597,7 @@ void _stoppedSearchTests(_App app, _Server server) {
       "tracks to, also when the app is stopped while it takes the server's "
       'version of them', () async {
     final h = app();
-    final uuids = [
-      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
-    ];
+    final uuids = [for (var i = 0; i < TakeServer.chunkSize + 1; i++) 't$i'];
     final edit = await _longAlbumConflict(h, server(), uuids, {
       'artist': 'Fresh',
       'album_artist': 'Fresh',
@@ -623,9 +618,7 @@ void _stoppedSearchTests(_App app, _Server server) {
   test('the search finds the album of a last track that a stopped app had '
       'stored and not finished', () async {
     final h = app();
-    final uuids = [
-      for (var i = 0; i < EditOutbox.takeServerChunk + 1; i++) 't$i',
-    ];
+    final uuids = [for (var i = 0; i < TakeServer.chunkSize + 1; i++) 't$i'];
     // They are read in the order of their ids.
     final last = ([...uuids]..sort()).last;
     final edit = await _longAlbumConflict(h, server(), uuids, {

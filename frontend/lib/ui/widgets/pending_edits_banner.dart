@@ -81,8 +81,8 @@ void showEditIssues(BuildContext context) => unawaited(
 );
 
 /// Conflicts (keep-mine / take-server), rejections (reason + dismiss) and the
-/// server's sentences of waiting edits in one sheet, driven by live outbox
-/// streams.
+/// waiting edits with the server's sentences (take-server for one track) in one
+/// sheet, driven by live outbox streams.
 class _OutboxIssuesList extends ConsumerWidget {
   const _OutboxIssuesList();
 
@@ -90,8 +90,13 @@ class _OutboxIssuesList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final conflicts = ref.watch(conflictedEditIssuesProvider).value ?? const [];
     final rejected = ref.watch(rejectedEditIssuesProvider).value ?? const [];
-    final waiting =
-        ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
+    final held = ref.watch(waitingEditIssuesProvider).value ?? const [];
+    // Those of no edit that is listed by name, as of an album's.
+    final waiting = [
+      for (final sentence
+          in ref.watch(waitingEditSentencesProvider).value ?? const <String>[])
+        if (held.every((row) => row.rejectionReason != sentence)) sentence,
+    ];
     return SafeArea(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -132,9 +137,23 @@ class _OutboxIssuesList extends ConsumerWidget {
                 ),
               ),
           ],
+          for (final row in held)
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: Text(row.name),
+              subtitle: Text(row.rejectionReason!),
+              trailing: TextButton(
+                onPressed: () =>
+                    ref.read(editControlsProvider).giveUpWaiting(row.entryId),
+                child: const Text('Take server'),
+              ),
+            ),
           for (final sentence in waiting)
             ListTile(leading: const Icon(Icons.sync), title: Text(sentence)),
-          if (conflicts.isEmpty && rejected.isEmpty && waiting.isEmpty)
+          if (conflicts.isEmpty &&
+              rejected.isEmpty &&
+              held.isEmpty &&
+              waiting.isEmpty)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text('Nothing to review'),

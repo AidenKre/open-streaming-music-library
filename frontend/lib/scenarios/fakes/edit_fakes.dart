@@ -48,16 +48,16 @@ class ScenarioEdits implements EditOutbox {
   };
 
   @override
-  Future<void> enqueue({
+  Future<int?> enqueue({
     required String uuidId,
     required MetadataEdit edit,
     required EditWriteMode writeMode,
     required int? baseRevision,
     Map<String, Object?>? seenTags,
-  }) async {}
+  }) async => 1;
 
   @override
-  Future<EditStanding> sendTrackEdit(String uuidId) async =>
+  Future<EditStanding> sendTrackEdit(int entryId) async =>
       isOffline ? EditStanding.waiting : EditStanding.saved;
 
   @override

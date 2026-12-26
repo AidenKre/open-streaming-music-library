@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:collection/collection.dart';
 import 'package:drift/drift.dart' show OrderingTerm, SimpleSelectStatement;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/effects_queue.dart';
+import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/batch_edit.dart';
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -13,6 +14,7 @@ import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/models/tag_match_key.dart';
 import 'package:frontend/models/track_names.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -26,6 +28,7 @@ import 'package:frontend/services/edit_refusals.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/take_server.dart';
 import 'package:frontend/services/track_edit_conflict.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -89,7 +92,8 @@ enum _FlushStep {
 /// them.
 ///
 /// What the person does is written at once, in one transaction. Only a request
-/// that sends an edit or reads changes takes a turn on [mutex].
+/// that sends an edit or reads changes takes a turn on [mutex], and giving up a
+/// waiting edit, whose request can be out.
 ///
 /// Every state write is fenced by the session binding: a
 /// user-initiated write captures `local_binding_id` when it starts, a flush
@@ -128,6 +132,8 @@ class EditOutbox implements LossReporter {
     onSaving: () => _follower.wake(),
     onFilesSaved: (batchId, saved) => _follower.followFiles(batchId, saved),
   );
+
+  late final _takeServer = TakeServer(db: db, binding: binding, ref: ref);
 
   late final BatchEditFollower _follower = BatchEditFollower(
     sender: _batches,
@@ -203,14 +209,32 @@ class EditOutbox implements LossReporter {
   /// Shows [edit] on the track and queues it ([AppDatabase.saveTrackEdit]).
   /// [baseRevision] is the revision of the track that the edit was made on; the
   /// server answers a null one as a conflict. [seenTags] are the tags it had
-  /// when the person started to edit them.
+  /// when the person started to edit them. Returns the id of the entry that has
+  /// the edit, or null when nothing was queued.
   Future<int?> enqueue({
     required String uuidId,
     required MetadataEdit edit,
     required EditWriteMode writeMode,
     required int? baseRevision,
     Map<String, Object?>? seenTags,
-  }) => throw UnimplementedError();
+  }) async {
+    // An empty edit is still queued when it escalates to a master-file write
+    // (re-tag the file from current DB values); a DB-only one is a no-op.
+    if (edit.isEmpty && writeMode == EditWriteMode.dbOnly) return null;
+    final entryId = await binding.runFenced(
+      await _captureToken(),
+      () => db.saveTrackEdit(
+        uuidId,
+        edit,
+        writeMode: writeMode,
+        baseRevision: baseRevision,
+        seenTags: seenTags,
+        now: ref.read(clockProvider).nowUtcMs(),
+      ),
+    );
+    _batches.releaseAll();
+    return entryId;
+  }
 
   /// Applies [edit] at once to every one of [tracks], which are those this
   /// device lists under [target], and to those that the person's own edits
@@ -316,11 +340,13 @@ class EditOutbox implements LossReporter {
     if (await _flushTrackEdits(token)) await _batches.send(token);
   });
 
-  /// Tries to send what waits, and tells where the newest edit of the track
-  /// [uuidId] stands as soon as it no longer waits, or once all was tried:
-  /// batches it is not behind can take minutes more. Where the server could not
+  /// Tries to send what waits, and tells where the edit [entryId] of one track
+  /// stands as soon as it no longer waits, or once all was tried: batches it is
+  /// not behind can take minutes more. Offline, or where the server could not
   /// be verified, which can last, the edit is said to wait.
-  Future<EditStanding> sendTrackEdit(int entryId) => throw UnimplementedError();
+  Future<EditStanding> sendTrackEdit(int entryId) => _sendAndWatch(
+    db.select(db.pendingEdits)..where((t) => t.id.equals(entryId)),
+  );
 
   /// [sendTrackEdit] for the batch [batchId].
   Future<EditStanding> sendBatch(String batchId) =>
@@ -346,7 +372,9 @@ class EditOutbox implements LossReporter {
   Future<EditStanding> _sendAndWatch(
     SimpleSelectStatement<$PendingEditsTable, PendingEdit> entry,
   ) async {
-    if (!ref.mounted) return EditStanding.waiting;
+    if (!ref.mounted || ref.read(offlineModeProvider)) {
+      return EditStanding.waiting;
+    }
     final sending = flush();
     await ref.read(serverBindingGateProvider).verdictSettled();
     if (!_isConnected) {
@@ -525,6 +553,9 @@ class EditOutbox implements LossReporter {
     }
   }
 
+  static bool _wantsFile(PendingEdit row) =>
+      row.writeMode == EditWriteMode.dbAndMaster.wire;
+
   /// An answer that does not say that the file is left as it was is no reason
   /// to think it.
   Future<_Answer> _flushOne(PendingEdit row, String bindingToken) async {
@@ -545,7 +576,7 @@ class EditOutbox implements LossReporter {
         ),
       );
       final isFileLeft =
-          row.writeMode == EditWriteMode.dbAndMaster.wire &&
+          _wantsFile(row) &&
           resp['master_written'] == false &&
           resp['master_pending'] == false;
       return isFileLeft ? _Answer.fileLeft : _Answer.recorded;
@@ -573,7 +604,7 @@ class EditOutbox implements LossReporter {
         // What may be edited can have changed on the server.
         if (e.statusCode == 422) ref.invalidate(appInfoProvider);
       case EditInConflict():
-        final sendAgain = await recordTrackConflict(
+        final (:sendAgain, :saved) = await recordTrackConflict(
           row,
           e,
           bindingToken,
@@ -582,7 +613,14 @@ class EditOutbox implements LossReporter {
           binding: binding,
           ref: ref,
         );
-        return sendAgain ? _Answer.sendAgain : _Answer.recorded;
+        if (sendAgain) return _Answer.sendAgain;
+        // The answer to the save was lost, and the server never writes tags to
+        // a WAV file. It tells one by its name, which the app does not have.
+        final isFileLeft =
+            saved != null &&
+            _wantsFile(row) &&
+            AudioCodecFamily.of(saved.metadata.codec) == AudioCodecFamily.pcm;
+        return isFileLeft ? _Answer.fileLeft : _Answer.recorded;
       case EditWaits(:final sentence?):
         // It may be saved all the same: the client sends a request again whose
         // answer was lost, and this can be the answer to the second one.
@@ -617,74 +655,41 @@ class EditOutbox implements LossReporter {
   /// succeeds. Until then (offline, transient failure, a sync in flight) the
   /// track can keep the user's values, and a new edit of it waits behind.
   /// [retryTakeServerResolutions] finishes outstanding markers after each sync.
-  Future<void> resolveTakeServer(int entryId) async {
-    final token = await _captureToken();
-    // Only an unresolved conflict (or an earlier take-server marker) is
-    // resolved: a row a tombstone already rejected keeps its rejection.
-    final isFinished = await binding.runFenced(
-      token,
-      () => db.markTakeServer(entryId),
-    );
-    if (isFinished == null) return;
-    // The edits behind it are free now.
-    if (isFinished || await _finishTakeServer(entryId: entryId)) await flush();
+  Future<void> resolveTakeServer(int entryId) =>
+      _takeServerVersion(entryId, (mark) => mark());
+
+  /// Gives up the edit of one track that waits with the server's sentence, as
+  /// [resolveTakeServer] does a conflict. It may be saved already, so it is
+  /// not only undone here: while the server cannot give the track, the edit
+  /// stays and the person is told so.
+  Future<void> giveUpWaiting(int entryId) async {
+    // Its request can be out, and the answer would write over the mark.
+    if (_isConnected && await _takeServerVersion(entryId, mutex.run)) return;
+    if (!ref.mounted) return;
+    final why = ref.read(offlineModeProvider)
+        ? unavailableOfflineMessage
+        : unavailableUntilServerAnswersMessage;
+    ref.read(effectsCommandsProvider).showToast(ToastMessage(why));
   }
 
-  /// How many tracks are read before those of them that were read are finished:
-  /// what an app that is stopped on the way asks for again.
-  static const takeServerChunk = 50;
-
-  /// Refetch server truth for the tracks of every take-server marker, or of
-  /// [entryId]'s. A marker is deleted only when each refetch actually ran
-  /// (refreshTrack returns false when offline, when a sync is in flight, or on
-  /// failure); it survives with the tracks that are left. The tracks of a chunk
-  /// are finished together with the search entries of their artists and albums,
-  /// so an app that is stopped leaves none that the search does not find.
-  /// Returns whether a marker was finished. One run at a time: `refreshTrack`
-  /// does not read beside another.
-  Future<bool> _finishTakeServer({int? entryId}) =>
-      _takingServer.run(() => _readAndFinishTakeServer(entryId));
-
-  final _takingServer = AsyncMutex();
-
-  Future<bool> _readAndFinishTakeServer(int? entryId) async {
-    final open = await db.tracksToTakeFromServer(entryId: entryId);
-    // The reap is fenced by the binding the refetches started under; a reset
-    // in between makes it a no-op (swallowed: nothing left to reap).
-    final token = (await binding.current())?.localBindingId;
-    if (open.isEmpty || token == null) return false;
-    final uuids = {for (final track in open) track.uuidId};
-    var finished = false;
-    try {
-      for (final chunk in uuids.slices(takeServerChunk)) {
-        final read = <String>{};
-        for (final uuid in chunk) {
-          if (!ref.mounted) break;
-          final isRefreshed = await ref
-              .read(trackSyncProvider.notifier)
-              .refreshTrack(uuid, rebuildParentFts: false);
-          if (isRefreshed) read.add(uuid);
-        }
-        if (read.isEmpty) continue;
-        final entries = open
-            .where((track) => read.contains(track.uuidId))
-            .groupSetsBy((track) => track.entryId);
-        await binding.runFenced(token, () async {
-          for (final MapEntry(key: entryId, value: tracks) in entries.entries) {
-            final gone = await db.finishTakeServer(entryId, {
-              for (final track in tracks) track.uuidId,
-            });
-            finished = finished || gone;
-          }
-          // Always, for a run that was stopped can have stored a track of this
-          // chunk already: this one then finds nothing new in it.
-          await db.rebuildParentFtsIndexes();
-        });
-      }
-    } on BindingFencedException {
-      // Reset (or re-bind) since the refetches started: leave the new store be.
-    }
-    return finished && ref.mounted;
+  /// Marks the entry in the turn [inTurn] gives, and reads its tracks. False
+  /// when a track could not be read.
+  Future<bool> _takeServerVersion(
+    int entryId,
+    Future<bool?> Function(Future<bool?> Function() mark) inTurn,
+  ) async {
+    final token = await _captureToken();
+    // Only an unresolved conflict (or an earlier take-server marker) or a
+    // waiting edit is resolved: a row a tombstone already rejected keeps its
+    // rejection.
+    final isFinished = await inTurn(
+      () => binding.runFenced(token, () => db.markTakeServer(entryId)),
+    );
+    if (isFinished == null) return true;
+    final isRead = isFinished || await _takeServer.finish(entryId: entryId);
+    // The edits behind it are free now.
+    if (isRead) await flush();
+    return isRead;
   }
 
   /// Finish take-server resolutions whose refetch couldn't run when the user
@@ -692,14 +697,10 @@ class EditOutbox implements LossReporter {
   /// section (refreshTrack re-takes the shared guards itself), and before it
   /// sends the batches.
   Future<void> retryTakeServerResolutions() async {
-    if (await _finishTakeServer()) {
+    if (await _takeServer.finish()) {
       await _onVerifiedConnection(_flushTrackEdits);
     }
   }
-
-  Future<void> giveUpWaiting(int entryId) => throw UnimplementedError();
-
-  Stream<List<PendingEdit>> watchWaitingTracks() => throw UnimplementedError();
 
   /// Dismiss a rejected edit from the banner/sheet.
   Future<void> dismissRejected(int entryId) async {
@@ -720,6 +721,10 @@ class EditOutbox implements LossReporter {
 
   Stream<List<PendingEdit>> watchRejected() =>
       _watchThoseIn(PendingEditStatus.rejected);
+
+  /// The edits that [giveUpWaiting] takes.
+  Stream<List<PendingEdit>> watchWaitingTracks() =>
+      (db.select(db.pendingEdits)..where((t) => t.isWaitingTrackEdit)).watch();
 
   Stream<List<PendingEdit>> _watchThoseIn(String status) => (db.select(
     db.pendingEdits,

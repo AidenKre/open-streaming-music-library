@@ -58,7 +58,6 @@ void _reasonTests() {
     await h.editTrack('a', {'genre': 'Jazz'});
     await h.outbox.flush();
     expect(server.valuesOf('genre')['a'], isNull);
-    server.patches.answerOnce(_unwritable);
 
     await h.outbox.giveUpWaiting(id);
 

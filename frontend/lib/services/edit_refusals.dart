@@ -76,6 +76,11 @@ EditRefusal editRefusalOf(ApiException e, {CollectionScope? collection}) =>
       // A full disk may have room again without the person, but they have to
       // know meanwhile.
       (507, _) => EditWaits(e.serverSentence),
+      // So may a file the server could not write. A batch with a sentence is no
+      // longer sent by itself, so this one is told for a single track alone.
+      (500, 'master_write_failed') when collection == null => EditWaits(
+        e.serverSentence,
+      ),
       _ => EditWaits(e.finalRefusalMessage),
     };
 

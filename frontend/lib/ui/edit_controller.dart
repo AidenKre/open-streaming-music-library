@@ -37,10 +37,10 @@ class EditController implements EditControls {
   Future<void> dismissRejected(int entryId) => _outbox.dismissRejected(entryId);
 
   @override
-  Future<void> giveUpWaiting(int entryId) => throw UnimplementedError();
+  Future<void> giveUpWaiting(int entryId) => _outbox.giveUpWaiting(entryId);
 }
 
-/// One conflicted or rejected edit as the pending-edits sheet shows it. An
+/// One edit as the pending-edits sheet shows it. An
 /// edit of a whole album or artist is one.
 class EditIssue {
   const EditIssue({
@@ -71,7 +71,12 @@ final rejectedEditIssuesProvider = FutureProvider<List<EditIssue>>(
 
 /// The waiting edits of single tracks that can be given up.
 final waitingEditIssuesProvider = FutureProvider<List<EditIssue>>(
-  (ref) => throw UnimplementedError(),
+  (ref) async =>
+      _issuesFor(ref, await ref.watch(_waitingTracksProvider.future)),
+);
+
+final _waitingTracksProvider = StreamProvider<List<PendingEdit>>(
+  (ref) => ref.watch(editOutboxProvider).watchWaitingTracks(),
 );
 
 Future<List<EditIssue>> _issuesFor(Ref ref, List<PendingEdit> rows) async {

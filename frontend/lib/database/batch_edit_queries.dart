@@ -656,7 +656,8 @@ mixin _BatchEditQueries
     });
   });
 
-  /// "Take server": the entry in conflict is given up, and goes once
+  /// "Take server": the entry in conflict, or the waiting edit of one track
+  /// ([WaitingTrackEdit]), is given up, and goes once
   /// [finishTakeServer] has run for each of its tracks. The rows of its album
   /// or renamed artist stop showing it at once, and so do the tracks of a batch
   /// that the server did not name: what they had before is its version. Returns
@@ -667,10 +668,12 @@ mixin _BatchEditQueries
         await (update(pendingEdits)
               ..where((t) => t.id.equals(entryId))
               ..where(
-                (t) => t.status.isIn(const [
-                  PendingEditStatus.conflicted,
-                  PendingEditStatus.takeServer,
-                ]),
+                (t) =>
+                    t.status.isIn(const [
+                      PendingEditStatus.conflicted,
+                      PendingEditStatus.takeServer,
+                    ]) |
+                    t.isWaitingTrackEdit,
               ))
             .write(
               const PendingEditsCompanion(

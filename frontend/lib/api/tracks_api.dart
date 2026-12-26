@@ -11,6 +11,10 @@ class TracksApi {
 
   final ApiClient _apiClient;
 
+  /// The server can wait for its turn twice before it rewrites the file, which
+  /// takes longer than one ordinary attempt may.
+  static const _editPolicy = RetryPolicy(silenceLimit: Duration(seconds: 30));
+
   /// 200 tracks whose files are rewritten took 29 to 37 seconds on a fast
   /// server. A server that is still at work is not an app that is offline, and
   /// the edit outbox sends a batch, and asks about one, again itself.
@@ -55,15 +59,19 @@ class TracksApi {
 
   /// Applies a metadata edit. [body] carries the touched fields plus
   /// `base_revision` and `write_mode`. Returns the parsed response
-  /// (`uuid_id`, `revision`, `master_written`, `master_pending`). `retry: true`
-  /// retries only transport errors and the retryable statuses (5xx gateway
-  /// errors, 408, 429); 409 (conflict) / 404 / 410 surface as `ApiException`
-  /// for the caller.
+  /// (`uuid_id`, `revision`, `master_written`, `master_pending`). Only
+  /// transport errors and the retryable statuses (5xx gateway errors, 408, 429)
+  /// are retried; 409 (conflict) / 404 / 410 surface as `ApiException` for the
+  /// caller.
   Future<Map<String, dynamic>> patchTrack(
     String uuidId,
     Map<String, dynamic> body,
   ) {
-    return _apiClient.patchJson(['tracks', uuidId], body: body, retry: true);
+    return _apiClient.patchJson(
+      ['tracks', uuidId],
+      body: body,
+      policy: _editPolicy,
+    );
   }
 
   /// Applies one edit to every track of an album or an artist, all or nothing.

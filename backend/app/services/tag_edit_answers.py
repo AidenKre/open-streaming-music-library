@@ -50,6 +50,7 @@ from app.services.track_edit_errors import (
     batch_target_mismatch,
     batch_target_not_found,
     earlier_change_unfinished,
+    earlier_change_waits_for_start,
     empty_edit,
     master_write_failed,
     name_in_use,
@@ -68,6 +69,7 @@ from app.services.track_editor import (
     MasterWriteError,
     NameInUse,
     NewPathOccupied,
+    SwapWaitsForStart,
     TrackStopsBatch,
 )
 
@@ -116,6 +118,8 @@ _SINGLE_EDIT: _Answers = {
     NewFolderRefused: lambda _: new_folder_not_writable().to_http(),
     EarlierChangeRefused: lambda _: earlier_change_unfinished().to_http(),
     TagWriteError: _tag_write_failed,
+    # Before the error it is a kind of.
+    SwapWaitsForStart: lambda _: earlier_change_waits_for_start().to_http(),
     MasterWriteError: master_write_failed,
     InsufficientStorage: lambda err: tag_edit_storage_refused(err).to_http(),
     TagEditDiskFull: lambda _: tag_edit_disk_full().to_http(),

@@ -71,6 +71,15 @@ String _tagsChangedAfterAnswer(String uuid, String revision) =>
     'tags_changed AND NOT EXISTS (SELECT 1 FROM tracks t '
     'WHERE t.uuid_id = $uuid AND t.revision = $revision)';
 
+/// Which entries are the edits of one track that wait with a sentence of the
+/// server.
+extension WaitingTrackEdit on $PendingEditsTable {
+  Expression<bool> get isWaitingTrackEdit =>
+      status.equals(PendingEditStatus.pending) &
+      uuidId.isNotNull() &
+      rejectionReason.isNotNull();
+}
+
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex, _AlbumEditRows {
   /// A tombstoned track can never accept its unsent edits: resolve the
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without

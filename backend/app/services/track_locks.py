@@ -1,8 +1,9 @@
 from app.services.keyed_locks import KeyedLocks
 
 # Longest wait of a tag edit for its turn: the pool slot of an edit that rewrites
-# the file, its track's lock, or all the track locks of a batch. Below the app's own time
-# limit per attempt (10 s); then the answer is server_busy.
+# the file, its track's lock, or all the track locks of a batch; then the answer is
+# server_busy. An edit can wait for the slot and then for the lock, and rewrites the file
+# after that: the app gives the answer of an edit 30 s.
 TAG_EDIT_WAIT_S = 5.0
 
 # Longest wait of a request for a track's file for the edit or conversion that is
