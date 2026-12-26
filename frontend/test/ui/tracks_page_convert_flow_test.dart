@@ -85,6 +85,12 @@ class _StubTrackSync extends TrackSyncNotifier {
   }
 }
 
+/// Conversion jobs that are only noted, and an activity feed without sources.
+final _onlyRecordedJobs = [
+  conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
+  activitySourcesProvider.overrideWithValue(const []),
+];
+
 class _RecordingConversionJobs extends ConversionJobsNotifier {
   _RecordingConversionJobs({this.error});
 
@@ -1058,8 +1064,7 @@ void main() {
               CoverArtCacheManager.noop(),
             ),
             currentTrackProvider.overrideWithValue(null),
-            conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
-            activitySourcesProvider.overrideWithValue(const []),
+            ..._onlyRecordedJobs,
           ],
           child: MaterialApp(
             home: signedInApp(
