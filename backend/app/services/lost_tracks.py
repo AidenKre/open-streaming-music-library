@@ -6,17 +6,19 @@ import os
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from app.core.invariant import not_none
 from app.database import DatabaseError
 from app.database.track_writes import AudioColumns
-from app.library import Library
 from app.models.track import Track
 from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
 from app.services.folder_tracks import family_number, stored_hash
 from app.services.identity_wakeup import Notifier
 from app.services.track_locks import TrackLocks
+
+if TYPE_CHECKING:
+    from app.library import Library
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,7 @@ class LossUnknown(Exception):
 
 class LostTracks:
     def __init__(
-        self, library: Library, track_locks: TrackLocks, identity_signal: Notifier | None
+        self, library: "Library", track_locks: TrackLocks, identity_signal: Notifier | None
     ) -> None:
         self._library = library
         self._track_locks = track_locks
