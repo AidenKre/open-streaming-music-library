@@ -175,7 +175,7 @@ class TestWorkersPassTheOwner:
     def test_prefetch_of_a_friends_track_goes_to_the_stream_cache(self, tmp_path: Path) -> None:
         c, stream, default = _coordinator(tmp_path, owners={"s": SAM})
 
-        assert c.enqueue_prefetch("s", "192") == PrefetchOutcome.QUEUED
+        assert c.enqueue_prefetch(["s"], "192") == [PrefetchOutcome.QUEUED]
         _drain(c)
 
         assert stream.has("s", "192")
@@ -184,7 +184,7 @@ class TestWorkersPassTheOwner:
     def test_prefetch_of_the_admins_track_goes_to_default_cache(self, tmp_path: Path) -> None:
         c, stream, default = _coordinator(tmp_path, owners={"a": ADMIN})
 
-        c.enqueue_prefetch("a", "192")
+        c.enqueue_prefetch(["a"], "192")
         _drain(c)
 
         assert default.has("a", "192")
@@ -193,7 +193,7 @@ class TestWorkersPassTheOwner:
     def test_prefetch_of_an_unknown_track_encodes_nothing(self, tmp_path: Path) -> None:
         c, stream, default = _coordinator(tmp_path, owners={})
 
-        c.enqueue_prefetch("gone", "192")
+        c.enqueue_prefetch(["gone"], "192")
         _drain(c)
 
         assert not stream.has("gone", "192")
@@ -216,7 +216,7 @@ class TestWorkersPassTheOwner:
                 ),
             )
 
-        c.enqueue_prefetch("s", "192")
+        c.enqueue_prefetch(["s"], "192")
         _drain(c)
 
         assert events == [("owner", "s"), ("generation", "s"), ("source", "s")]

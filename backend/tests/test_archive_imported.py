@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 from app.database.database import Database
 from app.library import Library
 from app.models import Track
+from app.services.disk_marks import MARK_FILE
 from tests.conftest import ConfigureApp
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
     WATCH,
@@ -122,7 +123,7 @@ def _sam_zip_kept_then_imported(
     assert sam_zip.read_bytes() == before
     assert not (tmp_path / "import-users" / "sam" / ".imported").exists()
     assert [f for f in _workspace_files(tmp_path) if "/" in f] == []
-    assert [p for p in (tmp_path / "music").rglob("*") if p.is_file()] == []
+    assert [p.name for p in (tmp_path / "music").rglob("*") if p.is_file()] == [MARK_FILE]
     warnings = [
         r for r in caplog.records if r.levelno >= logging.WARNING and "album.zip" in r.getMessage()
     ]
