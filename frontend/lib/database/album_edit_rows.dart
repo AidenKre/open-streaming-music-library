@@ -1,0 +1,148 @@
+part of 'database.dart';
+
+/// The rows of artists and albums that the queued edits show on: an album's
+/// edit its new name and year, an artist's rename as [_ArtistRenameQueries]
+/// says.
+mixin _AlbumEditRows on _$AppDatabase, _SearchIndex, _ArtistRenameQueries {
+  /// Runs [body] with every such row as it is without the queued edits, then
+  /// shows them again in the order they were made, except [leavingOut]. So
+  /// each meets the names as they are now: one that waited for a name may
+  /// have it once it is free, and one whose name was taken gives it up. One
+  /// transaction.
+  Future<T> withRowEditsLifted<T>(
+    Future<T> Function() body, {
+    int? leavingOut,
+  }) => transaction(() async {
+    var changed = false;
+    for (final edit in (await _rowEdits()).reversed) {
+      final lifted = edit.newArtistName == null
+          ? await _liftFromAlbumRow(edit)
+          : await _liftRename(edit);
+      changed = changed || lifted;
+    }
+    final result = await body();
+    for (final edit in await _rowEdits()) {
+      if (edit.id == leavingOut) continue;
+      final shown = edit.newArtistName == null
+          ? await _showOnAlbumRow(edit)
+          : await _showRename(edit);
+      changed = changed || shown;
+    }
+    if (changed) await rebuildParentFtsIndexes();
+    return result;
+  });
+
+  /// The batches whose outcome is open, in their order.
+  Future<List<PendingEdit>> _openBatches() =>
+      (select(pendingEdits)
+            ..where(
+              (t) =>
+                  t.batchId.isNotNull() &
+                  t.status.isIn(PendingEditStatus.unsettled),
+            )
+            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
+
+  Future<List<PendingEdit>> _rowEdits() async => [
+    for (final edit in await _openBatches())
+      if (edit.showsOnRows) edit,
+  ];
+
+  /// Gives the album's own row the name and year of [edit], and keeps those it
+  /// had with the edit. Returns false, with nothing written, when the row
+  /// stays as it is until the next sync, because the server decides which
+  /// album the tracks are in: a single grouping, a name that is cleared or
+  /// that another album of the artist has, another artist.
+  Future<bool> _showOnAlbumRow(PendingEdit edit) async {
+    final values = edit.values;
+    if (!values.containsKey('album') && !values.containsKey('year')) {
+      return false;
+    }
+    final row = await (select(
+      albums,
+    )..where((t) => t.id.equals(edit.albumId!))).getSingleOrNull();
+    if (row == null || row.isSingleGrouping) return false;
+    final name = values.containsKey('album')
+        ? savedName(values['album'] as String?)
+        : row.name;
+    if (name == null ||
+        await _isOtherAlbumsName(name, row) ||
+        await _changesArtist(edit)) {
+      return false;
+    }
+    final before = _decodeFields(edit.originalValuesJson!);
+    await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
+      PendingEditsCompanion(
+        onOwnRow: const Value(true),
+        originalValuesJson: Value(
+          jsonEncode({...before, 'album': row.name, 'year': row.year}),
+        ),
+      ),
+    );
+    final year = values.containsKey('year') ? values['year'] as int? : row.year;
+    await _writeAlbumRow(row.id, name, year);
+    return true;
+  }
+
+  Future<bool> _liftFromAlbumRow(PendingEdit edit) async {
+    if (!edit.onOwnRow) return false;
+    await (update(pendingEdits)..where((t) => t.id.equals(edit.id))).write(
+      const PendingEditsCompanion(onOwnRow: Value(false)),
+    );
+    final before = _decodeFields(edit.originalValuesJson!);
+    await _writeAlbumRow(
+      edit.albumId!,
+      before['album'] as String?,
+      before['year'] as int?,
+    );
+    return true;
+  }
+
+  Future<void> _writeAlbumRow(int id, String? name, int? year) => customUpdate(
+    'UPDATE albums SET name = ?, "year" = ? WHERE id = ?',
+    variables: [Variable(name), Variable(year), Variable.withInt(id)],
+    updates: {albums},
+    updateKind: UpdateKind.update,
+  );
+
+  /// Whether [name] would be new to the album of [row] and another album of its
+  /// artist has it.
+  Future<bool> _isOtherAlbumsName(String name, Album row) async {
+    final other = await customSelect(
+      'SELECT 1 FROM albums WHERE artist_id = ? AND id <> ? '
+      'AND is_single_grouping = 0 AND name_lower = lower(?) '
+      'AND name_lower IS NOT ? LIMIT 1',
+      variables: [
+        Variable.withInt(row.artistId),
+        Variable.withInt(row.id),
+        Variable.withString(name),
+        Variable(row.nameLower),
+      ],
+      readsFrom: {albums},
+    ).getSingleOrNull();
+    return other != null;
+  }
+
+  /// Whether the edit lists one of its tracks under another artist.
+  Future<bool> _changesArtist(PendingEdit edit) async {
+    final values = edit.values;
+    if (!values.containsKey('album_artist') && !values.containsKey('artist')) {
+      return false;
+    }
+    final tracks = await (select(
+      pendingBatchTracks,
+    )..where((t) => t.editId.equals(edit.id))).get();
+    return tracks.any((track) {
+      final original = track.originalValuesJson;
+      if (original == null) return false;
+      final before = _decodeFields(original);
+      return _listedArtist(before) != _listedArtist({...before, ...values});
+    });
+  }
+
+  /// The artist a track is listed under, as the server picks it.
+  static String? _listedArtist(Map<String, Object?> fields) => listedArtistName(
+    albumArtist: fields['album_artist'] as String?,
+    artist: fields['artist'] as String?,
+  );
+}

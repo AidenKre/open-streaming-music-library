@@ -1,7 +1,7 @@
 // Shared database probes for tests: they sit at the point where drift hands a
-// statement to SQLite (a QueryInterceptor) and either pause it, record it or
-// count the rows it returns. A test that needs a different behaviour (a bind
-// ceiling, a call log of a repository) keeps its own probe.
+// statement to SQLite (a QueryInterceptor) and either pause it, record it,
+// count the rows it returns or refuse it for its variables. A test that needs a
+// different behaviour (a call log of a repository) keeps its own probe.
 import 'dart:async';
 
 import 'package:drift/drift.dart';
@@ -97,7 +97,7 @@ class SelectRecorder extends QueryInterceptor {
 }
 
 /// Adds up the rows SQLite returns for the SELECTs that pass [where] (all
-/// of them by default) while [counting].
+/// of them by default) while [counting], and keeps each one's text.
 class RowCounter extends QueryInterceptor {
   RowCounter({this.where});
 
@@ -107,8 +107,14 @@ class RowCounter extends QueryInterceptor {
   bool counting = false;
   int rows = 0;
 
-  /// Sets the row count back to zero; [counting] is left as it is.
-  void reset() => rows = 0;
+  /// The SELECTs received while [counting], in order.
+  final statements = <String>[];
+
+  /// Forgets everything seen so far; [counting] is left as it is.
+  void reset() {
+    rows = 0;
+    statements.clear();
+  }
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -116,10 +122,61 @@ class RowCounter extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
+    final counted = where == null || where!(statement);
+    if (counting && counted) statements.add(statement);
     final result = await super.runSelect(executor, statement, args);
-    if (counting && (where == null || where!(statement))) {
-      rows += result.length;
-    }
+    if (counting && counted) rows += result.length;
     return result;
+  }
+}
+
+/// Counts the statements without a result set that pass [where].
+class CustomStatementCounter extends QueryInterceptor {
+  CustomStatementCounter({required this.where});
+
+  final bool Function(String sql) where;
+
+  int count = 0;
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (where(statement)) count++;
+    return super.runCustom(executor, statement, args);
+  }
+}
+
+/// Refuses a statement with more variables than the SQLite the app ships
+/// takes; the library of a test host takes far more.
+class VariableLimit extends QueryInterceptor {
+  static const _most = 32766;
+
+  void _check(List<Object?> args) {
+    if (args.length > _most) {
+      throw StateError('too many SQL variables: ${args.length}');
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(args);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(args);
+    return super.runUpdate(executor, statement, args);
   }
 }

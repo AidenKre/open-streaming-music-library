@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// OS media-session output (an observer): publishes now-playing and the
 /// playback state from the core's coherent published state. It never
@@ -54,16 +54,12 @@ class NowPlayingPublisher {
     final sessionId = next.queue.sessionId;
     final itemId = next.queue.currentItemId;
     final track = next.playback.currentTrack;
-    if (sessionId == null || itemId == null || track == null) {
-      if (_current == null && _cleared) return;
-      _current = null;
-      _currentMetadata = null;
-      _currentArt = null;
-      _currentArtSource = null;
-      _generation++;
-      _cleared = true;
-      _bridge.clearNowPlaying();
-      return;
+    // A stopped player keeps its queue, and lets the media controls go.
+    if (next.playback.isStopped ||
+        sessionId == null ||
+        itemId == null ||
+        track == null) {
+      return _clearNowPlaying();
     }
     final key = (sessionId: sessionId, itemId: itemId);
     // Same item: republish only when what the OS shows changed (an edit).
@@ -117,6 +113,17 @@ class NowPlayingPublisher {
             );
           }),
     );
+  }
+
+  void _clearNowPlaying() {
+    if (_current == null && _cleared) return;
+    _current = null;
+    _currentMetadata = null;
+    _currentArt = null;
+    _currentArtSource = null;
+    _generation++;
+    _cleared = true;
+    _bridge.clearNowPlaying();
   }
 
   /// Published on a transport, status or item change, or when the position

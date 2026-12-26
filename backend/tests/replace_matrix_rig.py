@@ -309,7 +309,7 @@ BYSTANDERS = {
 # Database methods that change the database (each call is a step) ...
 DB_WRITES = frozenset(
     {
-        "insert_journal_entry",
+        "insert_journal_entries",
         "delete_journal_entry",
         "apply_track_metadata_edit",
         "complete_conversion_job",
@@ -329,8 +329,7 @@ DB_WRITES = frozenset(
         "make_durable",
     }
 )
-# ... and methods that only read, or whose writes the rig records elsewhere
-# (the storage ledger's rows are recorded as ledger steps).
+# ... and methods that only read, or whose writes are recorded elsewhere (as ledger steps).
 DB_READS = frozenset(
     {
         "get_track_by_uuid",
@@ -338,6 +337,7 @@ DB_READS = frozenset(
         "get_track_file",
         "is_pending_deletion",
         "list_journal_entries",
+        "get_journal_entry",
         "has_journal_entry_for_uuid",
         "get_user",
         "get_conversion_job",

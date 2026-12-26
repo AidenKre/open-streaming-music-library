@@ -1,5 +1,6 @@
 // The batch duplicate summary over the review snapshot. Model code: pure,
 // nothing from ui/.
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 
 class DuplicateSummary {
@@ -35,31 +36,31 @@ class DuplicateSummary {
       if (staged.any((s) => !same(s))) other++;
     }
 
-    String plural(int n, String one, String many) => n == 1 ? one : many;
     final parts = <String>[
       if (library > 0)
-        '$library of ${items.length} files may already be in your library',
+        '${formatCount(library)} of ${formatCount(items.length)} files may '
+            'already be in your library',
       if (within > 0)
-        plural(
+        countText(
           within,
           '1 is a duplicate within this upload',
-          '$within are duplicates within this upload',
+          'are duplicates within this upload',
         ),
       if (other > 0)
-        plural(
+        countText(
           other,
           '1 matches a file in another upload',
-          '$other match files in other uploads',
+          'match files in other uploads',
         ),
       if (notChecked > 0)
-        plural(
+        countText(
           notChecked,
           '1 file not checked for duplicates yet',
-          '$notChecked files not checked for duplicates yet',
+          'files not checked for duplicates yet',
         ),
       if (failed > 0)
-        "the duplicate check couldn't run for $failed "
-            '${failed == 1 ? 'file' : 'files'}',
+        "the duplicate check couldn't run for "
+            '${countText(failed, '1 file', 'files')}',
     ];
     final String line;
     if (parts.isNotEmpty) {
@@ -114,18 +115,23 @@ class DuplicateSummary {
     return [
       if (noTool) 'Only exact copies are detected on this server',
       if (pending > 0)
-        pending == 1
-            ? '1 library track not yet scanned'
-            : '$pending library tracks not yet scanned',
+        countText(
+          pending,
+          '1 library track not yet scanned',
+          'library tracks not yet scanned',
+        ),
       if (failed > 0)
-        failed == 1
-            ? '1 library track could not be checked'
-            : '$failed library tracks could not be checked',
+        countText(
+          failed,
+          '1 library track could not be checked',
+          'library tracks could not be checked',
+        ),
       if (notComparable > 0)
-        notComparable == 1
-            ? '1 library track is too short or quiet to compare by sound'
-            : '$notComparable library tracks are too short or quiet to '
-                  'compare by sound',
+        countText(
+          notComparable,
+          '1 library track is too short or quiet to compare by sound',
+          'library tracks are too short or quiet to compare by sound',
+        ),
       if (unknown) 'Part of your library could not be compared',
     ];
   }

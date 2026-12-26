@@ -1,0 +1,151 @@
+import 'dart:math';
+
+import 'package:frontend/models/queue_repeat_mode.dart';
+import 'package:frontend/playback/playback_engine.dart';
+import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/queue_window.dart';
+import 'package:frontend/repositories/queue_repository.dart';
+
+/// The stretch of the stored queue that the engine holds, brought up to date
+/// after the store has changed, and where a move from it goes. Its steps run
+/// in the playback lane.
+class LoadedQueue {
+  LoadedQueue(this._queue, this._engine, this._window, this._targets);
+
+  final QueueRepository _queue;
+  final PlaybackEngine _engine;
+  final QueueWindow _window;
+  final PlaybackTargetResolver _targets;
+
+  Future<List<QueuePlaybackEntry>> _stored(int sessionId) =>
+      _queue.getPlaybackEntriesForItemIds(sessionId, _engine.loadedItemIds);
+
+  Future<void> refreshMetadata(int sessionId) async =>
+      _engine.replaceLoadedEntriesMetadata(await _stored(sessionId));
+
+  /// A download was added or removed, or the server has another file: what
+  /// plays from the other source by now is built again. A stream of the
+  /// current item keeps the file it was made for.
+  Future<void> refreshSources(int? sessionId) async {
+    if (sessionId == null || _engine.loadedItemIds.isEmpty) return;
+    await _engine.refreshLoadedSourcesForAvailabilityChanges(
+      await _stored(sessionId),
+    );
+  }
+
+  /// The entry that a move in [direction] from the entry [shown] goes to. The
+  /// order is played as stored: a sync can have changed it before the player
+  /// hears of that.
+  Future<PlaybackTargetResolution> resolveMove(
+    int sessionId,
+    int? shown,
+    PlayOrderDirection direction, {
+    required QueueRepeatMode repeatMode,
+    required bool offline,
+  }) async {
+    final stored = await _queue.getSessionSnapshot(sessionId);
+    if (stored == null) return const PlaybackTargetResolution(null);
+    final (:place, :isIncluded) = await _startOfMove(stored, shown, direction);
+    return _targets.resolveAdvance(
+      sessionId: sessionId,
+      fromPlayPosition: place,
+      includeStart: isIncluded,
+      direction: direction,
+      repeatMode: repeatMode.name,
+      totalCount: stored.totalCount,
+      offline: offline,
+    );
+  }
+
+  /// The place a move counts from, and whether the entry there is itself the
+  /// one to go to. When a sync has taken out [shown], or the entry the engine
+  /// has played on into, that is the nearest loaded entry that is left.
+  Future<({int place, bool isIncluded})> _startOfMove(
+    QueueSessionSnapshot stored,
+    int? shown,
+    PlayOrderDirection direction,
+  ) async {
+    final loaded = _engine.loadedItemIds;
+    final playing = _engine.currentItemId;
+    final places = {
+      for (final e in await _queue.getPlaybackEntriesForItemIds(
+        stored.session.id,
+        {...loaded, ?shown, ?playing},
+      ))
+        e.itemId: e.playPosition,
+    };
+    final from = playing == null || places.containsKey(playing)
+        ? shown
+        : playing;
+    if (places[from] case final place?) {
+      return (place: place, isIncluded: false);
+    }
+
+    final isForward = direction == PlayOrderDirection.forward;
+    final at = from == null ? -1 : loaded.indexOf(from);
+    if (at >= 0) {
+      int? placeOf(int itemId) => places[itemId];
+      final before = loaded.take(at).map(placeOf).nonNulls.lastOrNull;
+      if (before != null) return (place: before, isIncluded: !isForward);
+      final after = loaded.skip(at + 1).map(placeOf).nonNulls.firstOrNull;
+      if (after != null) return (place: after, isIncluded: isForward);
+    }
+    // Nothing near it is left. The sync has made the entry behind it the
+    // current one, or at the end of the queue the last one that is left.
+    return (
+      place: stored.currentItem?.playPosition ?? 0,
+      isIncluded: isForward != stored.isBeforeRemoved,
+    );
+  }
+
+  /// Loads what the store has behind [playing] in place of what was loaded
+  /// there.
+  Future<void> replaceFuture(int sessionId, QueuePlaybackEntry playing) async {
+    final future = await _queue.getPlaybackEntries(
+      sessionId,
+      startPlayPosition: playing.playPosition + 1,
+      limit: QueueWindow.seedNextCount,
+    );
+    await _engine.replaceFutureEntries(
+      currentItemId: playing.itemId,
+      entries: future,
+    );
+    _window.replaceWindow(
+      start: _window.windowStartPlayPosition ?? playing.playPosition,
+      end: (future.lastOrNull ?? playing).playPosition + 1,
+    );
+  }
+
+  /// Takes [removed] out, which are in play order and gone from the store.
+  Future<void> remove(int sessionId, List<QueuePlaybackEntry> removed) async {
+    // Last first: the engine then never prepares an entry about to go.
+    for (final entry in removed.reversed) {
+      await _engine.removeItem(entry.itemId);
+    }
+    // At once: a read that fails must not leave the window too long.
+    _window.followRemoval([for (final entry in removed) entry.playPosition]);
+    await refreshMetadata(sessionId);
+  }
+
+  /// Takes out what is gone from the store, and leaves the rest, the playing
+  /// entry included, as it is loaded. That one has to be in the store.
+  Future<void> removeDeleted(int sessionId) async {
+    final stored = await _stored(sessionId);
+    final places = {for (final e in stored) e.itemId: e.playPosition};
+    for (final itemId in _engine.loadedItemIds.reversed) {
+      if (!places.containsKey(itemId)) await _engine.removeItem(itemId);
+    }
+    _engine.replaceLoadedEntriesMetadata(stored);
+    final start = places.values.reduce(min);
+    final end = places.values.reduce(max) + 1;
+    // Entries read ahead by their old places can have left some out.
+    await _engine.addEntries(
+      await _queue.getPlaybackEntries(
+        sessionId,
+        startPlayPosition: start,
+        limit: end - start,
+      ),
+    );
+    _window.replaceWindow(start: start, end: end);
+  }
+}
