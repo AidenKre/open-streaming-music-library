@@ -38,11 +38,10 @@ def test_a_missing_master_is_a_catalog_only_deletion(world: World, folder_exists
     assert (
         j["master_missing"],
         j["quarantine_path"],
-        j["src_dev"],
-        j["src_ino"],
         j["src_size"],
+        j["src_mtime_ns"],
         j["stage"],
-    ) == (1, None, None, None, None, "intent")
+    ) == (1, None, None, None, "intent")
     tomb = tombstone(world, uuid_id)
     assert tomb is not None
     assert item(world, op, uuid_id)["status"] == "deleted"

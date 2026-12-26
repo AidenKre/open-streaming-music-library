@@ -46,15 +46,14 @@ class ConversionResult:
     """What ``complete_conversion_job`` commits besides the file's size: the
     probed columns, the new ``file_path`` (None: the path does not change),
     the same-path journal row ``(old_path, temp_path)`` of an in-place swap,
-    and the new master's identity (None: left untouched) with ``audio_unchanged``
-    and ``stat``, its snapshot (None stores NULL)."""
+    and the new master's identity (None: left untouched) with
+    ``audio_unchanged``."""
 
     audio: AudioColumns
     file_path: str | None = None
     inplace_journal: tuple[str, str] | None = None
     identity: "AudioIdentity | None" = None
     audio_unchanged: bool = False
-    stat: tuple[int, int, int] | None = None
 
 
 @dataclass(frozen=True)
