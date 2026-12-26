@@ -40,7 +40,7 @@ from app.database.core import TrackNotFound
 from app.database.database import Database
 from app.database.errors import TrackPendingDeletion
 from app.database.track_writes import AudioColumns, ConversionResult, ConversionUndo
-from app.database.tracks import EDITABLE_METADATA_COLUMNS, RevisionConflict
+from app.database.tracks import RevisionConflict
 from app.library import Library, folder_entry_refusal, library_root
 from app.models.track import Track
 from app.services import audio_identity
@@ -1144,20 +1144,16 @@ class ConversionOrchestrator:
         return source_side
 
     def _bake_tags(self, library: Library, run: _Run, track: Track) -> None:
-        """Write every editable tag the database holds into ``run.tagged_temp``:
-        the transcode carried over only what was in the source file, which a
-        database-only edit leaves stale. An empty column is left out, not
-        cleared: the database cannot tell "cleared" from "never read"."""
-        fields = {
-            col: value
-            for col in EDITABLE_METADATA_COLUMNS
-            if (value := getattr(track.metadata, col)) is not None
-        }
+        """Write the tags a database-only edit left stale in the source file, whose
+        tags the transcode carried over, into ``run.tagged_temp``. An empty column
+        is left out: the database cannot tell "cleared" from "never read"."""
+        tags = build_ffmpeg_tags(track.metadata.model_dump(exclude_none=True))
         try:
             write_metadata_tags(
                 run.transcoded_temp,
                 run.tagged_temp,
-                build_ffmpeg_tags(fields),
+                tags,
+                unedited=tags.keys(),
                 options=self._tool_options(run),
             )
         except TagWriteError as e:

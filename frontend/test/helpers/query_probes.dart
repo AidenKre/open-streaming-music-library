@@ -53,8 +53,36 @@ class GatedSelects extends QueryInterceptor {
   }
 }
 
-/// One SELECT as the database received it.
+/// One statement as the database received it.
 typedef RecordedSelect = ({String sql, List<Object?> args});
+
+/// The steps of a query plan in their order, each with the texts of the steps
+/// it is part of, outermost first.
+typedef PlanStep = ({String detail, List<String> within});
+
+extension QueryPlans on GeneratedDatabase {
+  /// SQLite's plan for [statement].
+  Future<List<PlanStep>> planOf(RecordedSelect statement) async {
+    final rows = await customSelect(
+      'EXPLAIN QUERY PLAN ${statement.sql}',
+      variables: [for (final arg in statement.args) Variable(arg)],
+    ).get();
+    final steps = <int, PlanStep>{};
+    for (final row in rows) {
+      final parent = steps[row.read<int>('parent')];
+      steps[row.read<int>('id')] = (
+        detail: row.read<String>('detail'),
+        within: [...?parent?.within, ?parent?.detail],
+      );
+    }
+    return [...steps.values];
+  }
+
+  /// The texts of the steps of [planOf].
+  Future<List<String>> planTextsOf(RecordedSelect statement) async => [
+    for (final step in await planOf(statement)) step.detail,
+  ];
+}
 
 /// Counts the SELECTs that reach SQLite and, when asked, keeps each one's
 /// statement and arguments in the order they arrived.
@@ -130,39 +158,23 @@ class RowCounter extends QueryInterceptor {
   }
 }
 
-/// Counts the statements without a result set that pass [where].
-class CustomStatementCounter extends QueryInterceptor {
-  CustomStatementCounter({required this.where});
+/// Keeps the text of every statement SQLite runs, of any kind. A batch runs one
+/// for each row it is given.
+class StatementLog extends QueryInterceptor {
+  final statements = <String>[];
 
-  final bool Function(String sql) where;
-
-  int count = 0;
+  /// How many of the statements seen pass [test].
+  int countMatching(bool Function(String sql) test) =>
+      statements.where(test).length;
 
   @override
-  Future<void> runCustom(
+  Future<List<Map<String, Object?>>> runSelect(
     QueryExecutor executor,
     String statement,
     List<Object?> args,
   ) {
-    if (where(statement)) count++;
-    return super.runCustom(executor, statement, args);
-  }
-}
-
-/// Counts how often SQLite runs an INSERT. A batch runs one for each row it is
-/// given.
-class InsertCounter extends QueryInterceptor {
-  int _count = 0;
-
-  /// The INSERTs run since the last call.
-  int take() {
-    final count = _count;
-    _count = 0;
-    return count;
-  }
-
-  void _add(String statement) {
-    if (statement.trimLeft().startsWith('INSERT')) _count++;
+    statements.add(statement);
+    return super.runSelect(executor, statement, args);
   }
 
   @override
@@ -171,8 +183,28 @@ class InsertCounter extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) {
-    _add(statement);
+    statements.add(statement);
     return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runDelete(executor, statement, args);
   }
 
   @override
@@ -181,7 +213,7 @@ class InsertCounter extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) {
-    _add(statement);
+    statements.add(statement);
     return super.runCustom(executor, statement, args);
   }
 
@@ -191,7 +223,7 @@ class InsertCounter extends QueryInterceptor {
     BatchedStatements statements,
   ) {
     for (final run in statements.arguments) {
-      _add(statements.statements[run.statementIndex]);
+      this.statements.add(statements.statements[run.statementIndex]);
     }
     return super.runBatched(executor, statements);
   }

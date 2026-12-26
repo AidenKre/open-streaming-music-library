@@ -53,6 +53,7 @@ class _QueueStore extends QueueRepository {
   int _failedMetadataReads = 0;
   int? failTrackReadExceptOf;
   bool failOrderWrite = false;
+  bool failRepeatWrite = false;
   void Function()? asNextWriteBegins;
   void Function()? asNextEntryIsRead;
   void Function()? asNextQueueIsWritten;
@@ -167,6 +168,15 @@ class _QueueStore extends QueueRepository {
     _editWritten();
     _failedMetadataReads = failedMetadataReadsAfterAdd;
     failedMetadataReadsAfterAdd = 0;
+  }
+
+  @override
+  Future<void> updateRepeatMode(int sessionId, QueueRepeatMode mode) async {
+    if (failRepeatWrite) {
+      failRepeatWrite = false;
+      throw StateError('repeat write refused');
+    }
+    await super.updateRepeatMode(sessionId, mode);
   }
 
   @override
@@ -690,6 +700,9 @@ class RunningQueue {
 
   /// The next write of a play order fails.
   void failNextOrderWrite() => _store.failOrderWrite = true;
+
+  /// The next write of a repeat mode fails.
+  void failNextRepeatWrite() => _store.failRepeatWrite = true;
 
   /// After the next removal, the first read of what the store holds of the
   /// loaded entries fails.

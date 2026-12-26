@@ -119,9 +119,8 @@ Future<DownloadQueueState> _finished(
   FutureOr<void> Function()? trigger,
 }) => waitForEmission<DownloadQueueState>(
   subscribe: _states(m),
-  matches: (s) => uuids.every(
-    (u) => s.jobs.any((j) => j.uuidId == u && (j.isCompleted || j.isFailed)),
-  ),
+  matches: (s) =>
+      uuids.every((u) => s.jobs.any((j) => j.uuidId == u && j.isFinished)),
   trigger: trigger,
 );
 
@@ -617,7 +616,7 @@ void main() {
     expect(requests.single.queryParameters['quality'], '320');
 
     final job = manager.state.jobs.first;
-    expect(job.isCompleted, isTrue);
+    expect(job.status, isA<Completed>());
     expect((job.status as Completed).sizeBytes, 4);
 
     final row = await (db.select(
@@ -1319,7 +1318,7 @@ void main() {
       expect(requestCount, 1, reason: 'force:true must trigger a real request');
       final job = manager.state.jobs.first;
       expect(job.replacesFilePath, existingPath);
-      expect(job.isCompleted, isTrue);
+      expect(job.status, isA<Completed>());
 
       final row = await (db.select(
         db.tracks,
@@ -1449,7 +1448,7 @@ void main() {
     expect(qualities, ['320']);
     // The job completed and the row now points at the new 320 kbps file.
     final job = manager.state.jobs.first;
-    expect(job.isCompleted, isTrue);
+    expect(job.status, isA<Completed>());
     final row = await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
@@ -1621,7 +1620,7 @@ void main() {
       await _jobState(
         manager,
         'abc',
-        (j) => j.quality == '320' && (j.isCompleted || j.isFailed),
+        (j) => j.quality == '320' && j.isFinished,
         trigger: () => manager.enqueueTracksAtQuality([
           _track(
             'abc',
@@ -1637,7 +1636,7 @@ void main() {
           .where((job) => job.uuidId == 'abc')
           .toList(growable: false);
       expect(jobs, hasLength(1));
-      expect(jobs.single.isCompleted, isTrue);
+      expect(jobs.single.status, isA<Completed>());
 
       final secondRow = await (db.select(
         db.tracks,
@@ -1882,7 +1881,7 @@ void main() {
     );
     expect(paths, everyElement('/tracks/abc/stream'));
     final job = manager.state.jobs.first;
-    expect(job.isCompleted, isTrue);
+    expect(job.status, isA<Completed>());
 
     final row = await (db.select(
       db.tracks,
@@ -1927,8 +1926,8 @@ void main() {
 
     final job = manager.state.jobs.first;
     expect(
-      job.isCompleted,
-      isTrue,
+      job.status,
+      isA<Completed>(),
       reason: 'cover-art FS failure must not fail the audio job',
     );
 
@@ -2152,7 +2151,7 @@ void main() {
 
     offline = false;
     await _finished(manager, ['abc'], trigger: manager.resumeIfPaused);
-    expect(manager.state.jobs.first.isCompleted, isTrue);
+    expect(manager.state.jobs.first.status, isA<Completed>());
   });
 
   test('cancelQueued removes a queued job before it runs', () async {
@@ -2230,7 +2229,7 @@ void main() {
       'abc',
     ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    expect(manager.state.jobs.where((j) => j.isCompleted), isNotEmpty);
+    expect(manager.state.jobs.where((j) => j.status is Completed), isNotEmpty);
 
     manager.clearFinished();
     expect(manager.state.jobs, isEmpty);
@@ -2286,7 +2285,8 @@ void main() {
   }
 
   test('deleteDownload tolerates a missing file on disk', () async {
-    final missingPath = p.join(tempDir.path, 'missing.audio');
+    final missingPath = p.join(tempDir.path, 'tracks', 'missing.audio');
+    await Directory(p.dirname(missingPath)).create();
     await _insertTrack(db, 'abc', filePath: missingPath);
 
     final manager = buildManager(
@@ -2296,10 +2296,8 @@ void main() {
 
     await manager.deleteDownload('abc');
 
-    final row = await (db.select(
-      db.tracks,
-    )..where((t) => t.uuidId.equals('abc'))).getSingle();
-    expect(row.filePath, isNull);
+    expect((await db.select(db.tracks).getSingle()).filePath, isNull);
+    expect(await db.select(db.ownedFileCleanupEntries).get(), isEmpty);
   });
 
   test('deleteDownload removes a queued job before it can start', () async {

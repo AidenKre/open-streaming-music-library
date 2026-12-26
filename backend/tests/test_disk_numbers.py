@@ -29,7 +29,7 @@ from tests.deletion_world import (
 from tests.disk_numbers import shift_disk_numbers
 from tests.identity_worker_fakes import FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
-from tests.rows import must
+from tests.rows import must, stored_tracks
 from tests.test_deletion_crash_matrix import restart
 from tests.test_identity_ingest import ANSWERS, _flac, _identity_tools, _metadata_tool, _pipeline
 from tests.upload_commit_fixtures import accept, make_commit_worker, ready_item
@@ -70,7 +70,7 @@ def test_a_file_with_an_inode_beyond_sqlite_is_imported_with_its_hash(
 
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
-    [track] = db.get_tracks()
+    [track] = stored_tracks(db)
     assert track.master_size == len(b"flac stand-in")
     row = must(identity(db, track.uuid_id))
     assert (row["exact_state"], row["exact_digest"]) == ("current", ANSWERS["digest"])
@@ -211,7 +211,7 @@ def test_the_database_keeps_no_device_or_inode_number(
     _identity_tools(monkeypatch)
     shift_disk_numbers(monkeypatch, device=OTHER_MOUNT, inode=2 * OTHER_MOUNT)
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
-    imported = db.get_tracks()[0].file_path
+    imported = stored_tracks(db)[0].file_path
     uuid_id, _rev, _op = crashed_at(world, "after_moved")
     held = must(journal(world, uuid_id))["quarantine_path"]
 

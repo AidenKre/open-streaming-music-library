@@ -7,6 +7,7 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
+import '../helpers/query_probes.dart';
 import '../helpers/test_database.dart';
 import 'listening_stats_workbook.dart';
 
@@ -120,13 +121,7 @@ void main() {
       final history = statements.where((s) => s.sql.contains('history_events'));
       expect(history, isNotEmpty);
       for (final s in history) {
-        final plan = await db
-            .customSelect(
-              'EXPLAIN QUERY PLAN ${s.sql}',
-              variables: [for (final a in s.args) Variable(a)],
-            )
-            .get();
-        final details = [for (final r in plan) r.read<String>('detail')];
+        final details = await db.planTextsOf((sql: s.sql, args: s.args));
         // Reason: the query plan in the log is the evidence for the index.
         // ignore: avoid_print
         print('PLAN ${s.sql}\n  ${details.join('\n  ')}');

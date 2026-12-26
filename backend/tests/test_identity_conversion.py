@@ -8,7 +8,6 @@ digest was verified unchanged, and sends the match back to pending.
 
 import contextlib
 import shutil
-import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NoReturn
@@ -723,34 +722,6 @@ def test_a_crash_after_the_relocating_commit_converges_through_recovery(
 MISMATCH = (
     "Conversion stopped: the converted audio did not match the original, so the original was kept."
 )
-
-
-def _pcm_digest(path: Path | str) -> str:
-    """Independent expectation: ffmpeg's s32 PCM hash of the file's first audio stream."""
-    out = subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            str(path),
-            "-map",
-            "0:a:0",
-            "-c:a",
-            "pcm_s32le",
-            "-f",
-            "hash",
-            "-hash",
-            "sha256",
-            "-",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert out.startswith("SHA256=")
-    return out[len("SHA256=") :].lower()
 
 
 # Each cell with the source parameters the transcoder must be given (bits, rate, channels):
