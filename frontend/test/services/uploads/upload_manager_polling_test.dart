@@ -108,7 +108,7 @@ void main() {
   // its own, so its batch is not polled again. Polling it for ever stalled
   // every newer batch once the server pruned the old one (30-day retention
   // answers 404).
-  test('U31-A-08 an unpacked archive is not polled again', () async {
+  test('an unpacked archive is not polled again', () async {
     serverSays('expanded');
     visible.value = true;
     await h.pump();
@@ -122,7 +122,7 @@ void main() {
     expect(lists(), before);
   });
 
-  test('TR-UPLOAD-05 a pruned batch with an unpacked archive does not stop '
+  test('a pruned batch with an unpacked archive does not stop '
       'the poll of a newer batch', () async {
     serverSays('expanded');
     visible.value = true;
@@ -163,7 +163,7 @@ void main() {
   // `upload_batch_not_found`. For this binding's own row that means "ended and
   // forgotten": the row ends as `expired` (it is not polled again) and newer
   // batches keep being read.
-  group('TR-UPLOAD-05 r4 one batch\'s failed read', () {
+  group('one batch\'s failed read', () {
     /// A newer batch with one `validating` row; returns its item and batch.
     Future<(String, String)> newerBatch() async {
       h.clock.advance(const Duration(minutes: 1));
@@ -280,32 +280,29 @@ void main() {
     });
   });
 
-  test(
-    'TR-UPLOAD-03 the poll keeps the failed item\'s retryable flag',
-    () async {
-      h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
-        'items': [
-          {
-            ...itemJson('u-2', batchUuid: batch, state: 'failed'),
-            'error': {'code': 'insufficient_storage', 'retryable': true},
-          },
-        ],
-        'next_after': null,
-      });
-      visible.value = true;
-      await h.pump();
-      poll();
-      await h.pump();
-      expect((await h.states())['u-2'], 'failed');
-      final stored = await h.db
-          .customSelect(
-            "SELECT last_error_retryable AS f FROM upload_intents "
-            "WHERE item_uuid = 'u-2'",
-          )
-          .getSingle();
-      expect(stored.data['f'], 1);
-    },
-  );
+  test('the poll keeps the failed item\'s retryable flag', () async {
+    h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
+      'items': [
+        {
+          ...itemJson('u-2', batchUuid: batch, state: 'failed'),
+          'error': {'code': 'insufficient_storage', 'retryable': true},
+        },
+      ],
+      'next_after': null,
+    });
+    visible.value = true;
+    await h.pump();
+    poll();
+    await h.pump();
+    expect((await h.states())['u-2'], 'failed');
+    final stored = await h.db
+        .customSelect(
+          "SELECT last_error_retryable AS f FROM upload_intents "
+          "WHERE item_uuid = 'u-2'",
+        )
+        .getSingle();
+    expect(stored.data['f'], 1);
+  });
 
   test('every page of the batch is read', () async {
     final afters = <String?>[];

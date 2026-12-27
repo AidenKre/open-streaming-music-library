@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 import 'fake_clock.dart';
 import 'fake_library_tools_api.dart';
 import 'server_binding.dart';
+import 'test_database.dart';
 import 'upload_manager_harness.dart' show ManualTimers;
 
 export 'fake_library_tools_api.dart';
@@ -29,7 +29,7 @@ class DeleteJobsHarness {
     String instanceId = 'inst-1',
     AppDatabase? database,
   }) async {
-    final db = database ?? AppDatabase(NativeDatabase.memory());
+    final db = database ?? AppDatabase(memoryExecutor());
     final binding = ServerBindingRepository(db);
     final token = await seedTestBinding(
       db,
