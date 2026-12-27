@@ -365,9 +365,21 @@ void _dialogTests() {
             ),
           ),
         );
+        // In the second window the question opens one frame later.
+        await tester.pump(const Duration(milliseconds: 1));
         await tester.pump(const Duration(seconds: 1));
       },
-      expectDrawn: (_) => expect(find.byType(Dialog), findsOneWidget),
+      expectDrawn: (_) {
+        expect(find.byType(Dialog), findsOneWidget);
+        final fades = tester.widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.byType(Dialog),
+            matching: find.byType(FadeTransition),
+          ),
+        );
+        expect(fades, isNotEmpty);
+        expect(fades.map((fade) => fade.opacity.value), everyElement(1));
+      },
     );
   });
 }
