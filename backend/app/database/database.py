@@ -1,5 +1,8 @@
 from pathlib import Path
 
+from app.database.batch_edit_jobs import (
+    BatchEditJobsPart,
+)
 from app.database.browse import (
     BrowsePart,
 )
@@ -78,6 +81,7 @@ class Database(
     IdentityPart,
     CoverArtPart,
     TracksPart,
+    BatchEditJobsPart,
     ConversionJobsPart,
     ConversionQueuePart,
     SizePassQueriesPart,

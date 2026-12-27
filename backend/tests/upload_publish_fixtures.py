@@ -121,6 +121,25 @@ def library_track(
     return add_track(db, music / "lib" / f"t-{new_uuid()}.flac", owner_id=owner_id, identity=values)
 
 
+def library_copy(
+    db: Database,
+    music: Path,
+    content: bytes = b"audio-A",
+    *,
+    title: str = "Airbag",
+    artist: str = "Radiohead",
+    album: str = "OK Computer",
+) -> str:
+    """A library track with ``content``'s audio and, by default, the tags ``detected`` gives."""
+    track = library_track(db, music, content)
+    sql(
+        db,
+        "UPDATE trackmetadata SET title = ?, artist = ?, album = ? WHERE uuid_id = ?",
+        (title, artist, album, track),
+    )
+    return track
+
+
 def import_item(
     db: Database,
     music: Path,

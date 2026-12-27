@@ -18,7 +18,6 @@ read into its output, which the real cache then holds.
 import functools
 import json
 import shutil
-import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -45,7 +44,8 @@ from tests.conftest import AppClient, ConfigureApp
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.quality_fixtures import _store_quality
-from tests.rows import must
+from tests.rows import must, stored_tracks
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_stand_ins import CaptureRunner
 from tests.track_paths import set_track_path
 from tests.track_removal import delete_track
@@ -328,7 +328,7 @@ def test_the_fixture_warms_an_import_through_the_work_pool(
 
 
 def _only_track(library: Library, title_file: str) -> Track:
-    (track,) = [t for t in library.get_tracks(limit=1000) if Path(t.file_path).name == title_file]
+    (track,) = [t for t in stored_tracks(library) if Path(t.file_path).name == title_file]
     return track
 
 
@@ -450,7 +450,7 @@ def test_a_refresh_the_full_database_refused_is_handed_back_by_the_waiting_list(
     def refused_once(*args: object, **kwargs: object) -> int | None:
         calls.append(args)
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(database, "refresh_track_audio_properties", refused_once)

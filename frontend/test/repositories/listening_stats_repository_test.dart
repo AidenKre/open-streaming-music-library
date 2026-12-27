@@ -99,7 +99,7 @@ void main() {
         });
 
         test('top tracks: ranked, ties by uuid, unavailable excluded, '
-            'hydrated through SC-12', () async {
+            'hydrated from the library', () async {
           final s = await loadCase(c);
           final want = c.ranked('topTracks');
           expect(
@@ -151,7 +151,7 @@ void main() {
     }
   });
 
-  group('ranking precision (review F1)', () {
+  group('ranking precision', () {
     late AppDatabase db;
     late ListeningStatsRepository repo;
     // 2026-01-03T12:00Z.
@@ -446,7 +446,7 @@ void main() {
     });
   });
 
-  group('what counts as a listen (O4)', () {
+  group('what counts as a listen', () {
     late AppDatabase db;
     late HistoryRepository history;
     late ListeningStatsRepository repo;
