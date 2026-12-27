@@ -24,12 +24,12 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/feed/feed.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/listening_stats/listening_ranking_controller.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 
-import '../fake_library_actions.dart';
+import '../../helpers/fake_library_actions.dart';
 import 'stats_model_fakes.dart';
 
 typedef TrackEntry = RankedPageEntry<TrackUI, String>;
@@ -397,7 +397,7 @@ void main() {
   });
 
   group('unavailable cards', () {
-    test('review r1 F1: a card known to be unavailable stays unavailable '
+    test('a card known to be unavailable stays unavailable '
         'across loadMore until the new watch emits; new cards are not '
         'unavailable meanwhile', () async {
       await answer(page(tracks(1, 50), more: true));
@@ -506,7 +506,7 @@ void main() {
     });
   });
 
-  test('review r1 F5: Retry after dispose does nothing', () async {
+  test('Retry after dispose does nothing', () async {
     snapshots.pageReads.last.done.completeError(StateError('db'));
     await settle();
     expect(c.failed, isTrue);

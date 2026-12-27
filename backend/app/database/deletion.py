@@ -26,16 +26,6 @@ class DeletionRecheckFailed(Exception):
     (gone, another revision or another path); nothing was changed."""
 
 
-class TrackPendingDeletion(Exception):
-    """A mutator met the pending-deletion marker (a ``deletion_journal`` row)
-    under the track lock. Retryable: a rolled-back deletion leaves a healthy
-    track."""
-
-    def __init__(self, uuid_id: str) -> None:
-        self.uuid_id = uuid_id
-        super().__init__(f"track {uuid_id} is pending deletion")
-
-
 class DeletionPart(DatabaseCore):
     """The ``deletion_jobs``, ``deletion_job_items`` and ``deletion_journal`` rows:
     the preview facts, the worker's claim and its one deleting transaction,
@@ -187,7 +177,7 @@ class DeletionPart(DatabaseCore):
                     " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
                     (owner, op, index, revision, uuid_id, owner),
                 )
-            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result_ref=op)
+            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result=op)
         return True
 
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:

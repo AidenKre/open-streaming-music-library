@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
@@ -117,7 +118,7 @@ void main() {
   Future<LibrarySearchController> searchBlue() async {
     final c = LibrarySearchController(
       repository: BrowseRepository(db),
-      types: const {SearchType.tracks},
+      types: const {ItemKind.track},
       limitPerType: 100,
       downloadedOnly: () => downloadedOnly,
     );
