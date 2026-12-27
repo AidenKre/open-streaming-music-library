@@ -11,7 +11,6 @@
 //    marker is kept, so the next launch, connect or sign-in finishes it.
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -90,7 +89,7 @@ class _RefusedFence extends ServerBindingRepository {
 /// A database whose refused file could not be replaced: discarding it
 /// leaves it as it was.
 class _RefusedFileKept extends AppDatabase {
-  _RefusedFileKept() : super(NativeDatabase.memory());
+  _RefusedFileKept() : super(memoryExecutor());
   @override
   Future<void> discardRefusedFile() async {}
 }

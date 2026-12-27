@@ -93,9 +93,9 @@ void main() {
     recoveries = [];
     db = testDatabase();
     secure = FakeSecureBackend();
-    store = CredentialStore(
-      secure: secure,
-      directory: await Directory.systemTemp.createTemp('signed_out_test_'),
+    store = FakeKeychainStore(
+      secure,
+      await Directory.systemTemp.createTemp('signed_out_test_'),
     );
     await store.save(testCredentials);
     final originalPoll = OfflineModeNotifier.pollInterval;
@@ -329,7 +329,7 @@ void main() {
       );
     });
 
-    test('BindingVerified clears differentServer alone (D14)', () async {
+    test('BindingVerified clears differentServer alone', () async {
       await publish(different);
       expect(
         service().serverBlocked.value,

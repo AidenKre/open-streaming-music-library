@@ -7,7 +7,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -22,6 +21,7 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart';
 
@@ -55,18 +55,16 @@ void main() {
   late HistoryRepository history;
   late String binding;
   late CatalogSeed seed;
-  var seq = 0;
 
   setUp(() async {
     recorder = _Recorder();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+    db = AppDatabase(memoryExecutor().interceptWith(recorder));
     binding = await seedTestBinding(db);
     history = HistoryRepository(db);
     snapshots = HistorySnapshotService(db, clock: FakeClock(startUtcMs: _now));
     stats = ListeningStatsRepository(db, BrowseRepository(db));
     tracks = TopTracksPager(snapshots, stats);
     seed = CatalogSeed(db);
-    seq = 0;
   });
 
   tearDown(() => db.close());
@@ -76,20 +74,7 @@ void main() {
     double seconds, {
     int at = _now - _hour,
     double length = 200,
-  }) => db
-      .into(db.historyEvents)
-      .insert(
-        HistoryEventsCompanion.insert(
-          eventUuid: 'p-${(seq++).toString().padLeft(5, '0')}',
-          kind: 'play',
-          entityType: 'track',
-          entityRef: ref,
-          occurredAt: at,
-          secondsPlayed: Value(seconds),
-          trackLength: Value(length),
-          pendingUpload: false,
-        ),
-      );
+  }) => seed.listen(at, seconds, track: ref, length: length);
 
   Future<HistorySnapshotToken> capture(StatsRange range) =>
       snapshots.capture(range, attribution: true);

@@ -7,7 +7,6 @@ exactly that point. ``track_source._open_source`` is wrapped to record every
 path the helper opens.
 """
 
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO, NoReturn
@@ -21,7 +20,7 @@ from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
 from tests.conftest import AppClient
 from tests.pending_deletion import mark_pending_deletion
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.track_removal import delete_track
 
 UNKNOWN = "00000000-0000-4000-8000-000000000000"
@@ -546,7 +545,7 @@ def test_a_database_error_in_the_post_open_re_read_closes_the_file(
 
     def flaky(self: Database, *args: object, **kwargs: object) -> bool:
         if broken["on"]:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(type(database), "is_pending_deletion", flaky)
@@ -948,7 +947,7 @@ def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
 
 
 def test_the_stream_refusal_does_not_share_the_mutator_exceptions_name() -> None:
-    from app.database.deletion import TrackPendingDeletion as MutatorRefusal
+    from app.database.errors import TrackPendingDeletion as MutatorRefusal
 
     assert not hasattr(track_source, "TrackPendingDeletion")
     assert track_source.StreamTrackPendingDeletion is not MutatorRefusal

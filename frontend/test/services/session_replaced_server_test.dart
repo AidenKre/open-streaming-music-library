@@ -125,10 +125,7 @@ void main() {
     // its own order.
     db = testDatabase(closeAtEnd: false);
     storeDirectory = await Directory.systemTemp.createTemp('replaced_server_');
-    store = CredentialStore(
-      secure: FakeSecureBackend(),
-      directory: storeDirectory,
-    );
+    store = FakeKeychainStore(FakeSecureBackend(), storeDirectory);
     await store.save(testCredentials);
     server = _AddressServer();
     recoveries = [];
