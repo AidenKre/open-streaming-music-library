@@ -32,8 +32,10 @@ from app.services.ffmpeg_runner import (
 )
 from app.services.work_pool import Slot, WorkLevel
 from tests.conftest import ConfigureApp
+from tests.cover_art_manager_fixtures import files_under, stored_paths
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sql_rows, sqlite_error
 
 EXTRACT = "app.services.cover_art_manager.extract_cover_art_bytes"
 
@@ -67,13 +69,10 @@ def _setup(tmp_path: Path, name: str = "a.mp3") -> tuple[OwnedTestDatabase, Cove
 
 
 def _unusable(db: OwnedTestDatabase, uuid_id: str) -> int:
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    [(mark,)] = sql_rows(
+        db, "SELECT cover_art_unusable FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+    )
+    return mark
 
 
 def _counting(monkeypatch: pytest.MonkeyPatch, answer: bytes | Exception | None) -> list[Path]:
@@ -136,7 +135,7 @@ def _mark_answering(stored: bool | None) -> Callable[..., bool]:
 
     def mark(*args: object, **kwargs: object) -> bool:
         if stored is None:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
         return stored
 
     return mark
@@ -266,7 +265,7 @@ def test_a_failed_read_of_the_waiting_tracks_starts_with_nothing_and_says_so(
     calls = _counting(monkeypatch, _png())
 
     def refused(*, owner_id: int) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "get_tracks_missing_cover_art", refused)
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -543,9 +542,8 @@ class TestAFailedWriteForLackOfRoom:
             f = real_open(self, mode, *args, **kwargs)
             if mode != "xb":
                 return f
-            # The image is written under a temporary name beside its own
-            # (".<name>.partial") and renamed: what is kept is its own name.
-            creates.append(self.with_name(self.name[1 : -len(".partial")]))
+            # Written in the folder of partial files, then renamed into the one above.
+            creates.append(self.parent.parent / self.name)
             if len(creates) in failing_writes:
                 return _NoRoom(f)
             return f
@@ -571,7 +569,7 @@ class TestAFailedWriteForLackOfRoom:
 
         assert len(creates) == 1
         assert not creates[0].exists()
-        assert list((tmp_path / "cover_art").iterdir()) == []
+        assert files_under(tmp_path / "cover_art") == []
         assert self._cover_art_ids(db) == {"A": None}
         assert _unusable(db, track.uuid_id) == 0
 
@@ -593,7 +591,7 @@ class TestAFailedWriteForLackOfRoom:
         def refused(
             conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
         ) -> NoReturn:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
 
         monkeypatch.setattr(db, "_bump_track_revision", refused)
         with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -617,7 +615,7 @@ class TestAFailedWriteForLackOfRoom:
         _counting(monkeypatch, _png())
 
         def refused(*args: object, **kwargs: object) -> NoReturn:
-            raise sqlite3.OperationalError("database or disk is full")
+            raise sqlite_error("database or disk is full")
 
         monkeypatch.setattr(db, "_bump_track_revision", refused)
         monkeypatch.setattr(db, "delete_cover_art", refused)
@@ -658,7 +656,7 @@ class TestAFailedWriteForLackOfRoom:
         # The failed second image left no file; the first and the third are
         # stored with theirs, and the pass says so once.
         assert not creates[1].exists()
-        assert sorted(p.name for p in (tmp_path / "cover_art").iterdir()) == sorted(
+        assert sorted(p.name for p in files_under(tmp_path / "cover_art")) == sorted(
             [creates[0].name, creates[2].name]
         )
         assert len(self._lines(caplog)) == 1
@@ -974,7 +972,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1024,7 +1022,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             w.free[0] = 10**9
 
             def refused(row: object) -> NoReturn:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
 
             monkeypatch.setattr(cover_art_part, "_row_to_track", refused)
             with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1116,7 +1114,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
             assert len(w.extracted) == 1
             assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
-            assert list((tmp_path / "cover_art").iterdir()) == []
+            assert files_under(tmp_path / "cover_art") == []
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
             assert w.pool.running == 0
         finally:
@@ -1135,7 +1133,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -1161,7 +1159,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             monkeypatch.setattr(w.db, "_bump_track_revision", refused)
             w.manager.backfill_cover_art()
@@ -1185,7 +1183,7 @@ class TestTheBackfillWaitsAndIsRunAgain:
             def refused(
                 conn: sqlite3.Connection, uuid_id: str, *args: object, **kwargs: object
             ) -> NoReturn:
-                raise sqlite3.OperationalError("database or disk is full")
+                raise sqlite_error("database or disk is full")
 
             def broken_release(cover_art_id: int, **kwargs: bool) -> NoReturn:
                 raise RuntimeError("a broken release")
@@ -1228,8 +1226,8 @@ class TestTheBackfillWaitsAndIsRunAgain:
 
             assert len(w.extracted) == 1
             assert all(t.metadata.cover_art_id is None for t in w.db.get_tracks())
-            assert w.db.get_cover_art_file_paths() == set()
-            assert list((tmp_path / "cover_art").iterdir()) == []
+            assert stored_paths(w.db) == set()
+            assert files_under(tmp_path / "cover_art") == []
             assert [r.getMessage() for r in caplog.records if r.levelname != "INFO"] == []
             assert w.pool.running == 0
         finally:
@@ -1538,7 +1536,7 @@ def test_a_mark_the_database_could_not_store_raises(
     db, _manager, track = _setup(tmp_path)
 
     def refused(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "_connection", refused)
 
@@ -1617,8 +1615,8 @@ def test_an_assignment_declined_by_its_guard_is_no_fault_and_leaves_no_image(
 
     assert [r.getMessage() for r in caplog.records if r.levelno >= 30] == []
     assert manager._owed is None
-    assert db.get_cover_art_file_paths() == {str(manager.get_album_art(i)) for i in kept}
-    assert sorted(p.name for p in (tmp_path / "cover_art").iterdir()) == [
+    assert stored_paths(db) == {str(manager.get_album_art(i)) for i in kept}
+    assert sorted(p.name for p in files_under(tmp_path / "cover_art")) == [
         must(manager.get_album_art(i)).name for i in kept
     ]
 
@@ -1667,7 +1665,7 @@ def test_a_declined_assignment_keeps_an_image_an_upload_journal_names(
         assert row.file_path.read_bytes() == image
     else:
         assert row is None
-        assert list((tmp_path / "cover_art").iterdir()) == []
+        assert files_under(tmp_path / "cover_art") == []
 
 
 def test_a_release_outside_the_backfill_still_removes_an_image_a_journal_names(
@@ -1866,7 +1864,7 @@ def test_a_release_that_fails_names_the_track_and_no_image_id(
     monkeypatch.setattr(db, "update_track_cover_art_id", lambda *a, **k: False)
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(manager, "release_if_unreferenced", locked)
 

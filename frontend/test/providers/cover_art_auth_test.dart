@@ -8,7 +8,7 @@ import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:file/file.dart' hide FileSystem;
-import 'package:file/local.dart';
+import 'package:file/memory.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,12 +18,14 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/cover_cache.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../helpers/cover_load.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
@@ -69,19 +71,17 @@ class _Response implements FileServiceResponse {
   String get fileExtension => '.jpg';
 }
 
-class _TempFileSystem implements FileSystem {
-  _TempFileSystem(this.root);
-  final io.Directory root;
+/// Keeps the pictures in memory: the cache deletes an old one after it has
+/// given out the new one, which can be after the end of a test. Every picture
+/// gets a name of its own, so the tests share one memory.
+class _MemoryFileSystem implements FileSystem {
+  static final _files = MemoryFileSystem();
   @override
-  Future<File> createFile(String name) async {
-    final file = const LocalFileSystem().file('${root.path}/$name');
-    await file.parent.create(recursive: true);
-    return file;
-  }
+  Future<File> createFile(String name) async => _files.file('/$name');
 }
 
 /// A disk cache that records each call's headers and never completes.
-class _SpyDiskCache extends Fake implements BaseCacheManager {
+class _SpyDiskCache extends Fake implements CoverDiskCache {
   final calls = <({String url, Map<String, String>? headers})>[];
   @override
   Future<File> getSingleFile(
@@ -123,7 +123,7 @@ void main() {
       Config(
         'cover_art_auth_test',
         repo: repo,
-        fileSystem: _TempFileSystem(io.Directory('${dir.path}/files')),
+        fileSystem: _MemoryFileSystem(),
         fileService: service,
       ),
     );
@@ -153,19 +153,11 @@ void main() {
     cache: cache ?? disk,
     authHeaders: credentials == null
         ? null
-        : {'Authorization': 'Bearer ${credentials.token}'},
+        : {'Authorization': 'Bearer ${credentials.sessionToken}'},
     mayAttachToken: () async => permit,
   );
 
   group('the header is passed per call', () {
-    test('prefetch fetches with the bearer header', () async {
-      final spy = _SpyDiskCache();
-      manager(credentials: _alice, cache: spy).prefetch([42]);
-      await pumpEventQueue();
-      expect(spy.calls.single.url, 'http://srv:1/cover_art/42');
-      expect(spy.calls.single.headers, {'Authorization': 'Bearer api-token-A'});
-    });
-
     test('an image tile loads with the bearer header', () async {
       final spy = _SpyDiskCache();
       final provider = manager(
@@ -189,7 +181,7 @@ void main() {
 
     test('without credentials no Authorization header is sent', () async {
       final spy = _SpyDiskCache();
-      manager(cache: spy).prefetch([42]);
+      startCoverLoad(manager(cache: spy), 42);
       await pumpEventQueue();
       final headers = spy.calls.single.headers ?? const {};
       expect(
@@ -209,7 +201,7 @@ void main() {
           coverArtDirectoryProvider.overrideWithValue(dir),
         ],
       );
-      container.read(coverArtCacheProvider).prefetch([42]);
+      startCoverLoad(container.read(coverArtCacheProvider), 42);
       await pumpEventQueue();
       expect(spy.calls.single.headers, {'Authorization': 'Bearer api-token-A'});
     });
@@ -251,7 +243,7 @@ void main() {
           credentials: _alice,
         ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
         expect(uri!.scheme, 'file');
-        expect(io.File.fromUri(uri).existsSync(), isTrue);
+        expect(_MemoryFileSystem._files.file(uri.path).existsSync(), isTrue);
         expect(network.fetches.single.url, 'http://srv:1/cover_art/42');
         expect(
           network.fetches.single.headers?['Authorization'],
@@ -290,17 +282,10 @@ void main() {
   // The header goes with a request only when the gate allows it for this
   // request. Withheld: no request carries the token; art already in the disk
   // cache still shows; anything else fails like a failed fetch (placeholder,
-  // prefetch dropped, resolveArtUri null).
+  // resolveArtUri null).
   group('the token goes only where the gate allows it', () {
     bool hasToken(Map<String, String>? headers) => (headers ?? const {}).keys
         .any((k) => k.toLowerCase() == 'authorization');
-
-    test('withheld: prefetch sends no request with the token', () async {
-      final spy = _SpyDiskCache();
-      manager(credentials: _alice, cache: spy, permit: false).prefetch([42]);
-      await pumpEventQueue();
-      expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
-    });
 
     test('withheld: an image tile fails to load and sends no token', () async {
       final spy = _SpyDiskCache();
@@ -355,13 +340,13 @@ void main() {
       final m = CoverArtCacheManager(
         api: _client(),
         cache: spy,
-        authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+        authHeaders: {'Authorization': 'Bearer ${_alice.sessionToken}'},
         mayAttachToken: () async => allowed,
       );
-      m.prefetch([1]);
+      startCoverLoad(m, 1);
       await pumpEventQueue();
       allowed = true;
-      m.prefetch([2]);
+      startCoverLoad(m, 2);
       await pumpEventQueue();
 
       expect(spy.calls.where((c) => hasToken(c.headers)).map((c) => c.url), [
@@ -373,11 +358,12 @@ void main() {
       'a header with no permit wired is never sent (fails closed)',
       () async {
         final spy = _SpyDiskCache();
-        CoverArtCacheManager(
+        final m = CoverArtCacheManager(
           api: _client(),
           cache: spy,
-          authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
-        ).prefetch([42]);
+          authHeaders: {'Authorization': 'Bearer ${_alice.sessionToken}'},
+        );
+        startCoverLoad(m, 42);
         await pumpEventQueue();
         expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
       },
@@ -397,7 +383,7 @@ void main() {
             coverArtDirectoryProvider.overrideWithValue(dir),
           ],
         );
-        container.read(coverArtCacheProvider).prefetch([42]);
+        startCoverLoad(container.read(coverArtCacheProvider), 42);
         await pumpEventQueue();
         expect(gate.asked, ['http://srv:1']);
         expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
@@ -455,7 +441,7 @@ void main() {
         final pending = CoverArtCacheManager(
           api: _client(),
           cache: disk,
-          authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+          authHeaders: {'Authorization': 'Bearer ${_alice.sessionToken}'},
           mayAttachToken: () => gate.whenMaySendTokenTo('http://srv:1'),
         );
         final provider = pending.imageProvider(42) as CoverArtImageProvider;

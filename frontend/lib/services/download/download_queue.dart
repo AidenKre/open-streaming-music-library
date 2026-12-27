@@ -1,6 +1,8 @@
-import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/services/quality_presets.dart';
 
 /// Lifecycle state of a [DownloadJob], modelled as a sealed hierarchy so the
 /// state-only fields (`progress`, `errorMessage`, `fileSizeBytes`) live on the
@@ -16,6 +18,10 @@ class Queued extends DownloadStatus {
 class Active extends DownloadStatus {
   final double progress; // 0.0..1.0
   const Active({this.progress = 0.0});
+
+  /// How much of the download has come, above 0 and at most 1. Null until some
+  /// has: a job starts at 0 before anything is known.
+  double? get knownProgress => progress > 0 ? math.min(progress, 1) : null;
 }
 
 class Completed extends DownloadStatus {
@@ -23,24 +29,36 @@ class Completed extends DownloadStatus {
   const Completed({required this.sizeBytes});
 }
 
+/// Shown for a failed download when the server gave no sentence of its own.
+/// The failure's own text stays on [Failed.message].
+const downloadJobFailedMessage = "Couldn't download this track.";
+
 class Failed extends DownloadStatus {
   final String message;
 
   /// The server's own sentence for a final refusal, shown as it is; null
   /// for every other failure. In memory only, like [message].
   final String? serverSentence;
-  const Failed({required this.message, this.serverSentence});
+
+  /// The server said that another try cannot help, with or without a
+  /// [serverSentence].
+  final bool isFinal;
+  const Failed({
+    required this.message,
+    this.serverSentence,
+    this.isFinal = false,
+  });
+
+  /// Whether another try could go better.
+  bool get canRetry => !isFinal;
 }
 
 /// Snapshot of one download as exposed to the UI. The job IS the track —
 /// users can have at most one in-flight download per uuid.
 @immutable
 class DownloadJob {
-  final String uuidId;
-  final String? title;
-  final String? artist;
-  final int? albumId;
-  final int? artistId;
+  /// The track as it was when the job was made.
+  final TrackUI track;
   final String quality;
   final DownloadStatus status;
   // When non-null, this job is a "replace" of an existing download at the
@@ -54,28 +72,40 @@ class DownloadJob {
   final String? unsupportedCodec;
 
   const DownloadJob({
-    required this.uuidId,
-    required this.title,
-    required this.artist,
+    required this.track,
     required this.quality,
     required this.status,
-    this.albumId,
-    this.artistId,
     this.replacesFilePath,
     this.unsupportedCodec,
   });
+
+  String get uuidId => track.uuidId;
 
   bool get isQueued => status is Queued;
   bool get isActive => status is Active;
   bool get isCompleted => status is Completed;
   bool get isFailed => status is Failed;
 
+  /// Whether the job has not ended.
+  bool get isPending => isQueued || isActive;
+
+  /// The quality that was asked for: Original when the job fell back from it
+  /// because of [unsupportedCodec], else [quality].
+  String get requestedQuality =>
+      unsupportedCodec == null ? quality : originalQuality;
+
+  /// About how much the download takes; null while a value it needs is not
+  /// known.
+  int? get expectedBytes => expectedDownloadBytes(
+    quality: quality,
+    duration: track.duration,
+    masterSizeBytes: track.masterSizeBytes,
+    masterCodec: track.codec,
+    masterBitrateKbps: track.bitrateKbps,
+  );
+
   DownloadJob withStatus(DownloadStatus status) => DownloadJob(
-    uuidId: uuidId,
-    title: title,
-    artist: artist,
-    albumId: albumId,
-    artistId: artistId,
+    track: track,
     quality: quality,
     status: status,
     replacesFilePath: replacesFilePath,
@@ -97,7 +127,7 @@ class DownloadQueueState {
 
   /// True iff [uuidId] has a queued or active (not yet finished) job.
   bool isPending(String uuidId) =>
-      jobs.any((j) => j.uuidId == uuidId && (j.isQueued || j.isActive));
+      jobs.any((j) => j.uuidId == uuidId && j.isPending);
 }
 
 /// Owns the in-memory list of [DownloadJob]s and notifies listeners on every
@@ -110,15 +140,26 @@ class DownloadQueue extends ChangeNotifier {
 
   DownloadQueueState get state => _state;
 
-  UnmodifiableListView<DownloadJob> snapshot() =>
-      UnmodifiableListView(_state.jobs);
-
   /// Appends [additions] to the queue. Caller is responsible for filtering
   /// duplicates / already-downloaded tracks before calling.
   void addAll(List<DownloadJob> additions) {
     if (_disposed) return;
     if (additions.isEmpty) return;
     _state = DownloadQueueState(jobs: [..._state.jobs, ...additions]);
+    notifyListeners();
+  }
+
+  /// Puts each of [updated] at the place of the queued job of its track, in one
+  /// change of the list. One whose track has no queued job is left out.
+  void replaceQueued(List<DownloadJob> updated) {
+    if (_disposed || updated.isEmpty) return;
+    final byUuid = {for (final job in updated) job.uuidId: job};
+    _state = DownloadQueueState(
+      jobs: [
+        for (final job in _state.jobs)
+          job.isQueued ? byUuid[job.uuidId] ?? job : job,
+      ],
+    );
     notifyListeners();
   }
 
@@ -162,7 +203,7 @@ class DownloadQueue extends ChangeNotifier {
   void clearFinished() {
     if (_disposed) return;
     final remaining = _state.jobs
-        .where((j) => j.isQueued || j.isActive)
+        .where((j) => j.isPending)
         .toList(growable: false);
     _state = DownloadQueueState(jobs: remaining);
     notifyListeners();
@@ -170,14 +211,25 @@ class DownloadQueue extends ChangeNotifier {
 
   /// Cancels a queued job. A download in progress is cancelled through the
   /// worker pool (`WorkerPool.cancelActive`).
-  void cancelQueued(String uuidId) {
+  void cancelQueued(String uuidId) => cancelQueuedJobs([uuidId]);
+
+  /// Cancels those of [uuidIds] that are queued, in one change of the list.
+  /// The other jobs stay as they are.
+  void cancelQueuedJobs(Iterable<String> uuidIds) {
+    final ids = uuidIds.toSet();
+    _removeWhere((job) => job.isQueued && ids.contains(job.uuidId));
+  }
+
+  /// Takes the jobs that [isGone] picks off the list, in one change of it; no
+  /// change when there are none.
+  void _removeWhere(bool Function(DownloadJob job) isGone) {
     if (_disposed) return;
-    final idx = _state.jobs.indexWhere((j) => j.uuidId == uuidId);
-    if (idx < 0) return;
-    final job = _state.jobs[idx];
-    if (!job.isQueued) return;
-    final updated = [..._state.jobs]..removeAt(idx);
-    _state = DownloadQueueState(jobs: updated);
+    final left = [
+      for (final job in _state.jobs)
+        if (!isGone(job)) job,
+    ];
+    if (left.length == _state.jobs.length) return;
+    _state = DownloadQueueState(jobs: left);
     notifyListeners();
   }
 
@@ -185,30 +237,17 @@ class DownloadQueue extends ChangeNotifier {
   /// worker pool's fence path so a deleted track stops occupying a UI row
   /// (and a queue slot) the instant the fence engages. No-op if the uuid
   /// isn't in the queue.
-  void removeJob(String uuidId) {
-    if (_disposed) return;
-    final updated = _state.jobs
-        .where((j) => j.uuidId != uuidId)
-        .toList(growable: false);
-    if (updated.length == _state.jobs.length) return;
-    _state = DownloadQueueState(jobs: updated);
-    notifyListeners();
-  }
+  void removeJob(String uuidId) => _removeWhere((job) => job.uuidId == uuidId);
 
   /// Drops completed/failed history for uuids that are about to be queued
   /// again. The queue is keyed by uuid for worker updates, so keeping old
   /// finished rows alongside a new active row would make first-match updates
   /// mutate the stale job instead of the live one.
   void removeFinishedJobsForUuids(Iterable<String> uuidIds) {
-    if (_disposed) return;
     final ids = uuidIds.toSet();
-    if (ids.isEmpty) return;
-    final updated = _state.jobs
-        .where((j) => !ids.contains(j.uuidId) || (j.isQueued || j.isActive))
-        .toList(growable: false);
-    if (updated.length == _state.jobs.length) return;
-    _state = DownloadQueueState(jobs: updated);
-    notifyListeners();
+    _removeWhere(
+      (job) => (job.isCompleted || job.isFailed) && ids.contains(job.uuidId),
+    );
   }
 
   /// Clears the queue entirely. Used by the worker pool when resetting.

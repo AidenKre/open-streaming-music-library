@@ -9,6 +9,7 @@
 // (never counted as absent), so it is acknowledged too.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
