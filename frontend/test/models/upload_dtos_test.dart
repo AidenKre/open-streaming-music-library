@@ -103,7 +103,7 @@ void main() {
       expect(item.toJson().containsKey('something_new'), isFalse);
     });
 
-    test('every state of spec §3 parses; an unknown one is kept raw', () {
+    test('every state parses; an unknown one is kept raw', () {
       const states = [
         'allocated',
         'receiving',

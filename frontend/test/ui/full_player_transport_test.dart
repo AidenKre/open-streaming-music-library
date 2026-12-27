@@ -10,14 +10,14 @@ import 'package:frontend/ui/widgets/full_player.dart';
 
 import 'fake_player_controls.dart';
 
-const _track = TrackUI(
+TrackUI _track(double? seconds) => TrackUI(
   uuidId: 'track-1',
   createdAt: 1,
   lastUpdated: 1,
   title: 'Track 1',
   artist: 'Artist',
   album: 'Album',
-  duration: 180,
+  duration: seconds,
   bitrateKbps: 320,
   sampleRateHz: 44100,
   channels: 2,
@@ -35,7 +35,7 @@ Future<FakePlayerControls> _pump(
   WidgetTester tester, {
   PlayerStatus status = PlayerStatus.playing,
   bool? playWhenReady,
-  Duration? duration = const Duration(minutes: 3),
+  double? seconds = 180,
 }) async {
   final controls = FakePlayerControls();
   final container = ProviderContainer(
@@ -44,12 +44,11 @@ Future<FakePlayerControls> _pump(
         () => _StateOnly(
           AudioState(
             playback: PlaybackSlice(
-              currentTrack: _track,
+              currentTrack: _track(seconds),
               status: status,
               // A playing status means play is desired.
               playWhenReady: playWhenReady ?? status == PlayerStatus.playing,
               position: const Duration(seconds: 30),
-              catalogDuration: duration,
             ),
           ),
         ),
@@ -88,7 +87,7 @@ void main() {
   testWidgets('an unknown duration shows as unknown and cannot be scrubbed', (
     t,
   ) async {
-    await _pump(t, duration: null);
+    await _pump(t, seconds: null);
     expect(find.text('--:--'), findsOneWidget);
     final slider = t.widget<Slider>(
       find.byKey(const Key('now_playing_seek_slider')),
@@ -135,7 +134,7 @@ void main() {
   testWidgets('unknown (zero) duration: elapsed shows the real position', (
     t,
   ) async {
-    await _pump(t, duration: Duration.zero);
+    await _pump(t, seconds: 0);
     final elapsed = t.widget<Text>(
       find.byKey(const Key('now_playing_elapsed')),
     );
