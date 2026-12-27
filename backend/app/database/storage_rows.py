@@ -153,6 +153,15 @@ class StorageRows:
         return cursor.rowcount > 0
 
     @staticmethod
+    def _lower_reservation_in(conn: Connection, reservation_id: int, nbytes: int) -> None:
+        """Take ``nbytes`` off a reservation, down to nothing, inside the caller's
+        transaction."""
+        conn.execute(
+            "UPDATE storage_reservations SET bytes = MAX(0, bytes - ?) WHERE id = ?",
+            (nbytes, reservation_id),
+        )
+
+    @staticmethod
     def _delete_reservations_in(conn: Connection, *, where: str, args: tuple[object, ...]) -> int:
         """Delete the reservation rows matching ``where`` inside the caller's transaction;
         the number deleted."""

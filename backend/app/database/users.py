@@ -6,6 +6,7 @@ core and never another part.
 
 import sqlite3
 from collections.abc import Callable
+from pathlib import Path
 
 from app.core.invariant import not_none
 from app.core.owner import _require_owner
@@ -205,8 +206,13 @@ class UsersPart(DatabaseCore):
                 (user_id, user_id),
             )
 
-    def purge_user_rows(self, user_id: int, table_order: list[str]) -> None:
-        """Step 3 of ``users delete``: one transaction; any error rolls back."""
+    def purge_user_rows(
+        self, user_id: int, table_order: list[str], *, remove_cover: Callable[[Path], None]
+    ) -> None:
+        """Step 3 of ``users delete``: one transaction; any error rolls back.
+        ``remove_cover`` gets the stored path of each cover art row deleted,
+        after the last row and before the commit. If it raises, or the commit
+        fails, the rows stay, so a rerun is given every path again."""
         with self._connection(commit=True, immediate=True) as conn:
             # FTS first: the album derivation joins artists.
             for row in conn.execute(
@@ -234,11 +240,15 @@ class UsersPart(DatabaseCore):
                     continue
                 # Reason: Table names come from the registry's own order; the user id is bound.
                 conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))  # noqa: S608
-            for (art_id,) in conn.execute(
+            captured = conn.execute(
                 "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
                 (user_id,),
-            ).fetchall():
-                self._delete_cover_art_if_unreferenced_in(conn, art_id)
+            ).fetchall()
+            deleted = [
+                self._delete_cover_art_if_unreferenced_in(conn, art_id) for (art_id,) in captured
+            ]
+            for path in filter(None, deleted):
+                remove_cover(path)
 
     def delete_user_row(self, user_id: int) -> None:
         with self._connection(commit=True) as conn:

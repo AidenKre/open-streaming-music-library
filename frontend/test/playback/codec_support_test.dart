@@ -7,6 +7,8 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
+import '../helpers/devices.dart';
+
 TrackUI _track({String? codec, String? filePath, String? downloadedCodec}) =>
     TrackUI(
       uuidId: 'a',
@@ -138,10 +140,7 @@ void main() {
 
     test('Android asks the platform which codecs decode', () async {
       answer = (_) => ['pcm', 'mp3', 'aac', 'flac', 'something-new'];
-      final support = await CodecSupport.probe(
-        isWeb: false,
-        platform: TargetPlatform.android,
-      );
+      final support = await CodecSupport.probe(androidDevice);
       expect(calls.single.method, 'decodableAudioCodecs');
       expect(
         support,
@@ -160,10 +159,7 @@ void main() {
       () async {
         answer = (_) => throw PlatformException(code: 'boom');
         expect(
-          await CodecSupport.probe(
-            isWeb: false,
-            platform: TargetPlatform.android,
-          ),
+          await CodecSupport.probe(androidDevice),
           const CodecSupport.unknown(),
         );
       },
@@ -171,22 +167,13 @@ void main() {
 
     test('Apple decodes all five; Windows and Linux have no engine; web is '
         'unknown', () async {
-      for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-        expect(
-          await CodecSupport.probe(isWeb: false, platform: platform),
-          CodecSupport.all,
-        );
+      for (final device in [iPhoneDevice, macDevice]) {
+        expect(await CodecSupport.probe(device), CodecSupport.all);
       }
-      for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
-        expect(
-          await CodecSupport.probe(isWeb: false, platform: platform),
-          const CodecSupport.noEngine(),
-        );
+      for (final device in [windowsDevice, linuxDevice]) {
+        expect(await CodecSupport.probe(device), const CodecSupport.noEngine());
       }
-      expect(
-        await CodecSupport.probe(isWeb: true),
-        const CodecSupport.unknown(),
-      );
+      expect(await CodecSupport.probe(webDevice), const CodecSupport.unknown());
       expect(calls, isEmpty);
     });
   });

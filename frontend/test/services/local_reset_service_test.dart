@@ -168,9 +168,9 @@ void main() {
       );
       audio = _ResetQueuePlayer();
       secure = FakeSecureBackend();
-      credentials = CredentialStore(
-        secure: secure,
-        directory: Directory(p.join(tempDir.path, 'app-support')),
+      credentials = FakeKeychainStore(
+        secure,
+        Directory(p.join(tempDir.path, 'app-support')),
       );
       // The session log lives next to the credential fallback file, in the
       // app's support folder.
@@ -246,7 +246,7 @@ void main() {
       // disposed when the ProviderScope is rebuilt after a successful reset.
       expect(container.read(offlineModeProvider), isTrue);
       expect(prefs.getKeys(), isEmpty);
-      expect(downloadManager.snapshot(), isEmpty);
+      expect(downloadManager.state.jobs, isEmpty);
       expect(downloadFile.existsSync(), isFalse);
       expect(partialFile.existsSync(), isFalse);
       expect(tracksDir.existsSync(), isFalse);
@@ -370,10 +370,7 @@ void main() {
       secure.deleteError = StateError('keychain locked');
       final blocker = File(p.join(tempDir.path, 'not-a-directory'));
       await blocker.writeAsString('x');
-      credentials = CredentialStore(
-        secure: secure,
-        directory: Directory(blocker.path),
-      );
+      credentials = FakeKeychainStore(secure, Directory(blocker.path));
       await db.customStatement(
         "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
         "VALUES ('seeded', 1, 2, 1)",

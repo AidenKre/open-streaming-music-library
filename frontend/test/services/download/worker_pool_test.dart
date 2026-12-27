@@ -12,6 +12,7 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../helpers/download_job.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
 
@@ -38,14 +39,6 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
         ),
       );
 }
-
-DownloadJob _job(String uuidId) => DownloadJob(
-  uuidId: uuidId,
-  title: 't',
-  artist: 'a',
-  quality: '320',
-  status: const Queued(),
-);
 
 /// Streamed response whose body is gated by a Completer so the test can hold
 /// downloads in-flight as long as needed. Counts the requests it was sent
@@ -261,7 +254,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await _insertTrack(db, 'u$i');
     }
-    queue.addAll([for (var i = 0; i < 5; i++) _job('u$i')]);
+    queue.addAll([for (var i = 0; i < 5; i++) trackJob('u$i')]);
 
     pool.pump();
 
@@ -308,7 +301,7 @@ void main() {
 
     await _insertTrack(db, 'a');
     await _insertTrack(db, 'b');
-    queue.addAll([_job('a'), _job('b')]);
+    queue.addAll([trackJob('a'), trackJob('b')]);
     pool.pump();
     // Both downloads are in flight, held by the gate.
     await client.sentAtLeast(2);
@@ -364,7 +357,7 @@ void main() {
         timer: timers.call,
       );
       await _insertTrack(db, 'a');
-      queue.addAll([_job('a')]);
+      queue.addAll([trackJob('a')]);
       pool.pump();
       await atRecord.future;
 
@@ -433,7 +426,7 @@ void main() {
         onWorkerFinished: ends.add,
       );
       await _insertTrack(db, 'a');
-      queue.addAll([_job('a')]);
+      queue.addAll([trackJob('a')]);
       pool.pump();
       await atRecord.future;
       final reset = pool.reset();
@@ -454,14 +447,7 @@ void main() {
       // and the abandoned worker still holds the lock on `a.m4a`; a
       // replacement writes its own `a.new-<n>.m4a`).
       queue.addAll([
-        DownloadJob(
-          uuidId: 'a',
-          title: 't',
-          artist: 'a',
-          quality: '320',
-          status: const Queued(),
-          replacesFilePath: '${tempDir.path}/tracks/a.m4a',
-        ),
+        trackJob('a', replacesFilePath: '${tempDir.path}/tracks/a.m4a'),
       ]);
       pool.pump();
       late final Future<void> delete;
@@ -542,7 +528,7 @@ void main() {
     );
     await _insertTrack(db, 'a');
     await _insertTrack(db, 'b');
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     pool.pump();
     await atRecord.future;
 
@@ -552,7 +538,7 @@ void main() {
       final reset = pool.reset(); // gives up on 'a' after the bound
       await timers.armed.future;
       // While the reset waits, a new download starts.
-      queue.addAll([_job('b')]);
+      queue.addAll([trackJob('b')]);
       pool.pump();
       timers.fire(WorkerPool.resetWorkerWaitBound);
       await reset;
@@ -613,7 +599,7 @@ void main() {
     // A hook error that escaped would reach the test zone as an uncaught
     // error and fail this test.
     final firstEnd = ends.stream.first;
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     pool.pump();
     expect(await firstEnd, 'a');
 
@@ -621,7 +607,7 @@ void main() {
     await pool.fenceUuid('a');
 
     final secondEnd = ends.stream.first;
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     pool.pump();
     expect(await secondEnd, 'a');
     expect(requests, 2, reason: 'the second download of the track started');
@@ -669,7 +655,7 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await _insertTrack(db, 'u$i');
       }
-      queue.addAll([for (var i = 0; i < 5; i++) _job('u$i')]);
+      queue.addAll([for (var i = 0; i < 5; i++) trackJob('u$i')]);
       pool.pump();
       await client.sentAtLeast(4);
       // The partial file is created before the body is read.
@@ -727,7 +713,7 @@ void main() {
         onCompleted: () {},
       );
       await _insertTrack(db, 'a');
-      queue.addAll([_job('a')]);
+      queue.addAll([trackJob('a')]);
       pool.pump();
       await atRecord.future;
 
@@ -777,16 +763,7 @@ void main() {
       dl.testHookAfterRecord = (_) async {
         cancel = pool.cancelActive('a');
       };
-      queue.addAll([
-        DownloadJob(
-          uuidId: 'a',
-          title: 't',
-          artist: 'a',
-          quality: '320',
-          status: const Queued(),
-          replacesFilePath: old.path,
-        ),
-      ]);
+      queue.addAll([trackJob('a', replacesFilePath: old.path)]);
       pool.pump();
       expect((await dl.finished.future).kind, DownloadOutcomeKind.success);
       await cancel;
@@ -822,7 +799,7 @@ void main() {
         onCompleted: () {},
       );
       await _insertTrack(db, 'a');
-      queue.addAll([_job('a')]);
+      queue.addAll([trackJob('a')]);
       pool.pump();
       await dl.returned.future;
 
@@ -860,7 +837,7 @@ void main() {
         onCompleted: () {},
       );
       await _insertTrack(db, 'a');
-      queue.addAll([_job('a')]);
+      queue.addAll([trackJob('a')]);
       pool.pump();
       late final Future<void> cancel;
       try {
@@ -881,7 +858,7 @@ void main() {
         isOffline: () => true,
         onCompleted: () {},
       );
-      queue.addAll([_job('q')]);
+      queue.addAll([trackJob('q')]);
       await pool.cancelActive('q');
       await pool.cancelActive('missing');
       expect(queue.state.jobs.single.isQueued, isTrue);
@@ -896,7 +873,7 @@ void main() {
       onCompleted: () {},
     );
     await _insertTrack(db, 'a');
-    queue.addAll([_job('a')]);
+    queue.addAll([trackJob('a')]);
     pool.pump();
     // pump marks a dispatched job Active synchronously; offline, none is.
     expect(queue.state.jobs.single.isQueued, isTrue);
@@ -914,7 +891,7 @@ void main() {
       isOffline: () => false,
       onCompleted: () {},
     );
-    bounded.addAll([_job('a'), _job('b')]);
+    bounded.addAll([trackJob('a'), trackJob('b')]);
     bounded.dispose();
 
     expect(pool.pump, returnsNormally);

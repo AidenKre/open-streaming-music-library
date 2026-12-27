@@ -11,6 +11,7 @@ the staging cases for a non-admin owner.
 
 from pathlib import Path
 
+from app.database.track_writes import JournalRow
 from app.library import Library
 from app.services.conversion import reconcile_conversion_jobs
 from tests.database_fixtures import OwnedTestDatabase
@@ -28,8 +29,12 @@ def test_a_second_users_journal_owned_temp_is_kept_and_their_orphans_swept(
     orphan_tagged = staging / "s2.tagged.m4a"
     for path in (owned, orphan_convert, orphan_tagged):
         path.write_bytes(b"x")
-    sam.insert_journal_entry(
-        "convert", "s1", old_path=str(tmp_path / "sam" / "s1.mp3"), temp_path=str(owned)
+    sam.insert_journal_entries(
+        [
+            JournalRow(
+                "convert", "s1", old_path=str(tmp_path / "sam" / "s1.mp3"), temp_path=str(owned)
+            )
+        ]
     )
 
     reconcile_conversion_jobs(db, staging)

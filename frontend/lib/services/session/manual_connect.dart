@@ -34,7 +34,7 @@ class _ManualConnect {
       case _PendingResetFailed(:final message):
         return ConnectFailed(message);
       case _PendingResetUnknown():
-        return const ConnectFailed(_PendingResetCheck.settingsUnreadable);
+        return const ConnectFailed(settingsUnreadableMessage);
       case null:
       case _PendingResetDone():
         break;
