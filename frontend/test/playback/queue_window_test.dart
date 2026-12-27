@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import '../helpers/test_database.dart';
@@ -33,17 +32,31 @@ class _Queue extends QueueRepository {
   }
 }
 
+late QueueWindow window;
+
+void _removalTests() {
+  test('a removal on a bound of the window moves only what lies behind '
+      'it', () {
+    window.replaceWindow(start: 2, end: 5);
+    window.followRemoval([2, 5]);
+    expect(window.windowStartPlayPosition, 2);
+    expect(window.nextForwardHydrationPlayPosition, 4);
+    window.followRemoval([0]);
+    expect(window.windowStartPlayPosition, 1);
+    expect(window.nextForwardHydrationPlayPosition, 3);
+  });
+}
+
 void main() {
-  late AppDatabase db;
   late _Queue queue;
-  late QueueWindow window;
   setUp(() {
-    db = testDatabase();
-    queue = _Queue(db);
+    queue = _Queue(testDatabase());
     window = QueueWindow(queue);
     // Registered after the database, so it runs before it is closed.
     addTearDown(window.dispose);
   });
+
+  _removalTests();
 
   test('seed query preserves the 12-before, 48-after bounded window', () async {
     final rows = await window.seedEntriesForPlayPosition(1, 40);

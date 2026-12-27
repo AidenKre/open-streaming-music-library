@@ -10,7 +10,15 @@ SERVICES = Path(__file__).parent.parent / "app" / "services"
 
 # The calls that move or replace a file: ``os.replace`` as the attribute of ``os``, the
 # others by name (called plain or as a method).
-CALLED = frozenset({"move_file", "place_no_replace", "replay_staged_copy", "move_to_new_path"})
+CALLED = frozenset(
+    {
+        "move_file",
+        "place_no_replace",
+        "replay_staged_copy",
+        "move_to_new_path",
+        "move_all_to_new_paths",
+    }
+)
 
 # (file under app/services/, the function that makes the call) -> the transaction that
 # writes the size, or why none is needed.
@@ -27,10 +35,18 @@ MASTER_PATH_CALLS: dict[tuple[str, str], str] = {
         "apply_track_metadata_edit in the commit callable of move_to_new_path, with the size of "
         "stat_snapshot(dest)"
     ),
-    ("track_editor.py", "_inplace"): (
-        "apply_track_metadata_edit with the staged copy's size, committed before the swap"
+    ("track_editor.py", "_swap_in"): (
+        "apply_track_metadata_edit or apply_batch_metadata_edit with the staged copy's size, "
+        "committed before the swap"
+    ),
+    ("track_editor.py", "_save_batch"): (
+        "apply_batch_metadata_edit in the commit callable of move_all_to_new_paths, with the "
+        "size of stat_snapshot(dest)"
     ),
     ("master_replace.py", "move_to_new_path"): (
+        "none here: the caller's commit callable writes the size"
+    ),
+    ("master_replace.py", "move_all_to_new_paths"): (
         "none here: the caller's commit callable writes the size"
     ),
     ("organizer.py", "_move_and_add"): "add_track (_insert_track_in) writes the stat's size",
@@ -39,11 +55,11 @@ MASTER_PATH_CALLS: dict[tuple[str, str], str] = {
         "_move",
     ): "publish_upload_commit (_insert_track_in) writes the stat's size",
     ("journal_settle.py", "_change"): (
-        "start-up recovery's write through refresh_track_audio_properties or _set_track_path_in, "
+        "start-up recovery's write through refresh_track_audio_properties or _record_new_file_in, "
         "the size of the file read (NULL when it cannot be read)"
     ),
     ("journal_settle.py", "_move"): (
-        "start-up recovery's write through refresh_track_audio_properties or _set_track_path_in, "
+        "start-up recovery's write through refresh_track_audio_properties or _record_new_file_in, "
         "the size of the file read (NULL when it cannot be read)"
     ),
     ("journal_recovery.py", "replay_staged_copy"): (

@@ -23,7 +23,7 @@ import tests.conversion_fixtures as conv
 from app.core import permission_refusal
 from app.core.disk_full import DISK_FULL_CATEGORY
 from app.database import ANY_OWNER
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services import file_ops, master_replace, transcoder
@@ -38,7 +38,7 @@ from app.services.waiting_work import RoomNeeded, WaitingWork
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
-from tests.sqlite_helpers import table_count
+from tests.sqlite_helpers import sqlite_error, table_count
 from tests.tool_call_capture import bound_to
 
 # conversion.py's text for a converted master its move could not place.
@@ -275,9 +275,8 @@ def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(
 ) -> None:
     db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
-    def refuse(library: Library, uuid_id: str, *, dest: Path, **k: object) -> NoReturn:
-        dest.write_bytes(b"someone else")
-        raise master_replace.MoveRefused(master_replace.MoveRefused.NOT_PLACED)
+    def refuse(*a: object, **k: object) -> NoReturn:
+        raise master_replace.MoveRefused(master_replace.MoveRefused.OCCUPIED)
 
     monkeypatch.setattr(conv_mod, "move_to_new_path", refuse)
 
@@ -477,7 +476,7 @@ def test_a_tag_write_that_meets_a_full_disk_reads_the_disk_full_text(
                 "ffmpeg exited 1", "No space left on device", category=DISK_FULL_CATEGORY
             )
         except FfmpegError as error:
-            raise TagWriteError("tag write failed") from error
+            raise TagWriteError("tag write failed", category=error.category) from error
 
     monkeypatch.setattr(conv_mod, "write_metadata_tags", full)
 
@@ -494,7 +493,7 @@ def test_a_commit_that_meets_a_full_database_disk_reads_the_disk_full_text(
     )
 
     def full(*a: object, **k: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "complete_conversion_job", full)
 
@@ -553,7 +552,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
 
     def full(*a: object, **k: object) -> NoReturn:
         calls.append(a)
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "delete_journal_entry", full)
 
@@ -602,7 +601,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
     )
 
     def busy(*a: object, **k: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "delete_journal_entry", busy)
 
@@ -957,7 +956,7 @@ def _refused_failure(
         writes.append((job, text, k.get("expect")))
         if refused[0]:
             refused[0] -= 1
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_mark(job, text, **k)
 
     monkeypatch.setattr(db, "mark_conversion_job_failed", mark)

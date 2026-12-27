@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
@@ -15,8 +15,7 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 
 /// Rows per in-page search. Capped by design (no infinite scroll in search
-/// mode); kept far below 999 because hydration binds one SQL variable per
-/// hit.
+/// mode).
 const kInPageSearchCap = 100;
 
 /// The browse controls of a root tab — a search field, the filter chips, and
@@ -58,7 +57,7 @@ mixin RootBrowseMixin<W extends ConsumerStatefulWidget, T>
 
   /// Call from `initState`, before `initPagination` (the first page reads
   /// [filters]).
-  void initRootBrowse({required SearchType type}) {
+  void initRootBrowse({required ItemKind type}) {
     _filterControls = ref.read(browseFilterControllerFactoryProvider)()
       ..addListener(_onFiltersChanged);
     _search = ref.read(librarySearchControllerFactoryProvider)(

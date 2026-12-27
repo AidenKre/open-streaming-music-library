@@ -36,6 +36,7 @@ from app.services.work_pool import MatcherToken
 from tests.fake_matching_pool import GATE_WAIT_S
 from tests.fingerprint_fixtures import EXPLICIT
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 
 def _double(x: int) -> int:
@@ -470,7 +471,7 @@ def test_match_raises_a_busy_database_as_it_is_and_any_other_child_error_as_unav
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     errors = [
-        sqlite3.OperationalError("database is locked"),
+        sqlite_error("database is locked"),
         sqlite3.OperationalError("disk I/O error"),
     ]
 
