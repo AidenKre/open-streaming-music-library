@@ -155,10 +155,10 @@ class _NoOpener implements DestinationOpener {
 }
 
 /// Opens the scenario named by [args], shows it through [start] and plays its
-/// steps in order. For each step: await `run`, wait until the result is
-/// [painted] and its animations have ended, `print` the shot line, then wait
+/// steps in order. For each step: await `run`, wait until the result is painted
+/// and its animations have ended, `print` the shot line, then wait
 /// [scenarioHold]. The run ends with exactly one of [scenarioDoneLine] or one
-/// failed line, and nothing after it.
+/// failed line, and nothing after it. [painted] stands in for [framePainted].
 ///
 /// A failure is: not a [debug] build, bad [args], an unknown name, no steps, a
 /// step that throws, a destination without an opener, a step or a frame that
@@ -171,7 +171,7 @@ Future<void> runScenario(
   List<String> args, {
   required List<Scenario> scenarios,
   void Function(Widget app) start = runApp,
-  Future<void> Function(int frame) painted = framePainted,
+  Future<void> Function(int frame)? painted,
   bool debug = kDebugMode,
 }) async {
   final waits = _Waits();
@@ -205,7 +205,7 @@ Future<void> runScenario(
 Future<void> _play(
   Scenario scenario,
   void Function(Widget app) start,
-  Future<void> Function(int frame) painted,
+  Future<void> Function(int frame)? painted,
   _Waits waits,
 ) async {
   final screen = scenario.open();
@@ -234,22 +234,25 @@ Future<void> _act(ScenarioStep step) async {
 }
 
 Future<void> _drawn(
-  Future<void> Function(int frame) painted,
+  Future<void> Function(int frame)? painted,
   _Waits waits,
 ) async {
   final binding = WidgetsBinding.instance;
   var capped = false;
   final cap = Timer(_settleCap, () => capped = true);
+  final waited = Completer<void>();
   try {
     do {
       await waits.until(binding.endOfFrame, ifLate: 'No frame was drawn');
     } while (binding.hasScheduledFrame && !capped);
+    final frame = binding.platformDispatcher.frameData.frameNumber;
     await waits.until(
-      painted(binding.platformDispatcher.frameData.frameNumber),
+      painted?.call(frame) ?? framePainted(frame, calledOff: waited.future),
       ifLate: 'No frame was painted',
     );
   } finally {
     cap.cancel();
+    waited.complete();
   }
 }
 
