@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
 
 /// Reconciles `tracks.file_path` against the filesystem.
@@ -26,17 +27,20 @@ class DownloadReconciliationService {
     required DownloadStatusReader statusReader,
     Future<bool> Function(String path)? fileExists,
     OwnedPathLocks? locks,
+    SyncRun Function()? startRun,
     int batchSize = 32,
   }) : _db = db,
        _statusReader = statusReader,
        _fileExists = fileExists ?? _defaultFileExists,
        _locks = locks ?? sharedOwnedPathLocks,
+       _startRun = startRun,
        _batchSize = batchSize;
 
   final AppDatabase _db;
   final DownloadStatusReader _statusReader;
   final Future<bool> Function(String path) _fileExists;
   final OwnedPathLocks _locks;
+  final SyncRun Function()? _startRun;
   final int _batchSize;
 
   Future<bool>? _running;
@@ -52,7 +56,14 @@ class DownloadReconciliationService {
   ///
   /// Returns true iff any rows were updated.
   Future<bool> reconcile() {
-    return _running ??= _run().whenComplete(() => _running = null);
+    return _running ??= _checkAll().whenComplete(() => _running = null);
+  }
+
+  Future<bool> _checkAll() async {
+    final run = _startRun?.call();
+    final changed = await _run();
+    await run?.endedWell();
+    return changed;
   }
 
   /// Reconciles one track (asked by playback when a recorded file turned

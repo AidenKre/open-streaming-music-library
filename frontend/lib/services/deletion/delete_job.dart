@@ -31,14 +31,47 @@ enum DeleteJobPhase {
 
   /// Accepted, but the server no longer knows the job (its database was
   /// restored from an older backup): what happened to it is unknown. Not
-  /// polled again; not finished, so it still holds a duplicate's other copy.
+  /// polled again; not finished, so it still holds a duplicate's other copy
+  /// until it is given up ([DeleteJob.isGivenUp]).
   unknown;
+
+  /// The phase of a job whose [status] is the server's; one this app does not
+  /// know counts as running.
+  factory DeleteJobPhase.fromStatus(String status) => switch (status) {
+    'pending' => accepted,
+    'running' => running,
+    'succeeded' => completed,
+    'partial' => partial,
+    'failed' => failed,
+    _ => running,
+  };
 
   bool get isTerminal =>
       this == rejected ||
       this == completed ||
       this == partial ||
       this == failed;
+
+  /// Whether the server lists the job among those it has finished.
+  bool get hasReceipt => switch (this) {
+    submitting || unconfirmed || accepted || running => false,
+    rejected || unknown => false,
+    completed || partial || failed => true,
+  };
+
+  /// Whether the server has not yet said that it takes or refuses the job.
+  bool get awaitsAnswer => switch (this) {
+    submitting || unconfirmed => true,
+    accepted || running || completed => false,
+    partial || rejected || failed || unknown => false,
+  };
+
+  /// Whether the job is over, or not followed any more, and some track may not
+  /// have been deleted.
+  bool get wentWrong => switch (this) {
+    submitting || unconfirmed || accepted || running || completed => false,
+    unknown || partial || rejected || failed => true,
+  };
 }
 
 /// One target's outcome.
@@ -52,7 +85,12 @@ enum DeleteItemStatus {
   failed,
 
   /// A status this client does not know (kept, never coerced).
-  unrecognized,
+  unrecognized;
+
+  bool get isTerminal => switch (this) {
+    pending || running || unrecognized => false,
+    deleted || alreadyDeleted || conflict || busy || failed => true,
+  };
 }
 
 class DeleteJobItem {
@@ -123,6 +161,7 @@ class DeleteJob {
     required this.operationUuid,
     required this.phase,
     required this.targets,
+    this.isGivenUp = false,
     this.items = const [],
     this.rejectionCode,
     this.rejectionMessage,
@@ -130,8 +169,37 @@ class DeleteJob {
     this.submittedAtMs,
   });
 
+  /// The job as the server's [dto] has it, with the [targets] this app knows.
+  factory DeleteJob.fromDto(
+    DeletionJobDto dto,
+    List<DeletionTargetDto> targets,
+  ) => DeleteJob(
+    operationUuid: dto.operationUuid,
+    phase: DeleteJobPhase.fromStatus(dto.status),
+    targets: targets,
+    items: List.unmodifiable([
+      for (final i in dto.items) DeleteJobItem.fromDto(i),
+    ]),
+    createdAt: dto.createdAt,
+  );
+
+  /// This job once the server no longer knows it: its last outcomes are stale.
+  DeleteJob forgotten({required bool isGivenUp}) => DeleteJob(
+    operationUuid: operationUuid,
+    phase: DeleteJobPhase.unknown,
+    isGivenUp: isGivenUp,
+    targets: targets,
+    createdAt: createdAt,
+    submittedAtMs: submittedAtMs,
+  );
+
   final String operationUuid;
   final DeleteJobPhase phase;
+
+  /// Whether nothing more is awaited of a job whose end is
+  /// [DeleteJobPhase.unknown]: the app was started again since the server
+  /// accepted it.
+  final bool isGivenUp;
 
   /// The frozen targets (uuid, base revision), in confirmation order; empty
   /// for a job known only from the server's receipt list until its first

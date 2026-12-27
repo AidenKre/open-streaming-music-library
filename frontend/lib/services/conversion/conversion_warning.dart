@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/playback/codec_support.dart';
 
 /// Headline + explanation for the confirm sheet, picked per the format
 /// matrix. [severe] tints the headline (irreversible quality loss).
@@ -28,7 +29,7 @@ ConversionWarning conversionWarning({
   required bool targetIsLossless,
   required int? targetBitrateKbps,
 }) {
-  final target = targetCodec.toUpperCase();
+  final target = AudioCodecFamily.nameOf(targetCodec);
   final sourceLossless = isLosslessCodec(sourceCodec);
 
   if (sourceLossless == null) {
@@ -42,7 +43,7 @@ ConversionWarning conversionWarning({
     );
   }
 
-  final source = sourceCodec!.toUpperCase();
+  final source = AudioCodecFamily.nameOf(sourceCodec!);
   if (sourceLossless && !targetIsLossless) {
     return ConversionWarning(
       title: 'Permanent quality loss',
