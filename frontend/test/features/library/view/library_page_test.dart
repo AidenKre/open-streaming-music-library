@@ -30,6 +30,7 @@ void main() {
   _hoverTests();
   _playRowTests();
   _statusTests();
+  _cardTests();
   _otherTabTests();
   _syncLineTests();
   _listEndTests();
@@ -389,6 +390,49 @@ void _statusTests() {
       }
     });
   }
+}
+
+void _cardTests() {
+  testWidgets('each button of the card in place of the rows sends its own '
+      'action', (tester) async {
+    for (final (status, buttons) in const [
+      (
+        EmptyStatus(actions: [PageAction.uploadFiles]),
+        {'Upload files': PageAction.uploadFiles},
+      ),
+      (
+        EmptyStatus(actions: [PageAction.browseServer]),
+        {'Browse server': PageAction.browseServer},
+      ),
+      (
+        ErrorStatus(
+          message: "Couldn't load your library.",
+          canRetry: true,
+          actions: [PageAction.playOffline, PageAction.shuffleDownloaded],
+        ),
+        {
+          'Play offline': PageAction.playOffline,
+          'Shuffle downloaded': PageAction.shuffleDownloaded,
+        },
+      ),
+    ]) {
+      for (final window in _windows) {
+        final commands = await showLibrary(
+          tester,
+          withoutRows(status),
+          window: window,
+        );
+        for (final label in buttons.keys) {
+          await tester.ensureVisible(find.bySemanticsLabel(label).first);
+          await tester.pump();
+          await _press(tester, label);
+        }
+        expect(commands.calls, [
+          for (final action in buttons.values) 'action ${action.name}',
+        ]);
+      }
+    }
+  });
 }
 
 void _otherTabTests() {

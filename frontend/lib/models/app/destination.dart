@@ -19,13 +19,10 @@ sealed class Destination extends ValueEqual {
 }
 
 final class OpenLibrary extends Destination {
-  const OpenLibrary({
-    this.tab = MediaKind.artists,
-    this.downloadedOnly = false,
-    this.pick,
-  });
+  const OpenLibrary({this.tab, this.downloadedOnly = false, this.pick});
 
-  final MediaKind tab;
+  /// Null: none is named, and the Library opens on the one it starts with.
+  final MediaKind? tab;
   final bool downloadedOnly;
 
   /// Null: not pick mode.
