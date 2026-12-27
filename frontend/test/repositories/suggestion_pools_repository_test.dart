@@ -244,7 +244,7 @@ void main() {
       });
     }
 
-    test('the fixture holds the review §3 situations', () {
+    test('the fixture holds every situation the pools must handle', () {
       final all = fixture.cases.first;
       final dl = fixture.cases.firstWhere((c) => c.name == 'Downloaded only');
       expect(fixture.rediscover.length, greaterThan(20));

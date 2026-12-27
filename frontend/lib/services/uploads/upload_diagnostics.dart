@@ -3,9 +3,13 @@
 // their folder, plus rows left by an earlier sign-in, which are never sent.
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:frontend/database/database.dart' show AppDatabase;
+import 'package:frontend/models/count_text.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:riverpod/riverpod.dart';
 
 @immutable
 class UploadDiagnostics {
@@ -33,65 +37,99 @@ class UploadDiagnostics {
 
   /// Rows of any other binding.
   final int earlierSignIn;
+
+  /// The counts in one line: the one that a person most needs to see.
+  String get summary {
+    if (quarantined > 0) {
+      return countText(
+        quarantined,
+        '1 upload needs your attention',
+        'uploads need your attention',
+      );
+    }
+    if (pending > 0) {
+      return countText(
+        pending,
+        '1 upload waiting to send',
+        'uploads waiting to send',
+      );
+    }
+    if (waitingForFolder > 0) {
+      return countText(
+        waitingForFolder,
+        '1 upload waiting for its folder',
+        'uploads waiting for their folders',
+      );
+    }
+    if (preparing > 0) {
+      return countText(
+        preparing,
+        '1 upload being prepared',
+        'uploads being prepared',
+      );
+    }
+    return 'Nothing waiting to send';
+  }
 }
 
 /// Emits on every change to the upload intents; zeros without a binding.
 final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(
-  (ref) async* {
+  (ref) {
     final db = ref.read(databaseProvider);
-    final token = (await ref.read(serverBindingRepositoryProvider).current())
-        ?.localBindingId;
-    if (token == null) {
-      yield const UploadDiagnostics(
-        pending: 0,
-        quarantined: 0,
-        waitingForFolder: 0,
-        preparing: 0,
-        earlierSignIn: 0,
-      );
-      return;
-    }
-    yield* db
-        .customSelect(
-          "SELECT 'intent' AS kind, local_binding_id, last_state AS state, "
-          'COUNT(*) AS n '
-          'FROM upload_intents GROUP BY local_binding_id, last_state '
-          'UNION ALL '
-          "SELECT 'run' AS kind, local_binding_id, state, COUNT(*) AS n "
-          'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
-          "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
-          'GROUP BY local_binding_id, state',
-          readsFrom: {db.uploadIntents, db.uploadRuns},
-          variables: [Variable<String>(token)],
-        )
-        .watch()
-        .map((rows) {
-          var pending = 0, quarantined = 0, earlier = 0;
-          var waitingForFolder = 0, preparing = 0;
-          for (final r in rows) {
-            final n = r.read<int>('n');
-            final state = r.read<String>('state');
-            if (r.read<String>('kind') == 'run') {
-              if (state == UploadRunState.preparing) {
-                preparing += n;
-              } else if (state == UploadRunState.needsFolder) {
-                waitingForFolder += n;
-              }
-            } else if (r.read<String>('local_binding_id') != token) {
-              earlier += n;
-            } else if (pendingStates.contains(state)) {
-              pending += n;
-            } else if (quarantinedStates.contains(state)) {
-              quarantined += n;
-            }
-          }
-          return UploadDiagnostics(
-            pending: pending,
-            quarantined: quarantined,
-            waitingForFolder: waitingForFolder,
-            preparing: preparing,
-            earlierSignIn: earlier,
-          );
-        });
+    return ref
+        .read(serverBindingRepositoryProvider)
+        .watchForSignedIn(
+          empty: const UploadDiagnostics(
+            pending: 0,
+            quarantined: 0,
+            waitingForFolder: 0,
+            preparing: 0,
+            earlierSignIn: 0,
+          ),
+          watch: (token) => _watchDiagnostics(db, token),
+        );
   },
 );
+
+Stream<UploadDiagnostics> _watchDiagnostics(AppDatabase db, String token) => db
+    .customSelect(
+      "SELECT 'intent' AS kind, local_binding_id, last_state AS state, "
+      'COUNT(*) AS n '
+      'FROM upload_intents GROUP BY local_binding_id, last_state '
+      'UNION ALL '
+      "SELECT 'run' AS kind, local_binding_id, state, COUNT(*) AS n "
+      'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
+      "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
+      'GROUP BY local_binding_id, state',
+      readsFrom: {db.uploadIntents, db.uploadRuns},
+      variables: [Variable<String>(token)],
+    )
+    .watch()
+    .map((rows) {
+      var pending = 0, quarantined = 0, earlier = 0;
+      var waitingForFolder = 0, preparing = 0;
+      for (final r in rows) {
+        final n = r.read<int>('n');
+        final state = r.read<String>('state');
+        if (r.read<String>('kind') == 'run') {
+          if (state == UploadRunState.preparing) {
+            preparing += n;
+          } else if (state == UploadRunState.needsFolder) {
+            waitingForFolder += n;
+          }
+        } else if (r.read<String>('local_binding_id') != token) {
+          earlier += n;
+        } else if (UploadStateGroup.pending.contains(.of(state))) {
+          pending += n;
+        } else if (UploadStateGroup.quarantined.contains(.of(state))) {
+          quarantined += n;
+        }
+      }
+      return UploadDiagnostics(
+        pending: pending,
+        quarantined: quarantined,
+        waitingForFolder: waitingForFolder,
+        preparing: preparing,
+        earlierSignIn: earlier,
+      );
+    });

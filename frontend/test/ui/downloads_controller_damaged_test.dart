@@ -86,7 +86,7 @@ void main() {
     await c.read(downloadsControlsProvider).redownloadDamaged([
       damagedTrack('/dl/a', legacy: true),
     ]);
-    final jobs = manager.snapshot();
+    final jobs = manager.state.jobs;
     expect(jobs.map((j) => (j.uuidId, j.quality, j.isQueued)), [
       ('a', '256', true),
     ]);
@@ -98,7 +98,7 @@ void main() {
     await c.read(downloadsControlsProvider).redownloadDamaged([
       damagedTrack(file.path, downloadedQuality: 'original'),
     ]);
-    final jobs = manager.snapshot();
+    final jobs = manager.state.jobs;
     expect(
       jobs.map((j) => (j.uuidId, j.quality, j.isQueued, j.replacesFilePath)),
       [('a', 'original', true, file.path)],
@@ -148,7 +148,7 @@ void main() {
       damagedTrack(file.path, downloadedQuality: 'original'),
     ], quality: '256');
     expect(
-      manager.snapshot().map((j) => (j.uuidId, j.replacesFilePath, j.quality)),
+      manager.state.jobs.map((j) => (j.uuidId, j.replacesFilePath, j.quality)),
       [('a', file.path, 'original')],
     );
   });
@@ -158,7 +158,7 @@ void main() {
     await manager.enqueueTracksAtQuality([
       damagedTrack(file.path, downloadedQuality: 'original'),
     ], quality: '128');
-    expect(manager.snapshot().map((j) => j.quality), ['128']);
+    expect(manager.state.jobs.map((j) => j.quality), ['128']);
   });
 
   test('deleteDamaged removes the kept file and the mark', () async {
@@ -189,7 +189,7 @@ class _FailingDownloadManager extends DownloadManager {
   });
 
   @override
-  Future<void> enqueueTracksAtQuality(
+  Future<DownloadResult> enqueueTracksAtQuality(
     List<TrackUI> tracks, {
     required String quality,
     bool force = false,

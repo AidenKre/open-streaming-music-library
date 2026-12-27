@@ -7,7 +7,7 @@ import hashlib
 import re
 import sqlite3
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -25,7 +25,7 @@ from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.rows import must
 from tests.schema_fixtures import connect
-from tests.sqlite_helpers import sql_rows, table_count
+from tests.sqlite_helpers import count_steps, sql_rows, table_count
 from tests.test_query_plans import _traced
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.upload_commit_fixtures import journal
@@ -514,29 +514,6 @@ def test_the_owner_is_required_by_keyword(kdb: Database) -> None:
 # ── plans and equal work (500 digests against 5,000 tracks and items) ──
 
 
-def _vm_steps_of_lookup(
-    db: Database, owner_id: int, pairs: list[tuple[str, int]]
-) -> tuple[int, list[dict]]:
-    steps = [0]
-    real_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
-
-    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = real_connect(*args, **kwargs)
-
-        def tick() -> int:
-            steps[0] += 1
-            return 0
-
-        conn.set_progress_handler(tick, 10)
-        return conn
-
-    from unittest.mock import patch
-
-    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
-        answers = db.known_uploaded_files(pairs, owner_id=owner_id)
-    return steps[0], answers
-
-
 # Reason: the test name alone is over the line limit
 def test_500_digests_are_looked_up_through_the_indexes_and_cost_the_same_for_a_small_and_a_large_user(  # noqa: E501
     kdb: Database,
@@ -567,8 +544,12 @@ def test_500_digests_are_looked_up_through_the_indexes_and_cost_the_same_for_a_s
     assert "idx_conversion_jobs_uuid" in plans
     assert "SCAN conversion_jobs" not in plans
 
-    small_steps, small_answers = _vm_steps_of_lookup(kdb, small, pairs)
-    large_steps, large_answers = _vm_steps_of_lookup(kdb, large, pairs)
+    small_steps, small_answers = count_steps(
+        lambda: kdb.known_uploaded_files(pairs, owner_id=small)
+    )
+    large_steps, large_answers = count_steps(
+        lambda: kdb.known_uploaded_files(pairs, owner_id=large)
+    )
 
     assert small_answers == [] and [a["status"] for a in large_answers] == ["in_library"]
     # 5,000 rows against 500: a scan would cost ten times more per digest.

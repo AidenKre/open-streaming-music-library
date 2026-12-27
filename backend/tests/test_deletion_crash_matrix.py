@@ -54,6 +54,7 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 UNCOMMITTED = ["acceptance", "after_claim", "after_journal", "after_rename", "after_moved"]
 COMMITTED = ["after_commit", "after_evict", "after_unlink"]
@@ -240,7 +241,7 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
         if cause == "commit_failed":
 
             def failing(conn: sqlite3.Connection, uuid: str, *, owner_id: int) -> NoReturn:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
 
             patch.setattr(world.db, "_delete_track_in", failing)
         else:
