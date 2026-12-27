@@ -162,32 +162,29 @@ void main() {
     },
   );
 
-  test(
-    'a track loaded in the player during the wait is not converted',
-    () async {
-      final s = scope(
-        [_busy(), null],
-        onWait: (setPlaying) => setPlaying(
-          const TrackUI(
-            uuidId: 'u1',
-            createdAt: 0,
-            lastUpdated: 0,
-            title: 'T',
-            artist: 'A',
-            album: 'B',
-            codec: 'flac',
-            duration: 200,
-            bitrateKbps: 900,
-            sampleRateHz: 44100,
-            channels: 2,
-            hasAlbumArt: false,
-          ),
+  test('a track loaded in the player during the wait is converted', () async {
+    final s = scope(
+      [_busy(), null],
+      onWait: (setPlaying) => setPlaying(
+        const TrackUI(
+          uuidId: 'u1',
+          createdAt: 0,
+          lastUpdated: 0,
+          title: 'T',
+          artist: 'A',
+          album: 'B',
+          codec: 'flac',
+          duration: 200,
+          bitrateKbps: 900,
+          sampleRateHz: 44100,
+          channels: 2,
+          hasAlbumArt: false,
         ),
-      );
-      final error = await s.service.submit(_draft, _choice);
-      expect(error, convertWhilePlayingMessage);
-      expect(s.jobs.sends, 1);
-      expect(s.waits, [const Duration(seconds: 1)]);
-    },
-  );
+      ),
+    );
+    final error = await s.service.submit(_draft, _choice);
+    expect(error, isNull);
+    expect(s.jobs.sends, 2);
+    expect(s.waits, [const Duration(seconds: 1)]);
+  });
 }

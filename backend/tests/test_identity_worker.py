@@ -10,7 +10,6 @@ test.
 
 import logging
 import os
-import sqlite3
 from pathlib import Path
 from typing import NoReturn
 
@@ -41,6 +40,7 @@ from tests.identity_worker_fixtures import (
     sql,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 
 def _file(music: Path, name: str, content: bytes = b"audio-1") -> Path:
@@ -508,7 +508,7 @@ class _ReconcileDatabase(Database):
         pass
 
     def insert_missing_identity_rows(self, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     def set_fingerprint_availability(self, *args: object, **kwargs: object) -> int:
         return 0

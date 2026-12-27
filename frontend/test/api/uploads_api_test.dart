@@ -159,7 +159,7 @@ void main() {
     ),
   };
 
-  group('the gate (OPEN-M-11)', () {
+  group('the gate', () {
     for (final name in [
       'allocate',
       'getItem',
@@ -583,7 +583,7 @@ void main() {
     });
   });
 
-  group('review r1 #2: an abort reaches a call waiting at the gate', () {
+  group('an abort reaches a call waiting at the gate', () {
     final cases = <String, Future<Object?> Function(UploadsApi, Future<void>)>{
       'allocate': (a, abort) =>
           a.allocate(_frozenForAbort, abortTrigger: abort),
@@ -630,7 +630,7 @@ void main() {
     );
   });
 
-  group('another server answers (SC-01 rule 6)', () {
+  group('another server answers', () {
     setUp(verify);
 
     for (final name in ['allocate', 'getItem', 'cancelItem', 'putContent']) {
@@ -682,7 +682,7 @@ void main() {
       },
     );
 
-    test('a pre-Phase-7 server (no stamp) is accepted', () async {
+    test('an older server, which sends no stamp, is accepted', () async {
       server.stamp = null;
 
       final item = await api.getItem(_item);

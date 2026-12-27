@@ -39,7 +39,7 @@ void main() {
       'index holds them in the display order', () async {
     await store.insertAll(token, [
       for (var i = 0; i < 3; i++) newIntent('i-$i', index: i),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     recorder.reset();
     await store.oldestWaiting(token, limit: 2);
@@ -93,7 +93,7 @@ void main() {
     await store.insertAll(token, [
       for (var i = 0; i < runs.length; i++)
         newIntent('i-$i', index: i, runId: runs[i]),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     recorder.reset();
     final rows = await store.oldestWaiting(
@@ -132,7 +132,7 @@ void main() {
       'the table', () async {
     await store.insertAll(token, [
       for (var i = 0; i < 3; i++) newIntent('i-$i', index: i),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
 
     recorder.reset();
     await store.watchTopLevelCounts(token).first;
