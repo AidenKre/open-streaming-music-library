@@ -312,7 +312,7 @@ class UploadPublisher:
                     owner_id=prepared["owner_id"],
                     operation_uuid=prepared["operation_uuid"],
                     track=track,
-                    stat=stat,
+                    file_size=audio_identity.snapshot_size(stat),
                     fingerprinter_present=self._fingerprinter_present,
                     work_removed=work_removed,
                     now=int(self._clock()),

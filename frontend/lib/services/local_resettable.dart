@@ -44,3 +44,10 @@ abstract interface class Quiescable {
 abstract interface class LossReporter {
   Future<String?> pendingLossSummary();
 }
+
+/// Thrown by a [LossReporter] that could not count all it has: [known] is the
+/// line for what it did count.
+class PartlyCounted implements Exception {
+  PartlyCounted(this.known);
+  final String known;
+}

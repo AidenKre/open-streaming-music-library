@@ -48,9 +48,10 @@ SyncPartFacts historyFacts(
               'sync.',
         ],
         if (history.serverRegressed) ...const [
-          "The server's history looks restored from an older backup. To "
-              'recover, reset this device with Settings → Disconnect and sign '
-              "in again; history this device hasn't uploaded yet may be lost.",
+          "The server's history looks restored from an older backup. This "
+              'device sends its listens again. Once none waits to upload, '
+              'reset this device with Settings → Disconnect and sign in '
+              'again. Listens that were not sent by then may be lost.',
         ],
       ],
       conflicts: [

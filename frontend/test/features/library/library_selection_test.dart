@@ -27,14 +27,6 @@ Future<LibraryPageHarness> _selecting({
 }
 
 extension on LibraryPageHarness {
-  /// Picks the rows [names] of [tab], or takes those picks back.
-  Future<void> pick(MediaKind tab, List<String> names) async {
-    await show(tab);
-    for (final name in names) {
-      commands.tapRow(id(name));
-    }
-  }
-
   Future<LibraryState> showsPicked(int? tracks, {String? delete}) => shows(
     (state) =>
         state.picked.trackCount == tracks &&
