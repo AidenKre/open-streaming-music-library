@@ -130,11 +130,7 @@ class _FakeServer {
 
 class _FixedSettings extends SettingsNotifier {
   @override
-  Future<AppSettings> build() async => const AppSettings(
-    persistedStreamQuality: 'original',
-    downloadQuality: 'original',
-    notifyStaleDownloads: true,
-  );
+  Future<AppSettings> build() async => const AppSettings();
 }
 
 /// Track u1, downloaded as FLAC at its current revision (not stale yet).

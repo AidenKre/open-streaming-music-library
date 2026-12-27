@@ -32,8 +32,8 @@ import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
 
 void main() {
-  test('a ready file of an archive, or one that needs a duplicate decision '
-      '(7B.2d), offers Review tags; others do not', () async {
+  test('a ready file of an archive, or one that needs a duplicate decision, '
+      'offers Review tags; others do not', () async {
     final api = FakeUploadsApi();
     Map<String, dynamic> child(String uuid, String state) => {
       ...itemJson(uuid, state: state, filename: '$uuid.flac'),

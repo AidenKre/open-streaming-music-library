@@ -8,7 +8,6 @@ digest was verified unchanged, and sends the match back to pending.
 
 import contextlib
 import shutil
-import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -48,7 +47,7 @@ from tests.identity_rows import DIGEST, _identity
 from tests.owned_database import add_test_user
 from tests.recorded_conversion_tools import EXACT, _label_of, _plant, _RecordedTools
 from tests.rows import must, running_conversion_job
-from tests.sqlite_helpers import sql_dicts
+from tests.sqlite_helpers import sql_dicts, sqlite_error
 from tests.test_identity_writers import _bare_track, _current, _new_track
 from tests.tool_call_capture import tool_call
 
@@ -566,7 +565,7 @@ def test_an_in_place_identity_write_that_fails_keeps_the_job_done_and_recovery_m
     original = source.read_bytes()
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     with monkeypatch.context() as failing:
         failing.setattr(db, "write_conversion_identity", boom)
@@ -633,7 +632,7 @@ def test_an_in_place_conversion_whose_identity_write_fails_is_no_exact_copy_of_t
     assert exact_copies() == ([TrackRef(track.uuid_id)], [track.uuid_id])
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "write_conversion_identity", boom)
     conv._run_submitted(coordinator)

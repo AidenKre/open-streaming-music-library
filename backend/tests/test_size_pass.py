@@ -33,7 +33,7 @@ from tests.identity_rows import DIGEST
 from tests.manual_clock import ManualClock
 from tests.owned_database import add_test_user
 from tests.schema_fixtures import INIT_SQL
-from tests.sqlite_helpers import sql_exec, sql_rows
+from tests.sqlite_helpers import sql_exec, sql_rows, sqlite_error
 from tests.test_query_plans import _real_connect, _traced
 from tests.worker_app_fixtures import _lock_is_held
 
@@ -950,7 +950,6 @@ def test_the_real_refresh_corrects_the_columns_after_the_size_check(
 def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(
     sizes_db: _SizeDatabase, tmp_path: Path
 ) -> None:
-    import sqlite3
 
     (owner,) = _owners(sizes_db, 1)
     track = _track(sizes_db, owner, _file(tmp_path, "changed.flac", 12), size=5)
@@ -960,7 +959,7 @@ def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(
     def refused_once(rows: list[ChangedSize]) -> list[str]:
         calls.append(len(rows))
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(rows)
 
     sizes_db.changed_tracks_still_as_read = refused_once
@@ -978,7 +977,6 @@ def test_a_batch_the_database_refused_is_checked_again_in_the_next_step(
 def test_a_refused_batch_with_an_unreadable_file_counts_it_once(
     sizes_db: _SizeDatabase, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    import sqlite3
 
     (owner,) = _owners(sizes_db, 1)
     track = _track(sizes_db, owner, _file(tmp_path, "changed.flac", 12), size=5)
@@ -989,7 +987,7 @@ def test_a_refused_batch_with_an_unreadable_file_counts_it_once(
     def refused_once(rows: list[ChangedSize]) -> list[str]:
         calls.append(len(rows))
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(rows)
 
     sizes_db.changed_tracks_still_as_read = refused_once

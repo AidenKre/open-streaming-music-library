@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/suggestions.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Suggestion pools: read from local history
 /// and the local catalog over one snapshot.
