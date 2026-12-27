@@ -25,6 +25,7 @@ EXPECTED_ORDER = [
     ("upload receipts", False),
     ("upload validation", False),
     ("deletion jobs", False),
+    ("batch edits", False),
     ("storage reservations", False),
     # The janitors last.
     ("upload janitor", False),

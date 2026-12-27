@@ -122,8 +122,7 @@ class _LimitOrder extends QueryInterceptor {
       throw StateError('the write failed');
     }
     final changed = await executor.runUpdate(statement, args);
-    if (statement.contains('"upload_intents"') &&
-        args.contains(UploadIntentState.rejected)) {
+    if (statement.contains('"upload_intents"') && args.contains('rejected')) {
       final held = _held;
       _held = null;
       held?.complete();
@@ -182,7 +181,7 @@ void main() {
       final rows = await h.intents();
       final rejected = [
         for (final r in rows)
-          if (r['last_state'] == UploadIntentState.rejected) r,
+          if (r['last_state'] == 'rejected') r,
       ];
       expect(rejected, isEmpty);
       final allocations = [
@@ -209,8 +208,7 @@ void main() {
       // Two of the four are on the wire already.
       final allocated = {
         for (final r in await h.intents())
-          if (r['last_state'] != UploadIntentState.rejected)
-            r['item_uuid'] as String,
+          if (r['last_state'] != 'rejected') r['item_uuid'] as String,
       };
       expect(allocated, hasLength(4));
       while (h.api.openPuts.isNotEmpty) {
@@ -396,7 +394,7 @@ void main() {
     );
     await h.store.insertAll(h.token, [
       _new('a', 'b-1', 0, run.runId),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     await h.binding.rotate();
 
     await expectLater(
@@ -427,20 +425,20 @@ void main() {
     await h.store.insertAll(h.token, [
       for (var i = 0; i < 6; i++) _new('i$i', 'b-1', i, run.runId),
       _new('o0', 'b-2', 0, other.runId),
-    ], state: UploadIntentState.allocated);
+    ], state: .allocated);
     Future<void> set(String uuid, String state, String? code) => h.store.update(
       h.token,
       [uuid],
       lastState: Value(state),
       lastErrorCode: Value(code),
     );
-    await set('i0', ServerItemState.failed, 'storage_limit_exceeded');
-    await set('i1', ServerItemState.failed, 'upload_too_large');
-    await set('i2', ServerItemState.failed, 'validation_failed');
-    await set('i3', ServerItemState.failed, null);
-    await set('i4', UploadIntentState.rejected, 'storage_limit_exceeded');
+    await set('i0', 'failed', 'storage_limit_exceeded');
+    await set('i1', 'failed', 'upload_too_large');
+    await set('i2', 'failed', 'validation_failed');
+    await set('i3', 'failed', null);
+    await set('i4', 'rejected', 'storage_limit_exceeded');
     // i5 is still allocated, with no error.
-    await set('o0', ServerItemState.failed, 'storage_limit_exceeded');
+    await set('o0', 'failed', 'storage_limit_exceeded');
 
     expect((await h.store.selfCancelledCounts(h.token, run.runId)).all, 2);
     expect((await h.store.selfCancelledCounts(h.token, other.runId)).all, 1);
@@ -456,7 +454,7 @@ void main() {
     await h.store.insertAll(h.token, [
       _new('a', 'b-1', 0, run.runId),
       _new('b', 'b-2', 0, run.runId),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     // b-1 was sent (its answer was lost); b-2 was only prepared.
     final submissions = DurableSubmission(
       db: h.db,
@@ -511,7 +509,7 @@ void main() {
 
     final run = (await h.runs.forBinding(h.token)).single;
     expect(run.state, UploadRunState.stoppedAtLimit);
-    expect((await h.states())[cancelled], ServerItemState.cancelled);
+    expect((await h.states())[cancelled], 'cancelled');
     expect([
       for (final r in await h.submissions()) r['operation_uuid'],
     ], isNot(contains(stored)));
@@ -526,7 +524,7 @@ void main() {
     h.manager.start();
     await h.pump();
 
-    expect((await h.states())[cancelled], ServerItemState.cancelled);
+    expect((await h.states())[cancelled], 'cancelled');
     expect(api.allocations, isEmpty);
     expect(api.puts, isNotEmpty);
   });
@@ -542,7 +540,7 @@ void main() {
     await h.store.insertAll(h.token, [
       _new('a', 'b-1', 0, run.runId),
       _new('b', 'b-2', 0, run.runId),
-    ], state: UploadIntentState.allocating);
+    ], state: .allocating);
     // b-1's prepared record froze a body its rows no longer build.
     await DurableSubmission(
       db: h.db,
@@ -559,9 +557,9 @@ void main() {
     await h.pump();
 
     final states = await h.states();
-    expect(states['a'], UploadIntentState.rejected);
+    expect(states['a'], 'rejected');
     expect(h.api.allocations, hasLength(1));
-    expect(states['b'], isNot(UploadIntentState.allocating));
+    expect(states['b'], isNot('allocating'));
   });
 
   group('a refusal for the storage limit while the preparation ends', () {
@@ -649,10 +647,7 @@ void main() {
       var run = (await lh.runs.forBinding(lh.token)).single;
       expect(run.state, UploadRunState.sending);
       final refused = await lh.store.forRun(lh.token, run.runId);
-      expect(refused.map((i) => i.lastState), [
-        UploadIntentState.allocating,
-        UploadIntentState.allocating,
-      ]);
+      expect(refused.map((i) => i.lastState), ['allocating', 'allocating']);
 
       // The next pass replays the stored refusal and makes the stop. The
       // failed pass set a backoff; this pass is asked for past it.
