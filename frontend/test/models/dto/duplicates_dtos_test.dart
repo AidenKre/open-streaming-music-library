@@ -108,7 +108,7 @@ void main() {
     });
 
     test('master_present: true, false, or null for a file the server '
-        'could not check (sign-off OPEN-A-11)', () {
+        'could not check', () {
       final page = DuplicatePairPageDto.fromJson(
         _wire({
           'pairs': [

@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/models/listening_stats.dart';
+import 'package:riverpod/riverpod.dart';
 
 const _noteTimes =
     "All times are UTC. A listen counts in the day, "
