@@ -142,7 +142,7 @@ LibraryState libraryState({
   sorts: tab.sorts,
   sort: sort ?? tab.firstSort,
   searchText: searchText,
-  isDownloadedOnly: isDownloadedOnly,
+  filter: .ofDownloadedOnly(isDownloadedOnly),
   counts: counts,
   status: status,
   rows:
@@ -160,10 +160,15 @@ LibraryState libraryState({
   shuffleLibrary: shuffleLibrary,
   syncLine: syncLine,
   canRefresh: canRefresh,
-  isSelecting: false,
+  mode: const BrowseMode(),
   selectedIds: const {},
   picked: PickedItems(counts: const {}, trackCount: 0, downloadedCount: 0),
   deleteDownloadsLabel: null,
+  offersPickAction: false,
+  pickedSize: null,
+  badges: const {},
+  onDeviceIds: const {},
+  openings: 0,
 );
 
 /// The Play and Shuffle of the page. The cards of the artists have a smaller
