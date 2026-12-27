@@ -8,6 +8,7 @@ import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/allowed_motion.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/common/cover.dart';
 import 'package:frontend/ui/common/cover_printer.dart';
@@ -33,11 +34,21 @@ Set<CoverLook> lookOf(WidgetTester tester, [Finder? cover]) => {
 };
 
 /// The picture that [cover] shows, null when it shows none.
-ui.Image? pictureIn(WidgetTester tester, [Finder? cover]) => tester
-    .widgetList<RawImage>(_in(cover, RawImage))
-    .map((shown) => shown.image)
-    .nonNulls
-    .firstOrNull;
+ui.Image? pictureIn(WidgetTester tester, [Finder? cover]) =>
+    (cover ?? find.byType(Cover))
+        .evaluate()
+        .map(_pictureUnder)
+        .nonNulls
+        .firstOrNull;
+
+ui.Image? _pictureUnder(Element element) {
+  if (element.widget case RawImage(:final image?)) return image;
+  ui.Image? picture;
+  element.debugVisitOnstageChildren(
+    (child) => picture ??= _pictureUnder(child),
+  );
+  return picture;
+}
 
 bool _isIn(Finder? cover, Type part) => _in(cover, part).evaluate().isNotEmpty;
 
@@ -62,15 +73,30 @@ Future<FakeCovers> approvedCovers(WidgetTester tester, Set<int> albums) async {
   return FakeCovers(ready: pictures);
 }
 
-/// Waits until every [Cover] on the screen that has a picture shows it.
-Future<void> untilEveryPicture(WidgetTester tester) => runAsyncUntil(
-  tester,
-  () => tester
-      .widgetList<Cover>(find.byType(Cover))
-      .where((cover) => cover.coverArtId != null)
-      .every((cover) => pictureIn(tester, find.byWidget(cover)) != null),
-  reason: 'every cover to have its picture',
-);
+/// Waits until every [Cover] on the screen that has a picture shows it, for as
+/// long as further covers get theirs.
+Future<void> untilEveryPicture(
+  WidgetTester tester, {
+  Clock clock = const SystemClock(),
+}) {
+  ({int there, int missing}) count() {
+    var there = 0;
+    var missing = 0;
+    for (final element in find.byType(Cover).evaluate()) {
+      if ((element.widget as Cover).coverArtId == null) continue;
+      _pictureUnder(element) != null ? there++ : missing++;
+    }
+    return (there: there, missing: missing);
+  }
+
+  return runAsyncUntil(
+    tester,
+    () => count().missing == 0,
+    reason: 'every cover to have its picture',
+    progress: count,
+    clock: clock,
+  );
+}
 
 /// What covers find above them in the app: [covers] as their cache, whether the
 /// app is [offline], the [style] they are drawn in, what runs their [prints],
@@ -105,6 +131,12 @@ class CoverScope extends StatelessWidget {
       offlineModeProvider.overrideWith(() => offline),
       if (style case final style?) coverStyleProvider.overrideWithValue(style),
       coverPrintRunnerProvider.overrideWithValue(prints),
+      // Under another scope the outer one's printer and runner would be used.
+      coverPrinterProvider.overrideWith((ref) {
+        final printer = CoverPrinter(ref.watch(coverPrintRunnerProvider));
+        ref.onDispose(printer.dispose);
+        return printer;
+      }),
       allowedMotionProvider.overrideWithValue(
         AllowedMotion(
           rain: rains,
