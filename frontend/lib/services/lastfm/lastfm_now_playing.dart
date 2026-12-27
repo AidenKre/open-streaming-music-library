@@ -1,14 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
-
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/lastfm/lastfm_service.dart';
+import 'package:riverpod/riverpod.dart';
 
 typedef LastfmPlaybackSignal = ({
   PlayerStatus status,

@@ -30,9 +30,9 @@ import pytest
 
 import tests.conversion_fixtures as conv
 from app.models import Track
+from app.models.write_mode import WriteMode
 from app.services import metadata, track_editor
 from app.services.conversion import ConversionOrchestrator, PendingRecovery
-from app.services.track_edit import WriteMode
 from app.services.track_editor import (
     MasterWriteError,
     PendingOldMasters,
@@ -44,6 +44,7 @@ from tests.conversion_stand_ins import _write_tags, install_conversion_tools, wr
 from tests.identity_editor_fixtures import _settle
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.tool_call_capture import bound_to
 from tests.track_editor_fixtures import _add_track, _db, _lib
 
@@ -141,7 +142,7 @@ def _flush_failed_edit(
 
 @pytest.mark.parametrize(
     "failure",
-    [False, sqlite3.OperationalError("database is locked")],
+    [False, sqlite_error("database is locked")],
     ids=["answers-false", "raises"],
 )
 def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
