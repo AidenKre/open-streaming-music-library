@@ -6,7 +6,7 @@
 // does not grow with history and the candidate index changes no result.
 // EXPLAIN plans are printed as evidence only; no test asserts a wall-clock
 // time. The fixtures are generated from their seed (no committed binary).
-import 'package:drift/drift.dart' show Value, Variable;
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -271,17 +271,6 @@ void main() {
     return List.of(recorder.statements);
   }
 
-  Future<List<String>> planOf(({String sql, List<Object?> args}) s) async => [
-    for (final r
-        in await db
-            .customSelect(
-              'EXPLAIN QUERY PLAN ${s.sql}',
-              variables: [for (final a in s.args) Variable(a)],
-            )
-            .get())
-      r.read<String>('detail'),
-  ];
-
   test('every statistics and page statement searches history_events through '
       'its index; none scans it; statement counts are fixed', () async {
     final token = await snapshots.capture(
@@ -302,7 +291,7 @@ void main() {
       for (final s in statements.where(
         (s) => s.sql.contains('history_events'),
       )) {
-        final plan = await planOf(s);
+        final plan = await db.planTextsOf(s);
         // Reason: plans and statement counts are the evidence this test
         // reports.
         // ignore: avoid_print
@@ -336,32 +325,29 @@ void main() {
 
   // The candidate index is not in the schema; created here only
   // and dropped, it must not change what the ranking returns.
-  test(
-    'the spec candidate index changes no ordered 30-day track cursor',
-    () async {
-      final token = await snapshots.capture(
-        StatsRange.last30Days,
-        attribution: true,
-      );
-      List<(String, int, int)> cursors(
-        List<RankedPageEntry<dynamic, String>> es,
-      ) => [
-        for (final e in es)
-          (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
-      ];
-      final before = cursors(await traverse(tracks, token));
-      expect(before, isNotEmpty);
-      await db.customStatement(
-        'CREATE INDEX probe_spec_idx ON history_events '
-        '(kind, entity_type, occurred_at, entity_ref)',
-      );
-      final List<(String, int, int)> after;
-      try {
-        after = cursors(await traverse(tracks, token));
-      } finally {
-        await db.customStatement('DROP INDEX probe_spec_idx');
-      }
-      expect(after, before);
-    },
-  );
+  test('the candidate index changes no ordered 30-day track cursor', () async {
+    final token = await snapshots.capture(
+      StatsRange.last30Days,
+      attribution: true,
+    );
+    List<(String, int, int)> cursors(
+      List<RankedPageEntry<dynamic, String>> es,
+    ) => [
+      for (final e in es)
+        (e.cursor.key, e.cursor.listeningMicros, e.cursor.qualifiedPlays),
+    ];
+    final before = cursors(await traverse(tracks, token));
+    expect(before, isNotEmpty);
+    await db.customStatement(
+      'CREATE INDEX probe_spec_idx ON history_events '
+      '(kind, entity_type, occurred_at, entity_ref)',
+    );
+    final List<(String, int, int)> after;
+    try {
+      after = cursors(await traverse(tracks, token));
+    } finally {
+      await db.customStatement('DROP INDEX probe_spec_idx');
+    }
+    expect(after, before);
+  });
 }

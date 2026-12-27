@@ -88,6 +88,15 @@ def _run(
 def register(request: Request, credentials: Credentials = Depends(_credentials)) -> AuthResponse:
     database = request.app.state.database
     state = request.app.state
+    if not state.music_disk_there:
+        # The name of the new library folder must be free on the disk.
+        raise api_error(
+            503,
+            "library_folder_unusable",
+            "No account can be made: the server's music folder is not usable. The server's"
+            " admin needs to fix it.",
+            retryable=False,
+        )
 
     def prepare_import_folder(result: accounts.AuthResult) -> None:
         prepare_signup_import_folder(

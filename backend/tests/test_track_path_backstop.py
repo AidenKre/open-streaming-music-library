@@ -28,6 +28,7 @@ from app.services.file_ops import MoveResult
 from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer, OrganizerContext
 from tests.name_clash_rig import META, Rig
+from tests.rows import stored_tracks
 from tests.track_paths import stale_path_rows
 
 
@@ -94,9 +95,7 @@ def test_an_import_whose_row_the_database_refuses_gets_a_numbered_name(
     assert (rig.folder / "song (2).flac").read_bytes() == b"two|t"
     assert not source.exists()
     assert [t.uuid_id for t in planted] == [
-        t.uuid_id
-        for t in rig.db.get_tracks(owner_id=rig.db.owner_id)
-        if Path(t.file_path).name == name
+        t.uuid_id for t in stored_tracks(rig.db) if Path(t.file_path).name == name
     ]
     assert stale_path_rows(rig.db) == []
 

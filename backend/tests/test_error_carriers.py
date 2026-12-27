@@ -17,7 +17,7 @@ from types import ModuleType
 import pytest
 from fastapi import HTTPException
 
-from app.core.api_errors import ApiError
+from app.core.api_errors import ApiError, operation_conflict
 from app.services import deletion_errors, lastfm_errors, upload_errors
 from app.services.deletion_errors import DeletionError
 from app.services.lastfm_errors import LastfmError
@@ -471,8 +471,8 @@ UPLOAD_ROWS = [
     ),
     (
         "operation_conflict_default",
-        "operation_conflict",
-        upload_errors.operation_conflict,
+        None,
+        lambda: operation_conflict(UploadError),
         409,
         _env(
             "operation_conflict",
@@ -483,8 +483,8 @@ UPLOAD_ROWS = [
     ),
     (
         "operation_conflict_message",
-        "operation_conflict",
-        lambda: upload_errors.operation_conflict("This batch ID was used."),
+        None,
+        lambda: operation_conflict(UploadError, "This batch ID was used."),
         409,
         _env("operation_conflict", "This batch ID was used.", False),
         None,
@@ -534,6 +534,18 @@ UPLOAD_ROWS = [
         _env(
             "insufficient_storage",
             "The server ran out of disk space while preparing the import.",
+            True,
+        ),
+        None,
+    ),
+    (
+        "cover_unread",
+        "upload_cover_unread",
+        upload_errors.upload_cover_unread,
+        503,
+        _env(
+            "upload_cover_unread",
+            "The server could not read the picture in this file. Try again.",
             True,
         ),
         None,
@@ -748,8 +760,8 @@ DELETION_ROWS = [
     ),
     (
         "operation_conflict",
-        "operation_conflict",
-        deletion_errors.operation_conflict,
+        None,
+        lambda: operation_conflict(DeletionError),
         409,
         _env(
             "operation_conflict",

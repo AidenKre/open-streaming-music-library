@@ -130,6 +130,16 @@ backend/
 - At start the server creates `import-users/` and an import folder for every user, the admin included. A folder made in advance as `import-users/<name>/` is used by the user with that folder name when they sign up (letter case ignored).
 - `.staging/`, `.uploads/`, `.deleting/` and `.import-unpack/` at the top of `music/` are the server's working folders. `.import-unpack/` holds archives from import folders while they are unpacked and is emptied at each start.
 
+### When the music disk is not there
+
+At its first start the server writes one random value into the file `.server-mark` at the top of `music/` and of `import-users/`. Every later start looks for that value in `music/`. Without it, the server takes the disk for not mounted:
+
+- The log says so at ERROR.
+- The server answers and the library can be browsed, but it does not touch `music/`: uploads, edits, conversions and new accounts are refused, and imports and deletions wait.
+- To go on, mount the disk and start the server again. Waiting uploads and half-finished imports then continue.
+
+If you emptied or replaced `music/` on purpose, write the value back and start the server again. The log line has the whole command, `printf %s VALUE > .server-mark`; run it in `music/` (the file must have no line break). Tracks and uploads whose files are not there are then taken as gone. Copy the file along when you move the library to another disk.
+
 ### Backups and the database files
 
 Every database change is flushed to disk before the server confirms it (SQLite `synchronous=FULL`, with `F_FULLFSYNC` on macOS). A drive that reports a flush it has not done can still lose changes.
@@ -138,6 +148,7 @@ Every database change is flushed to disk before the server confirms it (SQLite `
 - Copy the database only while the server is stopped and no admin command is running.
 - After a clean stop, `database.db` holds everything and the `-wal` file is gone or empty.
 - A `-wal` file that is not empty after a stop holds changes `database.db` does not. Copy all three files together, or start and stop the server first.
+- After an older copy is put back, a device that has read changes made since that copy says that the server was restored, and syncs again only once it is reset (**Settings → Disconnect**).
 
 ## Import folders
 
@@ -312,6 +323,7 @@ The admin's tracks are pre-encoded at the admin's streaming quality as they are 
 | `ENABLE_UPLOAD_VALIDATION_WORKER` | `true` | `true`, `false` | Checks received uploads and finds duplicates; off leaves them validating |
 | `ENABLE_UPLOAD_COMMIT_WORKER` | `true` | `true`, `false` | Commits accepted uploads to the library; off leaves them committing |
 | `ENABLE_UPLOAD_JANITOR` | `true` | `true`, `false` | Off: nothing expires, and ended uploads are cleaned only at the next start |
+| `ENABLE_BATCH_EDIT_WORKER` | `true` | `true`, `false` | Runs the edits of more than 200 tracks; off leaves them waiting until a start with it on |
 | `ENABLE_IDENTITY_WORKER` | `true` | `true`, `false` | The background scan that computes each track's audio hash and fingerprint and finds duplicates; off stops it |
 
 ### Work pool
