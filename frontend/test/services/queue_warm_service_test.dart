@@ -135,9 +135,7 @@ void main() {
 
   // Warming is advisory; nothing in it may raise an unhandled error from its
   // timer (testWidgets fails on one).
-  _fakeTest('U20-FE-QUEUE-B-10: a failing queue read is logged, not raised', (
-    tester,
-  ) async {
+  _fakeTest('a failing queue read is logged, not raised', (tester) async {
     var requests = 0;
     _installMockClient(
       MockClient((req) async {
@@ -157,7 +155,7 @@ void main() {
     expect(requests, 0);
   });
 
-  _fakeTest('U20-FE-QUEUE-B-10: an unexpected error from the request is '
+  _fakeTest('an unexpected error from the request is '
       'logged, not raised', (tester) async {
     var requests = 0;
     _installMockClient(

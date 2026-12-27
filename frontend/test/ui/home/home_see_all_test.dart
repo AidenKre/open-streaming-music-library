@@ -52,7 +52,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      harness.wrap(
+      harness.wrapSignedIn(
         const HomePage(),
         overrides: [
           homeControlsProvider.overrideWithValue(fake),

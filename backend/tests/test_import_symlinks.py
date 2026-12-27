@@ -32,6 +32,7 @@ from app.services.ingestion import Ingestor, IngestorContext
 from app.services.pipeline import make_pipeline
 from tests.import_stand_ins import ImportProbes, write_import_mp3
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import stored_tracks
 from tests.upload_zip_fixtures import tiny_limits
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ class Server:
             self.dispatcher.dispatch(write_import_mp3(self.root / "alice" / "Lucky.mp3"))
             is ImportOutcome.IMPORTED
         )
-        [track] = self.db.get_tracks(owner_id=self.alice)
+        [track] = stored_tracks(self.db, owner_id=self.alice)
         assert track.file_path.is_relative_to(self.music / "alice")
         return track.file_path
 
@@ -132,13 +133,13 @@ def test_a_link_in_an_import_folder_is_never_imported(server: Server, target: st
 
     assert server.dispatcher.dispatch(link) is ImportOutcome.NOT_AUDIO
 
-    assert server.db.get_tracks(owner_id=server.sam) == []
+    assert stored_tracks(server.db, owner_id=server.sam) == []
     assert _entries(server.music / "sam") == []
     assert link.is_symlink() and os.readlink(link) == str(pointed)
     if before is not None:
         assert _same_file(pointed, *before)
     if target == "another user's master":
-        [track] = server.db.get_tracks(owner_id=server.alice)
+        [track] = stored_tracks(server.db, owner_id=server.alice)
         assert track.file_path == pointed
 
 
@@ -157,7 +158,7 @@ def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server: Server) 
 
     assert server.dispatcher.dispatch(link) is ImportOutcome.NOT_AUDIO
 
-    assert server.db.get_tracks(owner_id=server.sam) == []
+    assert stored_tracks(server.db, owner_id=server.sam) == []
     assert _entries(server.music / "sam") == []
     assert _entries(server.root / "sam") == ["album.zip"]
     assert link.is_symlink() and _same_file(pointed, *before)
@@ -224,9 +225,9 @@ def test_a_file_reached_through_a_linked_folder_is_never_imported(server: Server
     )
 
     assert _same_file(master, *before), "another user's master was moved or changed"
-    assert server.db.get_tracks(owner_id=server.sam) == []
+    assert stored_tracks(server.db, owner_id=server.sam) == []
     assert _entries(server.music / "sam") == []
-    [track] = server.db.get_tracks(owner_id=server.alice)
+    [track] = stored_tracks(server.db, owner_id=server.alice)
     assert track.file_path == master
 
 

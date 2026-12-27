@@ -19,6 +19,7 @@ import 'package:frontend/services/uploads/upload_manager.dart'
     show RetryOutcome;
 import 'package:frontend/services/uploads/upload_preparation.dart'
     show PreparationShortcut;
+import 'package:frontend/services/uploads/upload_record_pruner.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart' show UploadRun;
 import 'package:frontend/services/uploads/upload_types.dart'
     show UploadIntentMissing;
@@ -98,7 +99,7 @@ void main() {
       'nothing is sent before it', () async {
     await h.manager.addFiles([await h.file('a.flac', 'abc')]);
     await h.manager.cancel('u-2');
-    expect(await state('u-2'), UploadIntentState.cancelling);
+    expect(await state('u-2'), 'cancelling');
     expect(h.api.calls, isEmpty);
 
     await h.verify();
@@ -139,7 +140,7 @@ void main() {
     };
     await h.manager.cancel('u-3');
     await h.pump();
-    expect(await state('u-3'), UploadIntentState.cancelling);
+    expect(await state('u-3'), 'cancelling');
 
     h.clock.advance(const Duration(minutes: 1));
     h.timers.fire();
@@ -167,7 +168,7 @@ void main() {
     await h.pump();
 
     expect(h.api.puts.map((p) => p.itemUuid), contains('u-4'));
-    expect(await state('u-3'), UploadIntentState.cancelling);
+    expect(await state('u-3'), 'cancelling');
   });
 
   test('a file the server never knew (rejected allocation) is cancelled '
@@ -177,7 +178,7 @@ void main() {
     await h.verify();
     await h.manager.addFiles([await h.file('a.flac', 'abc')]);
     await h.pump();
-    expect(await state('u-2'), UploadIntentState.rejected);
+    expect(await state('u-2'), 'rejected');
 
     await h.manager.cancel('u-2');
     await h.pump();
@@ -321,10 +322,7 @@ void main() {
       ];
       expect(settled, [('rejected', 'cancelled')]);
       expect(h.api.calls, isNot(contains('allocate ${batchUuids.first}')));
-      expect(await firstBatchStates(), [
-        ServerItemState.cancelled,
-        ServerItemState.cancelled,
-      ]);
+      expect(await firstBatchStates(), ['cancelled', 'cancelled']);
       expect(h.api.calls.where((c) => c.startsWith('cancelItem')), isEmpty);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.sending);
@@ -345,10 +343,7 @@ void main() {
       await online();
 
       expect(h.api.calls, contains('allocate ${batchUuids.first}'));
-      expect(await firstBatchStates(), [
-        ServerItemState.cancelled,
-        ServerItemState.cancelled,
-      ]);
+      expect(await firstBatchStates(), ['cancelled', 'cancelled']);
       final run = (await h.runs.forBinding(h.token)).single;
       expect(run.state, UploadRunState.sending);
       expect([
@@ -403,10 +398,7 @@ void main() {
 
       for (final b in batchUuids) {
         expect(await recordOf(b), [('rejected', 'cancelled')]);
-        expect(await batchStates(b), [
-          ServerItemState.cancelled,
-          ServerItemState.cancelled,
-        ]);
+        expect(await batchStates(b), ['cancelled', 'cancelled']);
       }
       expect(
         (await h.runs.forBinding(h.token)).single.state,
@@ -450,10 +442,7 @@ void main() {
       await h.pump();
 
       expect(await recordOf(batchUuids.first), [('sent', null)]);
-      expect(await batchStates(batchUuids.first), [
-        UploadIntentState.cancelling,
-        UploadIntentState.cancelling,
-      ]);
+      expect(await batchStates(batchUuids.first), ['cancelling', 'cancelling']);
       expect(await recordOf(batchUuids.last), [('rejected', 'cancelled')]);
 
       final first = [
@@ -471,10 +460,7 @@ void main() {
       for (final item in first) {
         expect(h.api.calls, contains('cancelItem $item'));
       }
-      expect(await batchStates(batchUuids.first), [
-        ServerItemState.cancelled,
-        ServerItemState.cancelled,
-      ]);
+      expect(await batchStates(batchUuids.first), ['cancelled', 'cancelled']);
     });
   });
 
@@ -668,10 +654,10 @@ void main() {
 
   group('a folder upload resumed after a restart, cancelled while it is '
       'prepared', () {
-    /// A new manager finds a two-file folder upload left `preparing` and
-    /// resumes it; the first file is stored, the second one's lookup is
-    /// held. With [failCancel] the write that sets the upload `cancelled`
-    /// fails once.
+    /// A new manager (on Linux, the harness's device) finds a two-file folder
+    /// upload left `preparing` and resumes it; the first file is stored, the
+    /// second one's lookup is held. With [failCancel] the write that sets the
+    /// upload `cancelled` fails once.
     Future<({UploadHarness k, String runId, _HoldAt held})> resumed({
       required bool failCancel,
     }) async {
@@ -680,7 +666,6 @@ void main() {
       );
       addTearDown(k.dispose);
       k.offline = true; // no pass writes while Cancel is written
-      k.isMacOS = () => false;
       k.feature = const AdvertisedFeature(
         UploadsFeature(version: 1, limits: UploadLimits(maxFilesPerBatch: 1)),
         fromCache: false,

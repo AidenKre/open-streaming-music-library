@@ -4,9 +4,9 @@ import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/upload_duplicate_banners.dart';
+import 'package:frontend/models/upload_duplicate_summary.dart';
 import 'package:frontend/services/library_tools_pages.dart';
-import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
-import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 

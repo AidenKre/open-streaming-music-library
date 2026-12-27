@@ -24,7 +24,6 @@ import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/edit_outbox.dart';
@@ -36,6 +35,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
+import '../helpers/test_sync_service.dart';
 
 /// Server-side metadata of one track. Absent keys are sent as null.
 Map<String, Object?> _meta({
@@ -131,19 +131,15 @@ void main() {
         }
         if (segs.first == 'tracks' && segs.length == 2) {
           final t = serverTracks[segs[1]];
-          return t == null ? http.Response('gone', 404) : _json(t);
+          return t == null ? trackNotFound() : _json(t);
         }
         return http.Response('not found', 404);
       }),
     );
   });
 
-  Future<SyncService> sync() async => SyncService(
-    db: db,
-    api: TracksApi(api: api),
-    queueRepository: QueueRepository(db),
-    bindingToken: token,
-  );
+  Future<SyncService> sync() async =>
+      testSyncService(db, TracksApi(api: api), token);
 
   /// Serves [changes] as the next page after the current cursor and runs
   /// one real catalog sync.
@@ -268,7 +264,7 @@ void main() {
         await db.customSelect('SELECT * FROM local_counters').get(),
         isEmpty,
         reason:
-            'SC-11: reset clears the counters with the database; the '
+            'reset clears the counters with the database; the '
             'per-row DELETE trigger must not re-create them',
       );
     });
@@ -456,7 +452,7 @@ void main() {
     });
   });
 
-  group('stream propagation (SC-11)', () {
+  group('stream propagation', () {
     /// Every value a `local_counters` watcher sees for the counter.
     Future<List<int?>> watchCounter() async {
       final seen = <int?>[];

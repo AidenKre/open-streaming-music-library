@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.database import DatabaseContext
 from app.database.database import Database
+from app.database.track_writes import JournalRow
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import add_track
@@ -183,8 +184,9 @@ def test_every_recovery_step_runs_twice_with_the_same_result(
     converted_uuid = add_track(database, master, owner_id=owner)
     converted_temp = staging / f"{converted_uuid}.7.tagged.flac"
     converted_temp.write_bytes(b"converted bytes")
-    database.insert_journal_entry(
-        "convert", converted_uuid, str(master), None, str(converted_temp), owner_id=owner
+    database.insert_journal_entries(
+        [JournalRow("convert", converted_uuid, str(master), None, str(converted_temp))],
+        owner_id=owner,
     )
     # A conversion job a dead worker left running.
     conn = sqlite3.connect(db_path)

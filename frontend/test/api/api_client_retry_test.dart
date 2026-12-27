@@ -784,7 +784,7 @@ void main() {
     );
   });
 
-  group('ApiClient retry — G1: ClientException exhaustion', () {
+  group('ApiClient retry — ClientException exhaustion', () {
     test(
       'persistent ClientException exhausts to NetworkException with cause',
       () async {
@@ -807,7 +807,7 @@ void main() {
     );
   });
 
-  group('ApiClient retry — G2: mixed exception sequence', () {
+  group('ApiClient retry — mixed exception sequence', () {
     test('SocketException then 503 exhausts to ApiException(503), '
         'not NetworkException', () async {
       var calls = 0;
@@ -860,7 +860,7 @@ void main() {
     );
   });
 
-  group('ApiClient retry — G3: Retry-After on later attempts', () {
+  group('ApiClient retry — Retry-After on later attempts', () {
     test(
       'Retry-After is honored when set on attempt 2 (not just attempt 1)',
       () async {
@@ -921,7 +921,7 @@ void main() {
     });
   });
 
-  group('ApiClient retry — G4: header case sensitivity', () {
+  group('ApiClient retry — header case sensitivity', () {
     test('canonical "Retry-After" (capitalized) header is honored', () async {
       var calls = 0;
       final delays = <Duration>[];
@@ -947,7 +947,7 @@ void main() {
     });
   });
 
-  group('ApiClient retry — G5: empty body preserved', () {
+  group('ApiClient retry — empty body preserved', () {
     test(
       'exhausted 503 with empty body throws ApiException(503, "")',
       () async {
@@ -968,7 +968,7 @@ void main() {
     );
   });
 
-  group('ApiClient retry — G7: send() mid-stream failure is NOT retried', () {
+  group('ApiClient retry — send() mid-stream failure is NOT retried', () {
     test('a 200 StreamedResponse whose stream errors mid-flight '
         'escapes raw to caller', () async {
       var factoryCalls = 0;
@@ -1003,101 +1003,94 @@ void main() {
     });
   });
 
-  group(
-    'ApiClient retry — G8: NetworkException exhaustion for ALL methods',
-    () {
-      test(
-        'putJson(retry: true): persistent SocketException → NetworkException',
-        () async {
-          api = testApiClient(
-            'http://localhost:8000',
-            MockClient((req) async => throw const SocketException('down')),
-          );
-          await expectLater(
-            api.putJson(
-              ['settings', 'quality'],
-              body: {'q': '320'},
-              retry: true,
-            ),
-            throwsA(
-              isA<NetworkException>()
-                  .having((e) => e.attemptsMade, 'attemptsMade', 3)
-                  .having((e) => e.cause, 'cause', isA<SocketException>()),
-            ),
-          );
-        },
-      );
-
-      testWidgets(
-        'postJson(retry: true): persistent TimeoutException → NetworkException',
-        (tester) async {
-          api = testApiClient(
-            'http://localhost:8000',
-            MockClient((req) async {
-              await Future<void>.delayed(const Duration(seconds: 5));
-              return Response('', 200);
-            }),
-          );
-          api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
-          final outcome = expectLater(
-            api.postJson(['tracks', 'warm'], body: {}, retry: true),
-            throwsA(
-              isA<NetworkException>()
-                  .having((e) => e.attemptsMade, 'attemptsMade', 3)
-                  .having((e) => e.cause, 'cause', isA<TimeoutException>()),
-            ),
-          );
-          await tester.pump(const Duration(milliseconds: 150)); // 3 × 50ms
-          await outcome;
-          // Drain the mock's own 5s timers so none is left pending.
-          await tester.pump(const Duration(seconds: 5));
-        },
-      );
-
-      test('getBytes: persistent ClientException → NetworkException', () async {
+  group('ApiClient retry — NetworkException exhaustion for ALL methods', () {
+    test(
+      'putJson(retry: true): persistent SocketException → NetworkException',
+      () async {
         api = testApiClient(
           'http://localhost:8000',
-          MockClient((req) async => throw ClientException('reset')),
+          MockClient((req) async => throw const SocketException('down')),
         );
         await expectLater(
-          api.getBytes(['cover_art', '1']),
+          api.putJson(['settings', 'quality'], body: {'q': '320'}, retry: true),
           throwsA(
-            isA<NetworkException>().having(
-              (e) => e.cause,
-              'cause',
-              isA<ClientException>(),
-            ),
+            isA<NetworkException>()
+                .having((e) => e.attemptsMade, 'attemptsMade', 3)
+                .having((e) => e.cause, 'cause', isA<SocketException>()),
           ),
         );
-      });
+      },
+    );
 
-      test('send: persistent SocketException → NetworkException', () async {
+    testWidgets(
+      'postJson(retry: true): persistent TimeoutException → NetworkException',
+      (tester) async {
         api = testApiClient(
           'http://localhost:8000',
-          MockClient.streaming((req, body) async {
-            throw const SocketException('down');
+          MockClient((req) async {
+            await Future<void>.delayed(const Duration(seconds: 5));
+            return Response('', 200);
           }),
         );
-        await expectLater(
-          api.send(
-            () => Request(
-              'GET',
-              Uri.parse('http://localhost:8000/tracks/x/stream'),
-            ),
-          ),
+        api.setPerAttemptTimeoutForTest(const Duration(milliseconds: 50));
+        final outcome = expectLater(
+          api.postJson(['tracks', 'warm'], body: {}, retry: true),
           throwsA(
-            isA<NetworkException>().having(
-              (e) => e.cause,
-              'cause',
-              isA<SocketException>(),
-            ),
+            isA<NetworkException>()
+                .having((e) => e.attemptsMade, 'attemptsMade', 3)
+                .having((e) => e.cause, 'cause', isA<TimeoutException>()),
           ),
         );
-      });
-    },
-  );
+        await tester.pump(const Duration(milliseconds: 150)); // 3 × 50ms
+        await outcome;
+        // Drain the mock's own 5s timers so none is left pending.
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
 
-  group('ApiClient retry — G9: healthCheck on unreachable server', () {
+    test('getBytes: persistent ClientException → NetworkException', () async {
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async => throw ClientException('reset')),
+      );
+      await expectLater(
+        api.getBytes(['cover_art', '1']),
+        throwsA(
+          isA<NetworkException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<ClientException>(),
+          ),
+        ),
+      );
+    });
+
+    test('send: persistent SocketException → NetworkException', () async {
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient.streaming((req, body) async {
+          throw const SocketException('down');
+        }),
+      );
+      await expectLater(
+        api.send(
+          () => Request(
+            'GET',
+            Uri.parse('http://localhost:8000/tracks/x/stream'),
+          ),
+        ),
+        throwsA(
+          isA<NetworkException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<SocketException>(),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('ApiClient retry — healthCheck on unreachable server', () {
     test(
       'healthCheck returns unreachable HealthResult after retries exhausted',
       () async {
@@ -1127,7 +1120,7 @@ void main() {
     });
   });
 
-  group('ApiClient retry — G10: ArgumentError is caught', () {
+  group('ApiClient retry — ArgumentError is caught', () {
     test(
       'ArgumentError from the transport layer is wrapped as NetworkException',
       () async {
