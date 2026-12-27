@@ -3,6 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:frontend/ui/session_controller.dart';
 
+/// The end of a sentence that says why this device is reset before a sign-in.
+const resetsThisDevice =
+    'resets this device: the local library, downloads, queue and settings are '
+    'deleted.';
+
 /// The shared confirmation for every local reset (Disconnect, the blocked
 /// banner's Reset): a bottom sheet with explicit Cancel / confirm that pops
 /// only itself, listing [losses] ("will be lost") when there are any.

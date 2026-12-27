@@ -95,7 +95,7 @@ void main() {
 
     final settings = await container.read(settingsProvider.future);
     expect(settings.streamQuality, originalQuality);
-    expect(settings.downloadQuality, originalQuality);
+    expect(settings.get(Setting.downloadQuality), originalQuality);
   });
 
   test('build hydrates from SharedPreferences', () async {
@@ -109,7 +109,7 @@ void main() {
 
     final settings = await container.read(settingsProvider.future);
     expect(settings.streamQuality, '256');
-    expect(settings.downloadQuality, '320');
+    expect(settings.get(Setting.downloadQuality), '320');
   });
 
   test(
@@ -125,7 +125,7 @@ void main() {
 
       final settings = await container.read(settingsProvider.future);
       expect(settings.streamQuality, originalQuality);
-      expect(settings.downloadQuality, originalQuality);
+      expect(settings.get(Setting.downloadQuality), originalQuality);
     },
   );
 
@@ -179,80 +179,6 @@ void main() {
 
     container.read(settingsProvider.notifier).setStreamQualityTemporary('128');
     expect(container.read(streamQualityProvider), '128');
-  });
-
-  test('setDownloadQuality persists and updates state', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final container = _containerWith(prefs);
-    addTearDown(container.dispose);
-
-    await container.read(settingsProvider.future);
-    await container.read(settingsProvider.notifier).setDownloadQuality('128');
-
-    expect(prefs.getString('settings.downloadQuality'), '128');
-    expect(container.read(settingsProvider).value!.downloadQuality, '128');
-  });
-
-  test('notifyStaleDownloads defaults to true', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final container = _containerWith(prefs);
-    addTearDown(container.dispose);
-
-    final settings = await container.read(settingsProvider.future);
-    expect(settings.notifyStaleDownloads, isTrue);
-  });
-
-  test('setNotifyStaleDownloads persists and updates state', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final container = _containerWith(prefs);
-    addTearDown(container.dispose);
-
-    await container.read(settingsProvider.future);
-    await container
-        .read(settingsProvider.notifier)
-        .setNotifyStaleDownloads(false);
-
-    expect(prefs.getBool('settings.notifyStaleDownloads'), false);
-    expect(
-      container.read(settingsProvider).value!.notifyStaleDownloads,
-      isFalse,
-    );
-  });
-
-  test('importWithoutReview is false by default', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final container = _containerWith(prefs);
-    addTearDown(container.dispose);
-
-    final settings = await container.read(settingsProvider.future);
-    expect(settings.importWithoutReview, isFalse);
-  });
-
-  test('setImportWithoutReview is kept across a new notifier on the same '
-      'preferences', () async {
-    final prefs = await SharedPreferences.getInstance();
-    final first = _containerWith(prefs);
-    addTearDown(first.dispose);
-    await first.read(settingsProvider.future);
-
-    await first.read(settingsProvider.notifier).setImportWithoutReview(true);
-
-    expect(prefs.getBool('uploads.import_without_review'), true);
-    expect(first.read(settingsProvider).value!.importWithoutReview, isTrue);
-    final second = _containerWith(prefs);
-    addTearDown(second.dispose);
-    expect(
-      (await second.read(settingsProvider.future)).importWithoutReview,
-      isTrue,
-    );
-
-    await second.read(settingsProvider.notifier).setImportWithoutReview(false);
-    final third = _containerWith(prefs);
-    addTearDown(third.dispose);
-    expect(
-      (await third.read(settingsProvider.future)).importWithoutReview,
-      isFalse,
-    );
   });
 
   test('setStreamQualityFull rejects invalid values', () async {

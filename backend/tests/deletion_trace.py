@@ -36,7 +36,7 @@ import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Self, TypedDict, Unpack
+from typing import Self, TypedDict, Unpack, cast
 
 import pytest
 
@@ -134,12 +134,17 @@ class _RecordingLock:
         return self._real.release()
 
 
-class _RecordingLocks:
+class _RecordingLocks(TrackLocks):
+    """The world's track locks, every one taken and given back written down. The clock
+    stands still, so a wait is written as it was asked for."""
+
     def __init__(self, real: TrackLocks, rig: "DeletionRig") -> None:
+        super().__init__(clock=lambda: 0.0)
         self._real, self._rig = real, rig
 
-    def lock_for(self, uuid_id: str) -> _RecordingLock:
-        return _RecordingLock(self._real.lock_for(uuid_id), self._rig, uuid_id)
+    def lock_for(self, key: str) -> threading.Lock:
+        # The two methods of a lock its callers use.
+        return cast("threading.Lock", _RecordingLock(self._real.lock_for(key), self._rig, key))
 
 
 class _RecordingCache(SpyCache):

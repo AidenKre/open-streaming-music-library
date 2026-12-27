@@ -89,7 +89,7 @@ void main() {
   });
 
   test('a report from an earlier connection is dropped once a newer one '
-      'verified (review 7B.1a #2)', () async {
+      'verified', () async {
     await verify();
     final first = connection;
     await verify(); // an appResume edge re-verified the bound server

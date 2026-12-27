@@ -1,13 +1,13 @@
 // Statistics are SQL aggregates over the existing history index, never a
 // Dart-side scan of events. The query plans are printed as evidence.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'listening_stats_workbook.dart';
 
 /// Records every SELECT reaching SQLite with its arguments and row count.
@@ -36,7 +36,7 @@ void main() {
 
   setUp(() async {
     recorder = _Recorder();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+    db = AppDatabase(memoryExecutor().interceptWith(recorder));
     await workbook.seed(db);
     repo = ListeningStatsRepository(db, BrowseRepository(db));
   });

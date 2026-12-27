@@ -35,6 +35,7 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 
 def _outcome(world: World, op: str, uuid_id: str) -> tuple[str, str | None]:
@@ -152,7 +153,7 @@ def test_a_database_failure_at_the_commit_restores_the_master(
     op = accept_job(world, (uuid_id, rev))
 
     def failing(conn: sqlite3.Connection, uuid: str, *, owner_id: int) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(world.db, "_delete_track_in", failing)
 
