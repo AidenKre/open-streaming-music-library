@@ -154,6 +154,8 @@ class SyncService {
             searchBefore,
             parentsPruned: page.parentRowsPruned > 0,
           );
+          // Without a change the mark stays too: this device holds nothing that
+          // an older copy of the server could lack.
           if (newCursor != null) {
             await _cursors.write(
               SyncStream.catalog,
