@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
@@ -24,6 +25,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.operation_receipts import OperationConflict
 from app.library import folder_entry_refusal, is_plain_folder_name
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
 from app.models.uploads import CommitOperation, CommitRequest
 from app.services import (
@@ -49,7 +51,6 @@ from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
     commit_disk_full,
-    operation_conflict,
     tag_write_failed,
     tag_write_unsupported,
     upload_commit_failed,
@@ -147,7 +148,7 @@ def accept(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "replay":
@@ -269,17 +270,6 @@ _UNFINISHED_IMPORT_LINE = (
 )
 IMPORT_TAG_WRITE_HEADROOM_BYTES = 1024 * 1024  # a tag write may grow the file
 _COPY_CHUNK_BYTES = 1024 * 1024
-_FINAL_FIELDS = (
-    "title",
-    "artist",
-    "album",
-    "album_artist",
-    "year",
-    "date",
-    "genre",
-    "track_number",
-    "disc_number",
-)
 
 
 def _final_stem(display_name: str, track_uuid: str, extension: str) -> str:
@@ -430,7 +420,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._after_prepared = after_prepared
         self._resume_at: dict[_ImportKey, _KeptImport] = {}
         self._seam = seam
-        self._waiting_work = waiting_work
+        self.waiting_work = waiting_work
         self._failures: dict[_ListKey, _UnrecordedFailure] = {}
         self._releases: dict[_ListKey, _UnreleasedLease] = {}
         self._failures_due: set[_ListKey] = set()
@@ -718,12 +708,12 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         Without a list of waiting work it is tried again one ``idle_poll_s`` of
         the clock later; with one it waits on the list, which names it to the
         operator once and hands it back."""
-        if self._waiting_work is None:
+        if self.waiting_work is None:
             self._resume_at[key] = _KeptImport(level, self._clock() + self._idle_poll_s)
             return
         owner, operation = key
         self._resume_at[key] = _KeptImport(level, None)
-        self._waiting_work.wait(
+        self.waiting_work.wait(
             ("upload commit hand-over", owner, operation),
             None,
             _UNFINISHED_IMPORT_LINE.format(owner),
@@ -748,9 +738,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._resume_at.pop(key, None)
         with self._failures_lock:
             self._unfinished_due_keys.discard(key)
-        if self._waiting_work is not None:
+        if self.waiting_work is not None:
             owner, operation = key
-            self._waiting_work.forget(("upload commit hand-over", owner, operation))
+            self.waiting_work.forget(("upload commit hand-over", owner, operation))
 
     def _fail(self, claimed: dict, exc: BaseException, state: _ClaimState) -> str:
         """The one failure handler of steps 1-2: remove this operation's own work
@@ -804,13 +794,13 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         # Reason: Any failed write is sorted below: waited on, or logged and given back.
         except Exception as e:  # noqa: BLE001
-            if self._waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
+            if self.waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
                 with self._failures_lock:
                     self._failures[key] = _UnrecordedFailure(
                         claimed, exc, error, item_state, removed, state
                     )
                     self._failures_due.discard(key)
-                self._waiting_work.wait(
+                self.waiting_work.wait(
                     key, None, _UNRECORDED_FAILURE_LINE, functools.partial(self._failure_due, key)
                 )
                 return "error"
@@ -897,7 +887,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
             self._failures_due.discard(key)
         if known:
-            not_none(self._waiting_work, "the list of waiting work").forget(key)
+            not_none(self.waiting_work, "the list of waiting work").forget(key)
 
     def _give_back(self, claimed: dict, state: _ClaimState) -> None:
         """No result was written: release the work reservation and the leases.
@@ -925,11 +915,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 owed = key in self._releases
             if not owed:  # once per wait, not at each look
                 log.warning("commit lease not released: %s", type(e).__name__)
-            if self._waiting_work is not None and is_disk_full(e):
+            if self.waiting_work is not None and is_disk_full(e):
                 with self._failures_lock:
                     self._releases[key] = _UnreleasedLease(claimed, state)
                     self._failures_due.discard(key)
-                self._waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
+                self.waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
                 return
         self._forget_failure(key)
 
@@ -1002,7 +992,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         tags = probed["tags"]
         final = {
             "v": 1,
-            **{k: tags.get(k) for k in _FINAL_FIELDS},
+            **{spec.key: tags.get(spec.key) for spec in EDIT_FIELD_SPECS},
             "codec": probed["codec"],
             "duration": probed["duration_s"],
             "bitrate_kbps": probed["bitrate_kbps"],
@@ -1014,7 +1004,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         final.update(edits)
         for key in organizer.NFC_TEXT_FIELDS:
             if key in final:
-                final[key] = organizer.nfc_text(final[key])
+                final[key] = metadata.nfc_text(final[key])
         return final
 
     def _make_work_copy(

@@ -149,7 +149,7 @@ void main() {
     expect(d.pending, 1);
   });
 
-  test('frozen listens and the last listen error are shown (§7)', () async {
+  test('frozen listens and the last listen error are shown', () async {
     final c = scope(runner: _RecordingRunner());
     c.listen(historyDiagnosticsProvider, (_, _) {});
     await next(c, (d) => d.frozenListens == 0 && d.listenError == null);

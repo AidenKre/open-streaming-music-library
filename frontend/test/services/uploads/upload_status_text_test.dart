@@ -9,6 +9,7 @@ import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
 import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
+import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_folder_walk.dart'
     show archivesNotIncludedText;
 import 'package:frontend/services/uploads/upload_manager.dart'
@@ -48,7 +49,6 @@ UploadBatch _batch(String id, UploadTally? tally) => UploadBatch(
   updatedAt: 1,
   itemCount: tally?.total ?? 0,
   stateCounts: const {},
-  itemsPath: '/tracks/uploads/$id/items',
   tally: tally,
 );
 
@@ -86,33 +86,32 @@ const _codes = <String?>[
 /// Text a user must never see: a snake_case code, a path, a UUID.
 final _leak = RegExp(r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-');
 
+const _unsentRows = <UploadItemState, int>{.allocating: 100, .allocated: 196};
+
 void main() {
   group('the reason a file is held', () {
     test('each reason has its own line for a review_ready item', () {
       expect(
-        uploadStatusText(
-          'review_ready',
-          holdReason: UploadHoldReason.needsTags,
-        ),
+        uploadStatusText(.reviewReady, holdReason: UploadHoldReason.needsTags),
         'Missing a title or an artist',
       );
       expect(
         uploadStatusText(
-          'review_ready',
+          .reviewReady,
           holdReason: UploadHoldReason.checkIncomplete,
         ),
         'Could not be imported automatically',
       );
       expect(
         uploadStatusText(
-          'review_ready',
+          .reviewReady,
           holdReason: UploadHoldReason.importFailed,
         ),
         'Import failed',
       );
       expect(
         uploadStatusText(
-          'review_ready',
+          .reviewReady,
           holdReason: UploadHoldReason.sameAudioOtherTags,
         ),
         'Same audio as a track in your library, with other tags',
@@ -120,14 +119,14 @@ void main() {
     });
 
     test('no reason reads Ready for review', () {
-      expect(uploadStatusText('review_ready'), 'Ready for review');
+      expect(uploadStatusText(.reviewReady), 'Ready for review');
       expect(holdReasonText(null), 'Ready for review');
     });
 
     test('a library change keeps its own line, whatever the reason', () {
       expect(
         uploadStatusText(
-          'review_ready',
+          .reviewReady,
           errorCode: 'upload_library_changed',
           holdReason: UploadHoldReason.importFailed,
         ),
@@ -138,7 +137,7 @@ void main() {
     test('a server-made duplicate_conflict keeps Needs a decision', () {
       expect(
         uploadStatusText(
-          'duplicate_conflict',
+          .duplicateConflict,
           holdReason: UploadHoldReason.sameAudioOtherTags,
         ),
         'Needs a decision',
@@ -147,7 +146,7 @@ void main() {
 
     test('uploadItemTexts passes the reason to the status line', () {
       final t = uploadItemTexts(
-        'review_ready',
+        UploadItemState.reviewReady,
         bytesHere: true,
         paused: false,
         fromOtherDevice: false,
@@ -159,33 +158,33 @@ void main() {
 
   group('status', () {
     test('every state has its own plain status', () {
-      expect(uploadStatusText('allocating'), 'Queued');
-      expect(uploadStatusText('allocated'), 'Queued');
-      expect(uploadStatusText('transferring'), 'Uploading');
-      expect(uploadStatusText('receiving'), 'Uploading');
-      expect(uploadStatusText('validating'), 'Checking');
-      expect(uploadStatusText('review_ready'), 'Ready for review');
-      expect(uploadStatusText('committing'), 'Importing');
-      expect(uploadStatusText('imported'), 'Imported');
-      expect(uploadStatusText('duplicate'), 'Already in your library');
-      expect(uploadStatusText('expanded'), 'Archive unpacked');
-      expect(uploadStatusText('failed'), 'Failed');
-      expect(uploadStatusText('duplicate_conflict'), 'Needs a decision');
-      expect(uploadStatusText('expired'), 'Expired');
-      expect(uploadStatusText('cancelled'), 'Cancelled');
-      expect(uploadStatusText('cancelling'), 'Cancelling');
-      expect(uploadStatusText('source_changed'), 'File changed');
-      expect(uploadStatusText('needs_reselect'), 'Reselect file to retry');
-      expect(uploadStatusText('rejected'), 'Not accepted');
+      expect(uploadStatusText(.allocating), 'Queued');
+      expect(uploadStatusText(.allocated), 'Queued');
+      expect(uploadStatusText(.transferring), 'Uploading');
+      expect(uploadStatusText(.receiving), 'Uploading');
+      expect(uploadStatusText(.validating), 'Checking');
+      expect(uploadStatusText(.reviewReady), 'Ready for review');
+      expect(uploadStatusText(.committing), 'Importing');
+      expect(uploadStatusText(.imported), 'Imported');
+      expect(uploadStatusText(.duplicate), 'Already in your library');
+      expect(uploadStatusText(.expanded), 'Archive unpacked');
+      expect(uploadStatusText(.failed), 'Failed');
+      expect(uploadStatusText(.duplicateConflict), 'Needs a decision');
+      expect(uploadStatusText(.expired), 'Expired');
+      expect(uploadStatusText(.cancelled), 'Cancelled');
+      expect(uploadStatusText(.cancelling), 'Cancelling');
+      expect(uploadStatusText(.sourceChanged), 'File changed');
+      expect(uploadStatusText(.needsReselect), 'Reselect file to retry');
+      expect(uploadStatusText(.rejected), 'Not accepted');
     });
 
-    test('a busy slot is "Waiting for the server", not an error (O13)', () {
+    test('a busy slot is "Waiting for the server", not an error', () {
       expect(
-        uploadStatusText('allocated', errorCode: 'upload_slots_busy'),
+        uploadStatusText(.allocated, errorCode: 'upload_slots_busy'),
         'Waiting for the server',
       );
       expect(
-        uploadDetailText('allocated', errorCode: 'upload_slots_busy'),
+        uploadDetailText(.allocated, errorCode: 'upload_slots_busy'),
         isNot(contains('failed')),
       );
     });
@@ -196,17 +195,17 @@ void main() {
         'upload_idle_timeout',
         'upload_incomplete',
       ]) {
-        expect(uploadStatusText('allocated', errorCode: code), 'Queued');
+        expect(uploadStatusText(.allocated, errorCode: code), 'Queued');
         expect(
-          uploadDetailText('allocated', errorCode: code),
+          uploadDetailText(.allocated, errorCode: code),
           'The upload was interrupted. It will start again.',
         );
       }
     });
 
     test('a state this client does not know reads as unknown', () {
-      expect(uploadStatusText('teleporting'), 'Unknown status');
-      expect(uploadDetailText('teleporting'), isNull);
+      expect(uploadStatusText(.unknown), 'Unknown status');
+      expect(uploadDetailText(.unknown), isNull);
     });
   });
 
@@ -216,7 +215,7 @@ void main() {
       for (final state in ['rejected', 'failed']) {
         expect(
           uploadDetailText(
-            state,
+            .of(state),
             errorCode: 'storage_limit_exceeded',
             displayName: 'Song.flac',
           ),
@@ -224,17 +223,17 @@ void main() {
           reason: state,
         );
         expect(
-          uploadDetailText(state, errorCode: 'storage_limit_exceeded'),
+          uploadDetailText(.of(state), errorCode: 'storage_limit_exceeded'),
           storageLimitFileText,
           reason: '$state without a name',
         );
       }
       expect(
-        uploadStatusText('rejected', errorCode: 'storage_limit_exceeded'),
+        uploadStatusText(.rejected, errorCode: 'storage_limit_exceeded'),
         'Not accepted',
       );
       expect(
-        uploadStatusText('failed', errorCode: 'storage_limit_exceeded'),
+        uploadStatusText(.failed, errorCode: 'storage_limit_exceeded'),
         'Failed',
       );
     });
@@ -244,7 +243,7 @@ void main() {
       for (final name in ['Album.ZIP', 'album.zip', 'Album.Zip']) {
         expect(
           uploadDetailText(
-            'failed',
+            .failed,
             errorCode: 'storage_limit_exceeded',
             displayName: name,
           ),
@@ -254,7 +253,7 @@ void main() {
       }
       expect(
         uploadDetailText(
-          'failed',
+          .failed,
           errorCode: 'storage_limit_exceeded',
           displayName: 'zip.flac',
         ),
@@ -264,7 +263,7 @@ void main() {
 
     test('uploadItemTexts passes the name to the detail', () {
       final texts = uploadItemTexts(
-        'failed',
+        UploadItemState.failed,
         errorCode: 'storage_limit_exceeded',
         bytesHere: true,
         paused: false,
@@ -305,19 +304,19 @@ void main() {
         'cancelled',
         'cancelling',
       ]) {
-        expect(uploadDetailText(s), isNull, reason: s);
+        expect(uploadDetailText(.of(s)), isNull, reason: s);
       }
-      expect(uploadDetailText('allocated'), isNull);
+      expect(uploadDetailText(.allocated), isNull);
     });
 
     test('the reselect states tell the user what to do', () {
       expect(
-        uploadDetailText('needs_reselect'),
+        uploadDetailText(.needsReselect),
         'This app can no longer open the file. Pick the same file again to '
         'continue.',
       );
       expect(
-        uploadDetailText('source_changed'),
+        uploadDetailText(.sourceChanged),
         'The file changed after it was picked. Pick the original file again, '
         'or cancel it and add it again.',
       );
@@ -326,31 +325,31 @@ void main() {
     test('failed and rejected items explain the server error in words', () {
       for (final state in ['failed', 'rejected']) {
         expect(
-          uploadDetailText(state, errorCode: 'upload_too_large'),
+          uploadDetailText(.of(state), errorCode: 'upload_too_large'),
           'This file is larger than the server accepts.',
         );
         expect(
-          uploadDetailText(state, errorCode: 'upload_limit_exceeded'),
+          uploadDetailText(.of(state), errorCode: 'upload_limit_exceeded'),
           'This upload is over a limit set by the server.',
         );
         expect(
-          uploadDetailText(state, errorCode: 'upload_digest_mismatch'),
+          uploadDetailText(.of(state), errorCode: 'upload_digest_mismatch'),
           'The server received different bytes than the file you picked.',
         );
         expect(
-          uploadDetailText(state, errorCode: 'upload_length_mismatch'),
+          uploadDetailText(.of(state), errorCode: 'upload_length_mismatch'),
           'The server received different bytes than the file you picked.',
         );
         expect(
-          uploadDetailText(state, errorCode: 'upload_write_failed'),
+          uploadDetailText(.of(state), errorCode: 'upload_write_failed'),
           'The server could not store the file.',
         );
         expect(
-          uploadDetailText(state, errorCode: 'upload_item_not_receivable'),
+          uploadDetailText(.of(state), errorCode: 'upload_item_not_receivable'),
           'The server no longer accepts this file.',
         );
         expect(
-          uploadDetailText(state, errorCode: 'source_unavailable'),
+          uploadDetailText(.of(state), errorCode: 'source_unavailable'),
           "The file couldn't be read.",
         );
         // Unknown, missing or hostile codes: one generic sentence.
@@ -360,7 +359,7 @@ void main() {
           '/Users/someone/Music/x.flac',
         ]) {
           expect(
-            uploadDetailText(state, errorCode: code),
+            uploadDetailText(.of(state), errorCode: code),
             "The upload couldn't be completed.",
             reason: '$state $code',
           );
@@ -373,7 +372,7 @@ void main() {
           'Some files from this archive are still held on the server. '
           'Cancel the archive, then add it again.';
       expect(
-        uploadDetailText('failed', errorCode: 'upload_archive_children_held'),
+        uploadDetailText(.failed, errorCode: 'upload_archive_children_held'),
         sentence,
       );
       expect(retryOutcomeText(RetryOutcome.archiveChildrenHeld), sentence);
@@ -385,11 +384,11 @@ void main() {
 
     test('duplicate_conflict and expired explain what happened', () {
       expect(
-        uploadDetailText('duplicate_conflict'),
+        uploadDetailText(.duplicateConflict),
         'A matching track was added to your library after review.',
       );
       expect(
-        uploadDetailText('expired'),
+        uploadDetailText(.expired),
         'This file was kept too long without being imported. Add it again '
         'to upload it.',
       );
@@ -399,8 +398,8 @@ void main() {
   test('no state and code ever produce a code, a path or an ID', () {
     for (final state in [..._states, 'teleporting']) {
       for (final code in _codes) {
-        final status = uploadStatusText(state, errorCode: code);
-        final detail = uploadDetailText(state, errorCode: code);
+        final status = uploadStatusText(.of(state), errorCode: code);
+        final detail = uploadDetailText(.of(state), errorCode: code);
         for (final text in [status, ?detail]) {
           expect(text, isNot(matches(_leak)), reason: '$state / $code');
           expect(text.trim(), isNotEmpty);
@@ -457,12 +456,12 @@ void main() {
   });
 
   test('a transfer without a network is paused; other states ignore it', () {
-    expect(uploadStatusText('transferring', paused: true), 'Paused');
-    expect(uploadStatusText('receiving', paused: true), 'Paused');
-    expect(uploadStatusText('review_ready', paused: true), 'Ready for review');
+    expect(uploadStatusText(.transferring, paused: true), 'Paused');
+    expect(uploadStatusText(.receiving, paused: true), 'Paused');
+    expect(uploadStatusText(.reviewReady, paused: true), 'Ready for review');
     expect(
       uploadStatusText(
-        'allocated',
+        .allocated,
         errorCode: 'upload_slots_busy',
         paused: true,
       ),
@@ -472,23 +471,23 @@ void main() {
 
   // A transfer the server refused for space stays `allocated` and is sent
   // again on its own (paced); it says so, never a bare "Queued".
-  group('TR-UPLOAD-02 a transfer waiting for space', () {
+  group('a transfer waiting for space', () {
     test('status and detail per storage refusal', () {
-      for (final code in ['insufficient_storage', 'free_space_unknown']) {
-        expect(
-          uploadStatusText('allocated', errorCode: code),
-          'Waiting for space',
-          reason: code,
-        );
-      }
       expect(
-        uploadDetailText('allocated', errorCode: 'insufficient_storage'),
+        uploadStatusText(.allocated, errorCode: 'insufficient_storage'),
+        'Waiting for space',
+      );
+      expect(
+        uploadDetailText(.allocated, errorCode: 'insufficient_storage'),
         "The server doesn't have enough free space right now. This file "
         'will be sent when space is free.',
       );
       // Unknown is not a shortage.
+      const unknown = 'free_space_unknown';
+      final status = uploadStatusText(.allocated, errorCode: unknown);
+      expect(status, 'Waiting for the server');
       expect(
-        uploadDetailText('allocated', errorCode: 'free_space_unknown'),
+        uploadDetailText(.allocated, errorCode: unknown),
         "The server can't check its free space right now. This file will "
         'be sent when it can.',
       );
@@ -503,7 +502,7 @@ void main() {
         'device cannot find it. Add the file again to upload it.';
     expect(
       uploadDetailText(
-        'failed',
+        .failed,
         errorCode: 'upload_source_missing',
         bytesHere: false,
       ),
@@ -511,7 +510,7 @@ void main() {
     );
     expect(
       uploadDetailText(
-        'failed',
+        .failed,
         errorCode: 'upload_source_missing',
         bytesHere: false,
         retryOffered: false,
@@ -530,9 +529,9 @@ void main() {
       'free_space_unknown',
     ]) {
       test(code, () {
-        final withRetry = uploadDetailText('failed', errorCode: code)!;
+        final withRetry = uploadDetailText(.failed, errorCode: code)!;
         final without = uploadDetailText(
-          'failed',
+          .failed,
           errorCode: code,
           retryOffered: false,
         )!;
@@ -540,7 +539,7 @@ void main() {
         expect(without, isNot(contains('Try again')));
         expect(
           without,
-          uploadDetailText('failed', errorCode: code, fromArchive: true),
+          uploadDetailText(.failed, errorCode: code, fromArchive: true),
         );
       });
     }
@@ -548,14 +547,14 @@ void main() {
     test('a lost server copy with the bytes here', () {
       expect(
         uploadDetailText(
-          'failed',
+          .failed,
           errorCode: 'upload_source_missing',
           retryOffered: false,
         ),
         'The server no longer has the received file.',
       );
       expect(
-        uploadDetailText('failed', errorCode: 'upload_source_missing'),
+        uploadDetailText(.failed, errorCode: 'upload_source_missing'),
         'The server no longer has the received file. Try again to send it.',
       );
     });
@@ -626,12 +625,12 @@ void main() {
       test(code, () {
         for (final state in ['failed', 'rejected']) {
           expect(
-            uploadDetailText(state, errorCode: code, fromArchive: true),
+            uploadDetailText(.of(state), errorCode: code, fromArchive: true),
             archive,
             reason: '$state, a file of an archive',
           );
           expect(
-            uploadDetailText(state, errorCode: code),
+            uploadDetailText(.of(state), errorCode: code),
             single,
             reason: '$state, a single file',
           );
@@ -644,14 +643,14 @@ void main() {
   // as `expired`. Its real end is unknown (an item left `committing` was
   // most likely imported), so the detail must not claim it was never
   // imported.
-  test('TR-UPLOAD-05 r4 a forgotten batch does not claim the file was never '
+  test('a forgotten batch does not claim the file was never '
       'imported', () {
     expect(
-      uploadStatusText('expired', errorCode: 'upload_batch_not_found'),
+      uploadStatusText(.expired, errorCode: 'upload_batch_not_found'),
       'Expired',
     );
     expect(
-      uploadDetailText('expired', errorCode: 'upload_batch_not_found'),
+      uploadDetailText(.expired, errorCode: 'upload_batch_not_found'),
       'The server no longer has a record of this upload. Check your '
       "library, and add the file again if it isn't there.",
     );
@@ -659,13 +658,13 @@ void main() {
 
   // A transfer the server could not store stays `allocated` and is sent
   // again on its own; it says so, never a bare "Queued".
-  test('TR-UPLOAD-02 r4 a transfer the server could not store', () {
+  test('a transfer the server could not store', () {
     expect(
-      uploadStatusText('allocated', errorCode: 'upload_write_failed'),
+      uploadStatusText(.allocated, errorCode: 'upload_write_failed'),
       'Waiting for the server',
     );
     expect(
-      uploadDetailText('allocated', errorCode: 'upload_write_failed'),
+      uploadDetailText(.allocated, errorCode: 'upload_write_failed'),
       "The server couldn't store the file. It will be sent again.",
     );
   });
@@ -698,19 +697,19 @@ void main() {
     String? lineOf(
       UploadRun r, {
       required bool connected,
-      Map<String, int> rows = const {},
+      Map<UploadItemState, int> rows = const {},
     }) => runLine(UploadRunSummary(r, rows), connected: connected);
 
     test('a sending run with nothing left to do reads as a finished one: no '
         'pause line, connected or not', () {
-      final finished = UploadRunSummary(run('sending'), {'imported': 3});
+      final finished = UploadRunSummary(run('sending'), {.imported: 3});
       expect(finished.nothingLeftToDo, isTrue);
       expect(runLine(finished, connected: false), isNull);
       expect(runLine(finished, connected: true), isNull);
       // With a file still to send the same run is paused.
       expect(
         runLine(
-          UploadRunSummary(run('sending'), {'allocated': 1}),
+          UploadRunSummary(run('sending'), {.allocated: 1}),
           connected: false,
         ),
         'Paused: not connected to the server',
@@ -763,7 +762,7 @@ void main() {
     test('preparing or sending and not connected: the paused line', () {
       for (final state in ['preparing', 'sending']) {
         expect(
-          lineOf(run(state), connected: false, rows: {'allocated': 1}),
+          lineOf(run(state), connected: false, rows: {.allocated: 1}),
           'Paused: not connected to the server',
           reason: state,
         );
@@ -852,7 +851,7 @@ void main() {
       // batch whose tally is not known).
       UploadRunSummary summaryOf(
         UploadRun r,
-        Map<String, int> rows, {
+        Map<UploadItemState, int> rows, {
         List<UploadTally?>? tallies,
       }) {
         final batches = [
@@ -876,7 +875,7 @@ void main() {
 
       String? folderLine(
         UploadRun r,
-        Map<String, int> rows, {
+        Map<UploadItemState, int> rows, {
         List<UploadTally?>? tallies,
         bool connected = true,
       }) => runLine(summaryOf(r, rows, tallies: tallies), connected: connected);
@@ -884,13 +883,13 @@ void main() {
       test('counts the files waiting for bytes and those not prepared yet', () {
         expect(
           folderLine(run('needs_folder', found: 1300, prepared: 100), {
-            'allocated': 40,
+            .allocated: 40,
           }),
           'Choose the folder again to continue (1,240 files left)',
         );
         expect(
           folderLine(run('needs_folder', found: 10, prepared: 10), {
-            'allocated': 1,
+            .allocated: 1,
           }),
           'Choose the folder again to continue (1 file left)',
         );
@@ -906,16 +905,16 @@ void main() {
         // stored (325 rows, 300 waiting for bytes, 75 files never reached).
         expect(
           folderLine(run('needs_folder', found: 400, prepared: 300), {
-            'allocated': 300,
-            'imported': 25,
+            .allocated: 300,
+            .imported: 25,
           }),
           'Choose the folder again to continue (375 files left)',
         );
         // The counts agree: 20 imported, 130 waiting, 250 never prepared.
         expect(
           folderLine(run('needs_folder', found: 400, prepared: 150), {
-            'allocated': 130,
-            'imported': 20,
+            .allocated: 130,
+            .imported: 20,
           }),
           'Choose the folder again to continue (380 files left)',
         );
@@ -924,7 +923,7 @@ void main() {
       test('no count when the files found are unknown or none is left', () {
         expect(
           folderLine(run('needs_folder', found: null, prepared: null), {
-            'allocated': 7,
+            .allocated: 7,
           }),
           'Choose the folder again to continue',
         );
@@ -938,8 +937,8 @@ void main() {
           'rows, not a tally of nothing', () {
         expect(
           folderLine(folderRun(), {
-            'allocated': 296,
-            'transferring': 4,
+            .allocated: 296,
+            .transferring: 4,
           }, tallies: const []),
           'Choose the folder again to continue (400 files left)',
         );
@@ -957,7 +956,7 @@ void main() {
         expect(
           folderLine(
             folderRun(),
-            {'allocating': 100, 'allocated': 200},
+            {.allocating: 100, .allocated: 200},
             tallies: [_tally(queued: 200)],
           ),
           'Choose the folder again to continue (400 files left)',
@@ -969,7 +968,7 @@ void main() {
         // Killed while 4 files were sent: the server imported them, their
         // rows here still read as transferring.
         final r = folderRun();
-        const rows = {'allocating': 100, 'allocated': 196, 'transferring': 4};
+        const rows = {..._unsentRows, UploadItemState.transferring: 4};
         final tallies = [_tally(imported: 4, queued: 196)];
         expect(
           summaryOf(r, rows, tallies: tallies).tallyLine,
@@ -985,7 +984,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 400),
-            {'allocated': 250, 'imported': 150},
+            {.allocated: 250, .imported: 150},
             tallies: [_tally(queued: 250, imported: 150)],
           ),
           'Choose the folder again to continue (250 files left)',
@@ -997,7 +996,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 400),
-            {'allocated': 250, 'imported': 150},
+            {.allocated: 250, .imported: 150},
             tallies: [
               _tally(
                 queued: 250,
@@ -1016,7 +1015,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 400),
-            {'allocated': 246, 'transferring': 4, 'imported': 150},
+            {.allocated: 246, .transferring: 4, .imported: 150},
             tallies: [_tally(queued: 246, uploading: 4, imported: 150)],
           ),
           'Choose the folder again to continue (250 files left)',
@@ -1028,7 +1027,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 400),
-            {'allocated': 200, 'cancelled': 50, 'imported': 150},
+            {.allocated: 200, .cancelled: 50, .imported: 150},
             tallies: [_tally(queued: 200, cancelled: 50, imported: 150)],
           ),
           'Choose the folder again to continue (200 files left)',
@@ -1036,7 +1035,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 400),
-            {'allocated': 250, 'imported': 150},
+            {.allocated: 250, .imported: 150},
             tallies: [_tally(queued: 200, cancelled: 50, imported: 150)],
           ),
           'Choose the folder again to continue (200 files left)',
@@ -1047,7 +1046,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 400, leftOut: 10, alreadyOnServer: 20),
-            {'allocated': 370},
+            {.allocated: 370},
             tallies: [_tally(queued: 370)],
           ),
           'Choose the folder again to continue (370 files left)',
@@ -1060,7 +1059,7 @@ void main() {
         expect(
           folderLine(
             folderRun(prepared: 120, leftOut: 4),
-            {'allocated': 296},
+            {.allocated: 296},
             tallies: [_tally(queued: 296)],
           ),
           'Choose the folder again to continue (396 files left)',
@@ -1070,7 +1069,7 @@ void main() {
       test('a tally not known yet: the rows here count the files that wait '
           'for bytes', () {
         final r = folderRun();
-        const rows = {'allocating': 100, 'allocated': 196, 'imported': 4};
+        const rows = {..._unsentRows, UploadItemState.imported: 4};
         final tallies = [_tally(imported: 4, queued: 196), null];
         expect(summaryOf(r, rows, tallies: tallies).tallyLine, isNull);
         expect(
@@ -1084,7 +1083,7 @@ void main() {
         expect(
           folderLine(
             folderRun(found: null),
-            {'allocated': 7},
+            {.allocated: 7},
             tallies: [_tally(queued: 7)],
           ),
           'Choose the folder again to continue',
@@ -1099,7 +1098,7 @@ void main() {
         );
         expect(
           folderLine(run('needs_folder', found: 1300, prepared: 100), {
-            'allocated': 40,
+            .allocated: 40,
           }),
           'Choose the folder again to continue (1,240 files left)',
         );
@@ -1108,7 +1107,7 @@ void main() {
       test('the same line while not connected', () {
         expect(
           folderLine(run('needs_folder', found: 1300, prepared: 100), {
-            'allocated': 40,
+            .allocated: 40,
           }, connected: false),
           'Choose the folder again to continue (1,240 files left)',
         );
@@ -1117,7 +1116,7 @@ void main() {
           expect(
             folderLine(
               r,
-              {'allocated': 296},
+              {.allocated: 296},
               tallies: [_tally(queued: 296)],
               connected: connected,
             ),
@@ -1222,7 +1221,7 @@ void main() {
         'Something went wrong. Try again.',
       );
       expect(
-        uploadDetailText('review_ready', errorCode: 'some_future_code'),
+        uploadDetailText(.reviewReady, errorCode: 'some_future_code'),
         "The import couldn't be finished. Try again.",
       );
     });
@@ -1239,17 +1238,17 @@ void main() {
     });
 
     test('the review_ready detail reads as before', () {
-      expect(uploadDetailText('review_ready'), isNull);
+      expect(uploadDetailText(.reviewReady), isNull);
       expect(
-        uploadDetailText('review_ready', errorCode: 'something_new'),
+        uploadDetailText(.reviewReady, errorCode: 'something_new'),
         "The import couldn't be finished. Try again.",
       );
       expect(
-        uploadDetailText('review_ready', errorCode: 'probe_timeout'),
+        uploadDetailText(.reviewReady, errorCode: 'probe_timeout'),
         "The server couldn't check this file right now. Try again.",
       );
       expect(
-        uploadDetailText('review_ready', errorCode: 'upload_library_changed'),
+        uploadDetailText(.reviewReady, errorCode: 'upload_library_changed'),
         startsWith('This file could not be imported:'),
       );
     });
@@ -1270,14 +1269,14 @@ void main() {
       test('the review_ready line reads it, with and without an archive', () {
         expect(
           uploadDetailText(
-            'review_ready',
+            .reviewReady,
             errorCode: libraryPermissionDeniedCode,
           ),
           sentence,
         );
         expect(
           uploadDetailText(
-            'review_ready',
+            .reviewReady,
             errorCode: libraryPermissionDeniedCode,
             fromArchive: true,
           ),
@@ -1300,13 +1299,16 @@ void main() {
         () {
           for (final state in ['failed', 'rejected']) {
             expect(
-              uploadDetailText(state, errorCode: libraryPermissionDeniedCode),
+              uploadDetailText(
+                .of(state),
+                errorCode: libraryPermissionDeniedCode,
+              ),
               sentence,
               reason: state,
             );
             expect(
               uploadDetailText(
-                state,
+                .of(state),
                 errorCode: libraryPermissionDeniedCode,
                 fromArchive: true,
               ),

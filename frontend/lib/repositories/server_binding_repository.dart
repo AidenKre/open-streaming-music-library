@@ -223,3 +223,20 @@ class ServerBindingRepository {
     );
   }
 }
+
+extension SignedInRows on ServerBindingRepository {
+  /// The rows [watch] gives for the current binding's token, live; [empty]
+  /// once without a binding. Safe to listen to after the caller's `ref` is
+  /// gone.
+  Stream<T> watchForSignedIn<T>({
+    required T empty,
+    required Stream<T> Function(String token) watch,
+  }) async* {
+    final token = (await current())?.localBindingId;
+    if (token == null) {
+      yield empty;
+      return;
+    }
+    yield* watch(token);
+  }
+}
