@@ -65,7 +65,7 @@ const _meta = TrackmetadataData(
   hasAlbumArt: false,
 );
 
-Future<void> _insertUnknown(AppDatabase db) async {
+Future<void> _insertUnknown(AppDatabase db, {String? album}) async {
   await db.into(db.tracks).insert(_track.toCompanion(true));
   await db
       .into(db.trackmetadata)
@@ -75,19 +75,21 @@ Future<void> _insertUnknown(AppDatabase db) async {
               duration: const Value(null),
               sampleRateHz: const Value(null),
               channels: const Value(null),
+              album: Value(album),
             )
             .toCompanion(true),
       );
 }
 
 /// [_track] with [_meta], its audio properties unknown (or [duration]).
-TrackUI _unknownTrack({double? duration}) => TrackUI(
+TrackUI _unknownTrack({double? duration, String? album}) => TrackUI(
   uuidId: _track.uuidId,
   createdAt: _track.createdAt,
   lastUpdated: _track.lastUpdated,
   revision: 1,
   title: _meta.title,
   artist: _meta.artist,
+  album: album,
   codec: _meta.codec,
   duration: duration,
   bitrateKbps: _meta.bitrateKbps,
@@ -179,36 +181,42 @@ void main() {
     });
   });
 
-  testWidgets('Get info says of unknown properties that they are unknown', (
-    tester,
-  ) async {
-    final db = testDatabase();
-    await _insertUnknown(db);
-    await pumpApp(
-      tester,
-      GetInfoPage(track: TrackScope(_unknownTrack())),
-      surface: const Size(1200, 4000),
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-      ],
-      wrap: (page, overrides) =>
-          ProviderScope(overrides: overrides, child: osmlApp(.dark, page)),
-    );
-    await tester.pumpAndSettle();
+  for (final album in ['An album', null]) {
+    testWidgets('Get info says of unknown properties that they are unknown, '
+        '${album == null ? 'for a single' : 'on an album'}', (tester) async {
+      final db = testDatabase();
+      await _insertUnknown(db, album: album);
+      await pumpApp(
+        tester,
+        GetInfoPage(track: TrackScope(_unknownTrack(album: album))),
+        surface: const Size(1200, 4000),
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
+          offlineModeProvider.overrideWith(() => TestOffline(true)),
+        ],
+        wrap: (page, overrides) =>
+            ProviderScope(overrides: overrides, child: osmlApp(.dark, page)),
+      );
+      await tester.pumpAndSettle();
 
-    final values = {
-      for (final line in tester.widgetList<ValueLine>(find.byType(ValueLine)))
-        line.label: line.value,
-    };
-    expect(values['Duration'], 'Unknown');
-    expect(values['Sample rate'], 'Unknown');
-    expect(values['Channels'], 'Unknown');
-    expect(find.textContaining('null', findRichText: true), findsNothing);
-    expect(find.text('0 Hz', findRichText: true), findsNothing);
-    await teardownTree(tester);
-  });
+      final values = {
+        for (final line in tester.widgetList<ValueLine>(find.byType(ValueLine)))
+          line.label: line.value,
+      };
+      expect(values['Duration'], 'Unknown');
+      if (album == null) {
+        // A single has its audio in one line, which leaves out what is unknown.
+        expect(values['Quality'], 'FLAC · 900 kbps');
+      } else {
+        expect(values['Sample rate'], 'Unknown');
+      }
+      expect(values['Channels'], 'Unknown');
+      expect(find.textContaining('null', findRichText: true), findsNothing);
+      expect(find.text('0 Hz', findRichText: true), findsNothing);
+      await teardownTree(tester);
+    });
+  }
 
   testWidgets('TrackTile shows an unknown duration as —', (tester) async {
     await tester.pumpWidget(
