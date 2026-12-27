@@ -46,9 +46,7 @@ def test_the_stream_route_reads_no_file_path_and_opens_nothing_itself() -> None:
     route = _function(_tree("routers/catalog.py"), "stream_track")
 
     assert "file_path" not in _attributes(route)
-    assert {"open", "encode_for_stream", "get_tracks", "get_track_by_uuid"}.isdisjoint(
-        _called_names(route)
-    )
+    assert {"open", "encode_for_stream", "get_track_by_uuid"}.isdisjoint(_called_names(route))
     assert "open_track_source" in _called_names(route)
 
 

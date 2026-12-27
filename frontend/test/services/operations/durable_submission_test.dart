@@ -1112,7 +1112,7 @@ void main() {
     });
   });
 
-  group('review r1', () {
+  group('a quiesce during a submission, and unsettled answers', () {
     Future<void> prepared([String uuid = 'op-1']) => submissions.prepare(
       kind: 'test.op',
       operationUuid: uuid,

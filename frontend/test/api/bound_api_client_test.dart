@@ -170,7 +170,7 @@ void main() {
       );
     });
 
-    test('no stamp (a pre-Phase-7 server) behaves exactly as today', () async {
+    test('no stamp (an older server) lets every answer through', () async {
       answer = (_) => stamped({'ok': true}, 200, null);
       expect(await bound().postJson(['history'], body: {}), {'ok': true});
 

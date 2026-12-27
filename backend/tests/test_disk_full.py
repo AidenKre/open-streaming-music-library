@@ -16,6 +16,7 @@ from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import _staging_error
+from tests.sqlite_helpers import sqlite_error
 
 
 def test_constants_have_the_agreed_text() -> None:
@@ -33,8 +34,13 @@ def test_oserror_with_another_errno_is_not_full() -> None:
 
 
 def test_sqlite_full_is_full_and_locked_is_not() -> None:
-    assert is_disk_full(sqlite3.OperationalError("database or disk is full"))
-    assert not is_disk_full(sqlite3.OperationalError("database is locked"))
+    assert is_disk_full(sqlite_error("database or disk is full"))
+    assert not is_disk_full(sqlite_error("database is locked"))
+
+
+def test_sqlites_result_code_says_a_full_disk_whatever_the_sentence() -> None:
+    assert is_disk_full(sqlite_error("another sentence", code=sqlite3.SQLITE_FULL))
+    assert not is_disk_full(sqlite_error("no such column: database or disk is full"))
 
 
 def test_ffmpeg_error_of_the_category_is_full() -> None:
@@ -42,28 +48,16 @@ def test_ffmpeg_error_of_the_category_is_full() -> None:
     assert not is_disk_full(FfmpegError("ffmpeg exited 1: x", category="exit 1"))
 
 
-def test_wrapper_is_full_through_its_cause() -> None:
-    try:
-        try:
-            raise FfmpegError("ffmpeg exited 1: x", category=DISK_FULL_CATEGORY)
-        except FfmpegError as error:
-            raise TagWriteError("tag write failed") from error
-    except TagWriteError as wrapped:
-        assert is_disk_full(wrapped)
-    try:
-        raise TagWriteError("tag write failed")
-    except TagWriteError as plain:
-        assert not is_disk_full(plain)
+def test_a_failed_tag_write_is_full_when_its_tool_met_a_full_disk() -> None:
+    assert is_disk_full(TagWriteError("tag write failed", category=DISK_FULL_CATEGORY))
+    assert not is_disk_full(TagWriteError("tag write failed", category="exit 1"))
+    assert not is_disk_full(TagWriteError("tag write failed"))
 
 
-def test_cause_is_followed_once_only() -> None:
-    inner = OSError(errno.ENOSPC, "full")
-    middle = RuntimeError("middle")
-    middle.__cause__ = inner
-    outer = RuntimeError("outer")
-    outer.__cause__ = middle
-    assert is_disk_full(middle)
-    assert not is_disk_full(outer)
+def test_an_error_is_judged_by_itself_and_not_by_its_cause() -> None:
+    wrapper = RuntimeError("wrapper")
+    wrapper.__cause__ = OSError(errno.ENOSPC, "full")
+    assert not is_disk_full(wrapper)
 
 
 def test_output_says_disk_full_on_text_and_bytes() -> None:

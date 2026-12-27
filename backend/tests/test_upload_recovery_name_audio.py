@@ -28,6 +28,7 @@ from app.services.work_pool import WorkLevel
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import FakeExact, journal, library_root, make_commit_worker
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
 from tests.upload_recovery_fixtures import World
@@ -436,12 +437,11 @@ def test_a_database_error_while_preparing_the_check_is_unknown(
 ) -> None:
     """Reading the item's demuxer fails: the operator is told it could
     not be checked; nothing changes."""
-    import sqlite3
 
     commit, final = _hp(db, music)
 
     def broken(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "get_upload_item", broken)
     lines = _recover(world, FakeExact(), caplog)
