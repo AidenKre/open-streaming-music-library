@@ -1,14 +1,15 @@
-"""Cover art thumbnails keep what the full picture shows: the EXIF orientation of
-a JPEG, the transparent parts of a picture, composited rather than dropped, and the
+"""Cover art thumbnails keep what the full picture shows: its EXIF orientation where
+that can be read, the transparent parts of a picture, composited rather than dropped, and the
 colours its own profile gives it."""
 
+import struct
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 from typing import cast
 
 import pytest
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, PngImagePlugin
 
 from app.services.cover_art_thumbnails import THUMBNAIL_BACKGROUND, thumbnail_bytes
 from tests.icc_profiles import cyan_is_middle_grey, linear_grey, red_and_blue_swapped
@@ -40,6 +41,69 @@ def test_a_rotated_jpeg_is_thumbnailed_upright(tmp_path: Path) -> None:
 
     assert top_right[0] > 200 and top_right[2] < 80, top_right
     assert top_left[2] > 200 and top_left[0] < 80, top_left
+
+
+@pytest.mark.parametrize("kind", ["JPEG", "PNG"])
+@pytest.mark.parametrize(
+    "exif", [b"Exif\0\0garbage!", b"Exif\0\0MM\0*"], ids=["no-exif-header", "cut-short"]
+)
+def test_a_picture_with_unreadable_exif_is_thumbnailed_as_it_is_stored(
+    tmp_path: Path, kind: str, exif: bytes
+) -> None:
+    raw = Image.new("RGB", (400, 200), (0, 0, 255))
+    raw.paste((255, 0, 0), (0, 0, 100, 100))
+    source = tmp_path / "odd"
+    # Without a resolution of its own, opening a JPEG already reads its EXIF.
+    raw.save(source, kind, dpi=(72, 72), exif=exif)
+
+    with _thumbnail(source, 128) as thumb:
+        assert thumb.size == (128, 64)
+        assert _is_near(_rgb(thumb, (4, 4)), (255, 0, 0))
+        assert _is_near(_rgb(thumb, (124, 60)), (0, 0, 255))
+
+
+def test_a_png_whose_exif_text_is_damaged_is_thumbnailed_as_it_is_stored(tmp_path: Path) -> None:
+    text = PngImagePlugin.PngInfo()
+    text.add_text("Raw profile type exif", "\nexif\n4\nnot hexadecimal")
+    source = tmp_path / "odd.png"
+    Image.new("RGB", (400, 200), (0, 0, 255)).save(source, pnginfo=text)
+
+    with _thumbnail(source, 128) as thumb:
+        assert thumb.size == (128, 64)
+        assert _is_near(_rgb(thumb, (64, 32)), (0, 0, 255))
+
+
+def _exif_with_a_broken_gps_entry(orientation: int) -> bytes:
+    """EXIF of two entries: the orientation, and a place of the GPS data before the
+    start of the block."""
+    entries = struct.pack(">HHLHH", 0x0112, 3, 1, orientation, 0)
+    entries += struct.pack(">HHLl", 0x8825, 9, 1, -1)
+    return b"Exif\0\0MM\0*" + struct.pack(">LH", 8, 2) + entries + bytes(4)
+
+
+@pytest.mark.parametrize(
+    "orientation, size, red_corner",
+    [
+        (2, (128, 64), (124, 4)),
+        (3, (128, 64), (124, 60)),
+        (4, (128, 64), (4, 60)),
+        (5, (64, 128), (4, 4)),
+        (6, (64, 128), (60, 4)),
+        (7, (64, 128), (60, 124)),
+        (8, (64, 128), (4, 124)),
+    ],
+)
+def test_a_readable_orientation_is_followed_though_another_exif_entry_is_broken(
+    tmp_path: Path, orientation: int, size: tuple[int, int], red_corner: tuple[int, int]
+) -> None:
+    raw = Image.new("RGB", (400, 200), (0, 0, 255))
+    raw.paste((255, 0, 0), (0, 0, 100, 100))
+    source = tmp_path / "turned.png"
+    raw.save(source, "PNG", exif=_exif_with_a_broken_gps_entry(orientation))
+
+    with _thumbnail(source, 128) as thumb:
+        assert thumb.size == size
+        assert _is_near(_rgb(thumb, red_corner), (255, 0, 0))
 
 
 def test_transparent_parts_of_a_picture_show_the_background(tmp_path: Path) -> None:

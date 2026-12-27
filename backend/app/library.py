@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from starlette.datastructures import State
 
 from app.auth.principal import auth_error, current_principal
@@ -189,7 +189,7 @@ def library_root(music_library_dir: str | os.PathLike[str], user: dict | None) -
 
 def unusable_folder_error() -> HTTPException:
     """The one answer for a library folder that leads outside the music folder,
-    is not a plain name or loops."""
+    is not a plain name or loops, and for a change while the music disk is not there."""
     return api_error(
         503,
         "library_folder_unusable",
@@ -240,6 +240,14 @@ def current_library(request: Request) -> Library:
         )
         raise permission_folder_error()
     return Library(request.app.state.database, principal.user_id, root=root)
+
+
+def writable_library(request: Request, library: Library = Depends(current_library)) -> Library:
+    """``current_library`` for a route whose work changes files below the music
+    folder: refused while the music disk was not there at the start."""
+    if not request.app.state.music_disk_there:
+        raise unusable_folder_error()
+    return library
 
 
 # Guards the per-server set of user and reason pairs already reported for

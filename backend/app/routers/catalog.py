@@ -82,12 +82,13 @@ def get_cover_art(
     """The stored picture, or with ``size`` its JPEG thumbnail
     (``THUMBNAIL_SIZES``; any other size is 422)."""
     art = library.get_owned_cover_art(cover_art_id)
-    path = None if art is None else art.file_path
+    cover_art_manager = request.app.state.cover_art_manager
+    path = None if art is None else cover_art_manager.path_of(art)
     if path is None or not path.exists():
         raise cover_art_not_found()
     if size is not None:
         try:
-            thumbnail = request.app.state.cover_art_manager.get_thumbnail(cover_art_id, size)
+            thumbnail = cover_art_manager.get_thumbnail(cover_art_id, size)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="Unsupported thumbnail size") from exc
         if thumbnail is None:

@@ -34,7 +34,6 @@ UploadBatch _batch(String id, Map<String, int> counts) => UploadBatch(
   updatedAt: 1,
   itemCount: counts.values.fold(0, (a, b) => a + b),
   stateCounts: counts,
-  itemsPath: '/tracks/uploads/$id/items',
 );
 
 UploadUsage _usage(int libraryBytes) => UploadUsage(

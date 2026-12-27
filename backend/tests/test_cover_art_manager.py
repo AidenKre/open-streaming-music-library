@@ -383,7 +383,7 @@ class TestAddAlbumArt:
         sha256 = hashlib.sha256(png_bytes).hexdigest()
         row = manager.ctx.database.get_cover_art_by_sha256(sha256)
         assert row is not None
-        assert row.file_path.exists()
+        assert row.file_name == files[0].name
 
     def test_cleans_up_file_when_db_insert_fails(self, tmp_path: Path) -> None:
         manager = _create_manager(tmp_path)

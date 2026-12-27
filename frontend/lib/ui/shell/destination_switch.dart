@@ -7,6 +7,7 @@ import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/features/deletion_review/deletion_review.dart';
 import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
+import 'package:frontend/features/get_info/get_info_viewmodel.dart';
 import 'package:frontend/features/item_menu/item_menu.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
 import 'package:frontend/models/app/destination.dart';
@@ -99,10 +100,10 @@ final destinationSwitchProvider = Provider<DestinationSwitch>(
 );
 
 /// Does at once what the switch answers to [destination]: opens a page through
-/// the shared navigation, shows a tab at its root, puts an old page on top of
-/// all that is on the session host, or runs an action. A page that is on top of
-/// the tab it belongs to, or else of the shown one, already is shown there and
-/// not opened once more.
+/// the shared navigation, shows a tab by [showTabRoot], puts an old page on top
+/// of all that is on the session host, or runs an action. A page that is on top
+/// of the tab it belongs to, or else of the shown one, already is shown there
+/// and not opened once more.
 /// Before a page or the root of a tab is shown, all that lies above the frame
 /// is closed.
 ///
@@ -130,13 +131,43 @@ void openDestination(
       SessionHost.push(context, page);
     case ShowsTabRoot(:final tab):
       SessionHost.closeAboveRoot(context);
-      navigation
-        ..popToRoot(tab)
-        ..selectTab(tab);
+      showTabRoot(ref, tab);
     case RunsAction(:final run):
       run(context, ref);
   }
 }
+
+/// Shows [tab] at its root and answers true, unless one of its pages holds
+/// changes that are not saved. Then the pages above that one are closed, and
+/// [tab] is shown there. Where that page was on top already, it asks what is to
+/// become of the changes, as Back does.
+bool showTabRoot(WidgetRef ref, ShellTab tab) {
+  final navigation = ref.read(navigationCommandsProvider);
+  final pages = ref.read(navigationProvider).openPagesOf(tab);
+  for (final page in pages.reversed) {
+    final unsaved = _unsavedTrackOf(ref, page.destination);
+    if (unsaved == null) continue;
+    navigation
+      ..closeAbove(page)
+      ..selectTab(tab);
+    if (page == pages.last) {
+      ref.read(getInfoCommandsProvider(unsaved)).pressBack();
+    }
+    return false;
+  }
+  navigation
+    ..popToRoot(tab)
+    ..selectTab(tab);
+  return true;
+}
+
+/// The track whose tags were changed on [page] and not saved; null for none.
+TrackScope? _unsavedTrackOf(WidgetRef ref, Destination page) => switch (page) {
+  OpenGetInfo(subject: final TrackScope track)
+      when ref.read(getInfoStateProvider(track)).hasUnsavedChanges =>
+    track,
+  _ => null,
+};
 
 /// Whether [page] shows what [destination] opens. An album is one page whatever
 /// artist it is named with: a track names it with its own.
