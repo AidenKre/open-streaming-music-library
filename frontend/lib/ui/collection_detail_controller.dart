@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 
 /// The collection detail page's input: Play and Shuffle
 /// for one album or artist, with the busy state that blocks duplicate
@@ -40,7 +40,7 @@ class CollectionDetailController extends ChangeNotifier
     : _actions = ref.read(libraryActionsProvider);
 
   final LibraryActionControls _actions;
-  final LibraryScope _scope;
+  final CollectionScope _scope;
 
   bool _busy = false;
   bool _disposed = false;
@@ -108,7 +108,7 @@ class CollectionDetailController extends ChangeNotifier
 }
 
 final collectionDetailControllerProvider = Provider.autoDispose
-    .family<CollectionDetailControls, LibraryScope>((ref, scope) {
+    .family<CollectionDetailControls, CollectionScope>((ref, scope) {
       final controller = CollectionDetailController(ref, scope);
       ref.onDispose(controller.dispose);
       return controller;

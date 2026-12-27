@@ -18,6 +18,7 @@ from app.models import Track
 from tests.conftest import AppClient
 from tests.owned_database import add_test_user
 from tests.rows import track_of
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_recovery_fixtures import png
 
 Art = tuple[AppClient, dict[str, int]]
@@ -125,7 +126,7 @@ class _BusyOn:
         self, sql: str, parameters: Sequence[object] | Mapping[str, object] = (), /
     ) -> sqlite3.Cursor:
         if self._fragment in sql:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return self._conn.execute(sql, parameters)
 
     def __getattr__(self, name: str) -> object:

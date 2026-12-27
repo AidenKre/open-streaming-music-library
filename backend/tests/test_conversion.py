@@ -62,7 +62,7 @@ from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
+from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows, sqlite_error
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
@@ -871,7 +871,7 @@ def _busy_claims(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, times: 
     def claim(**kwargs: object) -> dict | None:
         attempts.append(1)
         if len(attempts) <= times:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(**kwargs)
 
     monkeypatch.setattr(db, "claim_next_conversion", claim)
@@ -1066,7 +1066,7 @@ class TestAFailedClaimIsTriedAgain:
         # Busy first, then an error whose text names a path; then the claim works.
         errors = [
             RuntimeError(f"cannot read {tmp_path / 'database.db'}"),
-            sqlite3.OperationalError("database is locked"),
+            sqlite_error("database is locked"),
         ]
         real: Callable[..., dict | None] = db.claim_next_conversion
 
@@ -2085,7 +2085,7 @@ class TestWorkerBookkeepingFailures:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
 
         def busy(_job_id: int, **_kwargs: object) -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         # The claim marks the job running; the run's own first read then fails.
         with monkeypatch.context() as m:
@@ -2732,16 +2732,16 @@ def _refuse_undo(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
     """The database refuses the transaction that takes the conversion back."""
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "undo_inplace_conversion", busy)
 
 
 def _catalog_row(db: OwnedTestDatabase, uuid_id: str) -> tuple[dict, dict]:
-    """Every stored column of the track but its revision and change time."""
+    """Every stored column of the track but its numbers and its change time."""
     [track] = sql_dicts(db, "SELECT * FROM tracks WHERE uuid_id = ?", (uuid_id,))
     [meta] = sql_dicts(db, "SELECT * FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
-    for name in ("revision", "last_updated"):
+    for name in ("revision", "change_revision", "file_version", "last_updated"):
         track.pop(name)
     return track, meta
 
@@ -2874,7 +2874,7 @@ class TestSameFileSwapRefused:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """ "Convert it again." is true: nothing of the failed job is in the way."""
-        from app.services.track_edit import WriteMode
+        from app.models.write_mode import WriteMode
         from app.services.track_editor import TrackEditor
 
         db, orch, coordinator, track, _source, _original, _job_id = self._setup(
@@ -2938,7 +2938,7 @@ class TestSameFileSwapRefused:
     def test_a_refused_swap_that_cannot_be_undone_fails_the_job_until_the_next_start(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.services.track_edit import WriteMode
+        from app.models.write_mode import WriteMode
         from app.services.track_editor import MasterWriteError, TrackEditor
 
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/jobs_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -157,10 +158,10 @@ class _StubSync extends TrackSyncNotifier {
   Future<void> sync() async {}
 
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     calls++;
     await gate?.future;
-    return true;
+    return const NoSyncLine();
   }
 }
 
@@ -648,7 +649,7 @@ void main() {
         errorText: 'boom',
       ),
     ]);
-    // Retry waits for a fresh sync that answers true, as the stub does.
+    // Retry waits for a fresh sync that ends well, as that of the stub does.
     await pumpPage(tester, [], notifier: notifier, sync: _StubSync());
     await tester.pumpAndSettle();
 
@@ -742,7 +743,7 @@ void main() {
     final notifier = _FixedConversionJobs([
       _job(status: 'failed', errorText: 'boom'),
     ], enqueueError: ApiException(507, jsonEncode({'detail': 'disk full'})));
-    // Retry waits for a fresh sync that answers true, as the stub does.
+    // Retry waits for a fresh sync that ends well, as that of the stub does.
     await pumpPage(tester, [], notifier: notifier, sync: _StubSync());
     await tester.pumpAndSettle();
 

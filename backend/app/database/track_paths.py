@@ -26,7 +26,11 @@ class TrackPathTaken(Exception):
     ``tracks.file_path_fold`` refused the write, and the transaction it was in
     wrote nothing. The writers' own checks (``track_path_in_use``, the
     organizer's name choice) come first; this is what is left when two writers
-    pass their checks for one path."""
+    pass their checks for one path. ``uuid_id`` is the track whose write it was."""
+
+    def __init__(self, uuid_id: str) -> None:
+        super().__init__(uuid_id)
+        self.uuid_id = uuid_id
 
 
 def track_path_values(path: str | os.PathLike[str]) -> tuple[str, str, str]:

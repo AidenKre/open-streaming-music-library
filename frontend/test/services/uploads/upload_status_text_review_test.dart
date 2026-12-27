@@ -5,7 +5,6 @@
 // ID or the server's message.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
@@ -58,17 +57,17 @@ const _reviewCodes = [
 
 void main() {
   test('a submitted review action reads "Sending"', () {
-    expect(uploadStatusText('review_submitted'), 'Sending');
-    expect(uploadDetailText('review_submitted'), isNull);
+    expect(uploadStatusText(.reviewSubmitted), 'Sending');
+    expect(uploadDetailText(.reviewSubmitted), isNull);
   });
 
   group('failed items', () {
-    final generic = uploadDetailText('failed', errorCode: 'some_future_code');
+    final generic = uploadDetailText(.failed, errorCode: 'some_future_code');
 
     test('each validation and archive code has its own words', () {
       final seen = <String>{};
       for (final code in [..._validationCodes, ..._archiveCodes]) {
-        final text = uploadDetailText('failed', errorCode: code);
+        final text = uploadDetailText(.failed, errorCode: code);
         expect(text, isNotNull, reason: code);
         expect(text, isNot(generic), reason: code);
         expect(text, isNot(matches(_leak)), reason: code);
@@ -86,19 +85,19 @@ void main() {
 
     test('the key validation answers in words', () {
       expect(
-        uploadDetailText('failed', errorCode: 'upload_invalid_audio'),
+        uploadDetailText(.failed, errorCode: 'upload_invalid_audio'),
         "This file isn't readable audio.",
       );
       expect(
-        uploadDetailText('failed', errorCode: 'upload_unsupported_audio'),
+        uploadDetailText(.failed, errorCode: 'upload_unsupported_audio'),
         "The server doesn't accept this audio format.",
       );
       expect(
-        uploadDetailText('failed', errorCode: 'probe_timeout'),
+        uploadDetailText(.failed, errorCode: 'probe_timeout'),
         "The server couldn't check this file in time. Try again.",
       );
       expect(
-        uploadDetailText('failed', errorCode: 'upload_archive_encrypted'),
+        uploadDetailText(.failed, errorCode: 'upload_archive_encrypted'),
         'The ZIP archive is password-protected.',
       );
     });
@@ -111,16 +110,16 @@ void main() {
           'or import without writing tags.';
       expect(reviewRefusalText('tag_write_failed'), words);
       expect(
-        uploadDetailText('review_ready', errorCode: 'tag_write_failed'),
+        uploadDetailText(.reviewReady, errorCode: 'tag_write_failed'),
         words,
       );
     });
 
     test('a review_ready item with an error explains it; without one it '
         'needs no detail', () {
-      expect(uploadDetailText('review_ready'), isNull);
+      expect(uploadDetailText(.reviewReady), isNull);
       for (final code in _reviewCodes) {
-        final text = uploadDetailText('review_ready', errorCode: code);
+        final text = uploadDetailText(.reviewReady, errorCode: code);
         expect(text, isNotNull, reason: code);
         expect(text, isNot(matches(_leak)), reason: code);
       }
@@ -131,19 +130,19 @@ void main() {
       () {
         expect(
           uploadDetailText(
-            'review_ready',
+            .reviewReady,
             errorCode: 'upload_review_version_conflict',
           ),
           'This file changed on the server since you opened it. Check it and '
           'confirm again.',
         );
         expect(
-          uploadDetailText('review_ready', errorCode: 'tag_write_unsupported'),
+          uploadDetailText(.reviewReady, errorCode: 'tag_write_unsupported'),
           "This file type can't take written tags. Import without writing "
           'tags.',
         );
         expect(
-          uploadDetailText('review_ready', errorCode: 'upload_commit_failed'),
+          uploadDetailText(.reviewReady, errorCode: 'upload_commit_failed'),
           "The import couldn't be finished. Try again.",
         );
       },
@@ -154,11 +153,11 @@ void main() {
     'a batch the server pruned is gone for good (410 upload_batch_expired)',
     () {
       expect(
-        uploadStatusText('rejected', errorCode: 'upload_batch_expired'),
+        uploadStatusText(.rejected, errorCode: 'upload_batch_expired'),
         'Not accepted',
       );
       expect(
-        uploadDetailText('rejected', errorCode: 'upload_batch_expired'),
+        uploadDetailText(.rejected, errorCode: 'upload_batch_expired'),
         'The server no longer has this upload. Add the file again.',
       );
     },
@@ -205,7 +204,7 @@ void main() {
     await h.pump();
 
     final row = (await h.intents()).single;
-    expect(row['last_state'], UploadIntentState.rejected);
+    expect(row['last_state'], 'rejected');
     expect(row['last_error_code'], 'upload_batch_expired');
     expect((await h.submissions()).single['state'], 'rejected');
     expect(h.api.calls, ['getBatch u-1', 'allocate u-1']);
@@ -233,8 +232,8 @@ void main() {
         'upload_item_not_retryable',
       ]) {
         for (final text in [
-          uploadStatusText(state, errorCode: code),
-          ?uploadDetailText(state, errorCode: code),
+          uploadStatusText(.of(state), errorCode: code),
+          ?uploadDetailText(.of(state), errorCode: code),
         ]) {
           expect(text, isNot(matches(_leak)), reason: '$state / $code');
         }
