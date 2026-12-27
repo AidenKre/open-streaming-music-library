@@ -22,8 +22,8 @@ import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/startup_gate.dart';
 
+import '../helpers/signed_in_app.dart';
 import 'fake_session_controls.dart';
 
 void main() {
@@ -67,7 +67,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [sessionControlsProvider.overrideWithValue(fake)],
-        child: const MaterialApp(home: StartupGate()),
+        child: MaterialApp(home: signInGate()),
       ),
     );
     await tester.pump();

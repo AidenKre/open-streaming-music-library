@@ -121,8 +121,6 @@ final integrationsControllerFactoryProvider = Provider<IntegrationsFactory>(
       () => IntegrationsController(ref),
 );
 
-const _browserMessage = "Couldn't open your browser.";
-
 /// An action the binding refused: nothing was sent. The load error
 /// says why; these words only say the tap changed nothing.
 const _notConnectedYetMessage =
@@ -279,7 +277,7 @@ class IntegrationsController extends ChangeNotifier
     final opened = await _ref
         .read(lastfmLinksProvider)
         .openAuthorization(auth.url);
-    if (!opened) _message = _browserMessage;
+    if (!opened) _message = lastfmLinkNotOpenedText;
   });
 
   @override
@@ -304,7 +302,7 @@ class IntegrationsController extends ChangeNotifier
     final ok = await open(_ref.read(lastfmLinksProvider));
     if (_disposed) return;
     if (!ok) {
-      _message = _browserMessage;
+      _message = lastfmLinkNotOpenedText;
       notifyListeners();
     }
   }
