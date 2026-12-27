@@ -238,7 +238,9 @@ DestinationAnswer _answerToLibrary(OpenLibrary library) => switch (library) {
   OpenLibrary(pick: PickPurpose()) => _inLibrary(const TracksBrowsePage()),
   OpenLibrary(downloadedOnly: true) => _inLibrary(const DownloadedTracksPage()),
   // The tab starts with this list, so it stacks no page.
-  OpenLibrary(tab: MediaKind.artists) => const ShowsTabRoot(ShellTab.library),
+  OpenLibrary(tab: null || MediaKind.artists) => const ShowsTabRoot(
+    ShellTab.library,
+  ),
   // The old albums grid is where singles are listed.
   OpenLibrary(tab: MediaKind.albums || MediaKind.singles) => _inLibrary(
     const AlbumsBrowsePage(),

@@ -155,8 +155,8 @@ def test_a_quarantine_file_that_is_not_ours_is_never_unlinked(world: World) -> N
     def seam(name: str) -> None:
         if name == "after_evict":
             q = Path(must(journal(world, uuid_id))["quarantine_path"])
-            # Same size, and written while q exists, so it has another inode.
             stranger.write_bytes(b"master A/a.flac")
+            os.utime(stranger, (1, 1))  # the same size, another time of change
             os.replace(stranger, q)
 
     make_executor(world, seam=seam).run_one()
