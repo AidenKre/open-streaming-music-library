@@ -25,7 +25,7 @@ import pytest
 from app.database.database import Database
 from app.services.history_hooks import register_history_hook, unregister_history_hook
 from tests.conftest import AppClient
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 
 
 @pytest.fixture
@@ -236,7 +236,7 @@ def test_a_database_error_is_a_retriable_server_error(
     client: AppClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def boom(conn: sqlite3.Connection) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(Database, "_next_revision", staticmethod(boom))
     res = _post(client, [_event()])

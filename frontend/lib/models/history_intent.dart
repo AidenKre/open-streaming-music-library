@@ -1,12 +1,13 @@
+import 'package:frontend/models/app/value_equal.dart';
 import 'package:frontend/models/collection_ref.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 /// The entity a user explicitly asked to play. Null intent on a request
 /// means no clicked entity (automations, shuffle-all).
-class HistoryIntent {
-  const HistoryIntent(this.entityType, this.entityRef);
-  const HistoryIntent.track(String trackUuid) : this('track', trackUuid);
+class HistoryIntent extends ValueEqual {
+  const HistoryIntent._(this.entityType, this.entityRef);
+  const HistoryIntent.track(String trackUuid) : this._('track', trackUuid);
 
   /// The clicked entity of a scope action. A track (or a one-track list) is
   /// a track click. Album/artist scopes give one collection intent via
@@ -31,20 +32,14 @@ class HistoryIntent {
     ServerBindingRecord? binding,
   ) {
     final ref = CollectionRef.fromScope(scope, binding);
-    return ref == null ? null : HistoryIntent(type, ref.format());
+    return ref == null ? null : HistoryIntent._(type, ref.format());
   }
 
   final String entityType;
   final String entityRef;
 
   @override
-  bool operator ==(Object other) =>
-      other is HistoryIntent &&
-      other.entityType == entityType &&
-      other.entityRef == entityRef;
-
-  @override
-  int get hashCode => Object.hash(entityType, entityRef);
+  List<Object?> get fields => [entityType, entityRef];
 
   @override
   String toString() => 'HistoryIntent($entityType, $entityRef)';

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/playback_availability.dart';
-import 'package:frontend/ui/library_actions.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/widgets/download_quality_sheet.dart';
 
@@ -57,14 +57,13 @@ final class LibraryMenuDownload extends LibraryMenuEntry {
 /// Every entry acts on [scope] through [actions]; enablement comes only from
 /// [availability] (play/queue: `canPlay`; Download: `canDownload`; Delete:
 /// `hasAnyDownloaded`; a damaged track download: its re-download and the
-/// Delete of the kept file). Navigation entries are the surface's callbacks
+/// Delete of the kept file). Get Info is the surface's callback
 /// (`library_routes.dart`), shown only when supplied. Surface-specific rows
 /// (Convert, Cancel conversion) come in through [extraActions], last.
 List<LibraryMenuEntry> buildLibraryActionMenu(
   LibraryScope scope,
   PlaybackAvailability availability, {
   required LibraryActionControls actions,
-  VoidCallback? onOpenDetail,
   VoidCallback? onGetInfo,
   List<LibraryMenuEntry> extraActions = const [],
 }) {
@@ -74,21 +73,15 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
   final damaged = scope is TrackScope && scope.track.isDownloadDamaged;
   final canPlay = availability.canPlay;
   // Awaited, and a failure is reported (not silent).
-  Future<String?> download() => downloadActionMessage(
+  Future<String?> download() => failureMessageOf(
     () => actions.download(scope),
     damaged ? redownloadFailedMessage : downloadFailedMessage(scope),
   );
-  Future<String?> deleteDownloads() => downloadActionMessage(
+  Future<String?> deleteDownloads() => failureMessageOf(
     () => actions.deleteDownloads(scope),
     deleteDownloadsFailedMessage(scope),
   );
   return [
-    if (onOpenDetail != null)
-      LibraryMenuAction(
-        icon: Icons.open_in_new,
-        label: scope is ArtistScope ? 'Go to artist' : 'Go to album',
-        onSelected: onOpenDetail,
-      ),
     if (onGetInfo != null)
       LibraryMenuAction(
         icon: Icons.info_outline,
@@ -125,7 +118,7 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
     ] else if (availability.canDownload)
       LibraryMenuDownload(
         onDownload: download,
-        onDownloadAtQuality: (q) => downloadActionMessage(
+        onDownloadAtQuality: (q) => failureMessageOf(
           () => actions.downloadAtQuality(scope, q),
           downloadFailedMessage(scope),
         ),
@@ -158,52 +151,62 @@ Future<void> showLibraryActionMenu(
 
   return showModalBottomSheet<void>(
     context: SessionHost.sheetContext(context),
-    builder: (ctx) => SafeArea(
+    builder: (_) => SafeArea(
       child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final entry in entries)
-              switch (entry) {
-                LibraryMenuAction(
-                  :final icon,
-                  :final label,
-                  :final onSelected,
-                  :final onSubmit,
-                ) =>
-                  ListTile(
-                    leading: Icon(icon),
-                    title: Text(label),
-                    enabled: onSelected != null,
-                    onTap: onSelected == null
-                        ? null
-                        : () async {
-                            Navigator.pop(ctx);
-                            if (onSubmit != null) {
-                              await report(onSubmit());
-                            } else {
-                              onSelected();
-                            }
-                          },
-                  ),
-                LibraryMenuDownload(
-                  :final onDownload,
-                  :final onDownloadAtQuality,
-                ) =>
-                  SplitDownloadTile(
-                    onDownload: () {
-                      Navigator.pop(ctx);
-                      unawaited(report(onDownload()));
-                    },
-                    onDownloadAtQuality: (quality) {
-                      Navigator.pop(ctx);
-                      unawaited(report(onDownloadAtQuality(quality)));
-                    },
-                  ),
-              },
-          ],
-        ),
+        child: _MenuRows(entries: entries, report: report),
       ),
     ),
+  );
+}
+
+/// Shows the text an action returns, if any.
+typedef _Report = Future<void> Function(Future<String?> pending);
+
+class _MenuRows extends StatelessWidget {
+  const _MenuRows({required this.entries, required this.report});
+
+  final List<LibraryMenuEntry> entries;
+  final _Report report;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final entry in entries)
+        switch (entry) {
+          LibraryMenuAction(
+            :final icon,
+            :final label,
+            :final onSelected,
+            :final onSubmit,
+          ) =>
+            ListTile(
+              leading: Icon(icon),
+              title: Text(label),
+              enabled: onSelected != null,
+              onTap: onSelected == null
+                  ? null
+                  : () async {
+                      Navigator.pop(context);
+                      if (onSubmit != null) {
+                        await report(onSubmit());
+                      } else {
+                        onSelected();
+                      }
+                    },
+            ),
+          LibraryMenuDownload(:final onDownload, :final onDownloadAtQuality) =>
+            SplitDownloadTile(
+              onDownload: () {
+                Navigator.pop(context);
+                unawaited(report(onDownload()));
+              },
+              onDownloadAtQuality: (quality) {
+                Navigator.pop(context);
+                unawaited(report(onDownloadAtQuality(quality)));
+              },
+            ),
+        },
+    ],
   );
 }

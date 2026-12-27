@@ -103,7 +103,7 @@ void main() {
     expect(await cursors.read(SyncStream.catalog), 7);
   });
 
-  test('no stamp (a pre-Phase-7 server) is not checked', () async {
+  test('no stamp (an older server) is not checked', () async {
     final token = await seedTestBinding(db, instanceId: _bound);
 
     await repo.runFenced(token, writeCursor, servedBy: null);

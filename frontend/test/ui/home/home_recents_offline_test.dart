@@ -7,14 +7,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
-import 'package:frontend/ui/tracks_page.dart';
 
 import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -95,7 +95,7 @@ void main() {
     addTearDown(tester.view.reset);
     final fake = FakeHomeControls(HomeRecentsReady(entities));
     await tester.pumpWidget(
-      harness.wrap(
+      harness.wrapSignedIn(
         const HomePage(),
         offline: true,
         overrides: [homeControlsProvider.overrideWithValue(fake)],
@@ -174,7 +174,7 @@ void main() {
 
     await tester.tap(find.text('Remote'));
     await tester.pumpAndSettle();
-    expect(find.byType(TracksPage), findsOneWidget);
+    expect(find.byType(AlbumPage), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -189,7 +189,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('artist:1')));
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumsPage), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     await teardownTree(tester);
   });
 }
