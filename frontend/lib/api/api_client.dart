@@ -6,132 +6,18 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:frontend/models/cover_size.dart';
 import 'package:frontend/models/instance_stamp.dart';
 import 'package:http/http.dart' as http;
 
+import 'api_exception.dart';
 import 'authenticated_client.dart';
+import 'health_result.dart';
 import 'retry_policy.dart';
 
+export 'api_exception.dart';
+export 'health_result.dart';
 export 'retry_policy.dart';
-
-/// The `error` code of the server's one "database busy" answer (503).
-const databaseBusyCode = 'database_busy';
-
-class ApiException implements Exception {
-  final int statusCode;
-  final String message;
-
-  /// The wait the answer's `Retry-After` header asked for, kept by the client
-  /// when it raises; null when the answer had none (unknown).
-  final Duration? headerRetryAfter;
-
-  ApiException(this.statusCode, this.message, {this.headerRetryAfter});
-
-  late final Object? _detail = _parseDetail();
-
-  Object? _parseDetail() {
-    try {
-      final body = jsonDecode(message);
-      return body is Map ? body['detail'] : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  String? get errorCode {
-    final value = details?['error'];
-    return value is String ? value : null;
-  }
-
-  bool? get retryable {
-    final value = details?['retryable'];
-    return value is bool ? value : null;
-  }
-
-  /// A 4xx the server will answer the same way again (not auth, timeout,
-  /// rate limit, or an explicitly retryable answer).
-  bool get isDefinitiveRefusal =>
-      statusCode >= 400 &&
-      statusCode < 500 &&
-      statusCode != 401 &&
-      statusCode != 408 &&
-      statusCode != 429 &&
-      retryable != true;
-
-  /// How long the server asked to wait: the body's `retry_after_s` (a
-  /// positive whole number of seconds), else the header wait the client kept
-  /// when that is positive; null when neither is present or positive
-  /// (unknown: a zero or past wait is no wait, the caller paces itself).
-  Duration? get retryAfter {
-    final seconds = details?['retry_after_s'];
-    if (seconds is int && seconds > 0) return Duration(seconds: seconds);
-    final h = headerRetryAfter;
-    return h != null && h > Duration.zero ? h : null;
-  }
-
-  Map<String, dynamic>? get details {
-    final detail = _detail;
-    return detail is Map<String, dynamic> ? detail : null;
-  }
-
-  /// The server's own sentence for an answer it calls final: its `message`,
-  /// only when the body says `retryable: false`; null for a retryable answer,
-  /// one that does not say, and one without a message (unknown is not "final").
-  String? get finalRefusalMessage {
-    if (retryable != false) return null;
-    final value = details?['message'];
-    return value is String && value.trim().isNotEmpty ? value : null;
-  }
-
-  /// FastAPI field-validation errors, parsed through the shared envelope.
-  List<dynamic>? get validationErrors => _detail is List ? _detail : null;
-
-  /// Lets legacy callers keep showing only string-detail rejections.
-  bool get hasStringDetail => _detail is String;
-
-  String? get detailMessage {
-    final detail = _detail;
-    if (detail is String && detail.isNotEmpty) return detail;
-    if (detail is List) {
-      final messages = [
-        for (final item in detail)
-          if (item is Map && item['msg'] is String) item['msg'] as String,
-      ];
-      if (messages.isNotEmpty) return messages.join('; ');
-    }
-    if (detail is Map) {
-      for (final key in const ['message', 'msg', 'error']) {
-        final value = detail[key];
-        if (value is String && value.isNotEmpty) return value;
-      }
-    }
-    return null;
-  }
-
-  @override
-  String toString() => 'ApiException($statusCode): $message';
-}
-
-/// How [ApiException.message] starts for a 2xx answer whose body is not
-/// JSON at all; [ApiClient.healthCheck] reports it as
-/// [HealthResult.bodyNotJson].
-const _malformedJson = 'Malformed JSON response: ';
-
-/// Thrown when the retry helper exhausts attempts on a transport-level error
-/// (socket dropped, DNS failure, timeout, low-level http.ClientException).
-///
-/// Distinct from [ApiException] so callers can distinguish "backend
-/// unreachable" from "backend returned an error response".
-class NetworkException implements Exception {
-  final String message;
-  final Object? cause;
-  final int attemptsMade;
-
-  NetworkException(this.message, {this.cause, required this.attemptsMade});
-
-  @override
-  String toString() => 'NetworkException($attemptsMade attempts): $message';
-}
 
 /// Thrown by [ApiClient.putStream] when its abort trigger completed: the
 /// caller stopped the transfer. Not a network failure (no offline signal);
@@ -144,38 +30,6 @@ class UploadTransferAborted implements Exception {
 }
 
 typedef DelayFn = Future<void> Function(Duration);
-
-/// Result of a health check. `unreachable` means the network call itself
-/// failed (transport-level) — eligible for offline mode. `serverError` means
-/// the server answered with a non-2xx (e.g. 500) or an unexpected body — the
-/// server is up but misbehaving, so the user should see an inline error
-/// rather than enter offline mode. At app launch every answer that is not
-/// OSML's healthy answer is treated like `unreachable` (see
-/// `SessionService.resumeSavedSession`).
-enum HealthStatus { ok, serverError, unreachable }
-
-class HealthResult {
-  final HealthStatus status;
-  final String? message;
-
-  /// The status of an `ApiException` answer: the HTTP status of a non-2xx
-  /// answer, and the 2xx status of a body that is not valid JSON or not a
-  /// JSON object. Null for a well-formed JSON object that is not OSML's, for
-  /// an empty body, and for transport failures.
-  final int? statusCode;
-
-  /// The answer was 2xx and its body is not JSON at all (a web page), or is
-  /// empty (a bare `{}` counts as empty: the client cannot tell the two
-  /// apart).
-  final bool bodyNotJson;
-  const HealthResult(
-    this.status, [
-    this.message,
-    this.statusCode,
-    this.bodyNotJson = false,
-  ]);
-  bool get isOk => status == HealthStatus.ok;
-}
 
 /// A fresh [ApiClient] with the usual test seams
 /// applied (no-op delay, seeded jitter, no per-attempt timeout override).
@@ -281,10 +135,12 @@ class ApiClient {
   /// check) instead of returning the body or throwing [ApiException]. It is
   /// not retried, so this client sends nothing further for that call.
   ///
-  /// The caller must then leave its local row (pending edit, listen batch,
-  /// upload operation) exactly as it was before the send, treating the request
-  /// as not delivered; send nothing further in that pass; and report through
-  /// `ServerBindingGate.reportDifferentInstance(connection, e)` with the
+  /// The caller must then apply nothing of the answer to its local row (pending
+  /// edit, listen batch, upload operation). A request sent once was not
+  /// delivered, and the row is as it was before the send. One sent with retries
+  /// can have reached the bound server in an earlier attempt, so its row stays
+  /// marked as sent. The caller sends nothing further in that pass, and passes
+  /// the exception to `ServerBindingGate.reportDifferentInstance` with the
   /// connection captured together with its token (`awaitVerified()` then
   /// `verifiedConnection` in the same synchronous segment).
   ///
@@ -909,9 +765,8 @@ class ApiClient {
       try {
         return jsonDecode(response.body) as Map<String, dynamic>;
       } on FormatException catch (e) {
-        // Server returned 2xx but the body wasn't valid JSON. Retrying won't
-        // help, so surface as an ApiException — caller decides what to do.
-        throw ApiException(response.statusCode, '$_malformedJson${e.message}');
+        // Another try won't help: the caller decides what to do.
+        throw MalformedBodyException(response.statusCode, e.message);
       } on TypeError catch (e) {
         // jsonDecode produced something other than Map<String, dynamic>
         // (e.g. a top-level array or string). Same logic: not retryable.
@@ -960,7 +815,7 @@ class ApiClient {
         HealthStatus.serverError,
         'Server error: ${e.statusCode}',
         e.statusCode,
-        _isSuccess(e.statusCode) && e.message.startsWith(_malformedJson),
+        e is MalformedBodyException,
       );
     } on NetworkException catch (e) {
       return HealthResult(
@@ -975,7 +830,11 @@ class ApiClient {
     }
   }
 
-  String coverArtUrl(int coverArtId) => '$baseUrl/cover_art/$coverArtId';
+  /// The original picture, or with a [size] the server's thumbnail of it.
+  String coverArtUrl(int coverArtId, {CoverSize? size}) {
+    final original = '$baseUrl/cover_art/$coverArtId';
+    return size == null ? original : '$original?size=${size.pixels}';
+  }
 
   /// Runs [attempt] exactly once, wrapped in the per-attempt timeout. Logs
   /// the attempt and rethrows the raw classification signals
@@ -1052,6 +911,7 @@ class ApiClient {
           status.statusCode,
           status.body,
           headerRetryAfter: serverWait,
+          servedBy: instanceStampFrom(status.headers),
         );
         if (!policy.retryableStatusCodes.contains(status.statusCode)) {
           throw failure();

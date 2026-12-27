@@ -33,4 +33,19 @@ void main() {
     expect(h.api.callsOf('getJob'), ['getJob op-x']);
     expect(seen.map((f) => f.reason), [FollowFailure.unreadable]);
   });
+
+  test('a followed receipt is reported as needing a connection when the app '
+      'cannot learn what the server offers', () async {
+    h.feature = null;
+    final seen = <FollowFailed>[];
+    final sub = h.manager.followFailed.listen(seen.add);
+    addTearDown(sub.cancel);
+
+    h.manager.follow('op-x');
+    await h.settlePass();
+
+    expect(seen, [
+      (operationUuid: 'op-x', reason: FollowFailure.needsConnection),
+    ]);
+  });
 }

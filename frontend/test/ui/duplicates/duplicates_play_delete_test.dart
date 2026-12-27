@@ -18,6 +18,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/audio_preview.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
@@ -27,6 +28,7 @@ import 'package:frontend/ui/selection/track_selection_controller.dart';
 
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/duplicate_fixtures.dart';
+import '../../helpers/preview_harness.dart' show SettablePreviewPlayer;
 import '../fake_track_selection_controls.dart';
 import 'duplicates_test_support.dart';
 
@@ -49,11 +51,9 @@ void main() {
   tearDown(() => h.dispose());
 
   group('Play', () {
-    late DuplicatesPreviewModel model;
+    late SettablePreviewPlayer model;
     List<Override> previewModel() => [
-      previewPlayerProvider.overrideWith(
-        () => model = DuplicatesPreviewModel(),
-      ),
+      previewPlayerProvider.overrideWith(() => model = SettablePreviewPlayer()),
     ];
 
     test('plays a copy through the preview controls', () async {

@@ -67,8 +67,7 @@ void main() {
     });
 
     test('a file the server could not check has its own verdict, never '
-        '"ready" and never "missing", and stays confirmable (sign-off '
-        'OPEN-8-07 row 2)', () {
+        '"ready" and never "missing", and stays confirmable', () {
       final p = _fromServer(
         [const DeletionCandidate('a', 3)],
         [previewTargetJson('a', 3, fileUnchecked: true)],
@@ -254,7 +253,7 @@ void main() {
     });
   });
 
-  group('8B.1c: isFor (a preview belongs to exactly one selection)', () {
+  group('isFor (a preview belongs to exactly one selection)', () {
     final p = _fromServer(
       [const DeletionCandidate('a', 1), const DeletionCandidate('b', null)],
       [previewTargetJson('a', 1), previewTargetJson('b', 0, revision: 5)],
