@@ -48,25 +48,11 @@ void main() {
   late RecordingQueuePlayer player;
   late CatalogSeed seed;
   late TestOffline offline;
-  var seq = 0;
 
-  Future<void> listen(String ref, double seconds) => db
-      .into(db.historyEvents)
-      .insert(
-        HistoryEventsCompanion.insert(
-          eventUuid: 'p-${(seq++).toString().padLeft(5, '0')}',
-          kind: 'play',
-          entityType: 'track',
-          entityRef: ref,
-          occurredAt: _now - _hour,
-          secondsPlayed: Value(seconds),
-          trackLength: const Value(200),
-          pendingUpload: false,
-        ),
-      );
+  Future<void> listen(String ref, double seconds) =>
+      seed.listen(_now - _hour, seconds, track: ref);
 
   setUp(() async {
-    seq = 0;
     db = testDatabase();
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     seed = CatalogSeed(db);

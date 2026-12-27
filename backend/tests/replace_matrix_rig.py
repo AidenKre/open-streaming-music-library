@@ -309,7 +309,7 @@ BYSTANDERS = {
 # Database methods that change the database (each call is a step) ...
 DB_WRITES = frozenset(
     {
-        "insert_journal_entry",
+        "insert_journal_entries",
         "delete_journal_entry",
         "apply_track_metadata_edit",
         "complete_conversion_job",
@@ -329,8 +329,7 @@ DB_WRITES = frozenset(
         "make_durable",
     }
 )
-# ... and methods that only read, or whose writes the rig records elsewhere
-# (the storage ledger's rows are recorded as ledger steps).
+# ... and methods that only read, or whose writes are recorded elsewhere (as ledger steps).
 DB_READS = frozenset(
     {
         "get_track_by_uuid",
@@ -338,6 +337,7 @@ DB_READS = frozenset(
         "get_track_file",
         "is_pending_deletion",
         "list_journal_entries",
+        "get_journal_entry",
         "has_journal_entry_for_uuid",
         "get_user",
         "get_conversion_job",
@@ -988,8 +988,8 @@ class World:
     # --- what a test compares ---
 
     def bumps(self) -> int:
-        """How many times the track's revision was bumped since the world was
-        built (no other track's revision ever changes)."""
+        """How many revision numbers were taken up to the track's own since the
+        world was built (no other track's revision ever changes)."""
         revision = must(self.track())["revision"]
         return 0 if revision == self.revision0 else revision - self.counter0
 
@@ -1413,7 +1413,7 @@ DB_ONLY = "db_only"  # an edit: the catalog has the new tags, the file still the
 @dataclass(frozen=True)
 class Expect:
     outcome: str
-    bumps: int  # how often the track's revision was bumped
+    bumps: int  # the revision numbers taken up to the track's own
     identity: str  # "kept" as it was | "stale" marked for re-hashing | "written" by the conversion
     job: tuple | None = None  # (status, error text), text ANY_TEXT for "some text"
     title: str | None = None  # the title of a next edit that was applied
@@ -1631,8 +1631,8 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     the request are refused and every row stays. Otherwise the edit and the
     request are accepted with no row left, and the idle pass finishes exactly
     the rows whose staged copy is gone, and an in-place edit's row (it replays
-    the staged copy). Returns (the rows were finished by the
-    running server, a next edit was applied)."""
+    the staged copy). Returns (the rows were finished by the running server, the revision
+    numbers a next edit took: its own, and one per file of an earlier edit it put in place)."""
     rows = world.journal()
     finishable = [
         r
@@ -1640,14 +1640,14 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
         if r["intent"] == "inplace" or not (r["temp_path"] and Path(r["temp_path"]).exists())
     ]
     world.recorder.begin(f"runtime {path}")
-    finished, edited = False, False
+    finished, edited = False, 0
     if path == "edit":
         answer = world.next_edit()
         if held:
             assert isinstance(answer, MasterWriteError), answer
         else:
             assert isinstance(answer, int), answer
-            finished = edited = True
+            finished, edited = True, 1 + sum(r["intent"] == "inplace" for r in rows)
     elif path == "conversion":
         answer = world.next_conversion()
         if held:
