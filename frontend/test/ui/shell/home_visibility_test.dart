@@ -1,28 +1,27 @@
 // The rails re-snapshot when Home becomes visible — tab activation, popping
-// back to the Home root, app resume. The shell (a view) knows which tab and
+// back to the Home root, app resume. The frame (a view) knows which tab and
 // route are showing and forwards "Home's root is / is not what the user
 // sees" to the suggestions controller; the controller decides what that
 // means.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/features/artist/artist.dart';
+import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse_controller.dart';
+import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
-import 'package:frontend/ui/session/session_host.dart';
+import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
 
+import '../../helpers/app_lifecycle.dart';
+import '../../helpers/counting_browse.dart';
+import '../../helpers/frame_parts.dart';
+import '../../helpers/signed_in_app.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
-
-class _NoBrowse implements BrowseControls {
-  @override
-  Future<void> refreshLibrary() async {}
-}
 
 void main() {
   late AppDatabase db;
@@ -41,9 +40,9 @@ void main() {
   Future<void> pumpShell(WidgetTester tester) async {
     await tester.pumpWidget(
       h.wrap(
-        const SessionHost(root: AppShell()),
+        signedInApp(),
         overrides: [
-          browseControlsProvider.overrideWithValue(_NoBrowse()),
+          browseControlsProvider.overrideWithValue(CountingBrowse()),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           homeSuggestionsControlsProvider.overrideWith((ref) {
             ref.onDispose(log.dispose);
@@ -55,14 +54,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tapTab(WidgetTester tester, String label) async {
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text(label),
-      ),
+  /// Opens a page on top of Home.
+  Future<void> openArtist(WidgetTester tester) async {
+    openArtistDetail(
+      tester.element(find.byType(HomePage)),
+      const ArtistUI(id: 1, name: 'Downloaded Artist'),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(ArtistPage), findsOneWidget);
   }
 
   /// Only changes matter: collapse repeats.
@@ -76,9 +75,9 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     expect(transitions(), [false]);
-    await tapTab(tester, 'Home');
+    await tapFrameTab(tester, 'Home');
     expect(transitions(), [false, true]);
     await teardownTree(tester);
   });
@@ -88,11 +87,9 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ArtistsBrowsePage), findsOneWidget);
+    await openArtist(tester);
     expect(transitions(), [false]);
-    await tester.tap(find.byType(BackButton));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(transitions(), [false, true]);
     await teardownTree(tester);
@@ -102,11 +99,10 @@ void main() {
     tester,
   ) async {
     await pumpShell(tester);
-    await tester.tap(find.text('Artists'));
-    await tester.pumpAndSettle();
+    await openArtist(tester);
     log.visible.clear();
-    await tapTab(tester, 'Home');
-    expect(find.byType(ArtistsBrowsePage), findsNothing);
+    await tapFrameTab(tester, 'Home');
+    expect(find.byType(ArtistPage), findsNothing);
     expect(transitions(), [true]);
     await teardownTree(tester);
   });
@@ -116,14 +112,10 @@ void main() {
   ) async {
     await pumpShell(tester);
     log.visible.clear();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    sendAppToBackground(tester);
     await tester.pump();
     expect(transitions(), [false]);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    bringAppBack(tester);
     await tester.pump();
     expect(transitions(), [false, true]);
     await teardownTree(tester);
@@ -131,7 +123,7 @@ void main() {
 
   testWidgets('resuming on the Search tab does not show Home', (tester) async {
     await pumpShell(tester);
-    await tapTab(tester, 'Search');
+    await tapFrameTab(tester, 'Search');
     log.visible.clear();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);

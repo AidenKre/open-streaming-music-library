@@ -4,6 +4,7 @@ default streaming quality setting."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
+from app.core.sqlite_busy import is_sqlite_busy
 from app.library import Library, current_library
 from app.models import (
     QualitySettingResponse,
@@ -108,6 +109,8 @@ def set_quality_setting(
             library.set_user_setting("default_streaming_quality", quality_canonical)
             warming = False
     except Exception as e:
+        if is_sqlite_busy(e):
+            raise
         raise HTTPException(
             status_code=500,
             detail="Failed to persist default quality setting",

@@ -3,8 +3,8 @@
 Steps (each idempotent; a rerun starts again from step 1):
 1. mark (``deleting_at``, sessions, art capture);
 2. remove the user's files; 3. delete the rows (FTS by the shared derivations,
-registry order, captured unreferenced art); 4. sweep orphaned art files;
-5. delete the ``users`` row and the capture.
+registry order, captured unreferenced art with its files);
+4. delete the ``users`` row and the capture.
 
 All data lives under ``tmp_path``.
 """
@@ -108,8 +108,8 @@ def test_each_registry_owner_predicate_selects_exactly_that_users_rows(
             assert selected == expected[table], table
 
 
-def test_there_are_exactly_five_steps() -> None:
-    assert len(user_delete.STEPS) == 5
+def test_there_are_exactly_four_steps() -> None:
+    assert len(user_delete.STEPS) == 4
 
 
 # --- guards (before anything changes) -----------------------------------------------
@@ -258,7 +258,7 @@ def test_step_2_removes_only_the_users_files_and_follows_no_symlink(
     ]
     assert user_delete_world.settings.music_library_dir.is_dir()
     assert (user_delete_world.settings.music_library_dir / ".staging").is_dir()
-    assert user_delete_world.files["orphan_art"].exists()  # step 4's job
+    assert user_delete_world.art["b"][1].exists()  # step 3's job
     after = dump(user_delete_world.db)
     for table in set(rows) - {"users", "auth_sessions", "user_delete_art_capture"}:
         assert after[table] == rows[table], table  # step 2 touches no row
@@ -281,7 +281,7 @@ def test_step_3_deletes_every_row_of_the_user_and_nothing_else(
     sam_after = user_rows(user_delete_world.db, user_delete_world.sam)
     for table in USER_ROWS:
         if table in ("users", "user_delete_art_capture"):
-            assert sam_after[table], f"{table} must survive until step 5"
+            assert sam_after[table], f"{table} must survive until step 4"
             continue
         assert sam_after[table] == set(), table
         assert after[table] == before[table] - sam_before[table], table
@@ -294,7 +294,9 @@ def test_step_3_deletes_every_row_of_the_user_and_nothing_else(
     assert art_b not in {r[0] for r in after["cover_arts"]}
     assert after["revision_counter"] == before["revision_counter"]
     assert after["app_settings"] == before["app_settings"]
-    assert user_delete_world.art["b"][1].exists()  # files go in step 4
+    assert not user_delete_world.art["b"][1].exists()
+    for name in ("a", "c", "d"):
+        assert user_delete_world.art[name][1].exists(), name
 
 
 def test_step_3_leaves_no_fts_ghost_of_the_user(
@@ -335,7 +337,7 @@ def test_step_3_leaves_no_fts_ghost_of_the_user(
     assert after[("fts_tracks", "lucky")]
 
 
-# --- steps 4 and 5 ----------------------------------------------------------------------
+# --- step 4 and the full run ------------------------------------------------------------
 
 
 def _assert_fully_deleted(
@@ -355,7 +357,6 @@ def _assert_fully_deleted(
     assert world.db.get_user(world.sam) is None
     assert world.db.get_user(world.alex) is not None
     assert not world.art["b"][1].exists()
-    assert not world.files["orphan_art"].exists()
     for name in ("a", "c", "d"):
         assert world.art[name][1].exists(), name
     for path in _sam_files(world):
@@ -394,33 +395,18 @@ def test_a_full_run_deletes_the_user_last_and_only_their_unreferenced_art(
 
         return step
 
-    monkeypatch.setattr(user_delete, "STEPS", [spy(i) for i in range(5)])
+    monkeypatch.setattr(user_delete, "STEPS", [spy(i) for i in range(4)])
 
     run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
 
-    assert seen == [(0, True), (1, True), (2, True), (3, True), (4, True)]
+    assert seen == [(0, True), (1, True), (2, True), (3, True)]
     _assert_fully_deleted(user_delete_world, *baseline)
-
-
-def test_step_4_removes_art_files_no_row_references(
-    user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _crash_after(monkeypatch, 4)
-
-    with pytest.raises(Crash):
-        run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
-
-    assert not user_delete_world.art["b"][1].exists()
-    assert not user_delete_world.files["orphan_art"].exists()
-    for name in ("a", "c", "d"):
-        assert user_delete_world.art[name][1].exists(), name
-    assert user_delete_world.db.get_user(user_delete_world.sam) is not None
 
 
 # --- a crash after each step, then a rerun, converges ------------------------------------
 
 
-@pytest.mark.parametrize("step", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("step", [1, 2, 3, 4])
 def test_a_crash_after_any_step_then_a_rerun_converges(
     user_delete_world: World,
     paths: DeletePaths,
@@ -464,40 +450,7 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(
     assert before["tracks"] == marked["tracks"]
 
 
-# --- the art sweep and misconfigured directories ----------------------------------------
-
-
-def test_the_art_sweep_matches_by_name_not_by_stored_directory(
-    user_delete_world: World,
-    paths: DeletePaths,
-    baseline: tuple[dict[str, set], dict[str, set], dict[str, set[int]]],
-) -> None:
-    """A data dir reached by another spelling (APFS case, a moved or restored
-    backup) must not make every referenced art file look orphaned."""
-    for name in ("a", "c", "d"):
-        art_id, path = user_delete_world.art[name]
-        sql(
-            user_delete_world.db,
-            "UPDATE cover_arts SET file_path = ? WHERE id = ?",
-            (f"/somewhere/else/cover_art/{path.name}", art_id),
-        )
-
-    run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
-
-    for name in ("a", "c", "d"):
-        assert user_delete_world.art[name][1].exists(), name
-    assert not user_delete_world.art["b"][1].exists()
-    assert not user_delete_world.files["orphan_art"].exists()
-
-
-def test_the_art_sweep_removes_only_art_named_files(
-    user_delete_world: World, paths: DeletePaths
-) -> None:
-    """Anything in cover_art/ that is not ``<sha256>.<ext>`` is not ours."""
-    run_user_delete(user_delete_world.db, user_delete_world.sam, paths)
-
-    assert user_delete_world.files["not_art_photo"].exists()
-    assert user_delete_world.files["not_art_notes"].exists()
+# --- misconfigured directories ----------------------------------------------------------
 
 
 def test_a_symlinked_cover_art_dir_is_refused(

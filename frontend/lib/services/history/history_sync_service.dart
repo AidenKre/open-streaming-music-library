@@ -9,6 +9,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
+import 'package:frontend/services/last_syncs.dart';
 
 /// What the history diagnostics row shows, owned by the model.
 @immutable
@@ -35,8 +36,7 @@ class HistorySyncStatus {
   /// blocked until the user keeps the server version.
   final List<HistoryServerEvent> blockedConflicts;
 
-  /// The server's history is behind this device's cursor (a restored
-  /// backup).
+  /// The server was restored from a backup older than this device's cursor.
   final bool serverRegressed;
 }
 
@@ -70,6 +70,7 @@ class HistorySyncService {
     void Function(ServerInstanceChangedException, int? connection)?
     onServerInstanceChanged,
     int? Function()? verifiedConnection,
+    SyncRun Function()? startRun,
     this.maxBatchesPerPass = 10,
     this.maxPagesPerPass = 10,
     this.pageSize = 200,
@@ -81,7 +82,8 @@ class HistorySyncService {
        _supportsHistory = supportsHistory,
        _refreshCapabilities = refreshCapabilities,
        _onServerInstanceChanged = onServerInstanceChanged,
-       _verifiedConnection = verifiedConnection;
+       _verifiedConnection = verifiedConnection,
+       _startRun = startRun;
 
   final HistoryRepository _repository;
   final HistoryApi _api;
@@ -93,6 +95,7 @@ class HistorySyncService {
   final void Function(ServerInstanceChangedException, int? connection)?
   _onServerInstanceChanged;
   final int? Function()? _verifiedConnection;
+  final SyncRun Function()? _startRun;
 
   final int maxBatchesPerPass;
   final int maxPagesPerPass;
@@ -129,6 +132,9 @@ class HistorySyncService {
   /// This pass quarantined events (a 409 or 413/422): not a clean pass.
   bool _quarantinedThisPass = false;
 
+  /// This pass, for the time of its good end and the listens it sends.
+  SyncRun? _run;
+
   /// The event cap for upload batches. A 413 (or a 422 that names no event)
   /// on a batch of several events halves it, and the smaller size is kept
   /// for later passes: whatever refused the body (a proxy's size limit)
@@ -162,6 +168,7 @@ class HistorySyncService {
     }
 
     _quarantinedThisPass = false;
+    _run = _startRun?.call();
     try {
       final upload = await _upload(token, connection);
       if (upload is PassParked) return upload;
@@ -177,19 +184,7 @@ class HistorySyncService {
       if (pull is PassParked) return pull;
       if (pull is PassFailed) return pull;
       if (upload is PassFailed) return upload;
-      if (_status.value.blockedConflicts.isNotEmpty ||
-          _status.value.serverRegressed) {
-        // A blocked pull is a diagnostic, not a long wait; uploads that
-        // still have work go on.
-        return upload is PassMoreWork ? const PassMoreWork() : const PassDone();
-      }
-      // Clean: clear the last error, unless this pass quarantined events
-      // (they stay visible in diagnostics until resolved).
-      if (!_quarantinedThisPass) _update(lastError: null);
-      if (upload is PassMoreWork || pull is PassMoreWork) {
-        return const PassMoreWork();
-      }
-      return const PassDone();
+      return await _finish(upload, pull);
     } on BindingFencedException {
       // A reset fenced this session's store: nothing left to sync.
       return const PassDone();
@@ -199,6 +194,24 @@ class HistorySyncService {
       _update(lastError: '$error');
       return const PassFailed(BackoffReason.transient);
     }
+  }
+
+  /// The end of a pass whose [upload] and [pull] did not fail.
+  Future<PassOutcome> _finish(PassOutcome upload, PassOutcome pull) async {
+    if (_status.value.blockedConflicts.isNotEmpty ||
+        _status.value.serverRegressed) {
+      // A blocked pull is a diagnostic, not a long wait; uploads that
+      // still have work go on.
+      return upload is PassMoreWork ? const PassMoreWork() : const PassDone();
+    }
+    // Clean: clear the last error, unless this pass quarantined events
+    // (they stay visible in diagnostics until resolved).
+    if (!_quarantinedThisPass) _update(lastError: null);
+    if (upload is PassMoreWork || pull is PassMoreWork) {
+      return const PassMoreWork();
+    }
+    if (!_quarantinedThisPass) await _run?.endedWell();
+    return const PassDone();
   }
 
   PassFailed _capabilityMissing() {
@@ -220,8 +233,7 @@ class HistorySyncService {
       if (batch == null) return const PassDone();
       if (!_canRequest(token)) return const PassFailed(BackoffReason.offline);
       try {
-        final ack = await _api.post(batch);
-        await _repository.applyAck(token, batch.eventUuids, ack);
+        final ack = await _send(token, batch);
         if (ack is List && ack.length < batch.events.length) {
           // Unacknowledged events stay pending; don't resend them in a loop.
           _update(
@@ -321,6 +333,19 @@ class HistorySyncService {
     return const PassMoreWork();
   }
 
+  /// Sends [batch], applies the server's acknowledgement, which it returns,
+  /// and counts the listens in it.
+  Future<Object?> _send(String token, HistoryUploadBatch batch) async {
+    final ack = await _api.post(batch);
+    await _repository.applyAck(token, batch.eventUuids, ack);
+    final taken = ack is List ? ack.toSet() : const <Object?>{};
+    final listens = batch.events.where(
+      (e) => e.kind == HistoryKind.play && taken.contains(e.eventUuid),
+    );
+    if (listens.isNotEmpty) await _run?.listensSent(listens.length);
+    return ack;
+  }
+
   Future<void> _quarantine(
     String token,
     List<String> uuids,
@@ -342,9 +367,15 @@ class HistorySyncService {
   Future<PassOutcome> _pull(String token, int? connection) async {
     try {
       for (var i = 0; i < maxPagesPerPass; i++) {
-        final after = await _cursors.read(SyncStream.history);
+        final (value: after, :startMark) = await _cursors.place(
+          SyncStream.history,
+        );
         if (!_canRequest(token)) return const PassFailed(BackoffReason.offline);
-        final page = await _api.changes(after: after, limit: pageSize);
+        final page = await _api.changes(
+          after: after,
+          startMark: startMark,
+          limit: pageSize,
+        );
         await _repository.applyPage(token, requestedAfter: after, page: page);
         if (page.nextCursor == null) {
           _update(blockedConflicts: const [], serverRegressed: false);

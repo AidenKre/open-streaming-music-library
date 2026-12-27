@@ -13,7 +13,7 @@ const _token = 'Tk-made-up_0123456789';
 const _ok = 'https://www.last.fm/api/auth/?api_key=$_key&token=$_token';
 
 void main() {
-  test('the URL the 9D.1d server builds is accepted', () {
+  test('the URL the server builds is accepted', () {
     final url = LastfmAuthorizationUrl.tryParse(_ok);
     expect(url, isNotNull);
     expect(url!.uri.scheme, 'https');

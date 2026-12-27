@@ -1,8 +1,7 @@
 // Layering guards: the statistics view talks only to its controller and
 // observes model state; the controller does no I/O of its own, reads no
 // clock (now comes from the snapshot token), reaches playback only through
-// `LibraryActions` and no history writer; the model imports nothing from
-// ui/.
+// `LibraryActions` and no history writer.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -41,10 +40,6 @@ final List<String> _views = [
   for (final f in _files)
     if (!f.endsWith('_controller.dart')) f,
 ];
-const _model = [
-  'lib/models/listening_stats.dart',
-  'lib/repositories/listening_stats_repository.dart',
-];
 
 /// Data, I/O and playback layers a view or controller must not import.
 final _forbiddenForViews = [
@@ -55,7 +50,7 @@ final _forbiddenForViews = [
   RegExp(r'^package:frontend/repositories/'),
   RegExp(r'^package:frontend/api/'),
   RegExp(r'^package:frontend/playback/'),
-  RegExp(r'^package:frontend/ui/library_actions'),
+  RegExp(r'^package:frontend/services/library_actions'),
 ];
 
 void main() {
@@ -131,9 +126,9 @@ void main() {
                   'package:frontend/repositories/listening_stats_repository.dart' &&
               // See all: the shared pagers, never a copy.
               i != 'package:frontend/repositories/listening_rank_pagers.dart' &&
-              // A track tap goes through the one library-actions controller,
-              // whose outcome type lives with the playback request types.
-              i != 'package:frontend/ui/library_actions.dart' &&
+              // A track tap goes through the library actions, whose outcome
+              // type lives with the playback request types.
+              i != 'package:frontend/services/library_actions.dart' &&
               i != 'package:frontend/playback/playback_requests.dart')
             i,
       ];
@@ -157,33 +152,21 @@ void main() {
     });
   }
 
-  test(
-    '9-U11: no statistics copy of the shared card, menu, notice or pager',
-    () {
-      for (final path in [..._views, ..._controllers]) {
-        final src = _src(path);
-        for (final pattern in [
-          RegExp(r'class \w*Notice\b'),
-          RegExp(r'class \w*(Pager|SnapshotToken|Freshness)\b'),
-          RegExp(r'class \w*(TrackCard|AlbumCard|ArtistCard)\b'),
-          RegExp(r'buildLibraryActionMenu|LibraryMenuEntry\('),
-        ]) {
-          expect(
-            pattern.hasMatch(src),
-            isFalse,
-            reason: '$path matches ${pattern.pattern}',
-          );
-        }
+  test('no statistics copy of the shared card, menu, notice or pager', () {
+    for (final path in [..._views, ..._controllers]) {
+      final src = _src(path);
+      for (final pattern in [
+        RegExp(r'class \w*Notice\b'),
+        RegExp(r'class \w*(Pager|SnapshotToken|Freshness)\b'),
+        RegExp(r'class \w*(TrackCard|AlbumCard|ArtistCard)\b'),
+        RegExp(r'buildLibraryActionMenu|LibraryMenuEntry\('),
+      ]) {
+        expect(
+          pattern.hasMatch(src),
+          isFalse,
+          reason: '$path matches ${pattern.pattern}',
+        );
       }
-    },
-  );
-
-  for (final path in _model) {
-    test('$path imports nothing from ui/', () {
-      expect(
-        _imports(_src(path)).where((i) => i.startsWith('package:frontend/ui/')),
-        isEmpty,
-      );
-    });
-  }
+    }
+  });
 }

@@ -4,17 +4,20 @@ import ast
 import json
 from pathlib import Path
 
+from app.core.api_errors import operation_conflict
 from app.services import upload_errors
+from app.services.upload_errors import UploadError
 
 CODES_FILE = Path(__file__).parent / "contracts" / "upload_error_codes.json"
 
 
 def _codes_the_module_produces() -> set[str]:
-    """Every code ``upload_errors.py`` gives an ``UploadError``: the literal second
-    argument of each construction, and the ledger's codes ``upload_storage_refused``
-    passes on (the strings its ``exc.code`` is compared with)."""
+    """Every code an ``UploadError`` has: the literal second argument of each
+    construction in ``upload_errors.py``, the ledger's codes ``upload_storage_refused``
+    passes on (the strings its ``exc.code`` is compared with), and the shared
+    ``operation_conflict``."""
     tree = ast.parse(Path(upload_errors.__file__).read_text())
-    codes: set[str] = set()
+    codes = {operation_conflict(UploadError).code}
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
