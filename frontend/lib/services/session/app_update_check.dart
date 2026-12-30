@@ -1,26 +1,33 @@
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/server_identity_api.dart';
-import 'package:frontend/models/app_number.dart';
+import 'package:frontend/models/breaking_change_count.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// Whether a server stating [serverMinimum] needs a newer app than this one.
-bool needsNewerApp(int? serverMinimum) =>
-    serverMinimum != null && serverMinimum > appNumber;
+/// Which side must be updated before the app and this server fit together.
+enum UpdateNeeded { none, app, server }
 
-/// This server needs a newer app; false until its identity has been read.
-final serverNeedsNewerAppProvider = NotifierProvider<ServerNeedsNewerApp, bool>(
-  ServerNeedsNewerApp.new,
-);
+/// Null (the server states no count) is unknown, so nothing is asked for.
+UpdateNeeded updateNeeded(int? serverCount) => switch (serverCount) {
+  null || breakingChangeCount => UpdateNeeded.none,
+  > breakingChangeCount => UpdateNeeded.app,
+  _ => UpdateNeeded.server,
+};
 
-class ServerNeedsNewerApp extends Notifier<bool> {
+/// [UpdateNeeded.none] until a server's identity has been read.
+final updateNeededProvider =
+    NotifierProvider<UpdateNeededNotifier, UpdateNeeded>(
+      UpdateNeededNotifier.new,
+    );
+
+class UpdateNeededNotifier extends Notifier<UpdateNeeded> {
   @override
-  bool build() => false;
+  UpdateNeeded build() => UpdateNeeded.none;
 
-  /// The server's latest answer; null states no minimum.
-  void serverStated(int? minimum) => state = needsNewerApp(minimum);
+  /// The server's latest answer; null states no count.
+  void serverStated(int? count) => state = updateNeeded(count);
 }
 
-/// [ServerIdentityApi.fetch], noting whether the server needs a newer app.
+/// [ServerIdentityApi.fetch], noting whether one side needs an update.
 Future<ServerIdentity> readServerIdentity(
   Ref ref,
   ApiClient api, {
@@ -31,8 +38,8 @@ Future<ServerIdentity> readServerIdentity(
   ).fetch(reportOffline: reportOffline);
   if (ref.mounted) {
     ref
-        .read(serverNeedsNewerAppProvider.notifier)
-        .serverStated(identity.minAppNumber);
+        .read(updateNeededProvider.notifier)
+        .serverStated(identity.breakingChangeCount);
   }
   return identity;
 }

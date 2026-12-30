@@ -2,7 +2,7 @@
 
 The master admin is refused, then the password is checked, then the disk marks
 and the folder guards; only then is the account marked. The mark ends every
-sign-in, renames the row and clears the password hash. The files and rows go at
+sign-in and clears the password hash. The files and rows go at
 the next start.
 """
 
@@ -206,30 +206,24 @@ def test_it_answers_deleting_within_an_hour_and_ends_every_sign_in(
     )
 
 
-def test_the_row_is_renamed_has_no_password_hash_and_the_name_is_free(
-    app_client: AppClient,
-) -> None:
+def test_the_row_has_no_password_hash_and_keeps_the_name_taken(app_client: AppClient) -> None:
     sam = _register(app_client, "Sam")
     user_id = sam["user"]["id"]
 
     _delete(app_client, sam["token"])
 
-    name = f"deleted:{user_id}"
     [(username, key, password_hash, deleting_at)] = sql_rows(
         app_client,
         "SELECT username, username_key, password_hash, deleting_at FROM users WHERE id = ?",
         (user_id,),
     )
-    assert (username, key, password_hash) == (name, name, "")
+    assert (username, key, password_hash) == ("Sam", "sam", "")
     assert deleting_at is not None
-    for old_or_new in ("Sam", name):
-        refused = app_client.post(
-            "/auth/login", json={"username": old_or_new, "password": PASSWORD}
-        )
-        assert _error(refused) == (401, "invalid_credentials")
-    again = _register(app_client, "Sam")
-    assert again["user"]["id"] != user_id
-    assert _folder(app_client, again["user"]["id"]) != _folder(app_client, user_id)
+    credentials = {"username": "Sam", "password": PASSWORD}
+    refused = app_client.post("/auth/login", json=credentials)
+    assert _error(refused) == (401, "invalid_credentials")
+    taken = app_client.post("/auth/register", json=credentials)
+    assert _error(taken) == (409, "username_taken")
 
 
 def test_the_mark_is_one_transaction(app_client: AppClient) -> None:
@@ -325,23 +319,24 @@ def test_an_account_closed_before_its_row_is_read_answers_401(
 # ── afterwards ──────────────────────────────────────────────────────────────
 
 
-def test_users_list_shows_the_new_name_and_users_delete_finds_it(
+def test_users_list_shows_it_as_deleting_and_users_delete_finishes_it(
     open_app_client: OpenAppClient, tmp_path: Path
 ) -> None:
     with open_app_client() as client:
         sam = _register(client, "Sam")
-        name = f"deleted:{sam['user']['id']}"
         _delete(client, sam["token"])
         settings = client.app.state.settings
 
     # The server is stopped now, as ``users delete`` needs.
     listed = run_cli(settings, tmp_path, "users", "list").out
-    deleted = run_cli(settings, tmp_path, "users", "delete", name, confirm=lambda _: name)
+    deleted = run_cli(settings, tmp_path, "users", "delete", "Sam", confirm=lambda _: "Sam")
 
-    assert f"\t{name}\t" in listed
-    assert "Sam\tuser" not in listed
+    header, *rows = [line.split("\t") for line in listed.splitlines()]
+    [row] = [dict(zip(header, r, strict=True)) for r in rows if r[1] == "Sam"]
+    assert row["id"] == str(sam["user"]["id"])
+    assert row["deleting"] != "-"
     assert deleted.code == 0, deleted.err
-    assert name not in run_cli(settings, tmp_path, "users", "list").out
+    assert "\tSam\t" not in run_cli(settings, tmp_path, "users", "list").out
 
 
 def test_the_next_start_removes_the_marked_accounts_files_and_rows(
@@ -357,12 +352,14 @@ def test_the_next_start_removes_the_marked_accounts_files_and_rows(
     imports = settings.user_import_dir / folder
     (imports / "waiting.flac").write_bytes(b"waiting")
     _delete(app_client, sam["token"])
-    again = _register(app_client, "Sam")
 
     resume_user_deletes(database, DeletePaths.from_settings(settings))
 
     assert database.get_user(user_id) is None
     assert not (settings.music_library_dir / folder).exists()
     assert not imports.exists()
+    again = _register(app_client, "Sam")
+    assert again["user"]["id"] != user_id
+    assert _folder(app_client, again["user"]["id"]) == folder
     assert (settings.user_import_dir / _folder(app_client, again["user"]["id"])).is_dir()
     assert app_client.get("/auth/me", headers=bearer(again["token"])).status_code == 200

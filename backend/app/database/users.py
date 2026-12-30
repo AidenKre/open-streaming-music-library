@@ -196,10 +196,9 @@ class UsersPart(DatabaseCore):
 
     def close_account(self, user_id: int, now: int, *, session_hash: str) -> bool:
         """``mark_user_deleting`` for a person's own request, in one transaction:
-        it also frees the username and clears the password hash. False, and
-        nothing written, unless the sign-in that asked is still live."""
-        # The colon fails the username rules, so nobody can take or sign in as it.
-        name = f"deleted:{user_id}"
+        it also clears the password hash. The username stays taken until the row
+        is gone. False, and nothing written, unless the sign-in that asked is
+        still live."""
         with self._connection(commit=True, immediate=True) as conn:
             live = conn.execute(
                 "SELECT 1 FROM auth_sessions s JOIN users u ON u.id = s.user_id "
@@ -209,10 +208,7 @@ class UsersPart(DatabaseCore):
             ).fetchone()
             if live is None:
                 return False
-            conn.execute(
-                "UPDATE users SET username = ?, username_key = ?, password_hash = '' WHERE id = ?",
-                (name, name, user_id),
-            )
+            conn.execute("UPDATE users SET password_hash = '' WHERE id = ?", (user_id,))
             self._mark_deleting_in(conn, user_id, now)
             return True
 
