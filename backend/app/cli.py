@@ -30,7 +30,7 @@ from app.database.schema import (
     DatabaseUnreadable,
     SchemaVersionRefused,
 )
-from app.services.disk_marks import write_disk_marks
+from app.services.disk_marks import overwrite_disk_marks
 from app.services.library_check import (
     ReportNotWritten,
     ReportOutput,
@@ -627,7 +627,7 @@ def _write_marks(db: Database, settings: Settings, out: TextIO, err: TextIO) -> 
         return 1
     music, imports = Path(settings.music_library_dir), Path(settings.user_import_dir)
     try:
-        write_disk_marks(db, music, imports)
+        overwrite_disk_marks(db, music, imports)
     except (DatabaseError, OSError) as exc:
         print(
             f"The marks could not be written ({exc}). The server deletes no account while "
