@@ -176,15 +176,16 @@ def _refuse_deletion(user: dict, reason: object, *, exc_info: bool = False) -> D
 
 
 def request_deletion(
-    database: Database, settings: Settings, user: dict, password: str, *, session_hash: str
+    database: Database, settings: Settings, user: dict, typed_password: str, *, session_hash: str
 ) -> None:
-    """Mark the signed-in ``user``'s account for deletion. Nothing is changed
-    unless every check passes. The files and rows go at the next server start."""
+    """Mark the signed-in ``user``'s account for deletion.
+    ``typed_password`` is the password itself, as at login; only its hash is stored.
+    Nothing is changed unless every check passes. The files and rows go at the next server start."""
     if user["is_master_admin"]:
         raise _refuse_deletion(user, "the master admin is managed through .env")
     if user["deleting_at"] is not None:  # its password hash is cleared
         raise SignInEnded("the account is already closed")
-    if not verify_password(settings, user["password_hash"], password):
+    if not verify_password(settings, user["password_hash"], typed_password):
         raise WrongPassword("wrong password")
     paths = DeletePaths.from_settings(settings)
     try:
