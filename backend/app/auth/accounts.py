@@ -196,23 +196,24 @@ def _refuse_deletion(user: dict, reason: object, *, exc_info: bool = False) -> D
 
 
 def request_deletion(
-    database: Database, settings: Settings, user: dict, password: str, *, session_hash: str
+    database: Database, settings: Settings, user: dict, typed_password: str, *, session_hash: str
 ) -> None:
-    """Mark the signed-in ``user``'s account for deletion. Nothing is changed
-    unless every check passes. ``AuthBusy`` while another request for the same
-    account is still being checked."""
+    """Mark the signed-in ``user``'s account for deletion.
+    ``typed_password`` is the password itself, as at login; only its hash is stored.
+    Nothing is changed unless every check passes. ``AuthBusy`` while another request
+    for the same account is still being checked."""
     if user["is_master_admin"]:
         raise _refuse_deletion(user, "the master admin is managed through .env")
     if user["deleting_at"] is not None:  # its password hash is cleared
         raise SignInEnded("the account is already closed")
     with _one_check_at_a_time(user["id"]):
-        _check_and_close(database, settings, user, password, session_hash=session_hash)
+        _check_and_close(database, settings, user, typed_password, session_hash=session_hash)
 
 
 def _check_and_close(
-    database: Database, settings: Settings, user: dict, password: str, *, session_hash: str
+    database: Database, settings: Settings, user: dict, typed_password: str, *, session_hash: str
 ) -> None:
-    if not verify_password(settings, user["password_hash"], password):
+    if not verify_password(settings, user["password_hash"], typed_password):
         raise WrongPassword("wrong password")
     paths = DeletePaths.from_settings(settings)
     try:

@@ -26,7 +26,7 @@ from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
 from app.services.cover_art_manager import _FORMAT_TO_EXT
-from app.services.disk_marks import disk_mark_problem, write_disk_marks_once
+from app.services.disk_marks import create_disk_marks_if_none, disk_mark_problem
 from app.services.encoded_cache import TrackCaches, evict_track_caches
 from app.services.path_sanitize import PathEscapesRoot
 
@@ -314,5 +314,5 @@ def start_user_deletes(db: Database, settings: Settings) -> None:
     for key in RECORDED_ROOT_KEYS:
         db.set_setting(key, str(Path(getattr(settings, key)).resolve()))
     paths = DeletePaths.from_settings(settings)
-    write_disk_marks_once(db, paths.music_library_dir, paths.user_import_dir)
+    create_disk_marks_if_none(db, paths.music_library_dir, paths.user_import_dir)
     resume_user_deletes(db, paths)
