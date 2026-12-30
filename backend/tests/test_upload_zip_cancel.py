@@ -24,6 +24,7 @@ from app.services.uploads import cancel
 from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_test_fixtures import ApiClient, UploadApi, second_user
 from tests.upload_validation_fixtures import item_row
 from tests.upload_zip_fixtures import (
@@ -137,7 +138,7 @@ def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
         if kw.get("immediate"):
             writes.append(kw)
             if len(writes) == 2:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
         return real(**kw)
 
     with monkeypatch.context() as m:
@@ -180,7 +181,7 @@ def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by
         if kw.get("immediate"):
             writes.append(kw)
             if len(writes) == 2:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
         return real(**kw)
 
     with monkeypatch.context() as m:
@@ -265,7 +266,7 @@ def test_one_failing_chunk_of_left_over_children_does_not_stop_the_others(
         if kw.get("immediate"):
             writes.append(kw)
             if len(writes) == 1:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
         return real(**kw)
 
     monkeypatch.setattr(db, "_connection", connection)

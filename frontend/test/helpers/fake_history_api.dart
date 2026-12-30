@@ -17,6 +17,9 @@ class FakeHistoryApi implements HistoryApi {
   final posts = <HistoryUploadBatch>[];
   final changeRequests = <({int after, int limit})>[];
 
+  /// The start mark sent with each of [changeRequests]; null: none was sent.
+  final startMarks = <String?>[];
+
   /// The event UUIDs of each posted batch, in order.
   List<List<String>> get postedUuids => [for (final b in posts) b.eventUuids];
 
@@ -29,7 +32,12 @@ class FakeHistoryApi implements HistoryApi {
   }
 
   @override
-  Future<HistoryPage> changes({required int after, int limit = 200}) async {
+  Future<HistoryPage> changes({
+    required int after,
+    String? startMark,
+    int limit = 200,
+  }) async {
+    startMarks.add(startMark);
     changeRequests.add((after: after, limit: limit));
     final answer = onChanges;
     if (answer == null) throw StateError('unexpected GET /history/changes');

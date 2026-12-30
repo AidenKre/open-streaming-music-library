@@ -3,7 +3,6 @@ carries a server path. The conversion's log lines carry none either (no path, no
 ffmpeg error text, which names files and tags); the job and the codec say what
 failed."""
 
-import contextlib
 import errno
 import inspect
 import logging
@@ -23,7 +22,7 @@ import tests.conversion_fixtures as conv
 from app.core import permission_refusal
 from app.core.disk_full import DISK_FULL_CATEGORY
 from app.database import ANY_OWNER
-from app.database.deletion import TrackPendingDeletion
+from app.database.errors import TrackPendingDeletion
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services import file_ops, master_replace, transcoder
@@ -35,10 +34,11 @@ from app.services.path_sanitize import PathEscapesRoot
 from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.transcoder import TranscodeResult, transcode
 from app.services.waiting_work import RoomNeeded, WaitingWork
+from tests.chmod_denial import without_access
 from tests.conftest import AppClient, OpenAppClient, bearer
 from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
-from tests.sqlite_helpers import table_count
+from tests.sqlite_helpers import sqlite_error, table_count
 from tests.tool_call_capture import bound_to
 
 # conversion.py's text for a converted master its move could not place.
@@ -275,9 +275,8 @@ def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(
 ) -> None:
     db, _orch, coordinator, _source, job_id = _stubbed_job(tmp_path, monkeypatch)
 
-    def refuse(library: Library, uuid_id: str, *, dest: Path, **k: object) -> NoReturn:
-        dest.write_bytes(b"someone else")
-        raise master_replace.MoveRefused(master_replace.MoveRefused.NOT_PLACED)
+    def refuse(*a: object, **k: object) -> NoReturn:
+        raise master_replace.MoveRefused(master_replace.MoveRefused.OCCUPIED)
 
     monkeypatch.setattr(conv_mod, "move_to_new_path", refuse)
 
@@ -477,7 +476,7 @@ def test_a_tag_write_that_meets_a_full_disk_reads_the_disk_full_text(
                 "ffmpeg exited 1", "No space left on device", category=DISK_FULL_CATEGORY
             )
         except FfmpegError as error:
-            raise TagWriteError("tag write failed") from error
+            raise TagWriteError("tag write failed", category=error.category) from error
 
     monkeypatch.setattr(conv_mod, "write_metadata_tags", full)
 
@@ -494,7 +493,7 @@ def test_a_commit_that_meets_a_full_database_disk_reads_the_disk_full_text(
     )
 
     def full(*a: object, **k: object) -> NoReturn:
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "complete_conversion_job", full)
 
@@ -553,7 +552,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
 
     def full(*a: object, **k: object) -> NoReturn:
         calls.append(a)
-        raise sqlite3.OperationalError("database or disk is full")
+        raise sqlite_error("database or disk is full")
 
     monkeypatch.setattr(db, "delete_journal_entry", full)
 
@@ -602,7 +601,7 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
     )
 
     def busy(*a: object, **k: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "delete_journal_entry", busy)
 
@@ -957,7 +956,7 @@ def _refused_failure(
         writes.append((job, text, k.get("expect")))
         if refused[0]:
             refused[0] -= 1
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real_mark(job, text, **k)
 
     monkeypatch.setattr(db, "mark_conversion_job_failed", mark)
@@ -1293,19 +1292,6 @@ REFUSED_FOLDER = {
 }
 
 
-@contextlib.contextmanager
-def _mode_000(path: Path) -> Iterator[None]:
-    """``path`` at mode 000, its mode given back before the test ends."""
-    if os.geteuid() == 0:
-        pytest.skip("root is not stopped by a folder's mode")
-    original = path.stat().st_mode & 0o7777
-    path.chmod(0)
-    try:
-        yield
-    finally:
-        path.chmod(original)
-
-
 @pytest.fixture
 def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """A fresh record of the paths already named, so a test counts its own lines."""
@@ -1379,7 +1365,10 @@ def _no_jobs(app_client: AppClient) -> bool:
 def test_a_track_file_under_a_folder_at_mode_000_is_refused_with_the_permission_sentence(
     app_client: AppClient, ana: dict[str, Any], caplog: pytest.LogCaptureFixture, fresh_names: None
 ) -> None:
-    with _mode_000(ana["root"] / "Album"), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with (
+        without_access(ana["root"] / "Album"),
+        caplog.at_level(logging.WARNING, logger="uvicorn.error"),
+    ):
         response = _post_job(app_client, ana)
 
     assert response.status_code == 503, response.text
@@ -1458,7 +1447,7 @@ def test_a_queued_job_whose_library_folder_became_mode_000_fails_with_the_permis
     track = conv._add_track(db, source, codec="flac")
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
-    with _mode_000(conv._root(tmp_path)):
+    with without_access(conv._root(tmp_path)):
         conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))
@@ -1480,7 +1469,7 @@ def test_a_queued_job_whose_album_folder_became_mode_000_fails_with_the_permissi
     track = conv._add_track(db, source, codec="flac")
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
 
-    with _mode_000(source.parent):
+    with without_access(source.parent):
         conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))
@@ -1522,7 +1511,7 @@ def test_a_track_file_the_server_may_not_open_is_refused_when_the_job_is_asked_f
     started = _no_tool_on(monkeypatch)
     source = ana["root"] / "Album" / "song.flac"
 
-    with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         response = _post_job(app_client, ana)
 
     assert response.status_code == 503, response.text
@@ -1553,7 +1542,7 @@ def test_a_queued_job_whose_file_the_server_may_no_longer_open_fails_before_any_
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
     started = _no_tool_on(monkeypatch, orch)
 
-    with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+    with without_access(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         conv._run_submitted(coordinator)
 
     job = must(db.get_conversion_job(job_id))

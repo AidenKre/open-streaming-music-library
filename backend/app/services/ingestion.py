@@ -17,6 +17,7 @@ from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS
 from app.core.operator_log import operator_logger
 from app.database import DatabaseError
 from app.services.ffmpeg_runner import (
+    NOT_FOUND,
     CaptureOverflow,
     CaptureTimeout,
     FfmpegError,
@@ -88,12 +89,12 @@ _LOOSE_SET_ASIDE = frozenset(
     {ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN, ImportOutcome.FAILS_CHECK}
 )
 
-# The one line of a loose file left behind because a tool could not run (or the
-# library file under its name could not be read) while the watcher tries it again.
+# The one line of a loose file left behind because a tool could not run (or a
+# library file or track could not be checked) while the watcher tries it again.
 TOOL_UNAVAILABLE_LINE = (
     "A file in an import folder was not imported now: "
-    "a tool it needs could not run or did not finish in time, "
-    "or the library file already under its name could not be read. "
+    "a tool it needs could not run or did not finish in time, the library file already under "
+    "its name could not be read, or a track's lost file could not be replaced yet. "
     f"It is tried again every {LOOK_INTERVAL_S // 60} minutes while it stays unchanged."
 )
 
@@ -909,7 +910,7 @@ def does_music_pass_quick_check(file_path: Path, timeout: float | None = None) -
     except CaptureTimeout as e:
         raise ProbeUnavailable("ffprobe timed out") from e
     except FfmpegError as e:  # not found, or cannot start
-        if isinstance(e.__cause__, FileNotFoundError):
+        if e.category == NOT_FOUND:
             tell_operator(
                 "ffprobe was not found on the server's PATH: "
                 "install ffmpeg so that files can be imported."
@@ -919,8 +920,7 @@ def does_music_pass_quick_check(file_path: Path, timeout: float | None = None) -
         raise ProbeUnavailable(f"ffprobe cannot run: {e.strerror or type(e).__name__}") from e
 
     if completed_process.returncode == -signal.SIGKILL:
-        # A stop through the registry, the OOM killer: says nothing about the file.
-        raise ProbeUnavailable("ffprobe was killed")
+        raise ProbeUnavailable("ffprobe was killed")  # by a stop or the OOM killer
     if completed_process.returncode != 0:
         return False
 

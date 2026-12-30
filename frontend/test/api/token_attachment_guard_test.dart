@@ -4,9 +4,9 @@
 //
 // 1. Static: every way to put a token on a request (`bearerAuthHeader(`, an
 //    `Authorization` header literal, `HttpHeaders.authorizationHeader`, a
-//    `Bearer ` literal, `access_token`, a media-token read, a credentials
-//    `.token` read, a new token client or a raw HTTP client) is counted per
-//    file in `lib/`, comments excluded. Any new occurrence, in a new file or
+//    `Bearer ` literal, `access_token`, a media-token read, the session token
+//    itself, a new token client or a raw HTTP client) is counted per file in
+//    `lib/`, comments excluded. Any new occurrence, in a new file or
 //    an allowed one, fails until the allow-list below is updated on purpose,
 //    with a reason and a review of the gate check on that path.
 // 2. Behavioural: a real signed-in scope (real token client, real gate) whose
@@ -36,6 +36,8 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/cover_cache.dart';
+import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
@@ -46,6 +48,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../architecture/layering_rules.dart' show appSources;
+import '../architecture/source_tree.dart';
+import '../helpers/cover_load.dart';
 import '../helpers/lib_sources.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
@@ -63,9 +68,6 @@ final _patterns = <String, RegExp>{
   'Bearer literal': RegExp(r'''['"]Bearer '''),
   'access_token': RegExp(r'access_token'),
   'mediaToken read': RegExp(r'\.mediaToken\b'),
-  'credentials .token read': RegExp(
-    r'(\w*[cC]red\w*\??\.token\b|\bc\.token\b)',
-  ),
   'new AuthenticatedClient': RegExp(r'\bAuthenticatedClient\('),
   'revoke exemption': RegExp(r'\b(revokeExemption|revokeOnceClient)\('),
   'raw HTTP client': RegExp(
@@ -74,6 +76,12 @@ final _patterns = <String, RegExp>{
   // A media token handed to a URL builder.
   'mediaToken: argument': RegExp(r'\bmediaToken:'),
 };
+
+/// How often the code of [file] names the session token of `Credentials`. No
+/// other type has a member of this name, so whatever holds the credentials is
+/// called and however the token is taken from them, it is named.
+int _sessionTokens(SourceFile file) =>
+    file.names.where((name) => name.split('.').last == 'sessionToken').length;
 
 /// The reviewed places, with exact counts per pattern. Changing this map is
 /// a security review: say why the new place is safe (which gate check it
@@ -86,7 +94,7 @@ const _allowed = <String, Map<String, int>>{
     'Authorization literal': 5,
     'Bearer literal': 1,
     'new AuthenticatedClient': 1,
-    'credentials .token read': 2,
+    'session token': 2,
     'revoke exemption': 1,
   },
   // Builds the scope's token client with the gate permit; the shared
@@ -101,18 +109,19 @@ const _allowed = <String, Map<String, int>>{
   // The held sign-in's revoke: a session the login just issued, sent once
   // through the unhooked client to the server that issued it.
   'lib/api/auth_api.dart': {'bearerAuthHeader(': 1, 'mediaToken: argument': 1},
-  'lib/services/session/sign_in_flow.dart': {'credentials .token read': 1},
+  'lib/services/session/sign_in_flow.dart': {'session token': 1},
   // Stores and parses the sign-in.
   'lib/services/credential_store.dart': {
-    'mediaToken read': 2,
+    'mediaToken read': 1,
     'mediaToken: argument': 1,
+    'session token': 4,
   },
   // Cover art: the header goes per request only after whenMaySendTokenTo
   // (the gate's rule); the player's media token (gated later, at the
   // stream-URL build).
   'lib/playback/audio_dependencies.dart': {
     'bearerAuthHeader(': 1,
-    'credentials .token read': 1,
+    'session token': 1,
     'mediaToken read': 1,
   },
   // Media-token URL builders and log redaction.
@@ -155,6 +164,12 @@ Map<String, Map<String, int>> _scanSources() {
       });
     }
   }
+  for (final file in appSources.files.values) {
+    final n = _sessionTokens(file);
+    if (n > 0) {
+      found.putIfAbsent('lib/${file.path}', () => {})['session token'] = n;
+    }
+  }
   return found;
 }
 
@@ -194,7 +209,7 @@ class _Seen {
 }
 
 /// The cover-art disk cache: nothing cached, every fetch recorded.
-class _SpyArtCache extends Fake implements BaseCacheManager {
+class _SpyArtCache extends Fake implements CoverDiskCache {
   _SpyArtCache(this.seen);
   final List<_Seen> seen;
 
@@ -262,6 +277,44 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
+void _scanTests() {
+  test('the session token is seen whatever holds it and however it is '
+      'taken', () {
+    for (final (code, uses) in [
+      ('final a = signIn.sessionToken;', 1),
+      ('final a = held()?.sessionToken;', 1),
+      ('final a = switch (b) { Credentials(:final sessionToken) => 1 };', 1),
+      ('final a = b..sessionToken..sessionToken;', 2),
+      ("final a = listen.token; // signIn.sessionToken", 0),
+    ]) {
+      final tree = SourceTree({'a.dart': code}, package: 'frontend');
+      expect(_sessionTokens(tree.files['a.dart']!), uses, reason: code);
+    }
+    const signedIn = Credentials(
+      token: 'the-session-token',
+      mediaToken: 'the-media-token',
+      userId: 1,
+      username: 'tester',
+    );
+    expect(signedIn.sessionToken, 'the-session-token');
+    expect(signedIn.toJson()['token'], 'the-session-token');
+    expect(
+      [
+        for (final file in appSources.files.values)
+          for (final type in file.types)
+            if (type.fields.contains('sessionToken')) type.name,
+      ],
+      ['Credentials'],
+    );
+  });
+
+  test('the scan sees the one place (it is not vacuous)', () {
+    final found = _scan();
+    expect(found['lib/api/authenticated_client.dart']?['bearerAuthHeader('], 3);
+    expect(found.keys, contains('lib/api/api_client_provider.dart'));
+  });
+}
+
 void main() {
   group('static: every token attachment is in a reviewed place', () {
     test('no token use outside the allow-list, and no new one inside it', () {
@@ -294,7 +347,7 @@ void main() {
         isEmpty,
         reason:
             'A request that carries the session or media token must '
-            'go through AuthenticatedClient (sign-off OPEN-M-11). If this '
+            'go through AuthenticatedClient. If this '
             'place is reviewed and safe, add it to _allowed with a reason.',
       );
     });
@@ -335,14 +388,7 @@ void main() {
       expect(core, contains('mediaTokenActionFor('));
     });
 
-    test('the scan sees the one place (it is not vacuous)', () {
-      final found = _scan();
-      expect(
-        found['lib/api/authenticated_client.dart']?['bearerAuthHeader('],
-        3,
-      );
-      expect(found.keys, contains('lib/api/api_client_provider.dart'));
-    });
+    _scanTests();
   });
 
   group('behavioural: nothing carries the token to an unverified server', () {
@@ -418,7 +464,7 @@ void main() {
       await quietly(() => api.getJson(['tracks']));
       await quietly(() => c.read(boundApiClientProvider).getJson(['changes']));
       await quietly(() => c.read(tracksApiProvider).getTrack('u1'));
-      await quietly(() => trackStatusVia(c.read(tracksApiProvider), 'u1'));
+      await quietly(() => askTrackVia(c.read(tracksApiProvider), 'u1'));
       await quietly(() => c.read(jobsApiProvider).getJobs(uuidId: 'u1'));
       await quietly(() => c.read(jobsApiProvider).cancelJob(1));
       await quietly(() => c.read(conversionJobsProvider.notifier).refreshAll());
@@ -444,14 +490,14 @@ void main() {
         ], quality: '320'),
       );
       await quietly(() => revokeBestEffort(api));
-      c.read(coverArtCacheProvider).prefetch([8]);
+      startCoverLoad(c.read(coverArtCacheProvider), 8);
       await quietly(
         () => c
             .read(coverArtCacheProvider)
             .resolveArtUri(hasAlbumArt: true, coverArtId: 9),
       );
       // The two senders that run on by themselves: the download worker and
-      // the prefetch.
+      // the cover load.
       await _downloadSettled(c.read(downloadManagerProvider), 'u1');
       await artCache.lookedUp(8);
 

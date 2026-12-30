@@ -14,7 +14,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -29,12 +28,13 @@ import 'package:frontend/services/annual_recap_service.dart';
 import 'package:frontend/services/listening_stats_service.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/test_database.dart';
 import '../repositories/listening_stats_workbook.dart';
 
 const _eps = 1e-6;
 
 /// The snapshot capture's SELECT, found by its SQL text (the boundary and
-/// the counters in one statement), not by counting statements (F903-O-13).
+/// the counters in one statement), not by counting statements.
 bool _isCaptureSelect(String statement) =>
     statement.contains('MAX(local_id)') && statement.contains('local_counters');
 
@@ -145,7 +145,7 @@ void main() {
 
   setUp(() async {
     interceptor = _AfterSelect();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(interceptor));
+    db = AppDatabase(memoryExecutor().interceptWith(interceptor));
     await workbook.seed(db);
     clock = FakeClock(startUtcMs: seven.capturedNowMs);
     repo = ListeningStatsRepository(db, BrowseRepository(db));
@@ -206,7 +206,7 @@ void main() {
     );
   });
 
-  // F903-O-10: a statement failing inside the statistics load (every read
+  // A statement failing inside the statistics load (every read
   // made under the token fails) ends the snapshot with that error; the
   // sibling reads of Future.wait leave no unhandled error behind, and the
   // database answers the next snapshot.
