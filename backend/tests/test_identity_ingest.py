@@ -36,6 +36,7 @@ from app.services.import_outcome import ImportOutcome
 from app.services.organizer import Organizer
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import stored_tracks
 from tests.tool_stand_ins import CaptureRunner
 
 IDENTITY = AudioIdentity(
@@ -284,7 +285,7 @@ def test_an_ingest_writes_the_exact_layer_current_with_the_track(
 
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
-    [track] = db.get_tracks()
+    [track] = stored_tracks(db)
     [row] = _row(db)
     assert row["uuid_id"] == track.uuid_id
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
@@ -323,7 +324,7 @@ def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending
 
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
-    [track] = db.get_tracks()
+    [track] = stored_tracks(db)
     assert track.file_path.is_file()
     [row] = _row(db)
     assert (row["exact_state"], row["exact_digest"], row["failure_reason"]) == (
@@ -401,4 +402,4 @@ def test_a_failing_commit_never_signals(
     assert len(crashed) == 1  # the injected failure is the one that stopped the commit
     assert outcome is ImportOutcome.DATABASE_ERROR
     assert wakeup.seen == []
-    assert db.get_tracks() == [] and _row(db) == []
+    assert stored_tracks(db) == [] and _row(db) == []

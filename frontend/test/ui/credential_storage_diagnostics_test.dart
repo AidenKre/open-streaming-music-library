@@ -9,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/ui/settings/credential_storage_diagnostics_view.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/pump_app.dart';
@@ -29,9 +29,9 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('cred_diag_test_');
     secure = FakeSecureBackend();
-    store = CredentialStore(
-      secure: secure,
-      directory: dir,
+    store = FakeKeychainStore(
+      secure,
+      dir,
       runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
     );
   });
@@ -59,7 +59,7 @@ void main() {
   testWidgets('says the fallback file is in use, and why', (tester) async {
     secure.makeUnusable();
     await tester.runAsync(() => store.save(_alice));
-    await pump(tester, credentialStorageDiagnosticsRow.buildDetail);
+    await pump(tester, credentialStorageDiagnosticsRow.buildSummary);
     expect(find.textContaining('owner-only file'), findsOneWidget);
     expect(find.textContaining('-34018'), findsOneWidget);
     expect(find.textContaining('api-token-A'), findsNothing);
@@ -76,7 +76,7 @@ void main() {
 
   testWidgets('follows the store when its status changes', (tester) async {
     await tester.runAsync(() => store.save(_alice));
-    await pump(tester, credentialStorageDiagnosticsRow.buildDetail);
+    await pump(tester, credentialStorageDiagnosticsRow.buildSummary);
     expect(find.textContaining('owner-only file'), findsNothing);
     secure.makeUnusable();
     await tester.runAsync(() => store.save(_alice));
