@@ -2422,7 +2422,6 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
         assert len(inspected) == 2
         assert [Path(c.args[0]).name for c in organize.call_args_list] == [
             "a.mp3",
-            "a.mp3",
             "b.mp3",
         ]
         assert (self.unpack_slots.held, pool.running) == (0, 0)
@@ -3387,9 +3386,8 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
 
 
 class TestARefusedLooseFileIsSetAside:
-    """A loose file refused for a reason of its own (a duplicate, or audio that
-    fails the check) moves to .imported in its import folder, so the folder shows
-    only what is still pending and no start hands it in again."""
+    """A refused loose file (a duplicate, or audio at rest that fails the check) moves to
+    .imported, so the folder shows only what is still pending and no start hands it in again."""
 
     OWNER = 7
 
@@ -3432,6 +3430,7 @@ class TestARefusedLooseFileIsSetAside:
         expected: ImportOutcome,
     ) -> None:
         folder, song = self._song(tmp_path)
+        os.utime(song, (0, 0))  # long at rest: no copy that pauses
         imported_dir = folder / ".imported"
         svc = self._ingestor(tmp_path, MagicMock(return_value=organized))
 
