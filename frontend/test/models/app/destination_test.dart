@@ -223,8 +223,16 @@ void _rankingTests() {
   });
 }
 
+void _unnamedTabTests() {
+  test('a Library without a named tab is not one on the artists', () {
+    expect(OpenLibrary().tab, isNull);
+    expect(OpenLibrary() == OpenLibrary(tab: MediaKind.artists), isFalse);
+  });
+}
+
 void main() {
   _rankingTests();
+  _unnamedTabTests();
 
   test('every destination type is plain value-equal data', () {
     final sampled = {for (final c in _cases) '${c.make().runtimeType}'};

@@ -1,0 +1,110 @@
+"""Tracks whose own file is gone from the library folder: a file with the same audio
+that is imported under their name takes the place of the lost one."""
+
+import logging
+import os
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+
+from app.core.invariant import not_none
+from app.database import DatabaseError
+from app.database.track_writes import AudioColumns
+from app.models.track import Track
+from app.services.audio_identity import exact_match, snapshot_size, stat_snapshot
+from app.services.folder_tracks import family_number, stored_hash
+from app.services.identity_wakeup import Notifier
+from app.services.track_locks import TrackLocks
+
+if TYPE_CHECKING:
+    from app.library import Library
+
+logger = logging.getLogger(__name__)
+
+
+class LostTrack(NamedTuple):
+    uuid_id: str
+    path: Path
+
+
+class LossUnknown(Exception):
+    """Whether a track's file is gone for good cannot be told now; the message says why."""
+
+
+class LostTracks:
+    def __init__(
+        self, library: "Library", track_locks: TrackLocks, identity_signal: Notifier | None
+    ) -> None:
+        self._library = library
+        self._track_locks = track_locks
+        self._identity_signal = identity_signal
+
+    def find(
+        self, destination: Path, incoming: object, folder_tracks: Iterable[dict]
+    ) -> LostTrack | None:
+        """The lost track, of the destination folder's ``folder_tracks``, that a file with the
+        exact hash ``incoming`` belongs to when it is imported as ``destination``. Raises
+        ``LossUnknown`` while the library folder is not there, the track's path cannot be
+        examined, or an edit of the track is not finished."""
+        for row in folder_tracks:
+            path = Path(row["file_path"])
+            if (
+                exact_match(incoming, stored_hash(row))
+                and family_number(destination.name, path.name) is not None
+                and self._is_lost(row)
+            ):
+                return LostTrack(row["uuid_id"], path)
+        return None
+
+    @contextmanager
+    def held(self, lost: LostTrack) -> Iterator[bool]:
+        """The track's lock, held for the ``with`` block, and whether the track is still lost:
+        a deletion or an edit may have ended while the lock was waited for."""
+        with self._track_locks.lock(lost.uuid_id):
+            yield any(
+                LostTrack(row["uuid_id"], Path(row["file_path"])) == lost and self._is_lost(row)
+                for row in self._library.track_identities_in_folder(str(lost.path.parent))
+            )
+
+    def _is_lost(self, row: dict) -> bool:
+        if not row["live"] or not self._is_gone(Path(row["file_path"])):
+            return False
+        if self._library.has_journal_entry_for_uuid(row["uuid_id"]):
+            raise LossUnknown("an edit of the track is not finished")
+        return True
+
+    def _is_gone(self, path: Path) -> bool:
+        try:
+            os.lstat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            # On a disk that is not mounted every file seems gone.
+            if not os.path.isdir(not_none(self._library.root, "the library folder")):
+                raise LossUnknown("the library folder is not there") from None
+            return True
+        except OSError as e:
+            raise LossUnknown("the path of the track's file cannot be examined") from e
+        return False
+
+    def record_new_file(self, track: Track) -> bool:
+        """Store the audio properties and the size of the file now at the track's path.
+        False when the database did not take them."""
+        meta = track.metadata
+        try:
+            revision = self._library.refresh_same_audio_file(
+                track.uuid_id,
+                AudioColumns(
+                    meta.codec,
+                    meta.bitrate_kbps,
+                    meta.sample_rate_hz,
+                    meta.channels,
+                    meta.duration,
+                ),
+                file_size=snapshot_size(stat_snapshot(track.file_path)),
+            )
+        except DatabaseError as e:
+            logger.warning("a track's new file could not be recorded: %s", type(e).__name__)
+            return False
+        if revision is not None and self._identity_signal is not None:
+            self._identity_signal.notify()
+        return revision is not None

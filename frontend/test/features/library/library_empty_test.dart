@@ -7,7 +7,7 @@ import 'package:frontend/services/track_sync.dart';
 
 import 'library_page_harness.dart';
 
-const _noMusic = EmptyStatus();
+const _noMusic = EmptyStatus(actions: [PageAction.uploadFiles]);
 const _notSynced = EmptyStatus(
   message: 'Your library has not synced to this device yet.',
 );
@@ -60,7 +60,11 @@ void _filterTests() {
       (MediaKind.tracks, 'No downloaded tracks'),
     ]) {
       h.commands.pressTab(tab);
-      await h.shows((state) => state.status == EmptyStatus(message: message));
+      final missing = EmptyStatus(
+        message: message,
+        actions: const [PageAction.browseServer],
+      );
+      await h.shows((state) => state.status == missing);
     }
     expect(_statusesOf(h), isNot(contains(_noMusic)));
   });

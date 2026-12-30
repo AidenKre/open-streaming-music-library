@@ -69,8 +69,11 @@ Future<void> _download(
   quality: quality,
 );
 
+Stream<AlbumSummary?> _watch(AlbumScope album) =>
+    _repo.watchAlbumSummary(album, downloadedArtFirst: false);
+
 Future<AlbumSummary> _summary([AlbumScope album = _air]) async =>
-    (await _repo.watchAlbumSummary(album).first)!;
+    (await _watch(album).first)!;
 
 void _factTests() {
   group('album summary', () {
@@ -125,8 +128,8 @@ void _factTests() {
         'not have', () async {
       const unknown = AlbumScope(artistId: 3, albumId: 99);
 
-      expect(await _repo.watchAlbumSummary(_air).first, isNull);
-      expect(await _repo.watchAlbumSummary(unknown).first, isNull);
+      expect(await _watch(_air).first, isNull);
+      expect(await _watch(unknown).first, isNull);
     });
 
     test('equals the one read before while nothing changed', () async {
@@ -313,7 +316,7 @@ void _liveTests() {
     test('follows a download that finishes, breaks and is deleted', () async {
       await _track('a');
       await _track('b');
-      final next = followStream(_repo.watchAlbumSummary(_air));
+      final next = followStream(_watch(_air));
       expect((await next())!.downloadedCount, 0);
 
       await _writeTrack(
@@ -351,7 +354,7 @@ void _liveTests() {
 
     test('follows a new name, year, artist name and cover', () async {
       await _track('a', art: 70);
-      final next = followStream(_repo.watchAlbumSummary(_air));
+      final next = followStream(_watch(_air));
       expect((await next())!.album.name, 'Air');
 
       await _db
@@ -379,7 +382,7 @@ void _liveTests() {
         'one', () async {
       await _track('a');
       await _track('b');
-      final next = followStream(_repo.watchAlbumSummary(_air));
+      final next = followStream(_watch(_air));
       expect((await next())!.trackCount, 2);
 
       await applySyncTombstone(_db, ['a']);

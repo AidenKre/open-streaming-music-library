@@ -10,6 +10,8 @@ import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_files_directory.dart';
+import 'package:frontend/services/download/download_body.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -74,8 +76,6 @@ enum DownloadOutcomeKind {
   /// verified; nothing was sent. A wait, not a failure.
   notVerified,
 }
-
-class _DownloadCancelled implements Exception {}
 
 /// Runs the per-track HTTP download → file rename → DB commit pipeline.
 ///
@@ -265,55 +265,17 @@ class TrackDownloader {
       if (await partial.exists()) await partial.delete();
 
       final total = response.contentLength ?? 0;
-      var received = 0;
       final openPartial = _openPartial;
-      final sink = openPartial == null
-          ? partial.openWrite()
-          : await openPartial(partial);
-      StreamSubscription<List<int>>? subscription;
-      final streamDone = Completer<void>();
-      registerCanceller(() async {
-        await subscription?.cancel();
-        if (!streamDone.isCompleted) {
-          streamDone.completeError(_DownloadCancelled());
-        }
-      });
-      try {
-        subscription = response.stream.listen(
-          (chunk) {
-            if (!live()) {
-              return;
-            }
-            sink.add(chunk);
-            received += chunk.length;
-            if (total > 0) {
-              onProgress(received / total);
-            }
-          },
-          onDone: () {
-            if (!streamDone.isCompleted) {
-              streamDone.complete();
-            }
-          },
-          onError: (Object error, StackTrace stackTrace) {
-            if (!streamDone.isCompleted) {
-              streamDone.completeError(error, stackTrace);
-            }
-          },
-          cancelOnError: true,
-        );
-        if (!live()) {
-          await subscription.cancel();
-          if (!streamDone.isCompleted) {
-            streamDone.completeError(_DownloadCancelled());
-          }
-        }
-        await streamDone.future;
-        await sink.flush();
-      } finally {
-        unregisterCanceller();
-        await sink.close();
-      }
+      final received = await writeDownloadBody(
+        response.stream,
+        openPartial == null ? partial.openWrite() : await openPartial(partial),
+        isWanted: live,
+        onReceived: (received) {
+          if (total > 0) onProgress(received / total);
+        },
+        registerCanceller: registerCanceller,
+        unregisterCanceller: unregisterCanceller,
+      );
 
       if (!live()) {
         await _deleteIfExists(partial);
@@ -366,7 +328,7 @@ class TrackDownloader {
       await _downloadCoverArtForTrack(job.uuidId);
 
       return DownloadOutcome.success(received);
-    } on _DownloadCancelled {
+    } on DownloadCancelled {
       try {
         if (await partial.exists()) await partial.delete();
       } catch (_) {}
@@ -663,7 +625,7 @@ class TrackDownloader {
 
   Future<Directory> _prepareDownloadDir() async {
     final base = await _directoryProvider();
-    final dir = Directory(p.join(base.path, 'tracks'));
+    final dir = Directory(downloadsFolderIn(base));
     await dir.create(recursive: true);
     await _sweepLeftovers(dir);
     return dir;
@@ -922,7 +884,7 @@ class TrackDownloader {
   /// without following it). Throws when the app's files folder cannot be
   /// found.
   Future<_FolderLook> _lookAtDownloadsFolder() async {
-    final folder = p.join((await _directoryProvider()).path, 'tracks');
+    final folder = downloadsFolderIn(await _directoryProvider());
     return (
       folder: folder,
       linked:
@@ -955,8 +917,7 @@ class TrackDownloader {
   /// plain file) is not the app's folder and is left.
   Future<void> deleteDownloadDirectory() async {
     final path =
-        _downloadDir?.path ??
-        p.join((await _directoryProvider()).path, 'tracks');
+        _downloadDir?.path ?? downloadsFolderIn(await _directoryProvider());
     _downloadDir = null;
     _dirPreparation = null;
     try {
