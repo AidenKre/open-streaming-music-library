@@ -3,12 +3,12 @@ import 'package:frontend/models/app/sync_line.dart';
 
 import 'status_line.dart';
 
-/// What [line] says about the library sync, for the place above a list. It is a
-/// box as wide as its room; a long message goes on in more lines.
+/// What [line] says about the sync with the server, for the place above a list.
+/// It is a box as wide as its room; a long message goes on in more lines.
 ///
-/// A [SyncFailedLine] has the button 'Try again', and a [ServerRestoredLine]
-/// has 'Settings', where this device can be reset. No other line has a button,
-/// and a [NoSyncLine] takes no room.
+/// A [SyncFailedLine] has the button 'Try again'. A [ServerRestoredLine] and a
+/// [ListensRestoredLine] have 'Settings', where this device can be reset. No
+/// other line has a button, and a [NoSyncLine] takes no room.
 class SyncLineView extends StatelessWidget {
   const SyncLineView({
     super.key,
@@ -32,6 +32,10 @@ class SyncLineView extends StatelessWidget {
     SyncRefusedLine(:final message) => StatusLine.failed(message),
     ServerRestoredLine() => StatusLine.failed(
       ServerRestoredLine.sentence,
+      action: (label: 'Settings', onTap: onOpenSettings),
+    ),
+    ListensRestoredLine() => StatusLine.failed(
+      ListensRestoredLine.sentence,
       action: (label: 'Settings', onTap: onOpenSettings),
     ),
   };

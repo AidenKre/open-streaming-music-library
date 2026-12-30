@@ -89,7 +89,8 @@ class UploadReviewHarness {
     addTearDown(() => unawaited(_stateChanges?.close()));
   }
 
-  final OpenUploadReview opened;
+  /// The page that the state, the commands and the waits are of.
+  OpenUploadReview opened;
   final TestOffline offline;
   final review = FakeUploadReview();
   final sync = RecordingTrackSync();
@@ -183,6 +184,18 @@ class UploadReviewHarness {
     draw();
     final navigation = container.read(navigationProvider);
     _navigation.close(navigation.openPagesOf(navigation.tab).last);
+  }
+
+  /// Shows [page] on [tab], where it is opened first unless it is open. The
+  /// page shown before stays open and is not drawn any more.
+  Future<UploadReviewState> switchesTo(OpenUploadReview page, ShellTab tab) {
+    _page?.close();
+    opened = page;
+    container.read(navigationProvider).isOpen(page)
+        ? _navigation.selectTab(tab)
+        : _navigation.open(page, tab: tab);
+    draw();
+    return shows((state) => state.status is! LoadingStatus);
   }
 
   void close() {

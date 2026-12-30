@@ -36,6 +36,9 @@ const libraryLoadFailedMessage = "Couldn't load your library.";
 const libraryNotSyncedMessage =
     'Your library has not synced to this device yet.';
 
+/// Shown when the listens of this device and the server could not be exchanged.
+const historyNotSyncedMessage = "Couldn't sync your listening history.";
+
 /// Shown after the rows of a library list when the last read failed.
 const libraryRowsFailedMessage = "Couldn't load more of your library.";
 

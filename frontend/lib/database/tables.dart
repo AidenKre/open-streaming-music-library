@@ -140,7 +140,7 @@ class Tracks extends Table {
   'album IS NULL, '
   'order_text(album, 1), '
   'CASE WHEN album IS NOT NULL THEN album_id END, '
-  'disc_number, track_number, uuid_id)',
+  'disc_number, track_number, order_text(title, 0), uuid_id)',
 )
 @TableIndex.sql(
   'CREATE INDEX idx_tm_title_order ON trackmetadata ('

@@ -9,6 +9,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
+from app.core.journaled_file import JournaledFile
 from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.library import library_root
@@ -101,7 +102,7 @@ def _verdict(database: Database, row: dict, user: dict, music_library_dir: Path)
         return _KEEP
     if row["master_missing"] == 1:
         return _CLEAR
-    identity = (row["src_dev"], row["src_ino"], row["src_size"])
+    identity = JournaledFile.in_row(row)
     original = Path(row["original_path"])
     master = check_master_path(music_library_dir, user, row["original_path"]).state
     if master is MasterState.REJECTED:
@@ -114,8 +115,6 @@ def _verdict(database: Database, row: dict, user: dict, music_library_dir: Path)
         return _KEEP
     quarantine = Path(row["quarantine_path"])
     q_state = quarantine_state(quarantine, identity)
-    if q_state == "ours" and not is_journaled_file(quarantine, identity):
-        q_state = "other"
 
     if o_state == "ours":
         if q_state in ("free", "other"):
@@ -296,7 +295,7 @@ def put_back_unrecorded(
             return put_back_file(
                 original,
                 Path(path),
-                prove_identity=(st.st_dev, st.st_ino, st.st_size),
+                prove_identity=JournaledFile.of(st),
                 in_use=in_use,
             )
     except LocksBusy:
@@ -324,11 +323,9 @@ class DeletionJanitor:
         if row["master_missing"] == 0:
             if not quarantine_trusted(self._music_library_dir, row):
                 return False
-            identity = (row["src_dev"], row["src_ino"], row["src_size"])
-            quarantine = Path(row["quarantine_path"])
-            state = quarantine_state(quarantine, identity)
+            state = quarantine_state(Path(row["quarantine_path"]), JournaledFile.in_row(row))
             if state == "ours":
-                return is_journaled_file(quarantine, identity)
+                return True
             if state != "free":
                 return False
             # Unknown presence is never "gone": an unmounted
