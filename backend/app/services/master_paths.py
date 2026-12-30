@@ -11,13 +11,14 @@ quarantined file to its original path without replacing anything.
 import contextlib
 import os
 import stat
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
 from app.core.internal_dirs import DELETING
+from app.core.journaled_file import JournaledFile
 from app.core.permission_refusal import ENTER_FOLDER, READ_DETAILS
 from app.library import library_root
 from app.services import file_ops
@@ -132,17 +133,17 @@ def check_master_in_root(root: str | Path | None, file_path: str | Path) -> Mast
     return MasterVerdict(MasterState.OK, st)
 
 
-def is_journaled_file(path: str | Path, identity: Sequence[int]) -> bool:
+def is_journaled_file(path: str | Path, identity: JournaledFile) -> bool:
     """True only when ``path`` is, by lstat, the regular file the journal
     names. Any error is "not the same": unknown is never proof."""
     try:
         st = os.lstat(path)
     except OSError:
         return False
-    return stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino, st.st_size) == tuple(identity[:3])
+    return identity.matches(st)
 
 
-def quarantine_state(quarantine: str | Path, identity: Sequence[int]) -> str:
+def quarantine_state(quarantine: str | Path, identity: JournaledFile) -> str:
     """ "free", "ours", "other" (proven a different file) or "unknown"."""
     try:
         st = os.lstat(quarantine)
@@ -150,16 +151,14 @@ def quarantine_state(quarantine: str | Path, identity: Sequence[int]) -> str:
         return "free"
     except OSError:
         return "unknown"
-    if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) == tuple(identity[:2]):
-        return "ours"
-    return "other"
+    return "ours" if identity.matches(st) else "other"
 
 
 def put_back_file(
     original: Path,
     quarantine: Path,
     *,
-    prove_identity: Sequence[int] | None,
+    prove_identity: JournaledFile | None,
     in_use: Callable[[Path], bool] | None = None,
 ) -> bool:
     """Put the quarantined file back at ``original`` without replacing anything:

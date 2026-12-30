@@ -103,7 +103,7 @@ void main() {
       // Reason: the measured median is the evidence this test reports.
       // ignore: avoid_print
       print(
-        '6B.1 scale (20k clicked, downloadedOnly: $downloadedOnly): '
+        'scale (20k clicked, downloadedOnly: $downloadedOnly): '
         'median ${median.inMicroseconds / 1000} ms, '
         'runs ${runs.map((d) => d.inMicroseconds / 1000).join(', ')} ms '
         '(budget ${_budget.inMilliseconds} ms)',
