@@ -3,6 +3,8 @@
 ``has`` lines may not vanish (a path, a field, a type a request accepts).
 ``demands`` lines may not appear on something that was there before (a field a
 request must send, a type an answer may give).
+Not seen: answers a route builds without a response model, new values in a text
+field, and a field that only changes its meaning.
 
 Write the saved copy (``api_facts.txt``) again with each release, and after
 raising ``BREAKING_CHANGE_COUNT``::
@@ -14,9 +16,12 @@ import inspect
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.params import Depends
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
 
 SAVED = Path(__file__).with_name("api_facts.txt")
+_ANY = ("array", "boolean", "integer", "null", "number", "object", "string")
 _METHODS = ("get", "put", "post", "patch", "delete")
 
 
@@ -43,13 +48,19 @@ class _Reader:
             for choice in schema.get(part, []):
                 self.value(where, choice, sent=sent, inside=inside)
         kind = schema.get("type")
-        if kind is not None:
-            self.facts.add(f"{where} | {'has accepts' if sent else 'demands reads'} {kind}")
+        kinds = ("integer", "number") if kind == "number" else (kind,)
+        if kind is None:
+            kinds = () if {"anyOf", "oneOf", "allOf"} & schema.keys() else _ANY
+        for each in kinds:
+            self.facts.add(f"{where} | {'has accepts' if sent else 'demands reads'} {each}")
+        for value in schema.get("enum", []) if sent else []:
+            self.facts.add(f"{where} | has accepts the value {value}")
         required = schema.get("required", [])
         for field, child in schema.get("properties", {}).items():
             self.facts.add(f"{where}.{field} | has")
-            if sent and field in required:
-                self.facts.add(f"{where}.{field} | demands sending")
+            if field in required:
+                word = "demands sending" if sent else "has always"
+                self.facts.add(f"{where}.{field} | {word}")
             self.value(f"{where}.{field}", child, sent=sent, inside=inside)
         if isinstance(schema.get("items"), dict):
             self.value(f"{where}[]", schema["items"], sent=sent, inside=inside)
@@ -73,21 +84,30 @@ class _Reader:
                     self.value(f"{where} answer", media.get("schema", {}), sent=False)
 
 
+def _body_model(route: APIRoute) -> type[BaseModel] | None:
+    """The model of a body that a dependency reads and OpenAPI therefore lacks."""
+    for given in inspect.signature(route.endpoint, eval_str=True).parameters.values():
+        kind = given.annotation
+        read = isinstance(given.default, Depends) and inspect.isclass(kind)
+        if read and issubclass(kind, BaseModel):
+            return kind
+    return None
+
+
 def api_of(app: FastAPI) -> dict:
-    """The app's OpenAPI document with the bodies read by ``json_body``, which it lacks."""
+    """The app's OpenAPI document, with the bodies that dependencies read."""
     api = app.openapi()
     bodies = api["components"].setdefault("bodies", {})
     for route in (r for r in app.routes if isinstance(r, APIRoute)):
-        for given in route.dependant.dependencies:
-            if given.call is None or not given.call.__qualname__.startswith("json_body."):
-                continue
-            model = inspect.getclosurevars(given.call).nonlocals["model"]
-            schema = model.model_json_schema(ref_template="#/components/bodies/{model}")
-            bodies.update(schema.pop("$defs", {}))
-            for method in route.methods:
-                api["paths"][route.path_format][method.lower()]["requestBody"] = {
-                    "content": {"application/json": {"schema": schema}}
-                }
+        model = _body_model(route)
+        if model is None:
+            continue
+        schema = model.model_json_schema(ref_template="#/components/bodies/{model}")
+        bodies.update(schema.pop("$defs", {}))
+        for method in route.methods:
+            api["paths"][route.path_format][method.lower()]["requestBody"] = {
+                "content": {"application/json": {"schema": schema}}
+            }
     return api
 
 
@@ -107,10 +127,13 @@ def breaks(before: set[str], now: set[str]) -> list[str]:
 
     def was_there(fact: str) -> bool:
         spot = fact.split(" | ")[0]
-        # A new demand to send something breaks when its request was there before.
-        return spot in known or (
-            fact.endswith("demands sending") and " ".join(spot.split(" ")[:2]) in known
-        )
+        if spot in known or not fact.endswith("demands sending"):
+            return spot in known
+        # A new required part breaks when what holds it was there before.
+        method, path, part = spot.split(" ", 2)
+        holder = part.rpartition(".")[0]
+        inside_new_part = "." in holder and f"{method} {path} {holder}" not in known
+        return f"{method} {path}" in known and not inside_new_part
 
     new_demands = {f for f in now - before if " | demands" in f and was_there(f)}
     return sorted([f"gone: {f}" for f in gone] + [f"new: {f}" for f in new_demands])

@@ -199,6 +199,19 @@ def test_an_unknown_user_is_verified_against_a_dummy_with_current_parameters(
     assert extract_parameters(dummy) == sam_params
 
 
+def test_a_closed_account_is_verified_against_a_dummy_with_current_parameters(
+    client: AppClient, verifies: list[tuple[str, ...]]
+) -> None:
+    sam_params = extract_parameters(_sam(client)["password_hash"])
+    client.app.state.database.set_password_hash(_sam(client)["id"], "")
+    verifies.clear()
+
+    _refusal(_login(client))
+
+    [(dummy, _password)] = verifies
+    assert extract_parameters(dummy) == sam_params
+
+
 def test_a_wrong_password_never_appears_in_the_response_or_log(
     client: AppClient, caplog: pytest.LogCaptureFixture
 ) -> None:
