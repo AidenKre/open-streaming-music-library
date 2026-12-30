@@ -106,7 +106,7 @@ void main() {
   Future<void> insertHundred() => h.store.insertAll(h.token, [
     for (var i = 0; i < 100; i++)
       newIntent('i-$i', descriptor: _threeBytes('i-$i')),
-  ], state: 'allocated');
+  ], state: .allocated);
 
   /// Verifies [h]'s gate: a measured pass never waits for it.
   Future<void> verify() =>
@@ -214,7 +214,7 @@ void main() {
     await h.store.insertAll(h.token, [
       for (var i = 0; i < 10; i++)
         newIntent('new-$i', batch: 'b-new', descriptor: _threeBytes('new-$i')),
-    ], state: 'allocating');
+    ], state: .allocating);
     // The first allocation is answered with a 401, which ends the pass
     // before any step that reads more.
     h.api.onAllocate = (_) async =>
@@ -251,7 +251,7 @@ void main() {
       await h.store.insertAll(h.token, [
         for (var i = 0; i < 10; i++)
           newIntent('i-$i', descriptor: _threeBytes('i-$i')),
-      ], state: 'review_ready');
+      ], state: .reviewReady);
       await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
       for (var i = 0; i < 10; i++) {
         await h.manager.submitReviewAction(
@@ -296,7 +296,7 @@ void main() {
     await h.store.insertAll(h.token, [
       for (var i = 0; i < 10; i++)
         newIntent('i-$i', batch: 'b-new', descriptor: _threeBytes('i-$i')),
-    ], state: 'validating');
+    ], state: .validating);
     await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
     h.api.onListItems = (batch, after) async {
       if (counter.recording) {
@@ -340,7 +340,7 @@ void main() {
       await h.store.insertAll(h.token, [
         for (var i = 0; i < 10; i++)
           newIntent('i-$i', batch: 'b-new', descriptor: _threeBytes('i-$i')),
-      ], state: 'committing');
+      ], state: .committing);
       await h.store.update(h.token, [
         for (var i = 0; i < 10; i++) 'i-$i',
       ], operationUuid: const Value('op-commit'));
@@ -522,7 +522,7 @@ void main() {
     // The ZIP picked here, then the finished files of the sign-in.
     await h.store.insertAll(h.token, [
       newIntent('i-5', descriptor: _threeBytes('i-5')),
-    ], state: 'allocated');
+    ], state: .allocated);
     await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
     UploadItem listed(String uuid, {String? parent}) => UploadItem.fromJson({
       ...itemJson(
