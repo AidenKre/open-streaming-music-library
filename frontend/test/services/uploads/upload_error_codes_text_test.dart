@@ -17,6 +17,7 @@ const _generalTextAllowed = <String, String>{
   'upload_batch_not_found': 'expired row only',
   'upload_cleanup_failed': 'server clean-up only',
   'upload_commit_failed': 'general import text',
+  'upload_cover_unread': 'answer to a picture',
   'upload_item_cancelled': 'answer to cancelled',
   'upload_item_not_cancellable': 'refused action answer',
   'upload_item_not_found': 'refused action answer',
@@ -32,15 +33,15 @@ const _states = ['allocated', 'failed', 'rejected', 'review_ready'];
 Map<String, String?> _textsFor(String code) {
   final texts = <String, String?>{};
   for (final state in _states) {
-    texts['status $state'] = uploadStatusText(state, errorCode: code);
-    texts['detail $state'] = uploadDetailText(state, errorCode: code);
+    texts['status $state'] = uploadStatusText(.of(state), errorCode: code);
+    texts['detail $state'] = uploadDetailText(.of(state), errorCode: code);
   }
   texts['status failed, from an archive'] = uploadStatusText(
-    'failed',
+    .failed,
     errorCode: code,
   );
   texts['detail failed, from an archive'] = uploadDetailText(
-    'failed',
+    .failed,
     errorCode: code,
     fromArchive: true,
   );

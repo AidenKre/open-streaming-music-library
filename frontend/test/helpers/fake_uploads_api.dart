@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
@@ -166,6 +167,11 @@ class FakeUploadsApi implements UploadsApi {
     _putMade();
     return done.future;
   }
+
+  /// No file has a picture.
+  @override
+  Future<Uint8List> itemCover(String itemUuid) async =>
+      throw apiError(404, 'not_found');
 
   void _putMade() {
     _putWaiters.removeWhere((w) {

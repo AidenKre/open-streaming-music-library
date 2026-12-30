@@ -8,10 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 
-import 'fake_library_actions.dart';
+import '../helpers/fake_library_actions.dart';
 
 /// Play and Shuffle answer [next] (or throw [error]); with [gate] set they
 /// wait for it.
@@ -30,12 +30,16 @@ class _GatedActions extends FakeLibraryActions {
   }
 
   @override
-  Future<PlaybackOutcome> play(LibraryScope collection) =>
-      _answer('play ${FakeLibraryActions.describe(collection)}');
+  Future<PlaybackOutcome> play(
+    LibraryScope collection, {
+    bool downloadedOnly = false,
+  }) => _answer('play ${FakeLibraryActions.describe(collection)}');
 
   @override
-  Future<PlaybackOutcome> shuffle(LibraryScope collection) =>
-      _answer('shuffle ${FakeLibraryActions.describe(collection)}');
+  Future<PlaybackOutcome> shuffle(
+    LibraryScope collection, {
+    bool downloadedOnly = false,
+  }) => _answer('shuffle ${FakeLibraryActions.describe(collection)}');
 }
 
 void main() {
@@ -53,7 +57,7 @@ void main() {
   tearDown(() => container.dispose());
 
   /// The controller for [scope], kept alive as a mounted page keeps it.
-  CollectionDetailControls controls([LibraryScope scope = album]) {
+  CollectionDetailControls controls([CollectionScope scope = album]) {
     container.listen(collectionDetailControllerProvider(scope), (_, _) {});
     return container.read(collectionDetailControllerProvider(scope));
   }
@@ -169,7 +173,7 @@ void main() {
       ),
       (
         'RejectedUnplayableOffline',
-        const RejectedUnplayableOffline(),
+        const RejectedUnplayableOffline(isOffline: true),
         'Nothing here plays offline.',
         false,
       ),
@@ -227,7 +231,7 @@ void main() {
 
     // A retry cannot change these two answers.
     for (final outcome in const <PlaybackOutcome>[
-      RejectedUnplayableOffline(),
+      RejectedUnplayableOffline(isOffline: true),
       RejectedEmpty(),
     ]) {
       test(

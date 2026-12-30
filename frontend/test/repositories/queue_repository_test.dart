@@ -4,10 +4,16 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/list_query.dart';
+import 'package:frontend/models/media_kind.dart';
+import 'package:frontend/models/queue_repeat_mode.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
+import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
+import '../helpers/fixed_random.dart';
 import '../helpers/library_fixture.dart';
 import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
@@ -26,36 +32,6 @@ void main() {
   });
 
   test(
-    'createSessionFromQuery uses canonical order when shuffle is off',
-    () async {
-      await fixture.insertAlbum(
-        artist: 'Artist',
-        album: 'Album',
-        uuids: ['a', 'b', 'c', 'd', 'e'],
-      );
-
-      final sessionId = await repo.createSessionFromQuery(
-        sourceType: 'album',
-        sourceArtistId: 1,
-        sourceAlbumId: 1,
-        currentUuid: 'c',
-        orderBy: [OrderParameter(column: 'track_number')],
-      );
-
-      final snapshot = await repo.getSessionSnapshot(sessionId);
-      final entries = await repo.getPlaybackEntries(sessionId);
-
-      expect(snapshot, isNotNull);
-      expect(snapshot!.totalCount, 5);
-      expect(snapshot.currentItem?.uuidId, 'c');
-      expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'c', 'd', 'e']);
-      expect(entries.map((entry) => entry.playPosition), [0, 1, 2, 3, 4]);
-      expect(entries.map((entry) => entry.canonicalPosition), [0, 1, 2, 3, 4]);
-      expect(await playOrderCount(db, sessionId), 5);
-    },
-  );
-
-  test(
     'createSessionFromExplicitList preserves duplicates and current index',
     () async {
       await fixture.insertSingles(['a', 'b', 'c']);
@@ -67,12 +43,15 @@ void main() {
       );
 
       final snapshot = await repo.getSessionSnapshot(sessionId);
-      final tracks = await repo.getSessionTracksInPlayOrder(sessionId);
+      final tracks = await repo.tracksInPlayOrder(sessionId);
 
       expect(snapshot?.totalCount, 4);
       expect(snapshot?.currentItem?.playPosition, 2);
       expect(tracks.map((entry) => entry.uuidId), ['a', 'b', 'a', 'c']);
       expect(tracks.map((entry) => entry.itemId).toSet().length, 4);
+      expect(tracks.map((entry) => entry.playPosition), [0, 1, 2, 3]);
+      expect(tracks.map((entry) => entry.canonicalPosition), [0, 1, 2, 3]);
+      expect(await playOrderCount(db, sessionId), 4);
     },
   );
 
@@ -129,7 +108,7 @@ void main() {
   // entries is skipped); only repeat-all wraps to the first survivor; at the
   // end otherwise the session rests on the last survivor and is reported
   // ended, so the player stops there instead of restarting the queue.
-  group('U20-B-01: a removed current item lands on the next survivor', () {
+  group('a removed current item lands on the next survivor', () {
     Future<String?> currentUuid(int sessionId) async {
       final row = await db
           .customSelect(
@@ -149,7 +128,7 @@ void main() {
     Future<int> session(
       List<String> uuids,
       String current, {
-      String repeat = 'off',
+      QueueRepeatMode repeat = QueueRepeatMode.off,
     }) async {
       final id = await repo.createSessionFromExplicitList(
         sourceType: 'search',
@@ -157,7 +136,7 @@ void main() {
         currentIndex: uuids.indexOf(current),
         repeatMode: repeat,
       );
-      final item = (await repo.getSessionTracksInPlayOrder(
+      final item = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == current).itemId;
       await repo.updatePlaybackCursor(
@@ -172,7 +151,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd']);
       final id = await session(['a', 'b', 'c', 'd'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['b']);
+      final result = await repo.removeTracksAsSyncDoes(const ['b']);
 
       expect(await currentUuid(id), 'c');
       expect(await positionMsOf(id), 0);
@@ -184,7 +163,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd']);
       final id = await session(['a', 'b', 'c', 'd'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['b', 'c']);
+      final result = await repo.removeTracksAsSyncDoes(const ['b', 'c']);
 
       expect(await currentUuid(id), 'd');
       expect(result.endedSessionIds, isEmpty);
@@ -194,13 +173,13 @@ void main() {
       'the last entry under repeat-all wraps to the first survivor',
       () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd']);
-        final id = await session(['a', 'b', 'c', 'd'], 'c', repeat: 'all');
-
-        final result = await repo.removeTrackUuidsFromQueues(const [
-          'a',
+        final id = await session(
+          ['a', 'b', 'c', 'd'],
           'c',
-          'd',
-        ]);
+          repeat: QueueRepeatMode.all,
+        );
+
+        final result = await repo.removeTracksAsSyncDoes(const ['a', 'c', 'd']);
 
         expect(await currentUuid(id), 'b');
         expect(result.endedSessionIds, isEmpty);
@@ -213,7 +192,7 @@ void main() {
         await fixture.insertSingles(['a', 'b', 'c']);
         final id = await session(['a', 'b', 'c'], 'c');
 
-        final result = await repo.removeTrackUuidsFromQueues(const ['c']);
+        final result = await repo.removeTracksAsSyncDoes(const ['c']);
 
         expect(
           await currentUuid(id),
@@ -230,7 +209,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
       final id = await session(['a', 'b', 'c', 'd', 'e'], 'c');
 
-      final result = await repo.removeTrackUuidsFromQueues(const [
+      final result = await repo.removeTracksAsSyncDoes(const [
         'a',
         'c',
         'd',
@@ -245,10 +224,18 @@ void main() {
       'repeat-one: the next entry in the middle; ended at the end',
       () async {
         await fixture.insertSingles(['a', 'b', 'c', 'x', 'y']);
-        final middle = await session(['a', 'b', 'c'], 'b', repeat: 'one');
-        final last = await session(['x', 'y'], 'y', repeat: 'one');
+        final middle = await session(
+          ['a', 'b', 'c'],
+          'b',
+          repeat: QueueRepeatMode.one,
+        );
+        final last = await session(
+          ['x', 'y'],
+          'y',
+          repeat: QueueRepeatMode.one,
+        );
 
-        final result = await repo.removeTrackUuidsFromQueues(const ['b', 'y']);
+        final result = await repo.removeTracksAsSyncDoes(const ['b', 'y']);
 
         expect(await currentUuid(middle), 'c');
         expect(await currentUuid(last), 'x');
@@ -266,7 +253,7 @@ void main() {
         shuffleEnabled: true,
         playOrder: const [4, 1, 3, 0, 2],
       );
-      final b = (await repo.getSessionTracksInPlayOrder(
+      final b = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == 'b').itemId;
       await repo.updatePlaybackCursor(
@@ -275,7 +262,7 @@ void main() {
         positionMs: 1000,
       );
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
 
       expect(await currentUuid(id), 'd');
     });
@@ -285,7 +272,7 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c']);
       final id = await session(['a', 'b', 'c'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['c']);
+      final result = await repo.removeTracksAsSyncDoes(const ['c']);
 
       expect(await currentUuid(id), 'b');
       expect(await positionMsOf(id), 45000);
@@ -298,7 +285,7 @@ void main() {
       await fixture.insertSingles(['a', 'b']);
       final id = await session(['a', 'b'], 'b');
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['a', 'b']);
+      final result = await repo.removeTracksAsSyncDoes(const ['a', 'b']);
 
       expect(await currentUuid(id), isNull);
       // The row itself, not only the read through the items: a pointer to the
@@ -316,11 +303,11 @@ void main() {
     test('a cursor save of a removed item keeps the landing', () async {
       await fixture.insertSingles(['a', 'b', 'c']);
       final id = await session(['a', 'b', 'c'], 'b');
-      final removed = (await repo.getSessionTracksInPlayOrder(
+      final removed = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == 'b').itemId;
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await repo.updatePlaybackCursor(
         sessionId: id,
         currentItemId: removed,
@@ -336,7 +323,7 @@ void main() {
     test('a removed current without a play-order row is cleared', () async {
       await fixture.insertSingles(['a', 'b']);
       final id = await session(['a', 'b'], 'b');
-      final b = (await repo.getSessionTracksInPlayOrder(
+      final b = (await repo.tracksInPlayOrder(
         id,
       )).firstWhere((e) => e.uuidId == 'b').itemId;
       await db.customStatement(
@@ -344,7 +331,7 @@ void main() {
         [b],
       );
 
-      final result = await repo.removeTrackUuidsFromQueues(const ['b']);
+      final result = await repo.removeTracksAsSyncDoes(const ['b']);
 
       final row = await (db.select(
         db.queueSessions,
@@ -365,7 +352,7 @@ void main() {
       );
       final first = await session(['a', 'b', 'c'], 'b');
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
 
       expect(await currentUuid(first), 'c');
       expect(await currentUuid(second), 'y');
@@ -380,12 +367,12 @@ void main() {
       uuids: ['a', 'b', 'c', 'd'],
     );
 
-    final sessionId = await repo.createSessionFromQuery(
+    final sessionId = await repo.createSessionFromExplicitList(
       sourceType: 'album',
       sourceArtistId: 1,
       sourceAlbumId: 1,
-      currentUuid: 'b',
-      orderBy: [OrderParameter(column: 'track_number')],
+      trackUuids: const ['a', 'b', 'c', 'd'],
+      currentIndex: 1,
     );
 
     final canonicalBefore = await repo.getCanonicalItemIds(sessionId);
@@ -399,7 +386,7 @@ void main() {
     await repo.replacePlayOrder(sessionId, shuffled);
     await repo.updateShuffleEnabled(sessionId, true);
 
-    final playOrder = await repo.getSessionTracksInPlayOrder(sessionId);
+    final playOrder = await repo.tracksInPlayOrder(sessionId);
     final canonicalAfter = await repo.getCanonicalItemIds(sessionId);
 
     expect(playOrder.map((entry) => entry.uuidId), ['a', 'b', 'd', 'c']);
@@ -414,58 +401,49 @@ void main() {
     );
     await fixture.insertSingles(['x']);
 
-    final sessionId = await repo.createSessionFromQuery(
+    final sessionId = await repo.createSessionFromExplicitList(
       sourceType: 'album',
       sourceArtistId: 1,
       sourceAlbumId: 1,
-      currentUuid: 'b',
-      orderBy: [OrderParameter(column: 'track_number')],
+      trackUuids: const ['a', 'b', 'c', 'd'],
+      currentIndex: 1,
     );
 
     final snapshot = await repo.getSessionSnapshot(sessionId);
     final currentItemId = snapshot!.currentItem!.itemId;
 
     await repo.prependManualItems(sessionId, const ['x']);
-    await repo.rebuildFutureSuffix(
+    await QueueOrderManager(repo).rebuildEffectiveOrder(
       sessionId,
       currentItemId: currentItemId,
-      mainFutureItemIds: await repo.getFutureMainItemIds(
-        sessionId,
-        currentItemId: currentItemId,
-        usePlayOrder: false,
-      ),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: false,
     );
 
-    final queued = await repo.getSessionTracksInPlayOrder(sessionId);
+    final queued = await repo.tracksInPlayOrder(sessionId);
     expect(queued.map((entry) => entry.uuidId), ['a', 'b', 'x', 'c', 'd']);
 
-    final futureMainIds = await repo.getFutureMainItemIds(
-      sessionId,
-      currentItemId: currentItemId,
-      usePlayOrder: false,
-    );
     await repo.updateShuffleEnabled(sessionId, true);
-    await repo.rebuildFutureSuffix(
+    // The lowest draws swap c and d.
+    await QueueOrderManager(repo, FixedRandom(0)).rebuildEffectiveOrder(
       sessionId,
       currentItemId: currentItemId,
-      mainFutureItemIds: futureMainIds.reversed.toList(growable: false),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: true,
     );
 
-    final shuffled = await repo.getSessionTracksInPlayOrder(sessionId);
+    final shuffled = await repo.tracksInPlayOrder(sessionId);
     expect(shuffled.map((entry) => entry.uuidId), ['a', 'b', 'x', 'd', 'c']);
 
     await repo.updateShuffleEnabled(sessionId, false);
-    await repo.rebuildFutureSuffix(
+    await QueueOrderManager(repo).rebuildEffectiveOrder(
       sessionId,
       currentItemId: currentItemId,
-      mainFutureItemIds: await repo.getFutureMainItemIds(
-        sessionId,
-        currentItemId: currentItemId,
-        usePlayOrder: false,
-      ),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: false,
     );
 
-    final restored = await repo.getSessionTracksInPlayOrder(sessionId);
+    final restored = await repo.tracksInPlayOrder(sessionId);
     expect(restored.map((entry) => entry.uuidId), ['a', 'b', 'x', 'c', 'd']);
     expect(await playOrderCount(db, sessionId), 5);
   });
@@ -481,17 +459,14 @@ void main() {
     final current = (await repo.getSessionSnapshot(sessionId))!.currentItem!;
 
     await repo.prependManualItems(sessionId, const ['x', 'y']);
-    await repo.rebuildFutureSuffix(
+    await QueueOrderManager(repo).rebuildEffectiveOrder(
       sessionId,
       currentItemId: current.itemId,
-      mainFutureItemIds: await repo.getFutureMainItemIds(
-        sessionId,
-        currentItemId: current.itemId,
-        usePlayOrder: false,
-      ),
+      preserveShuffledMainFuture: false,
+      isShuffleOn: false,
     );
 
-    final entries = await repo.getSessionTracksInPlayOrder(sessionId);
+    final entries = await repo.tracksInPlayOrder(sessionId);
 
     expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'x', 'y', 'c']);
     expect(entries.map((entry) => entry.playPosition), [0, 1, 2, 3, 4]);
@@ -515,7 +490,7 @@ void main() {
     final entries = await repo.getPlaybackEntries(sessionId);
     await repo.removeItem(sessionId, entries[1].itemId);
 
-    final updated = await repo.getSessionTracksInPlayOrder(sessionId);
+    final updated = await repo.tracksInPlayOrder(sessionId);
     expect(updated.map((entry) => entry.uuidId), ['a', 'c', 'd']);
     expect(updated.map((entry) => entry.canonicalPosition), [0, 1, 2]);
     expect(updated.map((entry) => entry.playPosition), [0, 1, 2]);
@@ -592,48 +567,6 @@ void main() {
     expect(afterCount, 3);
   });
 
-  test('createSessionFromQuery with no matching tracks throws', () async {
-    expect(
-      () => repo.createSessionFromQuery(
-        sourceType: 'album',
-        sourceArtistId: 999,
-        sourceAlbumId: 999,
-        currentUuid: 'nonexistent',
-        orderBy: [OrderParameter(column: 'track_number')],
-      ),
-      throwsStateError,
-    );
-  });
-
-  test(
-    'createSessionFromQuery with downloadedOnly only inserts downloaded tracks',
-    () async {
-      // Two downloaded, three streaming-only.
-      await fixture.insertSingles([
-        'dl-1',
-        'stream-1',
-        'dl-2',
-        'stream-2',
-        'stream-3',
-      ]);
-      for (final uuid in const ['dl-1', 'dl-2']) {
-        await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-          TracksCompanion(filePath: Value('/tmp/$uuid.audio')),
-        );
-      }
-
-      final sessionId = await repo.createSessionFromQuery(
-        sourceType: 'library',
-        currentUuid: 'dl-1',
-        orderBy: [OrderParameter(column: 'uuid_id')],
-        downloadedOnly: true,
-      );
-
-      final entries = await repo.getPlaybackEntries(sessionId);
-      expect(entries.map((e) => e.uuidId), ['dl-1', 'dl-2']);
-    },
-  );
-
   // A damaged download keeps file_path, but it is not a usable download.
   test(
     'a damaged download is no local source and no Downloaded-only track',
@@ -650,10 +583,10 @@ void main() {
         const TracksCompanion(damagedFilePath: Value('/tmp/damaged.audio')),
       );
 
-      final all = await repo.createSessionFromQuery(
+      final all = await repo.createSessionFromExplicitList(
         sourceType: 'library',
-        currentUuid: 'dl',
-        orderBy: [OrderParameter(column: 'uuid_id')],
+        trackUuids: const ['damaged', 'dl'],
+        currentIndex: 1,
       );
       final entries = await repo.getPlaybackEntries(all);
       expect(entries.map((e) => (e.uuidId, e.filePath)), [
@@ -672,15 +605,11 @@ void main() {
         isNull,
       );
 
-      final downloaded = await repo.createSessionFromQuery(
-        sourceType: 'library',
-        currentUuid: 'dl',
-        orderBy: [OrderParameter(column: 'uuid_id')],
-        downloadedOnly: true,
+      final downloads = ListQuery(
+        kind: MediaKind.tracks,
+        filter: LibraryFilter.downloaded,
       );
-      expect((await repo.getPlaybackEntries(downloaded)).map((e) => e.uuidId), [
-        'dl',
-      ]);
+      expect(await BrowseRepository(db).getListTrackUuids(downloads), ['dl']);
     },
   );
 
@@ -695,10 +624,9 @@ void main() {
         downloadedCodec: Value('aac'),
       ),
     );
-    final session = await repo.createSessionFromQuery(
+    final session = await repo.createSessionFromExplicitList(
       sourceType: 'library',
-      currentUuid: 'a',
-      orderBy: [OrderParameter(column: 'uuid_id')],
+      trackUuids: const ['a', 'b'],
     );
     final entries = await repo.getPlaybackEntries(session);
     expect(entries.map((e) => (e.uuidId, e.downloadedCodec, e.sourceCodec)), [
@@ -754,7 +682,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'off',
+          repeatMode: QueueRepeatMode.off,
           totalCount: 5,
         );
 
@@ -782,7 +710,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 4,
           direction: PlayOrderDirection.backward,
-          repeatMode: 'off',
+          repeatMode: QueueRepeatMode.off,
           totalCount: 5,
         );
 
@@ -809,7 +737,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'all',
+          repeatMode: QueueRepeatMode.all,
           totalCount: 3,
         );
 
@@ -834,7 +762,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'all',
+          repeatMode: QueueRepeatMode.all,
           totalCount: 3,
         );
 
@@ -861,7 +789,7 @@ void main() {
           sessionId: sessionId,
           fromPlayPosition: 0,
           direction: PlayOrderDirection.forward,
-          repeatMode: 'off',
+          repeatMode: QueueRepeatMode.off,
           totalCount: 2,
           includeStart: true,
         );
@@ -971,7 +899,7 @@ void main() {
     },
   );
 
-  group('5B.1 (SC-05/SC-27): prepared sessions', () {
+  group('prepared sessions', () {
     Future<QueueSession?> active() => repo.getActiveSession();
 
     test('preparing a session leaves the active one untouched', () async {
@@ -989,13 +917,6 @@ void main() {
       final snapshot = await repo.getSessionSnapshot(prepared);
       expect(snapshot?.session.isActive, isFalse);
       expect(snapshot?.currentItem?.uuidId, 'c');
-      final query = await repo.createSessionFromQuery(
-        sourceType: 'library',
-        currentUuid: 'b',
-        activate: false,
-      );
-      expect((await active())?.id, current);
-      expect((await repo.getSessionSnapshot(query))?.session.isActive, isFalse);
     });
 
     test(
@@ -1082,7 +1003,7 @@ void main() {
     });
   });
 
-  group('6A.1b: the explicit-list prepare takes a permutation (D2)', () {
+  group('the explicit-list prepare takes a permutation', () {
     test('the permutation is the play order from position zero; the first '
         'entry is current', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
@@ -1094,7 +1015,7 @@ void main() {
           trackUuids: const ['a', 'b', 'c', 'd', 'e'],
           playOrder: const [4, 0, 3, 1, 2],
           shuffleEnabled: true,
-          repeatMode: 'all',
+          repeatMode: QueueRepeatMode.all,
           activate: false,
         );
 
@@ -1177,8 +1098,8 @@ void main() {
     });
   });
 
-  group('6A.1b: a prepared session activates only while its current item '
-      'is still queued (spec §5 disappearance)', () {
+  group('a prepared session activates only while its current item '
+      'is still queued', () {
     test('its current item removed: refused, nothing changes', () async {
       await fixture.insertSingles(['x', 'a', 'b']);
       final active = await repo.createSessionFromExplicitList(
@@ -1190,7 +1111,7 @@ void main() {
         trackUuids: const ['a', 'b'],
         activate: false,
       );
-      await repo.removeTrackUuidsFromQueues(const ['a']);
+      await repo.removeTracksAsSyncDoes(const ['a']);
 
       await expectLater(repo.activateSession(prepared), throwsStateError);
       expect((await repo.getActiveSession())?.id, active);
@@ -1203,7 +1124,7 @@ void main() {
         trackUuids: const ['a', 'b'],
         activate: false,
       );
-      await repo.removeTrackUuidsFromQueues(const ['a', 'b']);
+      await repo.removeTracksAsSyncDoes(const ['a', 'b']);
       await expectLater(repo.activateSession(prepared), throwsStateError);
       expect(await repo.getActiveSession(), isNull);
     });
@@ -1215,19 +1136,19 @@ void main() {
         trackUuids: const ['a', 'b'],
         activate: false,
       );
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await repo.activateSession(prepared);
       expect((await repo.getActiveSession())?.id, prepared);
     });
 
-    test('review r1 #3: the prepared target is never written to a session '
+    test('the prepared target is never written to a session '
         'that is not prepared', () async {
       await fixture.insertSingles(['a', 'b']);
       final active = await repo.createSessionFromExplicitList(
         sourceType: 'search',
         trackUuids: const ['a', 'b'],
       );
-      final second = (await repo.getSessionTracksInPlayOrder(active))[1];
+      final second = (await repo.tracksInPlayOrder(active))[1];
       await expectLater(
         repo.setPreparedCurrentItem(active, second.itemId, 1),
         throwsStateError,
@@ -1263,7 +1184,7 @@ void main() {
   });
 
   test(
-    'U20-FE-QUEUE-B-03: rebuilding the future binds no variable per '
+    'rebuilding the future binds no variable per '
     'played item (a long played part stays under SQLite\'s variable limit)',
     () async {
       // The bundled SQLite's limit (32,766 since 3.32; 999 before) is not the
@@ -1299,10 +1220,11 @@ void main() {
       await countedRepo.prependManualItems(sessionId, const ['x']);
 
       recorder.maxArgs = 0;
-      await countedRepo.rebuildFutureSuffix(
+      await QueueOrderManager(countedRepo).rebuildEffectiveOrder(
         sessionId,
         currentItemId: last.itemId,
-        mainFutureItemIds: const [],
+        preserveShuffledMainFuture: false,
+        isShuffleOn: false,
       );
 
       expect(
@@ -1329,63 +1251,62 @@ void main() {
     },
   );
 
-  group(
-    'sticky shuffle draws from the injected generator (U20-FE-QUEUE-A-03)',
-    () {
-      const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
-      // The futures in canonical order, shuffled by a generator with the
-      // same seed: what the repository must produce.
-      List<String> expected(int seed) => [
-        'a',
-        'b',
-        ...['c', 'd', 'e', 'f']..shuffle(Random(seed)),
-      ];
+  group('sticky shuffle draws from the injected generator', () {
+    const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    // The futures in canonical order, shuffled by a generator with the
+    // same seed: what the repository must produce.
+    List<String> expected(int seed) => [
+      'a',
+      'b',
+      ...['c', 'd', 'e', 'f']..shuffle(Random(seed)),
+    ];
 
-      for (final seed in [1, 7, 42]) {
-        test('seed $seed, both creation paths', () async {
-          await fixture.insertSingles(uuids);
-          final seeded = QueueRepository(db, random: Random(seed));
-          final list = await seeded.createSessionFromExplicitList(
+    for (final seed in [1, 7, 42]) {
+      test('seed $seed, both creation paths', () async {
+        await fixture.insertSingles(uuids);
+        final seeded = QueueRepository(db, random: Random(seed));
+        final list = await seeded.createSessionFromExplicitList(
+          sourceType: 's',
+          trackUuids: uuids,
+          currentIndex: 1,
+          shuffleEnabled: true,
+        );
+        expect((await _orderRows(db, list)).map((r) => r.$3), expected(seed));
+        final again = QueueRepository(db, random: Random(seed));
+        final prepared = await again.createSessionFromExplicitList(
+          sourceType: 's',
+          trackUuids: uuids,
+          currentIndex: 1,
+          shuffleEnabled: true,
+          activate: false,
+        );
+        expect(
+          (await _orderRows(db, prepared)).map((r) => r.$3),
+          expected(seed),
+        );
+      });
+    }
+
+    test('the scope\'s repository uses queueRandomProvider', () async {
+      await fixture.insertSingles(uuids);
+      final c = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          queueRandomProvider.overrideWithValue(Random(7)),
+        ],
+      );
+      addTearDown(c.dispose);
+      final id = await c
+          .read(queueRepositoryProvider)
+          .createSessionFromExplicitList(
             sourceType: 's',
             trackUuids: uuids,
             currentIndex: 1,
             shuffleEnabled: true,
           );
-          expect((await _orderRows(db, list)).map((r) => r.$3), expected(seed));
-          final again = QueueRepository(db, random: Random(seed));
-          final query = await again.createSessionFromQuery(
-            sourceType: 'library',
-            currentUuid: 'b',
-            shuffleEnabled: true,
-          );
-          expect(
-            (await _orderRows(db, query)).map((r) => r.$3),
-            expected(seed),
-          );
-        });
-      }
-
-      test('the scope\'s repository uses queueRandomProvider', () async {
-        await fixture.insertSingles(uuids);
-        final c = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            queueRandomProvider.overrideWithValue(Random(7)),
-          ],
-        );
-        addTearDown(c.dispose);
-        final id = await c
-            .read(queueRepositoryProvider)
-            .createSessionFromExplicitList(
-              sourceType: 's',
-              trackUuids: uuids,
-              currentIndex: 1,
-              shuffleEnabled: true,
-            );
-        expect((await _orderRows(db, id)).map((r) => r.$3), expected(7));
-      });
-    },
-  );
+      expect((await _orderRows(db, id)).map((r) => r.$3), expected(7));
+    });
+  });
 
   // The five position-shift statements keep every session's positions dense
   // and leave other sessions alone, with queued items and a shuffled order.
@@ -1473,10 +1394,10 @@ void main() {
         reason: 'Play next goes first, Add to queue last',
       );
 
-      final xItem = (await repo.getSessionTracksInPlayOrder(
+      final xItem = (await repo.tracksInPlayOrder(
         s,
       )).firstWhere((e) => e.uuidId == 'x');
-      final dItem = (await repo.getSessionTracksInPlayOrder(
+      final dItem = (await repo.tracksInPlayOrder(
         s,
       )).firstWhere((e) => e.uuidId == 'd');
       final orderBefore = [for (final r in await _orderRows(db, s)) r.$3];
@@ -1498,7 +1419,7 @@ void main() {
       );
       expect(await items(other), otherItemsBefore);
 
-      await repo.removeTrackUuidsFromQueues(const ['b']);
+      await repo.removeTracksAsSyncDoes(const ['b']);
       await dense(s, step: 'sync removal');
       await dense(other, step: 'sync removal');
       expect(
@@ -1523,25 +1444,6 @@ void main() {
 
   group('typed errors (section 6 #6): which refusal is "nothing to queue" '
       'or "gone", and which is not', () {
-    test('creation: no track, or the current track not among them: '
-        'NothingToQueue', () async {
-      await fixture.insertSingles(['a']);
-      await expectLater(
-        repo.createSessionFromExplicitList(
-          sourceType: 's',
-          trackUuids: const [],
-        ),
-        throwsA(isA<NothingToQueue>()),
-      );
-      await expectLater(
-        repo.createSessionFromQuery(
-          sourceType: 'library',
-          currentUuid: 'missing',
-        ),
-        throwsA(isA<NothingToQueue>()),
-      );
-    });
-
     test(
       'a prepared session or its target gone: PreparedSessionGone',
       () async {
@@ -1552,7 +1454,7 @@ void main() {
           activate: false,
         );
         final items = await repo.getCanonicalItemIds(prepared);
-        await repo.removeTrackUuidsFromQueues(const ['a']);
+        await repo.removeTracksAsSyncDoes(const ['a']);
         await expectLater(
           repo.setPreparedCurrentItem(prepared, items[0], 0),
           throwsA(isA<PreparedSessionGone>()),
@@ -1620,98 +1522,85 @@ void main() {
   });
 
   // The current item, the sticky-shuffle block and the "prepared"
-  // registration behave the same on both creation paths.
-  group('the two session-creation paths end the same way', () {
+  // registration, with and without a given play order.
+  group('a created session', () {
     const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
-    final paths =
-        <
-          String,
-          Future<int> Function(
-            QueueRepository r, {
-            required bool shuffle,
-            required bool activate,
-          })
-        >{
-          'query': (r, {required shuffle, required activate}) =>
-              r.createSessionFromQuery(
-                sourceType: 'library',
-                currentUuid: 'c',
-                shuffleEnabled: shuffle,
-                activate: activate,
-              ),
-          'explicit list': (r, {required shuffle, required activate}) =>
-              r.createSessionFromExplicitList(
-                sourceType: 'search',
-                trackUuids: uuids,
-                currentIndex: 2,
-                shuffleEnabled: shuffle,
-                activate: activate,
-              ),
-        };
+    Future<int> create(
+      QueueRepository r, {
+      required bool shuffle,
+      required bool activate,
+    }) => r.createSessionFromExplicitList(
+      sourceType: 'search',
+      trackUuids: uuids,
+      currentIndex: 2,
+      shuffleEnabled: shuffle,
+      activate: activate,
+    );
 
-    for (final MapEntry(key: name, value: create) in paths.entries) {
-      test('$name: sticky shuffle keeps the played part and the current '
-          'track in place and shuffles only what follows', () async {
-        await fixture.insertSingles(uuids);
-        // Seeded, so whether some run leaves the future in canonical order
-        // is fixed; a set alone would also pass with no shuffle at all.
-        final seeded = QueueRepository(db, random: Random(3));
-        final tails = <List<String>>[];
-        for (var run = 0; run < 5; run++) {
-          final id = await create(seeded, shuffle: true, activate: true);
-          final rows = await _orderRows(db, id);
-          expect(rows.map((r) => r.$1), [0, 1, 2, 3, 4, 5]);
-          expect(rows.take(3).map((r) => r.$3), ['a', 'b', 'c']);
-          final tail = [for (final r in rows.skip(3)) r.$3];
-          expect(tail.toSet(), {'d', 'e', 'f'});
-          tails.add(tail);
-          final snapshot = (await repo.getSessionSnapshot(id))!;
-          expect(snapshot.currentItem?.uuidId, 'c');
-          expect(snapshot.currentItem?.playPosition, 2);
-          expect(snapshot.session.shuffleEnabled, isTrue);
-          expect(snapshot.session.isActive, isTrue);
-        }
-        expect(
-          tails.any((t) => t.join() != 'def'),
-          isTrue,
-          reason: 'what follows the current track is shuffled',
-        );
-      });
+    test('explicit list: sticky shuffle keeps the played part and the current '
+        'track in place and shuffles only what follows', () async {
+      await fixture.insertSingles(uuids);
+      // Seeded, so whether some run leaves the future in canonical order
+      // is fixed; a set alone would also pass with no shuffle at all.
+      final seeded = QueueRepository(db, random: Random(3));
+      final tails = <List<String>>[];
+      for (var run = 0; run < 5; run++) {
+        final id = await create(seeded, shuffle: true, activate: true);
+        final rows = await _orderRows(db, id);
+        expect(rows.map((r) => r.$1), [0, 1, 2, 3, 4, 5]);
+        expect(rows.take(3).map((r) => r.$3), ['a', 'b', 'c']);
+        final tail = [for (final r in rows.skip(3)) r.$3];
+        expect(tail.toSet(), {'d', 'e', 'f'});
+        tails.add(tail);
+        final snapshot = (await repo.getSessionSnapshot(id))!;
+        expect(snapshot.currentItem?.uuidId, 'c');
+        expect(snapshot.currentItem?.playPosition, 2);
+        expect(snapshot.session.shuffleEnabled, isTrue);
+        expect(snapshot.session.isActive, isTrue);
+      }
+      expect(
+        tails.any((t) => t.join() != 'def'),
+        isTrue,
+        reason: 'what follows the current track is shuffled',
+      );
+    });
 
-      test('$name: without shuffle the play order is canonical', () async {
+    test(
+      'explicit list: without shuffle the play order is canonical',
+      () async {
         await fixture.insertSingles(uuids);
         final id = await create(repo, shuffle: false, activate: true);
         expect((await _orderRows(db, id)).map((r) => r.$3), uuids);
         expect((await repo.getSessionSnapshot(id))!.currentItem?.uuidId, 'c');
-      });
+      },
+    );
 
-      test('$name: only a session prepared inactive is registered as '
-          'prepared', () async {
-        await fixture.insertSingles(uuids);
-        final prepared = await create(repo, shuffle: false, activate: false);
-        final items = await repo.getCanonicalItemIds(prepared);
-        await repo.setPreparedCurrentItem(prepared, items[4], 4);
-        expect(
-          (await repo.getSessionSnapshot(prepared))!.currentItem?.uuidId,
-          'e',
-        );
-        expect(
-          (await repo.getSessionSnapshot(prepared))!.session.isActive,
-          isFalse,
-        );
-        final active = await create(repo, shuffle: false, activate: true);
-        final activeItems = await repo.getCanonicalItemIds(active);
-        await expectLater(
-          repo.setPreparedCurrentItem(active, activeItems[4], 4),
-          throwsStateError,
-        );
-        expect(
-          (await repo.getSessionSnapshot(active))!.currentItem?.uuidId,
-          'c',
-          reason: 'refused: nothing changed',
-        );
-      });
-    }
+    test('explicit list: only a session prepared inactive is registered as '
+        'prepared', () async {
+      await fixture.insertSingles(uuids);
+      final prepared = await create(repo, shuffle: false, activate: false);
+      final items = await repo.getCanonicalItemIds(prepared);
+      await repo.setPreparedCurrentItem(prepared, items[4], 4);
+      expect(
+        (await repo.getSessionSnapshot(prepared))!.currentItem?.uuidId,
+        'e',
+      );
+      expect(
+        (await repo.getSessionSnapshot(prepared))!.session.isActive,
+        isFalse,
+      );
+      final active = await create(repo, shuffle: false, activate: true);
+      final activeItems = await repo.getCanonicalItemIds(active);
+      await expectLater(
+        repo.setPreparedCurrentItem(active, activeItems[4], 4),
+        throwsStateError,
+      );
+      expect(
+        (await repo.getSessionSnapshot(active))!.currentItem?.uuidId,
+        'c',
+        reason: 'refused: nothing changed',
+      );
+    });
 
     test('explicit list with a permutation: only a session prepared '
         'inactive is registered as prepared', () async {
@@ -1741,23 +1630,9 @@ void main() {
           sourceType: 'search',
           trackUuids: const [],
         ),
-        throwsStateError,
+        throwsA(isA<NothingToQueue>()),
       );
       expect(await db.select(db.queueSessions).get(), isEmpty);
-    });
-
-    test('query: a current track that is not in the result is refused and '
-        'leaves no session', () async {
-      await fixture.insertSingles(uuids);
-      await expectLater(
-        repo.createSessionFromQuery(
-          sourceType: 'library',
-          currentUuid: 'missing',
-        ),
-        throwsStateError,
-      );
-      expect(await db.select(db.queueSessions).get(), isEmpty);
-      expect(await db.select(db.queueSessionItems).get(), isEmpty);
     });
   });
 }

@@ -494,7 +494,7 @@ class KeptMembers:
     def keep(
         self,
         key: _KeptKey,
-        staged: list[_StagedMember],
+        staged: dict[str, _StagedMember],
         *,
         uploads_root: Path,
         batch_uuid: str,
@@ -516,10 +516,7 @@ class KeptMembers:
                         {"batch_uuid": dropped.batch_uuid, "item_uuid": child},
                     )
             self._archives[key] = _KeptArchive(
-                {member.item_uuid: member for member in staged},
-                uploads_root=uploads_root,
-                batch_uuid=batch_uuid,
-                files=files,
+                staged, uploads_root=uploads_root, batch_uuid=batch_uuid, files=files
             )
 
     def release(
@@ -795,19 +792,23 @@ class ZipExpander:
                 raise  # noqa: PLE0704
             raise ValidationInterrupted() from exc
         if is_sqlite_busy(exc):
-            # The run is given back and tried again: what
-            # it staged and did not publish waits for it.
-            kept_members.keep(
-                run.kept_key,
-                [
-                    member
-                    for member in (run.staged or run.kept.values())
-                    if member.item_uuid not in run.published
-                ],
-                uploads_root=self._root,
-                batch_uuid=run.claimed["batch_uuid"],
-                files=self._files,
-            )
+            unpublished = {
+                member.item_uuid: member
+                for member in (run.staged or run.kept.values())
+                if member.item_uuid not in run.published
+            }
+            if not token.cancelled:  # given back and tried again: the retry copies nothing twice
+                kept_members.keep(
+                    run.kept_key,
+                    unpublished,
+                    uploads_root=self._root,
+                    batch_uuid=run.claimed["batch_uuid"],
+                    files=self._files,
+                )
+            if token.cancelled:  # asked again: a cancel sets it before it releases what is kept
+                kept_members.release(
+                    self._root, run.owner, run.claimed, files=self._files, taken=unpublished
+                )
             # Reason: Only called from an except block, so this re-raises the step's exception.
             raise  # noqa: PLE0704
         try:
@@ -837,8 +838,7 @@ class ZipExpander:
             self._ledger.release(reservation_id)
         # Reason: Never replaces the step's outcome or skips the other reservation.
         except Exception as e:  # noqa: BLE001
-            # Never replaces the step's outcome or skips the other reservation; the
-            # next start's reconcile releases the lease of this server run.
+            # The next start's reconcile releases the lease of this server run.
             log.warning("expanded archive reservation not released: %s", type(e).__name__)
 
     def _discard_children(self, owner: int, children: list[dict]) -> None:
