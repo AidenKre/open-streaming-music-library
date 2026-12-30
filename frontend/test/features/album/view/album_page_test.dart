@@ -5,6 +5,7 @@ import 'package:frontend/features/album/album_viewmodel.dart';
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/ui/common/item_cover.dart';
+import 'package:frontend/ui/common/row_buttons.dart';
 import 'package:frontend/ui/design/button.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/page_slim_head_bar.dart';
@@ -133,10 +134,14 @@ void _commandTests() {
         await tester.pump();
         expect(_sent(commands), [sends]);
         for (final anchor in commands.anchors) {
-          final of = sends == 'more'
-              ? spokenPart('More actions')
-              : albumRowOf('b');
-          expect(anchor.contains(tester.getCenter(of)), isTrue, reason: sends);
+          final pressed = switch (sends) {
+            'more' => tester.getCenter(spokenPart('More actions')),
+            'row more b' => tester.getCenter(
+              _inRow('b', find.byType(RowMoreButton)),
+            ),
+            _ => _onRow(tester, 'b'),
+          };
+          expect(anchor.center, offsetMoreOrLessEquals(pressed, epsilon: 0.1));
           expect(anchor.height, lessThan(80), reason: sends);
         }
       }
