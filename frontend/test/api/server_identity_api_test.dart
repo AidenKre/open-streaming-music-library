@@ -49,26 +49,26 @@ void main() {
     expect(identity.authVersion, 2);
   });
 
-  test('the minimum app number is read from the server block', () async {
-    for (final minimum in [0, 1, 7]) {
+  test('the breaking change count is read from the server block', () async {
+    for (final count in [0, 1, 7]) {
       final identity = await _api({
-        'server': {'instance_id': 'inst-1', 'min_app_number': minimum},
+        'server': {'instance_id': 'inst-1', 'breaking_change_count': count},
       }).fetch();
-      expect(identity.minAppNumber, minimum);
+      expect(identity.breakingChangeCount, count);
     }
   });
 
-  test('a missing or unreadable minimum app number is no minimum', () async {
+  test('a missing or unreadable breaking change count is unknown', () async {
     for (final server in <Map<String, Object?>>[
       {},
       for (final bad in [null, '2', 2.5, -1, true, <int>[], <String, int>{}])
-        {'min_app_number': bad},
+        {'breaking_change_count': bad},
     ]) {
       final identity = await _api({
         'server': {'instance_id': 'inst-1', ...server},
       }).fetch();
       expect(identity.instanceId, 'inst-1', reason: '$server');
-      expect(identity.minAppNumber, isNull, reason: '$server');
+      expect(identity.breakingChangeCount, isNull, reason: '$server');
     }
   });
 

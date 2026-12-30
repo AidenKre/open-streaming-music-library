@@ -2,8 +2,7 @@
 library;
 
 const httpsRequiredMessage =
-    'Use an https:// address. http:// works only for a server on this '
-    'device.';
+    'Use an https:// address. http:// is only allowed for localhost.';
 
 const _thisComputer = {'localhost', '127.0.0.1', '::1'};
 
