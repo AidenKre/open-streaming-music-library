@@ -36,8 +36,8 @@ class BindingVerified extends BindingGateState {
   const BindingVerified({required this.token, required this.instanceId});
   final String token;
 
-  /// The bound instance (a row without one is never verified).
-  final String? instanceId;
+  /// The bound instance.
+  final String instanceId;
 }
 
 /// The probe failed; a retry is scheduled with backoff.
@@ -90,9 +90,8 @@ class BindingGateClosedException implements Exception {
 /// [BackoffSchedule]; a different server blocks without retrying.
 ///
 /// It also checks locally that the binding's user is the signed-in user.
-/// Without credentials, when the row's user differs or is unknown (NULL),
-/// or when the row has no instance id (never written: no server may adopt
-/// it), the gate stays [BindingNoSession] and sends nothing.
+/// Without credentials, or when the row's user differs, the gate stays
+/// [BindingNoSession] and sends nothing.
 class ServerBindingGate implements TokenPermit {
   ServerBindingGate({
     required ServerBindingRepository repository,
@@ -439,14 +438,9 @@ class ServerBindingGate implements TokenPermit {
     try {
       final row = await _repository.current();
       if (_isStale(generation)) return;
-      // No credentials, no row, a row for another (or an unknown) user, or a
-      // row without the bound server's instance id (never written: the
-      // sign-in stores it; unknown is never "any server"): never verify,
-      // never probe. Runners keep waiting.
-      if (_signedInUserId == null ||
-          row == null ||
-          row.userId != _signedInUserId ||
-          row.instanceId == null) {
+      // No credentials, no row or a row for another user: never verify, never
+      // probe. Runners keep waiting.
+      if (row == null || row.userId != _signedInUserId) {
         _verifiedBaseUrl = null;
         _publish(const BindingNoSession());
         return;
@@ -470,9 +464,16 @@ class ServerBindingGate implements TokenPermit {
       }
       final bound = current.instanceId;
       final server = identity.instanceId;
+      if (server == null) {
+        // It can't be told from another server: stay unverified (and keep
+        // retrying) rather than guess.
+        throw StateError(
+          'bound to instance $bound but the server reports no instance id',
+        );
+      }
       // Exact on purpose: this decides a reset, and both ids come from
       // the server's own answers. Only the header stamp is compared leniently.
-      if (bound != null && server != null && bound != server) {
+      if (bound != server) {
         _verifiedBaseUrl = null;
         _unauthorizedPending = false; // the other server explains a 401
         _publish(
@@ -483,13 +484,6 @@ class ServerBindingGate implements TokenPermit {
         );
         return;
       }
-      if (bound != null && server == null) {
-        // A bound row can't prove a server without an instance id is the
-        // same one: stay unverified (and keep retrying) rather than guess.
-        throw StateError(
-          'bound to instance $bound but the server reports no instance id',
-        );
-      }
       if (_unauthorizedPending) {
         // The bound server itself refused the token: signed out. The gate
         // never reopens on the way.
@@ -497,17 +491,13 @@ class ServerBindingGate implements TokenPermit {
         return;
       }
 
-      await _repository.recordVerified(
-        token,
-        instanceId: server,
-        baseUrl: baseUrl,
-      );
+      await _repository.recordVerified(token, baseUrl: baseUrl);
       if (_isStale(generation)) return;
       _backoff.reset();
       _verifiedToken = token;
       _verifiedBaseUrl = baseUrl;
-      _verifiedInstanceId = server ?? bound;
-      _publish(BindingVerified(token: token, instanceId: server ?? bound));
+      _verifiedInstanceId = bound;
+      _publish(BindingVerified(token: token, instanceId: bound));
       _waiter?.complete(token);
       _waiter = null;
     } on BindingFencedException {

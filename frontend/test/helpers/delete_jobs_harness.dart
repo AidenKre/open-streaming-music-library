@@ -107,13 +107,13 @@ class DeleteJobsHarness {
   }
 
   /// Previews [candidates] (uuid, base revision) through the manager.
-  Future<DeletionPreview> preview(List<(String, int?)> candidates) =>
+  Future<DeletionPreview> preview(List<(String, int)> candidates) =>
       manager.preview([
         for (final (uuid, base) in candidates) DeletionCandidate(uuid, base),
       ]);
 
   /// Previews then submits [candidates] with the matching count.
-  Future<String> submitAll(List<(String, int?)> candidates) async {
+  Future<String> submitAll(List<(String, int)> candidates) async {
     final p = await preview(candidates);
     return manager.submit(p, confirmedCount: p.count);
   }

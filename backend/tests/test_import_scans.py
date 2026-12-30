@@ -11,6 +11,7 @@ from watchdog.events import FileCreatedEvent
 from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome
+from app.services.import_turns import TurnExecutor
 from tests.conftest import MakeScanWatcher
 
 pytestmark = pytest.mark.usefixtures("virtual_stability")
@@ -105,7 +106,6 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path: Path
     it. A handled file is moved out of the import folder (the organizer moves
     it), so a later scan cannot feed it again. The watcher forgets every handled
     path, so nothing stays marked."""
-    from concurrent.futures import ThreadPoolExecutor
 
     root = tmp_path / "import-users"
     ignored, handled = _tree(root, "later/a.mp3", "sam/b.mp3")
@@ -129,7 +129,7 @@ def test_a_file_that_was_not_handled_is_fed_again_by_a_later_scan(tmp_path: Path
 
     watcher.scan_existing()
     watcher.executor.shutdown(wait=True)
-    watcher.executor = ThreadPoolExecutor(max_workers=2)
+    watcher.executor = TurnExecutor(2, watcher._turn_of)
     watcher.scan_existing()
     watcher.executor.shutdown(wait=True)
 
@@ -160,7 +160,6 @@ def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(
 ) -> None:
     """A handled path is forgotten, so a second
     ``01 - Intro.flac`` dropped at the same path later is imported too."""
-    from concurrent.futures import ThreadPoolExecutor
 
     root = tmp_path / "import-users"
     [song] = _tree(root, "sam/01 - Intro.flac")
@@ -168,7 +167,7 @@ def test_a_name_dropped_again_after_its_file_was_handled_is_handled_again(
 
     watcher.on_created(FileCreatedEvent(str(song)))
     watcher.executor.shutdown(wait=True)
-    watcher.executor = ThreadPoolExecutor(max_workers=2)
+    watcher.executor = TurnExecutor(2, watcher._turn_of)
     watcher.on_created(FileCreatedEvent(str(song)))
     watcher.executor.shutdown(wait=True)
 

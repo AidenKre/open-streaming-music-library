@@ -387,7 +387,7 @@ void main() {
 
   group('isStaleDownload', () {
     TrackUI downloaded({
-      int? revision,
+      required int revision,
       int? downloadedAtRevision,
       int? staleDismissedAtRevision,
     }) => TrackUI(
@@ -421,18 +421,12 @@ void main() {
       expect(ui.isStaleDownload, isFalse);
     });
 
-    test('false when revision or downloadedAtRevision is unknown', () {
-      expect(
-        downloaded(revision: null, downloadedAtRevision: 1).isStaleDownload,
-        isFalse,
-      );
+    test('false when revision has not advanced past downloadedAtRevision', () {
       expect(
         downloaded(revision: 5, downloadedAtRevision: null).isStaleDownload,
         isFalse,
+        reason: 'unknown',
       );
-    });
-
-    test('false when revision has not advanced past downloadedAtRevision', () {
       expect(
         downloaded(revision: 5, downloadedAtRevision: 5).isStaleDownload,
         isFalse,
@@ -485,7 +479,7 @@ void main() {
         (false, false),
         (true, true),
       ]) {
-        for (final rev in values.whereType<int>()) {
+        for (final rev in values.nonNulls) {
           for (final dl in values) {
             for (final dismissed in values) {
               final uuid = 'u${i++}';
