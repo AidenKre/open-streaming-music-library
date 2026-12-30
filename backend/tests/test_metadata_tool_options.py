@@ -120,3 +120,28 @@ class TestTagWriteReprobe:
 
         assert len(seen) == 1
         assert seen[0].held is slot
+
+
+def test_a_tag_write_puts_the_index_of_an_m4a_file_at_its_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: dict[str, list[str]] = {}
+
+    def fake_run_ffmpeg(cmd: list[str], output_path: Path, **_options: object) -> None:
+        commands[output_path.name] = cmd
+
+    monkeypatch.setattr(metadata, "run_ffmpeg", fake_run_ffmpeg)
+    monkeypatch.setattr(metadata, "ffprobe_for_metadata", lambda *_args: {"format": {}})
+    source = tmp_path / "source"
+    source.write_bytes(b"source")
+
+    for name in ("a.m4a", "B.M4A", "a.flac", "a.mp3"):
+        metadata.write_metadata_tags(source, tmp_path / name, {"title": "New"})
+
+    # As options of the output, so after the input.
+    options = {name: cmd[cmd.index(str(source)) + 1 : -1] for name, cmd in commands.items()}
+    assert [o[o.index("-movflags") + 1] for o in (options["a.m4a"], options["B.M4A"])] == [
+        "+faststart",
+        "+faststart",
+    ]
+    assert "-movflags" not in options["a.flac"] + options["a.mp3"]

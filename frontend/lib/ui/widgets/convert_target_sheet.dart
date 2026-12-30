@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
 import 'package:frontend/ui/session/session_host.dart';
 
@@ -35,7 +36,7 @@ Future<ConvertTargetChoice?> showConvertTargetSheet(
           ),
           for (final target in allowedTargets)
             ListTile(
-              title: Text(target.codec.toUpperCase()),
+              title: Text(AudioCodecFamily.nameOf(target.codec)),
               subtitle: target.isLossless ? const Text('Lossless') : null,
               onTap: () => Navigator.pop(ctx, target.codec),
             ),
