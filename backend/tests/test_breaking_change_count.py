@@ -5,7 +5,6 @@ import re
 from pathlib import Path
 
 import pytest
-from fastapi.routing import APIRoute
 
 from app.version import BREAKING_CHANGE_COUNT
 from tests import api_facts
@@ -33,19 +32,18 @@ def test_the_api_breaks_nothing_without_raising_the_count(configure_app: Configu
     )
 
 
+NO_BODY = {
+    "POST /auth/logout",
+    "PUT /tracks/uploads/items/{item_uuid}/content",
+}
+
+
 def test_the_bodies_an_app_sends_are_part_of_the_facts(configure_app: ConfigureApp) -> None:
-    app = configure_app().app
-    routes = [r for r in app.routes if isinstance(r, APIRoute)]
-    reads_a_body = {
-        f"{method} {route.path_format}"
-        for route in routes
-        for given in route.dependant.dependencies
-        if given.call is not None and "json_body" in given.call.__qualname__
-        for method in route.methods
-    }
-    facts = facts_of(api_of(app))
-    assert "POST /auth/login body.password | demands sending" in facts
-    assert reads_a_body == {f.split(" body")[0] for f in facts if " body" in f}
+    facts = facts_of(api_of(configure_app().app))
+    routes = {f.removesuffix(" | has") for f in facts if f.endswith(" | has") and f.count(" ") == 3}
+    may_send = {r for r in routes if r.split(" ")[0] in ("POST", "PUT", "PATCH")}
+    assert may_send - {f.split(" body")[0] for f in facts if " body" in f} == NO_BODY
+    assert "POST /tracks/uploads body.batch_uuid | demands sending" in facts
 
 
 def test_app_info_states_the_count_beside_the_instance_id(open_app_client: OpenAppClient) -> None:
@@ -78,6 +76,7 @@ def _object(required: tuple[str, ...] = (), **fields: object) -> dict:
 
 TEXT = {"type": "string"}
 NUMBER = {"type": "integer"}
+NEW_PART = _object(("kind",), kind=TEXT)
 TEXT_OR_NONE = {"anyOf": [TEXT, {"type": "null"}]}
 OLD = _api(_object(title=TEXT), _object(("name",), name=TEXT))
 
@@ -103,8 +102,19 @@ OLD = _api(_object(title=TEXT), _object(("name",), name=TEXT))
             _api(_object(title=TEXT), _object(("name",), name=NUMBER)),
             ["gone: POST /songs body.name | has accepts string"],
         ),
+        (_api(_object(title=TEXT), _object(("name",), name={})), []),
+        (_api(_object(title=TEXT), _object(("name",), name=TEXT, note=NEW_PART)), []),
     ],
-    ids=["additions", "asks for less", "renamed", "may be empty", "asks for more", "other type"],
+    ids=[
+        "additions",
+        "asks for less",
+        "renamed",
+        "may be empty",
+        "asks for more",
+        "other type",
+        "any type",
+        "a new optional part",
+    ],
 )
 def test_what_counts_as_a_breaking_change(new: dict, broken: list[str]) -> None:
     assert breaks(facts_of(OLD), facts_of(new)) == broken
@@ -114,6 +124,15 @@ def test_a_removed_path_breaks_and_a_new_one_does_not() -> None:
     old, moved = facts_of(OLD), facts_of(_api(_object(title=TEXT), path="/tracks"))
     assert "gone: POST /songs | has" in breaks(old, moved)
     assert breaks(old, old | moved) == []
+
+
+def test_a_value_no_longer_accepted_breaks_and_so_does_a_field_no_longer_always_given() -> None:
+    old = _api(_object(("title",), title=TEXT), _object(kind=TEXT | {"enum": ["a", "b"]}))
+    new = _api(_object(title=TEXT), _object(kind=TEXT | {"enum": ["a", "c"]}))
+    assert breaks(facts_of(old), facts_of(new)) == [
+        "gone: POST /songs answer.title | has always",
+        "gone: POST /songs body.kind | has accepts the value b",
+    ]
 
 
 def test_a_schema_that_holds_itself_ends() -> None:
