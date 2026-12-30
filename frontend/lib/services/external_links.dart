@@ -5,11 +5,6 @@ library;
 import 'package:frontend/services/external_browser.dart';
 import 'package:riverpod/riverpod.dart';
 
-final Uri privacyPolicyUri = Uri.parse(
-  'https://github.com/AidenKre/open-streaming-music-library/blob/main/'
-  'PRIVACY.md',
-);
-
 class ExternalLinks {
   ExternalLinks(this._browser);
 
@@ -23,11 +18,6 @@ class ExternalLinks {
       return false;
     }
   }
-
-  /// Null when the privacy policy opened; otherwise its address, for the
-  /// page to show as text.
-  Future<Uri?> openPrivacyPolicy() async =>
-      await open(privacyPolicyUri) ? null : privacyPolicyUri;
 }
 
 final externalLinksProvider = Provider<ExternalLinks>(
