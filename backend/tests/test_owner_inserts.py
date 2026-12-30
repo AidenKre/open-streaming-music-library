@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.database.database import Database
-from app.database.track_writes import AudioColumns, ConversionResult
+from app.database.track_writes import AudioColumns, ConversionResult, JournalRow
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
 from app.models.history import HistoryEvent
@@ -175,13 +175,13 @@ def test_journal_entries_require_and_store_an_owner(db: Database) -> None:
     track = _owned_track(db, sam)
     with pytest.raises(TypeError):
         # Reason: the call leaves the owner out on purpose.
-        db.insert_journal_entry(  # pyright: ignore[reportCallIssue]
-            "inplace", track.uuid_id, old_path="/a", temp_path="/t"
+        db.insert_journal_entries(  # pyright: ignore[reportCallIssue]
+            [JournalRow("inplace", track.uuid_id, old_path="/a", temp_path="/t")]
         )
 
-    entry = db.insert_journal_entry(
-        "inplace", track.uuid_id, old_path="/a", temp_path="/t", owner_id=sam
-    )
+    entry = db.insert_journal_entries(
+        [JournalRow("inplace", track.uuid_id, old_path="/a", temp_path="/t")], owner_id=sam
+    )[0]
 
     assert sql_rows(db, "SELECT owner_id FROM edit_journal WHERE id = ?", (entry,)) == [(sam,)]
     assert [e["owner_id"] for e in db.list_journal_entries(owner_id=sam)] == [sam]

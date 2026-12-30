@@ -82,7 +82,7 @@ void main() {
     });
   });
 
-  group('fromScope: only under SC-04 readiness', () {
+  group('fromScope: only under readiness', () {
     const album = AlbumScope(artistId: 3, albumId: 17);
     const artist = ArtistScope(artistId: 3);
 

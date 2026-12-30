@@ -112,20 +112,26 @@ class SizePassQueriesPart(DatabaseCore):
         in-place write between the read and this write bumps it, and the size it left, even an
         unknown one, is newer than the one measured) and its size is still unknown, and no
         ``edit_journal`` row names it (an edit that began after the read may swap the file at any
-        moment: such a track is left for a later pass). Returns how many rows were written."""
+        moment: such a track is left for a later pass). Each written track gets a place of its
+        own in the change stream. Returns how many rows were written."""
         if not rows:
             return 0
         written = 0
-        with self._connection(commit=True) as conn:
+        # The write lock is taken before the first check, so no edit comes between a check
+        # and its write.
+        with self._connection(commit=True, immediate=True) as conn:
             for uuid_id, path, revision, size in rows:
-                written += conn.execute(
-                    "UPDATE tracks SET file_size = ? "
+                as_measured = conn.execute(
+                    "SELECT 1 FROM tracks "
                     "WHERE uuid_id = ? AND file_path = ? AND revision = ? "
                     "AND file_size IS NULL AND NOT EXISTS (SELECT 1 FROM edit_journal "
                     "WHERE edit_journal.uuid_id = tracks.uuid_id "
                     "AND edit_journal.owner_id = tracks.owner_id)",
-                    (size, uuid_id, path, revision),
-                ).rowcount
+                    (uuid_id, path, revision),
+                ).fetchone()
+                if as_measured is not None:
+                    self._record_file_facts_in(conn, uuid_id, {"file_size": size})
+                    written += 1
         return written
 
     def tracks_with_known_size(self, *, limit: int, after_id: int) -> list[KnownSize]:

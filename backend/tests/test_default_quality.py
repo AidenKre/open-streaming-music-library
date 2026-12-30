@@ -13,7 +13,12 @@ from fastapi.testclient import TestClient
 
 from app.database.database import Database
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, TranscodeFn
+from app.services.encoder_coordinator import (
+    EncodeCause,
+    EncoderCoordinator,
+    SourceAudio,
+    TranscodeFn,
+)
 from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.work_pool import WorkLevel, WorkPool
@@ -149,7 +154,7 @@ class TestTwoTierCache:
         result = c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -168,7 +173,7 @@ class TestTwoTierCache:
         result = c.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=500,
+            source_audio=SourceAudio(None, 500),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -188,7 +193,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -199,7 +204,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -221,7 +226,7 @@ class TestTwoTierCache:
         result = c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -238,7 +243,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -285,7 +290,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -316,7 +321,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -470,7 +475,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-0",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -503,7 +508,7 @@ class TestTwoTierCache:
             c.encode_for_stream(
                 uid,
                 "192",
-                source_bitrate_kbps=320,
+                source_audio=SourceAudio(None, 320),
                 owner_id=ADMIN_OWNER,
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
@@ -540,7 +545,7 @@ class TestTwoTierCache:
         c.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,

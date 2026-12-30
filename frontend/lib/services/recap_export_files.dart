@@ -7,10 +7,10 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:path/path.dart' as p;
+import 'package:riverpod/riverpod.dart';
 
 /// The file name offered for the export of [year]'s recap: the year only,
 /// nothing personal.
