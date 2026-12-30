@@ -216,6 +216,7 @@ void _commandTests() {
       final mouse = await mouseAt(tester, cover);
       addTearDown(mouse.removePointer);
       await tester.pump();
+      final more = tester.getRect(spokenPart('More'));
       for (final button in ['Play next', '+ Queue', 'More']) {
         await tester.tap(spokenPart(button));
         await tester.pump();
@@ -230,7 +231,7 @@ void _commandTests() {
         'addToQueue $name',
         'more $name',
       ]);
-      expect(commands.anchors, [card, card, card]);
+      expect(commands.anchors, [cover & Size.zero, cover & Size.zero, more]);
     });
   }
 

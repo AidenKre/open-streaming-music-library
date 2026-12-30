@@ -29,7 +29,7 @@ class RowInput {
   final bool isPressed;
 
   /// Null for a row without '...'.
-  final VoidCallback? onMore;
+  final ValueChanged<Rect>? onMore;
 
   /// Whether the row shows its actions.
   bool get isActive => isHovered || isFocused;
@@ -89,11 +89,14 @@ class RowPress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    VoidCallback? asking(RowMenuCallback? menu) =>
-        menu == null ? null : () => menu(id, menuAnchorOf(context));
+    PressAtCallback? asking(RowMenuCallback? menu) => menu == null
+        ? null
+        : (place) => menu(
+            id,
+            place == null ? menuAnchorOf(context) : place & Size.zero,
+          );
 
     final longPress = asking(onLongPress);
-    final more = asking(onMore);
     return OsmlTextScaleCap(
       child: OsmlLayoutBuilder(
         builder: (_, layout) => Pressable(
@@ -114,8 +117,8 @@ class RowPress extends StatelessWidget {
             customSemanticsActions: longPress == null
                 ? null
                 : {
-                    const CustomSemanticsAction(label: 'More actions'):
-                        longPress,
+                    const CustomSemanticsAction(label: 'More actions'): () =>
+                        longPress(null),
                   },
             child: builder(
               RowInput(
@@ -123,7 +126,10 @@ class RowPress extends StatelessWidget {
                 isHovered: states.contains(WidgetState.hovered),
                 isFocused: states.contains(WidgetState.focused),
                 isPressed: takesTap && states.contains(WidgetState.pressed),
-                onMore: more,
+                onMore: switch (onMore) {
+                  null => null,
+                  final menu => (button) => menu(id, button),
+                },
               ),
             ),
           ),
