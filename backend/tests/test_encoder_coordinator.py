@@ -27,6 +27,7 @@ from app.services.encoder_coordinator import (
     EncodeResult,
     PrefetchOutcome,
     SourceAudio,
+    SourceChanged,
     SourceUnavailable,
     TranscodeFn,
 )
@@ -689,7 +690,7 @@ class TestSourceChangedDuringEncode:
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn)
         _, default_cache, _ = c._snapshot_default_state()
 
-        assert (
+        with pytest.raises(SourceChanged):
             c.encode_for_stream(
                 "u1",
                 quality,
@@ -698,8 +699,6 @@ class TestSourceChangedDuringEncode:
                 cause=EncodeCause.STREAM,
                 held=ToolLane.PLAYBACK,
             )
-            is None
-        )
         assert not c.cache.has("u1", quality)
         assert not must(default_cache).has("u1", quality)
         assert list(c._scratch_dir.glob("*.m4a")) == []

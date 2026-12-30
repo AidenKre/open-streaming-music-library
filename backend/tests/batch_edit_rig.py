@@ -2,12 +2,17 @@
 (``Rig``), and the same with a real file per track and a stand-in for the tag
 writer (``FileRig``)."""
 
+import errno
 import json
+import os
 import sqlite3
+import threading
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 import pytest
@@ -16,8 +21,8 @@ from app.database.database import Database
 from app.database.track_rows import tag_match_key
 from app.models.track import Track
 from app.services import track_editor
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions
 from app.services.metadata import write_metadata_tags
-from app.services.track_editor import finish_kept_journal_rows
 from tests.conftest import AppClient
 from tests.rows import must, track_of
 from tests.tool_call_capture import tool_call
@@ -134,6 +139,12 @@ class TagWriter:
         dest.write_bytes(audio + b"|" + json.dumps(json.loads(old) | tags).encode())
 
 
+def fake_encode(source: Path, dest: Path, bitrate: int, options: ToolOptions = NO_OPTIONS) -> bool:
+    """Stands in for the encoder's tool: the encode names the bytes it was made from."""
+    dest.write_bytes(b"encoded:" + source.read_bytes())
+    return True
+
+
 class FileRig(Rig):
     """Every track of ``add_file`` lies where the library puts it, so an edit of
     its artist or album moves it and any other edit does not."""
@@ -143,6 +154,7 @@ class FileRig(Rig):
         self.music = tmp_path / "music"
         self.patch = monkeypatch
         self.writer = TagWriter()
+        self.waits: list[float] = []
         monkeypatch.setattr(track_editor, "write_metadata_tags", self.writer)
 
     def add_file(
@@ -200,12 +212,60 @@ class FileRig(Rig):
         self.patch.setattr(ledger, "_floor", 0)
         self.patch.setattr(ledger, "_disk_usage", lambda _path: SimpleNamespace(free=free))
 
+    @contextmanager
+    def refused_replaces(self) -> Iterator[None]:
+        """No file can be put in place of another meanwhile."""
+
+        def refuse(*_paths: object) -> NoReturn:
+            raise OSError(errno.EIO, "refused")
+
+        with self.patch.context() as patch:
+            patch.setattr(os, "replace", refuse)
+            yield
+
+    @contextmanager
+    def held_replace(
+        self, track: Track, change: Callable[[], object]
+    ) -> Iterator[Callable[[], None]]:
+        """``change`` runs in its own thread and is saved, and the track's new file is
+        held back until the function this gives is called, or the block ends."""
+        saved, go = threading.Event(), threading.Event()
+        replace = os.replace
+        master = self.path(track)
+
+        def held(source: str | Path, dest: str | Path) -> None:
+            if Path(dest) == master:
+                saved.set()
+                assert go.wait(30)
+            replace(source, dest)
+
+        worker = threading.Thread(target=change)
+        with self.patch.context() as patch:
+            patch.setattr(os, "replace", held)
+            worker.start()
+            try:
+                assert saved.wait(30)
+                yield go.set
+            finally:
+                go.set()
+                worker.join(30)
+
+    def on_wait(self, action: Callable[[], None], *, for_real_s: float) -> None:
+        """At a request's wait for the track, note its limit in ``waits`` and do
+        ``action``; the wait then ends after ``for_real_s`` at the latest."""
+        locks = self.client.app.state.track_locks
+        lock_all = type(locks).lock_all
+
+        def noted(keys: tuple[str, ...], timeout_s: float) -> AbstractContextManager[None]:
+            self.waits.append(timeout_s)
+            action()
+            return lock_all(locks, keys, for_real_s)
+
+        self.patch.setattr(locks, "lock_all", noted)
+
     def recover(self) -> None:
         """The running server's own pass over the kept journal rows."""
-        state = self.client.app.state
-        finish_kept_journal_rows(
-            self.db, self.music, state.track_locks, pending_old_masters=state.pending_old_masters
-        )
+        self.client.app.state.journal_finisher.run_step()
 
 
 def written(response: httpx.Response) -> dict[str, bool]:

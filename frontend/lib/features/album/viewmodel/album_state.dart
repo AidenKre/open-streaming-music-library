@@ -1,10 +1,8 @@
 import 'package:frontend/models/app/load_status.dart';
 import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/row_download.dart';
-
-/// Shown in place of an album that the library does not have (any more).
-const albumGoneMessage = 'This album is no longer in your library.';
 
 /// Shown when an album could not be read and there is nothing of it to show.
 const albumLoadFailedMessage = "Couldn't load this album.";

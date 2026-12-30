@@ -10,7 +10,7 @@ database that lost what was not yet flushed, the track deleted in between, a
 rename that differs only in case.
 
 Each failing step is followed by every recovery path: the next start alone, and
-the same track's next edit, its next conversion request and the idle pass, each
+the same track's next edit, its next conversion request and the regular pass, each
 followed by the next start. Expected values are written from the rules of the write
 order, not read off the code. ``tests/replace_matrix_rig.py`` says what is faked.
 """
@@ -706,7 +706,7 @@ def test_a_failing_step_and_every_recovery_path(
         assert world.old.read_bytes() == world.writer.old_bytes
     if case.writer == "W1" and case.id == "both flushes answer no":
         # The edit is done and the row waits; until something settles it (a start or the
-        # running server's idle pass) the old master must still hold its original bytes.
+        # running server's regular pass) the old master must still hold its original bytes.
         assert world.old.read_bytes() == world.writer.old_bytes
     if case.rows == 0:
         assert len(world.staged()) == case.staged, "nothing else may be left staged without a row"
@@ -1066,7 +1066,7 @@ def test_while_the_flush_keeps_failing_the_old_file_stays_and_the_next_edit_wait
 
     revision = must(world.track())["revision"]
     assert isinstance(world.next_edit(), MasterWriteError)
-    assert world.idle_pass() == 0
+    assert world.regular_pass() == 0
 
     assert world.old.read_bytes() == world.writer.old_bytes
     assert len(world.journal()) == 1
@@ -1180,7 +1180,7 @@ def test_a_file_put_at_the_old_path_by_someone_else_is_left_to_the_next_start(
 
     world.recorder.begin("runtime")
     assert isinstance(world.next_edit(), MasterWriteError)
-    assert world.idle_pass() == 0
+    assert world.regular_pass() == 0
 
     assert world.old.read_bytes() == master("Z", "Someone", "Else")
     assert len(world.journal()) == 1
@@ -1205,7 +1205,7 @@ def test_a_file_put_at_the_old_path_while_the_database_is_flushed_is_not_removed
     world.recorder.begin("runtime")
     flush = world.recorder.place("db.make_durable", "observe", then=someone_replaces_the_old_file)
 
-    assert world.idle_pass() == 0
+    assert world.regular_pass() == 0
 
     assert flush.hits == 1
     assert world.old.read_bytes() == master("Z", "Someone", "Else")
@@ -1226,7 +1226,7 @@ def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(
         world.new.unlink()
 
     world.recorder.begin("runtime")
-    assert world.idle_pass() == 0
+    assert world.regular_pass() == 0
     assert world.old.read_bytes() == world.writer.old_bytes
     assert len(world.journal()) == 1
 
@@ -1359,7 +1359,7 @@ def test_a_same_file_conversion_never_replaces_another_tracks_file_at_its_path(
     if path == "edit":
         assert isinstance(world.next_edit(), MasterWriteError)
     elif path == "idle":
-        assert world.idle_pass() == 0
+        assert world.regular_pass() == 0
     for _ in range(2):
         world.recorder.begin("start")
         world.start_up()
@@ -1465,7 +1465,7 @@ def test_an_edits_kept_row_never_replaces_another_tracks_file_at_its_path(
     row. An edit's replace was refused; then the track's master went away and
     another track's file landed at the path. The staged copy is never written
     over that file: not by the next start, not by the track's own next edit or
-    conversion request, not by the idle pass. The row and the staged copy are
+    conversion request, not by the regular pass. The row and the staged copy are
     kept, and a second start does the same."""
     world = replace_worlds(tmp_path, WRITERS["W3"])
     run_case(world, CASES_BY_ID["W3-the replace is refused"])
@@ -1480,7 +1480,7 @@ def test_an_edits_kept_row_never_replaces_another_tracks_file_at_its_path(
     elif path == "conversion":
         assert isinstance(world.next_conversion(), PendingRecovery)
     elif path == "idle":
-        assert world.idle_pass() == 0
+        assert world.regular_pass() == 0
     for _ in range(2):
         world.recorder.begin("start")
         world.start_up()

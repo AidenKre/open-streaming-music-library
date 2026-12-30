@@ -43,8 +43,7 @@ from app.services.worker_thread import WorkerThread
 logger = logging.getLogger(__name__)
 type _Left = FileSignature | None
 
-# The outcomes whose file, left behind unchanged, waits on the list to be fed again (a lack of room
-# only once the room is there; the others, a missing or failing tool too, at the list's interval).
+# A file one of these leaves unchanged waits on the list to be fed again (NO_SPACE: for room).
 _WAITS = frozenset(
     {
         ImportOutcome.NO_SPACE,
@@ -52,6 +51,7 @@ _WAITS = frozenset(
         ImportOutcome.DATABASE_ERROR,
         ImportOutcome.MOVE_FAILED,
         ImportOutcome.TOOL_UNAVAILABLE,
+        ImportOutcome.STILL_ARRIVING,
     }
 )
 

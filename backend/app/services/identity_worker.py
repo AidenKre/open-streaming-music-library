@@ -153,7 +153,6 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         params: MatcherParams,
         matcher_version: str,
         fingerprinter: Fingerprinter | None = None,
-        journal_finisher: Callable[[], Any] | None = None,
         clock: Callable[[], float] = time.time,
         compute_exact: Callable[..., Exact] = audio_identity.compute_exact,
         tool_versions: Callable[[ToolOptions], str | None] | None = None,
@@ -170,7 +169,6 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         self._clock = clock
         self._compute_exact = compute_exact
         self._fingerprinter = fingerprinter
-        self._journal_finisher = journal_finisher
         self._params = params  # classification thresholds
         self._tool_versions = tool_versions or (
             lambda options: audio_identity.tool_versions(
@@ -236,11 +234,6 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             )
         )
         if uuid_id is None:
-            if self._journal_finisher is not None:
-                try:
-                    self._journal_finisher()
-                except Exception as e:  # noqa: BLE001 - idling must survive it
-                    logger.warning("journal finisher failed: %s", type(e).__name__)
             return StepResult("idle", delay_s=self._idle_poll_s)
         subject = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
         if subject is None:

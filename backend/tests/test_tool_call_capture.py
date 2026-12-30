@@ -148,6 +148,7 @@ def _hash(
     low_priority: bool = False,
     forced: Sequence[str] = (),
     in_slot: bool = False,
+    codec: str = "pcm_s32le",
 ) -> _Record:
     threads = ["-threads", "1"] if in_slot else []  # an ffmpeg run under a pool slot
     return (
@@ -163,7 +164,7 @@ def _hash(
             "-map",
             "0:a:0",
             "-c:a",
-            "pcm_s32le",
+            codec,
             *threads,
             "-f",
             "hash",
@@ -658,6 +659,8 @@ def test_upload_validation_and_commit(tmp_path: Path, monkeypatch: pytest.Monkey
             False,
         ),
         _metadata_probe(work, forced=WHITELIST_FLAC, registry="C", job_id="<object>"),
+        _hash(work, forced=WHITELIST_FLAC, registry="C", job_id=c_job, codec="copy"),
+        _hash(source, forced=WHITELIST_FLAC, registry="C", job_id=c_job, codec="copy"),
         (
             "upload_validation.run_capture",
             [*upload_probe, work],
