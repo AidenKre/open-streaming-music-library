@@ -15,8 +15,8 @@ from app.services import disk_marks
 from app.services.disk_marks import (
     MARK_FILE,
     MARK_KEY,
+    create_disk_marks_if_none,
     disk_mark_problem,
-    write_disk_marks_once,
 )
 from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome
@@ -37,7 +37,7 @@ def marked(tmp_path: Path) -> tuple[Settings, Database]:
     settings = cli_settings(tmp_path)
     settings.music_library_dir.mkdir()
     db = open_server_database(settings)
-    write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+    create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     return settings, db
 
 
@@ -83,7 +83,7 @@ def test_each_value_is_random(tmp_path: Path) -> None:
         settings = cli_settings(tmp_path / name)
         settings.music_library_dir.mkdir(parents=True)
         db = open_server_database(settings)
-        write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+        create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
         values.add(db.read_setting(MARK_KEY))
     assert len(values) == 2
 
@@ -102,7 +102,7 @@ def test_the_setting_is_stored_after_both_files(
     old = db.read_setting(MARK_KEY)
     monkeypatch.setattr(db, "set_setting", stop)
     with pytest.raises(Crash):
-        disk_marks.write_disk_marks(db, settings.music_library_dir, settings.user_import_dir)
+        disk_marks.overwrite_disk_marks(db, settings.music_library_dir, settings.user_import_dir)
 
     assert seen == [(True, True)]
     assert db.read_setting(MARK_KEY) == old
@@ -118,12 +118,12 @@ def test_a_file_that_cannot_be_written_stores_nothing_and_the_next_start_writes(
     blocker.mkdir(parents=True)
     db = open_server_database(settings)
 
-    write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+    create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
 
     assert db.read_setting(MARK_KEY) is None
     assert "disk marks could not be written" in caplog.text
     blocker.rmdir()
-    write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+    create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     assert _problem(settings, db) is None
 
 
@@ -140,7 +140,7 @@ def test_a_setting_that_cannot_be_read_writes_nothing(
     monkeypatch.setattr(db, "read_setting", fail)
 
     with pytest.raises(OSError, match="no disk"):
-        write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+        create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     assert not music_mark.exists()
     assert "could not be read" in str(_problem(settings, db))
 

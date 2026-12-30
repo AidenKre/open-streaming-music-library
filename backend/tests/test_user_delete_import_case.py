@@ -20,7 +20,7 @@ import pytest
 from app.config import Settings
 from app.database.database import Database
 from app.services import user_delete
-from app.services.disk_marks import MARK_FILE, write_disk_marks_once
+from app.services.disk_marks import MARK_FILE, create_disk_marks_if_none
 from app.services.user_delete import DeletePaths, DeleteRefused, run_user_delete
 from tests.cli_fixtures import ADMIN, add_user, cli_settings, open_server_database
 from tests.rows import must
@@ -36,7 +36,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Setup:
     add_user(db, ADMIN, master=True)
     sam = add_user(db, "sam")  # library_folder "sam"
     settings.music_library_dir.mkdir()
-    write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+    create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     removed = []
     real_rmtree = shutil.rmtree
 

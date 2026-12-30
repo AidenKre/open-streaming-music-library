@@ -399,10 +399,10 @@ def build_world(settings: Settings) -> World:
 
 def build_marked_world(settings: Settings) -> World:
     """``build_world`` with the disk marks written as start-up writes them."""
-    from app.services.disk_marks import write_disk_marks_once
+    from app.services.disk_marks import create_disk_marks_if_none
 
     world = build_world(settings)
-    write_disk_marks_once(world.db, settings.music_library_dir, settings.user_import_dir)
+    create_disk_marks_if_none(world.db, settings.music_library_dir, settings.user_import_dir)
     return world
 
 
