@@ -7,7 +7,11 @@ import 'package:frontend/api/api_client.dart';
 /// `appInfoProvider`'s cache; the typed feature-block parser
 /// (`FeatureBlocks`) covers the other blocks, not `auth`/`server`.
 class ServerIdentity {
-  const ServerIdentity(this.instanceId, {this.authVersion, this.minAppNumber});
+  const ServerIdentity(
+    this.instanceId, {
+    this.authVersion,
+    this.breakingChangeCount,
+  });
 
   /// `auth.version`; null when the server has no `auth` block (unknown,
   /// never 0).
@@ -16,8 +20,8 @@ class ServerIdentity {
   /// Null: a legacy server without the `server` block.
   final String? instanceId;
 
-  /// `server.min_app_number`; null when the server states no usable minimum.
-  final int? minAppNumber;
+  /// `server.breaking_change_count`; null when the server states no usable one.
+  final int? breakingChangeCount;
 }
 
 /// Reads the server's identity straight from `/app/info`, one attempt, for
@@ -54,11 +58,11 @@ class ServerIdentityApi {
       }
       authVersion = version;
     }
-    final minimum = (server as Map)['min_app_number'];
+    final count = (server as Map)['breaking_change_count'];
     return ServerIdentity(
       instanceId,
       authVersion: authVersion,
-      minAppNumber: minimum is int && minimum >= 0 ? minimum : null,
+      breakingChangeCount: count is int && count >= 0 ? count : null,
     );
   }
 }
