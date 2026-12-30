@@ -4,6 +4,7 @@
 // table next to it carries the very same values as text.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/ui/listening_stats/bucket_chart.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';

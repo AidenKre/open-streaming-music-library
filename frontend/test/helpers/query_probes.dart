@@ -1,7 +1,7 @@
 // Shared database probes for tests: they sit at the point where drift hands a
-// statement to SQLite (a QueryInterceptor) and either pause it, record it or
-// count the rows it returns. A test that needs a different behaviour (a bind
-// ceiling, a call log of a repository) keeps its own probe.
+// statement to SQLite (a QueryInterceptor) and either pause it, record it,
+// count the rows it returns or refuse it for its variables. A test that needs a
+// different behaviour (a call log of a repository) keeps its own probe.
 import 'dart:async';
 
 import 'package:drift/drift.dart';
@@ -53,8 +53,36 @@ class GatedSelects extends QueryInterceptor {
   }
 }
 
-/// One SELECT as the database received it.
+/// One statement as the database received it.
 typedef RecordedSelect = ({String sql, List<Object?> args});
+
+/// The steps of a query plan in their order, each with the texts of the steps
+/// it is part of, outermost first.
+typedef PlanStep = ({String detail, List<String> within});
+
+extension QueryPlans on GeneratedDatabase {
+  /// SQLite's plan for [statement].
+  Future<List<PlanStep>> planOf(RecordedSelect statement) async {
+    final rows = await customSelect(
+      'EXPLAIN QUERY PLAN ${statement.sql}',
+      variables: [for (final arg in statement.args) Variable(arg)],
+    ).get();
+    final steps = <int, PlanStep>{};
+    for (final row in rows) {
+      final parent = steps[row.read<int>('parent')];
+      steps[row.read<int>('id')] = (
+        detail: row.read<String>('detail'),
+        within: [...?parent?.within, ?parent?.detail],
+      );
+    }
+    return [...steps.values];
+  }
+
+  /// The texts of the steps of [planOf].
+  Future<List<String>> planTextsOf(RecordedSelect statement) async => [
+    for (final step in await planOf(statement)) step.detail,
+  ];
+}
 
 /// Counts the SELECTs that reach SQLite and, when asked, keeps each one's
 /// statement and arguments in the order they arrived.
@@ -97,7 +125,7 @@ class SelectRecorder extends QueryInterceptor {
 }
 
 /// Adds up the rows SQLite returns for the SELECTs that pass [where] (all
-/// of them by default) while [counting].
+/// of them by default) while [counting], and keeps each one's text.
 class RowCounter extends QueryInterceptor {
   RowCounter({this.where});
 
@@ -107,8 +135,14 @@ class RowCounter extends QueryInterceptor {
   bool counting = false;
   int rows = 0;
 
-  /// Sets the row count back to zero; [counting] is left as it is.
-  void reset() => rows = 0;
+  /// The SELECTs received while [counting], in order.
+  final statements = <String>[];
+
+  /// Forgets everything seen so far; [counting] is left as it is.
+  void reset() {
+    rows = 0;
+    statements.clear();
+  }
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -116,10 +150,113 @@ class RowCounter extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
+    final counted = where == null || where!(statement);
+    if (counting && counted) statements.add(statement);
     final result = await super.runSelect(executor, statement, args);
-    if (counting && (where == null || where!(statement))) {
-      rows += result.length;
-    }
+    if (counting && counted) rows += result.length;
     return result;
+  }
+}
+
+/// Keeps the text of every statement SQLite runs, of any kind. A batch runs one
+/// for each row it is given.
+class StatementLog extends QueryInterceptor {
+  final statements = <String>[];
+
+  /// How many of the statements seen pass [test].
+  int countMatching(bool Function(String sql) test) =>
+      statements.where(test).length;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runDelete(executor, statement, args);
+  }
+
+  @override
+  Future<void> runCustom(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    statements.add(statement);
+    return super.runCustom(executor, statement, args);
+  }
+
+  @override
+  Future<void> runBatched(
+    QueryExecutor executor,
+    BatchedStatements statements,
+  ) {
+    for (final run in statements.arguments) {
+      this.statements.add(statements.statements[run.statementIndex]);
+    }
+    return super.runBatched(executor, statements);
+  }
+}
+
+/// Refuses a statement with more variables than the SQLite the app ships
+/// takes; the library of a test host takes far more.
+class VariableLimit extends QueryInterceptor {
+  static const _most = 32766;
+
+  void _check(List<Object?> args) {
+    if (args.length > _most) {
+      throw StateError('too many SQL variables: ${args.length}');
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(args);
+    return super.runSelect(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _check(args);
+    return super.runUpdate(executor, statement, args);
   }
 }

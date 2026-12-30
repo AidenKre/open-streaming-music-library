@@ -2,7 +2,6 @@
 // integer-microsecond ranking sums. The shared play-row fragment bounds
 // seconds once at maxListenSeconds (7 days); a row above it is excluded from
 // every statistic. Expected values are written by hand from the rows below.
-import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -20,36 +19,22 @@ const _hour = 3600000;
 void main() {
   late AppDatabase db;
   late ListeningStatsRepository repo;
-  var seq = 0;
+  late CatalogSeed seed;
 
   setUp(() async {
     db = testDatabase();
     repo = ListeningStatsRepository(db, BrowseRepository(db));
-    final seed = CatalogSeed(db);
+    seed = CatalogSeed(db);
     await seed.artist(1, 'One');
     await seed.album(1, artistId: 1);
     await seed.track('t-a', artistId: 1, albumId: 1);
-    seq = 0;
   });
 
   Future<void> listen(
     double seconds, {
     int at = _now - _hour,
     String ref = 't-a',
-  }) => db
-      .into(db.historyEvents)
-      .insert(
-        HistoryEventsCompanion.insert(
-          eventUuid: 'p-${seq++}',
-          kind: 'play',
-          entityType: 'track',
-          entityRef: ref,
-          occurredAt: at,
-          secondsPlayed: Value(seconds),
-          trackLength: const Value(200.0),
-          pendingUpload: false,
-        ),
-      );
+  }) => seed.listen(at, seconds, track: ref);
 
   test('the bound is seven days of played audio', () {
     expect(maxListenSeconds, 7 * 24 * 3600.0);
@@ -96,7 +81,7 @@ void main() {
   });
 
   test('an overlong row dated in the future is not counted as a future '
-      'listen (review F1)', () async {
+      'listen', () async {
     await listen(50);
     await listen(1e9, at: _now + _hour);
     await listen(100, at: _now + _hour);

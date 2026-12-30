@@ -1,9 +1,8 @@
 // The conversion rules live in the model. ConversionService decides whether
-// a conversion may start (online, not loaded in the player, a fresh
-// completed sync, no pending edit, the track still exists, the server
-// advertises convert with an allowed target, a still-valid preset) and maps
-// enqueue/cancel failures to user text. The view only shows the sheets and
-// the messages it returns.
+// a conversion may start (online, a fresh completed sync, no pending edit,
+// the track still exists, the server advertises convert with an allowed
+// target, a still-valid preset) and maps enqueue/cancel failures to user
+// text. The view only shows the sheets and the messages it returns.
 import 'dart:async';
 import 'dart:convert';
 
@@ -12,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
@@ -28,45 +28,40 @@ import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 class _Sync extends TrackSyncNotifier {
-  _Sync({this.result = true, this.onSync, this.refusal, this.earlierRefusal});
-  final bool result;
+  _Sync({
+    this.end = const NoSyncLine(),
+    this.onSync,
+    this.earlier = const NoSyncLine(),
+  });
+
+  /// How the fresh sync of Convert ends; null when none runs.
+  final SyncLine? end;
   final Future<void> Function()? onSync;
 
-  /// The server's sentence a failed library sync leaves in the state, as the
-  /// real notifier does for a final refusal.
-  final String? refusal;
-
-  /// The sentence an earlier library sync left in the state, before this
-  /// call.
-  final String? earlierRefusal;
+  /// How an earlier library sync ended, before this call.
+  final SyncLine earlier;
   int calls = 0;
   @override
-  Future<TrackSyncState> build() async =>
-      TrackSyncState(libraryRefusal: earlierRefusal);
+  Future<TrackSyncState> build() async => TrackSyncState(library: earlier);
   @override
   Future<void> sync() async {}
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     calls++;
     await onSync?.call();
-    if (!result && refusal != null) {
-      state = AsyncData(TrackSyncState(libraryRefusal: refusal));
-      // The real notifier counts a library run that finished.
-      libraryRunsFinished++;
-    }
-    return result;
+    return end;
   }
 }
 
-/// The real syncFresh's rule: it fails at once unless the connection is
-/// verified right now.
-class _FastFailSync extends _Sync {
-  _FastFailSync(this.gate);
+/// Runs no sync unless the connection is verified once its check has ended.
+class _GatedSync extends _Sync {
+  _GatedSync(this.gate);
   final ServerBindingGate gate;
   @override
-  Future<bool> syncFresh() async {
+  Future<SyncLine?> syncFreshForUserAction() async {
     calls++;
-    return gate.state is BindingVerified;
+    await gate.verdictSettled();
+    return gate.state is BindingVerified ? const NoSyncLine() : null;
   }
 }
 
@@ -167,7 +162,6 @@ void main() {
   ({ProviderContainer c, _Sync sync, _Jobs jobs}) scope({
     bool offline = false,
     TrackUI? playing,
-    TrackUI? Function()? playingNow,
     _Sync? sync,
     _Jobs? jobs,
     AppInfo caps = _caps,
@@ -182,10 +176,7 @@ void main() {
       offline: offline,
       gate: gate,
       overrides: [
-        if (playingNow != null)
-          currentTrackProvider.overrideWith((ref) => playingNow())
-        else
-          currentTrackProvider.overrideWithValue(playing),
+        currentTrackProvider.overrideWithValue(playing),
         trackSyncProvider.overrideWith(() => s),
         appInfoProvider.overrideWith((ref) async {
           if (appInfoError != null) {
@@ -221,7 +212,7 @@ void main() {
       () async {
         const sentence =
             "Your library folder can't be used. Ask the server's admin.";
-        final s = scope(sync: _Sync(result: false, refusal: sentence));
+        final s = scope(sync: _Sync(end: const SyncRefusedLine(sentence)));
         final prep = await service(s.c).prepare('u1');
         expect(prep, isA<ConversionRefused>());
         expect((prep as ConversionRefused).message, sentence);
@@ -236,9 +227,8 @@ void main() {
       // not its reason.
       final s = scope(
         sync: _Sync(
-          result: false,
-          earlierRefusal:
-              "Your library folder can't be used. Ask the server's admin.",
+          end: null,
+          earlier: const SyncRefusedLine("Your library folder can't be used."),
         ),
       );
       final prep = await service(s.c).prepare('u1');
@@ -253,7 +243,7 @@ void main() {
     test(
       'a sync that fails without a refusal keeps the generic sentence',
       () async {
-        final s = scope(sync: _Sync(result: false));
+        final s = scope(sync: _Sync(end: const SyncFailedLine()));
         final prep = await service(s.c).prepare('u1');
         expect(
           (prep as ConversionRefused).message,
@@ -280,7 +270,7 @@ void main() {
         await pumpEventQueue();
 
         final s = scope(
-          sync: _FastFailSync(controlled.gate),
+          sync: _GatedSync(controlled.gate),
           gate: controlled.gate,
         );
         final prep = service(s.c).prepare('u1');
@@ -339,7 +329,7 @@ void main() {
       'a refusal before the capability check leaves no stray error',
       () async {
         final s = scope(
-          sync: _Sync(result: false),
+          sync: _Sync(end: const SyncFailedLine()),
           appInfoError: StateError('capabilities unavailable'),
         );
         final prep = await service(s.c).prepare('u1');
@@ -349,9 +339,7 @@ void main() {
     );
 
     test('the revision is read after the fresh sync', () async {
-      final s = scope(
-        sync: _Sync(onSync: () => db.updateTrackRevision('u1', 7)),
-      );
+      final s = scope(sync: _Sync(onSync: () => db.setRevision('u1', 7)));
       final prep = await service(s.c).prepare('u1');
       expect((prep as ConversionNeedsTarget).draft.revision, 7);
     });
@@ -389,18 +377,10 @@ void main() {
             make: () => scope(offline: true),
             arrange: null,
           ),
-          'loaded in the player': (
-            message:
-                'This track is loaded in the player. Stop or skip it before '
-                'converting.',
-            syncs: false,
-            make: () => scope(playing: _loaded('u1')),
-            arrange: null,
-          ),
           'sync failed': (
             message: "Couldn't sync with the server. Try again.",
             syncs: true,
-            make: () => scope(sync: _Sync(result: false)),
+            make: () => scope(sync: _Sync(end: const SyncFailedLine())),
             arrange: null,
           ),
           'pending edit': (
@@ -412,7 +392,7 @@ void main() {
                 .into(db.pendingEdits)
                 .insert(
                   PendingEditsCompanion.insert(
-                    uuidId: 'u1',
+                    uuidId: const Value('u1'),
                     writeMode: 'db_only',
                     status: const Value('pending'),
                     valuesJson: '{}',
@@ -522,21 +502,14 @@ void main() {
       expect(s.jobs.enqueued.single['targetBitrateKbps'], isNull);
     });
 
-    test('playback that started meanwhile refuses the submit', () async {
-      TrackUI? nowPlaying;
-      final s = scope(playingNow: () => nowPlaying);
+    test('a track that plays is converted', () async {
+      final s = scope(playing: _loaded('u1'));
       final d = await draft(s.c);
-      nowPlaying = _loaded('u1'); // playback started while the sheets were open
-      s.c.invalidate(currentTrackProvider);
       final error = await service(
         s.c,
       ).submit(d, const ConvertTargetChoice(codec: 'aac', bitrateKbps: 192));
-      expect(
-        error,
-        'This track is loaded in the player. Stop or skip it before '
-        'converting.',
-      );
-      expect(s.jobs.enqueued, isEmpty);
+      expect(error, isNull);
+      expect(s.jobs.enqueued.single['uuidId'], 'u1');
     });
 
     test(

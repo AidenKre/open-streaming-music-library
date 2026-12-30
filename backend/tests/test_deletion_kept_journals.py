@@ -16,7 +16,6 @@
 
 import os
 import shutil
-import sqlite3
 from collections.abc import Callable
 
 import pytest
@@ -42,6 +41,7 @@ from tests.deletion_world import (
 )
 from tests.manual_clock import ManualClock
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 
 def _status(world: World, op: str, uuid_id: str) -> tuple[object, object, object]:
@@ -155,7 +155,7 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
     def failing_once(*args: object, **kwargs: object) -> int:
         calls["n"] += 1
         if calls["n"] == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(world.db, "_delete_track_in", failing_once)

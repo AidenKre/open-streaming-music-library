@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/features/album/album.dart';
+import 'package:frontend/features/artist/artist.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
-import 'package:frontend/ui/widgets/library_card.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
@@ -40,7 +41,7 @@ void main() {
   Future<BuildContext> pumpHost(WidgetTester tester) async {
     late BuildContext host;
     await tester.pumpWidget(
-      h.wrap(
+      h.wrapSignedIn(
         Builder(
           builder: (context) {
             host = context;
@@ -53,7 +54,6 @@ void main() {
   }
 
   for (final (destination, title, hint) in [
-    (BrowseDestination.artists, 'Artists', 'Search artists'),
     (BrowseDestination.albums, 'Albums', 'Search albums'),
     (BrowseDestination.tracks, 'Tracks', 'Search tracks'),
   ]) {
@@ -77,6 +77,18 @@ void main() {
     });
   }
 
+  // The frame has the bar above the root of the Library tab.
+  testWidgets('the Artists page has no bar, but the chip and the in-page '
+      'search', (tester) async {
+    await tester.pumpWidget(h.wrap(const ArtistsBrowsePage()));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(FilterBar), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Search artists'), findsOneWidget);
+    expect(find.text('Ann'), findsOneWidget);
+    await teardownTree(tester);
+  });
+
   testWidgets('Downloaded entry opens the Downloaded page with a back bar', (
     tester,
   ) async {
@@ -93,15 +105,17 @@ void main() {
     final host = await pumpHost(tester);
     openArtistDetail(host, const ArtistUI(id: 1, name: 'Ann'));
     await tester.pumpAndSettle();
-    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byType(ArtistPage), findsOneWidget);
     expect(find.byType(FilterBar), findsNothing);
     expect(find.byType(TextField), findsNothing);
-    expect(find.byType(LibraryCard), findsOneWidget);
+    expect(find.text('Air'), findsWidgets);
 
     openAlbumDetail(host, const AlbumUI(id: 2, artistId: 1, name: 'Air'));
     await tester.pumpAndSettle();
     expect(find.byType(FilterBar), findsNothing);
     expect(find.byType(TextField), findsNothing);
+    expect(find.byType(AlbumPage), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Song'), 100);
     expect(find.text('Song'), findsOneWidget);
     await teardownTree(tester);
   });

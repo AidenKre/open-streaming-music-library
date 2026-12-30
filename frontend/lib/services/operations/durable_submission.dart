@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show min;
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart'
     show
         BooleanExpressionOperators,
@@ -10,21 +10,23 @@ import 'package:drift/drift.dart'
         OrderingTerm,
         Value;
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/database/statement_ids.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
-import 'package:frontend/services/local_resettable.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// Submission states: `prepared → sent → accepted | rejected |
 /// ambiguous`.
 enum SubmissionState { prepared, sent, accepted, rejected, ambiguous }
 
-/// The submission kind of a track deletion's request record; the delete jobs
-/// manager sends it and the upload record pruner reaches it.
+/// The kinds of the request records that more than one place names; those of
+/// the review are `ReviewActionKind`'s.
 const trackDeletionSubmissionKind = 'track_deletion';
+const uploadAllocationSubmissionKind = 'upload_allocation';
+const uploadContentSubmissionKind = 'upload_content';
 
 /// One persisted submission (a `durable_submissions` row).
 class SubmissionRecord {
@@ -49,7 +51,19 @@ class SubmissionRecord {
   final String? errorCode;
   final int createdAtMs;
   final int updatedAtMs;
+
+  /// The server's own sentence for a rejection that was kept with one.
+  String? get refusalSentence =>
+      state == SubmissionState.rejected ? _sentenceIn(receiptJson) : null;
 }
+
+Map<String, dynamic>? _receiptOfRefusal(String? sentence) =>
+    sentence == null ? null : {'sentence': sentence};
+
+/// Reads what [_receiptOfRefusal] made.
+String? _sentenceIn(String? receiptJson) => receiptJson == null
+    ? null
+    : (jsonDecode(receiptJson) as Map<String, dynamic>)['sentence'] as String?;
 
 /// [DurableSubmission.prepare] was called again for a stored operation with
 /// a different kind or body. The stored (frozen) body is never replaced.
@@ -108,8 +122,11 @@ final class SubmissionAccepted extends SubmissionOutcome {
 }
 
 final class SubmissionRejected extends SubmissionOutcome {
-  const SubmissionRejected(this.code);
+  const SubmissionRejected(this.code, {this.sentence});
   final String code;
+
+  /// The server's own sentence for it, when the caller's hook gave one.
+  final String? sentence;
 }
 
 /// The request may or may not have reached the server; the next submit
@@ -156,11 +173,12 @@ final class LeaveSubmissionUntouched extends SubmissionFailureDisposition {
   const LeaveSubmissionUntouched();
 }
 
-/// The row becomes `rejected` with [code]; the outcome is
-/// [SubmissionRejected].
+/// The row becomes `rejected` with [code] and the server's own [sentence];
+/// the outcome is [SubmissionRejected].
 final class SubmissionTerminal extends SubmissionFailureDisposition {
-  const SubmissionTerminal(this.code);
+  const SubmissionTerminal(this.code, {this.sentence});
   final String code;
+  final String? sentence;
 }
 
 /// The row becomes `ambiguous` with [code]; the outcome is
@@ -184,7 +202,7 @@ typedef SubmissionSend =
 typedef SubmissionStatusQuery =
     Future<SubmissionStatus> Function(String operationUuid);
 
-class DurableSubmission implements Quiescable {
+class DurableSubmission {
   DurableSubmission({
     required AppDatabase db,
     required ServerBindingRepository binding,
@@ -257,7 +275,6 @@ class DurableSubmission implements Quiescable {
   }
 
   final Map<String, Future<SubmissionOutcome>> _inFlight = {};
-  final Completer<void> _abort = Completer<void>();
   bool _closed = false;
 
   /// One signal per running send and status read, completed by [quiesce]
@@ -354,7 +371,10 @@ class DurableSubmission implements Quiescable {
           jsonDecode(row.receiptJson!) as Map<String, dynamic>,
         );
       case SubmissionState.rejected:
-        return SubmissionRejected(row.errorCode ?? 'rejected');
+        return SubmissionRejected(
+          row.errorCode ?? 'rejected',
+          sentence: _sentenceIn(row.receiptJson),
+        );
       case SubmissionState.sent || SubmissionState.ambiguous:
         final resolved = await _resolveByStatus(row, status, onFailure);
         if (resolved != null) return resolved;
@@ -481,9 +501,14 @@ class DurableSubmission implements Quiescable {
           });
         }
         Error.throwWithStackTrace(error, trace);
-      case SubmissionTerminal(:final code):
-        await _write(row, state: SubmissionState.rejected, errorCode: code);
-        return SubmissionRejected(code);
+      case SubmissionTerminal(:final code, :final sentence):
+        await _write(
+          row,
+          state: SubmissionState.rejected,
+          receipt: _receiptOfRefusal(sentence),
+          errorCode: code,
+        );
+        return SubmissionRejected(code, sentence: sentence);
       case SubmissionAmbiguousAs(:final code):
         await _write(row, state: SubmissionState.ambiguous, errorCode: code);
         return SubmissionAmbiguous(error);
@@ -587,6 +612,64 @@ class DurableSubmission implements Quiescable {
     return [for (final r in await query.get()) _toRecord(r)];
   }
 
+  /// The accepted and rejected records of [bindingToken] and [kind] whose end
+  /// is not dealt with ([markEndDealtWith]), oldest first. Read-only.
+  Future<List<SubmissionRecord>> endsNotDealtWith({
+    required String bindingToken,
+    required String kind,
+  }) async {
+    final query = _db.select(_db.durableSubmissions)
+      ..where(
+        (t) =>
+            t.localBindingId.equals(bindingToken) &
+            t.kind.equals(kind) &
+            t.state.isIn([
+              SubmissionState.accepted.name,
+              SubmissionState.rejected.name,
+            ]) &
+            t.endDealtWith.equals(false),
+      )
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.createdAt),
+        (t) => OrderingTerm.asc(t.operationUuid),
+      ]);
+    return [for (final r in await query.get()) _toRecord(r)];
+  }
+
+  /// Replaces the receipt of an accepted record with a later one of the
+  /// server. Does nothing without such a record.
+  Future<void> keepReceipt(
+    String operationUuid,
+    Map<String, dynamic> receipt,
+  ) => _writeFinished(
+    operationUuid,
+    const {SubmissionState.accepted},
+    DurableSubmissionsCompanion(receiptJson: Value(jsonEncode(receipt))),
+  );
+
+  /// The end of an accepted or rejected record needs nothing more:
+  /// [endsNotDealtWith] leaves it out. Does nothing without such a record.
+  Future<void> markEndDealtWith(String operationUuid) => _writeFinished(
+    operationUuid,
+    const {SubmissionState.accepted, SubmissionState.rejected},
+    const DurableSubmissionsCompanion(endDealtWith: Value(true)),
+  );
+
+  /// One fenced write that leaves `updated_at` as the time of the end.
+  Future<void> _writeFinished(
+    String operationUuid,
+    Set<SubmissionState> states,
+    DurableSubmissionsCompanion values,
+  ) async {
+    final row = await _row(operationUuid);
+    if (row == null || !states.any((s) => s.name == row.state)) return;
+    await _binding.runFenced(row.localBindingId, () async {
+      await (_db.update(
+        _db.durableSubmissions,
+      )..where((t) => t.operationUuid.equals(operationUuid))).write(values);
+    });
+  }
+
   /// Deletes the finished (accepted or rejected) records of [bindingToken]
   /// of the given [kinds] whose `updated_at` is before [updatedBeforeMs] and
   /// for which [keep] is false, in one fenced transaction. A record not yet
@@ -622,8 +705,7 @@ class DurableSubmission implements Quiescable {
           if (!keep(uuid)) uuid,
       ];
       var deleted = 0;
-      for (var i = 0; i < going.length; i += 500) {
-        final chunk = going.sublist(i, min(i + 500, going.length));
+      for (final chunk in going.slices(idsPerStatement)) {
         deleted +=
             await (_db.delete(_db.durableSubmissions)..where(
                   (t) =>
@@ -652,16 +734,11 @@ class DurableSubmission implements Quiescable {
     return [for (final r in await query.get()) _toRecord(r)];
   }
 
-  @override
-  String get quiesceName => 'submissions';
-
   /// Reset quiesce: closes admission, aborts every send in flight, stops
   /// waiting for every status query in flight (that submit throws
   /// [SubmissionClosed]) and waits for the submits to settle. Idempotent.
-  @override
   Future<void> quiesce() async {
     _closed = true;
-    if (!_abort.isCompleted) _abort.complete();
     for (final abort in _openAborts.toList()) {
       if (!abort.isCompleted) abort.complete();
     }
