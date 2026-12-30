@@ -113,6 +113,8 @@ class ChoiceList<T extends Object> extends StatelessWidget {
       builder: (_, states) => Semantics(
         inMutuallyExclusiveGroup: true,
         checked: isChosen,
+        // VoiceOver says nothing of a checked part in a group.
+        selected: isChosen,
         label: [title, detail, ?mark, ?disabledBecause].join('\n'),
         value: '${index + 1} of ${choices.length}',
         excludeSemantics: true,

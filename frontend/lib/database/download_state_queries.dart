@@ -9,6 +9,9 @@ typedef DownloadCounts = ({
   Map<String?, int> codecs,
 });
 
+/// The columns of `tracks` that hold the path of a file the track owns.
+const _ownedPathColumns = ['file_path', 'damaged_file_path'];
+
 mixin _DownloadStateQueries on _$AppDatabase {
   /// Dismisses the stale-download warning for [uuidIds] as of each track's
   /// CURRENT revision -- stamping `staleDismissedAtRevision` (not a bool) so
@@ -64,14 +67,17 @@ mixin _DownloadStateQueries on _$AppDatabase {
   /// `file_path` before `damaged_file_path`. All tracks when [uuids] is
   /// null; an empty [uuids] reads nothing. Run it inside
   /// the caller's transaction, before the row is cleared or deleted. This is
-  /// the one reader of "which files does a track own", so a new path column is
-  /// added here once (and to `clearedDownloadColumns`).
+  /// the one reader of "which files does a track own"; a new path column is
+  /// added to [_ownedPathColumns] (and to `clearedDownloadColumns`).
   Future<List<String>> ownedTrackFilePaths({Iterable<String>? uuids}) async {
+    final columns = _ownedPathColumns.join(', ');
+    final ownsFile = _ownedPathColumns
+        .map((column) => '$column IS NOT NULL')
+        .join(' OR ');
     final List<QueryRow> rows;
     if (uuids == null) {
       rows = await customSelect(
-        'SELECT file_path, damaged_file_path FROM tracks '
-        'WHERE file_path IS NOT NULL OR damaged_file_path IS NOT NULL',
+        'SELECT $columns FROM tracks WHERE $ownsFile',
         readsFrom: {tracks},
       ).get();
     } else {
@@ -79,18 +85,66 @@ mixin _DownloadStateQueries on _$AppDatabase {
       if (list.isEmpty) return const [];
       final placeholders = List.filled(list.length, '?').join(', ');
       rows = await customSelect(
-        'SELECT file_path, damaged_file_path FROM tracks '
-        'WHERE uuid_id IN ($placeholders) '
-        'AND (file_path IS NOT NULL OR damaged_file_path IS NOT NULL)',
+        'SELECT $columns FROM tracks '
+        'WHERE uuid_id IN ($placeholders) AND ($ownsFile)',
         variables: list.map(Variable.withString).toList(),
         readsFrom: {tracks},
       ).get();
     }
     return <String>{
       for (final row in rows)
-        for (final column in const ['file_path', 'damaged_file_path'])
+        for (final column in _ownedPathColumns)
           ?row.readNullable<String>(column),
     }.toList();
+  }
+
+  /// Stores the path in [folder] of each file that is gone from its stored path
+  /// and lies in [folder] under the same name. A file found in neither place
+  /// keeps its path.
+  Future<void> updatePathsOfMovedFiles(String folder) async {
+    // The new path of the file stored as [path]; null when it keeps its own.
+    Future<String?> movedTo(String path) async {
+      if (p.dirname(path) == folder) return null;
+      final moved = p.join(folder, p.basename(path));
+      if (await File(path).exists() || !await File(moved).exists()) return null;
+      return moved;
+    }
+
+    final stored = [
+      for (final column in _ownedPathColumns)
+        for (final row in await customSelect(
+          'SELECT $column FROM tracks WHERE $column IS NOT NULL',
+        ).get())
+          (column: column, path: row.read<String>(column)),
+    ];
+    final entries = await select(ownedFileCleanupEntries).get();
+    // Every file is looked at before the one write, which is all or nothing.
+    final movedFiles = await askInGroups(
+      stored,
+      (file) async => (file: file, to: await movedTo(file.path)),
+    );
+    final movedEntries = await askInGroups(
+      entries,
+      (entry) async => (id: entry.id, to: await movedTo(entry.path)),
+    );
+    await batch((batch) {
+      for (final (:file, :to) in movedFiles) {
+        if (to == null) continue;
+        batch.customStatement(
+          'UPDATE tracks SET ${file.column} = ? WHERE ${file.column} = ?',
+          [to, file.path],
+          [TableUpdate.onTable(tracks, kind: UpdateKind.update)],
+        );
+      }
+      for (final (:id, :to) in movedEntries) {
+        if (to == null) continue;
+        batch.update(
+          ownedFileCleanupEntries,
+          OwnedFileCleanupEntriesCompanion(path: Value(to)),
+          where: (e) => e.id.equals(id),
+        );
+      }
+    });
   }
 
   /// The usable downloads, counted again whenever one is added or deleted.

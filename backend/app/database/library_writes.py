@@ -65,7 +65,6 @@ class LibraryWrites(IdentityWrites, Revisions):
         *,
         owner_id: int,
         fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None,
         file_size: int | None,
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
@@ -132,7 +131,6 @@ class LibraryWrites(IdentityWrites, Revisions):
             track.uuid_id,
             track.audio_identity,
             fingerprinter_present=fingerprinter_present,
-            stat=stat,
         )
         return revision
 
@@ -669,3 +667,33 @@ class LibraryWrites(IdentityWrites, Revisions):
             "UPDATE tracks SET bits_per_sample = ? WHERE uuid_id = ?", (bits_per_sample, uuid_id)
         )
         return self._bump_track_revision(conn, uuid_id)
+
+    def _refresh_file_in(
+        self,
+        conn: Connection,
+        uuid_id: str,
+        audio: AudioColumns,
+        stale_reason: str,
+        *,
+        owner_id: int,
+        file_path: str | None = None,
+        file_size: int | None,
+    ) -> int | None:
+        """Transaction primitive: the fields and the revision of an owned track with
+        a new file, its identity marked stale for ``stale_reason``."""
+        owned = conn.execute(
+            "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?", (uuid_id, owner_id)
+        ).fetchone()
+        if owned is None:
+            return None
+        revision = self._apply_conversion_result(
+            conn, uuid_id, audio, file_path=file_path, file_size=file_size
+        )
+        self._mark_audio_identity_stale_in(conn, uuid_id, stale_reason)
+        # The mark says the old file's art was unusable; the new file's is unread.
+        conn.execute(
+            "UPDATE trackmetadata SET cover_art_unusable = 0 "
+            "WHERE uuid_id = ? AND cover_art_unusable = 1",
+            (uuid_id,),
+        )
+        return revision

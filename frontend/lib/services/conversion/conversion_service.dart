@@ -91,9 +91,8 @@ class ConversionService {
     // Another try cannot help.
     SyncRefusedLine(:final message) ||
     ServerRestoredLine(:final message) => ConversionRefused(message),
-    null || SyncingLine() || SyncFailedLine() => const ConversionRefused(
-      "Couldn't sync with the server. Try again.",
-    ),
+    null || SyncingLine() || SyncFailedLine() || ListensRestoredLine() =>
+      const ConversionRefused("Couldn't sync with the server. Try again."),
   };
 
   /// Online + a fresh completed sync + no pending edit for the track + the
@@ -291,13 +290,16 @@ String _pendingRecoveryMessage(ApiException error) =>
 String _pendingDeletionMessage(ApiException error) =>
     error.serverSentence ?? 'This track is being deleted.';
 
+/// Shown when a conversion did not start and nothing says why.
+const conversionNotStartedMessage = 'Could not start the conversion.';
+
 /// User-facing text for a failed `POST /jobs`. Never shows the raw
 /// `ApiException(...)` string.
 String conversionErrorMessage(Object error) {
   if (error is NetworkException) {
     return "Couldn't reach the server. Try again.";
   }
-  if (error is! ApiException) return 'Could not start the conversion.';
+  if (error is! ApiException) return conversionNotStartedMessage;
   switch (error.statusCode) {
     case 409:
       return switch (error.errorCode) {
@@ -327,7 +329,7 @@ String conversionErrorMessage(Object error) {
           ? "Can't convert: $detail"
           : 'The server rejected this conversion.';
     default:
-      return 'Could not start the conversion.';
+      return conversionNotStartedMessage;
   }
 }
 

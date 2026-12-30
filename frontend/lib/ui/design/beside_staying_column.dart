@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'steady_columns.dart';
+
 /// A sliver with the box [column], [columnWidth] wide, at its left and [sliver]
 /// in the rest of the width. It is as long as the longer of the two.
 ///
@@ -23,45 +25,18 @@ class BesideStayingColumn extends StatelessWidget {
   final Widget sliver;
 
   @override
-  Widget build(BuildContext context) => _CorrectedAsItsSlivers(
-    group: SliverCrossAxisGroup(
-      slivers: [
-        SliverConstrainedCrossAxis(
-          maxExtent: columnWidth,
-          sliver: _StayingBox(
-            covered: MediaQuery.paddingOf(context).bottom,
-            child: column,
-          ),
+  Widget build(BuildContext context) => SteadyColumns(
+    slivers: [
+      SliverConstrainedCrossAxis(
+        maxExtent: columnWidth,
+        sliver: _StayingBox(
+          covered: MediaQuery.paddingOf(context).bottom,
+          child: column,
         ),
-        SliverCrossAxisExpanded(flex: 1, sliver: sliver),
-      ],
-    ),
+      ),
+      SliverCrossAxisExpanded(flex: 1, sliver: sliver),
+    ],
   );
-}
-
-/// Asks for the correction of the scroll offset that a sliver of the [group]
-/// asks for, which a [SliverCrossAxisGroup] does not pass on.
-class _CorrectedAsItsSlivers extends SingleChildRenderObjectWidget {
-  const _CorrectedAsItsSlivers({required SliverCrossAxisGroup group})
-    : super(child: group);
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderCorrectedAsItsSlivers();
-}
-
-class _RenderCorrectedAsItsSlivers extends RenderProxySliver {
-  @override
-  void performLayout() {
-    super.performLayout();
-    child!.visitChildren((sliver) {
-      final correction =
-          (sliver as RenderSliver).geometry!.scrollOffsetCorrection;
-      if (correction != null) {
-        geometry = SliverGeometry(scrollOffsetCorrection: correction);
-      }
-    });
-  }
 }
 
 /// [child] as a sliver that stays at the top of the window, where the window is

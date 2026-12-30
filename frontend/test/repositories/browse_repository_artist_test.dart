@@ -19,7 +19,9 @@ void main() {
       await seed.track('t$id', artistId: id, albumId: id + 10);
     }
     final next = followStream(
-      BrowseRepository(db).watchArtist(2).map((artist) => artist?.name),
+      BrowseRepository(
+        db,
+      ).watchArtist(2, downloadedArtFirst: false).map((artist) => artist?.name),
     );
     expect(await next(), 'Ann');
 
@@ -41,8 +43,11 @@ void main() {
       final db = testDatabase();
       await CatalogSeed(db).artist(2, 'Ann');
       final library = BrowseRepository(db);
-      expect((await library.watchArtist(2).first)!.name, 'Ann');
-      expect(await library.watchArtist(1).first, isNull);
+      Future<String?> nameOf(int id) async =>
+          (await library.watchArtist(id, downloadedArtFirst: false).first)
+              ?.name;
+      expect(await nameOf(2), 'Ann');
+      expect(await nameOf(1), isNull);
     },
   );
 }

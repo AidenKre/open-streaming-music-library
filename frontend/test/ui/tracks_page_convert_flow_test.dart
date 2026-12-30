@@ -790,13 +790,13 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         });
-        // 'aaa' sorts first (equal artist/album/disc/track; uuid tiebreak).
+        // 'Target' is first: all else is equal, and the title decides.
         final rows = [
           _trackRows(uuid: 'aaa', title: 'Target', revision: 4),
           for (var i = 0; i < 20; i++)
             _trackRows(
               uuid: 'u${i.toString().padLeft(2, '0')}',
-              title: 'Other $i',
+              title: 'Track $i',
             ),
         ];
         await db.batch((batch) {
