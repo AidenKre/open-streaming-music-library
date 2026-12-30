@@ -117,16 +117,13 @@ class PageHeader {
 
   bool get _titleIsFirst => switch (_title) {
     null => false,
-    PageTitle(:final kind, :final isBesideExit) =>
-      !kind.hasOwnLine && (isWide || _spec.exit == null || isBesideExit),
+    PageTitle(:final isBesideExit) =>
+      isWide || _spec.exit == null || isBesideExit,
   };
 
   /// Whether the tabs and the search stand on the line of the title.
   bool get _toolsAreBesideTitle =>
       isWide && _spec.exit == null && (_tabs ?? _search) != null;
-
-  bool get _firstLineHasTools =>
-      _toolsAreBesideTitle && (_titleIsFirst || _title == null);
 
   /// Whether the line below the title says how much the list holds, and so
   /// stands nearer to that.
@@ -137,13 +134,11 @@ class PageHeader {
       (!isWide || _tabs != null);
 
   Iterable<_Line> get _titleLines sync* {
-    if (_hasFirstLine) yield (line: _firstLine, hasTools: _firstLineHasTools);
-    if (_title case final title? when !_titleIsFirst) {
-      yield (line: _ownTitleLine, hasTools: _toolsAreBesideTitle);
-      if (title.kind.hasOwnLine) return;
+    if (_hasFirstLine) yield (line: _firstLine, hasTools: _toolsAreBesideTitle);
+    if (_title != null && !_titleIsFirst) {
+      yield (line: _ownTitleLine, hasTools: false);
     }
-    if (_title?.lineBelow case final line?
-        when !_title!.kind.hasOwnLine && !_hasListLine) {
+    if (_title?.lineBelow case final line? when !_hasListLine) {
       yield (line: _lineBelow(line), hasTools: false);
     }
   }
@@ -269,7 +264,7 @@ class PageHeader {
       _titleIsFirst ||
       _spec.exit != null ||
       _leading != null ||
-      _firstLineHasTools ||
+      _toolsAreBesideTitle ||
       _rightParts.isNotEmpty ||
       (_title == null && _spec.tonerPatch != null);
 
@@ -330,8 +325,9 @@ class PageHeader {
     );
   }
 
+  /// Only a compact page has it.
   Widget get _ownTitleLine => Padding(
-    padding: _margins.copyWith(bottom: isWide ? 8 : 4),
+    padding: PageMargins.compact.copyWith(bottom: 4),
     child: _titleBlock(),
   );
 
@@ -340,8 +336,7 @@ class PageHeader {
   Widget _titleBlock({double? top}) {
     final isFirst = top != null;
     final hasTitle = !isFirst || _titleIsFirst;
-    final hasTools = isFirst ? _firstLineHasTools : _toolsAreBesideTitle;
-    final tools = hasTools ? _titleTools : null;
+    final tools = _toolsAreBesideTitle ? _titleTools : null;
     final next = [if (isFirst) ..._rightParts, ?tools?.search];
     return PageTitleBlock(
       place: (
@@ -355,7 +350,6 @@ class PageHeader {
       refresh: hasTitle ? _refreshAt(.afterTitle) : null,
       tools: tools,
       patch: hasTitle || _title == null ? _spec.tonerPatch : null,
-      showsLineBelow: (_title?.kind.hasOwnLine ?? false) && !_hasListLine,
     );
   }
 

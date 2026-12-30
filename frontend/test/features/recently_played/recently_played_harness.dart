@@ -13,12 +13,19 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/last_syncs.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/close_top_page.dart';
+import '../../helpers/fake_audio_focus.dart' show FakeTimers;
 import '../../helpers/fake_clock.dart';
 import '../../helpers/queued_toasts.dart';
 import '../../helpers/run_async_until.dart';
@@ -79,22 +86,28 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
     required super.offline,
     required Set<String> onDevice,
     required bool hasHistory,
+    required bool hasSyncedLibrary,
     required this.clock,
   }) : _onDevice = onDevice,
        _hasHistory = hasHistory,
+       _hasSyncedLibrary = hasSyncedLibrary,
        super(codecs: const CodecSupport.unknown());
 
-  /// Not listened to yet. The tracks [onDevice] are downloaded.
+  /// Not listened to yet. The tracks [onDevice] are downloaded. No sync is
+  /// known to have ended on this device.
   static Future<RecentlyPlayedHarness> create({
     bool offline = false,
     Set<String> onDevice = const {'a3', 's5', 'a6'},
     bool hasHistory = true,
+    bool hasSyncedLibrary = true,
     FakeClock? clock,
   }) async {
+    SharedPreferences.setMockInitialValues({});
     final harness = RecentlyPlayedHarness._(
       offline: offline,
       onDevice: onDevice,
       hasHistory: hasHistory,
+      hasSyncedLibrary: hasSyncedLibrary,
       clock: clock ?? clockAtStart(),
     );
     await harness.start();
@@ -106,9 +119,18 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
 
   final Set<String> _onDevice;
   final bool _hasHistory;
+  final bool _hasSyncedLibrary;
   final FakeClock clock;
   late final snapshots = SteeredSnapshots(db, clock: clock);
   late final CatalogSeed _seed;
+  late final String _binding;
+
+  /// How often a pass of the history sync began.
+  int historyPasses = 0;
+
+  /// What every pass waits for before it ends with [historyEnd].
+  Future<void>? historyGate;
+  PassOutcome historyEnd = const PassDone();
   final _views =
       <RecentlyPlayedPlace, ProviderSubscription<RecentlyPlayedState>>{};
 
@@ -117,12 +139,24 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
     ...super.overrides,
     clockProvider.overrideWithValue(clock),
     historySnapshotServiceProvider.overrideWithValue(snapshots),
+    historyRunnerProvider.overrideWithValue(
+      SingleFlightRunner(
+        name: 'history',
+        pass: (_) async {
+          historyPasses++;
+          await historyGate;
+          return historyEnd;
+        },
+        backoff: BackoffSchedule(),
+        timer: FakeTimers().create,
+      ),
+    ),
   ];
 
   @override
   Future<void> seed(CatalogSeed seed) async {
     _seed = seed;
-    await seedTestBinding(db, reconciled: true);
+    _binding = await seedTestBinding(db, reconciled: _hasSyncedLibrary);
     for (final (n, artist, album, track, single) in const [
       (1, 'Golf', 'Umber', 'Zephyr', 'Kite'),
       (2, 'Foxtrot', 'Teal', 'Yarrow', 'Jade'),
@@ -147,10 +181,11 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
         );
       }
     }
-    if (_hasHistory) await _seedHistory();
+    if (_hasHistory) await seedHistory();
   }
 
-  Future<void> _seedHistory() async {
+  /// Everything of [played] was played.
+  Future<void> seedHistory() async {
     for (final (index, id) in const [3, 5, 1, 6, 2, 4].indexed) {
       await _tap(MediaKind.artists, '$id', _at(2026, 6, 1, index));
     }
@@ -211,6 +246,20 @@ class RecentlyPlayedHarness extends SteeredLibraryHarness {
     await _tap(MediaKind.artists, '3', clock.nowUtcMs());
     await _tap(MediaKind.albums, '4', clock.nowUtcMs());
     await _tap(MediaKind.singles, 's4', clock.nowUtcMs());
+  }
+
+  /// The history sync, or that of the library, ends well a second later.
+  Future<void> endsWell(SyncJob job) async {
+    clock.advance(const Duration(seconds: 1));
+    if (job == SyncJob.library) {
+      final bindings = ServerBindingRepository(db);
+      await bindings.runFenced(
+        _binding,
+        bindings.markCatalogReconciledInTransaction,
+      );
+    }
+    await container.read(lastSyncsProvider.notifier).start(job).endedWell();
+    await container.pump();
   }
 
   /// The user plays the track [uuid] now.

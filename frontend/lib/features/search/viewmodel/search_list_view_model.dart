@@ -101,11 +101,7 @@ abstract class SearchListViewModel<S> extends ViewModel<S>
 
   @override
   void pressAction(PageAction action) {
-    final offered = switch (searchStatus(reading)) {
-      EmptyStatus(:final actions) || ErrorStatus(:final actions) => actions,
-      LoadingStatus() || ReadyStatus() => const <PageAction>[],
-    };
-    if (!offered.contains(action)) return;
+    if (!searchStatus(reading).actions.contains(action)) return;
     switch (action) {
       case PageAction.uploadFiles:
         goTo(const OpenUploads());

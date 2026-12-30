@@ -40,6 +40,7 @@ from typing import Self, TypedDict, Unpack, cast
 
 import pytest
 
+from app.core.journaled_file import JournaledFile
 from app.database.database import Database
 from app.services import deletion_recovery, deletion_worker
 from app.services.cover_art_manager import CoverArtManager
@@ -206,7 +207,7 @@ class DeletionRig:
         self.lines: list[str] = []
         self.faults: dict[tuple[str, str], list[_Fault]] = {}
         self._names: dict[str, str] = {}
-        self._identities: dict[tuple[int, int, int], str] = {}
+        self._identities: dict[JournaledFile, str] = {}
         self._seams: dict[str, list[Callable[[], object]]] = {}
         self._fds: dict[int, str] = {}
         self._tracks: list[tuple[str, str, int, str]] = []  # uuid, rel, owner, operation
@@ -248,9 +249,9 @@ class DeletionRig:
             added.append((uuid_id, rel, owner))
             master = path_of(self.world, uuid_id)
             if os.path.lexists(master):
-                st = os.lstat(master)
+                os.utime(master, ns=(n, n))  # no two tracks are alike in size and time
                 label = "identity" if n == 1 else f"identity{n}"
-                self._identities[(st.st_dev, st.st_ino, st.st_size)] = f"<{label}>"
+                self._identities[JournaledFile.of(os.lstat(master))] = f"<{label}>"
             targets.append((uuid_id, must(revision(self.world, uuid_id)) + delta))
         op = accept_job(self.world, *targets, owner=owner)
         ops = sum(1 for placeholder in self._names.values() if placeholder.startswith("<op"))
@@ -475,9 +476,9 @@ class DeletionRig:
             return f"({value.state}, {self.show(value.st)})"
         if isinstance(value, (str, os.PathLike)):
             return self.text(os.fspath(value))
+        if isinstance(value, JournaledFile):
+            return self._identities.get(value, repr(value))
         if isinstance(value, tuple):
-            if value in self._identities:
-                return self._identities[value]
             return "(" + ", ".join(self.show(v) for v in value) + ")"
         if isinstance(value, list):
             return "[" + ", ".join(self.show(v) for v in value) + "]"

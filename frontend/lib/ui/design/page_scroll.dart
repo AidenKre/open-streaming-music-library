@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -8,18 +6,15 @@ import 'page_spec.dart';
 
 /// How much of the height of a page its head takes, as it was laid out last.
 class PageHeadExtents {
-  /// The room above the head, that of the padding of the window.
-  double padding = 0;
-
-  /// The whole header, with the [padding].
+  /// The whole header, with the room above it for the padding of the window.
   double header = 0;
 
-  /// What stays of the header when the rest has scrolled away, with the
-  /// [padding]; 0 when nothing does.
+  /// What stays of the header when the rest has scrolled away, with that room;
+  /// 0 when nothing does.
   double staying = 0;
 
-  /// What stays while the slim head is shown, with the [padding]; null for a
-  /// page without one.
+  /// What stays while the slim head is shown, with that room; null for a page
+  /// without one.
   double? withSlimHead;
 
   /// Whether the page itself draws the end of the header.
@@ -35,38 +30,32 @@ class PageHeadExtents {
       offset > 0 && offset >= header - height - precisionErrorTolerance,
     _ => offset > header - staying,
   };
-
-  double _offsetOf(PageStart place) => switch (place) {
-    StartByBody() => 0,
-    StartAtOffset(:final offset) => offset,
-    StartAtRow(:final row, :final rowHeight, :final before) =>
-      header +
-          before +
-          row * rowHeight -
-          math.max(padding, withSlimHead ?? staying),
-  };
 }
 
-/// The scroll offset of a page. It opens at a place, and goes to another one
-/// within the layout of a frame, when the height of all on the page is known.
-/// A page that awaits its list stands at its top until it has that, and gives
-/// the place up when it is scrolled before.
+/// The scroll offset of a page. It opens at one, and goes to another within the
+/// layout of a frame, when the height of all on the page is known. A page that
+/// awaits its list stands at its top until it has that, and then goes to its
+/// offset, unless it was scrolled before.
 class PageScrollController extends ScrollController {
   PageScrollController({required PageStart start, required bool awaitsList})
-    : _landing = start is StartByBody ? null : start,
+    : _landing = _offsetOf(start),
       _awaitsList = awaitsList,
       super(
-        // Near enough for the first try at the layout.
-        initialScrollOffset: PageHeadExtents()._offsetOf(start),
+        initialScrollOffset: _offsetOf(start) ?? 0,
         // The frame of the app keeps it, not the route.
         keepScrollOffset: false,
       );
+
+  static double? _offsetOf(PageStart start) => switch (start) {
+    StartByBody() => null,
+    StartAtOffset(:final offset) => offset,
+  };
 
   final head = PageHeadExtents();
 
   /// Where the next layout with the list puts the page; null while it stays
   /// where it is.
-  PageStart? _landing;
+  double? _landing;
 
   /// As [PageSpec.awaitsList] says.
   bool _awaitsList;
@@ -74,19 +63,16 @@ class PageScrollController extends ScrollController {
     if (value == _awaitsList) return;
     _awaitsList = value;
     // A list that is awaited again comes back where it is now.
-    if (value ? place : _landing case final place?) land(place);
+    if (value ? wantedOffset : _landing case final offset?) land(offset);
   }
 
   /// Where the page is, or is to be once its list is there.
-  PageStart get place => _landing ?? StartAtOffset(offset);
+  double get wantedOffset => _landing ?? offset;
 
-  /// The offset of [place], as the page was laid out last.
-  double get wantedOffset => head._offsetOf(place);
-
-  /// Goes to [place], in this frame unless the page awaits its list, and ends a
-  /// scroll that is going on. It may be called while the tree is built.
-  void land(PageStart place) {
-    _landing = place;
+  /// Goes to [offset], in this frame unless the page awaits its list, and ends
+  /// a scroll that is going on. It may be called while the tree is built.
+  void land(double offset) {
+    _landing = offset;
     for (final position in positions) {
       (position as _PagePosition)._layOutAgain();
     }
@@ -142,14 +128,10 @@ class _PagePosition extends ScrollPositionWithSingleContext {
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
-    if (_controller._landing case final place?) {
+    if (_controller._landing case final landing?) {
       final offset = _controller._awaitsList
           ? minScrollExtent
-          : clampDouble(
-              _controller.head._offsetOf(place),
-              minScrollExtent,
-              maxScrollExtent,
-            );
+          : clampDouble(landing, minScrollExtent, maxScrollExtent);
       if (offset != pixels && _corrections < _mostCorrections) {
         _corrections++;
         correctPixels(offset);
