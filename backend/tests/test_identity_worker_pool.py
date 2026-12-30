@@ -6,7 +6,6 @@ frees the track; the set-aside map is shared by every instance.
 """
 
 import logging
-import sqlite3
 import threading
 from collections.abc import Callable, Hashable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
@@ -46,6 +45,7 @@ from tests.identity_worker_fixtures import add_track, identity
 from tests.owned_database import OwnedTestDatabase
 from tests.pool_rig import PoolConditionSpy, spy_pool_condition
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.test_identity_matching_fingerprint import pairs, printed
 
 
@@ -943,7 +943,6 @@ def test_a_track_edited_while_its_step_waits_for_a_slot_is_not_hashed_and_the_ne
 
 def _still_due_raises_once(db: OwnedTestDatabase) -> list[str]:
     """The still-due read raises a busy error once, then answers as before."""
-    import sqlite3
 
     calls = []
     read = db.identity_work_still_due
@@ -951,7 +950,7 @@ def _still_due_raises_once(db: OwnedTestDatabase) -> list[str]:
     def still_due(**kw: Unpack[_StillDueArgs]) -> bool:
         calls.append(kw["kind"])
         if len(calls) == 1:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return read(**kw)
 
     db.identity_work_still_due = still_due
@@ -1113,7 +1112,7 @@ def test_a_busy_database_in_the_helper_is_a_busy_step_and_sets_no_row_aside(
 ) -> None:
     pin_matcher_settings(monkeypatch)
     x, y = _print_pair(db, tmp_path)
-    helper = _FakeHelper(raises=sqlite3.OperationalError("database is locked"))
+    helper = _FakeHelper(raises=sqlite_error("database is locked"))
     worker = make_worker(db, matching_helper=helper)
 
     result = worker.process_one()

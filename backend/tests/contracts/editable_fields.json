@@ -1,0 +1,47 @@
+[
+  {
+    "key": "title",
+    "label": "Title",
+    "valueType": "text"
+  },
+  {
+    "key": "artist",
+    "label": "Artist",
+    "valueType": "text"
+  },
+  {
+    "key": "album",
+    "label": "Album",
+    "valueType": "text"
+  },
+  {
+    "key": "album_artist",
+    "label": "Album artist",
+    "valueType": "text"
+  },
+  {
+    "key": "year",
+    "label": "Year",
+    "valueType": "year"
+  },
+  {
+    "key": "date",
+    "label": "Release date",
+    "valueType": "text"
+  },
+  {
+    "key": "genre",
+    "label": "Genre",
+    "valueType": "text"
+  },
+  {
+    "key": "track_number",
+    "label": "Track number",
+    "valueType": "int"
+  },
+  {
+    "key": "disc_number",
+    "label": "Disc number",
+    "valueType": "int"
+  }
+]

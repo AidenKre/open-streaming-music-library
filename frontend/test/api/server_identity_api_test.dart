@@ -21,7 +21,7 @@ ServerIdentityApi _api(Object body) => ServerIdentityApi(
 );
 
 void main() {
-  test('a Phase M server reports its instance id and auth version 1', () async {
+  test('a server reports its instance id and auth version 1', () async {
     final identity = await _api({
       'server': {'instance_id': 'inst-1'},
       'auth': {'version': 1, 'signup_enabled': true},

@@ -90,7 +90,7 @@ void main() {
     );
   });
 
-  group('8B.1c: deselect and explicit refresh', () {
+  group('deselect and explicit refresh', () {
     TrackSelection abc() => const TrackSelection.empty()
         .toggled(uuid: 'a', baseRevision: 1)
         .toggled(uuid: 'b', baseRevision: null)
