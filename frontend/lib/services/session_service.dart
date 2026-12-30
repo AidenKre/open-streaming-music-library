@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/auth_api.dart';
+import 'package:frontend/api/same_host_redirects.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart'
     show DatabaseVersionRefused, databaseVersionRefusalIn;
@@ -18,14 +18,19 @@ import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/download/track_downloader.dart'
     show DownloadsLeftByReset, downloadsLeftByResetMessage;
+import 'package:frontend/services/live_value.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/session/server_address.dart';
 import 'package:frontend/services/session/session_outcomes.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_readiness.dart';
+import 'package:frontend/services/settings_service.dart'
+    show settingsUnreadableMessage;
+import 'package:riverpod/riverpod.dart';
 
 export 'package:frontend/models/server_blocked_reason.dart';
 export 'package:frontend/services/session/session_outcomes.dart';
@@ -215,6 +220,12 @@ class SessionService {
 }
 
 final sessionServiceProvider = Provider<SessionService>(SessionService.new);
+
+/// Why the session's network features are paused, live. A different server or a
+/// sign-out by the server also turns the app offline: this says why.
+final serverBlockedProvider = Provider<ServerBlockedReason>(
+  (ref) => liveValue(ref, ref.watch(sessionServiceProvider).serverBlocked),
+);
 
 /// Where session events are written, one line per event (no secrets): the
 /// developer log and, when the app gives one, the session log file (never

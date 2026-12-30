@@ -19,6 +19,7 @@ from app.database.database import DatabaseContext
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_publish import SimulatedCrash
+from tests.cover_art_manager_fixtures import files_under
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
@@ -301,7 +302,7 @@ def test_a_loser_that_created_unreferenced_art_releases_it(
     x = journal(db, commit)["cover_art_id"]
     assert x is not None
     assert sql(db, "SELECT id FROM cover_arts WHERE id = ?", (x,)) == []
-    assert list((tmp_path / "art").iterdir()) == []
+    assert files_under(tmp_path / "art") == []
 
 
 # ---- crash seams ----
