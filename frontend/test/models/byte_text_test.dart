@@ -21,4 +21,37 @@ void main() {
     expect(formatBytes(40), '40 bytes');
     expect(formatBytes(1024), '1.0 KB');
   });
+
+  _briefTests();
+}
+
+void _briefTests() {
+  test('a size told briefly is a number of bytes up to 999', () {
+    expect(
+      [
+        for (final bytes in const [0, 1, 999, 1000]) formatBytesBriefly(bytes),
+      ],
+      ['0 bytes', '1 byte', '999 bytes', '1 KB'],
+    );
+  });
+
+  for (final (bytes, text) in [
+    (1023, '1 KB'),
+    (1500000, '1.5 MB'),
+    // Rounded up to the next whole number, and to the next unit.
+    (9990000, '10 MB'),
+    (999499999, '999 MB'),
+    (999500000, '1 GB'),
+    (352400000, '352 MB'),
+    (11250000000, '11 GB'),
+    // As the makers of phones and disks count them.
+    (128000000000, '128 GB'),
+    (2000000000000, '2 TB'),
+    (1234000000000000, '1,234 TB'),
+  ]) {
+    test('$bytes bytes told briefly read "$text", as in the settings of the '
+        'device', () {
+      expect(formatBytesBriefly(bytes), text);
+    });
+  }
 }

@@ -6,7 +6,6 @@ the temp and then the record before the row goes."""
 
 import errno
 import os
-import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
@@ -18,6 +17,7 @@ from app.services.work_pool import BUSY_RETRY_S
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_commit_fixtures import (
     NOW,
     FakeCoverArt,
@@ -203,7 +203,7 @@ class _FailsFirst:
     def __call__(self, **kwargs: object) -> object:
         self.calls += 1
         if self.calls <= self.times:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return self.real(**kwargs)
 
 
