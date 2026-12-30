@@ -3,7 +3,7 @@
 /// so no test ever opens a browser. Model code: nothing from `ui/`.
 library;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 /// Opens a link in the system browser.

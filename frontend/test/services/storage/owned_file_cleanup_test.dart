@@ -511,7 +511,7 @@ void main() {
     });
 
     test('any other database failure still asks for a retry', () async {
-      final broken = AppDatabase(NativeDatabase.memory());
+      final broken = AppDatabase(memoryExecutor());
       await broken.customSelect('SELECT 1').get();
       await broken.close(); // a closed database refuses every query
       final pass = OwnedFileCleanup(

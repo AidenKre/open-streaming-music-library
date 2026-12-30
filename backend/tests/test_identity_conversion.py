@@ -8,8 +8,6 @@ digest was verified unchanged, and sends the match back to pending.
 
 import contextlib
 import shutil
-import sqlite3
-import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NoReturn
@@ -48,7 +46,7 @@ from tests.identity_rows import DIGEST, _identity
 from tests.owned_database import add_test_user
 from tests.recorded_conversion_tools import EXACT, _label_of, _plant, _RecordedTools
 from tests.rows import must, running_conversion_job
-from tests.sqlite_helpers import sql_dicts
+from tests.sqlite_helpers import sql_dicts, sqlite_error
 from tests.test_identity_writers import _bare_track, _current, _new_track
 from tests.tool_call_capture import tool_call
 
@@ -566,7 +564,7 @@ def test_an_in_place_identity_write_that_fails_keeps_the_job_done_and_recovery_m
     original = source.read_bytes()
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     with monkeypatch.context() as failing:
         failing.setattr(db, "write_conversion_identity", boom)
@@ -633,7 +631,7 @@ def test_an_in_place_conversion_whose_identity_write_fails_is_no_exact_copy_of_t
     assert exact_copies() == ([TrackRef(track.uuid_id)], [track.uuid_id])
 
     def boom(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "write_conversion_identity", boom)
     conv._run_submitted(coordinator)
@@ -724,34 +722,6 @@ def test_a_crash_after_the_relocating_commit_converges_through_recovery(
 MISMATCH = (
     "Conversion stopped: the converted audio did not match the original, so the original was kept."
 )
-
-
-def _pcm_digest(path: Path | str) -> str:
-    """Independent expectation: ffmpeg's s32 PCM hash of the file's first audio stream."""
-    out = subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            str(path),
-            "-map",
-            "0:a:0",
-            "-c:a",
-            "pcm_s32le",
-            "-f",
-            "hash",
-            "-hash",
-            "sha256",
-            "-",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert out.startswith("SHA256=")
-    return out[len("SHA256=") :].lower()
 
 
 # Each cell with the source parameters the transcoder must be given (bits, rate, channels):
@@ -1157,7 +1127,7 @@ def test_a_killed_hash_stops_the_job_and_keeps_the_original(
     assert _identity(db, track.uuid_id) == before
 
 
-# --- read-back, races and stat snapshots -------------------------------------
+# --- read-back and races ------------------------------------------------------
 
 
 @pytest.mark.parametrize("reason", ["decode_error", "probe_error", "output_error"])
@@ -1217,20 +1187,3 @@ def test_a_source_change_after_the_check_and_before_the_commit_is_a_track_change
     assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
     conv._assert_track_untouched(db, track, source, original)
     assert db.list_journal_entries() == []
-
-
-def test_a_conversion_write_forgets_the_old_files_stat_snapshot(db: OwnedTestDatabase) -> None:
-    """The stat snapshot described the old master; unknown is NULL."""
-    uuid_id = _track(db)
-    _settled(db, uuid_id)
-    sql_dicts(
-        db,
-        "UPDATE track_audio_identity SET stat_size = 10, stat_mtime_ns = 20, "
-        "stat_inode = 30 WHERE uuid_id = ?",
-        (uuid_id,),
-    )
-
-    _write(db, uuid_id, _aac(), audio_unchanged=False)
-
-    row = must(_identity(db, uuid_id))
-    assert (row["stat_size"], row["stat_mtime_ns"], row["stat_inode"]) == (None, None, None)

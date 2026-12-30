@@ -5,13 +5,14 @@
 // Callers already inside a transaction (a sync page) still commit and roll
 // back with their own transaction.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 
+import '../helpers/test_database.dart';
+
 /// The real database; the first statement that starts with [failOn] fails.
 class _FailingDb extends AppDatabase {
-  _FailingDb() : super(NativeDatabase.memory());
+  _FailingDb() : super(memoryExecutor());
 
   String? failOn;
 

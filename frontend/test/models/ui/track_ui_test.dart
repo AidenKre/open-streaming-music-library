@@ -14,14 +14,6 @@ const _track = Track(
   revision: 1,
 );
 
-const _trackNoFile = Track(
-  uuidId: 'abc-123',
-  filePath: null,
-  createdAt: 1700000000,
-  lastUpdated: 1700001000,
-  revision: 1,
-);
-
 const _fullMeta = TrackmetadataData(
   uuidId: 'abc-123',
   title: 'My Song',
@@ -62,6 +54,53 @@ Future<TrackUI> _stored(Track track, TrackmetadataData meta) async {
   } finally {
     await db.close();
   }
+}
+
+void _isDownloadedTests() {
+  group('isDownloaded', () {
+    test('agrees with the SQL usableDownloadPredicate: a recorded file that is '
+        'not marked damaged', () async {
+      const path = '/local/path/song.flac';
+      const cases = [
+        (uuid: 'recorded', file: path, damaged: null, usable: true),
+        (uuid: 'recorded-damaged', file: path, damaged: path, usable: false),
+        (uuid: 'no-file', file: null, damaged: null, usable: false),
+        (uuid: 'only-damaged', file: null, damaged: path, usable: false),
+      ];
+      final db = testDatabase();
+      for (final c in cases) {
+        final track = _track.copyWith(
+          uuidId: c.uuid,
+          filePath: Value(c.file),
+          damagedFilePath: Value(c.damaged),
+        );
+        final meta = _minimalMeta.copyWith(uuidId: c.uuid);
+        await db.into(db.tracks).insert(track.toCompanion(true));
+        await db.into(db.trackmetadata).insert(meta.toCompanion(true));
+      }
+
+      final sqlRows = await db
+          .customSelect(
+            'SELECT t.uuid_id, $usableDownloadPredicate AS usable '
+            'FROM tracks AS t',
+          )
+          .get();
+      final bySql = {
+        for (final r in sqlRows)
+          r.read<String>('uuid_id'): r.read<bool>('usable'),
+      };
+      final byDart = {
+        for (final c in cases)
+          c.uuid: TrackUI.fromQueryRow(
+            (await db.getTrackByUuid(c.uuid)).single,
+          ).isDownloaded,
+      };
+
+      final expected = {for (final c in cases) c.uuid: c.usable};
+      expect(bySql, expected, reason: 'usableDownloadPredicate');
+      expect(byDart, expected, reason: 'TrackUI.isDownloaded');
+    });
+  });
 }
 
 void main() {
@@ -136,17 +175,7 @@ void main() {
     });
   });
 
-  group('isDownloaded', () {
-    test('returns true when filePath is non-null', () async {
-      final ui = await _stored(_track, _fullMeta);
-      expect(ui.isDownloaded, true);
-    });
-
-    test('returns false when filePath is null', () async {
-      final ui = await _stored(_trackNoFile, _fullMeta);
-      expect(ui.isDownloaded, false);
-    });
-  });
+  _isDownloadedTests();
 
   group('formattedDuration', () {
     test('formats seconds only', () async {

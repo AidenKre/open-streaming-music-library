@@ -15,6 +15,7 @@ from app.core.deletion_states import (
     ITEM_DETAIL_CODES,
     ITEM_ERROR_CODES,
 )
+from app.core.journaled_file import JournaledFile
 from app.core.owner import _require_owner
 from app.database.core import DatabaseCore
 from app.database.operation_receipts import Replay as OpReplay
@@ -24,16 +25,6 @@ from app.models.deletions import DeletionJobRequest
 class DeletionRecheckFailed(Exception):
     """The owner's track no longer matches what the deletion worker journaled
     (gone, another revision or another path); nothing was changed."""
-
-
-class TrackPendingDeletion(Exception):
-    """A mutator met the pending-deletion marker (a ``deletion_journal`` row)
-    under the track lock. Retryable: a rolled-back deletion leaves a healthy
-    track."""
-
-    def __init__(self, uuid_id: str) -> None:
-        self.uuid_id = uuid_id
-        super().__init__(f"track {uuid_id} is pending deletion")
 
 
 class DeletionPart(DatabaseCore):
@@ -187,7 +178,7 @@ class DeletionPart(DatabaseCore):
                     " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
                     (owner, op, index, revision, uuid_id, owner),
                 )
-            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result_ref=op)
+            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result=op)
         return True
 
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:
@@ -308,7 +299,7 @@ class DeletionPart(DatabaseCore):
         base_revision: int,
         original_path: str,
         quarantine_path: str | None,
-        identity: tuple[int, int, int] | None,
+        identity: JournaledFile | None,
         cover_art_id: int | None,
         master_missing: bool,
         now: int,
@@ -317,7 +308,6 @@ class DeletionPart(DatabaseCore):
         "ok", or "gone" (the item is not ours and running), "conflict" (the
         track changed) or "busy". Nothing is written unless "ok"."""
         owner = _require_owner(owner_id)
-        src = tuple(identity) if identity is not None else (None, None, None)
         with self._connection(commit=True, immediate=True) as conn:
             leased = conn.execute(
                 "SELECT 1 FROM deletion_job_items WHERE owner_id = ? AND operation_uuid = ?"
@@ -332,10 +322,10 @@ class DeletionPart(DatabaseCore):
                 return "busy"
             conn.execute(
                 "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id,"
-                " original_path, quarantine_path, base_revision, src_dev, src_ino,"
-                " src_size, cover_art_id, master_missing,"
+                " original_path, quarantine_path, base_revision, src_size, src_mtime_ns,"
+                " cover_art_id, master_missing,"
                 " stage, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
                 (
                     owner,
                     operation_uuid,
@@ -343,7 +333,8 @@ class DeletionPart(DatabaseCore):
                     str(original_path),
                     quarantine_path,
                     base_revision,
-                    *src,
+                    None if identity is None else identity.size,
+                    None if identity is None else identity.mtime_ns,
                     cover_art_id,
                     1 if master_missing else 0,
                     now,

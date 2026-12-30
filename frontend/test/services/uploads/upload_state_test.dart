@@ -8,7 +8,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_review.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
@@ -50,7 +52,8 @@ void main() {
     c = testContainer(db: db);
   });
 
-  test('the intents of one batch of this binding, following writes', () async {
+  testWidgets('the intents of one batch of this binding, following '
+      'writes', (tester) async {
     // `a` was created before `b` but has the later selection index: the
     // order is by creation first. `old` is of an earlier sign-in and
     // `other` of another batch: neither is shown.
@@ -67,15 +70,13 @@ void main() {
     // One listener; its data and errors are buffered, so no emission is
     // skipped and none is waited for by turns of the event loop.
     final emissions = StreamController<List<String>>();
-    final sub = c.listen(uploadBatchIntentsProvider('b'), (_, next) {
-      if (next.hasError) {
-        emissions.addError(next.error!, next.stackTrace);
-      } else if (next.hasValue) {
-        emissions.add([for (final i in next.value!) i.itemUuid]);
-      }
-    }, fireImmediately: true);
+    final sub = c
+        .read(uploadReviewIntentsProvider)(['b'])
+        .listen(
+          (rows) => emissions.add([for (final i in rows) i.itemUuid]),
+          onError: emissions.addError,
+        );
     addTearDown(emissions.close);
-    addTearDown(sub.close);
     final seen = StreamIterator(emissions.stream);
     addTearDown(seen.cancel);
 
@@ -92,8 +93,12 @@ void main() {
       selectionIndex: 0,
       createdAt: 2,
     );
+    await tester.pump(UploadIntentStore.countGap);
     expect(await next, isTrue);
     expect(seen.current, ['a', 'b']);
+    // Ends the wait of the list for further writes.
+    unawaited(sub.cancel());
+    await tester.pump();
   });
 
   test(

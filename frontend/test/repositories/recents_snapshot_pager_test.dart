@@ -14,9 +14,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
-import 'package:frontend/models/ui/album_ui.dart';
-import 'package:frontend/models/ui/artist_ui.dart';
-import 'package:frontend/models/ui/track_ui.dart';
+import 'package:frontend/models/media_kind.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
@@ -28,14 +26,7 @@ import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart' show pulledPage, serverEvent;
-
-/// `type:id` of each hydrated entity, read from the entity itself.
-String keyOf(ResolvedRecent r) => switch (r.entity) {
-  TrackUI(:final uuidId) => 'track:$uuidId',
-  AlbumUI(:final id) => 'album:$id',
-  ArtistUI(:final id) => 'artist:$id',
-  _ => 'unexpected:${r.entity.runtimeType}',
-};
+import 'recents_keys.dart';
 
 /// One manifest entity: its newest clicked event before any test write.
 class Entry {
@@ -84,6 +75,8 @@ class RecordingRecents extends RecentlyPlayedRepository {
     RecentRef? after,
     required int limit,
     bool downloadedOnly = false,
+    MediaKind? kind,
+    bool withPlays = false,
   }) {
     calls.add((
       boundary: boundaryLocalId,
@@ -96,6 +89,8 @@ class RecordingRecents extends RecentlyPlayedRepository {
       after: after,
       limit: limit,
       downloadedOnly: downloadedOnly,
+      kind: kind,
+      withPlays: withPlays,
     );
   }
 }
@@ -196,8 +191,8 @@ void main() {
       'the current insertion boundary', () async {
     final on = await pager.capture(downloadedOnly: true);
     final off = await pager.capture(downloadedOnly: false);
-    expect(on.filterKey, (downloadedOnly: true));
-    expect(off.filterKey, (downloadedOnly: false));
+    expect(on.filterKey, (downloadedOnly: true, kind: null));
+    expect(off.filterKey, (downloadedOnly: false, kind: null));
     expect(on.boundaryLocalId, await maxLocalId());
     expect(on.catalogAttributionVersion, isNull);
   });

@@ -136,7 +136,7 @@ def test_an_allocation_persists_the_caller_s_rows_and_a_receipt(client: AppClien
     ]
     assert sql_rows(
         client,
-        "SELECT owner_id, operation_uuid, kind, created_at, result_ref FROM operation_receipts",
+        "SELECT owner_id, operation_uuid, kind, created_at, result FROM operation_receipts",
     ) == [(admin, body["batch_uuid"], "upload_allocation", NOW, body["batch_uuid"])]
 
 
