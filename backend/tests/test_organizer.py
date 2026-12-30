@@ -1526,8 +1526,11 @@ class TestCaseVariantRowsAreEachCompared:
 
         rig = Rig(tmp_path, monkeypatch)
         rig.seed_track("Song.flac", b"one|t")
-        # Its case twin: only the row (a case-insensitive disk cannot hold both files),
-        # and only without the unique index, which refuses the twin on any disk.
+        # Its case twin, only without the unique index, which refuses the twin on any disk.
+        # A case-insensitive disk cannot hold both files: there only the row is added.
+        twin = rig.folder / "song.flac"
+        if not twin.exists():
+            twin.write_bytes(b"two|t")
         allow_two_tracks_on_one_path(rig.db)
         assert rig.db.add_track(
             Track(
