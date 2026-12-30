@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import uuid
 from pathlib import Path
-from typing import NoReturn, NotRequired, TypedDict, Unpack
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -34,7 +34,6 @@ from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 class _InsertKeywords(TypedDict):
     fingerprinter_present: bool
-    stat: NotRequired[tuple[int, int, int] | None]
 
 
 def _bare_track(db: OwnedTestDatabase, owner_id: int | None = None) -> str:
@@ -290,9 +289,8 @@ def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(
         identity: AudioIdentity | None,
         *,
         fingerprinter_present: bool,
-        stat: tuple[int, int, int] | None = None,
     ) -> NoReturn:
-        real(conn, uuid_id, identity, fingerprinter_present=fingerprinter_present, stat=stat)
+        real(conn, uuid_id, identity, fingerprinter_present=fingerprinter_present)
         crashed.append(uuid_id)
         raise RuntimeError("crash before commit")
 

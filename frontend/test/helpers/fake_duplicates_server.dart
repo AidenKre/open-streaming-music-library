@@ -17,7 +17,8 @@ enum DuplicatesCall { list, summary, dismiss, restore }
 /// lists.
 ///
 /// Each call is carried out, or fails with its [errors], when it arrives. The
-/// answer to a call that is [held] is out until [release].
+/// answer to a call that is [held] is out until [release]. A page that asks
+/// without end is stopped: it would never let the test go on.
 class FakeDuplicatesServer extends FakeLibraryToolsApi {
   FakeDuplicatesServer(this.pairs, {this.pageSize = 2}) {
     onListDuplicates = (status, after, limit) {
@@ -63,6 +64,7 @@ class FakeDuplicatesServer extends FakeLibraryToolsApi {
   }
 
   Future<T> _answer<T>(DuplicatesCall call, T Function() carryOut) async {
+    if (calls.length > 100) throw StateError('asked without end');
     final error = errors[call];
     final value = error == null || carriesOutFailed ? carryOut() : null;
     if (held.contains(call)) {

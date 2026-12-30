@@ -18,6 +18,12 @@ const _loadFailed = ErrorStatus(
   message: "Couldn't load your library.",
   canRetry: true,
 );
+const _loadFailedWithDownloads = ErrorStatus(
+  message: "Couldn't load your library.",
+  canRetry: true,
+  actions: [PageAction.playOffline, PageAction.shuffleDownloaded],
+);
+const _emptyLibrary = EmptyStatus(actions: [PageAction.uploadFiles]);
 const _rowsFailed = ErrorStatus(
   message: "Couldn't load more of your library.",
   canRetry: true,
@@ -471,7 +477,9 @@ void _failureTests() {
       final h = await LibraryPageHarness.create();
       h.reads.areListsFailing = true;
       h.listen();
-      final failed = await h.shows((state) => state.status == _loadFailed);
+      final failed = await h.shows(
+        (state) => state.status == _loadFailedWithDownloads,
+      );
       expect(failed.rows, isEmpty);
 
       h.reads.areListsFailing = false;
@@ -486,7 +494,7 @@ void _failureTests() {
     withoutShortWaits(() async {
       final h = await LibraryPageHarness.create(isEmpty: true);
       h.listen();
-      await h.shows((state) => state.status == const EmptyStatus());
+      await h.shows((state) => state.status == _emptyLibrary);
       h.reads.areListsFailing = true;
       await h.addEve();
       await h.shows((state) => state.status == _loadFailed);
@@ -497,7 +505,7 @@ void _failureTests() {
       await h.showsRows(['Eve']);
       expect([
         for (final state in h.states) state.status,
-      ], isNot(contains(const EmptyStatus())));
+      ], everyElement(isNot(isA<EmptyStatus>())));
     }),
   );
 

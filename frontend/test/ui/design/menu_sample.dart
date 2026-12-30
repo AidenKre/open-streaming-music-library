@@ -127,7 +127,6 @@ Widget menuOfEveryKind(ui.Image cover) => Menu(
       isDestructive: true,
       onTap: _drop,
     ),
-    const MenuSeparator(),
     const MenuCaption('Sort by'),
     const MenuChoice(label: 'Title', isChosen: true, onTap: _drop),
     const MenuChoice(label: 'Year', isChosen: false, onTap: _drop),
