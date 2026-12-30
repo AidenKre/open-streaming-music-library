@@ -455,7 +455,7 @@ Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
 2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
 3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
 
-An account its owner has deleted is listed as `deleted:<id>` until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete deleted:<id>` finishes it too, with the server stopped.
+An account its owner has deleted stays in `users list`, with a time under `deleting`, until the running server has removed it (see [After an account is deleted](#after-an-account-is-deleted)). `users delete NAME` finishes it too, with the server stopped.
 
 It refuses while a `.server-mark` file is missing or different (see [The music disk](#the-music-disk)), and when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
 
@@ -712,9 +712,9 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 
 ### After an account is deleted
 
-- Signing in ends at once on every device and the username is free. The running server then removes the files, the database rows and the covers.
-- The account's import folder is emptied once. Files put there afterwards stay. Until the empty user row below is gone, the folder name stays reserved: a new person with the same username gets a folder with a number added (`<name>-2`), and files in `import-users/<name>/` are not imported for them.
-- An empty user row stays for about 15 minutes, while the server looks again for anything written late. It counts toward `OSML_MAX_USERS`. A restart removes it at once.
+- Signing in ends at once on every device. The running server then removes the files, the database rows and the covers.
+- The account's import folder is emptied once. Files put there afterwards stay.
+- An empty user row stays for about 15 minutes, while the server looks again for anything written late. Until it is gone nobody can sign up with that username, and it counts toward `OSML_MAX_USERS`. A restart removes it at once.
 - While the music disk is not there, nothing is removed; removal goes on when it is back.
 - If a folder turns out to be a link, or to overlap another user's, the account stays closed and its files stay. The server's log says why.
 
