@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart'
     show QueryRow, ResultSetImplementation, Selectable, Value, Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
@@ -21,6 +20,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 
+import '../../helpers/download_job.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/spy_inner_client.dart';
 import '../../helpers/test_database.dart';
@@ -55,14 +55,6 @@ Future<void> _insertTrack(
       );
 }
 
-DownloadJob _job(String uuidId, {String quality = '320'}) => DownloadJob(
-  uuidId: uuidId,
-  title: 'title',
-  artist: 'artist',
-  quality: quality,
-  status: const Queued(),
-);
-
 Future<Track> _row(AppDatabase db, String uuid) =>
     (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid))).getSingle();
 
@@ -70,7 +62,7 @@ Future<Track> _row(AppDatabase db, String uuid) =>
 /// rebind: a reset and a new sign-in landing while the sweep runs (the
 /// statements run in the order they are issued).
 class _RebindDuringSweepDb extends AppDatabase {
-  _RebindDuringSweepDb() : super(NativeDatabase.memory());
+  _RebindDuringSweepDb() : super(memoryExecutor());
 
   bool armed = false;
 
@@ -154,7 +146,7 @@ void main() {
 
     final progress = <double>[];
     final outcome = await downloader.download(
-      job: _job('abc'),
+      job: trackJob('abc'),
       generationCheck: () => true,
       onProgress: progress.add,
       registerCanceller: (_) {},
@@ -210,7 +202,7 @@ void main() {
     });
     await asking.future;
 
-    final download = run(downloader, _job('abc'));
+    final download = run(downloader, trackJob('abc'));
     await (db.select(db.tracks)..where((t) => t.uuidId.equals('abc')))
         .watchSingle()
         .firstWhere((t) => t.filePath != null);
@@ -238,7 +230,7 @@ void main() {
         ),
       );
       final outcome = await downloader.download(
-        job: _job('abc'),
+        job: trackJob('abc'),
         generationCheck: () => true,
         onProgress: (_) {},
         registerCanceller: (_) {},
@@ -281,7 +273,7 @@ void main() {
           );
         }),
       );
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
       expect(outcome.kind, DownloadOutcomeKind.otherFailure);
       expect(outcome.serverSentence, sentence);
       expect(outcome.errorMessage, 'HTTP 503');
@@ -304,7 +296,7 @@ void main() {
           ),
         ),
       );
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
       expect(outcome.kind, DownloadOutcomeKind.otherFailure);
       expect(outcome.serverSentence, isNull);
     },
@@ -318,7 +310,7 @@ void main() {
       ),
     );
     final outcome = await downloader.download(
-      job: _job('abc'),
+      job: trackJob('abc'),
       generationCheck: () => true,
       onProgress: (_) {},
       registerCanceller: (_) {},
@@ -353,7 +345,7 @@ void main() {
           buildDownloader(
             MockClient((_) async => http.Response.bytes([1, 2], 200)),
           ),
-          _job('abc'),
+          trackJob('abc'),
         );
         expect(outcome.kind, DownloadOutcomeKind.success);
         final row = await _row(db, 'abc');
@@ -363,7 +355,7 @@ void main() {
       },
     );
 
-    test('review: a fence right after the commit write still removes the '
+    test('a fence right after the commit write still removes the '
         'damaged copy', () async {
       await _insertTrack(db, 'abc');
       // A clean run counts the generation checks; the last one follows the
@@ -372,7 +364,7 @@ void main() {
       await buildDownloader(
         MockClient((_) async => http.Response.bytes([1], 200)),
       ).download(
-        job: _job('abc'),
+        job: trackJob('abc'),
         generationCheck: () => ++checks > 0,
         onProgress: (_) {},
         registerCanceller: (_) {},
@@ -392,7 +384,7 @@ void main() {
           await buildDownloader(
             MockClient((_) async => http.Response.bytes([1, 2], 200)),
           ).download(
-            job: _job('abc'),
+            job: trackJob('abc'),
             generationCheck: () => ++n < checks, // fenced after the write
             onProgress: (_) {},
             registerCanceller: (_) {},
@@ -408,7 +400,7 @@ void main() {
       await _insertTrack(db, 'abc');
       final first = await run(
         buildDownloader(MockClient((_) async => http.Response.bytes([1], 200))),
-        _job('abc'),
+        trackJob('abc'),
       );
       expect(first.kind, DownloadOutcomeKind.success);
       final path = (await _row(db, 'abc')).filePath!;
@@ -419,7 +411,7 @@ void main() {
         buildDownloader(
           MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
         ),
-        _job('abc'),
+        trackJob('abc'),
       );
       final row = await _row(db, 'abc');
       expect((row.filePath, row.damagedFilePath), (path, null));
@@ -443,7 +435,7 @@ void main() {
         ),
       );
 
-      await run(downloader, _job('abc', quality: 'original'));
+      await run(downloader, trackJob('abc', quality: 'original'));
 
       expect((await _row(db, 'abc')).downloadedAtRevision, 9);
     });
@@ -455,7 +447,7 @@ void main() {
         MockClient((req) async => http.Response.bytes([1, 2, 3], 200)),
       );
 
-      await run(downloader, _job('abc', quality: 'original'));
+      await run(downloader, trackJob('abc', quality: 'original'));
 
       expect((await _row(db, 'abc')).downloadedAtRevision, 7);
     });
@@ -469,10 +461,10 @@ void main() {
       // A conversion lands and /changes raises the local revision after
       // the old-master bytes were already streamed.
       downloader.testHookBeforeRename = (_) async {
-        await db.updateTrackRevision('abc', 8);
+        await db.setRevision('abc', 8);
       };
 
-      await run(downloader, _job('abc', quality: 'original'));
+      await run(downloader, trackJob('abc', quality: 'original'));
 
       final row = await _row(db, 'abc');
       expect(row.revision, 8);
@@ -495,7 +487,7 @@ void main() {
         ),
       );
 
-      await run(downloader, _job('abc', quality: 'original'));
+      await run(downloader, trackJob('abc', quality: 'original'));
 
       expect((await _row(db, 'abc')).downloadedAtRevision, 4);
     });
@@ -528,7 +520,7 @@ void main() {
           ),
         ),
       );
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
       expect(outcome.kind, DownloadOutcomeKind.success);
       return (await _row(db, 'abc')).filePath;
     }
@@ -604,7 +596,7 @@ void main() {
             ),
           ),
         ),
-        _job('abc'),
+        trackJob('abc'),
       );
 
       expect(outcome.kind, DownloadOutcomeKind.success);
@@ -632,7 +624,7 @@ void main() {
         ),
       );
 
-      await run(downloader, _job('abc', quality: '192'));
+      await run(downloader, trackJob('abc', quality: '192'));
 
       expect((await _row(db, 'abc')).downloadedCodec, 'aac');
     });
@@ -654,7 +646,7 @@ void main() {
         ),
       );
 
-      await run(downloader, _job('abc', quality: '320'));
+      await run(downloader, trackJob('abc', quality: '320'));
 
       expect((await _row(db, 'abc')).downloadedCodec, 'mp3');
     });
@@ -676,7 +668,7 @@ void main() {
         ),
       );
 
-      await run(downloader, _job('abc', quality: 'original'));
+      await run(downloader, trackJob('abc', quality: 'original'));
 
       expect((await _row(db, 'abc')).downloadedCodec, 'flac');
     });
@@ -695,7 +687,7 @@ void main() {
           ),
         );
 
-        await run(downloader, _job('abc', quality: '192'));
+        await run(downloader, trackJob('abc', quality: '192'));
 
         expect((await _row(db, 'abc')).downloadedCodec, 'aac');
       },
@@ -714,7 +706,7 @@ void main() {
         ),
       );
 
-      await run(downloader, _job('abc', quality: '192'));
+      await run(downloader, trackJob('abc', quality: '192'));
 
       expect((await _row(db, 'abc')).downloadedCodec, 'mp3');
     });
@@ -732,7 +724,7 @@ void main() {
       // Break the pre-request SELECT (it joins trackmetadata).
       await db.customStatement('DROP TABLE trackmetadata');
 
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
 
       expect(outcome.kind, DownloadOutcomeKind.otherFailure);
       expect(requests, 0, reason: 'bailed before sending the request');
@@ -784,7 +776,7 @@ void main() {
       generationValid = false;
 
       final outcome = await downloader.download(
-        job: _job('abc'),
+        job: trackJob('abc'),
         generationCheck: () => generationValid,
         onProgress: (_) {},
         registerCanceller: (_) {},
@@ -814,7 +806,7 @@ void main() {
     };
 
     final outcome = await downloader.download(
-      job: _job('abc'),
+      job: trackJob('abc'),
       generationCheck: () => true,
       onProgress: (_) {},
       registerCanceller: (_) {},
@@ -841,7 +833,7 @@ void main() {
       };
 
       final outcome = await downloader.download(
-        job: _job('abc'),
+        job: trackJob('abc'),
         generationCheck: () => generationValid,
         onProgress: (_) {},
         registerCanceller: (_) {},
@@ -880,7 +872,7 @@ void main() {
     };
 
     final outcome = await downloader.download(
-      job: _job('abc'),
+      job: trackJob('abc'),
       generationCheck: () => true,
       onProgress: (_) {},
       registerCanceller: (_) {},
@@ -912,7 +904,7 @@ void main() {
         apiClient: api,
       );
 
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
 
       expect(outcome.kind, DownloadOutcomeKind.otherFailure);
       expect((await _row(db, 'abc')).filePath, isNull);
@@ -945,12 +937,12 @@ void main() {
     http.Response audio() =>
         http.Response.bytes([1, 2], 200, headers: {'x-audio-extension': 'm4a'});
 
+    Future<DownloadOutcome> runFirst() =>
+        run(buildDownloader(MockClient((_) async => audio())), trackJob(job1));
+
     Future<void> firstDownload() async {
       await _insertTrack(db, job1);
-      final outcome = await run(
-        buildDownloader(MockClient((_) async => audio())),
-        _job(job1),
-      );
+      final outcome = await runFirst();
       expect(outcome.kind, DownloadOutcomeKind.success);
     }
 
@@ -1062,7 +1054,7 @@ void main() {
     test('sweeps nothing when the track rows cannot be read', () async {
       final leftover = await put('$u1.m4a.partial');
       await db.customStatement('ALTER TABLE tracks RENAME TO tracks_moved');
-      await run(buildDownloader(MockClient((_) async => audio())), _job(job1));
+      await runFirst();
       expect(leftover.existsSync(), isTrue);
     });
 
@@ -1090,7 +1082,7 @@ void main() {
               .firstWhere((rows) => rows.isNotEmpty);
           download = run(
             buildDownloader(MockClient((_) async => audio())),
-            _job(job1),
+            trackJob(job1),
           );
           expect(
             (await enqueued),
@@ -1137,7 +1129,7 @@ void main() {
           apiClient: api,
         );
 
-        await run(downloader, _job(job1));
+        await run(downloader, trackJob(job1));
 
         expect(rebinding.armed, isFalse, reason: 'the sweep read the rows');
         expect(
@@ -1184,12 +1176,12 @@ void main() {
           },
         );
         final partial = File(p.join(tracks.path, '$job1.m4a.partial'));
-        final first = run(downloader, _job(job1));
+        final first = run(downloader, trackJob(job1));
         try {
           await reading.future;
           expect(partial.existsSync(), isTrue, reason: 'first job is writing');
 
-          final second = await run(downloader, _job(job2));
+          final second = await run(downloader, trackJob(job2));
           expect(second.kind, DownloadOutcomeKind.success);
           expect(
             partial.existsSync(),
@@ -1226,7 +1218,7 @@ void main() {
       );
       downloader.testHookBeforeDbWrite = (_) => failRecordWrites();
 
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
 
       expect(outcome.kind, DownloadOutcomeKind.otherFailure);
       expect((await _row(db, 'abc')).filePath, isNull);
@@ -1258,7 +1250,7 @@ void main() {
       );
       downloader.testHookBeforeDbWrite = (_) => failRecordWrites();
 
-      final outcome = await run(downloader, _job('abc'));
+      final outcome = await run(downloader, trackJob('abc'));
 
       expect(outcome.kind, DownloadOutcomeKind.otherFailure);
       expect(dest.existsSync(), isTrue, reason: 'a row names this path');
@@ -1301,15 +1293,15 @@ void main() {
       },
     );
 
-    final first = run(downloader, _job('j1')); // preparation 1 waits
+    final first = run(downloader, trackJob('j1')); // preparation 1 waits
     await entered1.future;
     await downloader.deleteDownloadDirectory(); // the reset
-    final second = run(downloader, _job('j2')); // preparation 2 waits
+    final second = run(downloader, trackJob('j2')); // preparation 2 waits
     await entered3.future;
     gate1.complete(); // the stale preparation fails
     expect((await first).kind, DownloadOutcomeKind.otherFailure);
     // Selects the shared preparation before its first suspension.
-    final third = run(downloader, _job('j3')); // shares preparation 2
+    final third = run(downloader, trackJob('j3')); // shares preparation 2
     gate3.complete();
 
     expect((await second).kind, DownloadOutcomeKind.success);
@@ -1934,7 +1926,7 @@ void main() {
     );
 
     final outcome = await downloader.download(
-      job: _job('abc'),
+      job: trackJob('abc'),
       generationCheck: () => true,
       onProgress: (_) {},
       registerCanceller: (_) {},
@@ -1962,7 +1954,7 @@ void main() {
       ),
     );
 
-    final outcome = await run(downloader, _job('abc', quality: '256'));
+    final outcome = await run(downloader, trackJob('abc', quality: '256'));
 
     expect(outcome.kind, DownloadOutcomeKind.success);
     expect(seen.map((u) => u.toString()), [
@@ -1998,7 +1990,7 @@ void main() {
       ),
     );
 
-    final outcome = await run(downloader, _job('abc', quality: '256'));
+    final outcome = await run(downloader, trackJob('abc', quality: '256'));
 
     expect(outcome.kind, DownloadOutcomeKind.success);
     expect(seen.single.headers['Authorization'], 'Bearer api-token-A');

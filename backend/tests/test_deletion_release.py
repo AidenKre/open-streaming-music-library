@@ -42,6 +42,7 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 
 
 def _fail_once(
@@ -59,7 +60,7 @@ def _fail_once(
     def wrapper(*args: object, **kwargs: object) -> object:
         if not state["failed"] and when(*args, **kwargs):
             state["failed"] = True
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(target, name, wrapper)
@@ -497,8 +498,8 @@ def test_a_permanent_database_fault_ends_the_item_failed_after_a_few_releases(
 @pytest.mark.parametrize(
     "error, expected",
     [
-        (sqlite3.OperationalError("database is locked"), ("busy", "busy")),
-        (sqlite3.OperationalError("database is busy"), ("busy", "busy")),
+        (sqlite_error("database is locked"), ("busy", "busy")),
+        (sqlite_error("database is busy"), ("busy", "busy")),
         (sqlite3.OperationalError("disk I/O error"), ("failed", "internal_error")),
         (OSError(5, "I/O error"), ("failed", "internal_error")),
     ],
@@ -531,7 +532,7 @@ def test_the_last_fault_decides_after_mixed_faults(
 ) -> None:
     """Busy twice, then a broken database: the retries end on the last error."""
     uuid_id, op = _job(world)
-    errors = [sqlite3.OperationalError("database is locked")] * 2
+    errors = [sqlite_error("database is locked")] * 2
 
     def flaky(*args: object, **kwargs: object) -> NoReturn:
         if errors:
@@ -554,7 +555,7 @@ def test_a_busy_fault_stays_busy_when_the_final_outcome_write_was_retried(
     uuid_id, op = _job(world)
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(world.db, "read_deletion_target", locked)
     _fail_once(
@@ -584,7 +585,7 @@ def test_a_busy_commit_whose_journal_clear_is_also_busy_ends_busy_at_the_cap(
     master = path_of(world, uuid_id)
 
     def locked(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(world.db, "commit_track_deletion", locked)
     executor = make_executor(world)
