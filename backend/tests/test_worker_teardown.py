@@ -44,9 +44,11 @@ from fastapi.testclient import TestClient
 from starlette.datastructures import State
 
 from app.services import audio_identity
+from app.services import batch_edit_worker as batch_edit_worker_mod
 from app.services import deletion_worker as deletion_worker_mod
 from app.services import file_watcher as file_watcher_mod
 from app.services import identity_worker as identity_worker_mod
+from app.services import journal_finisher as journal_finisher_mod
 from app.services import lastfm_sender as lastfm_sender_mod
 from app.services import settle_check as settle_check_mod
 from app.services import size_pass as size_pass_mod
@@ -66,6 +68,7 @@ from tests.lastfm_secrets import valid_env
 from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.rows import must
+from tests.sqlite_helpers import sqlite_error
 from tests.worker_app_fixtures import _lock_is_held
 
 ALL_ON = valid_env(
@@ -74,6 +77,7 @@ ALL_ON = valid_env(
     ENABLE_UPLOAD_COMMIT_WORKER="true",
     ENABLE_UPLOAD_JANITOR="true",
     ENABLE_DELETION_WORKER="true",
+    ENABLE_BATCH_EDIT_WORKER="true",
     ENABLE_IDENTITY_WORKER="true",
     ENABLE_LASTFM_SENDER="true",
     ENCODED_CACHE_PREFETCH_WORKERS="1",
@@ -85,6 +89,9 @@ WORKERS = (
     "import folder look",
     "sender",
     "deletion",
+    "batch edit",
+    "library edit",
+    "journal finisher",
     "janitor",
     "commit",
     "commit 2",
@@ -101,6 +108,9 @@ NORMAL_SHUTDOWN = [
     "import folder look request_stop",
     "sender request_stop",
     "deletion request_stop",
+    "batch edit request_stop",
+    "library edit request_stop",
+    "journal finisher request_stop",
     "janitor request_stop",
     "commit request_stop",
     "commit 2 request_stop",
@@ -117,6 +127,9 @@ NORMAL_SHUTDOWN = [
     "import folder look join",
     "sender join",
     "deletion join",
+    "batch edit join",
+    "library edit join",
+    "journal finisher join",
     "janitor join",
     "commit join",
     "commit 2 join",
@@ -205,6 +218,9 @@ def recorder(monkeypatch: pytest.MonkeyPatch, inert_observer: type[InertObserver
         (file_watcher_mod, "ImportFolderLook", "import folder look"),
         (lastfm_sender_mod, "ScrobbleSender", "sender"),
         (deletion_worker_mod, "DeletionWorker", "deletion"),
+        (batch_edit_worker_mod, "BatchEditWorker", "batch edit"),
+        (batch_edit_worker_mod, "LibraryEditWorker", "library edit"),
+        (journal_finisher_mod, "JournalFinisher", "journal finisher"),
         (upload_janitor_mod, "UploadJanitorThread", "janitor"),
         (upload_commit_mod, "UploadCommitWorker", "commit"),
         (upload_validation_mod, "UploadValidationWorker", "validation"),
@@ -1342,7 +1358,7 @@ def test_one_failing_requeue_at_the_stop_does_not_leave_the_next_job_running(
     assert library.mark_conversion_job_running(second)
     database = state.database
     real_requeue, real_close = database.requeue_conversion_job, database.close
-    error = sqlite3.OperationalError("database is locked")
+    error = sqlite_error("database is locked")
     seen = {}
 
     def requeue(job_id: int, *, owner_id: int) -> bool:

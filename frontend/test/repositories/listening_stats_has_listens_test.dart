@@ -85,7 +85,7 @@ void main() {
     expect(await repo.hasListens(id), isTrue);
   });
 
-  group('pendingListens (review r1 F2)', () {
+  group('pendingListens', () {
     final now = DateTime.utc(2026, 11, 18, 12).millisecondsSinceEpoch;
 
     // A future-dated pending listen is "not counted yet" on the page, so

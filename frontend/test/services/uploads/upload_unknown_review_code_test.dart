@@ -47,10 +47,10 @@ void main() {
     group(code, () {
       test('the words are the generic ones for a failed import', () {
         expect(
-          uploadStatusText('review_ready', errorCode: code),
+          uploadStatusText(.reviewReady, errorCode: code),
           'Ready for review',
         );
-        expect(uploadDetailText('review_ready', errorCode: code), _generic);
+        expect(uploadDetailText(.reviewReady, errorCode: code), _generic);
       });
 
       test('the Uploads row offers review and counts as ready', () {

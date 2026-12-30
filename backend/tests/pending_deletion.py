@@ -30,7 +30,7 @@ def mark_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
         operation = str(uuidlib.uuid4())
         conn.execute(
             "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, "
-            "created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, 1, ?)",
+            "created_at, result) VALUES (?, ?, 'track_deletion', ?, 1, ?)",
             (owner, operation, "a" * 64, operation),
         )
         conn.execute(
@@ -45,9 +45,9 @@ def mark_pending_deletion(database_path: Path | str, uuid_id: str) -> None:
         )
         conn.execute(
             "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path, "
-            "quarantine_path, base_revision, src_dev, src_ino, src_size, "
+            "quarantine_path, base_revision, src_size, src_mtime_ns, "
             "master_missing, stage, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, 1, 1, 2, 3, 0, 'intent', 1, 1)",
+            "VALUES (?, ?, ?, ?, ?, 1, 2, 3, 0, 'intent', 1, 1)",
             (
                 owner,
                 operation,

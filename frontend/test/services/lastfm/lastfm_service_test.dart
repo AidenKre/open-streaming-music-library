@@ -388,7 +388,7 @@ void main() {
     });
   });
 
-  group('errors (SC-22)', () {
+  group('errors', () {
     test('each server code maps to its problem and retryable flag', () {
       const table = <String, (int, LastfmProblem, bool)>{
         'lastfm_disabled': (403, LastfmProblem.disabled, false),
@@ -472,7 +472,7 @@ void main() {
       );
     });
 
-    test('a timeout is "timed out", not "unreachable" (§7.8)', () {
+    test('a timeout is "timed out", not "unreachable"', () {
       final timeout = NetworkException(
         'timeout',
         cause: TimeoutException('x'),

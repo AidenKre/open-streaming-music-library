@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:frontend/models/app/value_equal.dart';
 
 /// Lifecycle state of a [ConversionJob], 1:1 with the backend's job status
 /// enum. Prefixed `Conversion*` so the names do not collide with
@@ -7,15 +7,11 @@ import 'package:flutter/foundation.dart';
 /// Value-equal (by type, plus [ConversionFailed.message] and
 /// [ConversionFailed.retryable]) so the notifier can skip publishing a poll
 /// result identical to its current state.
-sealed class ConversionStatus {
+sealed class ConversionStatus extends ValueEqual {
   const ConversionStatus();
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) || other.runtimeType == runtimeType;
-
-  @override
-  int get hashCode => runtimeType.hashCode;
+  List<Object?> get fields => const [];
 }
 
 class ConversionQueued extends ConversionStatus {
@@ -38,13 +34,7 @@ class ConversionFailed extends ConversionStatus {
   const ConversionFailed({required this.message, this.retryable});
 
   @override
-  bool operator ==(Object other) =>
-      other is ConversionFailed &&
-      other.message == message &&
-      other.retryable == retryable;
-
-  @override
-  int get hashCode => Object.hash(ConversionFailed, message, retryable);
+  List<Object?> get fields => [message, retryable];
 }
 
 class ConversionCancelled extends ConversionStatus {
@@ -52,8 +42,7 @@ class ConversionCancelled extends ConversionStatus {
 }
 
 /// Client-side snapshot of one backend conversion job (`JobResponse`).
-@immutable
-class ConversionJob {
+class ConversionJob extends ValueEqual {
   final int jobId;
   final String uuidId;
   final String targetCodec;
@@ -77,10 +66,13 @@ class ConversionJob {
   bool get isCancelled => status is ConversionCancelled;
 
   /// Still occupying a slot in the backend's scheduler.
-  bool get isActive => isQueued || isRunning;
+  bool get isActive => !isTerminal;
 
   /// Reached an end state; polling for this job can stop.
-  bool get isTerminal => isDone || isFailed || isCancelled;
+  bool get isTerminal => switch (status) {
+    ConversionQueued() || ConversionRunning() => false,
+    ConversionDone() || ConversionFailed() || ConversionCancelled() => true,
+  };
 
   ConversionJob withStatus(ConversionStatus status) => ConversionJob(
     jobId: jobId,
@@ -92,25 +84,14 @@ class ConversionJob {
   );
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ConversionJob &&
-          other.jobId == jobId &&
-          other.uuidId == uuidId &&
-          other.targetCodec == targetCodec &&
-          other.targetContainer == targetContainer &&
-          other.targetBitrate == targetBitrate &&
-          other.status == status;
-
-  @override
-  int get hashCode => Object.hash(
+  List<Object?> get fields => [
     jobId,
     uuidId,
     targetCodec,
     targetContainer,
     targetBitrate,
     status,
-  );
+  ];
 
   factory ConversionJob.fromJson(Map<String, dynamic> json) {
     final status = switch (json['status'] as String) {
