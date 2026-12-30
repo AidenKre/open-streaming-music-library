@@ -338,7 +338,7 @@ def test_a_conversion_that_moves_the_file_records_the_size_of_the_moved_file(
     size = os.stat(row["file_path"]).st_size
     assert size != old_size
     [commit] = seen
-    assert commit["file_size"] == commit["result"].stat[0] == size
+    assert commit["file_size"] == size
     assert row["file_size"] == size
 
 
@@ -403,11 +403,11 @@ def test_an_in_place_conversion_has_no_moment_with_a_stale_size(
     assert new_size != old_size
     assert at_identity_write == [(new_size, new_size)]
     [write] = seen
-    assert write["stat"][0] == new_size
+    assert write["file_size"] == new_size
     assert _size_of(db, track.uuid_id) == new_size
 
 
-def test_the_conversion_identity_write_stores_the_size_of_its_stat(
+def test_the_conversion_identity_write_stores_the_size_it_is_given(
     db: OwnedTestDatabase, tmp_path: Path
 ) -> None:
     path = tmp_path / "lib" / "a.flac"
@@ -417,10 +417,10 @@ def test_the_conversion_identity_write_stores_the_size_of_its_stat(
     assert db.add_track(track, owner_id=db.owner_id)
     identity = None  # no identity computed: the size is written all the same
 
-    db.write_conversion_identity(track.uuid_id, identity, owner_id=db.owner_id, stat=(321, 1, 2))
+    db.write_conversion_identity(track.uuid_id, identity, owner_id=db.owner_id, file_size=321)
     assert _size_of(db, track.uuid_id) == 321
 
-    db.write_conversion_identity(track.uuid_id, identity, owner_id=db.owner_id, stat=None)
+    db.write_conversion_identity(track.uuid_id, identity, owner_id=db.owner_id, file_size=None)
     assert _size_of(db, track.uuid_id) is None
 
 
@@ -633,9 +633,7 @@ _EXACT_STEP = {
     "sample_rate_hz": 44100,
     "channels": 2,
     "bits_per_sample": 16,
-    "stat_size": 4321,
-    "stat_mtime_ns": 20,
-    "stat_inode": 30,
+    "file_size": 4321,
     "computed_at": 1,
     "tool_versions": "ffmpeg 9.0.2",
     "attempts": 0,
@@ -685,9 +683,9 @@ def test_a_fingerprint_identity_step_writes_no_size(db: OwnedTestDatabase) -> No
     assert _size_of(db, uuid_id) == 999
 
 
-def test_an_identity_step_without_a_stat_writes_no_size(db: OwnedTestDatabase) -> None:
+def test_an_identity_step_without_a_size_leaves_the_recorded_one(db: OwnedTestDatabase) -> None:
     uuid_id = _stale_identity_track(db)
-    values = {k: v for k, v in _EXACT_STEP.items() if not k.startswith("stat_")}
+    values = {k: v for k, v in _EXACT_STEP.items() if k != "file_size"}
 
     assert (
         db.update_identity_if_unchanged(

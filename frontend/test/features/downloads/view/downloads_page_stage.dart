@@ -14,6 +14,7 @@ import '../../../helpers/osml_app.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/test_offline.dart';
 import '../../../ui/common/cover_stage.dart' show CoverScope;
+import '../../../ui/design/buttons.dart' show buttonNamed;
 import '../../../ui/design/print_piece.dart' show linesOf;
 import '../fake_downloads_commands.dart';
 
@@ -265,3 +266,7 @@ Finder downloadRow(String title) => find.byWidgetPredicate(
   (widget) => widget is JobRow && widget.title == title,
   description: 'the row of $title',
 );
+
+/// The button [label] in the row of the download called [title].
+Finder downloadButton(String title, String label) =>
+    find.descendant(of: downloadRow(title), matching: buttonNamed(label));
