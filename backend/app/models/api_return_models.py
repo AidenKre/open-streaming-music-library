@@ -2,20 +2,18 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .album import Album
-from .artist import Artist
+from .change_stream import ChangeStreamAnswer
 from .client_track import ClientTrack
-
-
-class GetTracksResponse(BaseModel):
-    data: list[ClientTrack]
-    nextCursor: str | None = None
 
 
 class ChangeEntry(BaseModel):
     """One ordered entry in the revision-based change stream. ``track`` is set
     for upserts and ``None`` for deletes; ``uuid_id`` identifies the row in
-    both cases."""
+    both cases.
+
+    ``revision`` is the entry's place in the stream. ``track.revision`` is the
+    track's own version, the base an edit names; it is lower when only the
+    size or the bit depth of the track's file was recorded since."""
 
     type: Literal["upsert", "delete"]
     revision: int
@@ -31,30 +29,14 @@ class ChangeEntry(BaseModel):
         return self
 
 
-class GetChangesResponse(BaseModel):
+class GetChangesResponse(ChangeStreamAnswer):
     changes: list[ChangeEntry]
-    # Revision to request next when the raw page filled and the client should
+    # Stream revision to request next when the raw page filled and the client should
     # probe again; ``None`` once the client has caught up.
     nextCursor: int | None = None
-    # Current server revision at query time — informational. The client should
+    # Highest stream revision of the owner at query time — informational. The client should
     # persist the last *applied* entry's revision, not this.
     latestRevision: int
-
-
-class GetArtistsResponse(BaseModel):
-    data: list[Artist]
-    nextCursor: str | None = None
-
-
-class GetAlbumsResponse(BaseModel):
-    data: list[Album]
-    nextCursor: str | None = None
-
-
-class GetSearchResponse(BaseModel):
-    tracks: list[ClientTrack] = []
-    artists: list[Artist] = []
-    albums: list[Album] = []
 
 
 class WarmRequest(BaseModel):
@@ -212,10 +194,14 @@ class DeleteJobResponse(BaseModel):
 class PatchTrackResponse(BaseModel):
     uuid_id: str
     revision: int
-    # Whether the master file's tags were rewritten. False for a db_only edit
-    # and for the db_and_master degradations (WAV / missing master), so the
-    # client can tell the user the file on disk was left untouched.
+    # Whether the master file's tags were rewritten. False for a db_only edit,
+    # for the db_and_master degradations (WAV / missing master), so the client
+    # can tell the user the file on disk was left untouched, and while
+    # master_pending is true.
     master_written: bool = False
+    # Whether the file is still to be rewritten: the edit is saved, but the new
+    # file could not be put in place yet.
+    master_pending: bool = False
 
 
 class QualitySettingResponse(BaseModel):

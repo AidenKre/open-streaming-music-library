@@ -18,6 +18,7 @@ from starlette.routing import Route
 from starlette.types import Message
 
 from app.auth.middleware import PUBLIC_PATHS
+from app.routers.batch_edit import BATCH_EDIT_BODY_LIMIT
 from tests.conftest import AppClient, OpenAppClient
 
 SAMPLE_ID = "00000000-0000-4000-8000-000000000000"
@@ -47,7 +48,7 @@ def test_the_enumeration_sees_every_route(module_app_client: AppClient) -> None:
     paths = {template for _, template, _ in _probes(module_app_client.app)}
 
     assert {
-        "/tracks",
+        "/changes",
         "/tracks/{uuid_id:uuid}/stream",
         "/history",
         "/auth/logout",
@@ -200,7 +201,13 @@ def test_an_oversized_body_on_any_route_is_refused_before_it_is_read(
 
 _CHUNK = b"x" * (64 << 10)
 _CHUNKS = 128  # 8 MiB in all, far beyond every body cap
-_READ_AT_MOST = 1 << 20  # every cap is 256 KiB or less
+_READ_AT_MOST = 1 << 20  # every cap but these is 256 KiB or less
+_LARGER_CAPS = {("POST", "/tracks/batch-edit"): BATCH_EDIT_BODY_LIMIT}
+
+
+def _read_at_most(method: str, template: str) -> int:
+    cap = _LARGER_CAPS.get((method, template))
+    return _READ_AT_MOST if cap is None else cap + len(_CHUNK)
 
 
 def _chunked_call(
@@ -259,7 +266,7 @@ def test_an_oversized_body_from_a_signed_in_caller_is_refused_while_it_is_read(
             assert status != 401, (method, template)  # the probe stayed signed in
             if read == 0:
                 continue  # the route never reads a body
-            if status == 413 and read <= _READ_AT_MOST:
+            if status == 413 and read <= _read_at_most(method, template):
                 refused.add((method, template))
             else:
                 wrong[(method, template)] = (read, status)
