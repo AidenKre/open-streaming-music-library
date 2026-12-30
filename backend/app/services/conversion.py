@@ -50,6 +50,7 @@ from app.services.encoded_cache import EncodedCache, evict_track_caches
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import flush_move
+from app.services.identity_reasons import is_content_failure
 from app.services.journal_recovery import (
     PendingOldMasters,
     file_identity,
@@ -569,7 +570,7 @@ class _Run:
     transcoded_temp: Path
     tagged_temp: Path
     journal_owns_temp: bool = False  # a journal row names tagged_temp: the clean-up leaves it
-    committed: bool = False  # the clean-up evicts the track's caches
+    evict_left: bool = False  # the clean-up still has to evict the track's caches
 
 
 @dataclass(frozen=True)
@@ -1182,6 +1183,7 @@ class ConversionOrchestrator:
             run.tagged_temp, run.target_codec, options=self._tool_options(run)
         )
         self._raise_if_cancelled(library, run.job_id)
+        self._require_readable(library, run.job_id, identity.exact)
         audio_unchanged, source_side = self._verify_lossless(
             library, run.uuid_id, run.job_id, source_side, identity, run.slot
         )
@@ -1239,8 +1241,8 @@ class ConversionOrchestrator:
             run.journal_owns_temp = False
 
         def after_commit() -> None:
-            run.committed = True
-            self._evict(run.uuid_id)
+            run.evict_left = True
+            self._evict(run)
 
         def commit() -> tuple[int, int | None]:
             file_size = audio_identity.snapshot_size(audio_identity.stat_snapshot(dest))
@@ -1292,7 +1294,7 @@ class ConversionOrchestrator:
             result=ConversionResult(converted.audio, inplace_journal=(str(source), str(staged))),
             file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(staged)),
         )
-        run.committed = True
+        run.evict_left = True
         run.journal_owns_temp = True
         # Best effort: the replace goes ahead either way.
         if not reached_durable_point(self.database):
@@ -1311,7 +1313,7 @@ class ConversionOrchestrator:
             self._swap_failed(library, run, entry, current, source, root, original, e)
             return
         flush_move(source, staged)
-        self._evict(run.uuid_id)
+        self._evict(run)
         try:
             library.write_conversion_identity(
                 run.uuid_id,
@@ -1321,8 +1323,8 @@ class ConversionOrchestrator:
             )
         # Reason: The job stays done; the kept journal row lets recovery mark the identity stale.
         except Exception as e:  # noqa: BLE001
-            # The job stays done; the kept journal row lets the identity worker
-            # (when idle) or start-up recovery mark the identity stale.
+            # The job stays done; the kept journal row lets the journal finisher
+            # or start-up recovery mark the identity stale.
             logger.warning(
                 "conversion identity write failed for %s: %s",
                 run.uuid_id,
@@ -1381,11 +1383,10 @@ class ConversionOrchestrator:
             run.transcoded_temp.unlink(missing_ok=True)
             if not run.journal_owns_temp:
                 run.tagged_temp.unlink(missing_ok=True)
-            if run.committed:
-                # Covers an exception after the commit; a hard crash there is
-                # covered by start-up evicting every uuid with a convert
-                # journal row (eviction always precedes the row's deletion).
-                self._evict(run.uuid_id)
+            if run.evict_left:
+                # An exception after the commit; start-up covers a hard crash there.
+                # Never twice: the track is free again, and a request would be refused.
+                self._evict(run)
         finally:
             self._release(reservation)
 
@@ -1605,14 +1606,27 @@ class ConversionOrchestrator:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
             raise ConversionFailed(SOURCE_DAMAGED_ERROR, retryable=False)
+        self._stop_if_killed(library, job_id, reason)
+        logger.warning(
+            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
+        )
+
+    def _stop_if_killed(self, library: Library, job_id: int, reason: str | None) -> None:
+        """A killed check stops the job: it says nothing about the file."""
         if reason == audio_identity.REASON_KILLED:
             self._raise_if_cancelled(library, job_id)
             if self._registry.closed:
                 raise _StoppedByShutdown()
             raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        logger.warning(
-            "conversion audio check unavailable for %s: %s", uuid_id, f"strict decode {reason}"
-        )
+
+    def _require_readable(
+        self, library: Library, job_id: int, exact: ExactAudioHash | ExactUnavailable
+    ) -> None:
+        """Refuse a new file whose audio cannot be read, whatever its format."""
+        if isinstance(exact, ExactUnavailable):
+            self._stop_if_killed(library, job_id, exact.reason)
+            if is_content_failure(exact.reason):
+                raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
 
     def _verify_lossless(
         self,
@@ -1626,7 +1640,7 @@ class ConversionOrchestrator:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
         check does not apply or cannot run. Raises ``ConversionFailed`` on a
-        killed check, a source change or a digest mismatch.
+        killed source check, a source change or a digest mismatch.
 
         A stored source hash that disagrees with the converted audio in any way
         (digest or sample rate/channels) is not trusted yet: the source is hashed
@@ -1645,21 +1659,8 @@ class ConversionOrchestrator:
             return False, None
         source_hash, generation = source_side.exact, source_side.generation
         temp_hash = identity.exact
-        for exact in (source_hash, temp_hash):
-            if not isinstance(exact, ExactAudioHash):
-                reason = "unsupported" if exact.state == "unsupported" else exact.reason
-                if reason == audio_identity.REASON_KILLED:
-                    self._raise_if_cancelled(library, job_id)
-                    if self._registry.closed:
-                        raise _StoppedByShutdown()
-                    raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        if not isinstance(temp_hash, ExactAudioHash) and getattr(temp_hash, "reason", None) in (
-            audio_identity.REASON_DECODE_ERROR,
-            audio_identity.REASON_PROBE_ERROR,
-            audio_identity.REASON_OUTPUT_ERROR,
-        ):
-            raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
         if not isinstance(source_hash, ExactAudioHash):
+            self._stop_if_killed(library, job_id, source_hash.reason)
             return self._check_unavailable(uuid_id, source_hash, source_side)
         if not isinstance(temp_hash, ExactAudioHash):
             return self._check_unavailable(uuid_id, temp_hash, source_side)
@@ -1684,11 +1685,7 @@ class ConversionOrchestrator:
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
-            if getattr(fresh, "reason", None) == audio_identity.REASON_KILLED:
-                self._raise_if_cancelled(library, job_id)
-                if self._registry.closed:
-                    raise _StoppedByShutdown()
-                raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
+            self._stop_if_killed(library, job_id, fresh.reason)
             # The stored digest disagreed with the converted audio and nothing
             # clears that: mark the stored identity stale so it is recomputed,
             # and fail so the original is kept.
@@ -1741,9 +1738,10 @@ class ConversionOrchestrator:
         if self.identity_signal is not None:
             self.identity_signal.notify()
 
-    def _evict(self, uuid_id: str) -> None:
+    def _evict(self, run: _Run) -> None:
         # Lazy re-warm: the next stream re-encodes from the new master.
-        evict_track_caches(uuid_id, self.cache, self.default_cache)
+        evict_track_caches(run.uuid_id, self.cache, self.default_cache)
+        run.evict_left = False
 
     def _raise_if_cancelled(self, library: Library, job_id: int) -> None:
         job = library.get_conversion_job(job_id)

@@ -895,9 +895,9 @@ def test_a_source_change_during_the_job_is_a_track_change_not_a_mismatch(
 # Not applicable (lossy target, lossy source, float source, a parameter change, a
 # multi-stream source) -> logged and skipped; the job still converts and the
 # fingerprint goes back to pending (the audio was not verified unchanged). A hash
-# that cannot run (tool missing, timeout, decode error) is not a mismatch: logged,
-# and the job proceeds unverified. A hash killed by a cancel or
-# shutdown stops the job.
+# that cannot run (tool missing, timeout) is not a mismatch: logged, and the job
+# proceeds unverified. A new file whose audio cannot be read is refused for every
+# target. A hash killed by a cancel or shutdown stops the job.
 
 LOGGER = "app.services.conversion"
 
@@ -1123,6 +1123,41 @@ def test_a_killed_hash_stops_the_job_and_keeps_the_original(
     assert job["status"] == "failed"
     assert job["error_text"] == conversion_module.AUDIO_CHECK_STOPPED_ERROR
     conv._assert_track_untouched(db, track, source, original)
+    assert db.list_journal_entries() == []
+    assert _identity(db, track.uuid_id) == before
+
+
+def _lossy_case(
+    tmp_path: Path, tools: _RecordedTools, reason: str
+) -> tuple[OwnedTestDatabase, Track, Path, dict | None, dict]:
+    """An ALAC master converted to MP3 while the new file's hash fails with ``reason``."""
+    tmp_path.mkdir(exist_ok=True)
+    spy = _ComputeSpy(rewrite_temp=_failed(reason), compute=tools.compute)
+    db, track, source, before, _spy, job = _run_case(
+        tmp_path, tools, "alac16.m4a", "mp3", 320, spy=spy
+    )
+    return db, track, source, before, must(job)
+
+
+@pytest.mark.parametrize(
+    "reason,error",
+    [
+        ("decode_error", conversion_module.AUDIO_UNREADABLE_ERROR),
+        ("probe_error", conversion_module.AUDIO_UNREADABLE_ERROR),
+        ("output_error", conversion_module.AUDIO_UNREADABLE_ERROR),
+        ("killed", conversion_module.AUDIO_CHECK_STOPPED_ERROR),
+    ],
+)
+def test_a_lossy_copy_whose_audio_was_not_read_keeps_the_original(
+    tmp_path: Path, tools: _RecordedTools, reason: str, error: str
+) -> None:
+    original = tools.fixture("alac16.m4a").path.read_bytes()
+
+    db, track, source, before, job = _lossy_case(tmp_path, tools, reason)
+
+    assert (job["status"], job["error_text"]) == ("failed", error)
+    conv._assert_track_untouched(db, track, source, original)
+    assert not source.with_suffix(".mp3").exists()
     assert db.list_journal_entries() == []
     assert _identity(db, track.uuid_id) == before
 
