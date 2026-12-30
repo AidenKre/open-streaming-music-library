@@ -120,11 +120,6 @@ final class MenuChoice extends MenuItem {
   final VoidCallback onTap;
 }
 
-/// A typed line between the items above and below it.
-final class MenuSeparator extends MenuItem {
-  const MenuSeparator();
-}
-
 /// The rows of a menu, for a [Sheet] from the bottom; a [Menu] has them on a
 /// paper of its own. A row is 44 pixels high, and higher where its words need
 /// more lines.
@@ -171,12 +166,7 @@ enum MenuWidth {
 
 double _roomBelow(MenuItem? last) => switch (last) {
   MenuChoice() => 6,
-  null ||
-  MenuHeader() ||
-  MenuCaption() ||
-  MenuAction() ||
-  MenuSplit() ||
-  MenuSeparator() => 8,
+  null || MenuHeader() || MenuCaption() || MenuAction() || MenuSplit() => 8,
 };
 
 /// A menu that [showMenu] places: [items] on a [MenuPaper].
@@ -323,7 +313,7 @@ class _RowsState extends State<_Rows> {
   }
 
   Object _nameOf(MenuItem item) => switch (item) {
-    MenuHeader() || MenuSeparator() => item.runtimeType,
+    MenuHeader() => MenuHeader,
     MenuCaption(:final words) => (MenuCaption, words),
     MenuAction(:final label) => (MenuAction, label),
     MenuSplit(:final left, :final right) => (left.label, right.label),
@@ -466,10 +456,6 @@ class _RowsState extends State<_Rows> {
           horizontal: margins.choices - _targetPastSlab.left,
         ),
         child: _ChoiceTarget(item, onPress: _press),
-      ),
-      MenuSeparator() => Padding(
-        padding: margins.rules,
-        child: const Rule(color: .borderStrong, seed: 60),
       ),
     };
   }

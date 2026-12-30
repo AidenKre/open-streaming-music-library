@@ -125,6 +125,7 @@ final downloadReconciliationServiceProvider =
       return DownloadReconciliationService(
         db: ref.read(databaseProvider),
         statusReader: manager.statusReader,
+        appFiles: ref.read(downloadDirectoryProvider),
         startRun: () =>
             ref.read(lastSyncsProvider.notifier).start(SyncJob.downloadCheck),
       );

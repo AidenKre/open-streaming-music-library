@@ -11,11 +11,19 @@ import 'package:frontend/api/history_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
+import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
+import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
+import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/local_reset_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -86,6 +94,8 @@ void main() {
   _storeTests();
   _libraryTests();
   _historyTests();
+  _listensOnlyTests();
+  _lossTests();
 }
 
 void _storeTests() {
@@ -133,6 +143,11 @@ Future<(ProviderContainer, AppDatabase)> _device(_Server server) async {
     offline: false,
     overrides: [
       tracksApiProvider.overrideWithValue(TracksApi(api: server.client)),
+      appInfoProvider.overrideWith(
+        (ref) async => const AppInfo(
+          features: FeatureBlocks(history: HistoryFeature(version: 1)),
+        ),
+      ),
     ],
   );
   await container.read(trackSyncProvider.future);
@@ -234,7 +249,7 @@ void _historyTests() {
   const stream = SyncStream.history;
 
   test('the listening history says at each sync that the server was restored, '
-      'and keeps its listens and its place', () async {
+      'and keeps its listens and its mark', () async {
     final server = _Server();
     final db = testDatabase();
     final token = await seedTestBinding(db);
@@ -257,6 +272,12 @@ void _historyTests() {
     expect(service.status.value.serverRegressed, isFalse);
 
     for (final latest in [1350, 1400]) {
+      // The first answer has the listen sent again.
+      if (latest == 1400) {
+        server.answers.add({
+          'acknowledged': [first],
+        });
+      }
       server.answers.add(
         _page(
           stream,
@@ -270,12 +291,125 @@ void _historyTests() {
       expect(service.status.value.serverRegressed, isTrue);
       final kept = await db.select(db.historyEvents).get();
       expect(kept.map((event) => event.eventUuid), [first]);
-      expect(await cursors.place(stream), (value: 1300, startMark: 'run-2'));
+      expect(await cursors.place(stream), (value: 0, startMark: 'run-2'));
     }
     expect(server.asked, [
       {'after': '0', 'limit': '200'},
-      for (var i = 0; i < 2; i++)
-        {'after': '1300', 'limit': '200', 'start_mark': 'run-2'},
+      {'after': '1300', 'limit': '200', 'start_mark': 'run-2'},
+      isEmpty, // the listen, sent again
+      {'after': '0', 'limit': '200', 'start_mark': 'run-2'},
     ]);
+  });
+}
+
+void _listensOnlyTests() {
+  const library = SyncStream.catalog;
+  const history = SyncStream.history;
+
+  test('answers without changes leave both marks as they were, so a restore '
+      'that cost only listens is said of the listens alone', () async {
+    final server = _Server();
+    final (container, db) = await _device(server);
+    final place = SyncCursorStore(db).place;
+    Future<SyncLine> sync(
+      Map<String, Object?> libraryAnswer,
+      Map<String, Object?> historyAnswer,
+    ) async {
+      server.answers.addAll([libraryAnswer, historyAnswer]);
+      await container.read(trackSyncProvider.notifier).sync();
+      await container.read(historySyncServiceProvider).runPass({'poll'});
+      return container.read(syncLineProvider);
+    }
+
+    const listen = '11111111-1111-4111-8111-111111111111';
+    expect(
+      await sync(
+        _page(library, [_track('a', 5)], latest: 5, mark: 'run-1'),
+        _page(history, [_listen(listen, 7)], latest: 7, mark: 'run-1'),
+      ),
+      const NoSyncLine(),
+    );
+    expect(
+      await sync(
+        _page(library, [], latest: 5, mark: 'run-2'),
+        _page(history, [], latest: 7, mark: 'run-2'),
+      ),
+      const NoSyncLine(),
+    );
+    expect(await place(library), (value: 5, startMark: 'run-1'));
+    expect(await place(history), (value: 7, startMark: 'run-1'));
+
+    expect(
+      await sync(
+        _page(library, [], latest: 5, mark: 'run-3'),
+        _page(history, [], latest: 6, mark: 'run-3', isRestored: true),
+      ),
+      const ListensRestoredLine(),
+    );
+    expect(await place(library), (value: 5, startMark: 'run-1'));
+    expect(server.asked.map((query) => query['start_mark']), [
+      null,
+      null,
+      for (var i = 0; i < 4; i++) 'run-1',
+    ]);
+  });
+}
+
+void _lossTests() {
+  test('the question before the reset asks for the listens when only the '
+      'library is known to be restored, and says when it got no '
+      'answer', () async {
+    const library = SyncStream.catalog;
+    const history = SyncStream.history;
+    const listen = '11111111-1111-4111-8111-111111111111';
+    final server = _Server();
+    final (container, db) = await _device(server);
+    final reset = container.read(localResetServiceProvider);
+    server.answers.addAll([
+      _page(library, [_track('a', 5)], latest: 5, mark: 'run-2'),
+      _page(history, [_listen(listen, 7)], latest: 7, mark: 'run-2'),
+      _page(library, [], latest: 5, mark: 'run-3', isRestored: true),
+    ]);
+    await container.read(trackSyncProvider.notifier).sync();
+    await container.read(historySyncServiceProvider).runPass({'poll'});
+    await container.read(trackSyncProvider.notifier).sync();
+    expect(container.read(syncLineProvider), const ServerRestoredLine());
+
+    server.answers.add({'unreadable': true});
+    expect(await reset.pendingLossSummaries(), [
+      LocalResetService.uncountedLossSummary,
+    ]);
+
+    // What this device knows to be unsent is named beside what it cannot
+    // count.
+    const unsent = '22222222-2222-4222-8222-222222222222';
+    final binding = await ServerBindingRepository(db).current();
+    await container
+        .read(historyRepositoryProvider)
+        .insertLocal(
+          binding!.localBindingId,
+          HistoryEventPayload(
+            eventUuid: unsent,
+            kind: 'play',
+            entityType: 'track',
+            entityRef: 't-1',
+            occurredAt: 1000,
+          ),
+        );
+    server.answers.add({'unreadable': true});
+    expect(await reset.pendingLossSummaries(), [
+      '1 unsent history event',
+      LocalResetService.uncountedLossSummary,
+    ]);
+
+    server.answers.add(
+      _page(history, [], latest: 6, mark: 'run-3', isRestored: true),
+    );
+    for (var i = 0; i < 2; i++) {
+      expect(await reset.pendingLossSummaries(), [
+        '2 history events that the restored server may not have',
+      ]);
+    }
+    expect(server.answers, isEmpty);
   });
 }

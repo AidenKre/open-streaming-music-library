@@ -141,27 +141,19 @@ void _absentPartTests() {
 void _titleTests() {
   testWidgets('each kind of title has its size, and stands beside Back or on a '
       'line below it', (tester) async {
+    const page = PageTitle('Tides', lineBelow: 'Mira Velde');
+    const beside = PageTitle(
+      'Tides',
+      isBesideExit: true,
+      lineBelow: 'Mira Velde',
+    );
+    const small = PageTitle('Tides', kind: .small, lineBelow: 'Mira Velde');
     for (final (size, title, step, isBesideExit) in [
-      (compactWindow, const PageTitle('Tides'), OsmlType.displayCompact, false),
-      (
-        compactWindow,
-        const PageTitle('Tides', isBesideExit: true),
-        OsmlType.displayCompact,
-        true,
-      ),
-      (wideWindow, const PageTitle('Tides'), OsmlType.display, true),
-      (
-        compactWindow,
-        const PageTitle('Tides', kind: .item),
-        OsmlType.displaySmall,
-        false,
-      ),
-      (
-        wideWindow,
-        const PageTitle('Tides', kind: .item),
-        OsmlType.displayLarge,
-        false,
-      ),
+      (compactWindow, page, OsmlType.displayCompact, false),
+      (compactWindow, beside, OsmlType.displayCompact, true),
+      (wideWindow, page, OsmlType.display, true),
+      (compactWindow, small, null, false),
+      (wideWindow, small, null, true),
     ]) {
       final spec = PageSpec(title: title, exit: .back, body: [pageRows(3)]);
       await _open(tester, spec, size: size);
@@ -169,61 +161,24 @@ void _titleTests() {
       final reason = '${title.kind} at ${size.width}';
       final exit = tester.getRect(exitButton());
       final place = tester.getRect(_title);
-      expect(tester.widget<Display>(_title).step, step, reason: reason);
+      final drawn = switch (tester.widget(_title)) {
+        Display(:final step) => step,
+        _ => null,
+      };
+      expect(drawn, step, reason: reason);
       expect(_areOnOneLine(exit, place), isBesideExit, reason: reason);
       if (isBesideExit) {
         expect(place.left, greaterThan(exit.right), reason: reason);
       } else {
         expect(place.top, greaterThanOrEqualTo(exit.bottom - 2));
       }
-    }
-  });
-
-  testWidgets('the lines of a title stand right above and below it', (
-    tester,
-  ) async {
-    for (final kind in PageTitleKind.values) {
-      final spec = PageSpec(
-        title: PageTitle(
-          'Salt and Signal',
-          kind: kind,
-          lineAbove: 'Library · Album',
-          lineBelow: 'Mira Velde',
-        ),
-        exit: .back,
-        body: [pageRows(3)],
+      final below = tester.getRect(find.text('Mira Velde'));
+      expect(below.top, greaterThanOrEqualTo(place.bottom - 8), reason: reason);
+      expect(
+        below.bottom,
+        lessThanOrEqualTo(tester.getRect(rowAt(0)).top),
+        reason: reason,
       );
-      for (final size in [compactWindow, wideWindow]) {
-        await _open(tester, spec, size: size);
-
-        final reason = '${kind.name} at ${size.width}';
-        final title = tester.getRect(_title);
-        final above = tester.getRect(
-          find.textContaining(
-            RegExp(r'library\s+·\s+album', caseSensitive: false),
-          ),
-        );
-        final below = tester.getRect(find.text('Mira Velde'));
-        final exit = tester.getRect(exitButton());
-        expect(above.bottom, lessThanOrEqualTo(title.top + 8), reason: reason);
-        expect(
-          above.top,
-          kind.hasOwnLine
-              ? greaterThan(exit.top)
-              : greaterThanOrEqualTo(exit.top),
-          reason: reason,
-        );
-        expect(
-          below.top,
-          greaterThanOrEqualTo(title.bottom - 8),
-          reason: reason,
-        );
-        expect(
-          below.bottom,
-          lessThanOrEqualTo(tester.getRect(rowAt(0)).top),
-          reason: reason,
-        );
-      }
     }
   });
 }
@@ -328,7 +283,7 @@ final _refreshedPages =
       (
         name: 'an album on compact',
         size: compactWindow,
-        title: const PageTitle('Tides', kind: .item, lineAbove: 'Album'),
+        title: const PageTitle('Tides'),
         exit: .back,
       ),
       (
@@ -340,7 +295,7 @@ final _refreshedPages =
       (
         name: 'an album on wide',
         size: wideWindow,
-        title: const PageTitle('Tides', kind: .item, lineAbove: 'Album'),
+        title: const PageTitle('Tides'),
         exit: .back,
       ),
       (
@@ -420,7 +375,7 @@ void _refreshTests() {
   testWidgets('a title too long for both wraps, and the refresh button stays '
       'in the window', (tester) async {
     final spec = PageSpec(
-      title: const PageTitle('Songs for a very long drive home', kind: .item),
+      title: const PageTitle('Songs for a very long drive home'),
       refresh: _refreshButton(),
       tonerPatch: const TonerPatch(),
       body: [pageRows(3)],
@@ -508,7 +463,7 @@ void _patchTests() {
       body: [pageRows(3)],
     );
     const beside = PageTitle('Up', isBesideExit: true);
-    for (final title in [null, beside, const PageTitle('Tides', kind: .item)]) {
+    for (final title in [null, beside, const PageTitle('Tides')]) {
       final bell = part('bell', width: 40);
       await _open(tester, spec(patch: null, title: title), bell: bell);
       final spoken = spokenLabels(tester);

@@ -8,6 +8,7 @@ import 'package:frontend/models/app/confirm_prompt.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/effects_queue.dart';
 import 'package:frontend/models/app/keep_while_open.dart';
+import 'package:frontend/models/app/sync_line.dart';
 import 'package:frontend/models/app/toast_message.dart';
 import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/byte_text.dart';
@@ -146,8 +147,10 @@ final _closedPageProvider = Provider.autoDispose<SyncStorageState>((ref) {
     parts: [for (final part in SyncPart.values) _partOf(ref, part, times)],
     recentSyncs: _recentSyncs(ref, times),
     libraryProblem: switch (ref.watch(syncLineProvider)) {
-      final line when line.isFailure => line.message,
-      _ => null,
+      SyncFailedLine(:final message) ||
+      SyncRefusedLine(:final message) ||
+      ServerRestoredLine(:final message) => message,
+      NoSyncLine() || SyncingLine() || ListensRestoredLine() => null,
     },
     usage: ref.watch(downloadedStatsProvider).value,
     volumeBytes: ref.watch(downloadsVolumeBytesProvider).value,

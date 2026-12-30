@@ -57,14 +57,16 @@ class UploadReview {
 
   /// The batch's items that are `review_ready` or `duplicate_conflict` (both
   /// need a decision) or in [keep], in the server's order, over every page.
-  /// Listed ZIP children of a local archive get a
-  /// local intent on the way, and every listed item's fresh state is mirrored
-  /// into its local review intent (see `mirrorReviewStates`).
+  /// A listed item without a local intent gets one on the way (see
+  /// `adoptListedItems`), and every fresh state is stored (see [_storeStates]).
   Future<List<UploadItem>> snapshot(
     String batchUuid, {
     Set<String> keep = const {},
   }) async {
     final token = await _token();
+    final checking = _checkingAmong(
+      await _intents.forBatches(token, {batchUuid}, _checkingStates),
+    );
     final result = <UploadItem>[];
     // The review page's read: like the person's own action, it waits for a
     // server check only within the gate's bound, and fails at once on a
@@ -75,9 +77,8 @@ class UploadReview {
       batchUuid,
       wait: BindingWait.forPendingVerdict,
     )) {
-      await _intents.adoptListedChildren(token, items);
-      await _intents.storeRetryable(token, items);
-      await _intents.mirrorReviewStates(token, items);
+      await _intents.adoptListedItems(token, items);
+      await _storeStates(token, items, checking);
       for (final item in items) {
         if (UploadStateGroup.reviewable.contains(item.state) ||
             keep.contains(item.itemUuid)) {
@@ -88,17 +89,55 @@ class UploadReview {
     return result;
   }
 
-  /// The item as the server has it now. A ready or conflicting item the
-  /// server has since ended is mirrored into its local intent, so the review
-  /// stops offering it; a submitted or committing intent is never overwritten.
+  /// The item as the server has it now; its state is stored in its local intent
+  /// (see [_storeStates]).
   Future<UploadItem> item(String itemUuid) async {
-    final item = await _api.getItem(itemUuid);
     final token = (await _binding.current())?.localBindingId;
-    if (token != null) {
-      await _intents.storeRetryable(token, [item]);
-      await _intents.mirrorReviewStates(token, [item]);
-    }
+    if (token == null) return _api.getItem(itemUuid);
+    final checking = _checkingAmong([?await _intents.find(token, itemUuid)]);
+    final item = await _api.getItem(itemUuid);
+    await _storeStates(token, [item], checking);
     return item;
+  }
+
+  /// Those that the server moves on by itself, before a review.
+  static final _checkingStates = UploadStateGroup.serverDriven.states
+      .difference(UploadStateGroup.reviewInFlight.states);
+
+  /// The state of each of [intents] that the server still takes or checks.
+  Map<String, UploadItemState> _checkingAmong(
+    List<UploadIntentRecord> intents,
+  ) => {
+    for (final intent in intents)
+      if (_checkingStates.contains(intent.state)) intent.itemUuid: intent.state,
+  };
+
+  /// Stores what the server said of [items] in their local intents, as
+  /// `mirrorReviewStates` does, and moves on those of [checking], as they were
+  /// when the read began. One that changed since keeps its state: the read can
+  /// be older than the change.
+  Future<void> _storeStates(
+    String token,
+    List<UploadItem> items,
+    Map<String, UploadItemState> checking,
+  ) async {
+    await _intents.storeRetryable(token, items);
+    await _intents.mirrorReviewStates(token, items);
+    for (final item in items) {
+      final before = checking[item.itemUuid];
+      if (before == null ||
+          before == item.state ||
+          UploadStateGroup.awaitingOrReceivingBytes.contains(item.state)) {
+        continue;
+      }
+      await _intents.update(
+        token,
+        [item.itemUuid],
+        lastState: Value(item.rawState),
+        lastErrorCode: Value(item.error?.code),
+        onlyIfStateIn: {before},
+      );
+    }
   }
 
   /// The picture inside the file; null when it has none or it could not be
