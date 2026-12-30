@@ -164,7 +164,7 @@ def login(database: Database, settings: Settings, username: str, password: str) 
     user = None
     if is_valid_username(username):
         user = database.get_user_by_username_key(username_key(username))
-    if user is None:
+    if user is None or not user["password_hash"]:  # empty: the account was closed
         verify_against_dummy(settings, password)
         raise InvalidCredentials("invalid credentials")
     ok = verify_password(settings, user["password_hash"], password)
