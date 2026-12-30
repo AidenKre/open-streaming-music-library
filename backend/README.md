@@ -714,7 +714,7 @@ The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CR
 
 - Signing in ends at once on every device. The running server then removes the files, the database rows and the covers.
 - The account's import folder is emptied once. Files put there afterwards stay.
-- An empty user row stays for about 15 minutes, while the server looks again for anything written late. Until it is gone nobody can sign up with that username, and it counts toward `OSML_MAX_USERS`. A restart removes it at once.
+- An empty user row stays for about 15 minutes, while the server looks again for anything written late. Until it is gone nobody can sign up with that username, and it counts toward `OSML_MAX_USERS`. A restart removes it at once, if the music disk is there.
 - While the music disk is not there, nothing is removed; removal goes on when it is back.
 - If a folder turns out to be a link, or to overlap another user's, the account stays closed and its files stay. The server's log says why.
 
