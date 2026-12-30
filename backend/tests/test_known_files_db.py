@@ -157,7 +157,7 @@ def _imported(
         owner_id=owner,
         operation_uuid=commit["op"],
         track=track,
-        stat=(len(content), 1, 1),
+        file_size=len(content),
         fingerprinter_present=False,
         work_removed=True,
         now=1_700_000_100,

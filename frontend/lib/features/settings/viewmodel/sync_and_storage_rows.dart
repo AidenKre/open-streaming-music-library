@@ -63,12 +63,16 @@ ActionRow _libraryRow(
     NoSyncLine() ||
     SyncingLine() ||
     SyncFailedLine() ||
-    SyncRefusedLine() => null,
+    SyncRefusedLine() ||
+    ListensRestoredLine() => null,
   },
   failure: switch (line) {
     SyncFailedLine(:final message) ||
     SyncRefusedLine(:final message) => message,
-    NoSyncLine() || SyncingLine() || ServerRestoredLine() => null,
+    NoSyncLine() ||
+    SyncingLine() ||
+    ServerRestoredLine() ||
+    ListensRestoredLine() => null,
   },
   onPressed: onPressed,
 );

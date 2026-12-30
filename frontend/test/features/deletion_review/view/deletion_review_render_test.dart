@@ -18,11 +18,7 @@ void main() {
 }
 
 const _page = PageTemplate(
-  PageSpec(
-    exit: .back,
-    title: PageTitle('Manage library', kind: .item),
-    body: [],
-  ),
+  PageSpec(exit: .back, title: PageTitle('Manage library'), body: []),
 );
 
 void _stateTests() {

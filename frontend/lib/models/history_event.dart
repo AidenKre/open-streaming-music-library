@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/app/value_equal.dart';
+import 'package:frontend/models/server_start_facts.dart';
 
 /// The history event kinds this app writes and reads, as stored and sent
 /// (`history_events.kind`, the wire `kind`). Strings, not an enum: a kind
@@ -145,26 +146,19 @@ class HistoryServerEvent {
 
 /// One GET /history/changes page.
 @immutable
-class HistoryPage {
+class HistoryPage extends ServerStartFacts {
   const HistoryPage({
     required this.events,
     required this.nextCursor,
     required this.latestRevision,
-    this.startMark,
-    this.isRestored = false,
+    super.startMark,
+    super.isRestored,
     this.servedBy,
   });
 
   final List<HistoryServerEvent> events;
   final int? nextCursor;
   final int latestRevision;
-
-  /// The mark of the server's current run; null when the answer carried none.
-  final String? startMark;
-
-  /// The server does not know the mark it was sent: it was restored from an
-  /// older copy, and the page holds nothing.
-  final bool isRestored;
 
   /// The server instance that served this page; null when the response
   /// carried no stamp.
