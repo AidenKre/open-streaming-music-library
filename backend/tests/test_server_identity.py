@@ -9,6 +9,7 @@ advertises it as ``/app/info`` -> ``server: {instance_id}``.
 import uuid
 from pathlib import Path
 
+from app.version import BREAKING_CHANGE_COUNT
 from tests.conftest import OpenAppClient
 from tests.schema_fixtures import open_database
 
@@ -48,7 +49,7 @@ def test_app_info_advertises_the_server_block(open_app_client: OpenAppClient) ->
     with open_app_client(music_dir="data-music", import_dir="data-import") as client:
         info = client.get("/app/info").json()
         stored = client.app.state.database.get_server_instance_id()
-    assert info["server"] == {"instance_id": stored, "breaking_change_count": 1}
+    assert info["server"] == {"instance_id": stored, "breaking_change_count": BREAKING_CHANGE_COUNT}
     _assert_uuid4(info["server"]["instance_id"])
     # Existing blocks are unchanged.
     assert "track" in info["entities"]
