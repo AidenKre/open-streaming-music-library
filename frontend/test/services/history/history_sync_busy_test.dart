@@ -124,7 +124,7 @@ void main() {
         await runner.whenIdle();
         expect(delays, hasLength(1));
         expect(delays.single, greaterThanOrEqualTo(const Duration(seconds: 1)));
-        expect(delays.single, BackoffSchedule.defaultSteps.first);
+        expect(delays.single, BackoffSchedule.steps.first);
       },
     );
 
@@ -197,7 +197,7 @@ void main() {
         );
         runner.request('timer');
         await runner.whenIdle();
-        expect(delays.single, BackoffSchedule.defaultSteps.first);
+        expect(delays.single, BackoffSchedule.steps.first);
       },
     );
   });

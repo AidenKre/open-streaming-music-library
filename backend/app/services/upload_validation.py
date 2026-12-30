@@ -25,6 +25,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.core.upload_states import HoldReason
 from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS, tag_match_key
 from app.database.database import Database
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.services import audio_identity, upload_errors
 from app.services.audio_identity import (
     AudioIdentity,
@@ -268,17 +269,7 @@ def probe_upload(
         "sample_rate_hz": meta.sample_rate_hz,
         "channels": meta.channels,
         "has_album_art": bool(meta.has_album_art),
-        "tags": {
-            "title": meta.title,
-            "artist": meta.artist,
-            "album": meta.album,
-            "album_artist": meta.album_artist,
-            "date": meta.date,
-            "year": meta.year,
-            "genre": meta.genre,
-            "track_number": meta.track_number,
-            "disc_number": meta.disc_number,
-        },
+        "tags": {spec.key: getattr(meta, spec.key) for spec in EDIT_FIELD_SPECS},
     }
 
 
@@ -448,20 +439,24 @@ def decide_fast_upload(
     exact_state: str,
     report_ok: bool,
     extension: str | None,
+    import_duplicates: bool,
+    person_decides: bool = False,
 ) -> FastDecision:
-    """What to do with a checked file of an Import without review upload; pure, so a Retry
-    meets the same rules. A library track with the same audio and the same title, artist and
-    album skips it; same audio with other tags, missing tags or an incomplete check holds it
-    (``HoldReason``); anything else is imported."""
+    """What to do with a checked file of an Import without review upload. A library track with
+    the same audio, title, artist and album skips it; same audio with other tags, missing tags
+    or an incomplete check holds it (``HoldReason``); anything else is imported. With
+    ``import_duplicates`` no match counts; with ``person_decides`` it is always held."""
+    if import_duplicates:
+        exact_matches = ()
     tags = detected_tags or {}
     file_key = tuple(tag_match_key(tags.get(name)) for name in ("title", "artist", "album"))
-    for match in exact_matches:
-        if (
-            tuple(tag_match_key(value) for value in (match.title, match.artist, match.album))
-            == file_key
-        ):
-            return FastDecision("skip", track_uuid=match.track_uuid)
-    if exact_matches:
+    first_by_tags = {
+        tuple(map(tag_match_key, (m.title, m.artist, m.album))): m for m in exact_matches[::-1]
+    }
+    same_tags = first_by_tags.get(file_key)
+    if same_tags is not None and not person_decides:
+        return FastDecision("skip", track_uuid=same_tags.track_uuid)
+    if exact_matches and same_tags is None:
         return FastDecision("hold", hold_reason=HoldReason.SAME_AUDIO_OTHER_TAGS)
     if file_key[0] is None or (
         file_key[1] is None and tag_match_key(tags.get("album_artist")) is None
@@ -469,7 +464,7 @@ def decide_fast_upload(
         return FastDecision("hold", hold_reason=HoldReason.NEEDS_TAGS)
     if exact_state != "current" or not report_ok or extension is None:
         return FastDecision("hold", hold_reason=HoldReason.CHECK_INCOMPLETE)
-    return FastDecision("commit")
+    return FastDecision("hold" if person_decides else "commit")
 
 
 def upload_check_level(database: Database, *, boot_id: str) -> str | None:
@@ -595,12 +590,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
     def _fast_upload(
         self, claimed: dict, detected_json: str, stored: Mapping[str, Any]
     ) -> tuple[_Decide, _CommitFields]:
-        """The ``decide`` and ``commit_fields`` handed to
-        ``finish_upload_validation`` for an item of an Import without review
-        upload: ``decide`` runs ``decide_fast_upload`` on the library copies and
-        the report found under the lock, with the file's tags, its exact state
-        and its extension; ``commit_fields`` freezes a server-made commit: empty
-        edits, no tags written, nothing acknowledged."""
+        """For ``finish_upload_validation``, for an item of an Import without review upload:
+        ``decide`` runs ``decide_fast_upload`` on what was found under the lock; ``commit_fields``
+        freezes a server-made commit: empty edits, no tags written, nothing acknowledged."""
         detected = json.loads(detected_json)
 
         def decide(exact_matches: Sequence[ExactMatchTags], report_json: str) -> FastDecision:
@@ -610,6 +602,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
                 exact_state=stored["exact_state"],
                 report_ok=json.loads(report_json)["status"] == "complete",
                 extension=validated_extension(detected),
+                import_duplicates=bool(claimed["import_duplicates"]),
+                person_decides=not claimed["auto_import"],
             )
 
         def commit_fields(row: dict, operation_uuid: str, new_uuid: str) -> dict:
@@ -718,9 +712,8 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             return [], True
 
     def _exact_layer_only(self, claimed: dict) -> bool:
-        """A fast item is checked on its exact layer only, when the identity
-        worker will compute its print later."""
-        return bool(claimed["auto_import"]) and self._identity_worker_enabled
+        """Whether a fast item's print is left to the identity worker."""
+        return bool(claimed["batch_auto_import"]) and self._identity_worker_enabled
 
     def _identity_columns(self, identity: AudioIdentity) -> dict:
         columns = staged_identity_columns(identity)
@@ -980,11 +973,9 @@ class UploadValidationWorker(PooledPollingWorker[dict]):
             )
             if (why := self._unfinished(token)) is not None:
                 return why
-            decide, commit_fields = (
-                self._fast_upload(claimed, detected_json, stored)
-                if claimed["auto_import"]
-                else (None, None)
-            )
+            decide, commit_fields = None, None
+            if claimed["batch_auto_import"]:
+                decide, commit_fields = self._fast_upload(claimed, detected_json, stored)
             done = self._database.finish_upload_validation(
                 owner_id=claimed["owner_id"],
                 item_uuid=claimed["item_uuid"],

@@ -13,6 +13,7 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
+import '../../helpers/app_lifecycle.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
@@ -81,14 +82,10 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      sendAppToBackground(tester);
       await tester.pump();
       expect(fake.visibility.last, isFalse);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      bringAppBack(tester);
       await tester.pump();
       expect(fake.visibility.last, isTrue);
       await teardownTree(tester);

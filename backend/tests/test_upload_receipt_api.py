@@ -26,7 +26,7 @@ from app.services.upload_receipt import ReceiptFiles
 from app.services.waiting_work import WaitingWork
 from tests.conftest import AppClient, OpenAppClient
 from tests.rows import must
-from tests.sqlite_helpers import sql_exec, sql_rows
+from tests.sqlite_helpers import sql_exec, sql_rows, sqlite_error
 from tests.upload_stream import Sent, put
 
 NOW = 1_700_000_000
@@ -1816,7 +1816,7 @@ def test_a_failed_completion_write_removes_the_source_and_returns_the_item(
     _batch, [it] = allocate(client, DATA)
 
     def fails(_item_uuid: str) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     slots, ledger, seen = _completion_fails_after_the_rename(client, monkeypatch, fails)
 
@@ -1889,9 +1889,7 @@ def test_a_busy_database_at_a_progress_write_does_not_end_the_transfer(
 ) -> None:
     _batch, [it] = allocate(client, DATA)
     slots = spy_slots(client)
-    calls = _progress_writes_fail_with(
-        client, monkeypatch, sqlite3.OperationalError("database is locked")
-    )
+    calls = _progress_writes_fail_with(client, monkeypatch, sqlite_error("database is locked"))
 
     sent = put(client, it, [DATA])
 
@@ -1919,7 +1917,7 @@ def test_a_progress_write_failing_for_another_reason_still_ends_the_transfer(
 
 
 def _busy(_item_uuid: str) -> NoReturn:
-    raise sqlite3.OperationalError("database is locked")
+    raise sqlite_error("database is locked")
 
 
 def test_a_final_write_busy_twice_is_tried_again_and_the_item_is_received(
@@ -1965,7 +1963,7 @@ def test_a_final_write_busy_on_every_try_keeps_the_file_until_the_fourth_has_fai
 
     def busy(item_uuid: str) -> NoReturn:
         present.append(len(files_under_uploads(client)))
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     _completion_fails_after_the_rename(client, monkeypatch, busy)
 
@@ -2019,7 +2017,7 @@ def _end_writes_busy(
     def end(item_uuid: str, **kwargs: object) -> bool:
         calls.append(item_uuid)
         if len(calls) <= busy_tries:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(item_uuid, **kwargs)
 
     monkeypatch.setattr(db, "end_upload_receipt", end)
@@ -2191,7 +2189,7 @@ def _closing_write_refused(
     def end(item_uuid: str, **kwargs: object) -> bool:
         calls.append("end")
         if full[0]:
-            raise sqlite3.OperationalError(error)
+            raise sqlite_error(error)
         return real_end(item_uuid, **kwargs)
 
     def release(reservation_id: int) -> bool:
@@ -2346,7 +2344,7 @@ def test_a_release_refused_after_the_late_closing_write_landed_is_retried_withou
         if refuse[0]:
             refuse[0] = False
             calls.append("release")
-            raise sqlite3.OperationalError(FULL_DB)
+            raise sqlite_error(FULL_DB)
         return spied(reservation_id)
 
     monkeypatch.setattr(db, "release_storage", release)
@@ -2512,7 +2510,7 @@ def test_a_late_closing_write_refused_for_a_new_reason_writes_one_new_line(
         try:
             return refusing(item_uuid, **kwargs)
         except sqlite3.OperationalError:
-            raise sqlite3.OperationalError(reason[0]) from None
+            raise sqlite_error(must(reason[0])) from None
 
     monkeypatch.setattr(db, "end_upload_receipt", end)
     with caplog.at_level("WARNING", logger="uvicorn.error"):
@@ -2544,7 +2542,7 @@ def test_a_release_refused_after_the_closing_write_landed_is_done_later(
     def release(reservation_id: int) -> bool:
         if refuse[0]:
             calls.append("release")
-            raise sqlite3.OperationalError(FULL_DB)
+            raise sqlite_error(FULL_DB)
         return spied(reservation_id)
 
     monkeypatch.setattr(db, "release_storage", release)
@@ -2578,7 +2576,7 @@ def _releases_refused(
         released.append(reservation_id)
         if refuse[0]:
             calls.append("release")
-            raise sqlite3.OperationalError(error)
+            raise sqlite_error(error)
         return real(reservation_id)
 
     monkeypatch.setattr(db, "release_storage", release)
@@ -2638,7 +2636,7 @@ def test_overlapping_attempts_of_one_item_write_each_reason_once_until_the_last_
     def end(item_uuid: str, **kwargs: object) -> bool:
         reason = refusal.setdefault(kwargs["part_path"], first[0])
         if reason is not None:
-            raise sqlite3.OperationalError(reason)
+            raise sqlite_error(reason)
         return landing(item_uuid, **kwargs)
 
     monkeypatch.setattr(db, "end_upload_receipt", end)
@@ -2684,7 +2682,7 @@ def test_a_hold_whose_claim_was_refused_and_whose_release_was_refused_is_release
 
     def begin(item_uuid: str, **kwargs: object) -> bool:
         if claim == "busy":
-            raise sqlite3.OperationalError(BUSY_DB)
+            raise sqlite_error(BUSY_DB)
         _force_state(client, item_uuid, "receiving", lease_boot_id="another-transfer")
         return False
 

@@ -11,9 +11,9 @@ from httpx import Headers
 
 from app.database.tracks import SIZE_UNCHANGED
 from app.models import Track, TrackMetaData
-from app.services import audio_identity, metadata, track_source
+from app.services import EncoderCoordinator, audio_identity, metadata, track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, EncodeResult
+from app.services.encoder_coordinator import EncodeCause, EncodeResult, SourceAudio
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane, ToolOptions
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.conftest import AppClient
@@ -1027,7 +1027,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=96,
+            source_audio=SourceAudio(None, 96),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1047,7 +1047,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=192,
+            source_audio=SourceAudio(None, 192),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1065,7 +1065,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "128",
-            source_bitrate_kbps=320,
+            source_audio=SourceAudio(None, 320),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1079,7 +1079,7 @@ class TestBitratePassthrough:
     def test_transcodes_when_source_bitrate_unknown(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """None source_bitrate_kbps + ffprobe fails → transcode proceeds."""
+        """An unknown bitrate + ffprobe fails → transcode proceeds."""
         source = tmp_path / "track.mp3"
         source.write_bytes(b"not-real-audio")  # ffprobe will fail on this
         probes = _record_probes(monkeypatch, _PROBE_FAILED)
@@ -1088,7 +1088,6 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "192",
-            source_bitrate_kbps=None,
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1107,7 +1106,7 @@ class TestBitratePassthrough:
         result = coordinator.encode_for_stream(
             "uuid-a",
             "original",
-            source_bitrate_kbps=256,
+            source_audio=SourceAudio(None, 256),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1131,7 +1130,7 @@ class TestBitratePassthrough:
         first = coordinator.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
@@ -1146,7 +1145,7 @@ class TestBitratePassthrough:
         second = coordinator.encode_for_stream(
             "uuid-a",
             "320",
-            source_bitrate_kbps=64,
+            source_audio=SourceAudio(None, 64),
             owner_id=ADMIN_OWNER,
             cause=EncodeCause.STREAM,
             held=ToolLane.PLAYBACK,
