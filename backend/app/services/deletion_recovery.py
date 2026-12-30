@@ -9,12 +9,14 @@ from collections.abc import Collection
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
+from app.core.journaled_file import JournaledFile
 from app.core.operator_log import operator_logger
 from app.database.database import Database
 from app.library import library_root
 from app.services import file_ops
 from app.services.deletion_worker import _EXTENSION, ArtRelease, DeletionExecutor
 from app.services.encoded_cache import TrackCaches
+from app.services.keyed_locks import LocksBusy
 from app.services.master_paths import (
     MasterState,
     check_master_path,
@@ -100,7 +102,7 @@ def _verdict(database: Database, row: dict, user: dict, music_library_dir: Path)
         return _KEEP
     if row["master_missing"] == 1:
         return _CLEAR
-    identity = (row["src_dev"], row["src_ino"], row["src_size"])
+    identity = JournaledFile.in_row(row)
     original = Path(row["original_path"])
     master = check_master_path(music_library_dir, user, row["original_path"]).state
     if master is MasterState.REJECTED:
@@ -113,8 +115,6 @@ def _verdict(database: Database, row: dict, user: dict, music_library_dir: Path)
         return _KEEP
     quarantine = Path(row["quarantine_path"])
     q_state = quarantine_state(quarantine, identity)
-    if q_state == "ours" and not is_journaled_file(quarantine, identity):
-        q_state = "other"
 
     if o_state == "ours":
         if q_state in ("free", "other"):
@@ -166,24 +166,20 @@ def settle_uncommitted_journal(
     propagate: the caller decides (startup logs and keeps; the executor keeps).
     With ``held`` the caller already holds the track lock (never re-acquired)."""
     owner, uuid_id = row["owner_id"], row["uuid_id"]
-    lock = None
-    if not held:
-        lock = track_locks.lock_for(uuid_id)
-        if not lock.acquire(timeout=lock_timeout_s):
-            return False
+    lock = contextlib.nullcontext() if held else track_locks.lock_all((uuid_id,), lock_timeout_s)
     try:
-        user = database.get_user(owner)
-        if user is None or user["deleting_at"] is not None:
-            return False
-        if _verdict(database, row, user, music_library_dir) != _CLEAR:
-            return False
-        database.clear_deletion_journal(
-            owner_id=owner, operation_uuid=row["operation_uuid"], uuid_id=uuid_id
-        )
-        return True
-    finally:
-        if lock is not None:
-            lock.release()
+        with lock:
+            user = database.get_user(owner)
+            if user is None or user["deleting_at"] is not None:
+                return False
+            if _verdict(database, row, user, music_library_dir) != _CLEAR:
+                return False
+            database.clear_deletion_journal(
+                owner_id=owner, operation_uuid=row["operation_uuid"], uuid_id=uuid_id
+            )
+            return True
+    except LocksBusy:
+        return False
 
 
 def reconcile_deletion_journals(
@@ -277,35 +273,33 @@ def put_back_unrecorded(
         {"quarantine_path": path, "owner_id": owner, "operation_uuid": op, "uuid_id": uuid_id},
     ):
         return False
-    lock = track_locks.lock_for(uuid_id)
-    if not lock.acquire(timeout=0):
-        return False
     try:
-        again = database.read_deletion_target(uuid_id, owner_id=owner)
-        if again["state"] != "live" or again["file_path"] != facts["file_path"]:
-            return False
-        if (
-            check_master_path(music_library_dir, user, facts["file_path"]).state
-            is not MasterState.MISSING
-        ):
-            return False
-        st = os.lstat(path)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-            return False
+        with track_locks.lock_all((uuid_id,), 0):
+            again = database.read_deletion_target(uuid_id, owner_id=owner)
+            if again["state"] != "live" or again["file_path"] != facts["file_path"]:
+                return False
+            if (
+                check_master_path(music_library_dir, user, facts["file_path"]).state
+                is not MasterState.MISSING
+            ):
+                return False
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                return False
 
-        def in_use(p: Path) -> bool:
-            return database.track_path_in_use(str(p), owner_id=owner, exclude_uuid=uuid_id)
+            def in_use(p: Path) -> bool:
+                return database.track_path_in_use(str(p), owner_id=owner, exclude_uuid=uuid_id)
 
-        if in_use(original):
-            return False
-        return put_back_file(
-            original,
-            Path(path),
-            prove_identity=(st.st_dev, st.st_ino, st.st_size),
-            in_use=in_use,
-        )
-    finally:
-        lock.release()
+            if in_use(original):
+                return False
+            return put_back_file(
+                original,
+                Path(path),
+                prove_identity=JournaledFile.of(st),
+                in_use=in_use,
+            )
+    except LocksBusy:
+        return False
 
 
 class DeletionJanitor:
@@ -329,11 +323,9 @@ class DeletionJanitor:
         if row["master_missing"] == 0:
             if not quarantine_trusted(self._music_library_dir, row):
                 return False
-            identity = (row["src_dev"], row["src_ino"], row["src_size"])
-            quarantine = Path(row["quarantine_path"])
-            state = quarantine_state(quarantine, identity)
+            state = quarantine_state(Path(row["quarantine_path"]), JournaledFile.in_row(row))
             if state == "ours":
-                return is_journaled_file(quarantine, identity)
+                return True
             if state != "free":
                 return False
             # Unknown presence is never "gone": an unmounted
