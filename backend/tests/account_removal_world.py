@@ -19,7 +19,7 @@ from app.config import Settings
 from app.database.database import Database
 from app.services.account_removal import AccountRemovalWorker
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services.disk_marks import write_disk_marks_once
+from app.services.disk_marks import create_disk_marks_if_none
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.transcoder import QUALITY_BITRATES_KBPS
 from app.services.user_delete import DeletePaths
@@ -194,7 +194,7 @@ def build(tmp_path: Path) -> Removal:
     _loose_files(removal, uuids)
     row = must(db.get_cover_art_by_id(sam_only))
     world.files["sam_art"] = row.file_path
-    write_disk_marks_once(db, settings.music_library_dir, settings.user_import_dir)
+    create_disk_marks_if_none(db, settings.music_library_dir, settings.user_import_dir)
     return removal
 
 
