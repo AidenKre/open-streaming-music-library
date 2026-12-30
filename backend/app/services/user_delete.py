@@ -206,7 +206,7 @@ def _remove_tree(root: Path) -> int:
 def _remove_folders(db: Database, user: dict, paths: DeletePaths) -> int:
     roots = _user_roots(user, paths)
     removed = 0
-    # Once only: the username is free, so the folder may be filled for a new person.
+    # Once only: files put there afterwards may be meant for the next person of that name.
     if not db.import_folder_removed(user["id"]):
         for base, name in roots:
             if base == paths.user_import_dir:
