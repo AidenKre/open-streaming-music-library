@@ -74,30 +74,17 @@ class DamagedDownloadsSection extends StatelessWidget {
 
   String get _sentence {
     final count = state.damaged.length;
-    final (what, they, stream, are, them) = count == 1
-        ? (
-            '1 download couldn’t be played (the file looks damaged)',
-            'It',
-            'streams',
-            'is',
-            'it',
-          )
-        : (
-            '${formatCount(count)} downloads couldn’t be played '
-                '(the files look damaged)',
-            'They',
-            'stream',
-            'are',
-            'them',
-          );
+    final what = count == 1
+        ? '1 download couldn’t be played (the file looks damaged).'
+        : '${formatCount(count)} downloads couldn’t be played '
+              '(the files look damaged).';
     if (state.isOffline) {
-      return '$what. $they $are skipped while offline. '
-          'Re-download $them when you are back online.';
+      return '$what Skipped while offline. '
+          'Re-download when you are back online.';
     }
     return state.isWaitingForServer
-        ? '$what. $they $are skipped until the server answers. '
-              'Re-download $them then.'
-        : '$what. $they $stream until you re-download $them.';
+        ? '$what Skipped until the server answers. Re-download then.'
+        : '$what Streamed until downloaded again.';
   }
 
   Widget _rowOf(DamagedDownloadRow row) => redownloadRow(

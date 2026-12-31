@@ -38,8 +38,8 @@ abstract interface class DownloadsCommands {
   void pressClear();
 
   /// Downloads the changed track [id] again, in the quality it has. The old
-  /// file stays until the new one is there. The toast says that it is queued,
-  /// or that it could not be.
+  /// file stays until the new one is there. A toast comes only when it could
+  /// not be queued.
   void pressRedownloadChanged(String id);
 
   /// Does what [pressRedownloadChanged] does for each changed track that does
@@ -53,7 +53,7 @@ abstract interface class DownloadsCommands {
   /// stays.
   void pressDismissAllChanged();
 
-  /// Downloads the damaged track [id] again, in the quality it has. Its toast
+  /// Downloads the damaged track [id] again, in the quality it has. A toast
   /// comes only when it could not be queued.
   void pressRedownloadDamaged(String id);
 

@@ -59,7 +59,8 @@ final class DownloadsState extends ValueEqual {
   /// '192 kbps').
   final String quality;
 
-  /// Each list of jobs is in the order in which they were queued.
+  /// Each list of jobs is in the order in which they were queued, but in
+  /// [finished] the failed ones come before the saved ones.
   final List<ActiveDownloadRow> active;
   final List<QueuedDownloadRow> queued;
   final List<FinishedDownloadRow> finished;

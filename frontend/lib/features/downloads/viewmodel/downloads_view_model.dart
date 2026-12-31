@@ -79,11 +79,8 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
       if (row.offersRedownload) row.id,
   });
 
-  void _redownloadChanged(Iterable<TrackUI> tracks) => _redownload(
-    tracks,
-    _downloads.redownloadStale,
-    queuedMessage: redownloadQueuedMessage,
-  );
+  void _redownloadChanged(Iterable<TrackUI> tracks) =>
+      _redownload(tracks, _downloads.redownloadStale);
 
   @override
   void pressDismissChanged(String id) => _dismiss([
@@ -115,7 +112,7 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
   });
 
   void _redownloadDamaged(Iterable<TrackUI> tracks) =>
-      _redownload(tracks, _downloads.redownloadDamaged, queuedMessage: null);
+      _redownload(tracks, _downloads.redownloadDamaged);
 
   @override
   void pressDeleteDamaged(String id) {
@@ -133,13 +130,12 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
       tracks?.where((track) => ids.contains(track.uuidId)) ?? const [];
 
   /// Downloads [offered] again with [redownload], and tells how many could not
-  /// be queued or, when all are, [queuedMessage].
+  /// be queued.
   void _redownload(
     Iterable<TrackUI> offered,
     Future<int> Function(List<TrackUI>, {required String fallbackQuality})
-    redownload, {
-    required String? queuedMessage,
-  }) {
+    redownload,
+  ) {
     final tracks = [...offered];
     if (tracks.isEmpty) return;
     _run(() async {
@@ -147,8 +143,7 @@ class DownloadsViewModel extends ViewModel<DownloadsState>
         tracks,
         fallbackQuality: _reading.quality,
       );
-      return redownloadResultMessage((failed: failed, total: tracks.length)) ??
-          queuedMessage;
+      return redownloadResultMessage((failed: failed, total: tracks.length));
     }, failure: redownloadFailedMessage);
   }
 

@@ -28,9 +28,7 @@ DownloadsState buildDownloadsState(DownloadsReading reading) {
         if (job.status case final Active status) _activeRow(job, status),
     ],
     queued: _queuedRows(reading),
-    finished: [
-      for (final job in jobs) ?_finishedRow(job, canDownload: canDownload),
-    ],
+    finished: _finishedRows(jobs, canDownload: canDownload),
     changed: [
       for (final track in reading.changed)
         _changedRow(
@@ -124,6 +122,20 @@ QueuedAlbumRow _queuedAlbumRow(
     unplayableCodec: codecs.isEmpty ? null : codecs.join(' or '),
     expectedBytes: knownTotal(jobs.map((job) => job.expectedBytes)),
   );
+}
+
+/// The failed rows first, so that they are not lost among the saved ones.
+List<FinishedDownloadRow> _finishedRows(
+  List<DownloadJob> jobs, {
+  required bool canDownload,
+}) {
+  final rows = [
+    for (final job in jobs) ?_finishedRow(job, canDownload: canDownload),
+  ];
+  return [
+    ...rows.whereType<FailedDownloadRow>(),
+    ...rows.where((row) => row is! FailedDownloadRow),
+  ];
 }
 
 /// Null for a job that has not ended.
