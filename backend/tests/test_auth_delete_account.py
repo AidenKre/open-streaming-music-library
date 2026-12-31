@@ -182,6 +182,7 @@ def test_no_session_answers_the_usual_401(app_client: AppClient) -> None:
     response = app_client.post("/auth/delete-account", json={"password": PASSWORD})
 
     assert _error(response) == (401, "auth_required")
+    assert response.headers["WWW-Authenticate"] == "Bearer"  # refused before the route
 
 
 # ── the mark ────────────────────────────────────────────────────────────────
