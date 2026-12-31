@@ -196,7 +196,7 @@ void _handedOverTests() {
     final h = await DuplicatesHarness.opened(manager: deletions.manager);
     await h.offers((state) => state.canDelete);
     await deletions.submitAll([('m2', 1)]);
-    await _expectHeld(h, 'Not sent yet');
+    await _expectHeld(h, 'Waiting for the server');
   });
 
   for (final (jobStatus, itemStatus, status) in [
@@ -235,7 +235,7 @@ void _handedOverTests() {
         final h = await DuplicatesHarness.opened(manager: deletions.manager);
         await _expectHeld(
           h,
-          'Sent, but the answer was lost. The app will ask what happened.',
+          'No answer from the server. The app will ask what happened.',
         );
       },
     );

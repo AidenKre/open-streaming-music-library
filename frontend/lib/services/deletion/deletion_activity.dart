@@ -36,7 +36,7 @@ String _idOf(String operationUuid) => 'deletion:$operationUuid';
 ) => switch (phase) {
   DeleteJobPhase.submitting => (
     ActivitySeverity.info,
-    'Deletion of $tracks not sent yet',
+    'Deletion of $tracks waits for the server',
   ),
   DeleteJobPhase.accepted ||
   DeleteJobPhase.running => (ActivitySeverity.info, 'Deleting $tracks'),

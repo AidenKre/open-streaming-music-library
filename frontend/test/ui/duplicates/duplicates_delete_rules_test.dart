@@ -493,14 +493,14 @@ void main() {
         [
           _job('op', DeleteJobPhase.submitting, ['b1']),
         ],
-        'Not sent yet',
+        'Waiting for the server',
       ),
       (
         'unconfirmed',
         [
           _job('op', DeleteJobPhase.unconfirmed, ['b1']),
         ],
-        'Sent, but the answer was lost. The app will ask what happened.',
+        'No answer from the server. The app will ask what happened.',
       ),
       (
         'accepted with no items yet',
@@ -624,7 +624,7 @@ void main() {
           ),
           _job('op-2', DeleteJobPhase.submitting, ['a1']),
         ],
-        'Not sent yet',
+        'Waiting for the server',
       ),
     ];
 

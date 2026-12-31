@@ -278,10 +278,10 @@ void _whatHappensNextTests() {
     });
 
     test('a deletion that is not sent, and one whose answer was lost', () {
-      expect(jobPhaseText(DeleteJobPhase.submitting), 'Not sent yet');
+      expect(jobPhaseText(DeleteJobPhase.submitting), 'Waiting for the server');
       expect(
         jobPhaseText(DeleteJobPhase.unconfirmed),
-        'Sent, but the answer was lost. The app will ask what happened.',
+        'No answer from the server. The app will ask what happened.',
       );
     });
 

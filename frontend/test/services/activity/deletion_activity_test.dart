@@ -95,8 +95,8 @@ void _notSentTests() {
       expect(
         [for (final item in items) (item.severity, item.title)],
         [
-          (ActivitySeverity.info, 'Deletion of 3 tracks not sent yet'),
-          (ActivitySeverity.info, 'Deletion of tracks not sent yet'),
+          (ActivitySeverity.info, 'Deletion of 3 tracks waits for the server'),
+          (ActivitySeverity.info, 'Deletion of tracks waits for the server'),
         ],
       );
     });

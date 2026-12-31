@@ -75,9 +75,9 @@ String deleteItemOutcomeText(DeleteJobItem item) => switch (item.status) {
 
 /// Where a whole delete job stands.
 String jobPhaseText(DeleteJobPhase phase) => switch (phase) {
-  DeleteJobPhase.submitting => 'Not sent yet',
+  DeleteJobPhase.submitting => 'Waiting for the server',
   DeleteJobPhase.unconfirmed =>
-    'Sent, but the answer was lost. The app will ask what happened.',
+    'No answer from the server. The app will ask what happened.',
   DeleteJobPhase.rejected => 'The server refused the request',
   DeleteJobPhase.accepted => 'Accepted by the server',
   DeleteJobPhase.running => 'Deleting',
