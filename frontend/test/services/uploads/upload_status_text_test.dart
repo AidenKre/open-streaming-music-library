@@ -702,7 +702,9 @@ void main() {
 
     test('a sending run with nothing left to do reads as a finished one: no '
         'pause line, connected or not', () {
-      final finished = UploadRunSummary(run('sending'), {.imported: 3});
+      final finished = UploadRunSummary(run('sending', prepared: 3), {
+        .imported: 3,
+      });
       expect(finished.nothingLeftToDo, isTrue);
       expect(runLine(finished, connected: false), isNull);
       expect(runLine(finished, connected: true), isNull);
