@@ -67,7 +67,7 @@ def _live(world: World, uuid_id: str) -> dict[str, int]:
 
 def _end_next_item(world: World, status: str) -> None:
     item = must(world.db.claim_next_deletion_item(boot_id=BOOT))
-    del item["base_revision"]
+    del item["base_revision"], item["must_remain"]
     assert world.db.finish_deletion_item(**item, boot_id=BOOT, status=status)
 
 
@@ -86,6 +86,7 @@ def test_a_track_is_live_again_once_its_own_item_ended_without_deleting_it(world
     assert _live(world, a) == {a: 0, b: 1}
 
     item = must(world.db.claim_next_deletion_item(boot_id=BOOT))
+    del item["must_remain"]
     journaled = world.db.begin_track_deletion(
         **item,
         boot_id=BOOT,
