@@ -156,19 +156,27 @@ void _swapTests() {
     expect(plugin.playingAddress.path, '/tracks/u5/stream');
   });
 
-  test('while another queue is loaded: the new queue is not touched', () async {
-    final (:engine, :plugin) = await _loaded();
-    final held = plugin.heldInsert = Completer<void>();
-    await engine.rebuildCurrentSource('320', _place);
-    await pumpEventQueue();
+  for (final (call, before) in [
+    ('insert 2', <String>[]),
+    ('seek 42 s in 2', ['insert 2']),
+  ]) {
+    test('while another queue is loaded during "$call": nothing more is done '
+        'to the new queue', () async {
+      final (:engine, :plugin) = await _loaded();
+      final held = plugin.held[call] = Completer<void>();
+      await engine.rebuildCurrentSource('320', _place);
+      await pumpEventQueue();
 
-    await engine.setSeed([_entry(7, 0)], currentItemId: 7);
-    held.complete();
-    await engine.whenApplied();
-    await pumpEventQueue();
+      await engine.setSeed([
+        for (final (at, id) in [7, 8, 6].indexed) _entry(id, at),
+      ], currentItemId: 7);
+      held.complete();
+      await engine.whenApplied();
+      await pumpEventQueue();
 
-    expect(plugin.calls, ['insert 2', 'load']);
-  });
+      expect(plugin.calls, [...before, call, 'load']);
+    });
+  }
 }
 
 final _steps = <String, Future<void> Function(JustAudioEngine)>{

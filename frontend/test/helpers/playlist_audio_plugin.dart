@@ -19,8 +19,9 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
   final heard = <Object?>[];
   bool hasRunOut = false;
 
-  /// When set, the next insert is done only once this completes.
-  Completer<void>? heldInsert;
+  /// The calls that are done only once these complete, by their text in
+  /// [calls].
+  final held = <String, Completer<void>>{};
 
   @override
   int? currentIndex;
@@ -33,6 +34,11 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
 
   /// The source it stands on breaks.
   void fail() => _errors.add(ja.PlayerException(0, 'broken', currentIndex));
+
+  Future<void> _told(String call) async {
+    calls.add(call);
+    await held.remove(call)?.future;
+  }
 
   void _standOn(int index) {
     heard.add(_sources[index].tag);
@@ -60,10 +66,7 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
 
   @override
   Future<void> insertAudioSource(int index, ja.AudioSource source) async {
-    calls.add('insert $index');
-    final held = heldInsert;
-    heldInsert = null;
-    await held?.future;
+    await _told('insert $index');
     _sources.insert(index, source as ja.UriAudioSource);
     if (index <= currentIndex!) _report(currentIndex! + 1);
   }
@@ -86,7 +89,7 @@ class PlaylistAudioPlugin extends RestingAudioPlugin {
 
   @override
   Future<void> seek(Duration? position, {int? index}) async {
-    calls.add('seek ${position?.inSeconds} s in $index');
+    await _told('seek ${position?.inSeconds} s in $index');
     this.position = position ?? Duration.zero;
     if (index != null) _standOn(index);
   }
