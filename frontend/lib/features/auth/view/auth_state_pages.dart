@@ -3,8 +3,6 @@ import 'package:frontend/features/auth/view/auth_state_page.dart';
 import 'package:frontend/models/condition_texts.dart';
 import 'package:frontend/ui/design/button.dart';
 
-const _deletionLead = 'This deletes, on this device only:';
-
 /// Under what is deleted, on a reset that also disconnects.
 const _serverIsKept =
     'Your library on the server is not touched. You will be asked for the '
@@ -38,7 +36,7 @@ AuthStatePage olderDataPage(AuthCommands commands) => AuthStatePage(
   message:
       'The data on this device comes from an older version of the app, and '
       'this version cannot open it.',
-  deletionLead: _deletionLead,
+  deletionLead: 'This deletes, on this device only:',
   footnote: _serverIsKept,
   buttons: [_resetAndDisconnect(commands.reset)],
 );
@@ -79,7 +77,7 @@ AuthStatePage blockedPage(AuthBlocked state, AuthCommands commands) {
   return AuthStatePage(
     title: texts.title,
     message: texts.detail,
-    deletionLead: offersReset ? _deletionLead : null,
+    deletionLead: offersReset ? 'A reset deletes, on this device only:' : null,
     buttons: [
       for (final answer in state.answers.reversed)
         switch (answer) {

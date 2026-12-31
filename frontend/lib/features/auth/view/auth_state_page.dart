@@ -20,6 +20,9 @@ const _deleted = [
 /// Where the card and what is on it stand, as drawn.
 typedef _Measures = ({
   double top,
+
+  /// The least one of a card that offers a reset. Any other is as high as what
+  /// it says.
   double height,
   EdgeInsets inCard,
   OsmlType titleStep,
@@ -115,7 +118,7 @@ class AuthStatePage extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: AuthColumns.cardWidth),
             child: AuthCard.tapedAcross(
               padding: measures.inCard,
-              minHeight: measures.height,
+              minHeight: deletionLead == null ? 0 : measures.height,
               child: _content(context, layout, measures),
             ),
           ),

@@ -144,6 +144,16 @@ void _stateTableTest() {
       if (row.state is! AuthConnect && row.state is! AuthSignIn) {
         final drawn = row.isOnCard ? findsOneWidget : findsNothing;
         expect(find.byType(AuthCard), drawn, reason: reason);
+        if (row.isOnCard) {
+          // As high as drawn with the list, else as what it says.
+          expect(
+            tester.getSize(find.byType(AuthCard)).height,
+            _listingStates.contains(row.state)
+                ? greaterThanOrEqualTo(520)
+                : lessThan(520),
+            reason: reason,
+          );
+        }
       }
     }
   });
