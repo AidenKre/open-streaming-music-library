@@ -12,7 +12,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from app.core.operator_log import operator_logger
+from app.core.sqlite_codes import primary_result_code
 from app.database.core import DatabaseCore
+
+_START_OVER = "Back it up and start with a fresh APP_DATA_DIR."
 
 
 class SchemaVersionRefused(Exception):
@@ -41,8 +44,7 @@ class SchemaVersionRefused(Exception):
         else:
             message = (
                 f"This database has schema {found_version}; this server reads "
-                f"schema {supported_version}. Back it up and start with a fresh "
-                "APP_DATA_DIR."
+                f"schema {supported_version}. {_START_OVER}"
             )
         super().__init__(message)
 
@@ -51,8 +53,8 @@ class DatabaseUnreadable(Exception):
     """Fatal: the database path holds a file SQLite cannot read."""
 
 
-# The refusal for a database file the server cannot open or read. It is a file-system problem, not a
-# damaged database, so it does not advise starting over.
+# The refusal for a database file the server may not open or read. It is a file-system problem, not
+# a damaged database, so it does not advise starting over.
 UNREADABLE_DATABASE_FILE = (
     "{path} cannot be read ({error}). Check the permissions and owner of this file, "
     "its -wal and -shm files and its folder: the user the server runs as must be able "
@@ -114,17 +116,14 @@ class SchemaPart(DatabaseCore):
                 raise DatabaseUnreadable(
                     UNREADABLE_DATABASE_FILE.format(path=path, error=exc)
                 ) from exc
-            # The low byte is the primary result code of an extended one.
-            code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+            code = primary_result_code(exc)
             if code == sqlite3.SQLITE_NOTADB:
                 reason = "is not a SQLite database"
             elif code == sqlite3.SQLITE_CORRUPT:
                 reason = f"cannot be read as a SQLite database ({exc})"
             else:
                 raise DatabaseUnreadable(f"{path} cannot be read ({exc}).") from exc
-            raise DatabaseUnreadable(
-                f"{path} {reason}. Back it up and start with a fresh APP_DATA_DIR."
-            ) from exc
+            raise DatabaseUnreadable(f"{path} {reason}. {_START_OVER}") from exc
         if version == 0 and tables == 0:
             return None
         return version

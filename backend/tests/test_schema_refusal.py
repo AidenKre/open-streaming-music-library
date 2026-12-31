@@ -5,11 +5,11 @@ another ``user_version`` (a database from before the version reset, one
 written by a later server, or tables with no version at all) is refused
 through a read-only version check that runs before any pragma or write, so
 the refused file and its ``-wal`` keep their exact bytes and mtime, and a file
-without a ``-wal`` gains no sidecar. Startup raises instead of serving; the admin tool's check
-(``require_current_schema``) refuses the same way.
+without a ``-wal`` gains no sidecar. Startup raises instead of serving; the
+admin tool's check (``require_current_schema``) refuses the same way.
 
-The words of the refusal are pinned in one place, ``test_the_refusal_sentences``;
-every other test here checks the exception and the version it found.
+The sentences for a refused version are pinned whole in
+``test_the_refusal_sentences``.
 """
 
 import hashlib
@@ -315,8 +315,7 @@ def test_a_database_starts_without_a_temporary_folder(
 ) -> None:
     stopped_cleanly = tmp_path / "clean" / "database.db"
     open_database(stopped_cleanly)
-    for suffix in ("-wal", "-shm"):
-        Path(f"{stopped_cleanly}{suffix}").unlink(missing_ok=True)
+    _without_wal_sidecars(stopped_cleanly)
     # The main file alone would be refused: the current version is in the log.
     killed = _file_whose_wal_holds_its_version(tmp_path, in_main=LATEST + 1, in_wal=LATEST)
     Path(f"{killed}-shm").unlink()
@@ -344,6 +343,18 @@ def test_non_sqlite_file_is_refused_untouched_with_a_clear_message(tmp_path: Pat
     _assert_untouched(path, before)
 
 
+def _refusal_when_sqlite_raises(
+    path: Path, monkeypatch: pytest.MonkeyPatch, sentence: str, code: int
+) -> str:
+    def connect(*args: object, **kwargs: object) -> NoReturn:
+        raise sqlite_error(sentence, code=code)
+
+    monkeypatch.setattr("app.database.schema.sqlite3.connect", connect)
+    with pytest.raises(DatabaseUnreadable) as refused:
+        _database(path).require_current_schema()
+    return str(refused.value)
+
+
 @pytest.mark.parametrize(
     ("sentence", "code", "says"),
     [
@@ -362,15 +373,7 @@ def test_sqlites_result_code_says_whether_the_file_is_a_database(
     path = tmp_path / "database.db"
     path.write_bytes(b"x")
 
-    def connect(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite_error(sentence, code=code)
-
-    monkeypatch.setattr("app.database.schema.sqlite3.connect", connect)
-
-    with pytest.raises(DatabaseUnreadable) as refused:
-        _database(path).require_current_schema()
-
-    assert f"{path} {says}" in str(refused.value)
+    assert f"{path} {says}" in _refusal_when_sqlite_raises(path, monkeypatch, sentence, code)
 
 
 def test_only_a_damaged_file_is_advised_to_start_over(
@@ -380,13 +383,7 @@ def test_only_a_damaged_file_is_advised_to_start_over(
     path.write_bytes(b"x")
 
     def refusal(sentence: str, code: int) -> str:
-        def connect(*args: object, **kwargs: object) -> NoReturn:
-            raise sqlite_error(sentence, code=code)
-
-        monkeypatch.setattr("app.database.schema.sqlite3.connect", connect)
-        with pytest.raises(DatabaseUnreadable) as refused:
-            _database(path).require_current_schema()
-        return str(refused.value)
+        return _refusal_when_sqlite_raises(path, monkeypatch, sentence, code)
 
     assert refusal("disk I/O error", sqlite3.SQLITE_IOERR_READ) == (
         f"{path} cannot be read (disk I/O error)."
@@ -395,6 +392,12 @@ def test_only_a_damaged_file_is_advised_to_start_over(
     assert refusal("database disk image is malformed", sqlite3.SQLITE_CORRUPT_INDEX) == (
         f"{path} cannot be read as a SQLite database (database disk image is malformed). "
         "Back it up and start with a fresh APP_DATA_DIR."
+    )
+    # A folder, which SQLite cannot open either.
+    path.unlink()
+    path.mkdir()
+    assert refusal("unable to open database file", sqlite3.SQLITE_CANTOPEN) == (
+        f"{path} cannot be read (unable to open database file)."
     )
 
 
