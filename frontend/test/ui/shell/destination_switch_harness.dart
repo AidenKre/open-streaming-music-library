@@ -10,6 +10,7 @@ import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/item_menu/item_menu_viewmodel.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/destination_payloads.dart';
@@ -31,7 +32,6 @@ import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/edit_controller.dart';
 import 'package:frontend/ui/feed/see_all_recents_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
-import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
@@ -166,11 +166,8 @@ final destinationRows = <DestinationRow>[
   _above(const OpenConversions(), ConversionsPage),
   _action(OpenConvert(songScope)),
   _page(const OpenConvert(artistScope), ArtistPage),
-  _page(const OpenStats(), ListeningStatsPage),
-  _page(
-    const OpenRanking(ItemKind.album, LocalAllTimeRange()),
-    ListeningStatsPage,
-  ),
+  _page(const OpenStats(), StatsPage),
+  _page(const OpenRanking(ItemKind.album, LocalAllTimeRange()), RankingPage),
   _above(const OpenChangeServer(), BlockedServerPage),
   _action(OpenItemMenu(LibraryItemSubject(songScope), Rect.zero)),
   _action(const OpenExternalLink(LastfmTermsLink())),

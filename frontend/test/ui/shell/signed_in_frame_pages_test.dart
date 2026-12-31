@@ -6,6 +6,7 @@ import 'package:frontend/features/downloads/downloads.dart';
 import 'package:frontend/features/get_info/get_info.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/settings/settings.dart' show SyncStoragePage;
+import 'package:frontend/features/stats/stats.dart';
 import 'package:frontend/features/uploads/uploads.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
@@ -62,6 +63,8 @@ void _oneTopBarTests() {
           DownloadsPage,
           GetInfoPage,
           PlayerPage,
+          RankingPage,
+          StatsPage,
           SyncStoragePage,
           UploadChildrenPage,
           UploadsPage,

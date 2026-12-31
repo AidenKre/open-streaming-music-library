@@ -23,8 +23,8 @@ class StatsPeriodButtons extends StatelessWidget {
     required this.measures,
   });
 
-  final StatsState state;
-  final StatsCommands commands;
+  final PeriodState state;
+  final PeriodCommands commands;
   final StatsMeasures measures;
 
   static const _signWidth = 44.0;
@@ -108,7 +108,7 @@ class StatsPeriodButtons extends StatelessWidget {
     padding: EdgeInsets.symmetric(horizontal: measures.totalsInset),
     alignment: layout.atLeast(.wide) ? .centerRight : .centerLeft,
     child: Text(
-      state.numbers?.since ?? '',
+      state.since ?? '',
       style: context.osml
           .type(.body)
           .copyWith(color: context.osml.color(.textMuted)),

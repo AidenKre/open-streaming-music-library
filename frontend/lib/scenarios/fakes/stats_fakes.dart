@@ -1,18 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:frontend/models/item_kind.dart';
 import 'package:frontend/models/listening_stats.dart';
+import 'package:frontend/models/playback_availability.dart';
+import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+import 'package:frontend/scenarios/fakes/downloads_fakes.dart';
 import 'package:frontend/scenarios/fakes/item_menu_fakes.dart';
 import 'package:frontend/scenarios/fakes/sample_library.dart';
 import 'package:frontend/scenarios/fakes/settings_fakes.dart' show ScenarioSync;
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/last_syncs.dart';
 import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/services/listening_stats_service.dart';
+import 'package:frontend/services/ranking_service.dart';
 import 'package:frontend/services/today.dart';
 
 /// Made-up listening since 14 March 2024, read on Thursday 3 December 2026 at
@@ -24,6 +32,7 @@ class ScenarioStats {
     this.hasListens = true,
     this.pendingListens = 0,
     this.fails = false,
+    this.failsMore = false,
   });
 
   final bool isOffline;
@@ -34,6 +43,9 @@ class ScenarioStats {
 
   /// Whether the numbers cannot be read from here on.
   bool fails;
+
+  /// Whether the later rows of a ranking cannot be read from here on.
+  bool failsMore;
 
   /// The library sync, at rest until the scenario moves it.
   late final sync = ScenarioSync(pendingListens: pendingListens);
@@ -67,6 +79,26 @@ class ScenarioStats {
       ),
     ];
   }
+
+  /// Those of [overrides], and what the rows of a ranking read besides them.
+  List<Override> get rankingOverrides => [
+    ...overrides,
+    rankingServiceProvider.overrideWithValue(_Rankings(this)),
+    downloadManagerProvider.overrideWithValue(ScenarioDownloads()),
+    currentTrackProvider.overrideWithValue(null),
+    conversionJobsProvider.overrideWithBuild((_, _) => const []),
+    canPlayListProvider.overrideWith((ref, _) => !isOffline),
+    playbackAvailabilityProvider.overrideWith(
+      (ref, _) =>
+          PlaybackAvailability.of(offline: isOffline, downloaded: 0, total: 1),
+    ),
+    albumDownloadCountsProvider.overrideWith(
+      (ref, _) => const AsyncData((downloaded: 0, total: 1)),
+    ),
+    artistDownloadCountsProvider.overrideWith(
+      (ref, _) => const AsyncData((downloaded: 0, total: 1)),
+    ),
+  ];
 
   ListeningStats _statsOf(StatsRange range) {
     final now = _now.millisecondsSinceEpoch;
@@ -222,6 +254,68 @@ class _Repository implements ListeningStatsRepository {
             .spans)
       if (span.startUtcMs < capturedNowUtcMs) _dateOf(span.startUtcMs),
   };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The rankings of the sample library, the same for every period: 84 tracks
+/// and all artists and albums, each listened to less than the one before.
+class _Rankings implements RankingService {
+  _Rankings(this._scenario);
+
+  final ScenarioStats _scenario;
+
+  static const _trackCount = 84;
+
+  @override
+  Future<(HistorySnapshotToken, RankingRows, int)> first(
+    ItemKind kind,
+    StatsRange range,
+    int limit,
+  ) async {
+    if (_scenario.fails) throw StateError('The ranking cannot be read.');
+    final token = HistorySnapshotToken(
+      boundaryLocalId: 1,
+      historyContentVersion: 1,
+      catalogAttributionVersion: 1,
+      capturedNowUtcMs: ScenarioStats._now.millisecondsSinceEpoch,
+      filterKey: range,
+    );
+    return (token, _rows(kind, 0, limit), _itemsOf(kind).length);
+  }
+
+  @override
+  Future<RankingRows> page(
+    ItemKind kind,
+    HistorySnapshotToken token,
+    Object? after,
+    int limit,
+  ) async {
+    if (_scenario.failsMore) throw StateError('The rows cannot be read.');
+    return _rows(kind, after! as int, limit);
+  }
+
+  RankingRows _rows(ItemKind kind, int from, int limit) {
+    final items = _itemsOf(kind);
+    final end = from + limit;
+    return SnapshotPage([
+      for (var index = from; index < end && index < items.length; index++)
+        RankedEntry(
+          entity: items[index],
+          listeningSeconds: 36000 / (index + 1),
+          qualifiedPlays: items.length - index,
+        ),
+    ], end < items.length ? end : null);
+  }
+
+  List<Object> _itemsOf(ItemKind kind) => !_scenario.hasListens
+      ? const []
+      : switch (kind) {
+          ItemKind.track => sampleLibrary.tracks.take(_trackCount).toList(),
+          ItemKind.artist => sampleLibrary.artists,
+          ItemKind.album => sampleLibrary.albums,
+        };
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

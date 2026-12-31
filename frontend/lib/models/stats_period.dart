@@ -14,6 +14,20 @@ enum StatsFrame {
 
   const StatsFrame(this.label, {required this.currentLabel});
 
+  /// The frame of a period of the device's own time. Throws an [ArgumentError]
+  /// for any other range, which no page of a period shows.
+  static StatsFrame of(StatsRange range) => switch (range) {
+    LocalDayRange() => day,
+    LocalWeekRange() => week,
+    LocalMonthRange() => month,
+    LocalYearRange() => year,
+    LocalAllTimeRange() => allTime,
+    RollingDaysRange() ||
+    ThisUtcYearRange() ||
+    UtcYearRange() ||
+    AllTimeRange() => throw ArgumentError.value(range, 'range'),
+  };
+
   final String label;
 
   /// The name of the period that holds today. Null for all time, which is the

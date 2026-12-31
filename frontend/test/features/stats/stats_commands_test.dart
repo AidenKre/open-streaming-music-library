@@ -119,6 +119,8 @@ void _failedRefreshTests() {
       expect(h.state.syncLine, const SyncingLine());
       h.sync.set(TrackSyncState(library: line));
       h.sync.userSyncs.single.complete(end);
+      await turnsUntil(() => h.historyPasses.isNotEmpty, reason: 'a pass');
+      h.historyPasses.single.complete(const PassDone());
       await pumpEventQueue();
 
       expect(h.state.syncLine, line);
