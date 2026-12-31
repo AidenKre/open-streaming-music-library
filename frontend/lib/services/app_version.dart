@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:riverpod/riverpod.dart';
 
 @visibleForTesting
-const appVersionChannel = MethodChannel('osml/app_version');
+const appVersionChannel = MethodChannel('aiden_music/app_version');
 
 /// The installed app's own version and build number, as its bundle has them.
 /// Null means unknown.

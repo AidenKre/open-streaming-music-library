@@ -295,6 +295,8 @@ class CredentialStore implements LocalResettable {
     try {
       await _secure.write(secureKey, json);
     } catch (e) {
+      // On every platform, a temporary or unknown error ends the sign-in here.
+      // Only "no secure storage on this device at all" goes on to the file.
       if (!secureStorageIsUnusable(e)) rethrow;
       _secureFailure = _reasonOf(e);
       await _writeFallback(json);

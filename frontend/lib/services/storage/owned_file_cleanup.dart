@@ -36,14 +36,15 @@ enum OwnedCleanupOutcome {
   missing,
 }
 
-/// Keyed FIFO async lock over downloads, by any form of the path. Errors in one
-/// body never wedge the chain, and a path's entry is dropped once it is idle.
+/// Keyed FIFO async lock over downloads, by file name, so a full path and the
+/// stored name take one lock. Errors in one body never wedge the chain, and an
+/// entry is dropped once it is idle.
 class OwnedPathLocks {
   final Map<String, Future<void>> _tails = {};
 
   /// Runs [body] after every earlier holder of [path] has finished.
   Future<T> withLock<T>(String path, Future<T> Function() body) {
-    final key = storedDownload(path);
+    final key = p.basename(path);
     final release = Completer<void>();
     final previous = _tails[key] ?? Future<void>.value();
     final mine = release.future;
@@ -128,7 +129,7 @@ class OwnedFileCleanup {
             .into(_db.ownedFileCleanupEntries)
             .insert(
               OwnedFileCleanupEntriesCompanion.insert(
-                path: storedDownload(path),
+                path: path,
                 rootKind: OwnedRootKind.downloads.name,
                 size: Value(size),
                 mtime: Value(mtime),
@@ -251,8 +252,8 @@ class OwnedFileCleanup {
               await (_db.select(_db.tracks)
                     ..where(
                       (t) =>
-                          namesDownload(t.filePath, path) |
-                          namesDownload(t.damagedFilePath, path),
+                          t.filePath.equals(p.basename(path)) |
+                          t.damagedFilePath.equals(p.basename(path)),
                     )
                     ..limit(1))
                   .getSingleOrNull();

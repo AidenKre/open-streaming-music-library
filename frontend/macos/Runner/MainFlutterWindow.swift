@@ -11,7 +11,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     FlutterMethodChannel(
-      name: "osml/app_version",
+      name: "aiden_music/app_version",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     ).setMethodCallHandler { call, result in
       guard call.method == "read" else {
