@@ -131,9 +131,8 @@ void _sendTests() {
       'the server is not asked whether it has the file', () async {
     final h = await _harness();
     final known = FakeKnownFiles(
-      answer: (files) async => {
-        for (final f in files) f: KnownFileStatus.inLibrary,
-      },
+      answer: (files) async =>
+          knownAs({for (final f in files) f: KnownFileStatus.inLibrary}),
     );
     h.known = known;
     await h.manager.quiesce();
@@ -424,9 +423,8 @@ void _placeTests() {
       'and the middle one are sent again', () async {
     final h = await _harness();
     h.known = FakeKnownFiles(
-      answer: (files) async => {
-        for (final f in files) f: KnownFileStatus.inLibrary,
-      },
+      answer: (files) async =>
+          knownAs({for (final f in files) f: KnownFileStatus.inLibrary}),
     );
     await h.manager.quiesce();
     h.manager = h.build();

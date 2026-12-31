@@ -65,7 +65,7 @@ abstract interface class ReattachLookup {
 /// [knownFilesBatchSize] per call). A file absent from the answer is
 /// unknown. A call that throws means the server could not be asked.
 abstract interface class ServerKnownFiles {
-  Future<Map<({String sha256, int length}), KnownFileStatus>> lookup(
+  Future<Map<({String sha256, int length}), KnownFile>> lookup(
     List<({String sha256, int length})> files,
   );
 }
@@ -91,7 +91,7 @@ class _NoReattach implements ReattachLookup {
 class _ServerUnknown implements ServerKnownFiles {
   const _ServerUnknown();
   @override
-  Future<Map<({String sha256, int length}), KnownFileStatus>> lookup(
+  Future<Map<({String sha256, int length}), KnownFile>> lookup(
     List<({String sha256, int length})> files,
   ) async => const {};
 }
@@ -179,7 +179,7 @@ class ApiServerKnownFiles implements ServerKnownFiles {
   final UploadsApi _api;
 
   @override
-  Future<Map<({String sha256, int length}), KnownFileStatus>> lookup(
+  Future<Map<({String sha256, int length}), KnownFile>> lookup(
     List<({String sha256, int length})> files,
   ) async {
     final List<KnownFile> known;
@@ -191,9 +191,7 @@ class ApiServerKnownFiles implements ServerKnownFiles {
       if (e.statusCode == 404) return const {};
       rethrow;
     }
-    return {
-      for (final k in known) (sha256: k.sha256, length: k.byteLength): k.status,
-    };
+    return {for (final k in known) (sha256: k.sha256, length: k.byteLength): k};
   }
 }
 
@@ -431,7 +429,8 @@ class UploadPreparation {
   }
 
   /// [source] is sent with the earlier upload that [itemUuid] belongs to: this
-  /// run counts it as one left out, and its notice says so.
+  /// run counts it as one left out; its notice says that it continues that
+  /// upload.
   Future<void> _joinEarlier(
     String itemUuid,
     FileUploadSource source,
@@ -555,13 +554,11 @@ class UploadPreparation {
         start,
         min(start + knownFilesBatchSize, toAsk.length),
       );
-      final Map<({String sha256, int length}), KnownFileStatus> answer;
+      final Map<({String sha256, int length}), KnownFile> answer;
       try {
         // A stop ends the wait for the server's answer at once.
         final answered =
-            await Future.any<
-              Map<({String sha256, int length}), KnownFileStatus>?
-            >([
+            await Future.any<Map<({String sha256, int length}), KnownFile>?>([
               _known.lookup([for (final p in call) p.key]),
               _stopped.future.then((_) => null),
             ]);
@@ -579,33 +576,43 @@ class UploadPreparation {
         _holdBack(toAsk.sublist(start), withheld: false);
         return !_stopping;
       }
-      if (_stopping) return false;
-      await _skip([
-        ...call.where((p) => answer[p.key] == KnownFileStatus.inLibrary),
-      ]);
-      var counted = false;
-      for (final p in call) {
-        switch (answer[p.key]) {
-          case KnownFileStatus.inLibrary:
-            break; // counted by _skip
-          case KnownFileStatus.waiting || KnownFileStatus.failedBefore:
-            _onLeftOut?.call(
-              LeftOutFile(
-                p.source.displayName,
-                answer[p.key] == KnownFileStatus.waiting
-                    ? LeftOutReason.waitingOnServer
-                    : LeftOutReason.failedBefore,
-              ),
-            );
-            _leftOut++;
-            _prepared++;
-            counted = true;
-          case null:
-            if (!await _queue(p)) return false;
-        }
-      }
-      if (counted) await _writeCounts();
+      if (_stopping || !await _sortByAnswer(call, answer)) return false;
     }
+    return true;
+  }
+
+  /// Does with each file of [call] what [answer] says of it: a finished row,
+  /// left out, or queued. False when stopped.
+  Future<bool> _sortByAnswer(
+    List<_Prepared> call,
+    Map<({String sha256, int length}), KnownFile> answer,
+  ) async {
+    await _skip([
+      ...call.where((p) => answer[p.key]?.status == KnownFileStatus.inLibrary),
+    ]);
+    var counted = false;
+    for (final p in call) {
+      switch (answer[p.key]) {
+        case null:
+          if (!await _queue(p)) return false;
+        case KnownFile(status: KnownFileStatus.inLibrary):
+          break; // counted by _skip
+        case KnownFile(:final status, :final errorCode):
+          _onLeftOut?.call(
+            LeftOutFile(
+              p.source.displayName,
+              status == KnownFileStatus.waiting
+                  ? LeftOutReason.waitingOnServer
+                  : LeftOutReason.failedBefore,
+              errorCode: errorCode,
+            ),
+          );
+          _leftOut++;
+          _prepared++;
+          counted = true;
+      }
+    }
+    if (counted) await _writeCounts();
     return true;
   }
 

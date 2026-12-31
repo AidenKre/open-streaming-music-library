@@ -52,7 +52,7 @@ class _ScriptedDigests implements PreparationShortcut {
   ) async => byName[path.split('/').last];
 }
 
-typedef _KnownAnswer = Map<({String sha256, int length}), KnownFileStatus>;
+typedef _KnownAnswer = Map<({String sha256, int length}), KnownFile>;
 
 /// A lookup that fails as no preparation expects.
 class _ThrowingShortcut implements PreparationShortcut {

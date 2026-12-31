@@ -442,11 +442,11 @@ void main() {
       await file('new.flac', 'abcdef'),
     ];
     final run = await newRun(4);
-    known.answer = (files) async => {
+    known.answer = (files) async => knownAs({
       files[0]: KnownFileStatus.inLibrary,
       files[1]: KnownFileStatus.waiting,
       files[2]: KnownFileStatus.failedBefore,
-    };
+    });
 
     await build().run(run, sources);
 
@@ -466,11 +466,11 @@ void main() {
       await file('new.flac', 'abcdef'),
     ];
     final run = await newRun(4);
-    known.answer = (files) async => {
+    known.answer = (files) async => knownAs({
       files[0]: KnownFileStatus.waiting,
       files[1]: KnownFileStatus.failedBefore,
       files[2]: KnownFileStatus.inLibrary,
-    };
+    });
     final reported = <(String, LeftOutReason)>[];
 
     await build().run(

@@ -526,16 +526,24 @@ class FakeKnownFiles implements ServerKnownFiles {
   FakeKnownFiles({required this.answer});
 
   final calls = <List<({String sha256, int length})>>[];
-  Future<Map<({String sha256, int length}), KnownFileStatus>> Function(
+  Future<Map<({String sha256, int length}), KnownFile>> Function(
     List<({String sha256, int length})> files,
   )
   answer;
 
   @override
-  Future<Map<({String sha256, int length}), KnownFileStatus>> lookup(
+  Future<Map<({String sha256, int length}), KnownFile>> lookup(
     List<({String sha256, int length})> files,
   ) {
     calls.add(List.unmodifiable(files));
     return answer(files);
   }
 }
+
+/// A [FakeKnownFiles] answer that knows each key with its status.
+Map<({String sha256, int length}), KnownFile> knownAs(
+  Map<({String sha256, int length}), KnownFileStatus> statuses,
+) => {
+  for (final MapEntry(:key, :value) in statuses.entries)
+    key: KnownFile(sha256: key.sha256, byteLength: key.length, status: value),
+};

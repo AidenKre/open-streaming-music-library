@@ -424,24 +424,6 @@ void main() {
     );
   });
 
-  test('left-out reasons of files the server already knows', () {
-    expect(
-      leftOutReasonText(LeftOutReason.waitingOnServer),
-      'The server already has this file waiting.',
-    );
-    expect(
-      leftOutReasonText(LeftOutReason.failedBefore),
-      'An earlier upload of this file failed on the server.',
-    );
-  });
-
-  test('a file that is sent with an earlier upload says so', () {
-    expect(
-      leftOutReasonText(LeftOutReason.sentWithEarlierUpload),
-      'This file is part of an earlier upload and is sent with it.',
-    );
-  });
-
   test('reselect outcomes', () {
     expect(reselectOutcomeText(ReselectOutcome.accepted), isNull);
     expect(reselectOutcomeText(ReselectOutcome.notNeeded), isNull);
@@ -1326,6 +1308,8 @@ void main() {
     },
   );
 
+  _knownFileReasonTests();
+
   group('folder notices', () {
     test('no audio files names the folder', () {
       expect(noAudioFilesText('Music'), 'No audio files in Music.');
@@ -1354,6 +1338,47 @@ void main() {
       expect(moreLeftOutText(1), 'and 1 more file');
       expect(moreLeftOutText(5), 'and 5 more files');
       expect(moreLeftOutText(1500), 'and 1,500 more files');
+    });
+  });
+}
+
+void _knownFileReasonTests() {
+  group('left-out reasons of files the server already knows', () {
+    test('a file that waits on the server is uploaded and not imported', () {
+      expect(
+        leftOutReasonText(LeftOutReason.waitingOnServer),
+        'This file is already uploaded but not imported yet.',
+      );
+    });
+
+    test('a file refused before is told with the reason of its code', () {
+      for (final (code, text) in [
+        ('upload_archive_encrypted', 'The ZIP archive is password-protected.'),
+        ('upload_archive_corrupt', 'The ZIP archive is damaged.'),
+        (
+          'upload_unsupported_audio',
+          "The server doesn't accept this audio format.",
+        ),
+        (null, "The upload couldn't be completed."),
+      ]) {
+        expect(
+          leftOutReasonText(LeftOutReason.failedBefore, errorCode: code),
+          text,
+          reason: '$code',
+        );
+      }
+    });
+
+    test('files sent with an earlier upload are counted as continuing it', () {
+      expect(continuedUploadText(1), '1 file continues an earlier upload.');
+      expect(
+        continuedUploadText(1500),
+        '1,500 files continue an earlier upload.',
+      );
+      expect(
+        leftOutReasonText(LeftOutReason.sentWithEarlierUpload),
+        '1 file continues an earlier upload.',
+      );
     });
   });
 }

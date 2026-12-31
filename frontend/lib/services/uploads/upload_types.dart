@@ -44,9 +44,12 @@ enum LeftOutReason {
 }
 
 class LeftOutFile {
-  const LeftOutFile(this.displayName, this.reason);
+  const LeftOutFile(this.displayName, this.reason, {this.errorCode});
   final String displayName;
   final LeftOutReason reason;
+
+  /// The server's code for why it refused the file before; null when unknown.
+  final String? errorCode;
 }
 
 /// What `UploadManager.reselect` or `UploadManager.uploadAnyway` did.

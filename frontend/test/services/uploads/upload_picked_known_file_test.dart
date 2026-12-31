@@ -15,6 +15,7 @@ import 'package:frontend/services/uploads/upload_folder_walk.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/uploads_notices.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 
@@ -98,6 +99,7 @@ void main() {
   _pickedTests();
   _folderTests();
   _countTests();
+  _refusedTests();
 }
 
 void _pickedTests() {
@@ -167,13 +169,13 @@ void _pickedTests() {
       'counted as prepared', () async {
     final h = await _harness(known: const {});
     h.known = FakeKnownFiles(
-      answer: (files) async => {
+      answer: (files) async => knownAs({
         for (final f in files)
           if (f.length == 1)
             f: KnownFileStatus.inLibrary
           else if (f.length == 2)
             f: KnownFileStatus.waiting,
-      },
+      }),
     );
     final run = await h.runs.create(
       h.token,
@@ -327,5 +329,35 @@ void _countTests() {
         allOf(contains('idx_upload_intents_state'), contains('last_state=?')),
       ),
     );
+  });
+}
+
+void _refusedTests() {
+  group('files the server refused before', () {
+    test('each one is left out with the code of its own refusal', () async {
+      final h = await _harness(known: const {});
+      h.api.onKnownFiles = (files) async => [
+        for (final (f, code) in [
+          (files[0], 'upload_archive_encrypted'),
+          (files[1], 'upload_archive_corrupt'),
+        ])
+          KnownFile(
+            sha256: f.sha256,
+            byteLength: f.byteLength,
+            status: KnownFileStatus.failedBefore,
+            errorCode: code,
+          ),
+      ];
+
+      final result = await h.manager.addFiles([
+        await h.file('z.zip', 'abc'),
+        await h.file('a.zip', 'abcd'),
+      ]);
+
+      expect(leftOutNotice(leftOut: result.leftOut)!.lines, [
+        'z.zip: The ZIP archive is password-protected.',
+        'a.zip: The ZIP archive is damaged.',
+      ]);
+    });
   });
 }

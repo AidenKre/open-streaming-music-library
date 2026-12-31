@@ -12,23 +12,31 @@ const folderNotOpenedText = "The file's folder couldn't be opened.";
 const _namedFiles = 20;
 
 /// What was not added of what the person picked: the files named in
-/// [unreadable], then [leftOut]. Null when all of it was added.
+/// [unreadable], then [leftOut]. Those of [leftOut] that continue an earlier
+/// upload are not left out, only counted in one line of their own. Null when
+/// there is nothing to say.
 UploadsNotice? leftOutNotice({
   List<String> unreadable = const [],
   List<LeftOutFile> leftOut = const [],
 }) {
   final files = [
     for (final name in unreadable) LeftOutFile(name, LeftOutReason.unreadable),
-    ...leftOut,
+    ...leftOut.where((f) => f.reason != LeftOutReason.sentWithEarlierUpload),
   ];
-  if (files.isEmpty) return null;
+  final continued = unreadable.length + leftOut.length - files.length;
+  final continuedLine = continued == 0 ? null : continuedUploadText(continued);
+  if (files.isEmpty) {
+    return continuedLine == null ? null : UploadsNotice(continuedLine);
+  }
   final more = files.length - _namedFiles;
   return UploadsNotice(
     '${countText(files.length, '1 file was', 'files were')} left out',
     [
       for (final file in files.take(_namedFiles))
-        '${file.displayName}: ${leftOutReasonText(file.reason)}',
+        '${file.displayName}: '
+            '${leftOutReasonText(file.reason, errorCode: file.errorCode)}',
       if (more > 0) moreLeftOutText(more),
+      ?continuedLine,
     ],
   );
 }

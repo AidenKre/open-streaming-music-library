@@ -408,19 +408,31 @@ String? _reviewReadyText(String? errorCode, bool fromArchive) =>
             "The import couldn't be finished. Try again.",
     };
 
-/// Why a picked file was left out of an upload.
-String leftOutReasonText(LeftOutReason reason) => switch (reason) {
-  LeftOutReason.empty => 'The file is empty.',
-  LeftOutReason.tooLarge => 'The file is larger than the server accepts.',
-  LeftOutReason.unreadable => "The file couldn't be read.",
-  LeftOutReason.changedWhileReading =>
-    'The file changed while it was being read.',
-  LeftOutReason.waitingOnServer => 'The server already has this file waiting.',
-  LeftOutReason.failedBefore =>
-    'An earlier upload of this file failed on the server.',
-  LeftOutReason.sentWithEarlierUpload =>
-    'This file is part of an earlier upload and is sent with it.',
-};
+/// How many picked files are sent with an upload that already waits.
+String continuedUploadText(int n) => countText(
+  n,
+  '1 file continues an earlier upload.',
+  'files continue an earlier upload.',
+);
+
+/// Why a picked file was left out of an upload. [errorCode]: see
+/// `LeftOutFile.errorCode`.
+String leftOutReasonText(LeftOutReason reason, {String? errorCode}) =>
+    switch (reason) {
+      LeftOutReason.empty => 'The file is empty.',
+      LeftOutReason.tooLarge => 'The file is larger than the server accepts.',
+      LeftOutReason.unreadable => "The file couldn't be read.",
+      LeftOutReason.changedWhileReading =>
+        'The file changed while it was being read.',
+      LeftOutReason.waitingOnServer =>
+        'This file is already uploaded but not imported yet.',
+      LeftOutReason.failedBefore => uploadDetailText(
+        UploadItemState.failed,
+        errorCode: errorCode,
+        retryOffered: false,
+      )!,
+      LeftOutReason.sentWithEarlierUpload => continuedUploadText(1),
+    };
 
 /// A file of a run waiting for its folder, which needs its bytes.
 const waitingForFolderText = 'Waiting for the folder';

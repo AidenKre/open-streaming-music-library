@@ -249,9 +249,9 @@ void main() {
   });
 
   group('remembered digests', () {
-    Map<({String sha256, int length}), KnownFileStatus> inLibrary(
+    Map<({String sha256, int length}), KnownFile> inLibrary(
       List<({String sha256, int length})> files,
-    ) => {for (final f in files) f: KnownFileStatus.inLibrary};
+    ) => knownAs({for (final f in files) f: KnownFileStatus.inLibrary});
 
     Future<void> runWith(
       List<FileUploadSource> sources, {
