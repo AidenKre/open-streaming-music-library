@@ -21,7 +21,7 @@ ServerIdentityApi _api(Object body) => ServerIdentityApi(
 );
 
 void main() {
-  test('a Phase M server reports its instance id and auth version 1', () async {
+  test('a server reports its instance id and auth version 1', () async {
     final identity = await _api({
       'server': {'instance_id': 'inst-1'},
       'auth': {'version': 1, 'signup_enabled': true},
@@ -47,6 +47,29 @@ void main() {
       'auth': {'version': 2},
     }).fetch();
     expect(identity.authVersion, 2);
+  });
+
+  test('the breaking change count is read from the server block', () async {
+    for (final count in [0, 1, 7]) {
+      final identity = await _api({
+        'server': {'instance_id': 'inst-1', 'breaking_change_count': count},
+      }).fetch();
+      expect(identity.breakingChangeCount, count);
+    }
+  });
+
+  test('a missing or unreadable breaking change count is unknown', () async {
+    for (final server in <Map<String, Object?>>[
+      {},
+      for (final bad in [null, '2', 2.5, -1, true, <int>[], <String, int>{}])
+        {'breaking_change_count': bad},
+    ]) {
+      final identity = await _api({
+        'server': {'instance_id': 'inst-1', ...server},
+      }).fetch();
+      expect(identity.instanceId, 'inst-1', reason: '$server');
+      expect(identity.breakingChangeCount, isNull, reason: '$server');
+    }
   });
 
   test('a mistyped auth block is an error, not a version', () async {

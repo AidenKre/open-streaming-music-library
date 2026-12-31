@@ -31,14 +31,5 @@ def pair_not_found() -> DeletionError:
     return DeletionError(404, "pair_not_found", "Duplicate pair not found.", retryable=False)
 
 
-def operation_conflict() -> DeletionError:
-    return DeletionError(
-        409,
-        "operation_conflict",
-        "This operation ID was already used for a different request.",
-        retryable=False,
-    )
-
-
 def deletion_job_not_found() -> DeletionError:
     return DeletionError(404, "deletion_job_not_found", "Deletion job not found.", retryable=False)

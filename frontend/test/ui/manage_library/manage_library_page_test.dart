@@ -7,14 +7,13 @@ import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/deletion/server_delete_availability.dart';
 import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/services/library_tools_pages.dart';
+import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
 import 'package:frontend/ui/manage_library/manage_library_controller.dart';
@@ -127,7 +126,7 @@ void main() {
         bannerText(tester),
         unavailableText(DeleteJobsUnavailableReason.switchedOff),
       );
-      expect(find.byKey(_review), findsNothing, reason: 'exit proof');
+      expect(find.byKey(_review), findsNothing);
       await teardownTree(tester);
     });
 
@@ -394,9 +393,7 @@ void main() {
           overrides: [
             deleteJobsManagerProvider.overrideWithValue(jobs),
             libraryToolsApiProvider.overrideWithValue(_NoReceipts()),
-            libraryToolsServerBlockedProvider.overrideWithValue(
-              ServerBlockedReason.none,
-            ),
+            serverBlockedProvider.overrideWithValue(ServerBlockedReason.none),
             libraryToolsFeatureProvider.overrideWith(
               (ref) async => const AdvertisedFeature(
                 LibraryToolsFeature(
