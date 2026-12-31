@@ -16,6 +16,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
@@ -40,6 +41,14 @@ class _NoRecovery extends RecoveryService {
   @override
   Future<void> runFor(RecoveryTrigger trigger) async {}
 }
+
+List<Override> _fakes() => [
+  sessionControlsProvider.overrideWith(
+    (ref) => FakeSessionControls(phase: SessionPhase.starting),
+  ),
+  recoveryServiceProvider.overrideWith(_NoRecovery.new),
+  playerControlsProvider.overrideWithValue(FakePlayerControls()),
+];
 
 void main() {
   late AppDatabase db;
@@ -77,6 +86,7 @@ void main() {
     db: db,
     sessionEventLog: sessionEventLog,
     audioHandler: AudioServiceBridge(),
+    filesDirectory: dir,
     coverArtDirectory: dir,
     loadSessionUrl: load,
     credentialStore: store,
@@ -86,14 +96,7 @@ void main() {
           await credentialGate?.future;
           return store.read();
         },
-    testOverrides: [
-      sessionControlsProvider.overrideWith(
-        (ref) => FakeSessionControls(phase: SessionPhase.starting),
-      ),
-      recoveryServiceProvider.overrideWith(_NoRecovery.new),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      ...extraOverrides,
-    ],
+    testOverrides: [..._fakes(), ...extraOverrides],
   );
 
   ProviderContainer scopeOf(WidgetTester tester) =>
@@ -113,6 +116,7 @@ void main() {
     final scope = scopeOf(tester);
     expect(scope.read(sessionUrlProvider), 'http://saved:1');
     expect(scope.read(apiClientProvider).baseUrl, 'http://saved:1');
+    expect(scope.read(filesDirectoryProvider), dir);
     await teardownTree(tester);
   });
 
