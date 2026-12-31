@@ -54,6 +54,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
     _runner,
     onEnd: () => _setMode(const BrowseMode()),
   );
+  late final _libraryShuffle = LibraryShuffleStart(_runner);
   late LibraryReading _reading;
   MediaKind _tab = MediaKind.artists;
 
@@ -62,7 +63,6 @@ class LibraryViewModel extends ViewModel<LibraryState>
 
   BrowseFilters _filters = const BrowseFilters();
   bool _wasOffline = false;
-  bool _isShufflingLibrary = false;
   LibraryMode _mode = const BrowseMode();
   int _openings = 0;
   late LibrarySelection _selection;
@@ -96,7 +96,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
   LibraryState _currentState() => buildLibraryState(
     _reading,
     isBusy: _runner.busy,
-    isShufflingLibrary: _isShufflingLibrary && _runner.busy,
+    isShufflingLibrary: _libraryShuffle.isBusy,
     selection: _selection,
     openings: _openings,
   );
@@ -190,17 +190,7 @@ class LibraryViewModel extends ViewModel<LibraryState>
   }
 
   @override
-  void pressShuffleLibrary() {
-    final LibraryState(:shuffleLibrary, :isBusy) = state;
-    if (shuffleLibrary == null || shuffleLibrary.offReason != null) return;
-    if (isBusy) return;
-    _isShufflingLibrary = true;
-    unawaited(
-      _runner
-          .run((actions) => actions.shuffleList(wholeLibrary))
-          .whenComplete(() => _isShufflingLibrary = false),
-    );
-  }
+  void pressShuffleLibrary() => _libraryShuffle.press(state.shuffleLibrary);
 
   @override
   void pressPlayArtist(String id) =>

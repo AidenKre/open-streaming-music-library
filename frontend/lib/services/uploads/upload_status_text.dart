@@ -10,6 +10,7 @@ import 'package:frontend/api/api_client.dart'
 import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart' show BindingNotVerified;
+import 'package:frontend/models/byte_text.dart' show formatBytesBriefly;
 import 'package:frontend/models/count_text.dart' show countText, formatCount;
 import 'package:frontend/models/dto/upload_dtos.dart' show UploadHoldReason;
 import 'package:frontend/models/library_permission_text.dart'
@@ -128,6 +129,22 @@ const storageLimitArchiveText =
     "was unpacked. Delete tracks or ask the server's admin to raise the "
     "limit.";
 
+/// What a picked file says that the server had already, so it was never sent.
+const ({String status, String? detail}) skippedUnsentTexts = (
+  status: 'Already on the server',
+  detail: 'not uploaded again',
+);
+
+/// The size of a file, or how much of it is [sent]; null while neither is
+/// known.
+String? uploadSizeText({int? sent, int? total}) => switch ((sent, total)) {
+  (final s?, final t?) =>
+    '${formatBytesBriefly(s)} of ${formatBytesBriefly(t)}',
+  (final s?, null) => '${formatBytesBriefly(s)} sent',
+  (null, final t?) => formatBytesBriefly(t),
+  _ => null,
+};
+
 /// The status of an adopted item whose bytes another device is sending.
 const otherDeviceSendingStatus = 'Uploading from another device';
 
@@ -203,7 +220,7 @@ String uploadStatusText(
   ) =>
     'Waiting for the server',
   (UploadItemState.allocated, 'insufficient_storage') => 'Waiting for space',
-  (UploadItemState.allocating || UploadItemState.allocated, _) => 'Queued',
+  (UploadItemState.allocating || UploadItemState.allocated, _) => 'Waiting',
   (UploadItemState.transferring || UploadItemState.receiving, _) =>
     paused ? 'Paused' : 'Uploading',
   (UploadItemState.validating, _) => 'Checking',

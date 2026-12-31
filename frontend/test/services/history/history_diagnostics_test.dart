@@ -288,7 +288,7 @@ void main() {
     );
     final d = await next(c, (d) => d.conflicts.length == 2);
     expect(d.trackNames['t-1'], 'Aria — Artist 01');
-    expect(d.trackNames['t-gone'], anyOf(isNull, 'Unknown track'));
+    expect(d.trackNames['t-gone'], 'Unknown track');
     expect(d.trackNames.values, isNot(contains('t-gone')));
   });
 
