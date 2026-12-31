@@ -35,14 +35,15 @@ class PlayerHarness {
     ),
     CodecSupport codecs = const CodecSupport.unknown(),
     List<Override> overrides = const [],
-  }) : player = RecordingQueuePlayer(playing) {
+  }) : player = RecordingQueuePlayer(playing),
+       _motion = testValue(motion) {
     container = testContainer(
       db: db,
       overrides: [
         ...conditions.overrides,
         ...overrides,
         queuePlayerProvider.overrideWith(() => player),
-        allowedMotionProvider.overrideWithValue(motion),
+        allowedMotionProvider.overrideWith((ref) => ref.watch(_motion)),
         codecSupportProvider.overrideWithValue(codecs),
         queueOriginProvider.overrideWithValue(null),
         currentAddedByHandProvider.overrideWithValue(null),
@@ -71,6 +72,7 @@ class PlayerHarness {
   final conditions = ConditionFakes();
   final librarySync = RecordingTrackSync();
   final _synced = testValue<bool?>(null);
+  final NotifierProvider<TestValue<AllowedMotion>, AllowedMotion> _motion;
   final _next = testValue<TrackUI?>(null);
   late final ProviderContainer container;
 
@@ -86,6 +88,10 @@ class PlayerHarness {
   Duration get position => container.read(playerPositionProvider);
 
   PlayerCommands get commands => container.read(playerCommandsProvider);
+
+  /// What may move from now on.
+  set motion(AllowedMotion allowed) =>
+      container.read(_motion.notifier).set(allowed);
 
   /// Whether a complete library sync was ever done.
   set synced(bool value) => container.read(_synced.notifier).set(value);

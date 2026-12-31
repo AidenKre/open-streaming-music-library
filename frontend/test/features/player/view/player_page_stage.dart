@@ -56,17 +56,18 @@ class PlayerPageStage {
     ...factsAndQueue(_tester, facts: facts, queue: _queue),
   ];
 
-  Future<void> show({Size window = compactWindow}) => pumpApp(
-    _tester,
-    const PlayerPage(),
-    surface: window,
-    overrides: _overrides,
-    wrap: (page, overrides) => ProviderScope(
-      key: UniqueKey(),
-      overrides: overrides,
-      child: playerApp(page),
-    ),
-  );
+  Future<void> show({Size window = compactWindow, bool motion = false}) =>
+      pumpApp(
+        _tester,
+        const PlayerPage(),
+        surface: window,
+        overrides: _overrides,
+        wrap: (page, overrides) => ProviderScope(
+          key: UniqueKey(),
+          overrides: overrides,
+          child: playerApp(page, motion: motion),
+        ),
+      );
 
   /// The view model hands out [state], and the next frame is drawn.
   Future<void> hand(PlayerState state) {
