@@ -150,6 +150,11 @@ class UploadRunStore {
       UploadRun._fromRow(r),
   ];
 
+  /// The ids of this binding's runs that wait for their folder: they send
+  /// nothing until the person picks it.
+  Future<Set<String>> waitingForFolder(String bindingToken) =>
+      throw UnimplementedError();
+
   /// Every run of this binding, oldest first, live: one typed read of
   /// `upload_runs` per change, emitted only when a stored row differs from
   /// the last emission (a folder run whose every file was skipped has no
