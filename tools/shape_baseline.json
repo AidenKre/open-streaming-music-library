@@ -821,29 +821,6 @@
    "source-lines-of-code": 134
   }
  },
- "frontend/lib/ui/uploads/uploads_controller.dart": {
-  "<file>": {
-   "file-lines": 1001
-  },
-  "UploadsController._addPickedFolder": {
-   "cyclomatic-complexity": 16
-  }
- },
- "frontend/lib/ui/uploads/uploads_page.dart": {
-  "<file>": {
-   "file-lines": 814
-  },
-  "_Header.build": {
-   "source-lines-of-code": 134
-  },
-  "_UploadRowTile._body": {
-   "cyclomatic-complexity": 17,
-   "source-lines-of-code": 126
-  },
-  "_UploadsPageState.build": {
-   "source-lines-of-code": 140
-  }
- },
  "frontend/lib/ui/widgets/collection_action_header.dart": {
   "CollectionActionHeader.build": {
    "cyclomatic-complexity": 16
@@ -1067,16 +1044,6 @@
  "frontend/test/ui/uploads/upload_review_controller_test.dart": {
   "<file>": {
    "file-lines": 2740
-  }
- },
- "frontend/test/ui/uploads/uploads_controller_test.dart": {
-  "<file>": {
-   "file-lines": 2486
-  }
- },
- "frontend/test/ui/uploads/uploads_page_test.dart": {
-  "<file>": {
-   "file-lines": 2191
   }
  },
  "frontend/test/ui/widgets/library_menu_outcome_message_test.dart": {

@@ -511,7 +511,7 @@ List<Rule> _oldPageRules(SourceTree lib) {
         Layer.anythingBut(_modelInternals),
         Layer.files('plain values', uploadsPlainValues),
       ],
-      because: 'the uploads views reach the model only through UploadsControls',
+      because: 'the uploads views reach the model only by their controller',
     ),
     LayerRule(
       Layer.files('the old uploads controllers', oldUploadsControllers),
@@ -704,16 +704,10 @@ const oldSessionViews = {
   'ui/settings/credential_storage_diagnostics_view.dart',
 };
 
-const oldUploadsControllers = {
-  'ui/uploads/uploads_controller.dart',
-  'ui/uploads/upload_review_controller.dart',
-};
+const oldUploadsControllers = {'ui/uploads/upload_review_controller.dart'};
 
 /// Services the uploads views may import: values and constants, no I/O.
 const uploadsPlainValues = {
   'services/uploads/uploads_overview.dart',
-  'services/uploads/upload_zip_children.dart',
-  'services/uploads/upload_folder_walk.dart',
-  'services/uploads/upload_cancel_text.dart',
   'services/uploads/upload_review_rules.dart',
 };

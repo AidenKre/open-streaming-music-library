@@ -313,6 +313,7 @@ UploadsOverview uploadsInStates(Map<UploadItemState, int> byState) =>
 /// keeps. The server is [receiving] some more.
 UploadRunSummary uploadRun(
   String runId, {
+  String kind = UploadRunKind.folder,
   String label = 'Album',
   String state = UploadRunState.sending,
   int? filesFound,
@@ -332,7 +333,7 @@ UploadRunSummary uploadRun(
   UploadRun(
     runId: runId,
     localBindingId: 'bind',
-    kind: UploadRunKind.folder,
+    kind: kind,
     label: label,
     rootPath: null,
     autoImport: false,
