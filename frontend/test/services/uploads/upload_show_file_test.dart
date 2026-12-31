@@ -7,6 +7,7 @@ import 'package:frontend/models/upload_filter.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/upload_types.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart' show itemJson;

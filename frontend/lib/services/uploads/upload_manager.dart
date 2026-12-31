@@ -2340,8 +2340,7 @@ class UploadManager {
               item,
               onlyIfStateIn: UploadStateGroup.serverDriven.states,
             );
-            // A row that left the server's hands may have ended after the
-            // list was read: the list is read once more.
+            // It may have ended since the list was read: read the list again.
             if (!UploadStateGroup.serverDriven.contains(item.state)) {
               _polling.listAgain();
             }

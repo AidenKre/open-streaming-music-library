@@ -7,6 +7,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/upload_types.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 /// Writes how upload runs end: their preparation, their last file, and a stop

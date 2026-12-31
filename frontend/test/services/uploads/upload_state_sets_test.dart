@@ -192,6 +192,15 @@ Future<UploadHarness> _harness({UploadReviewTransport? review}) async {
   return h;
 }
 
+/// The states besides the reviewable ones that an ended read replaces.
+const _alsoTakeAnEnd = {
+  'on_other_device',
+  'failed',
+  'expanded',
+  'needs_reselect',
+  'source_changed',
+};
+
 void main() {
   group('"ended" copies', () {
     test(
@@ -391,15 +400,7 @@ void main() {
       ]);
       final rows = await _rows(h.db);
       for (final s in _every) {
-        final replaced =
-            _reviewable.contains(s) ||
-            const {
-              'on_other_device',
-              'failed',
-              'expanded',
-              'needs_reselect',
-              'source_changed',
-            }.contains(s);
+        final replaced = _reviewable.contains(s) || _alsoTakeAnEnd.contains(s);
         expect(rows['i-$s']!.$1, replaced ? 'expired' : s, reason: s);
       }
     });
