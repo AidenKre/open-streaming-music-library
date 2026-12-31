@@ -84,7 +84,7 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
     offersReview: run.reviewBatchUuids.isNotEmpty,
     offersChooseFolder: run.offersFolderPick,
     offersCancel: run.offersCancel,
-    offersDismiss: offersDismissRun(run),
+    offersDismiss: run.offersDismiss,
   );
 
   static UploadRunProgress? _progressOf(UploadRunSummary run) {
@@ -227,7 +227,7 @@ class UploadRunsViewModel extends ViewModel<UploadRunsState>
   @override
   void pressDismissRun(String runId) {
     final ended = _runOf(runId);
-    if (ended == null || !offersDismissRun(ended)) return;
+    if (ended == null || !ended.offersDismiss) return;
     final dismissed = ref.read(dismissedUploadsProvider.notifier);
     unawaited(
       run(('dismiss', runId), () async {

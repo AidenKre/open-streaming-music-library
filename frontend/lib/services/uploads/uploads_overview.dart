@@ -162,11 +162,7 @@ class UploadRow {
     required this.canOpenChildren,
     required this.offersRetry,
     required this.canRetry,
-    required this.offersDismiss,
   });
-
-  /// The upload ended: it can be taken off the list.
-  final bool offersDismiss;
 
   /// A failed item the server will retry (see [serverRetryableCodes]).
   final bool offersRetry;
@@ -462,6 +458,12 @@ class UploadRunSummary {
       (state == UploadRunState.sending && !nothingLeftToDo) ||
       (state == UploadRunState.stoppedAtLimit && unsent > 0) ||
       state == UploadRunState.needsFolder;
+
+  /// The upload can be dismissed as a whole: it ended with files over the
+  /// storage limit, which its entry and its notice say until then. Not while
+  /// files of it are to be reviewed, as only its entry offers all of them.
+  bool get offersDismiss =>
+      nothingLeftToDo && !hasFilesToReview && notUploadedText(this) != null;
 
   /// Its files that need their bytes from this device (the four states
   /// before the server has them).
@@ -909,14 +911,14 @@ class UploadsOverview {
       offersReselect: offersReselect,
       offersReviewTags: offersReviewTags,
       offersChildren: offersChildren,
-      // Cancel is written here and told to the server later.
+      // Cancel is written here first and the server told when it is back,
+      // so it works while nothing can be sent.
       canCancel: offersCancel,
       canReselect: offersReselect && online,
       canReviewTags: offersReviewTags && online,
       canOpenChildren: offersChildren && online,
       offersRetry: offersRetry,
       canRetry: offersRetry && online,
-      offersDismiss: UploadStateGroup.ended.contains(state),
     );
   }
 

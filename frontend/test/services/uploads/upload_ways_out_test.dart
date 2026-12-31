@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/upload_item_state.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
@@ -300,23 +299,27 @@ void _limitTests() {
 }
 
 void _offerTests() {
-  test('a file offers Dismiss once it ended, whether it was imported or '
-      'not', () {
-    final overview = uploadsOverview(const []);
-    bool offers(UploadItemState state) =>
-        overview.rowFor(intentRecord('a', state: state.wireName)).offersDismiss;
+  test('an upload offers Dismiss once it ended with files over the limit and '
+      'none to review', () {
+    const stopped = UploadRunState.stoppedAtLimit;
+    final runs = [
+      uploadRun('ended', state: stopped, notSentLimit: 4, imported: 1),
+      uploadRun('sending', state: stopped, notSentLimit: 4, queued: 1),
+      uploadRun(
+        'review',
+        state: stopped,
+        notSentLimit: 4,
+        reviewBatches: ['batch'],
+      ),
+      uploadRun('under', state: UploadRunState.done, imported: 1),
+    ];
 
     expect(
       [
-        for (final state in UploadItemState.values)
-          if (offers(state)) state,
+        for (final run in runs)
+          if (run.offersDismiss) run.runId,
       ],
-      [
-        UploadItemState.imported,
-        UploadItemState.duplicate,
-        UploadItemState.expired,
-        UploadItemState.cancelled,
-      ],
+      ['ended'],
     );
   });
 }
