@@ -1,0 +1,123 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/top_bar/top_bar_viewmodel.dart';
+import 'package:frontend/models/app/sync_line.dart';
+import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_sync_status.dart';
+import 'package:frontend/services/track_sync.dart';
+import 'package:riverpod/misc.dart' show Override;
+
+import '../../helpers/library_harness.dart';
+import '../../helpers/server_binding.dart';
+import '../../repositories/catalog_seed.dart';
+
+/// The top bar over a library of the tracks it is made with.
+class TopBarHarness extends LibraryHarness {
+  TopBarHarness._({
+    required super.offline,
+    required bool isSynced,
+    required List<String> tracks,
+  }) : _isSynced = isSynced,
+       _tracks = tracks;
+
+  /// [isSynced] is whether a complete sync was made before.
+  static Future<TopBarHarness> create({
+    bool offline = false,
+    bool isSynced = true,
+    List<String> tracks = const ['c', 'a', 'b'],
+    bool? canPlay = true,
+  }) async {
+    final harness = TopBarHarness._(
+      offline: offline,
+      isSynced: isSynced,
+      tracks: tracks,
+    );
+    harness.canPlay = canPlay;
+    await harness.start();
+    harness.container
+      ..listen(libraryCatalogSyncedProvider, (_, _) {})
+      ..listen(
+        topBarStateProvider,
+        (_, state) => harness._states.add(state),
+        fireImmediately: true,
+      );
+    return harness;
+  }
+
+  final bool _isSynced;
+  final List<String> _tracks;
+  final _states = <TopBarState>[];
+
+  final _canPlay = ValueNotifier<bool?>(null);
+
+  /// Whether the whole library can play. Null: not known yet.
+  set canPlay(bool? value) => _canPlay.value = value;
+
+  @override
+  List<Override> get overrides => [
+    canPlayListProvider.overrideWith((ref, _) {
+      _canPlay.addListener(ref.invalidateSelf);
+      ref.onDispose(() => _canPlay.removeListener(ref.invalidateSelf));
+      return _canPlay.value;
+    }),
+  ];
+
+  @override
+  Future<void> seed(CatalogSeed seed) async {
+    await seed.artist(4, 'Ann');
+    await seed.album(9, artistId: 4, name: 'Air');
+    for (final uuid in _tracks) {
+      await _add(seed, uuid);
+    }
+    if (_isSynced) await seedTestBinding(db, reconciled: true);
+  }
+
+  Future<void> _add(CatalogSeed seed, String uuid) =>
+      seed.track(uuid, artistId: 4, albumId: 9);
+
+  /// A sync brings the track [uuid].
+  Future<void> addTrack(String uuid) => _add(CatalogSeed(db), uuid);
+
+  /// A sync of the library runs from its start to its end.
+  Future<void> syncLibrary() async {
+    sync.set(const TrackSyncState(isSyncing: true, library: SyncingLine()));
+    await container.read(libraryCatalogSyncedProvider.future);
+    await container.pump();
+    await endFirstSync();
+    await container.read(libraryCatalogSyncedProvider.future);
+    await container.pump();
+  }
+
+  TopBarCommands get commands => container.read(topBarCommandsProvider);
+
+  /// The numbers of tracks that were shown one after the other.
+  List<int?> get shownCounts {
+    final counts = <int?>[];
+    for (final TopBarState(:trackCount) in _states) {
+      if (counts.isEmpty || counts.last != trackCount) counts.add(trackCount);
+    }
+    return counts;
+  }
+
+  /// Waits until the top bar is in a state that [matches].
+  Future<TopBarState> shows(bool Function(TopBarState state) matches) =>
+      firstState(topBarStateProvider, matches, describe: _describe);
+
+  /// Waits until the top bar is in [state].
+  Future<void> showsAll(TopBarState state) => shows((shown) => shown == state);
+
+  /// Presses Shuffle library, and waits until what that started has ended.
+  Future<void> shuffle() async {
+    final before = actions.calls.length;
+    commands.pressShuffle();
+    await shows((state) => state.shuffle?.isBusy == false);
+    expect(actions.calls, hasLength(before + 1));
+  }
+}
+
+String _describe(TopBarState? state) => switch (state) {
+  null => 'nothing',
+  TopBarState(:final isOffline, :final trackCount, :final shuffle) =>
+    'offline: $isOffline, tracks: $trackCount, button: ${shuffle?.label}, '
+        'off: ${shuffle?.offReason}, busy: ${shuffle?.isBusy}',
+};

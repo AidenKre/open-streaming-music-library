@@ -11,10 +11,28 @@ from collections.abc import Callable, Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from app.database.core import DatabaseCore
+
+# The result code behind each sentence of SQLite the tests raise.
+_CODES = {
+    "database is locked": sqlite3.SQLITE_BUSY,
+    "database is busy": sqlite3.SQLITE_BUSY,
+    "database table is locked": sqlite3.SQLITE_LOCKED,
+    "database or disk is full": sqlite3.SQLITE_FULL,
+}
+
+
+def sqlite_error(sentence: str, *, code: int | None = None) -> sqlite3.OperationalError:
+    """The error ``sqlite3`` raises with this sentence, its result code included.
+    ``code`` when the sentence does not say it."""
+    error = sqlite3.OperationalError(sentence)
+    error.sqlite_errorcode = _CODES.get(sentence, sqlite3.SQLITE_ERROR) if code is None else code
+    return error
+
 
 type DatabaseTarget = TestClient | DatabaseCore | str | PathLike[str]
 type SqlParams = Sequence[object] | Mapping[str, object]
@@ -80,3 +98,24 @@ def trace_connections(connect: Callable, statements: list[str]) -> Callable:
         return conn
 
     return traced_connect
+
+
+def count_steps[T](call: Callable[[], T]) -> tuple[int, T]:
+    """The SQLite steps ``call`` takes (in units of ten instructions), across every
+    connection the database opens for it, and its answer."""
+    steps = [0]
+    connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+
+    def counting_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
+        conn = connect(*args, **kwargs)
+
+        def tick() -> int:
+            steps[0] += 1
+            return 0
+
+        conn.set_progress_handler(tick, 10)
+        return conn
+
+    with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
+        answer = call()
+    return steps[0], answer

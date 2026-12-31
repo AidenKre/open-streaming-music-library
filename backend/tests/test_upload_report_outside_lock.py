@@ -38,7 +38,7 @@ from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import sql_rows
+from tests.sqlite_helpers import sql_rows, sqlite_error
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     CheckPool,
@@ -917,7 +917,7 @@ def test_a_busy_database_in_the_helper_is_retried_never_stored_as_a_failed_layer
     db: OwnedTestDatabase, root: Path
 ) -> None:
     setup = CheckPool(db, hard_maximum=2)
-    busy = sqlite3.OperationalError("database is locked")
+    busy = sqlite_error("database is locked")
     helper = _FakeHelper(setup.pool.matcher_token, raises=busy)
     worker, staged, _exact_copy, _print_copy = _helper_world(db, root, setup, helper)
     try:

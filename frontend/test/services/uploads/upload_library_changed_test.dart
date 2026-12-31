@@ -68,19 +68,19 @@ UploadIntentRecord _intent(String state, {String? code}) => intentRecord(
 void main() {
   group('words', () {
     test('the detail says what is wrong and who can fix it', () {
-      expect(uploadDetailText('review_ready', errorCode: _code), _words);
+      expect(uploadDetailText(.reviewReady, errorCode: _code), _words);
     });
 
     test('a file from an archive is told to add the archive again', () {
       expect(
-        uploadDetailText('review_ready', errorCode: _code, fromArchive: true),
+        uploadDetailText(.reviewReady, errorCode: _code, fromArchive: true),
         _archiveWords,
       );
     });
 
     test('the status does not call it ready for review', () {
       expect(
-        uploadStatusText('review_ready', errorCode: _code),
+        uploadStatusText(.reviewReady, errorCode: _code),
         "Can't be imported",
       );
     });

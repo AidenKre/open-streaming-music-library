@@ -11,11 +11,12 @@
 //    no menu; the page prompts a refresh.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/features/album/album.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 
-import '../browse_harness.dart' show teardownTree;
+import '../browse_harness.dart' show shownArtistId, teardownTree;
 import 'top_lists_fixtures.dart';
 
 void main() {
@@ -125,7 +126,7 @@ void main() {
     await h.open(tester, lists());
     await tester.tap(inCard('album:10', 'One'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'One'), findsOneWidget);
+    expect(tester.widget<AlbumPage>(find.byType(AlbumPage)).album.albumId, 10);
     expect(h.fake.played, isEmpty);
     expect(h.browse.audio.calls, isEmpty);
     await teardownTree(tester);
@@ -135,7 +136,7 @@ void main() {
     await h.open(tester, lists());
     await tester.tap(inCard('artist:2', 'Bea'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Bea'), findsOneWidget);
+    expect(shownArtistId(tester), 2);
     expect(h.browse.audio.calls, isEmpty);
     await teardownTree(tester);
   });

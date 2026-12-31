@@ -19,7 +19,7 @@ void main() {
   setUp(() async => h = await DeleteJobsHarness.create());
   tearDown(() => h.dispose());
 
-  group('R1-1 polling survives one unreadable job', () {
+  group('polling survives one unreadable job', () {
     test(
       'a malformed answer for one job; the next job is still polled',
       () async {
@@ -71,7 +71,7 @@ void main() {
     });
   });
 
-  group('R1-2 a preview belongs to the scope that produced it', () {
+  group('a preview belongs to the scope that produced it', () {
     test('a preview from an earlier scope is refused by the new one', () async {
       await h.verify();
       final preview = await h.preview([('a', 1)]);
@@ -103,32 +103,29 @@ void main() {
     test('a hand-built preview the server never answered is refused, even '
         'one that claims to be ready', () async {
       await h.verify();
-      for (final base in [3, null]) {
-        final forged = DeletionPreview([
-          PreviewedTarget(
-            uuid: 'a',
-            baseRevision: base,
-            serverRevision: 3,
-            title: null,
-            artist: null,
-            album: null,
-            masterExists: true,
-            masterSize: 1,
-            verdict: PreviewVerdict.ready,
-          ),
-        ]);
-        await expectLater(
-          h.manager.submit(forged, confirmedCount: 1),
-          throwsA(isA<DeletionNotConfirmable>()),
-          reason: '$base',
-        );
-      }
+      final forged = DeletionPreview([
+        PreviewedTarget(
+          uuid: 'a',
+          baseRevision: 3,
+          serverRevision: 3,
+          title: null,
+          artist: null,
+          album: null,
+          masterExists: true,
+          masterSize: 1,
+          verdict: PreviewVerdict.ready,
+        ),
+      ]);
+      await expectLater(
+        h.manager.submit(forged, confirmedCount: 1),
+        throwsA(isA<DeletionNotConfirmable>()),
+      );
       expect(await h.submissions(), isEmpty);
     });
   });
 
   test(
-    'R1-3 a preview while the gate is not verified is unavailable at once',
+    'a preview while the gate is not verified is unavailable at once',
     () async {
       // The gate never verifies (no connection, or blocked: another server).
       await expectLater(

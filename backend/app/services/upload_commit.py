@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
+from app.core.api_errors import operation_conflict
 from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.internal_dirs import is_internal_path
@@ -24,6 +25,7 @@ from app.core.sqlite_busy import is_sqlite_busy
 from app.database import Database
 from app.database.operation_receipts import OperationConflict
 from app.library import folder_entry_refusal, is_plain_folder_name
+from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
 from app.models.uploads import CommitOperation, CommitRequest
 from app.services import (
@@ -49,7 +51,6 @@ from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
 from app.services.upload_errors import (
     UploadError,
     commit_disk_full,
-    operation_conflict,
     tag_write_failed,
     tag_write_unsupported,
     upload_commit_failed,
@@ -66,8 +67,11 @@ from app.services.upload_errors import (
 )
 from app.services.upload_journal import (
     commit_journal_fields,
+    copy_needs_no_decode,
+    reviewed_fields,
     tag_write_supported,
     validated_extension,
+    writes_tags,
 )
 from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
@@ -147,7 +151,7 @@ def accept(
             now=now,
         )
     except OperationConflict as exc:
-        raise operation_conflict() from exc
+        raise operation_conflict(UploadError) from exc
     if outcome == "not_found":
         raise upload_item_not_found()
     if outcome == "replay":
@@ -160,19 +164,8 @@ class _SourceMissing(Exception):
     """The staged source is no longer a file."""
 
 
-def _copy_needs_no_decode(claimed: dict) -> bool:
-    """An import that writes no tags, whose staged exact hash is current and
-    whose received SHA-256 is known: its byte copy is checked by that hash."""
-    staged_row = claimed["identity"]
-    return (
-        not (claimed["write_tags"] and json.loads(claimed["edits"]))
-        and (staged_row["exact_state"] if staged_row is not None else None) == "current"
-        and claimed["received_sha256"] is not None
-    )
-
-
 class _DigestMismatch(Exception):
-    """The work copy's SHA-256 is not the received bytes'."""
+    """The staged file's SHA-256 is not the received bytes'."""
 
 
 # Guards the set of owners already named, which all upload workers share.
@@ -244,10 +237,10 @@ def _failure_for(exc: BaseException) -> tuple[UploadError, str]:
         return upload_library_changed(), "review_ready"
     if isinstance(exc, InsufficientStorage):
         return upload_storage_refused(exc), "review_ready"
-    if isinstance(exc, metadata.TagWriteError):
-        return tag_write_failed(), "review_ready"
     if is_disk_full(exc):
         return commit_disk_full(), "review_ready"
+    if isinstance(exc, metadata.TagWriteError):
+        return tag_write_failed(), "review_ready"
     if isinstance(exc, upload_validation.ValidationFailed):
         if exc.error.code == "upload_invalid_audio":
             # The upload passed its check; only the prepared copy is unreadable.
@@ -269,17 +262,6 @@ _UNFINISHED_IMPORT_LINE = (
 )
 IMPORT_TAG_WRITE_HEADROOM_BYTES = 1024 * 1024  # a tag write may grow the file
 _COPY_CHUNK_BYTES = 1024 * 1024
-_FINAL_FIELDS = (
-    "title",
-    "artist",
-    "album",
-    "album_artist",
-    "year",
-    "date",
-    "genre",
-    "track_number",
-    "disc_number",
-)
 
 
 def _final_stem(display_name: str, track_uuid: str, extension: str) -> str:
@@ -430,7 +412,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._after_prepared = after_prepared
         self._resume_at: dict[_ImportKey, _KeptImport] = {}
         self._seam = seam
-        self._waiting_work = waiting_work
+        self.waiting_work = waiting_work
         self._failures: dict[_ListKey, _UnrecordedFailure] = {}
         self._releases: dict[_ListKey, _UnreleasedLease] = {}
         self._failures_due: set[_ListKey] = set()
@@ -557,7 +539,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         """Whether this import will decode a wide codec, from the codec the
         check's probe recorded; the one place that says when an import asks for
         more slots."""
-        if _copy_needs_no_decode(claimed):
+        if copy_needs_no_decode(claimed):
             return False
         return needs_wide_decode(json.loads(claimed["detected_metadata"]).get("codec"))
 
@@ -575,11 +557,10 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
     def run_step(self) -> None:
         self._step_ran = False
-        wait_s = super().run_step()
+        super().run_step()
         # After a step that claimed a journal, once the slot is released: what is left to import.
         if self._step_ran and self._sources is not None:
             self._refresh_own(self._sources["upload_import"])
-        return wait_s
 
     def run(self, state: _ClaimState, slot: Slot | None) -> str:
         """One claimed import; raises only a busy database error (the base gives
@@ -620,6 +601,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         except Exception as e:
             if self._interrupted():
+                outcome = "interrupted"
                 operator_logger.info(
                     "upload commit step stopped by the shutdown: %s", type(e).__name__
                 )
@@ -718,12 +700,12 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         Without a list of waiting work it is tried again one ``idle_poll_s`` of
         the clock later; with one it waits on the list, which names it to the
         operator once and hands it back."""
-        if self._waiting_work is None:
+        if self.waiting_work is None:
             self._resume_at[key] = _KeptImport(level, self._clock() + self._idle_poll_s)
             return
         owner, operation = key
         self._resume_at[key] = _KeptImport(level, None)
-        self._waiting_work.wait(
+        self.waiting_work.wait(
             ("upload commit hand-over", owner, operation),
             None,
             _UNFINISHED_IMPORT_LINE.format(owner),
@@ -748,9 +730,9 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         self._resume_at.pop(key, None)
         with self._failures_lock:
             self._unfinished_due_keys.discard(key)
-        if self._waiting_work is not None:
+        if self.waiting_work is not None:
             owner, operation = key
-            self._waiting_work.forget(("upload commit hand-over", owner, operation))
+            self.waiting_work.forget(("upload commit hand-over", owner, operation))
 
     def _fail(self, claimed: dict, exc: BaseException, state: _ClaimState) -> str:
         """The one failure handler of steps 1-2: remove this operation's own work
@@ -804,13 +786,13 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
         # Reason: Any failed write is sorted below: waited on, or logged and given back.
         except Exception as e:  # noqa: BLE001
-            if self._waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
+            if self.waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
                 with self._failures_lock:
                     self._failures[key] = _UnrecordedFailure(
                         claimed, exc, error, item_state, removed, state
                     )
                     self._failures_due.discard(key)
-                self._waiting_work.wait(
+                self.waiting_work.wait(
                     key, None, _UNRECORDED_FAILURE_LINE, functools.partial(self._failure_due, key)
                 )
                 return "error"
@@ -897,7 +879,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             )
             self._failures_due.discard(key)
         if known:
-            not_none(self._waiting_work, "the list of waiting work").forget(key)
+            not_none(self.waiting_work, "the list of waiting work").forget(key)
 
     def _give_back(self, claimed: dict, state: _ClaimState) -> None:
         """No result was written: release the work reservation and the leases.
@@ -925,11 +907,11 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
                 owed = key in self._releases
             if not owed:  # once per wait, not at each look
                 log.warning("commit lease not released: %s", type(e).__name__)
-            if self._waiting_work is not None and is_disk_full(e):
+            if self.waiting_work is not None and is_disk_full(e):
                 with self._failures_lock:
                     self._releases[key] = _UnreleasedLease(claimed, state)
                     self._failures_due.discard(key)
-                self._waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
+                self.waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
                 return
         self._forget_failure(key)
 
@@ -954,15 +936,14 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
 
         # Step 1: the planned name (only journaled, never created here).
         stem = _final_stem(claimed["filename"], track_uuid, extension)
-        edits = json.loads(claimed["edits"])
+        edits = reviewed_fields(claimed["edits"])
 
         # Step 2: the work copy.
-        copy_hash = self._make_work_copy(claimed, source, work, edits, job_id, state)
+        source_hash = self._make_work_copy(claimed, source, work, edits, job_id, state)
         self._at("after_work_fsync")
         if self._interrupted():
             return None
-        copy_verified = _copy_needs_no_decode(claimed)
-        if copy_verified and copy_hash != claimed["received_sha256"]:
+        if claimed["received_sha256"] not in (None, source_hash):
             raise _DigestMismatch()
 
         probed = self._process_step(
@@ -978,9 +959,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         final = self._final_metadata(probed, cover, edits)
         final_path = self._final_path(final, f"{stem}-{track_uuid}{extension}", root)
 
-        identity, digest_check = self._verify_digest(
-            claimed, work, probed, job_id, copy_verified=copy_verified
-        )
+        identity, digest_check = self._verify_digest(claimed, work, probed, job_id)
         if self._interrupted():
             return None
         self._at("before_prepared_journal")
@@ -1002,7 +981,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         tags = probed["tags"]
         final = {
             "v": 1,
-            **{k: tags.get(k) for k in _FINAL_FIELDS},
+            **{spec.key: tags.get(spec.key) for spec in EDIT_FIELD_SPECS},
             "codec": probed["codec"],
             "duration": probed["duration_s"],
             "bitrate_kbps": probed["bitrate_kbps"],
@@ -1014,17 +993,16 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         final.update(edits)
         for key in organizer.NFC_TEXT_FIELDS:
             if key in final:
-                final[key] = organizer.nfc_text(final[key])
+                final[key] = metadata.nfc_text(final[key])
         return final
 
     def _make_work_copy(
         self, claimed: dict, source: Path, work: Path, edits: dict, job_id: _Job, state: _ClaimState
-    ) -> str | None:
-        """Reserves, then writes the work file; returns
-        the byte copy's SHA-256 (None when tagged)."""
+    ) -> str:
+        """Reserves, then writes the work file; returns the source's SHA-256."""
         if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
             raise OSError("stale work copy not removable")
-        will_tag = bool(claimed["write_tags"] and edits)
+        will_tag = writes_tags(claimed)
         reserve = os.path.getsize(source)
         if will_tag:
             reserve += IMPORT_TAG_WRITE_HEADROOM_BYTES + 2 * len(claimed["edits"].encode())
@@ -1034,11 +1012,15 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             nbytes=reserve,
             subject_ref=claimed["operation_uuid"],
         )
-        copy_hash = None
         if will_tag:
+            # First: on a damaged file ffmpeg can fail, which is no fault of the tags.
+            with open(source, "rb") as src:
+                source_hash = hashlib.file_digest(src, "sha256")
+            if claimed["received_sha256"] not in (None, source_hash.hexdigest()):
+                raise _DigestMismatch()
             self._process_step(
                 self._tool_step,
-                self._write_tags,
+                functools.partial(self._write_tags, check_audio=True),
                 source,
                 work,
                 metadata.build_ffmpeg_tags(edits),
@@ -1049,17 +1031,16 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             if os.path.getsize(work) > reserve:
                 raise metadata.TagWriteError("tag-written work file larger than its reservation")
         else:
-            # The copy hashes the bytes it writes, so a byte copy needs no second decode.
-            copy_hash = hashlib.sha256()
+            source_hash = hashlib.sha256()
             fd = os.open(work, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
             with os.fdopen(fd, "wb") as out, open(source, "rb") as src:
                 while chunk := src.read(_COPY_CHUNK_BYTES):
-                    copy_hash.update(chunk)
+                    source_hash.update(chunk)
                     out.write(chunk)
                 out.flush()
             fsync_file(work)
         ReceiptFiles().sync_dir(work.parent)
-        return None if copy_hash is None else copy_hash.hexdigest()
+        return source_hash.hexdigest()
 
     def _final_path(self, final: dict, name: str, root: Path) -> Path:
         """Checked: a refusal on the way is the owner's folder's, never a generic failure."""
@@ -1188,7 +1169,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
             log.warning("unrecorded commit artwork not released: %s", type(e).__name__)
 
     def _verify_digest(
-        self, claimed: dict, work: Path, probed: dict, job_id: _Job, *, copy_verified: bool = False
+        self, claimed: dict, work: Path, probed: dict, job_id: _Job
     ) -> tuple[AudioIdentity, str]:
         """The prepared work file against the staged identity. Returns
         ``(identity to insert, digest_check)``. A byte copy whose SHA-256 equals
@@ -1196,7 +1177,7 @@ class UploadCommitWorker(PooledPollingWorker["_ClaimState"]):
         item without an identity row has no staged identity: its copy is decoded."""
         staged_row = claimed["identity"]
         staged = staged_identity_from_row(staged_row) if staged_row is not None else None
-        if copy_verified:
+        if copy_needs_no_decode(claimed):
             # A copy needs no decode only with a current staged hash.
             return not_none(staged, "the staged identity"), "verified"
         work_hash = self._process_step(

@@ -20,8 +20,8 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
+import 'package:frontend/services/library_actions.dart';
 import 'package:frontend/ui/collection_detail_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
@@ -29,11 +29,11 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../../helpers/fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 import '../browse_harness.dart';
-import '../fake_library_actions.dart';
 
 /// Answers every queue action with [outcome].
 class _OutcomeActions extends FakeLibraryActions {
@@ -41,13 +41,19 @@ class _OutcomeActions extends FakeLibraryActions {
   PlaybackOutcome outcome;
 
   @override
-  Future<PlaybackOutcome> playNext(LibraryScope scope) async {
+  Future<PlaybackOutcome> playNext(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async {
     await super.playNext(scope);
     return outcome;
   }
 
   @override
-  Future<PlaybackOutcome> addToQueue(LibraryScope scope) async {
+  Future<PlaybackOutcome> addToQueue(
+    LibraryScope scope, {
+    bool downloadedOnly = false,
+  }) async {
     await super.addToQueue(scope);
     return outcome;
   }
@@ -62,6 +68,8 @@ class _ThrowingBrowse extends BrowseRepository {
     required bool offline,
   }) => Future.error(StateError('membership read failed'));
 }
+
+const _nothingOnDevice = RejectedUnplayableOffline(isOffline: true);
 
 const _album = AlbumUI(
   id: 7,
@@ -124,7 +132,7 @@ void main() {
     for (final row in ['Play Next', 'Add to Queue']) {
       testWidgets('$name, $row with nothing playable offline shows "Nothing '
           'here plays offline."', (tester) async {
-        final actions = _OutcomeActions(const RejectedUnplayableOffline());
+        final actions = _OutcomeActions(_nothingOnDevice);
         await tester.pumpWidget(_build(card(), actions));
         await tester.pumpAndSettle();
         await tester.longPress(
@@ -270,7 +278,7 @@ void main() {
       for (final row in ['Play Next', 'Add to Queue']) {
         testWidgets('$name, $row with nothing playable offline shows '
             '"Nothing here plays offline."', (tester) async {
-          final actions = _OutcomeActions(const RejectedUnplayableOffline());
+          final actions = _OutcomeActions(_nothingOnDevice);
           await tester.pumpWidget(
             harness.wrap(
               Scaffold(body: build(track)),
@@ -302,7 +310,7 @@ void main() {
       Accepted(1),
       Superseded(),
       RejectedEmpty(),
-      RejectedUnplayableOffline(),
+      _nothingOnDevice,
     ]) {
       expect(
         CollectionDetailController.messageFor(outcome),
@@ -311,7 +319,7 @@ void main() {
       );
     }
     expect(
-      playbackOutcomeMessage(const RejectedUnplayableOffline()),
+      playbackOutcomeMessage(_nothingOnDevice),
       'Nothing here plays offline.',
     );
   });
