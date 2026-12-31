@@ -2,9 +2,9 @@
 // run or a file that changed while it was read is left out, the server is asked
 // about the rest up to 200 at a time, and the files it does not know are queued
 // in batches stored as they fill (intents first, then the frozen allocation).
-// A call to the server that throws queues none of its
-// files: they are asked again first once the wait for the next chance
-// completes. The shortcut, reattach and the real server call are fakes here.
+// A call to the server that throws queues none of its files: they are asked
+// again first once the wait for the next chance completes. The shortcut,
+// reattach and the real server call are fakes here.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,7 +17,6 @@ import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
-import 'package:frontend/services/uploads/upload_allocation.dart';
 import 'package:frontend/services/uploads/upload_batch_ids.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_preparation.dart';

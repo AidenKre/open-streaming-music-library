@@ -3,10 +3,10 @@
 // reattaching to a waiting intent (step 4), asking the server up to
 // [knownFilesBatchSize] files at a time (step 5), and queueing the rest
 // (step 6): a batch is stored when full, its intents first and then its
-// frozen allocation, so sending starts with the first batch. Steps 1, 4 and 5 are seams: `uploadManagerProvider` wires the
-// real ones; [noShortcut], [noReattach] and [serverUnknown] are used by tests
-// only. Model code: imports nothing from `ui/`; a path is never sent or
-// logged.
+// frozen allocation, so sending starts with the first batch. Steps 1, 4 and 5
+// are seams: `uploadManagerProvider` wires the real ones; [noShortcut],
+// [noReattach] and [serverUnknown] are used by tests only. Model code:
+// imports nothing from `ui/`; a path is never sent or logged.
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math';
