@@ -55,7 +55,8 @@ class WorkerPool {
   // downloaded-status version notifier.
   final void Function() _onCompleted;
 
-  int _activeCount = 0;
+  // One for each running worker. Those a reset gave up on are not counted.
+  final Set<Object> _slots = {};
   int _resetGeneration = 0;
   final Map<String, Future<void> Function()> _activeCancellers = {};
   final Map<String, Future<void>> _activeWorkers = {};
@@ -106,16 +107,17 @@ class WorkerPool {
     // Paused while offline. Jobs sit in `queued` and get picked up by [pump]
     // again on recovery.
     if (_isOffline() || _authPaused || _verifyPaused) return;
-    while (_activeCount < maxConcurrent) {
+    while (_slots.length < maxConcurrent) {
       final idx = _queue.findFirstQueuedIndex();
       if (idx < 0) return;
-      _activeCount++;
+      final slot = Object();
+      _slots.add(slot);
       _queue.markJob(idx, _queue.jobAt(idx).withStatus(const Active()));
       // Don't await — let workers run concurrently. Errors are captured into
       // the job's failed state.
       final generation = _resetGeneration;
       final uuidId = _queue.jobAt(idx).uuidId;
-      final worker = _runJob(uuidId, generation);
+      final worker = _runJob(uuidId, generation, slot);
       _activeWorkers[uuidId] = worker;
       unawaited(
         worker.whenComplete(() {
@@ -204,6 +206,7 @@ class WorkerPool {
   Future<void> reset() async {
     _resetGeneration++;
 
+    final waitedForSlots = _slots.toList(growable: false);
     final waitedFor = Map<String, Future<void>>.of(_activeWorkers);
     await _cancelAndAwait(
       waitedFor.keys.toList(growable: false),
@@ -216,11 +219,10 @@ class WorkerPool {
       if (identical(_activeWorkers[uuid], worker)) {
         // Only drops the entry: the removed future is not waited for.
         unawaited(_activeWorkers.remove(uuid));
+        _activeCancellers.remove(uuid);
       }
     });
-
-    _activeCount = 0;
-    _activeCancellers.clear();
+    _slots.removeAll(waitedForSlots);
     _queue.clearAll();
 
     await _downloader.deleteDownloadsForReset();
@@ -235,7 +237,7 @@ class WorkerPool {
     final cancellers = _activeCancellers.values.toList(growable: false);
     _activeCancellers.clear();
     _fencedUuids.clear();
-    _activeCount = 0;
+    _slots.clear();
     _queue.clearAll();
     for (final canceller in cancellers) {
       unawaited(canceller().catchError((_) {}));
@@ -293,7 +295,24 @@ class WorkerPool {
     timer.cancel();
   }
 
-  Future<void> _runJob(String uuidId, int generation) async {
+  /// Takes the progress of one download of [uuidId] and shows it when it comes
+  /// to another whole percent: each change of the queue copies its list and
+  /// tells all who watch it, and a download reports every chunk.
+  void Function(double progress) _progressOf(String uuidId) {
+    var shownPercent = 0;
+    return (progress) {
+      final percent = (progress * 100).floor();
+      if (percent == shownPercent) return;
+      shownPercent = percent;
+      _queue.markJobByUuid(
+        uuidId,
+        (j) => j.withStatus(Active(progress: progress)),
+        where: (j) => j.isActive,
+      );
+    };
+  }
+
+  Future<void> _runJob(String uuidId, int generation, Object slot) async {
     var cancelRequested = false;
     void requestCancel() => cancelRequested = true;
     try {
@@ -313,13 +332,7 @@ class WorkerPool {
         generationCheck: () =>
             generation == _resetGeneration && !_fencedUuids.contains(uuidId),
         isCancelled: () => cancelRequested,
-        onProgress: (progress) {
-          _queue.markJobByUuid(
-            job.uuidId,
-            (j) => j.withStatus(Active(progress: progress)),
-            where: (j) => j.isActive,
-          );
-        },
+        onProgress: _progressOf(uuidId),
         registerCanceller: (canceller) {
           // A worker from before a reset must not register over a newer one.
           if (generation != _resetGeneration) return;
@@ -376,12 +389,7 @@ class WorkerPool {
         case DownloadOutcomeKind.otherFailure:
           _queue.markJobByUuid(
             uuidId,
-            (j) => j.withStatus(
-              Failed(
-                message: outcome.errorMessage ?? 'unknown error',
-                serverSentence: outcome.serverSentence,
-              ),
-            ),
+            (j) => j.withStatus(_failedBy(outcome)),
             where: (j) => j.isActive,
           );
         case DownloadOutcomeKind.cancelled:
@@ -402,10 +410,14 @@ class WorkerPool {
       if (identical(_cancelRequests[uuidId], requestCancel)) {
         _cancelRequests.remove(uuidId);
       }
-      if (generation == _resetGeneration) {
-        _activeCount--;
-        pump();
-      }
+      _slots.remove(slot);
+      if (generation == _resetGeneration) pump();
     }
   }
 }
+
+Failed _failedBy(DownloadOutcome outcome) => Failed(
+  message: outcome.errorMessage ?? 'unknown error',
+  serverSentence: outcome.serverSentence,
+  isFinal: outcome.isFinal,
+);

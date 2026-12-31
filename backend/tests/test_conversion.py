@@ -42,12 +42,14 @@ from app.services.conversion import (
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import MoveResult
+from app.services.journal_recovery import finish_kept_journal_rows
 from app.services.load_probe import LoadProbe
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
 from app.services.work_pool import BUSY_RETRY_S, Slot, UserTurns, WorkLevel, WorkPool
 from tests.conversion_fixtures import (
+    _a_slot,
     _add_track,
     _assert_track_untouched,
     _FakeCoordinator,
@@ -62,7 +64,7 @@ from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
-from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
+from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows, sqlite_error
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
@@ -78,8 +80,8 @@ def _make_placeholder(path: Path, data: bytes = b"placeholder-not-audio") -> Non
     path.write_bytes(data)
 
 
-def _audio_stream(probe: dict) -> dict:
-    return next(s for s in probe["streams"] if s["codec_type"] == "audio")
+def _audio_stream(probe: dict | None) -> dict:
+    return next(s for s in must(probe)["streams"] if s["codec_type"] == "audio")
 
 
 def _tag(probe: dict, key: str) -> str | None:
@@ -102,10 +104,12 @@ def _is_case_insensitive_fs(directory: Path) -> bool:
 def _second_owner(db: OwnedTestDatabase) -> int:
     """A user other than the adapter's default owner."""
     with db._connection(commit=True) as conn:
-        return conn.execute(
-            "INSERT INTO users (username, username_key, password_hash, library_folder, "
-            "created_at) VALUES ('other', 'other', 'h', 'other', 0)"
-        ).lastrowid
+        return must(
+            conn.execute(
+                "INSERT INTO users (username, username_key, password_hash, library_folder, "
+                "created_at) VALUES ('other', 'other', 'h', 'other', 0)"
+            ).lastrowid
+        )
 
 
 # ── enqueue() validation (no ffmpeg) ────────────────────────────────────────
@@ -628,9 +632,7 @@ class TestResumeQueued:
         assert [fn for fn, _, _ in coordinator.submitted] == [orch._claim_and_run]
         assert must(db.get_conversion_job(kept))["status"] == "queued"
 
-    def test_resume_queued__resumed_job_runs_and_validates(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_resume_queued__resumed_job_runs_and_validates(self, tmp_path: Path) -> None:
         # A queued job resubmitted after a restart re-runs every enqueue check:
         # here its master vanished while the server was down.
         db, orch, coordinator = _make_orchestrator(tmp_path)
@@ -833,11 +835,6 @@ class TestClaimWhenGranted:
 # ── a claim that fails is tried again (real pool, injected clock) ───────────
 
 
-def _a_slot() -> Slot:
-    """A real grant on a pool of its own, for a call that only passes the slot along."""
-    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
-
-
 def _on_a_real_pool(
     # Reason: a namespace stands in for its typed encoder coordinator
     orch,  # noqa: ANN001
@@ -871,7 +868,7 @@ def _busy_claims(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, times: 
     def claim(**kwargs: object) -> dict | None:
         attempts.append(1)
         if len(attempts) <= times:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
         return real(**kwargs)
 
     monkeypatch.setattr(db, "claim_next_conversion", claim)
@@ -956,7 +953,7 @@ class TestAConversionAtBudgetZeroOnOneCore:
             pool.playback_started()
             assert pool.budget == 0
 
-            job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
+            orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
             assert started.wait(10), "a conversion never started at budget 0"
             assert pool.running == 1
 
@@ -967,7 +964,6 @@ class TestAConversionAtBudgetZeroOnOneCore:
             assert events[0][1:] == (0, WorkLevel.INTERACTIVE)
 
             finish.set()
-            _wait_for_condition(lambda: must(db.get_conversion_job(job_id))["status"] != "queued")
             _wait_for_condition(lambda: pool.running == 0)
             # The conversion is over, but playback still holds the budget at 0.
             assert [e[0] for e in events] == ["conversion started", "conversion ended"]
@@ -1066,7 +1062,7 @@ class TestAFailedClaimIsTriedAgain:
         # Busy first, then an error whose text names a path; then the claim works.
         errors = [
             RuntimeError(f"cannot read {tmp_path / 'database.db'}"),
-            sqlite3.OperationalError("database is locked"),
+            sqlite_error("database is locked"),
         ]
         real: Callable[..., dict | None] = db.claim_next_conversion
 
@@ -1389,8 +1385,8 @@ class TestEndToEndConversion:
         assert len(hashed) == 2
         assert hashed[0] == source.name
         assert ".tagged." in hashed[1]
-        # The source probe of a lossless target, and the result's probe.
-        assert names.count("ffprobe_for_metadata") == 2
+        # Of the source and of the result, and both again to compare their lengths.
+        assert names.count("ffprobe_for_metadata") == 4
         assert "write_metadata_tags" in names
 
     def test_mp3_to_mp3_new_bitrate__same_path__replaces_in_place(
@@ -1581,7 +1577,7 @@ class TestRealConversionMatrix:
             SourceAudioParams(16, 44100, 2)
         ]
         updated = must(db.get_track_by_uuid(track.uuid_id))
-        assert must(updated.metadata.bitrate_kbps) > 0  # format-level fallback for lossless
+        assert updated.metadata.bitrate_kbps == 1000.0  # format-level fallback for lossless
 
     def test_alac_to_flac__keeps_24_bit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1820,16 +1816,16 @@ class TestCancelThenRepostOverlap:
             src: Path,
             dest: Path,
             *args: object,
-            # Reason: keyword values differ in type; the fake reads options.job_id
-            **kwargs,  # noqa: ANN003
+            options: ToolOptions,
+            **kwargs: object,
         ) -> TranscodeResult:
-            jid = kwargs["options"].job_id
+            jid = must(options.job_id)
             dests[jid] = dest
             if jid == job_a:
                 a_entered.set()
                 if not release_a.wait(timeout=_WAIT_S):
                     a_wait_timed_out.append(True)
-            return real_transcode(src, dest, *args, **kwargs)
+            return real_transcode(src, dest, *args, options=options, **kwargs)
 
         monkeypatch.setattr(conversion_module, "transcode", gated_transcode)
 
@@ -2085,7 +2081,7 @@ class TestWorkerBookkeepingFailures:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
 
         def busy(_job_id: int, **_kwargs: object) -> NoReturn:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite_error("database is locked")
 
         # The claim marks the job running; the run's own first read then fails.
         with monkeypatch.context() as m:
@@ -2732,16 +2728,16 @@ def _refuse_undo(monkeypatch: pytest.MonkeyPatch, db: OwnedTestDatabase) -> None
     """The database refuses the transaction that takes the conversion back."""
 
     def busy(*args: object, **kwargs: object) -> NoReturn:
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite_error("database is locked")
 
     monkeypatch.setattr(db, "undo_inplace_conversion", busy)
 
 
 def _catalog_row(db: OwnedTestDatabase, uuid_id: str) -> tuple[dict, dict]:
-    """Every stored column of the track but its revision and change time."""
+    """Every stored column of the track but its numbers and its change time."""
     [track] = sql_dicts(db, "SELECT * FROM tracks WHERE uuid_id = ?", (uuid_id,))
     [meta] = sql_dicts(db, "SELECT * FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
-    for name in ("revision", "last_updated"):
+    for name in ("revision", "change_revision", "file_version", "last_updated"):
         track.pop(name)
     return track, meta
 
@@ -2874,7 +2870,7 @@ class TestSameFileSwapRefused:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """ "Convert it again." is true: nothing of the failed job is in the way."""
-        from app.services.track_edit import WriteMode
+        from app.models.write_mode import WriteMode
         from app.services.track_editor import TrackEditor
 
         db, orch, coordinator, track, _source, _original, _job_id = self._setup(
@@ -2938,7 +2934,7 @@ class TestSameFileSwapRefused:
     def test_a_refused_swap_that_cannot_be_undone_fails_the_job_until_the_next_start(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.services.track_edit import WriteMode
+        from app.models.write_mode import WriteMode
         from app.services.track_editor import MasterWriteError, TrackEditor
 
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
@@ -3138,10 +3134,8 @@ class TestSameFileSwapRefused:
     def test_the_running_server_never_puts_the_file_in_place(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The idle pass leaves the row to the next start, also when its staged
+        """The regular pass leaves the row to the next start, also when its staged
         file has gone missing meanwhile."""
-        from app.services.track_editor import finish_kept_journal_rows
-
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         committed = must(db.get_track_by_uuid(track.uuid_id))
 
@@ -3636,8 +3630,7 @@ class TestAlreadyInTheTargetFormat:
         self,
         tmp_path: Path,
         codec: str,
-        # Reason: the shared helper's bitrate type omits the unknown None
-        bitrate,  # noqa: ANN001
+        bitrate: float | None,
     ) -> tuple[OwnedTestDatabase, ConversionOrchestrator, Track]:
         db, orch, _ = _make_orchestrator(tmp_path)
         ext = {"mp3": "mp3", "aac": "m4a", "flac": "flac", "alac": "m4a"}[codec]

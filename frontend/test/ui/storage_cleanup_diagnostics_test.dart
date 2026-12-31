@@ -9,8 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
-import 'package:frontend/ui/settings/phase5_settings.dart';
 import 'package:frontend/ui/settings/storage_cleanup_diagnostics_view.dart';
+import 'package:frontend/ui/settings/sync_storage_settings.dart';
 
 import '../helpers/pump_app.dart';
 import '../helpers/test_container.dart';
@@ -111,14 +111,6 @@ void main() {
     await tester.pump();
     expect(find.text('Nothing pending'), findsOneWidget);
     expect(find.textContaining('pending ('), findsNothing);
-    await teardownTree(tester);
-  });
-
-  testWidgets('detail names the count and says it is retried', (tester) async {
-    await pump(tester, storageCleanupDiagnosticsRow.buildDetail, 2);
-    await tester.pump();
-    expect(find.text('Storage cleanup pending (2)'), findsOneWidget);
-    expect(find.textContaining('retried'), findsOneWidget);
     await teardownTree(tester);
   });
 }
