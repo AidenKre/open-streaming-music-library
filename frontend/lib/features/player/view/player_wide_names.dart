@@ -5,7 +5,6 @@ import 'package:frontend/features/player/view/now_playing_texts.dart';
 import 'package:frontend/features/player/view/player_marquees.dart';
 import 'package:frontend/ui/common/more_button.dart';
 import 'package:frontend/ui/design/display.dart';
-import 'package:frontend/ui/design/marquee.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pulled_up.dart';
 import 'package:frontend/ui/design/spaced_capitals.dart';
@@ -38,7 +37,10 @@ class PlayerWideNames extends ConsumerWidget {
               else
                 PlayerTitle(track.title, step: .displayPlayer),
               if (track?.artist case final artist?)
-                PulledUp(by: _aroundArtist * textScale, child: _Artist(artist)),
+                PulledUp(
+                  by: _aroundArtist * textScale,
+                  child: PlayerArtist(artist, step: .title),
+                ),
               if (hint case final hint?) NowPlayingHint(hint),
             ],
           ),
@@ -51,35 +53,6 @@ class PlayerWideNames extends ConsumerWidget {
             ],
           ),
       ],
-    );
-  }
-}
-
-/// The artist on one line, which scrolls where it is too long.
-class _Artist extends StatelessWidget {
-  const _Artist(this.name);
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final osml = context.osml;
-    return Padding(
-      padding: EdgeInsets.only(left: osml.space(.xxs)),
-      child: Marquee(
-        lines: [
-          MarqueeLine(
-            name,
-            step: .title,
-            style: osml
-                .type(.title)
-                .copyWith(
-                  color: osml.color(.text),
-                  fontWeight: const FontWeight(520),
-                ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
@@ -40,8 +41,22 @@ class PlayerVisualizer extends ConsumerWidget {
 
 /// The room of the picture, and where the landscape stands in it.
 enum _Shape {
-  compact(LandscapeSize.compact, room: 64, top: 3, side: 4, height: 62),
-  wide(LandscapeSize.wide, room: 162, top: 23, side: 6, height: 116);
+  compact(
+    LandscapeSize.compact,
+    room: 64,
+    top: 3,
+    side: 4,
+    height: 62,
+    hasPitches: false,
+  ),
+  wide(
+    LandscapeSize.wide,
+    room: 162,
+    top: 23,
+    side: 6,
+    height: 116,
+    hasPitches: true,
+  );
 
   const _Shape(
     this.landscape, {
@@ -49,6 +64,7 @@ enum _Shape {
     required this.top,
     required this.side,
     required this.height,
+    required this.hasPitches,
   });
 
   final LandscapeSize landscape;
@@ -56,6 +72,9 @@ enum _Shape {
   final double top;
   final double side;
   final double height;
+
+  /// Whether pitches are named under the landscape.
+  final bool hasPitches;
 }
 
 class _Picture extends ConsumerStatefulWidget {
@@ -86,6 +105,7 @@ class _PictureState extends ConsumerState<_Picture> {
         : const LevelBuffer.empty();
     // Without levels there is nothing to move, and no position to ask for.
     final isKnown = levels != const LevelBuffer.empty();
+    final commands = isKnown ? ref.watch(visualizerCommandsProvider) : null;
     return ExcludeSemantics(
       child: SizedBox(
         height: shape.room,
@@ -103,9 +123,8 @@ class _PictureState extends ConsumerState<_Picture> {
                   child: CustomPaint(
                     painter: LandscapePainter(
                       levels: levels,
-                      positionNow: () => isKnown
-                          ? ref.read(visualizerCommandsProvider).positionNow()
-                          : Duration.zero,
+                      positionNow: () =>
+                          commands?.positionNow() ?? Duration.zero,
                       size: shape.landscape,
                       tokens: context.osml,
                       characters: _characters,
@@ -127,7 +146,7 @@ class _PictureState extends ConsumerState<_Picture> {
               left: shape.side,
               right: shape.side,
               top: shape.top + shape.height,
-              child: _Foot(hasPitches: shape == .wide),
+              child: _Foot(hasPitches: shape.hasPitches),
             ),
           ],
         ),
@@ -168,7 +187,7 @@ class _Foot extends StatelessWidget {
             if (hasPitches)
               for (final pitch in landscapePitches)
                 (
-                  x: room.maxWidth * (0.04 + 0.92 * pitch.place),
+                  x: room.maxWidth * landscapeAlongLine(pitch.place),
                   isLast: pitch == landscapePitches.last,
                   name: pitch.name,
                 ),
@@ -226,7 +245,5 @@ class _FootPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FootPainter old) =>
-      line != old.line ||
-      mark != old.mark ||
-      places.length != old.places.length;
+      line != old.line || mark != old.mark || !listEquals(places, old.places);
 }

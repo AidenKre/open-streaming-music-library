@@ -73,6 +73,7 @@ class LandscapePainter extends CustomPainter {
       line,
       place: place,
       tick: tick,
+      strayInk: tokens.color(.text),
     );
     if (line.isFront) {
       typing
@@ -115,7 +116,7 @@ class LandscapePainter extends CustomPainter {
   /// crest of [behind].
   void _thread(Canvas canvas, LandscapeLine front, LandscapeLine behind) {
     final reach = math.max(2, (0.035 * behind.x.length).round());
-    final ink = tokens.color(.text).withValues(alpha: behind.strength);
+    final ink = tokens.color(.text).withValues(alpha: behind.threadStrength);
     void mark(String character, Offset at, double size) => characters.strike(
       canvas,
       character,
@@ -125,7 +126,7 @@ class LandscapePainter extends CustomPainter {
       weight: FontWeight.w800,
     );
     for (final crest in behind.crests) {
-      mark('^', behind.topOf(crest), behind.type + 1);
+      mark('^', behind.topOf(crest), behind.typeSize + 1);
     }
     for (final crest in front.crests) {
       final near = [
@@ -137,14 +138,18 @@ class LandscapePainter extends CustomPainter {
       final way = behind.topOf(near.first) - from;
       final count = math.max(
         1,
-        (way.distance / (0.62 * behind.type + 1.5)).round(),
+        (way.distance / (0.62 * behind.typeSize + 1.5)).round(),
       );
       final isSteep = way.dx.abs() < 0.45 * way.dy.abs();
       for (var i = 0; i < count; i++) {
         final character = isSteep
             ? pickCharacter(':¦|!:', noiseAt(crest + i, behind.step, 510))
             : (way.dx * way.dy < 0 ? '/' : r'\');
-        mark(character, from + way * ((i + 0.5) / count), behind.type + 0.5);
+        mark(
+          character,
+          from + way * ((i + 0.5) / count),
+          behind.typeSize + 0.5,
+        );
       }
     }
   }

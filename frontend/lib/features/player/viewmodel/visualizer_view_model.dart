@@ -2,7 +2,6 @@ import 'package:frontend/models/app/view_model.dart';
 import 'package:frontend/models/sound_levels.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/services/sound_levels/playing_levels.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -42,9 +41,5 @@ final visualizerCommandsProvider = Provider.autoDispose<VisualizerCommands>(
 
 /// Whether the track is heard now: only then does its picture move.
 final visualizerPlayingProvider = Provider.autoDispose<bool>(
-  (ref) => ref.watch(
-    queuePlayerProvider.select(
-      (player) => player.playback.status == PlayerStatus.playing,
-    ),
-  ),
+  (ref) => ref.watch(audioIsHeardProvider),
 );

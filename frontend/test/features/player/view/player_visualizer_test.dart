@@ -163,6 +163,19 @@ void _newSoundTests() {
       expect(await stage.highestMark(), greaterThan(_flatFrom));
     });
 
+    testWidgets('a seek during a pause lays the ground flat', (tester) async {
+      final stage = VisualizerStage(tester);
+      await stage.showAlone();
+      await stage.send(1);
+      await stage.report(heard(playing: false));
+      expect(await stage.highestMark(), lessThan(_flatFrom));
+
+      stage.engine.emitPlayingSound(soundOf(2), position: Duration.zero);
+      await stage.settle();
+
+      expect(await stage.highestMark(), greaterThan(_flatFrom));
+    });
+
     testWidgets('a seek shows the levels of the new position', (tester) async {
       final stage = VisualizerStage(tester);
       await stage.showAlone();
@@ -199,6 +212,19 @@ void _offScreenTests() {
         expect(stage.source.calls.last, 'follow 1 at 108 s');
       },
     );
+
+    testWidgets('a window grown tall enough to show it makes it follow', (
+      tester,
+    ) async {
+      final stage = VisualizerStage(tester);
+      await stage.show(const PlayerPage(), window: const Size(390, 300));
+      expect(stage.source.calls, isEmpty);
+
+      tester.view.physicalSize = compactWindow;
+      await stage.settle();
+
+      expect(stage.source.calls, ['follow 1 at 108 s']);
+    });
 
     testWidgets(
       'scrolled away and back during a pause the picture is the same',

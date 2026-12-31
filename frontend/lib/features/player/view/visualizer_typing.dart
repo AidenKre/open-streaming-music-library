@@ -7,11 +7,16 @@ import 'package:frontend/ui/design/noise.dart';
 
 // The measures here are from the approved drawing: see tokens.dart.
 
-const _smallMarks = ".,·'-_~:;¨´°`";
-const _thinMarks = r'+=*^<>()[]{}!?/\|¦÷×±≈≠«»†‡ilrtjfcvxsz17';
-const _letterMarks = 'aeoungkhydbpq0235469AEFHKLPRSTUVXYZπ∂∑√∞∫£¥§ß';
-const _heavyMarks = r'#@%&$MWNBQ8GD';
-const _blockMarks = '█▓▒░▀▄▌▐╬╳═║─│┌┐└┘╱╲';
+const _smallMarks = ".,·'-_~:;¯¨´¸°`";
+const _thinMarks = r'+=*^<>()[]{}!?/\|¦÷×±−∕≈≠≤≥«»¿¡†‡ªºilrtjfcvxsz17';
+const _letterMarks =
+    'aeoungkhydbpq0235469AEFHKLPRSTUVXYZΔΩπ∂∑√∞∫◊€£¥¢§¶Øøßþð¼½¾™©®';
+const _heavyMarks = r'#@%&$MWNBQ8GD‰ÆÐÞ¤';
+const _blockMarks = '█▓▒░▀▄▌▐▚▞╬╳┼═║─│┌┐└┘╱╲';
+const _stuckMarks = '0=E#:X/1-%';
+
+/// At least as long as the longest smear.
+const _smearMarks = '░▒▓█▓▒░▒▓█';
 
 /// Types one line, with the faults it was born with. None moves a ridge.
 class LandscapeTyping {
@@ -21,9 +26,10 @@ class LandscapeTyping {
     this.line, {
     required this.place,
     required this.tick,
-  }) : stuck = _fault(line, 402, part: 0.3, least: 4, spread: 12),
-       smear = _fault(line, 405, part: 0.28, least: 3, spread: 7),
-       torn = _fault(line, 401, part: 0.25, least: 6, spread: 16);
+    required this.strayInk,
+  }) : _stuck = _fault(line, 402, part: 0.3, least: 4, spread: 12),
+       _smear = _fault(line, 405, part: 0.28, least: 3, spread: 7),
+       _torn = _fault(line, 401, part: 0.25, least: 6, spread: 16);
 
   final InkCharacters characters;
   final Canvas canvas;
@@ -31,9 +37,12 @@ class LandscapeTyping {
   final int place;
   final int tick;
 
-  final ({int from, int to}) stuck;
-  final ({int from, int to}) smear;
-  final ({int from, int to}) torn;
+  /// The ink of the few marks of a far line that stand out.
+  final Color strayInk;
+
+  final ({int from, int to}) _stuck;
+  final ({int from, int to}) _smear;
+  final ({int from, int to}) _torn;
 
   /// The columns of a fault that [part] of the lines have, none for the front.
   static ({int from, int to}) _fault(
@@ -57,7 +66,6 @@ class LandscapeTyping {
     bool isSecond = false,
     int weight = 400,
   }) {
-    final faded = ink.withValues(alpha: ink.a * 0.8);
     final step = line.step;
     for (var j = step % line.stride; j < line.x.length; j += line.stride) {
       final random = noiseAt(j, step, 450);
@@ -69,7 +77,7 @@ class LandscapeTyping {
       if (noiseAt(j, step, isSecond ? 441 : 440) < missing) continue;
       final character = _characterAt(j, density, random, isSecond: isSecond);
       // A torn stretch slips sideways only where the ground is flat.
-      final slip = isFlat && j >= torn.from && j < torn.to
+      final slip = isFlat && j >= _torn.from && j < _torn.to
           ? (noiseAt(step, 4, 401) - 0.5) * 18 * line.scale
           : 0.0;
       final isBlock = character.codeUnitAt(0) >= 0x2500;
@@ -78,11 +86,18 @@ class LandscapeTyping {
         canvas,
         character,
         Offset(line.x[j] + slip, line.base - line.height[j]) + offset,
-        isBlock ? line.type * 0.75 : line.type + grows,
-        isFlat && !line.isFront ? faded : ink,
-        weight: _weightOf(weight + 200 * (density * 2.5).round()),
+        isBlock ? line.typeSize * 0.75 : line.typeSize + grows,
+        _inkAt(j, ink, isFlat: isFlat),
+        weight: _weightOf(weight + 100 * (density * 5).round()),
       );
     }
+  }
+
+  /// On a far line a stray mark stands out, and the flat is faded.
+  Color _inkAt(int j, Color ink, {required bool isFlat}) {
+    if (line.isFront) return ink;
+    if (noiseAt(j, line.step, 480) < 0.012) return strayInk;
+    return isFlat ? ink.withValues(alpha: ink.a * 0.8) : ink;
   }
 
   static FontWeight _weightOf(int weight) =>
@@ -111,10 +126,10 @@ class LandscapeTyping {
   }
 
   String? _faultAt(int j) {
-    if (j >= stuck.from && j < stuck.to) {
-      return pickCharacter('0=E#:X/1-%', noiseAt(line.step, 8, 402));
+    if (j >= _stuck.from && j < _stuck.to) {
+      return pickCharacter(_stuckMarks, noiseAt(line.step, 8, 402));
     }
-    if (j >= smear.from && j < smear.to) return '░▒▓█▓▒░'[(j - smear.from) % 7];
+    if (j >= _smear.from && j < _smear.to) return _smearMarks[j - _smear.from];
     return null;
   }
 

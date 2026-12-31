@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/view/visualizer_landscape.dart';
+import 'package:frontend/models/sound_bands.dart';
 import 'package:frontend/models/sound_levels.dart';
 
 /// The shape of the landscape that the levels around a position give.
@@ -14,9 +15,9 @@ const _lines = 16;
 const _columns = 200;
 const _now = Duration(seconds: 108);
 
-/// All 16 bands at [level], or only the band [only].
+/// All bands at [level], or only the band [only].
 BandLevels _bands(double level, {int? only}) => BandLevels([
-  for (var band = 0; band < 16; band++)
+  for (var band = 0; band < SoundBands.count; band++)
     only == null || only == band ? level : 0,
 ]);
 
@@ -77,6 +78,13 @@ void _historyTests() {
       expect(cuts.every((cut) => cut.age < _lines), isTrue);
     });
 
+    test('the front line is of the same step at every position', () {
+      int stepAt(Duration position) =>
+          _cuts(const LevelBuffer.empty(), position).first.step;
+
+      expect(stepAt(_now + landscapeStep), stepAt(_now));
+    });
+
     test('a louder sound stands higher', () {
       double heightAt(double level) =>
           _top(_cuts(_levelsAt(_now, _bands(level))).first);
@@ -96,10 +104,12 @@ void _pitchTests() {
   group('pitches', () {
     test('the bands stand from low at the left to high at the right, '
         'each at its place among the labels', () {
-      final peaks = [for (var band = 0; band < 16; band++) _peakOfBand(band)];
+      final peaks = [
+        for (var band = 0; band < SoundBands.count; band++) _peakOfBand(band),
+      ];
 
       expect(peaks, orderedEquals([...peaks]..sort()));
-      expect(peaks.toSet(), hasLength(16));
+      expect(peaks.toSet(), hasLength(SoundBands.count));
       expect(peaks.first, lessThan(0.1));
       expect(peaks.last, greaterThan(0.85));
       // 378 to 550 Hz stands between '250' and '1k', which are at these places.

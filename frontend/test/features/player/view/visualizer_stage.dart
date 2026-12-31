@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/view/player_visualizer.dart';
+import 'package:frontend/features/player/view/visualizer_landscape.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playing_sound.dart';
@@ -116,7 +117,7 @@ class VisualizerStage {
   /// The source sends [level] for every band around [at] of the sound [id].
   Future<void> send(int id, {Duration at = startsAt, double level = 1}) {
     for (var step = -32; step <= 0; step++) {
-      source.send(id, at + const Duration(milliseconds: 125) * step, level);
+      source.send(id, at + landscapeStep * step, level);
     }
     return settle();
   }

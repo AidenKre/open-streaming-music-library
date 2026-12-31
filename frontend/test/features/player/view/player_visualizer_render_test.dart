@@ -6,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/features/player/player.dart';
 import 'package:frontend/features/player/player_viewmodel.dart';
 import 'package:frontend/features/player/view/player_visualizer.dart';
+import 'package:frontend/features/player/view/visualizer_landscape.dart';
 import 'package:frontend/models/app/destination.dart';
 import 'package:frontend/models/app/navigation.dart';
+import 'package:frontend/models/sound_bands.dart';
 import 'package:frontend/models/sound_levels.dart';
 import 'package:frontend/ui/design/display.dart';
 
@@ -35,7 +37,7 @@ BandLevels _musicAt(double seconds) {
   final beat = math.exp(-((seconds % 0.5) / 0.16));
   final ridge = 6 + 3 * math.sin(seconds * 2.1);
   return BandLevels([
-    for (var band = 0; band < 16; band++)
+    for (var band = 0; band < SoundBands.count; band++)
       math.min(
         1,
         0.08 +
@@ -51,7 +53,7 @@ BandLevels _musicAt(double seconds) {
 LevelBuffer _levelsBefore(Duration position) {
   var levels = const LevelBuffer.empty();
   for (var step = -32; step <= 0; step++) {
-    final place = position + const Duration(milliseconds: 125) * step;
+    final place = position + landscapeStep * step;
     levels = levels.add(
       StampedLevels(
         soundId: 1,

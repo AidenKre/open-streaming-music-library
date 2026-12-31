@@ -68,7 +68,6 @@ class LandscapeLine {
   LandscapeLine(LandscapeCut cut, LandscapeSize size, Size area)
     : step = cut.step,
       isFront = cut.isFront,
-      age = cut.age,
       values = cut.heights,
       scale = 1 / (1 + (1 / _farthest - 1) * cut.age / size.lines) {
     final back = cut.age / size.lines;
@@ -77,11 +76,11 @@ class LandscapeLine {
         1 -
         size.depth * (1 + _crowding) * back / (1 + _crowding * back);
     nearness = ((scale - _farthest) / (1 - _farthest)).clamp(0.0, 1.0);
-    final type =
+    final pointSize =
         size.backType +
         (size.frontType - size.backType) * nearness +
         (isFront ? 1 : 0);
-    this.type = (type * 2).round() / 2;
+    typeSize = (pointSize * 2).round() / 2;
     height = [for (final value in values) size.tallest * scale * value];
     final middle = area.width / 2;
     x = [
@@ -89,15 +88,16 @@ class LandscapeLine {
         middle + ((j + 0.5) * size.column - middle) * scale,
     ];
     // A line fades in as it comes over the horizon.
-    final arrived = ((size.lines - age) / 3).clamp(0.0, 1.0);
+    final arrived = ((size.lines - cut.age) / 3).clamp(0.0, 1.0);
     final shade = (nearness * 4).round() / 4;
-    strength = ((0.3 + 0.7 * shade) * (0.4 + 0.6 * arrived) * 8).ceil() / 8;
-    stride = math.max(1, (0.6 * this.type / (size.column * scale)).round());
+    double faded(double ink) => (ink * (0.4 + 0.6 * arrived) * 8).ceil() / 8;
+    strength = faded(0.3 + 0.7 * shade);
+    threadStrength = faded(0.45 + 0.55 * shade);
+    stride = math.max(1, (0.6 * typeSize / (size.column * scale)).round());
   }
 
   final int step;
   final bool isFront;
-  final double age;
   final List<double> values;
 
   /// 1 at the front, smaller farther back.
@@ -106,12 +106,15 @@ class LandscapeLine {
   /// From 0 at the back to 1 at the front.
   late final double nearness;
   late final double base;
-  late final double type;
+  late final double typeSize;
   late final List<double> height;
   late final List<double> x;
 
   /// How strong its ink is.
   late final double strength;
+
+  /// How strong the ink of the threads that end on it is.
+  late final double threadStrength;
 
   /// Only every one of so many columns is typed.
   late final int stride;

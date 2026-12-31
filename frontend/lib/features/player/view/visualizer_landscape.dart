@@ -23,6 +23,7 @@ typedef LandscapeCut = ({
   double age,
 
   /// Which step of the track it is of, so that its marks travel back with it.
+  /// The front line has one of its own and keeps its marks.
   int step,
   bool isFront,
 
@@ -44,7 +45,7 @@ List<LandscapeCut> landscapeCuts(
   List<double> heightsAt(Duration moment) =>
       _heights(levels.at(moment), moment, columns);
   return [
-    (age: 0, step: front, isFront: true, heights: heightsAt(position)),
+    (age: 0, step: _frontStep, isFront: true, heights: heightsAt(position)),
     for (var back = 0; back + past < lines; back++)
       (
         age: back + past,
@@ -55,8 +56,13 @@ List<LandscapeCut> landscapeCuts(
   ];
 }
 
+const _frontStep = -1;
+
 /// The part of a line that stays empty at both ends.
 const _margin = 0.04;
+
+/// Where on a line, from 0 at its left to 1, the pitch at [place] stands.
+double landscapeAlongLine(double place) => _margin + (1 - 2 * _margin) * place;
 
 /// Over this much of a line the ground rises from nothing at its ends.
 const _taper = 0.03;

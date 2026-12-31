@@ -27,12 +27,12 @@ import 'volume_stage.dart' show volumeSign, volumeStrip;
 
 /// The page in the frame of the app, with the sample content of the approved
 /// pages and its parts at the places that they have there. It is drawn here
-/// without the picture of the sound, and the approved pages also have on a
-/// phone a row of buttons: without them what follows stands nearer to what is
-/// above it, 64 pixels from the times and 127 from the queue of a phone, and
-/// 162 from the queue of a wide window. The left column of a wide window
-/// stands 32 pixels lower, below
-/// Close. The room of a button for a finger is as wide as the way to the next.
+/// without the picture of the sound, and the approved pages also have a row of
+/// buttons on a phone. Without the two, what follows stands nearer to what is
+/// above it: 64 pixels nearer to the times and 127 to the queue of a phone, and
+/// 162 to the queue of a wide window. The left column of a wide window stands
+/// 32 pixels lower, below Close. The room of a button for a finger is as wide
+/// as the way to the next.
 void main() {
   setUpAll(loadAppFonts);
 
