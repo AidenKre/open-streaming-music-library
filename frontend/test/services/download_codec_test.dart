@@ -53,6 +53,7 @@ void main() {
     uuidId: uuid,
     createdAt: 0,
     lastUpdated: 0,
+    revision: 1,
     duration: 1,
     bitrateKbps: null,
     sampleRateHz: null,
@@ -72,7 +73,7 @@ void main() {
         track('unknown', null),
       ], quality: 'original');
       expect(
-        manager.snapshot().map(
+        manager.state.jobs.map(
           (j) => (j.uuidId, j.quality, j.unsupportedCodec),
         ),
         [
@@ -86,7 +87,7 @@ void main() {
 
   test('a chosen preset is left alone', () async {
     await manager.enqueueTracks([track('alac', 'alac')], quality: '128');
-    expect(manager.snapshot().map((j) => (j.quality, j.unsupportedCodec)), [
+    expect(manager.state.jobs.map((j) => (j.quality, j.unsupportedCodec)), [
       ('128', null),
     ]);
   });
@@ -97,6 +98,6 @@ void main() {
     await manager.enqueueTracksAtQuality([
       track('alac', 'alac', filePath: file.path, downloadedQuality: '320'),
     ], quality: 'original');
-    expect(manager.snapshot(), isEmpty);
+    expect(manager.state.jobs, isEmpty);
   });
 }

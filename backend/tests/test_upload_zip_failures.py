@@ -18,6 +18,7 @@ from app.services.storage_ledger import StorageLedger
 from app.services.upload_zip import ArchiveLimits
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
+from tests.sqlite_helpers import sqlite_error
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
@@ -249,12 +250,25 @@ def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(
     expect_failed(db, root, tmp_path, staged, "upload_validation_failed", True)
 
 
+def test_a_drive_that_drops_out_while_a_zip_is_opened_keeps_the_upload(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = stage_zip(db, root, tmp_path, two())
+
+    def stale(fp: IO[bytes]) -> object:
+        raise OSError(errno.ESTALE, "Stale file handle")
+
+    monkeypatch.setattr(zipfile, "_EndRecData", stale)
+    run(db, root, tmp_path, staged=staged)
+
+    expect_failed(db, root, tmp_path, staged, "upload_validation_failed", True)
+
+
 def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
     db: OwnedTestDatabase, root: Path, tmp_path: Path
 ) -> None:
     """A busy database on the first release must not skip the second one or
     replace the ZIP's own content failure."""
-    import sqlite3
 
     from tests.upload_zip_fixtures import LedgerSpy
 
@@ -272,7 +286,7 @@ def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(
         def release(self, reservation_id: int) -> bool:
             self.released.append(reservation_id)
             if len(self.released) == 1:
-                raise sqlite3.OperationalError("database is locked")
+                raise sqlite_error("database is locked")
             return self._ledger.release(reservation_id)
 
     staged = stage_zip(db, root, tmp_path, two())

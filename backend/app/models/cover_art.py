@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from pydantic import BaseModel
 
 
@@ -8,4 +6,5 @@ class CoverArt(BaseModel):
     sha256: str
     phash: str
     phash_prefix: str
-    file_path: Path
+    # Its file in the folder of covers, which moves with the data folder.
+    file_name: str
