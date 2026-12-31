@@ -13,6 +13,7 @@ void main() {
   _overlapTests();
   _closedPageTests();
   _reviewTests();
+  _shownAgainTests();
 }
 
 const _failed = "Couldn't load the files in this archive.";
@@ -57,6 +58,7 @@ void _pagingTests() {
       UploadChildEntry(
         id: 'c',
         name: 'c.flac',
+        state: .reviewReady,
         statusText: 'Ready for review',
         detailText: null,
         needsAttention: false,
@@ -75,6 +77,7 @@ void _pagingTests() {
       const UploadChildEntry(
         id: 'b',
         name: 'b.flac',
+        state: .failed,
         statusText: 'Failed',
         detailText: "The server couldn't check this file in time.",
         needsAttention: true,
@@ -377,5 +380,23 @@ void _reviewTests() {
       (h.state.canUseServer, h.state.offReason),
       (false, "Can't reach your server right now."),
     );
+  });
+}
+
+void _shownAgainTests() {
+  test('a page that is in view again reads its listed files once more, and a '
+      'list that failed stays as it is', () async {
+    final h = _open((_) => page([archive(), file('c')]));
+    await h.showsFiles();
+    h.answer = (_) => page([archive(), file('c', state: 'imported')]);
+    h.commands.onShownAgain();
+    await h.shows((state) => state.files.single.statusText == 'Imported');
+    expect(h.reads, [null, null]);
+
+    final failed = _open(_refuse);
+    await failed.showsError(_failed);
+    failed.commands.onShownAgain();
+    await failed.container.pump();
+    expect(failed.reads, [null]);
   });
 }
