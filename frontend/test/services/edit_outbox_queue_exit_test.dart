@@ -178,6 +178,25 @@ void _stopTests() {
     },
   );
 
+  test(
+    'by going offline while the connection fails stops what follows',
+    () async {
+      final (server, h) = await _app();
+      await h.editTrack('a', {'title': 'Mine'});
+      final token = await verified(h);
+      final held = server.patches.holdOnce();
+      server.patches.loseAnswerOnce(saved: false);
+
+      final flushed = flushThen(h, token);
+      await held.arrived;
+      h.offline = true;
+      held.release((503, {'detail': 'Busy.'}));
+
+      expect(await flushed, (false, null));
+      expect(await h.entries(), hasLength(1));
+    },
+  );
+
   test('by going offline stops what follows', () async {
     final (server, h) = await _app();
     await h.editTrack('a', {'title': 'Mine'});
