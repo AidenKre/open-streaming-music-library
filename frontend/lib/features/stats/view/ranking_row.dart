@@ -22,9 +22,7 @@ enum _Places {
     pitch: 62,
     left: 16,
     rankWidth: 20,
-    cover: 40,
-    coverTop: 2,
-    coverGap: 12,
+    rankTop: 3,
     right: 14,
     playGap: 14,
     playWidth: 64,
@@ -32,10 +30,8 @@ enum _Places {
   wide(
     pitch: 64,
     left: 50,
-    rankWidth: 36,
-    cover: 44,
-    coverTop: 0,
-    coverGap: 10,
+    rankWidth: 38,
+    rankTop: 13,
     right: 64,
     playGap: 8,
     playWidth: null,
@@ -45,9 +41,7 @@ enum _Places {
     required this.pitch,
     required this.left,
     required this.rankWidth,
-    required this.cover,
-    required this.coverTop,
-    required this.coverGap,
+    required this.rankTop,
     required this.right,
     required this.playGap,
     required this.playWidth,
@@ -57,9 +51,7 @@ enum _Places {
   final double pitch;
   final double left;
   final double rankWidth;
-  final double cover;
-  final double coverTop;
-  final double coverGap;
+  final double rankTop;
   final double right;
   final double playGap;
 
@@ -79,6 +71,10 @@ class RankingRowView extends StatelessWidget {
   static const _aboveTitle = 3.0;
   static const _titleHeight = 21.0;
   static const _subHeight = 23.0;
+
+  static const _coverSize = 40.0;
+  static const _coverTop = 2.0;
+  static const _coverGap = 12.0;
 
   /// From the top of a wide row to its plays.
   static const _playsTop = 13.0;
@@ -171,7 +167,7 @@ class RankingRowView extends StatelessWidget {
               canPlay: row.canPlay,
               tickBox: null,
               child: Padding(
-                padding: const EdgeInsets.only(top: _aboveTitle),
+                padding: EdgeInsets.only(top: places.rankTop),
                 child: Text(
                   '${row.rank}',
                   maxLines: 1,
@@ -185,14 +181,14 @@ class RankingRowView extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: EdgeInsets.only(top: places.coverTop),
+            padding: const EdgeInsets.only(top: _coverTop),
             child: RowPart(
               canPlay: row.canPlay,
               tickBox: null,
-              child: SizedBox.square(dimension: places.cover, child: _cover()),
+              child: SizedBox.square(dimension: _coverSize, child: _cover()),
             ),
           ),
-          SizedBox(width: places.coverGap),
+          const SizedBox(width: _coverGap),
           Expanded(child: _lines(context, places, scale)),
           if (isWide)
             RowPart(
