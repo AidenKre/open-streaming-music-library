@@ -102,9 +102,9 @@ class DeletionEnds {
 /// The job of [row], which the server has not answered.
 DeleteJob unansweredDeletion(SubmissionRecord row) => DeleteJob(
   operationUuid: row.operationUuid,
-  phase: row.state == SubmissionState.ambiguous
-      ? DeleteJobPhase.unconfirmed
-      : DeleteJobPhase.submitting,
+  phase: row.state == SubmissionState.prepared
+      ? DeleteJobPhase.submitting
+      : DeleteJobPhase.unconfirmed,
   targets: knownDeletionTargets(row.frozenBodyJson),
   submittedAtMs: row.createdAtMs,
 );

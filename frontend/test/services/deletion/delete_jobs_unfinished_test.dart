@@ -188,6 +188,23 @@ void _unansweredTests(DeleteJobsHarness Function() harness) {
     },
   );
 
+  test('a deletion that had left this device when the app was closed is one '
+      'whose answer is unknown', () async {
+    final h = harness();
+    final answer = Completer<DeletionJobDto>();
+    h.api.onCreateJob = (_) => answer.future;
+    await h.submitAll([('t1', 3)]);
+    await h.pump();
+    final closed = h.manager;
+    h.manager = h.build();
+
+    expect(await h.manager.loadUnfinished(), isTrue);
+
+    expect(h.job('op-1')!.phase, DeleteJobPhase.unconfirmed);
+    answer.completeError(NetworkException('timeout', attemptsMade: 1));
+    await closed.quiesce();
+  });
+
   test('a deletion of this device that is answered meanwhile keeps its '
       'answer', () async {
     final h = harness();
