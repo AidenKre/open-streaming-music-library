@@ -20,6 +20,7 @@ void main() {
     states = StreamController<ja.PlayerState>.broadcast();
     logs = [];
     when(() => plugin.playerStateStream).thenAnswer((_) => states.stream);
+    when(() => plugin.playing).thenReturn(false);
     when(() => plugin.play()).thenAnswer((_) => Completer<void>().future);
     when(() => plugin.pause()).thenAnswer((_) async {});
     when(() => plugin.stop()).thenAnswer((_) async {});
