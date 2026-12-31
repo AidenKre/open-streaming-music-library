@@ -70,7 +70,7 @@ StatsState _state(StatsFrame frame, StatsPicker? picker) =>
 void _commandTests() {
   testWidgets('each button and day of the picker sends its command, and a day '
       'to come sends none', (tester) async {
-    final (:commands, set: _) = await _show(tester, _state(.week, weekPicker));
+    final (:commands, :set) = await _show(tester, _state(.week, weekPicker));
 
     // The chosen day is pressed over its whole row, as the others are.
     expect(
@@ -100,6 +100,23 @@ void _commandTests() {
       'current',
       'close picker',
     ]);
+
+    // The page of today cannot be turned on.
+    await set(
+      _state(
+        .day,
+        daysPage(
+          'December 2026',
+          DateTime.utc(2026, 11, 30),
+          month: 12,
+          isChosen: (_) => false,
+          canGoNext: false,
+        ),
+      ),
+    );
+    commands.calls.clear();
+    await _press(tester, 'button Next month');
+    expect(commands.calls, isEmpty);
   });
 
   testWidgets('a press beside the picker closes it', (tester) async {

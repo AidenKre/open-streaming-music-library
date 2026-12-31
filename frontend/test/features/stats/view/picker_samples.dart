@@ -11,10 +11,11 @@ StatsPicker daysPage(
   DateTime first, {
   required int month,
   required bool Function(DateTime date) isChosen,
+  bool canGoNext = true,
 }) => StatsPicker(
   title: title,
   weekdays: const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-  canGoNext: true,
+  canGoNext: canGoNext,
   cells: [
     for (var i = 0; i < 42; i++)
       _cell(

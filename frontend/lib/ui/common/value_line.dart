@@ -1,7 +1,6 @@
-import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
+import 'package:frontend/ui/common/menu_press.dart';
 import 'package:frontend/ui/design/ink_marks.dart';
-import 'package:frontend/ui/design/menu.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
 import 'package:frontend/ui/design/pressable.dart';
 import 'package:frontend/ui/design/pressed_ground.dart';
@@ -87,27 +86,18 @@ class ValueLine extends StatelessWidget {
   }
 
   Widget _pressable(BuildContext context) {
-    PressAtCallback? asking(ValueChanged<Rect>? menu) => menu == null
-        ? null
-        : (place) =>
-              menu(place == null ? menuAnchorOf(context) : place & Size.zero);
-    final longPress = asking(onLongPress);
+    final longPress = pressForMenu(context, onLongPress);
     return Pressable(
       onTap: onTap ?? () {},
       onLongPress: longPress,
-      onRightClick: asking(onRightClick),
+      onRightClick: pressForMenu(context, onRightClick),
       ringOutside: 4,
       minHeight: minHeight,
       builder: (_, states) => Semantics(
         button: onTap != null,
         label: _spokenText,
         excludeSemantics: true,
-        customSemanticsActions: longPress == null
-            ? null
-            : {
-                const CustomSemanticsAction(label: 'More actions'): () =>
-                    longPress(null),
-              },
+        customSemanticsActions: moreActionsOf(longPress),
         child: PressedGround(
           isPressed: onTap != null && states.contains(WidgetState.pressed),
           child: ConstrainedBox(

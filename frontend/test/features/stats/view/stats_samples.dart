@@ -1,5 +1,6 @@
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/models/chart_scale.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/duration_text.dart';
 import 'package:frontend/models/stats_period.dart';
 
@@ -75,7 +76,7 @@ List<StatsTopList> _topLists(_Plays plays) {
         index + 1,
         name,
         time: formatListeningTime(numbers[index] * 210),
-        plays: '${numbers[index]} plays',
+        plays: playCountText(numbers[index]),
       ),
   ];
   return topListsOf(

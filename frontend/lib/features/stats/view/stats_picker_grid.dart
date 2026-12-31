@@ -16,7 +16,9 @@ enum PickerForm {
     columns: 7,
     rowHeight: 44,
     aboveCells: 12,
-    chosenInset: 2,
+    besideOne: 3,
+    aroundOne: 3,
+    dimsWithoutListens: false,
     pageWord: 'month',
     dateForm: 'd MMMM y',
   ),
@@ -24,7 +26,9 @@ enum PickerForm {
     columns: 4,
     rowHeight: 56,
     aboveCells: 22,
-    chosenInset: 4,
+    besideOne: 5,
+    aroundOne: 4,
+    dimsWithoutListens: false,
     pageWord: 'year',
     dateForm: 'MMMM y',
   ),
@@ -32,7 +36,9 @@ enum PickerForm {
     columns: 3,
     rowHeight: 56,
     aboveCells: 22,
-    chosenInset: 4,
+    besideOne: 5,
+    aroundOne: 4,
+    dimsWithoutListens: true,
     pageWord: 'years',
     dateForm: 'y',
   );
@@ -41,7 +47,9 @@ enum PickerForm {
     required this.columns,
     required this.rowHeight,
     required this.aboveCells,
-    required this.chosenInset,
+    required this.besideOne,
+    required this.aroundOne,
+    required this.dimsWithoutListens,
     required this.pageWord,
     required this.dateForm,
   });
@@ -59,8 +67,13 @@ enum PickerForm {
   /// The room between the head of the sheet and what stands below it.
   final double aboveCells;
 
-  /// The room above and below the ground of what is chosen.
-  final double chosenInset;
+  /// The room beside the ground of a single chosen cell, and that above and
+  /// below it.
+  final double besideOne;
+  final double aroundOne;
+
+  /// Whether a cell without listens is as dim as one to come.
+  final bool dimsWithoutListens;
 
   /// What one page holds: 'Previous month'.
   final String pageWord;
@@ -86,9 +99,9 @@ class StatsPickerGrid extends StatelessWidget {
   static const _belowWeekdays = 10.0;
   static const _belowCells = 10.0;
 
-  /// The room beside the ground of one chosen cell of a day, and of another.
-  static const _besideOneDay = 3.0;
-  static const _besideOneOther = 5.0;
+  /// The room above and below one ground under several chosen cells: the days
+  /// of a week.
+  static const _aroundSeveral = 2.0;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +162,7 @@ class StatsPickerGrid extends StatelessWidget {
   }
 
   Widget _ground(int first, int end, int length) {
-    final beside = form == .days ? _besideOneDay : _besideOneOther;
+    final isOne = end - first == 1;
     return Row(
       children: [
         if (first > 0) Spacer(flex: first),
@@ -157,8 +170,8 @@ class StatsPickerGrid extends StatelessWidget {
           flex: end - first,
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: end - first == 1 ? beside : 0,
-              vertical: form.chosenInset,
+              horizontal: isOne ? form.besideOne : 0,
+              vertical: isOne ? form.aroundOne : _aroundSeveral,
             ),
             child: const Slab(
               nearSecondPrint: true,
@@ -234,11 +247,10 @@ class _Cell extends StatelessWidget {
         ),
       );
     }
-    // A year with no listens stands back too; a day or a month does not.
     final isDim =
         cell.isInFuture ||
         cell.isOutside ||
-        (form == .years && !cell.hasListens);
+        (form.dimsWithoutListens && !cell.hasListens);
     return Text(
       cell.label,
       style: body.copyWith(

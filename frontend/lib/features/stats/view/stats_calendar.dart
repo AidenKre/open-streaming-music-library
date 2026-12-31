@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:frontend/features/stats/stats_viewmodel.dart';
 import 'package:frontend/features/stats/view/chart_text.dart';
 import 'package:frontend/features/stats/view/stats_measures.dart';
+import 'package:frontend/ui/design/cut_paper.dart';
 import 'package:frontend/ui/design/osml_theme.dart';
-import 'package:frontend/ui/design/rough_cut.dart';
 import 'package:frontend/ui/design/text_scale_cap.dart';
 import 'package:frontend/ui/design/tokens.dart';
 
@@ -115,11 +115,11 @@ class _Day extends StatelessWidget {
     return CustomPaint(
       painter: bar.number == null
           ? null
-          : _WashPainter(
-              osml
+          : CutPaperPainter(
+              color: osml
                   .color(.firstInk)
                   .withValues(alpha: _leastWash + _washRange * ofMost),
-              seed: seed,
+              cut: (seed: seed, amplitude: 0.5),
             ),
       child: Stack(
         children: [
@@ -146,20 +146,4 @@ class _Day extends StatelessWidget {
       ),
     );
   }
-}
-
-class _WashPainter extends CustomPainter {
-  const _WashPainter(this.ink, {required this.seed});
-
-  final Color ink;
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size size) => canvas.drawPath(
-    cutRoughly(Offset.zero & size, seed: seed, amplitude: 0.5),
-    Paint()..color = ink,
-  );
-
-  @override
-  bool shouldRepaint(_WashPainter old) => ink != old.ink || seed != old.seed;
 }
