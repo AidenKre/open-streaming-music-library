@@ -158,7 +158,7 @@ void main() {
       final files = audioFiles();
       expect(files, hasLength(1));
       final kept = (await _cleanupRows(db)).single;
-      expect((kept['path'], kept['attempts']), (files.single.path, 1));
+      expect((kept['path'], kept['attempts']), ('u1.m4a', 1));
       expect(retryRequests, greaterThan(0));
 
       unlinkError = null;
@@ -193,7 +193,7 @@ void main() {
     expect(row.filePath, isNull);
     final files = audioFiles();
     expect(files, hasLength(1), reason: 'the unlink failed');
-    expect((await _cleanupRows(db)).map((r) => r['path']), [files.single.path]);
+    expect((await _cleanupRows(db)).map((r) => r['path']), ['u1.m4a']);
 
     unlinkError = null;
     await seedTestBinding(db); // a pass fences on a session's binding
@@ -227,7 +227,7 @@ void main() {
 
     await seedTestBinding(db); // a pass fences on a session's binding
     await cleanup.runPass({'retry'});
-    expect(File(row.filePath!).existsSync(), isTrue);
+    expect(disk(docs, row.filePath!).existsSync(), isTrue);
     expect(await _cleanupRows(db), isEmpty, reason: 'stale row retired');
   });
 
@@ -270,7 +270,7 @@ void main() {
     final row = await (db.select(
       db.tracks,
     )..where((t) => t.uuidId.equals('u1'))).getSingle();
-    expect(row.filePath, path);
+    expect(row.filePath, 'u1.m4a');
   });
   // A re-download at another quality (a replacement) drops the reference to the
   // old file, and to a superseded damaged copy, in the swap itself; both go
@@ -290,7 +290,7 @@ void main() {
       sampleRateHz: 44100,
       channels: 2,
       hasAlbumArt: false,
-      filePath: old,
+      filePath: p.basename(old),
       downloadedBitrateKbps: 128,
       downloadedQuality: '128',
     );
@@ -303,7 +303,7 @@ void main() {
             createdAt: 0,
             lastUpdated: 0,
             revision: 1,
-            filePath: Value(old),
+            filePath: Value(p.basename(old)),
             damagedFilePath: Value(damaged),
             downloadedBitrateKbps: const Value(128),
             downloadedQuality: const Value('128'),
@@ -328,12 +328,12 @@ void main() {
       await _waitForFinish(manager);
 
       final now = await row('u1');
-      expect(now.filePath, isNot(old));
-      expect(File(now.filePath!).existsSync(), isTrue);
+      expect(now.filePath, isNot(p.basename(old)));
+      expect(disk(docs, now.filePath!).existsSync(), isTrue);
       expect(File(old).existsSync(), isTrue, reason: 'the unlink failed');
       expect(
         [for (final r in await _cleanupRows(db)) (r['path'], r['attempts'])],
-        [(old, 1)],
+        [('u1.mp3', 1)],
       );
       expect(retryRequests, greaterThan(0));
 
@@ -341,7 +341,7 @@ void main() {
       await seedTestBinding(db); // a pass fences on a session's binding
       await cleanup.runPass({'retry'});
       expect(File(old).existsSync(), isFalse);
-      expect(File(now.filePath!).existsSync(), isTrue);
+      expect(disk(docs, now.filePath!).existsSync(), isTrue);
       expect(await _cleanupRows(db), isEmpty);
     });
 
@@ -368,7 +368,7 @@ void main() {
 
         final now = (await row('u1')).filePath;
         expect(seenAtDelete, [now], reason: 'deleted once, after the swap');
-        expect(now, isNot(old));
+        expect(now, isNot(p.basename(old)));
         expect(File(old).existsSync(), isFalse);
         expect(await _cleanupRows(db), isEmpty);
       },
@@ -377,17 +377,17 @@ void main() {
     test('a superseded damaged copy goes through the cleanup too', () async {
       final damaged = p.join(tracks.path, 'u1.bad.mp3');
       File(damaged).writeAsBytesSync([7]);
-      await insertDownloaded('u1', damaged: damaged);
+      await insertDownloaded('u1', damaged: p.basename(damaged));
       unlinkError = const FileSystemException('Cannot delete file');
       final manager = buildManager();
       await manager.enqueueTracksAtQuality([downloaded('u1')], quality: '320');
       await _waitForFinish(manager);
 
       final now = await row('u1');
-      expect((now.filePath == old, now.damagedFilePath), (false, null));
+      expect((now.filePath == 'u1.mp3', now.damagedFilePath), (false, null));
       expect(
         {for (final r in await _cleanupRows(db)) r['path']},
-        {old, damaged},
+        {'u1.mp3', 'u1.bad.mp3'},
       );
 
       unlinkError = null;
@@ -409,11 +409,11 @@ void main() {
       await manager.enqueueTracksAtQuality([downloaded('u1')], quality: '320');
       await _waitForFinish(manager);
 
-      expect((await row('u1')).filePath, old);
+      expect((await row('u1')).filePath, p.basename(old));
       expect(File(old).readAsBytesSync(), [9, 9]);
       expect([
         for (final r in await _cleanupRows(db)) r['path'],
-      ], isNot(contains(old)));
+      ], isNot(contains(p.basename(old))));
     });
   });
 }

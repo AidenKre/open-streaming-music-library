@@ -10,6 +10,7 @@ import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/download/download_paths.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -239,7 +240,7 @@ class TrackDownloader {
     // becomes part of the file name, so only a plain extension is used; a
     // missing or unusable one (a separator, `..`, empty) falls back to
     // 'audio'. Lower-cased: on a case-insensitive disk `.M4A` and `.m4a`
-    // are one file, while the clean-up compares paths as strings.
+    // are one file, while the clean-up compares names as strings.
     final header = response.headers['x-audio-extension'];
     final ext = header != null && _usableExtension.hasMatch(header)
         ? header.toLowerCase()
@@ -444,7 +445,7 @@ class TrackDownloader {
                 .write(clearedDownloadColumns);
           }
           return _ownedCleanup.enqueueInTransaction([
-            destination.path,
+            p.basename(destination.path),
           ], localBindingId: token);
         });
         return (ids: ids, token: token);
@@ -485,7 +486,7 @@ class TrackDownloader {
               )..where((t) => t.uuidId.equals(uuidId))).write(
                 TracksCompanion(
                   damagedFilePath: const Value(null),
-                  filePath: Value(destination.path),
+                  filePath: Value(p.basename(destination.path)),
                   downloadedBitrateKbps: Value(downloadedBitrate),
                   fileSizeBytes: Value(received),
                   downloadedQuality: Value(downloadedQuality),
@@ -496,7 +497,7 @@ class TrackDownloader {
               );
           if (rows == 0) return (rows: 0, ids: const <int>[]);
           final superseded = {?replacesFilePath, ?damaged}
-            ..remove(destination.path);
+            ..remove(p.basename(destination.path));
           return (
             rows: rows,
             ids: await _ownedCleanup.enqueueInTransaction(
@@ -686,9 +687,8 @@ class TrackDownloader {
   /// it, size and modification time unchanged). A file is a candidate only
   /// when ALL hold: [dir] is a real directory (not a link); the entry is a
   /// regular file (not a link) listed non-recursively; its basename matches
-  /// the patterns above; and no track row names it, by full path or by
-  /// basename (the app's files folder can move). Rows are read once, first; if
-  /// that fails nothing is done. Never fails the download.
+  /// the patterns above; and no track row names it. Rows are read once, first;
+  /// if that fails nothing is done. Never fails the download.
   Future<void> _sweepLeftovers(Directory dir) async {
     try {
       // Fenced on the binding the sweep started under: a session that ends
@@ -700,12 +700,7 @@ class TrackDownloader {
           FileSystemEntityType.directory) {
         return;
       }
-      final namedPaths = <String>{};
-      final namedBasenames = <String>{};
-      for (final path in await _db.ownedTrackFilePaths()) {
-        namedPaths.add(path);
-        namedBasenames.add(p.basename(path));
-      }
+      final named = (await _db.ownedTrackFilePaths()).toSet();
       final entries = await dir.list(followLinks: false).toList();
       final candidates = <String>[];
       for (final entity in entries) {
@@ -720,11 +715,8 @@ class TrackDownloader {
               !_unrecordedReplacementName.hasMatch(name)) {
             continue;
           }
-          if (namedPaths.contains(entity.path) ||
-              namedBasenames.contains(name)) {
-            continue;
-          }
-          candidates.add(entity.path);
+          if (named.contains(name)) continue;
+          candidates.add(name);
         } catch (_) {}
       }
       if (candidates.isEmpty) return;
@@ -904,7 +896,9 @@ class TrackDownloader {
     String folder,
     List<String> paths,
   ) async {
-    final recorded = [for (final path in paths) await _realLocation(path)];
+    final recorded = [
+      for (final s in paths) await _realLocation(downloadFileIn(folder, s)),
+    ];
     final root = await _realLocation(folder);
     await deleteDownloadDirectory();
     var left = 0;

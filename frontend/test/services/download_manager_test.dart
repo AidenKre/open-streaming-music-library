@@ -626,8 +626,8 @@ void main() {
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
     expect(row.filePath, isNotNull);
-    expect(File(row.filePath!).existsSync(), isTrue);
-    expect(await File(row.filePath!).readAsBytes(), [1, 2, 3, 4]);
+    expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
+    expect(await disk(tempDir, row.filePath!).readAsBytes(), [1, 2, 3, 4]);
     // Bitrate from server header persisted.
     expect(row.downloadedBitrateKbps, 320);
   });
@@ -645,13 +645,13 @@ void main() {
         'abc',
       ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
       final path = (await db.select(db.tracks).getSingle()).filePath!;
-      expect(File(path).existsSync(), isTrue);
+      expect(disk(tempDir, path).existsSync(), isTrue);
       expect(manager.snapshot(), hasLength(1));
 
       await manager.resetAndDeleteFiles();
 
       expect(manager.snapshot(), isEmpty);
-      expect(File(path).existsSync(), isFalse);
+      expect(disk(tempDir, path).existsSync(), isFalse);
       expect(Directory(p.join(tempDir.path, 'tracks')).existsSync(), isFalse);
     },
   );
@@ -1328,8 +1328,8 @@ void main() {
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
       expect(row.downloadedAtRevision, 6);
       expect(row.staleDismissedAtRevision, isNull);
-      expect(row.filePath, isNot(existingPath));
-      expect(File(row.filePath!).existsSync(), isTrue);
+      expect(row.filePath, isNot(p.basename(existingPath)));
+      expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
       expect(
         File(existingPath).existsSync(),
         isFalse,
@@ -1456,8 +1456,8 @@ void main() {
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
     expect(row.filePath, isNotNull);
-    expect(row.filePath, isNot(existingPath));
-    expect(File(row.filePath!).existsSync(), isTrue);
+    expect(row.filePath, isNot(p.basename(existingPath)));
+    expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
     expect(row.downloadedBitrateKbps, 320);
   });
 
@@ -1513,7 +1513,7 @@ void main() {
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
       expect(row.filePath, isNotNull);
-      expect(row.filePath, isNot(existingPath));
+      expect(row.filePath, isNot(p.basename(existingPath)));
     },
   );
 
@@ -1577,7 +1577,7 @@ void main() {
       if (manager.snapshot().isNotEmpty) await secondRequest.future;
 
       expect(requestCount, 1, reason: 'no second download should fire');
-      expect(File(firstPath).existsSync(), isTrue);
+      expect(disk(tempDir, firstPath).existsSync(), isTrue);
       final secondRow = await (db.select(
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
@@ -1697,9 +1697,9 @@ void main() {
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
       expect(row.filePath, isNotNull);
-      expect(row.filePath, isNot(existingPath));
-      expect(File(row.filePath!).existsSync(), isTrue);
-      expect(await File(row.filePath!).readAsBytes(), [1, 2, 3, 4, 5]);
+      expect(row.filePath, isNot(p.basename(existingPath)));
+      expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
+      expect(await disk(tempDir, row.filePath!).readAsBytes(), [1, 2, 3, 4, 5]);
       expect(row.downloadedBitrateKbps, 320);
       expect(row.downloadedQuality, '320');
       expect(File(existingPath).existsSync(), isFalse);
@@ -1891,8 +1891,8 @@ void main() {
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
     expect(row.filePath, isNotNull);
-    expect(File(row.filePath!).existsSync(), isTrue);
-    expect(await File(row.filePath!).readAsBytes(), [1, 2, 3, 4]);
+    expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
+    expect(await disk(tempDir, row.filePath!).readAsBytes(), [1, 2, 3, 4]);
   });
 
   test('cover-art FS failure does not fail the audio job', () async {
@@ -1939,7 +1939,7 @@ void main() {
       db.tracks,
     )..where((t) => t.uuidId.equals('abc'))).getSingle();
     expect(row.filePath, isNotNull);
-    expect(File(row.filePath!).existsSync(), isTrue);
+    expect(disk(tempDir, row.filePath!).existsSync(), isTrue);
   });
 
   test(

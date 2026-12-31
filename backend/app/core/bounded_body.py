@@ -12,8 +12,12 @@ content stream both use it.
 
 A client that disconnects while ``bounded_body`` is reading ends the request
 quietly: one INFO line, status 499, no traceback, and the route never runs.
+
+A route may also give its body a time to arrive in; one that is not complete by
+then is answered 408, the connection is closed, and the route never runs.
 """
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import TypeVar
 
@@ -49,16 +53,30 @@ async def capped_chunks(chunks: AsyncIterator[bytes], max_bytes: int) -> AsyncIt
         yield chunk
 
 
-def bounded_body(max_bytes: int) -> Callable[[Request], Awaitable[bytes]]:
+def _body_too_slow() -> HTTPException:
+    error = api_error(
+        408, "request_timeout", "The request took too long to arrive.", retryable=True
+    )
+    error.headers = {"Connection": "close"}
+    return error
+
+
+def bounded_body(
+    max_bytes: int, *, seconds: float | None = None
+) -> Callable[[Request], Awaitable[bytes]]:
     """A dependency returning the raw request body, read while streaming with
     an enforced cap of ``max_bytes`` regardless of ``Content-Length``; a
-    larger body is refused with 413 (input never echoed)."""
+    larger body is refused with 413 (input never echoed). With ``seconds``, a
+    body not complete within that time is refused with 408."""
 
     async def dependency(request: Request) -> bytes:
         body = bytearray()
         try:
-            async for chunk in capped_chunks(request.stream(), max_bytes):
-                body.extend(chunk)
+            async with asyncio.timeout(seconds):
+                async for chunk in capped_chunks(request.stream(), max_bytes):
+                    body.extend(chunk)
+        except TimeoutError:
+            raise _body_too_slow() from None
         except BodyTooLarge:
             raise api_error(
                 413,
@@ -85,13 +103,13 @@ def validation_error_422(error: ValidationError) -> HTTPException:
 
 
 def json_body[Model: BaseModel](
-    model: type[Model], max_bytes: int
+    model: type[Model], max_bytes: int, *, seconds: float | None = None
 ) -> Callable[..., Awaitable[Model]]:
     """A dependency returning the request body as ``model``: read through
     :func:`bounded_body` with a cap of ``max_bytes`` (413), then validated
-    (a 422 through :func:`validation_error_422`)."""
+    (a 422 through :func:`validation_error_422`). ``seconds`` is passed on."""
 
-    async def dependency(raw: bytes = Depends(bounded_body(max_bytes))) -> Model:
+    async def dependency(raw: bytes = Depends(bounded_body(max_bytes, seconds=seconds))) -> Model:
         try:
             return model.model_validate_json(raw)
         except ValidationError as exc:
