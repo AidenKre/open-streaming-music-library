@@ -592,23 +592,20 @@ class UploadPreparation {
     ]);
     var counted = false;
     for (final p in call) {
-      switch (answer[p.key]) {
+      final known = answer[p.key];
+      switch (known?.status) {
         case null:
           if (!await _queue(p)) return false;
-        case KnownFile(status: KnownFileStatus.inLibrary):
+        case KnownFileStatus.inLibrary:
           break; // counted by _skip
-        case KnownFile(
-          status: (KnownFileStatus.waiting || KnownFileStatus.failedBefore) &&
-              final status,
-          :final errorCode,
-        ):
+        case KnownFileStatus.waiting || KnownFileStatus.failedBefore:
           _onLeftOut?.call(
             LeftOutFile(
               p.source.displayName,
-              status == KnownFileStatus.waiting
+              known?.status == KnownFileStatus.waiting
                   ? LeftOutReason.waitingOnServer
                   : LeftOutReason.failedBefore,
-              errorCode: errorCode,
+              errorCode: known?.errorCode,
             ),
           );
           _leftOut++;
